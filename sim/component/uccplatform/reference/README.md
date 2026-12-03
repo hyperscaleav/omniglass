@@ -61,12 +61,14 @@ answers it as spelled, since a client of the real API reads that key.
 | Reference | Simulated route | Read by |
 | --- | --- | --- |
 | `GET /rooms` | `GET /api/rooms` (token-paged) | `ucc-rooms` poll `rooms` |
-| `GET /metrics/zoomrooms` | `GET /api/metrics/rooms` (token-paged) | `ucc-rooms` poll `dashboard` |
+| `GET /metrics/zoomrooms` | `GET /api/metrics/rooms` (token-paged) | `ucc-rooms` polls `dashboard` and `peripherals` |
 | `GET /metrics/zoomrooms/{id}` | `GET /api/metrics/rooms/{id}` | nothing yet (one request per room) |
 | `GET /rooms/{roomId}/devices` | `GET /api/rooms/{id}/devices` | nothing yet (one request per room) |
 | `GET /devices` | `GET /api/devices` (token-paged) | `ucc-rooms` poll `devices` |
+| `meeting.started`, `meeting.ended`, `meeting.participant_joined`, `meeting.participant_left` | posted in the reference's envelope (header `room.meeting.*`, `room.participant.*`) | `ucc-webhook` listeners `room-meeting-*`, `room-participant-*`, by the meeting's host |
 | `zoomroom.alert` | posted as `room.issue` | `ucc-webhook` listener `room-issue`, event type `room-issue` |
-| `GET /rooms/{roomId}`, `device_profiles/devices`, the monthly issue reports | not simulated | |
+| `GET /rooms/{roomId}`, the monthly issue reports | not simulated | |
+| `GET /rooms/{roomId}/device_profiles/devices` | not simulated per room; its items ride the dashboard page (below) | |
 | the participant lists | not simulated, deferred (below) | |
 
 Facts the reference documents and the simulator follows:
@@ -75,8 +77,9 @@ Facts the reference documents and the simulator follows:
 - A managed device's `device_status` is `1` online, `0` offline, `-1` unlinked; its `device_type`
   is `0` room computer, `1` controller, `2` scheduling display, `3` control system, `4` whiteboard,
   `5` phone appliance, `6` room computer with controller. Cameras, microphones and speakers are no
-  managed device: the dashboard names the room's selected camera, microphone and speaker, and an
-  issue says when one has disconnected (`Selected camera has disconnected`).
+  managed device: a room's device information lists its cameras, microphones and speakers, the
+  dashboard names the selected one of each, and an issue says when one has disconnected
+  (`Selected camera has disconnected`).
 - An issue is one of the documented strings (`Room Controller disconnected`, `Selected camera has
   disconnected`, `Selected microphone has disconnected`, `Selected speaker has disconnected`,
   `Room is offline`, `{name} disconnected` for Room Computer, Controller or Scheduling Display, and
@@ -93,15 +96,19 @@ Where the reference is silent, and what the simulator does there:
   simulator answers `healthy`, `warning` (an issue, the room still up) or `critical` (the room
   offline), and the catalog's `platform-health` holds no enum, so a real value it does not know
   still lands.
-- **The live meeting on the list.** The reference carries `live_meeting` on one room's details
-  only. The engine reads no per-room request yet, so the simulated dashboard list carries the same
-  `live_meeting` object on each room, empty when none is held: one poll reads every room's meeting.
-  This is the one field the simulator answers that the reference does not, and the shape test
-  names it as the extension it is.
+- **The live meeting and the peripherals on the list.** The reference carries `live_meeting` on one
+  room's details and a room's cameras, microphones and speakers on that room's device information,
+  one request per room each. The engine reads no per-room request yet, so the simulated dashboard
+  page carries the same `live_meeting` object on each room (empty when none is held) and a top-level
+  `peripherals` list of the page's rooms' peripherals: the reference's item (`id`, `name`) with the
+  room it is in (`room_id`), the list it is on (`kind`: camera, microphone, speaker) and its status
+  in the reference's words (`Online`, `Offline`). These are the fields the simulator answers that
+  the reference does not, and the shape test names them as the extensions they are.
 - **Meeting and participant webhooks name no room.** The reference's `meeting.*` bodies describe
-  the meeting (`payload.object.id`, `topic`, `host_id`, `start_time`), not the room it is held in.
-  The simulated `room.meeting.*` and `room.participant.*` posts keep naming their `room_id`, which
-  is how the fan-out routes them; reshaping them is an open decision (see the build log for #2865).
+  the meeting (`payload.object.id`, `uuid`, `topic`, `host_id`, `start_time`), not the room it is
+  held in. The simulated posts are that envelope; the room is the meeting's host, the room's own
+  account, whose user id the simulator makes the room's id, so the room's identity binding places
+  it. A participant post names the participant (`participant.user_name`), not the headcount.
 - **Device status changes post nothing.** The reference has no device-status event; a
   disconnected controller or scheduling display is a room issue post. The simulated
   `device.status.changed` post stays a route-driven extension.

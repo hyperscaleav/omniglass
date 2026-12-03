@@ -734,30 +734,39 @@ Components that read the calendar:
     `Selected camera has disconnected`, `Room is offline`); `camera`, `microphone` and `speaker` name the
     room's selected peripherals (its own camera or microphone, else its room computer); `device_ip` is the
     room computer's address where this simulator serves it; and `live_meeting` carries the meeting it
-    holds (topic, host, start, duration, participants). The reference carries the live meeting on one
-    room's details only; the list carries it too, so one poll reads every room's meeting.
+    holds (topic, host, start, duration, participants). Each page also lists its rooms' peripherals: every
+    camera and microphone of a room's own, its room computer's built-in ones where it has none, and the
+    room computer's speaker, each by id, name and kind, `Offline` while unplugged. The reference carries
+    the live meeting and the peripherals on one room's own reads only; the page carries them too, so a
+    poll reads every room's.
   - **The management list** (paged) lists every component the platform manages: a
     codec, bar, controller or scheduling panel. A camera or a microphone is a room's peripheral, named on
     the dashboard, not a managed device. Each record carries the world's id (`device_id`), its room, its
     `model` and `vendor` as the catalog names its product, its `app_version` (the version the component
     itself reports), and the reference's numbers for its type and status (`1` online, `0` offline).
     One room's own list names its managed components with their address.
-  - **Webhooks**, signed as every post is: `room.meeting.started` and `room.meeting.ended` at each
-    calendar boundary, one a tick, none for what was already running when it was subscribed;
-    `room.participant.joined`, `room.participant.left` and `device.status.changed` when the platform's
-    own routes post them, each naming its `room_id` (and the `device_id` where it applies); and a
-    `room.issue` in the reference's shape (`payload.object` naming the room, the issue, its type, the
-    component it concerns and whether it was triggered or cleared) for each issue that appears or clears.
-    The reference's meeting and participant events describe the meeting and name no room, and it has no
-    device-status event; the platform's own posts keep naming the room, which is how they fan out.
-  - **Omniglass learns it from configuration.** The `ucc-rooms` driver walks three lists in one poll each
+  - **Webhooks**, signed as every post is: a meeting's start and end at each calendar boundary, one a
+    tick, none for what was already running when it was subscribed, and a participant's join and leave
+    when the platform's own routes post them, each in the reference's envelope (`event`, `event_ts`,
+    `payload.account_id`, `payload.object` the meeting), which names no room: the room is the meeting's
+    host (`host_id`), the room's own account, whose user id is the room's id. A `room.issue` post in the
+    reference's shape for a room's raised and cleared problems (`payload.object` naming the room, the issue, its type, the component it
+    concerns and whether it was triggered or cleared) for each issue that appears or clears. The
+    reference has no device-status event; `device.status.changed` and the batched report are the
+    platform's own, naming their `room_id` (and the `device_id` where it applies).
+  - **Omniglass learns it from configuration.** The `ucc-rooms` driver walks its lists in one poll each
     (`request.paginate`, [paged lists](/admin/drivers/#paged-lists)): the room list fans each room's
     `room-status` and call state to the system bound to its id; the dashboard its `platform-health`, its
-    first `platform-issue`, its `camera-name`, `microphone-name` and `speaker-name` with whether each is
-    connected, and its meeting's headcount, topic and host; the management list each managed component's
-    platform status, model, manufacturer and app version to the component bound to its id. `ucc-webhook`
-    routes a post by the same ids, a room issue post landing as a `room-issue` event on the room's system. A
-    room id or a component id nobody bound lands in the conduit's unbound inbox. On a corporate lab the
+    first `platform-issue`, and its meeting's headcount, topic and host; the dashboard's peripherals,
+    read as an identified table
+    ([ADR-2865](/architecture/decisions/#adr-2865-the-ucc-platform-answers-the-real-room-and-device-shapes)),
+    each peripheral's `peripheral-name`, `peripheral-kind` and `peripheral-connection` at its own instance
+    on its room's system; the management list each managed component's platform status, model,
+    manufacturer and app version to the component bound to its id. `ucc-webhook` reads a meeting post's
+    host as the room's id, landing call-started and call-ended (with the call state) and a participant's
+    join and leave on the room's system, and a room issue post as a `room-issue` event. A meeting no
+    bound room hosts lands on no system. A room id or a component id nobody bound lands in the conduit's
+    unbound inbox, counted. On a corporate lab the
     seed binds every room and every managed component in the world, so the inbox starts empty; a room a
     demo adds through the simulated platform's own add-a-room route, or a meeting started in a room the
     account has not seen, is one nobody bound, and lands there. What the platform knows of bookings and of

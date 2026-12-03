@@ -1,5 +1,5 @@
 ---
-title: "The UCC platform answers the real room and device shapes, and the drivers read health, issues and peripherals (#2865)"
+title: "The UCC platform answers the real room, device and meeting shapes, and the drivers read health, issues and each peripheral (#2865)"
 date: 2026-12-03
 refs: [2865, 2790, 2877, 3063]
 ---
@@ -19,12 +19,14 @@ longer binds them as devices. One room's details and one room's devices answer t
 simulator primitive: a route may name a path segment (`/api/rooms/{id}/devices`). Each issue that appears
 or clears posts a `room.issue` post in the reference's shape.
 
-`ucc-rooms` gains a dashboard poll, and its polls fan out ten new signals: `room-status`,
-`platform-health`, `platform-issue`, `camera-name`, `microphone-name`, `speaker-name` and their
-`-connection` states, `meeting-topic` and `meeting-host`, beside `participant-count`; the devices poll
-reads `model-number`, `manufacturer` and `software-version` with the platform status. `ucc-webhook`
+`ucc-rooms` gains a dashboard poll and a peripherals poll, and fans out `room-status`, `platform-health`,
+`platform-issue`, `meeting-topic` and `meeting-host` beside `participant-count`, and each room's
+peripherals as instances (`peripheral-name`, `peripheral-kind`, `peripheral-connection`): a room with two
+cameras holds two. That needed the engine to read an identified table, one poll carrying an identity and
+an instance, which amends ADR-2877 point 11; the fan-out now carries a sample's instance to its owner.
+The devices poll reads `model-number`, `manufacturer` and `software-version` with the platform status. `ucc-webhook`
 reads the room issue post as a `room-issue` event on the room's system. The driver contract test covers every
 one. Bookings left the platform's room list (they are the scheduling platform's, being redesigned), and
-the reference's participant lists are recorded for #3063. Why the peripherals are separate types and the
+the reference's participant lists are recorded for #3063. Why the peripherals are instances and the
 live meeting rides the list is
 [ADR-2865](/architecture/decisions/#adr-2865-the-ucc-platform-answers-the-real-room-and-device-shapes).
