@@ -178,10 +178,19 @@ Every operation lives under `/api/v1/*`. The path shape is derivable, not specia
   `:test` and a collection `:test` on one resource both give `<resource> test`) `make gen`
   fails naming both operations and the path; give one a distinct custom verb.
 - **official / private namespace** on every catalog and rule family (below).
-- **List conventions** (AIP-132 target): `filter` / `orderBy` / `pageSize`+
-  `pageToken` (cursor, never offset) / `fields`. The `filter` runs through the one
+- **Names on the wire: verbs lowerCamelCase, everything else snake_case.** A custom method's
+  verb in the URL is lowerCamelCase (`:checkName`, `:renderLabel`, `:rename`, `:changePassword`,
+  AIP-136); every query parameter and body field is snake_case (`page_token`,
+  `next_page_token`, `validate_only`, `update_mask`, `expected_name`, `include_cleared`). A new
+  parameter takes the snake_case spelling, never a camelCase one. The one exception is
+  a field in a shape a protocol owns, such as the AG-UI run input an assistant conversation reads
+  (`threadId`, `runId`, `forwardedProps`).
+- **List conventions** (AIP-132 target): `filter` / `order_by` / `page_size` + `page_token`
+  (cursor, never offset) / `fields`. The `filter` runs through the one
   [expression engine](/architecture/expressions/) (Expr, one dialect, not pluggable), the same
-  language across rule scopes, dynamic groups, and list filters.
+  language across rule scopes, dynamic groups, and list filters. Served today: `page_token`
+  with `next_page_token` on the lists that page (alarms, components) and `limit` on the
+  bounded ones; the rest of the set is the target, tracked in [the API page](/architecture/api/).
 
 The API is **self-describing**: the running server serves `GET /api/v1/openapi.json`,
 `/openapi.yaml`, and a human reference page.
