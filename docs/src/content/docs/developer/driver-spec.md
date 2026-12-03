@@ -116,6 +116,7 @@ polls:
     schedule: { every: 30s }
     request: { path: /fans }
     records: fans
+    row: fan
     instance: { jsonpath: id }
     emits:
       - { name: fan-speed, extract: { jsonpath: rpm } }
@@ -185,6 +186,7 @@ polls:
       walk:
         columns: ["1.3.6.1.2.1.31.1.1.1.1", "1.3.6.1.2.1.2.2.1.8"]   # ifName, ifOperStatus
         max_repetitions: 25
+    row: port
     instance: { oid: "1.3.6.1.2.1.31.1.1.1.1" }    # each row named by its ifName
     emits:
       - { name: uptime, extract: { oid: "1.3.6.1.2.1.1.3.0" }, transform: { scale: 0.01 } }
