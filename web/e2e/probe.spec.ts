@@ -2,7 +2,7 @@ import { test, type BrowserContext, type Page } from "@playwright/test";
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ROUTE_MANIFEST } from "../src/lib/routemanifest";
-import { locate, parseWalkthrough, runSetup } from "./walkthroughlib.mjs";
+import { locate, parseWalkthrough, probeTimeout, runSetup } from "./walkthroughlib.mjs";
 import { loadShift } from "./digestlib.mjs";
 import { settle as quiet, trackRequests } from "./settle.mjs";
 
@@ -121,6 +121,9 @@ test.describe("probe", () => {
   test.skip(!OUT || !USER || !PASSWORD, "set OG_PROBE_OUT, OG_E2E_USER and OG_E2E_PASSWORD (run via web/e2e/probe.sh)");
 
   let ctx: BrowserContext;
+  // The owner's session as sign-in left it, before any surface ran: each
+  // walkthrough starts a context from this, never from the routes' shared one.
+  let signedIn: Awaited<ReturnType<BrowserContext["storageState"]>>;
   test.beforeAll(async ({ browser }) => {
     ctx = await browser.newContext();
     const page = await ctx.newPage();
@@ -131,6 +134,7 @@ test.describe("probe", () => {
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await page.waitForURL((url) => !url.pathname.endsWith("/login"));
     await page.close();
+    signedIn = await ctx.storageState();
     await ctx.addInitScript(VITALS);
   });
 
@@ -164,16 +168,20 @@ test.describe("probe", () => {
     test(`walkthrough ${id}`, async ({ browser }) => {
       const surface = `walkthrough:${id}`;
       const w = parseWalkthrough(readFileSync(join(WALKTHROUGHS, file), "utf8"), file);
-      // Room for every step's own wait, so a slow step is the walkthrough's
-      // recorded failure rather than the test runner's timeout.
-      test.setTimeout(30_000 + (w.ready?.timeout ?? 0) + w.steps.reduce((t: number, s: { timeout?: number }) => t + (s.timeout ?? STEP_TIMEOUT), 0));
-      // A walkthrough on the identity provider's lab signs in through it
-      // (#2362), as someone other than the owner, so it plays in a context of
-      // its own, started from the owner's session: the walkthroughs after it
-      // still play as the owner.
-      const own = w.lab.includes("sso") ? await browser.newContext({ storageState: await ctx.storageState() }) : null;
-      if (own) await own.addInitScript(VITALS);
-      const page = await (own ?? ctx).newPage();
+      // Room for its setup and every step's own wait, so a slow step is the
+      // walkthrough's recorded failure rather than the test runner's timeout
+      // (a test killed mid-setup records nothing and its setup runs on, #3077).
+      test.setTimeout(probeTimeout(w, STEP_TIMEOUT));
+      // Every walkthrough plays in a browser context of its own, started from
+      // the owner's sign-in, as the recorder gives each a browser of its own
+      // (#3077): the console keeps what a person last did in the browser (a
+      // tree left expanded, a recent search), so one walkthrough's leftovers
+      // are not the next one's start. The identity provider's walkthrough
+      // signs in through it (#2362), as someone other than the owner, and so
+      // cannot share a context either.
+      const own = await browser.newContext({ storageState: signedIn });
+      await own.addInitScript(VITALS);
+      const page = await own.newPage();
       trackRequests(page);
       watch(page, surface);
       emit({ kind: "visit", surface });
@@ -229,10 +237,20 @@ test.describe("probe", () => {
       if (!failed) await settle(page, surface, loadedBy);
       emit({ kind: "walkthrough", surface, ok: !failed, ...(failed ?? {}) });
       await page.close();
-      await own?.close();
+      await own.close();
     });
   }
 });
+
+// Move the pointer to the middle of a target, scrolled into view, in the steps
+// the recorder glides in. A target with no box (hidden) is left to the action's
+// own wait to report.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function glide(page: Page, el: any) {
+  await el.scrollIntoViewIfNeeded({ timeout: STEP_TIMEOUT });
+  const box = await el.boundingBox();
+  if (box) await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 12 });
+}
 
 // One walkthrough step at machine speed: the recorder's actions without its
 // pacing, cursor or captions.
@@ -250,6 +268,11 @@ async function replay(page: Page, step: any) {
       return;
   }
   const el = locate(page, step.target);
+  // The pointer goes to the target first, as the recorder's cursor does: what
+  // the pointer rested on (a tooltip over the button just pressed) closes as it
+  // leaves, where a click that waits for its target to be uncovered would wait
+  // on a tooltip the still pointer keeps open (#3077).
+  if (step.kind === "click" || step.kind === "hover") await glide(page, el);
   if (step.kind === "click") await el.click({ timeout: STEP_TIMEOUT });
   else if (step.kind === "hover") await el.hover({ timeout: STEP_TIMEOUT });
   else if (step.kind === "type") {
