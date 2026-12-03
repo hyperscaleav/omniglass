@@ -346,8 +346,13 @@ A grant is refused (403) unless the granter's own **all-scope** permissions cove
 (`rbac.Set.Covers`, pattern subsumption)
 ([ADR-0013](/architecture/decisions/#adr-0013-a-grant-cannot-confer-capabilities-the-granter-lacks)).
 No partial wildcard covers `>`, so an admin cannot grant owner, and a capability held only through a
-narrower grant cannot be conferred fleet-wide. Users, roles and grants are governed only by all-scope
-grants: a scoped admin gets no IAM.
+narrower grant cannot be conferred fleet-wide. The role is measured as the write reads it, by name or,
+named by its uuid, as that exact row with what it inherits, so a uuid is never a way around the check.
+Users, roles and grants are governed only by all-scope grants: a scoped admin gets no IAM.
+
+A grant names its role exactly ([ADR-0318](/architecture/decisions/#adr-0318-every-catalog-key-is-a-namespace-and-a-key)):
+a bare role name reaches the one row `local` or `og` holds, and a name both hold is refused with a
+409 that names both rows and their uuids, never a grant of either. Name the one you mean by its uuid.
 
 ## Enforcement: where each check lives
 

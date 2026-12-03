@@ -57,8 +57,9 @@ refs: [318, 1431, 1432, 1433, 1434, 1307, 144, 1447]
     and `og` hold reaches neither, so its holders lose the role, never gain the wrong one; operators
     have no role-create path yet, and exact role references come with one), and severity levels are
     overridden, never shadowed, keeping names and ranks unique install-wide.
-  - **Divergences, logged:** a grant naming an ambiguous role is refused as an unknown role (422)
-    rather than the ruling's 409 naming both, since operators cannot create a role yet; a shipped
+  - **Divergences, logged:** part one refused a grant naming an ambiguous role as an unknown role
+    (422) rather than the ruling's 409 naming both, since operators cannot create a role yet (#1434
+    builds the 409, below); a shipped
     rule or command type is validated against `og` at seed, but at run time follows the search path
     like every reader, so a rule on a shadowed key judges the operator's series; and which command types
     target a key matches any row of its name, since a shipped command type's target is pinned in
@@ -71,10 +72,11 @@ refs: [318, 1431, 1432, 1433, 1434, 1307, 144, 1447]
   - **An operator's own create or rename never takes a name `og` holds** (a trigger raises the
     name's unique violation, as before): a shadow arises only from a release.
   - **Every catalog route addresses a key as `{namespace}/{key}`** (#1434, slice 4, with #1433 and
-    #1457 in one rollup): the 18 catalogs' item, child and custom-method routes take the namespace as
+    #1457 in one rollup): every catalog's item, child and custom-method routes take the namespace as
     its own segment (`/metric-types/og/icmp-rtt-avg`, `/products/local/panel/metrics/og/rtt`,
     `/calc-rules/local/mean:rename`), so `og/x` and `local/x` each answer their own URL and the
-    single-segment item route is gone. The API edge resolves each pair once (`catalogKeyed`, attached
+    single-segment item route is gone (roles and secret types are listed whole and have no item
+    route). The API edge resolves each pair once (`catalogKeyed`, attached
     by `gated` after the permission check, through `ResolveCatalogKey`) into the ref that reaches
     exactly that row: its name where the search path reaches it, else its uuid, so the handlers and
     storage never parse a joined string. A uuid in the key segment answers only under its row's
@@ -91,3 +93,12 @@ refs: [318, 1431, 1432, 1433, 1434, 1307, 144, 1447]
     namespace and flags `BareInEffect` where that row is also the bare name's, which the rule marks,
     the evaluator and command settlement read; a row deleted after the kept catalog was read refuses
     the sample rather than the search path landing it elsewhere.
+  - **A grant names its role exactly** (#1434): a grant naming a bare role both `local` and `og`
+    hold is a 409 naming both rows and their uuids, on a user and a group alike, closing part one's
+    422 divergence; the exact reference is the role's uuid. The escalation guard measures the row a
+    uuid names (its permissions and what it inherits), the same row the write reads, where it had
+    measured a uuid as the empty set.
+  - **The console renders and opens a catalog row as `namespace/key`** (#1434): every catalog list
+    prints a row's identifier as its address and its blade names it the same way, a list opens a row
+    by that address, and a link naming only the bare key reads it along the search path, local
+    before og. A contract line reaches the row it binds by uuid.
