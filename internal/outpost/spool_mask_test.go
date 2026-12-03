@@ -128,3 +128,29 @@ func TestSpoolMasksOnlyTheTasksOwnSecrets(t *testing.T) {
 		t.Errorf("an unmasked task's event payload changed: %s", got.GetEvents()[0].GetPayload())
 	}
 }
+
+// A secret that is also a word inside the driver's own name (a lab camera's
+// password is its vendor's slug) masks the secret, never the name: the
+// collection-failed message an operator reads still says which driver failed
+// (#3073), while the same value echoed by the component is still masked.
+func TestSpoolKeepsADriversNameWhileMaskingASecretInsideIt(t *testing.T) {
+	t.Parallel()
+	pub := &capturePublisher{}
+	s := newTelemetrySpool("og.v1.outpost.telemetry", "edge", pub.publish)
+	task := collection.TaskSpec{ID: "task-1", Mask: []string{"kestrel"},
+		Spec: json.RawMessage(`{"driver":"kestrel-gaze-api","function":"camera","emits":[]}`)}
+	s.setMasks([]collection.TaskSpec{task})
+
+	cause := errors.New("collection: driver poll kestrel-gaze-api/camera: login refused for admin:kestrel")
+	if err := s.add(collectionFailedGroup("task-1", cause)); err != nil {
+		t.Fatal(err)
+	}
+	s.flush()
+	waitIdle(t, s)
+
+	got := pub.sent[0].GetGroups()[0].GetEvents()[0].GetMessage()
+	want := "collection: driver poll kestrel-gaze-api/camera: login refused for admin:" + redact.Mask
+	if got != want {
+		t.Errorf("message = %q\nwant      %q", got, want)
+	}
+}
