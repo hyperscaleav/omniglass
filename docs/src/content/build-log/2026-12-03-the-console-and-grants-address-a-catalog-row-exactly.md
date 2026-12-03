@@ -20,6 +20,15 @@ and their uuids, on a user grant and a group grant alike, where part one answere
 guard now measures a role named by its uuid as that exact row; it had flattened a uuid through an
 index keyed by name, to the empty set, so any uuid passed the cover check.
 
+Driving a shipped row that an operator's row shadows, on the lab and in a sweep test across every
+catalog, found the reads the edge's uuid did not reach: a contract line binding a shadowed og key
+(a 500) and a shadowed og event rule (a 404) now read it as that row. The edge resolves an action
+rule among the fleet's rules only, so a personal rule is never a fleet route's address. The CLI
+reads a bare name on a catalog with no item read (component, system and location types) through
+its list. A qualified sample's "judge it as bare" flag is held to the catalog inside the landing
+transaction, so a stale ingest catalog never has a shadowed og sample judged by the operator's
+rules (#1457).
+
 Tests: `TestAGrantNamingABareRoleBothNamespacesHoldIsAConflictNamingBoth` and
 `TestAGrantNamingARoleByUUIDIsHeldToTheGrantersCover` (`internal/api`); `catalog_key.test.ts`, the
 Metrics page's two-namespace cases and the contract editor's shadowed-line case (`web`).
