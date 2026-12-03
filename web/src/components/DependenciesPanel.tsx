@@ -293,7 +293,6 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
                   class="input input-bordered input-sm w-28 font-data"
                   placeholder="Port (optional)"
                   aria-label="Port"
-                  title="The upstream's port this component is plugged into, as its port table names it (ge3). Leave it empty for a gateway."
                   value={port()}
                   onInput={(e) => setPort(e.currentTarget.value)}
                 />
@@ -369,7 +368,7 @@ export default function DependenciesPanel(props: { component: string; canUpdate:
                             const w = evidenceWords(e);
                             return (
                               <li class="flex items-baseline gap-1.5">
-                                <span class="badge badge-ghost badge-xs font-data" title={`${e.table} row ${e.row}, ${e.field}`}>{w.source}</span>
+                                <Tooltip as="span" tabIndex={0} class="badge badge-ghost badge-xs font-data" content={`${e.table} row ${e.row}, ${e.field}`}>{w.source}</Tooltip>
                                 <span>{w.words}</span>
                               </li>
                             );
