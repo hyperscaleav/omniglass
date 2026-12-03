@@ -1,7 +1,7 @@
 // Package lab is `omniglass lab run`: one command that brings up a working
 // omniglass on Docker, as one compose project of three containers (Postgres,
 // the server, and an edge outpost running the simulator in process) serving the
-// seeded dev fleet, and tears it down on Ctrl-C.
+// simulated world, and tears it down on Ctrl-C.
 //
 // It has two parts. The planner (this file) is pure: it turns the options
 // into a project spec, every service, image, network, volume, capability,

@@ -180,12 +180,37 @@ func TestTrainingSceneLandsTheInventory(t *testing.T) {
 		t.Fatal(err)
 	}
 	labels := map[string]bool{}
+	byLabel := map[string]storage.Endpoint{}
 	for _, e := range eps {
 		labels[e.Label] = true
+		byLabel[e.Label] = e
 	}
 	for _, l := range []string{"Panel console", "Panel SSH", "Panel SNMP", "Panel ping", "Panel web", "Display web admin"} {
 		if !labels[l] {
 			t.Errorf("no endpoint %q", l)
+		}
+	}
+	// The planted credential faults the walkthroughs fix (fix-a-rejected-session,
+	// trust-a-changed-host-key, the gated SNMP probe) carry the driver and the
+	// input each lesson reads; a typo in the scene would otherwise surface only
+	// as a broken recording.
+	for label, want := range map[string]struct{ driver, input string }{
+		"Panel console": {"newtron-nvp-telnet", "sim-panel-login"},
+		"Panel SSH":     {"newtron-nvp-ssh", "sim-panel-login-rotated"},
+		"Panel SNMP":    {"snmp-generic", "sim-snmp-revoked"},
+	} {
+		e, ok := byLabel[label]
+		if !ok {
+			continue
+		}
+		if e.Driver == nil || *e.Driver != want.driver {
+			t.Errorf("%s: driver %v, want %s", label, e.Driver, want.driver)
+		}
+		if !strings.Contains(string(e.Inputs), want.input) {
+			t.Errorf("%s: inputs %s do not name %s", label, e.Inputs, want.input)
+		}
+		if e.Outpost == nil || *e.Outpost == "" {
+			t.Errorf("%s: placed on no outpost", label)
 		}
 	}
 }

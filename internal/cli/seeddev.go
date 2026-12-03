@@ -59,7 +59,7 @@ func newSeedDevCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&f.simFleet, "sim-fleet", true, "wire the simulated fleet: addresses and endpoints for every component the simulator serves, on the outpost that collects it (a lab's outpost collects from them)")
 	cmd.Flags().IntVar(&f.simPortOffset, "sim-port-offset", 0, "the lift the simulator applies to ports below 1024, which the simulated fleet's endpoints target: 0 for one that binds the real ports (in a container, as the lab's does), or the --port-offset of a simulator run unprivileged on a host")
-	cmd.Flags().StringVar(&f.scenario, "scenario", lab.DefaultScenario, "the world or fleet to seed (see above)")
+	cmd.Flags().StringVar(&f.scenario, "scenario", lab.DefaultScenario, "the scenario to seed: a scale lab scenario, or empty")
 	cmd.Flags().IntVar(&f.systems, "systems", 0, fmt.Sprintf("the size a scale lab scenario resolves to; 0 is %d", lab.DefaultSystems))
 	cmd.Flags().StringVar(&f.scene, "scene", lab.DefaultScene, "the scene to layer onto a scale lab scenario's world ("+strings.Join(labscenario.SceneNames(), ", ")+"); empty for none")
 	return cmd

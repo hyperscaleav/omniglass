@@ -364,7 +364,7 @@ func TestIngestFootprint(t *testing.T) {
 		t.Fatalf("wal diff: %v", err)
 	}
 
-	t.Logf("ingest footprint, standard mix, dev scenario, %d tasks x %d ticks = %d batches of %d groups, %d observations",
+	t.Logf("ingest footprint, standard mix, empty scenario, %d tasks x %d ticks = %d batches of %d groups, %d observations",
 		len(f.tasks), footprintTicks, batches, len(f.tasks), observations)
 	t.Logf("  statements per batch     %8.2f", float64(statements)/float64(batches))
 	t.Logf("  metric rows per obs      %8.3f  (%d rows for %d metric observations)", float64(metricRows)/float64(checks*metricsPerBatch), metricRows, checks*metricsPerBatch)

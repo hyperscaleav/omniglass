@@ -13,8 +13,7 @@ import (
 )
 
 // A lab's outside actors (#1743) are declared by its scenario, as its
-// devices are: a scale scenario's pushers per site, the dev fleet's in its
-// fixtures. Each run mints every declared pusher a token, the way it mints
+// devices are: a scale scenario's pushers per site. Each run mints every declared pusher a token, the way it mints
 // each outpost one: the plaintext goes to the emulator on the pusher's outpost,
 // the hash and prefix to the seed, which grants the pusher's user its
 // systems and sets the credential. One path for both lab kinds.

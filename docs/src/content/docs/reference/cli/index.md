@@ -5723,7 +5723,7 @@ By default it seeds the lab's one world (ADR-2863): the corporate scenario at 20
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--scenario` | string | `corporate` | the world or fleet to seed (see above) |
+| `--scenario` | string | `corporate` | the scenario to seed: a scale lab scenario, or empty |
 | `--scene` | string | `training` | the scene to layer onto a scale lab scenario's world (training); empty for none |
 | `--sim-fleet` | bool | `true` | wire the simulated fleet: addresses and endpoints for every component the simulator serves, on the outpost that collects it (a lab's outpost collects from them) |
 | `--sim-port-offset` | int | `0` | the lift the simulator applies to ports below 1024, which the simulated fleet's endpoints target: 0 for one that binds the real ports (in a container, as the lab's does), or the --port-offset of a simulator run unprivileged on a host |

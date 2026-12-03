@@ -573,7 +573,7 @@ on top of the estimate, since they fill as the lab reads. Checkpoints spread to 
 of WAL, compressed, so leave that much disk free for the lab's volume beside its data. The learner's lab runs the image's stock Postgres, which is plenty for
 the fleet it simulates.
 
-**Each outpost runs capped** (#1892), like the empty lab's single outpost in the [topology table](#what-runs-with-which-privilege):
+**Each outpost runs capped** (#1892), like each site outpost in the [topology table](#what-runs-with-which-privilege):
 one CPU, an edge box's share, so on a cgroup v2 host (Docker's default) every outpost sizes its
 [lane pool](/architecture/outposts/#sizing-the-pool) to the same 23 lanes, and a run on a large machine
 measures the same parallelism as one on a laptop. Its memory cap is twice the model's figure for its
