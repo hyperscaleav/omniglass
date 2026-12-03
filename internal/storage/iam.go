@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/auth"
@@ -1313,6 +1314,48 @@ var (
 	ErrBadScope      = errors.New("storage: invalid scope for a grant")
 )
 
+// ErrAmbiguousRole refuses a grant naming a bare role that both the
+// operator's local and the platform's og namespace hold (#1434, the #318
+// ruling): a role refuses ambiguity rather than shadow, so the grant must name
+// the row exactly, by its uuid. Rows are each held row's namespace/name and
+// uuid, local first. The API answers it 409.
+type ErrAmbiguousRole struct {
+	Name string
+	Rows []string
+}
+
+func (e *ErrAmbiguousRole) Error() string {
+	return fmt.Sprintf("role %s is held by both %s; name the one you mean by its uuid", e.Name, strings.Join(e.Rows, " and "))
+}
+
+// refuseAmbiguousRole is ErrAmbiguousRole for a bare role name both local and
+// og hold; a uuid, or a name at most one of them holds, passes.
+func refuseAmbiguousRole(ctx context.Context, q querier, ref string) error {
+	if isUUID(ref) {
+		return nil
+	}
+	rows, err := q.Query(ctx, `select namespace, id::text from role where name = $1 and namespace in ('local', 'og') order by namespace`, ref)
+	if err != nil {
+		return fmt.Errorf("storage: read role %q: %w", ref, err)
+	}
+	defer rows.Close()
+	var held []string
+	for rows.Next() {
+		var ns, id string
+		if err := rows.Scan(&ns, &id); err != nil {
+			return fmt.Errorf("storage: scan role: %w", err)
+		}
+		held = append(held, fmt.Sprintf("%s/%s (%s)", ns, ref, id))
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(held) > 1 {
+		return &ErrAmbiguousRole{Name: ref, Rows: held}
+	}
+	return nil
+}
+
 // GrantSpec is a role x scope to assign to a user. ScopeID is empty for the
 // "all" scope; for any other kind it names the scope root.
 type GrantSpec struct {
@@ -1359,6 +1402,9 @@ func (p *PG) CreateGrant(ctx context.Context, actorID, userID string, spec Grant
 		}
 	}
 
+	if err := refuseAmbiguousRole(ctx, tx, spec.Role); err != nil {
+		return nil, err
+	}
 	var gid string
 	err = tx.QueryRow(ctx,
 		`insert into user_grant (user_id, role_id, scope_kind, scope_id, scope_op) values ($1, (select id from `+refRows("role", spec.Role)+` role where `+catalogRefCol(spec.Role)+` = $2), $3, $4, $5) returning id`,

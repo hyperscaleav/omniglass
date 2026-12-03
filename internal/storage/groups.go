@@ -504,6 +504,9 @@ func (p *PG) CreateGroupGrant(ctx context.Context, actorID, groupRef string, spe
 		}
 	}
 
+	if err := refuseAmbiguousRole(ctx, tx, spec.Role); err != nil {
+		return nil, err
+	}
 	var gid string
 	err = tx.QueryRow(ctx,
 		`insert into user_grant (group_id, role_id, scope_kind, scope_id, scope_op) values ($1, (select id from `+refRows("role", spec.Role)+` role where `+catalogRefCol(spec.Role)+` = $2), $3, $4, $5) returning id`,
