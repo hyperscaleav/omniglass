@@ -59,7 +59,7 @@ export default function SegmentedControl(props: SegmentedControlProps) {
               class="tab relative has-[input:focus-visible]:ring-1 has-[input:focus-visible]:ring-primary/60"
               classList={{
                 "tab-active !bg-[color-mix(in_oklch,var(--color-base-content)_16%,transparent)] !text-base-content !shadow-sm ring-1 ring-[color-mix(in_oklch,var(--color-base-content)_24%,transparent)]": props.value === o.value,
-                "text-muted hover:!text-base-content": props.value !== o.value,
+                "text-muted [&:not([data-disabled])]:hover:!text-base-content": props.value !== o.value,
               }}
             >
               {/* The radio covers its segment, transparent, instead of being
