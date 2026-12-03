@@ -140,6 +140,12 @@ fleet: {
     component_id: uuid {constraint: foreign_key}
     upstream_id: uuid {constraint: foreign_key}
   }
+  dependency_proposal: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    component_id: uuid {constraint: foreign_key}
+    upstream_id: uuid {constraint: foreign_key}
+  }
   endpoint: {
     shape: sql_table
     id: uuid {constraint: primary_key}
@@ -709,6 +715,8 @@ fleet.component.parent_id -> fleet.component.id
 fleet.component.product_id -> catalog.product.id
 fleet.component_dependency.component_id -> fleet.component.id
 fleet.component_dependency.upstream_id -> fleet.component.id
+fleet.dependency_proposal.component_id -> fleet.component.id
+fleet.dependency_proposal.upstream_id -> fleet.component.id
 fleet.endpoint.component -> fleet.component.id
 fleet.endpoint.driver_id -> catalog.driver.id
 fleet.endpoint.outpost_id -> collection.outpost.user_id

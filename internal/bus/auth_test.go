@@ -42,6 +42,9 @@ func (f fakeStore) ReconcileEventRules(context.Context, *storage.RuleReconcileSt
 func (f fakeStore) EndTableInstances(context.Context, time.Time) (storage.TableInstanceEnds, error) {
 	return storage.TableInstanceEnds{}, nil
 }
+func (f fakeStore) DiscoverSwitchPorts(context.Context, time.Time) (storage.DependencyDiscovery, error) {
+	return storage.DependencyDiscovery{}, nil
+}
 func (f fakeStore) OutpostSimDevices(context.Context, string, scope.Set) ([]storage.SimDevice, error) {
 	return nil, nil
 }

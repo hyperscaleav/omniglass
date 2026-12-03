@@ -1,5 +1,25 @@
 components:
   schemas:
+    AcceptDependencyProposalOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/AcceptDependencyProposalOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        dependency:
+          $ref: "#/components/schemas/ComponentDependencyBody"
+          description: "The edge as now declared: recorded, or the existing edge of the kind between the two components moved to the proposed port or outlet"
+        proposal:
+          $ref: "#/components/schemas/DependencyProposalBody"
+          description: The proposal, now accepted
+      required:
+        - proposal
+        - dependency
+      type: object
     AcceptedStruct:
       additionalProperties: false
       properties:
@@ -2264,7 +2284,7 @@ components:
           format: date-time
           type: string
         kind:
-          description: "How it depends: power (fed from an outlet of the upstream, a PDU), host (hosted by the upstream, a codec and the peripheral it reboots, a chassis and its line card) or path (reached through the upstream, a gateway)"
+          description: "How it depends: power (fed from an outlet of the upstream, a PDU), host (hosted by the upstream, a codec and the peripheral it reboots, a chassis and its line card) or path (reached through the upstream, a gateway or the network switch it is plugged into)"
           enum:
             - power
             - host
@@ -2272,6 +2292,16 @@ components:
           type: string
         outlet:
           description: The upstream's outlet that feeds the component; set on a power edge only
+          type: string
+        port:
+          description: The upstream's port the component is plugged into, as the upstream's port table names it (ge3); set on a path edge that names one, absent otherwise
+          type: string
+        port_state:
+          description: "The port's link as the upstream last reported it (its link-state of that port): down explains the component being dark, the way an outlet switched off does; unknown while the upstream reports none. Present when port is"
+          enum:
+            - up
+            - down
+            - unknown
           type: string
         upstream:
           description: Name of the component it depends on
@@ -2725,6 +2755,12 @@ components:
           description: "The upstream's outlet that feeds this component: required on a power edge, refused on any other"
           examples:
             - "3"
+          maxLength: 64
+          type: string
+        port:
+          description: "The upstream's port this component is plugged into, as the upstream's port table names it (ge3): optional on a path edge, refused on any other. A port the upstream reports down explains this component"
+          examples:
+            - ge3
           maxLength: 64
           type: string
         upstream:
@@ -4457,6 +4493,86 @@ components:
             - https://example.com/errors/example
           format: uri
           type: string
+      type: object
+    DependencyProposalBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/DependencyProposalBody.json
+          format: uri
+          readOnly: true
+          type: string
+        component:
+          description: Name of the component that would depend on the upstream
+          type: string
+        component_id:
+          description: The dependent component's uuid
+          type: string
+        decided_at:
+          description: When an operator accepted or dismissed it; absent while open
+          format: date-time
+          type: string
+        evidence:
+          description: The table entries behind the proposal, each with the port it puts the component on
+          items:
+            $ref: "#/components/schemas/ProposalEvidenceBody"
+          type:
+            - array
+            - "null"
+        id:
+          description: The proposal's uuid, the address its :accept and :dismiss take
+          type: string
+        kind:
+          description: "The kind of edge proposed: path, for a switch port"
+          enum:
+            - power
+            - host
+            - path
+          type: string
+        observed_at:
+          description: When the source last found it in the tables
+          format: date-time
+          type: string
+        outlet:
+          description: The outlet the proposed edge names, on a power edge
+          type: string
+        port:
+          description: The upstream's port the proposed edge names, on a path edge
+          type: string
+        proposed_at:
+          description: When the source first proposed it
+          format: date-time
+          type: string
+        source:
+          description: "What proposed it: switch-tables, the upstream's LLDP neighbor and forwarding tables"
+          type: string
+        state:
+          description: "open (waiting for an operator; its source withdraws it once it no longer finds it), accepted (made the declared edge) or dismissed (turned down: the same edge is not proposed again)"
+          enum:
+            - open
+            - accepted
+            - dismissed
+          type: string
+        upstream:
+          description: Name of the component it would depend on (the switch)
+          type: string
+        upstream_id:
+          description: The upstream component's uuid
+          type: string
+      required:
+        - id
+        - component
+        - component_id
+        - upstream
+        - upstream_id
+        - kind
+        - source
+        - state
+        - evidence
+        - proposed_at
+        - observed_at
       type: object
     DisruptiveWhenBody:
       additionalProperties: false
@@ -6894,6 +7010,26 @@ components:
       required:
         - components
         - total
+      type: object
+    ListDependencyProposalsOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/ListDependencyProposalsOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        proposals:
+          description: "The proposals whose both ends the caller may read: open first, then by upstream, port and dependent"
+          items:
+            $ref: "#/components/schemas/DependencyProposalBody"
+          type:
+            - array
+            - "null"
+      required:
+        - proposals
       type: object
     ListDriversOutputBody:
       additionalProperties: false
@@ -10530,6 +10666,30 @@ components:
         - owner
         - property
         - samples
+      type: object
+    ProposalEvidenceBody:
+      additionalProperties: false
+      properties:
+        field:
+          description: "The field that matched the component: lldpRemSysName (its name or hostname), lldpRemChassisId or dot1qTpFdbAddress (its MAC address)"
+          type: string
+        port:
+          description: "The port this entry puts the component on. An entry whose port differs from the proposal's disagrees with it: LLDP, the neighbor's own word, names the proposed port"
+          type: string
+        row:
+          description: The entry's row, its index in the table (0.3.1, the LLDP neighbor on local port 3; 1.2.0.0.0.0.1, the address 02:00:00:00:00:01 in filtering database 1)
+          type: string
+        table:
+          description: "The table the entry was read from, in its MIB's name: lldpRemTable (the switch's LLDP neighbors) or dot1qTpFdbTable (the MAC addresses it learned)"
+          type: string
+        value:
+          description: The field's value as the table carries it
+          type: string
+      required:
+        - table
+        - row
+        - field
+        - value
       type: object
     PushEvent:
       additionalProperties: false
@@ -19123,7 +19283,7 @@ paths:
       x-omniglass-permission: command:issue
   /components/{name}/dependencies:
     get:
-      description: "This component's dependency edges both ways: its upstreams (what it depends on) and its dependents (what depends on it), each of kind power (fed from an outlet of the upstream), host (hosted by it) or path (reached through it). A disruptive command follows host edges down from its target and a power command follows the power edges from its outlet, so these edges are what a reboot or an outlet cycle holds; a path edge holds the dependent's in-band endpoints while its upstream's gate is closed. Containment (a component's parent) is a different fact and never appears here. An edge whose other end is outside the caller's component:read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404."
+      description: "This component's dependency edges both ways: its upstreams (what it depends on) and its dependents (what depends on it), each of kind power (fed from an outlet of the upstream), host (hosted by it) or path (reached through it, at a port of it when the edge names one, with the port's link as the upstream last reported it). A disruptive command follows host edges down from its target and a power command follows the power edges from its outlet, so these edges are what a reboot or an outlet cycle holds; a path edge holds the dependent's in-band endpoints while its upstream's gate is closed. Containment (a component's parent) is a different fact and never appears here. An edge whose other end is outside the caller's component:read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404."
       operationId: list-component-dependencies
       parameters:
         - description: Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
@@ -19152,7 +19312,7 @@ paths:
       x-omniglass-mcp: {}
       x-omniglass-permission: component:read
     post:
-      description: "Records that this component depends on the upstream: power (fed from the named outlet of the upstream; the outlet is required on this kind and refused on the others), host (hosted by the upstream, so a reboot of the upstream holds this component's endpoints too) or path (reached through the upstream, so while the upstream's gate is closed on this component's outpost its in-band endpoints are held with an upstream reason naming it). A component never depends on itself, one edge of a kind joins a pair once (a 409 for the second), and an edge whose upstream already depends on this component through edges of the same kind would close a cycle and is a 422. The edge is a fact about the dependent: gated by component:update on it (a dependent the caller reads but cannot write is a 403), with the upstream resolved in the caller's component:read (outside it, a non-disclosing 404)."
+      description: "Records that this component depends on the upstream: power (fed from the named outlet of the upstream; the outlet is required on this kind and refused on the others), host (hosted by the upstream, so a reboot of the upstream holds this component's endpoints too) or path (reached through the upstream, so while the upstream's gate is closed on this component's outpost its in-band endpoints are held with an upstream reason naming it; a path edge may name the upstream's port it is plugged into, refused on any other kind). A component never depends on itself, one edge of a kind joins a pair once (a 409 for the second), and an edge whose upstream already depends on this component through edges of the same kind would close a cycle and is a 422. The edge is a fact about the dependent: gated by component:update on it (a dependent the caller reads but cannot write is a 403), with the upstream resolved in the caller's component:read (outside it, a non-disclosing 404)."
       operationId: create-component-dependency
       parameters:
         - description: Name of the dependent component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
@@ -20520,6 +20680,109 @@ paths:
       summary: Draft the name and label a component create would store
       x-omniglass-conditional-permission: system:update
       x-omniglass-permission: component:create
+  /dependency-proposals:
+    get:
+      description: "The edges a discovery source found evidence for, waiting for an operator or already decided: today, a component plugged into a network switch's port, proposed as a path dependency on the switch at that port from the switch's LLDP neighbor table and forwarding table, with the table entries that say so. A proposal is never applied on its own: :accept records its edge, :dismiss turns it down. Gated by component:read; a proposal is listed only when the caller reads both its dependent and its upstream."
+      operationId: list-dependency-proposals
+      parameters:
+        - description: Only proposals in this state; absent, every state (open first)
+          explode: false
+          in: query
+          name: state
+          schema:
+            description: Only proposals in this state; absent, every state (open first)
+            enum:
+              - open
+              - accepted
+              - dismissed
+            examples:
+              - open
+            type: string
+        - description: Only proposals with this component at either end (the dependent or the upstream), by name, uuid or dotted address
+          explode: false
+          in: query
+          name: component
+          schema:
+            description: Only proposals with this component at either end (the dependent or the upstream), by name, uuid or dotted address
+            examples:
+              - boi-17c-300-sw
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListDependencyProposalsOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List the dependency edges discovery proposes
+      x-omniglass-mcp: {}
+      x-omniglass-permission: component:read
+  /dependency-proposals/{id}:accept:
+    post:
+      description: Records the proposal's edge as a create of the dependency would (the same cycle check), or, when the two components already have an edge of the kind, moves that edge to the proposed port or outlet; the proposal is marked accepted. Both are audited. A decided proposal is a 409. Gated by component:update on the dependent (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404.
+      operationId: accept-dependency-proposal
+      parameters:
+        - description: The proposal's uuid
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The proposal's uuid
+            examples:
+              - 01936b52-8c1e-7a4b-9f3d-2a6c8e0b4d17
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcceptDependencyProposalOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Accept a proposed dependency, making it the declared edge
+      x-omniglass-mcp: {}
+      x-omniglass-permission: component:update
+  /dependency-proposals/{id}:dismiss:
+    post:
+      description: "Turns the proposal down: no edge is written, the proposal stays listed as dismissed, and its source does not propose the same edge again (the component found on another port is a new proposal). Audited. A decided proposal is a 409. Gated by component:update on the dependent (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404."
+      operationId: dismiss-dependency-proposal
+      parameters:
+        - description: The proposal's uuid
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The proposal's uuid
+            examples:
+              - 01936b52-8c1e-7a4b-9f3d-2a6c8e0b4d17
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DependencyProposalBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Dismiss a proposed dependency
+      x-omniglass-mcp: {}
+      x-omniglass-permission: component:update
   /drivers:
     get:
       description: Lists the driver catalog, ordered alphabetically by label. Populates the driver picker on the product form. Gated by driver:read.

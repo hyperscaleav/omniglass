@@ -3,7 +3,7 @@ import { render, fireEvent, waitFor, within, screen } from "@solidjs/testing-lib
 import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import DependenciesPanel from "./DependenciesPanel";
-import { dependenciesKey, type Dependencies, type Dependency } from "../lib/dependencies";
+import { dependenciesKey, proposalsKey, type Dependencies, type Dependency, type Proposal } from "../lib/dependencies";
 import { COMPONENTS_KEY, type Component as Comp } from "../lib/components";
 import { FLEET_VIEW_KEY, type FleetView } from "../lib/fleet";
 import { REACHABILITY_KEY } from "../lib/reachability";
@@ -66,9 +66,10 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
-function mount(opts: { deps?: Dependencies; canUpdate?: boolean; holdBy?: string } = {}) {
+function mount(opts: { deps?: Dependencies; canUpdate?: boolean; canDecide?: boolean; holdBy?: string; proposals?: Proposal[] } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   qc.setQueryData([...dependenciesKey(BAR)], opts.deps ?? trio);
+  qc.setQueryData([...proposalsKey(BAR)], opts.proposals ?? []);
   qc.setQueryData([...COMPONENTS_KEY], comps);
   qc.setQueryData([...FLEET_VIEW_KEY], fleet);
   qc.setQueryData([...REACHABILITY_KEY(BAR)], {
@@ -78,7 +79,7 @@ function mount(opts: { deps?: Dependencies; canUpdate?: boolean; holdBy?: string
   const result = render(() => (
     <QueryClientProvider client={qc}>
       <Router>
-        <Route path="*" component={() => <DependenciesPanel component={BAR} canUpdate={opts.canUpdate ?? true} />} />
+        <Route path="*" component={() => <DependenciesPanel component={BAR} canUpdate={opts.canUpdate ?? true} canDecide={opts.canDecide ?? opts.canUpdate ?? true} />} />
       </Router>
     </QueryClientProvider>
   ));
@@ -266,5 +267,137 @@ describe("DependenciesPanel", () => {
   it("offers no remove on a downstream row: that edge is the dependent's own", () => {
     const q = mount();
     expect(within(q.getByTestId("dep-downstream")).queryByRole("button")).toBeNull();
+  });
+
+  // A switch port (#2875): a path edge names the port the component is
+  // plugged into, and a port the switch reports down explains it.
+  it("shows the port of a path edge, and marks a port the switch reports down", () => {
+    const up = { ...edge("bar-a", "switch-1", "path"), port: "ge3", port_state: "down" } as Dependency;
+    const q = mount({ deps: { ...trio, upstreams: [up] } });
+    const row = within(q.getByTestId("dep-upstream"));
+    expect(row.getByText(/Path · port ge3/)).toBeTruthy();
+    expect(row.getByTestId("dep-port-down").textContent).toContain("port ge3 down");
+  });
+
+  it("marks no port down while the switch reports it up or nothing", () => {
+    const up = { ...edge("bar-a", "switch-1", "path"), port: "ge3", port_state: "unknown" } as Dependency;
+    const q = mount({ deps: { ...trio, upstreams: [up] } });
+    expect(q.queryByTestId("dep-port-down")).toBeNull();
+  });
+
+  it("offers an optional port on a path edge and sends it", async () => {
+    let body: unknown;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input as Request;
+      if (req.method === "POST") {
+        body = await req.json();
+        return json({ ...edge("bar-a", "switch-1", "path"), port: "ge3" }, 201);
+      }
+      return json(trio);
+    });
+    const q = mount();
+    fireEvent.click(q.getByRole("button", { name: "Add upstream" }));
+    fireEvent.change(q.getByLabelText("Upstream component"), { target: { value: SWITCH } });
+    fireEvent.change(q.getByLabelText("Dependency kind"), { target: { value: "path" } });
+    const add = q.getByRole("button", { name: "Add dependency" }) as HTMLButtonElement;
+    expect(add.disabled).toBe(false);
+    fireEvent.input(q.getByLabelText("Port"), { target: { value: "ge3" } });
+    fireEvent.click(add);
+    await waitFor(() => expect(body).toEqual({ upstream: SWITCH, kind: "path", port: "ge3" }));
+  });
+
+  const proposal = (over: Partial<Proposal> = {}): Proposal =>
+    ({
+      id: uuidFor("prop-1"),
+      component: "bar-a",
+      component_id: BAR,
+      upstream: "switch-1",
+      upstream_id: SWITCH,
+      kind: "path",
+      port: "ge1",
+      source: "switch-tables",
+      state: "open",
+      evidence: [
+        { table: "lldpRemTable", row: "0.1.1", field: "lldpRemSysName", value: "bar-a", port: "ge1" },
+        { table: "dot1qTpFdbTable", row: "1.2.0.0.0.0.1", field: "dot1qTpFdbAddress", value: "02:00:00:00:00:01", port: "ge1" },
+      ],
+      proposed_at: new Date(now).toISOString(),
+      observed_at: new Date(now).toISOString(),
+      ...over,
+    }) as Proposal;
+
+  it("lists an open proposal with its evidence, applied to nothing yet", () => {
+    const q = mount({ proposals: [proposal()] });
+    const list = within(q.getByTestId("dep-proposals"));
+    expect(list.getByText(/port ge1/)).toBeTruthy();
+    expect(list.getByText(/names itself bar-a/)).toBeTruthy();
+    expect(list.getByText(/learned this component's MAC address 02:00:00:00:00:01 on ge1/)).toBeTruthy();
+    expect(list.getByRole("link", { name: "Core switch" }).getAttribute("href")).toBe(`/components/${SWITCH}`);
+    // Proposed is not recorded: the upstream list still holds the PDU alone.
+    expect(within(q.getByTestId("dep-upstream")).queryByText("Core switch")).toBeNull();
+  });
+
+  it("flags an entry that puts the component on another port", () => {
+    const p = proposal();
+    p.evidence![1].port = "ge4";
+    const q = mount({ proposals: [p] });
+    expect(within(q.getByTestId("dep-proposals")).getByTestId("dep-proposal-disagrees").textContent).toContain("ge4");
+  });
+
+  it("accepts a proposal, and the edge it records replaces it in the card", async () => {
+    let accepted: string | undefined;
+    const recorded = { ...edge("bar-a", "switch-1", "path"), port: "ge1", port_state: "up" } as Dependency;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input as Request;
+      if (req.method === "POST") {
+        accepted = req.url;
+        return json({ proposal: { ...proposal(), state: "accepted" }, dependency: recorded });
+      }
+      if (req.url.includes("/dependency-proposals")) return json({ proposals: [] });
+      if (req.url.includes("/dependencies")) return json({ ...trio, upstreams: [...trio.upstreams!, recorded] });
+      return json({});
+    });
+    const q = mount({ proposals: [proposal()] });
+    fireEvent.click(within(q.getByTestId("dep-proposals")).getByRole("button", { name: "Accept Video bar A on Core switch port ge1" }));
+    await waitFor(() => expect(accepted).toBeTruthy());
+    expect(decodeURIComponent(accepted!)).toContain(`/dependency-proposals/${uuidFor("prop-1")}:accept`);
+    await waitFor(() => expect(q.queryByTestId("dep-proposals")).toBeNull());
+    expect(within(q.getByTestId("dep-upstream")).getByRole("link", { name: "Core switch" })).toBeTruthy();
+  });
+
+  it("dismisses a proposal, recording no edge", async () => {
+    let dismissed: string | undefined;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input as Request;
+      if (req.method === "POST") {
+        dismissed = req.url;
+        return json({ ...proposal(), state: "dismissed" });
+      }
+      if (req.url.includes("/dependency-proposals")) return json({ proposals: [] });
+      return json(trio);
+    });
+    const q = mount({ proposals: [proposal()] });
+    fireEvent.click(within(q.getByTestId("dep-proposals")).getByRole("button", { name: "Dismiss Video bar A on Core switch port ge1" }));
+    await waitFor(() => expect(decodeURIComponent(dismissed ?? "")).toContain(":dismiss"));
+    await waitFor(() => expect(q.queryByTestId("dep-proposals")).toBeNull());
+    expect(within(q.getByTestId("dep-upstream")).queryByText("Core switch")).toBeNull();
+  });
+
+  it("shows a refused decision in place and keeps the proposal", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input as Request;
+      if (req.method === "POST") return json({ status: 403, title: "Forbidden", detail: "outside your component:update scope" }, 403);
+      if (req.url.includes("/dependency-proposals")) return json({ proposals: [proposal()] });
+      return json(trio);
+    });
+    const q = mount({ proposals: [proposal()] });
+    fireEvent.click(within(q.getByTestId("dep-proposals")).getByRole("button", { name: "Accept Video bar A on Core switch port ge1" }));
+    await waitFor(() => expect(within(q.getByTestId("dep-proposals")).getByRole("alert").textContent).toContain("Not allowed"));
+    expect(q.getByTestId("dep-proposals")).toBeTruthy();
+  });
+
+  it("shows proposals read-only to a viewer who cannot decide them", () => {
+    const q = mount({ canUpdate: false, canDecide: false, proposals: [proposal()] });
+    expect(within(q.getByTestId("dep-proposals")).queryByRole("button")).toBeNull();
   });
 });
