@@ -24,6 +24,16 @@ describe("FlatTable", () => {
     expect(screen.getByTestId("v-a").parentElement).toHaveClass("font-data");
   });
 
+  it("draws a column's own header content where it has one, reactive to what it reads (#3094)", () => {
+    const [at, setAt] = createSignal<string | undefined>(undefined);
+    const cols = [columns[0], { ...columns[1], label: "Trend", head: () => <span data-testid="trend-head">Trend{at() ? ` · ${at()}` : ""}</span> }];
+    render(() => <FlatTable columns={cols} rows={[{ id: "a", v: 1 }]} />);
+    expect(screen.getByTestId("trend-head").textContent).toBe("Trend");
+    setAt("05:43:25 PM");
+    expect(screen.getByTestId("trend-head").textContent).toBe("Trend · 05:43:25 PM");
+    expect(screen.getAllByRole("columnheader")[1]).toContainElement(screen.getByTestId("trend-head"));
+  });
+
   it("draws a heading row across every column for a group", () => {
     const rows: R[] = [{ id: "g", v: 0, head: "Ports · 2" }, { id: "a", v: 1 }];
     render(() => <FlatTable columns={columns} rows={rows} heading={(r) => (r.head ? { label: r.head, level: 1 } : undefined)} trailing={() => <span />} />);
