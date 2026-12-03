@@ -379,8 +379,33 @@ func TestTheDashboardRatesEachRoomsHealthAndNamesItsPeripherals(t *testing.T) {
 	if a := d["sys-a"]; a["health"] != "warning" || fmt.Sprint(a["issues"]) != "[Selected camera has disconnected Room Controller disconnected]" {
 		t.Errorf("sys-a with its controller and camera down reads %v %v", a["health"], a["issues"])
 	}
-	if b := d["sys-b"]; b["health"] != "critical" || fmt.Sprint(b["issues"]) != "[Room is offline]" || b["status"] != "Offline" {
+	if b := d["sys-b"]; b["health"] != "critical" || fmt.Sprint(b["issues"]) != "[Room is offline Scheduling Display disconnected]" || b["status"] != "Offline" {
 		t.Errorf("an offline room reads %v %v %v", b["health"], b["issues"], b["status"])
+	}
+}
+
+// An offline room keeps the issues it had (#2865 review): the room's own issue
+// leads, a camera still unplugged stays an issue, so the camera reads disconnected
+// throughout and no clearing is posted for a camera that never came back.
+func TestAnOfflineRoomKeepsTheIssuesItHad(t *testing.T) {
+	f := spectest.NewFake(Spec(), Name)
+	f.RoomsRead = healthWorld(map[string]bool{})
+	runCalendar(f)
+	call(t, f, "POST /api/webhooks", `{"url": "https://hooks.example/ucc", "scheme": "hmac", "secret": "k"}`)
+	f.RoomsRead = healthWorld(map[string]bool{}, "dev-cam")
+	runCalendar(f)
+	f.RoomsRead = healthWorld(map[string]bool{"sys-a": true}, "dev-cam", "dev-bar")
+	runCalendar(f)
+	if a := dashboardOf(t, f)["sys-a"]; fmt.Sprint(a["issues"]) != "[Room is offline Selected camera has disconnected]" || a["health"] != "critical" {
+		t.Errorf("the offline room reads %v %v", a["health"], a["issues"])
+	}
+	for _, p := range f.Posts {
+		if strings.Contains(string(p.Body), "reconnected") {
+			t.Errorf("a clearing was posted for a camera still unplugged: %s", p.Body)
+		}
+	}
+	if len(f.Posts) != 2 {
+		t.Errorf("posts = %d, want the camera's issue and the room's", len(f.Posts))
 	}
 }
 
@@ -502,7 +527,6 @@ func (listing) Listed() []spec.ListedComponent {
 func TestTheComponentListMergesTheWorldAndWhatThePlatformHolds(t *testing.T) {
 	f := spectest.NewFake(Spec(), Name)
 	call(t, f, "POST /api/devices/status", `{"device": "hq-reported", "room": "sys-a", "status": "offline"}`)
-	_ = f.Write("status.devices.hq-reported.type", "bar")
 	_ = f.Write("status.devices.hq-mic.type", "microphone")
 	f.RoomsRead = listing{}
 	res := route(t, "GET /api/devices").Handle(f, spec.HTTPRequest{Query: map[string]string{"page_size": "3"}})

@@ -43,7 +43,8 @@ func DeviceID(name string) string {
 
 // platformDeviceTypes is the kind a meeting platform lists a device as, by the
 // component type of its product (a type within it counts): the codec, bar,
-// controller, scheduling panel, camera and microphone a real account manages.
+// controller, scheduling panel, camera and microphone a platform knows in a room,
+// of which PlatformManages are its managed devices and the rest its peripherals.
 // A display, an amplifier or a power strip is no part of its account.
 var platformDeviceTypes = []struct{ componentType, kind string }{
 	{"codec", "codec"},

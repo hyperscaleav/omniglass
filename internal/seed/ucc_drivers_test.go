@@ -279,6 +279,29 @@ func TestTheShippedDriverReadsThePlatformsDashboard(t *testing.T) {
 	}
 }
 
+// TestTheShippedDashboardReadsIssuesAndDisconnections drives the shipped dashboard
+// poll's regexes over a room the platform lists issues for (#2865 review): the
+// first issue reads as the room's issue, a listed camera disconnection reads the
+// camera disconnected, and a microphone the list does not name reads connected.
+func TestTheShippedDashboardReadsIssuesAndDisconnections(t *testing.T) {
+	poll := pollNamed(t, "ucc-rooms", "dashboard")
+	fn := bake(poll.Name, poll.Records, poll.Identity, poll.Emits)
+	body := []byte(`{"rooms":[{"id":"r","health":"warning","issues":["Room Controller disconnected","Selected camera has disconnected"],` +
+		`"camera":"c","microphone":"m","speaker":"s","live_meeting":{"participants":0,"topic":"","host":""}}],"next_page_token":""}`)
+	got, faults := fn.Interpret(driver.HTTPPayload(body, &poll.Request), time.Now())
+	if len(faults) > 0 {
+		t.Fatalf("faults %v", faults)
+	}
+	read := map[string]string{}
+	for _, s := range got {
+		read[s.Name] = s.Text
+	}
+	if read["platform-issue"] != "Room Controller disconnected" || read["camera-connection"] != "disconnected" ||
+		read["microphone-connection"] != "connected" || read["speaker-connection"] != "connected" || read["platform-health"] != "warning" {
+		t.Errorf("read %v", read)
+	}
+}
+
 // TestTheShippedWebhookReadsARoomIssue pins ucc-webhook's room-issue listener to
 // the reference's alert shape (#2865), read from the reference fixture itself: the
 // room by payload.object.id, the issue as the message, its kind and component as

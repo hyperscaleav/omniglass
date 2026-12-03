@@ -19,6 +19,27 @@ import (
 // what the world lists; the JSON keys are the reference's, so a client of the real
 // API reads them.
 
+// peripheral is the kinds that are a room's peripherals rather than components the
+// platform manages: named on the dashboard, never on the management list.
+var peripheral = map[string]bool{"camera": true, "microphone": true}
+
+// managedKind is how the platform lists a component of this kind, and whether it
+// manages it at all: a peripheral it does not; a kind it has no number for (one a
+// demo reported through the platform's own route with no type) it lists as a room
+// computer.
+func managedKind(kind string) (struct {
+	number int
+	label  string
+}, bool) {
+	if peripheral[kind] {
+		return managed["codec"], false
+	}
+	if k, ok := managed[kind]; ok {
+		return k, true
+	}
+	return managed["codec"], true
+}
+
 // managed is how the platform lists a component it manages: the management
 // list's type number and the type name a room's list of them gives. A camera or a
 // microphone is not managed: it is one of the room's peripherals,
@@ -36,7 +57,7 @@ var managed = map[string]struct {
 // Manages reports whether the platform manages a component of this kind, listing it
 // and having the lab's installer bind it.
 func Manages(kind string) bool {
-	_, ok := managed[kind]
+	_, ok := managedKind(kind)
 	return ok
 }
 
@@ -196,8 +217,10 @@ func roomsFrom(d spec.Component, held map[string]any) []room {
 		if microphone != nil {
 			r.microphone = microphone.name
 		}
+		// An offline room's own issue leads, and the issues it had stay: a
+		// peripheral still unplugged is not cleared by the room going dark.
 		if r.state == "offline" {
-			down = []issueKind{issueOffline}
+			down = append([]issueKind{issueOffline}, down...)
 		}
 		seen := map[string]bool{}
 		for _, k := range down {
@@ -403,7 +426,7 @@ func roomComponentsRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse
 	}
 	out := []roomComponentRecord{}
 	for _, l := range components(d) {
-		kind, isManaged := managed[l.kind]
+		kind, isManaged := managedKind(l.kind)
 		if l.room != rm.id || !isManaged {
 			continue
 		}
@@ -492,7 +515,7 @@ func componentsRoute(d spec.Component, r spec.HTTPRequest) spec.HTTPResponse {
 	var ids []string
 	byID := map[string]managedRecord{}
 	for _, l := range components(d) {
-		kind, ok := managed[l.kind]
+		kind, ok := managedKind(l.kind)
 		if !ok {
 			continue
 		}
