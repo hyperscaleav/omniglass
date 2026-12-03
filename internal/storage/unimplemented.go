@@ -921,7 +921,7 @@ func (UnimplementedGateway) DeleteTagBinding(context.Context, string, string, st
 func (UnimplementedGateway) ListEntityTags(context.Context, string, *string, scope.Set) ([]TagBinding, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) ResolveTags(context.Context, string, string, scope.Set) ([]ResolvedTag, error) {
+func (UnimplementedGateway) ResolveTags(context.Context, string, string, scope.Set, scope.Set) ([]ResolvedTag, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) EffectiveTags(context.Context, string, []string) (map[string]map[string]string, error) {
@@ -1022,7 +1022,7 @@ func (UnimplementedGateway) AssignSlot(context.Context, string, string, string, 
 func (UnimplementedGateway) UnassignSlot(context.Context, string, string, string, string, scope.Set, scope.Set, scope.Set, scope.Set) error {
 	return nil
 }
-func (UnimplementedGateway) SwapPositions(context.Context, string, string, string, int, int, scope.Set, scope.Set) error {
+func (UnimplementedGateway) SwapPositions(context.Context, string, string, string, int, int, scope.Set, scope.Set, scope.Set) error {
 	return nil
 }
 func (UnimplementedGateway) ListSystemSlots(context.Context, string, string) ([]SystemSlot, error) {
@@ -1102,11 +1102,11 @@ func (UnimplementedGateway) RecordServerIdentity(context.Context, string, string
 	return nil
 }
 
-func (UnimplementedGateway) ListSystemEvents(context.Context, string, time.Duration, int, EventFilter) ([]Event, error) {
+func (UnimplementedGateway) ListSystemEvents(context.Context, string, time.Duration, int, EventFilter, scope.Set) ([]Event, error) {
 	return nil, nil
 }
 
-func (UnimplementedGateway) ListSystemAlarms(context.Context, string, AlarmRange, int) ([]Alarm, error) {
+func (UnimplementedGateway) ListSystemAlarms(context.Context, string, AlarmRange, int, scope.Set) ([]Alarm, error) {
 	return nil, nil
 }
 
@@ -1117,7 +1117,7 @@ func (UnimplementedGateway) ListFleetAlarms(context.Context, scope.Set, scope.Se
 func (UnimplementedGateway) ListSystemLogSources(context.Context, string, time.Duration) ([]string, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) ListSystemLogs(context.Context, string, time.Duration, int, LogFilter) ([]LogLine, error) {
+func (UnimplementedGateway) ListSystemLogs(context.Context, string, time.Duration, int, LogFilter, scope.Set) ([]LogLine, error) {
 	return nil, nil
 }
 

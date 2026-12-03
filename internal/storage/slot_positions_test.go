@@ -151,7 +151,7 @@ func TestSwapIsAtomic(t *testing.T) {
 		t.Fatalf("before swap = %v, want [first second]", got)
 	}
 
-	if err := gw.SwapPositions(ctx, "", "swap-sys", "table-mic", 1, 2, all, all); err != nil {
+	if err := gw.SwapPositions(ctx, "", "swap-sys", "table-mic", 1, 2, all, all, all); err != nil {
 		t.Fatalf("swap positions: %v", err)
 	}
 	slots, err = gw.EffectiveSlots(ctx, "swap-sys", all, all)
@@ -163,7 +163,7 @@ func TestSwapIsAtomic(t *testing.T) {
 	}
 
 	// A position nobody holds is a not-found, not a silent no-op.
-	if err := gw.SwapPositions(ctx, "", "swap-sys", "table-mic", 1, 99, all, all); err == nil {
+	if err := gw.SwapPositions(ctx, "", "swap-sys", "table-mic", 1, 99, all, all, all); err == nil {
 		t.Fatal("swap against an unoccupied position succeeded, want ErrAssignmentMissing")
 	}
 }

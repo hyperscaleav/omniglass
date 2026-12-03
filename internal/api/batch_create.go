@@ -154,8 +154,13 @@ func registerBatchCreateRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 		for _, l := range made {
 			minted[l.ID] = true
 		}
+		rel, err := a.relatedReadsFor(ctx, gw, locationRelated(made...))
+		if err != nil {
+			return nil, err
+		}
+		rel = rel.minted("location", minted)
 		for _, l := range made {
-			b := toLocationBody(l)
+			b := rel.locationBody(l)
 			if in.Body.ValidateOnly {
 				dryIDs(minted, &b.ID, &b.ParentID)
 			}
@@ -195,8 +200,13 @@ func registerBatchCreateRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 		for _, s := range made {
 			minted[s.ID] = true
 		}
+		rel, err := a.relatedReadsFor(ctx, gw, systemRelated(made...))
+		if err != nil {
+			return nil, err
+		}
+		rel = rel.minted("system", minted)
 		for _, s := range made {
-			b := toSystemBody(s)
+			b := rel.systemBody(s)
 			if in.Body.ValidateOnly {
 				dryIDs(minted, &b.ID, &b.ParentID)
 			}
@@ -243,8 +253,13 @@ func registerBatchCreateRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 		for _, c := range made {
 			minted[c.ID] = true
 		}
+		rel, err := a.relatedReadsFor(ctx, gw, componentRelated(made...))
+		if err != nil {
+			return nil, err
+		}
+		rel = rel.minted("component", minted)
 		for _, c := range made {
-			b := toComponentBody(c)
+			b := rel.componentBody(c)
 			if in.Body.ValidateOnly {
 				dryIDs(minted, &b.ID, &b.ParentID)
 			}

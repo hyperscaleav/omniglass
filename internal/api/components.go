@@ -12,19 +12,20 @@ import (
 )
 
 type componentBody struct {
-	ID            string  `json:"id"`
-	Name          string  `json:"name"`
-	Label         string  `json:"label,omitempty"`
-	ParentID      *string `json:"parent_id,omitempty" doc:"The parent component's id, the canonical handle"`
-	Parent        *string `json:"parent,omitempty" doc:"The parent component's name, for display; absent for a root component"`
-	SystemID      *string `json:"system_id,omitempty" doc:"The primary system's id, the canonical handle"`
-	System        *string `json:"system,omitempty" doc:"Name of the component's primary system, its default when no system is named. A component may belong to several; read /components/{name}/memberships for each one the caller may read."`
-	SystemCount   int     `json:"system_count" doc:"How many systems this component belongs to; more than one means it is shared."`
-	LocationID    *string `json:"location_id,omitempty" doc:"The location's id, the canonical handle"`
-	Location      *string `json:"location,omitempty" doc:"The location's name, for display"`
-	ProductID     *string `json:"product_id,omitempty" doc:"The product (catalog SKU) this component is an instance of, if any; the stable handle that survives a rename."`
-	Product       *string `json:"product,omitempty" doc:"The product's name, for display; the form a body round-trips."`
-	NameGenerated bool    `json:"name_generated" doc:"Whether the platform picked this name (a server-side generator) rather than an operator typing it."`
+	ID               string  `json:"id"`
+	Name             string  `json:"name"`
+	Label            string  `json:"label,omitempty"`
+	ParentID         *string `json:"parent_id,omitempty" doc:"The parent component's id, the canonical handle"`
+	Parent           *string `json:"parent,omitempty" doc:"The parent component's name, for display; absent for a root component, and (with parent_id) where the caller may not read the parent"`
+	SystemID         *string `json:"system_id,omitempty" doc:"The primary system's id, the canonical handle"`
+	System           *string `json:"system,omitempty" doc:"Name of the component's primary system, its default when no system is named. A component may belong to several; read /components/{name}/memberships for each one the caller may read. Absent, with system_id, where the caller may not read the primary system (system:read); system_count still counts it."`
+	SystemCount      int     `json:"system_count" doc:"How many systems this component belongs to; more than one means it is shared."`
+	LocationID       *string `json:"location_id,omitempty" doc:"The location's id, the canonical handle"`
+	Location         *string `json:"location,omitempty" doc:"The location's name, for display; absent, with location_id, where the caller may not read it (location:read)"`
+	LocationWithheld bool    `json:"location_withheld,omitempty" doc:"True when the component is placed at a location the caller may not read, so location and location_id are absent: it has a location of its own, and none is to be inferred from its system"`
+	ProductID        *string `json:"product_id,omitempty" doc:"The product (catalog SKU) this component is an instance of, if any; the stable handle that survives a rename."`
+	Product          *string `json:"product,omitempty" doc:"The product's name, for display; the form a body round-trips."`
+	NameGenerated    bool    `json:"name_generated" doc:"Whether the platform picked this name (a server-side generator) rather than an operator typing it."`
 	// The LABEL's pen (#682), read-only for the same reason name_generated is:
 	// an operator claims it by writing label and returns it by clearing
 	// label, so there is exactly one way to say who owns the label.
@@ -283,12 +284,20 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list components")
 		}
+		rows := make([]*storage.Component, len(comps))
+		for i := range comps {
+			rows[i] = &comps[i]
+		}
+		rel, err := a.relatedReadsFor(ctx, gw, componentRelated(rows...))
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list components")
+		}
 		out := &listComponentsOutput{}
 		out.Body.Total = total
 		out.Body.NextPageToken = nextToken
 		out.Body.Components = make([]componentBody, 0, len(comps))
 		for i := range comps {
-			b := toComponentBody(&comps[i])
+			b := rel.componentBody(&comps[i])
 			b.Actions = acts[comps[i].ID]
 			b.EffectiveTags = effTags[comps[i].ID]
 			out.Body.Components = append(out.Body.Components, b)
@@ -308,7 +317,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		if err != nil {
 			return nil, mapComponentErr(err)
 		}
-		return &componentOutput{Body: toComponentBody(c)}, nil
+		return a.componentOut(ctx, gw, c)
 	})
 
 	huma.Register(api, a.conditionalGated(a.gated(huma.Operation{
@@ -342,7 +351,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		if err != nil {
 			return nil, mapComponentErr(err)
 		}
-		return &componentOutput{Body: toComponentBody(c)}, nil
+		return a.componentOut(ctx, gw, c)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -363,7 +372,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		if err != nil {
 			return nil, mapComponentErr(err)
 		}
-		return &componentOutput{Body: toComponentBody(c)}, nil
+		return a.componentOut(ctx, gw, c)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -391,7 +400,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 			}
 			return nil, mapComponentErr(err)
 		}
-		return &componentOutput{Body: toComponentBody(c)}, nil
+		return a.componentOut(ctx, gw, c)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -406,7 +415,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		if err != nil {
 			return nil, mapComponentErr(err)
 		}
-		return &componentOutput{Body: toComponentBody(c)}, nil
+		return a.componentOut(ctx, gw, c)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -421,7 +430,7 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		if err != nil {
 			return nil, mapComponentErr(err)
 		}
-		return &componentOutput{Body: toComponentBody(c)}, nil
+		return a.componentOut(ctx, gw, c)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{

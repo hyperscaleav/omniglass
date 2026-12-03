@@ -472,7 +472,15 @@ func (p *PG) ListEntityTags(ctx context.Context, ownerKind string, ownerName *st
 // teach the override. A non-propagating key resolves only from a binding on the
 // component itself. The component must be within the read scope; an out-of-scope
 // component is the non-disclosing ErrComponentNotFound.
-func (p *PG) ResolveTags(ctx context.Context, componentID, forSystem string, read scope.Set) ([]ResolvedTag, error) {
+//
+// forSystem names the membership whose band to resolve against ("" for the
+// primary). It resolves within systemRead, the caller's system:read set
+// (#3040): which systems a component is in is a fact about those systems, and
+// the memberships read names only the ones system:read admits (#3032), so a
+// system the caller cannot read answers exactly as one that does not exist,
+// an empty system band, rather than its band telling the caller the component
+// is bound there.
+func (p *PG) ResolveTags(ctx context.Context, componentID, forSystem string, read, systemRead scope.Set) ([]ResolvedTag, error) {
 	in, err := inScopeTree(ctx, p.pool, componentTable, componentID, read)
 	if err != nil {
 		return nil, err
@@ -480,39 +488,22 @@ func (p *PG) ResolveTags(ctx context.Context, componentID, forSystem string, rea
 	if !in {
 		return nil, ErrComponentNotFound
 	}
-	// forSystem is resolved once here (uuid-or-name, ADR-0062), scope-blind
-	// (scopedByName, not scopedByNameInScope): read above is resolved for
-	// "component" (this route is gated on component:read alone, no
-	// system:read grant is required or checked), and read's ids are
-	// component-tree ids, not system-tree ones, so checking them against the
-	// system table's own ancestor chain can never match a real row. Threading
-	// it through denied the system band for every non-all caller regardless
-	// of the truth (a tier-mismatch defect a review caught), not just a
-	// genuinely out-of-scope one. forSystem previewing a system's cascade
-	// contribution is not itself a disclosure of that system's own data: the
-	// caller only ever gets back tag VALUES flowing onto a component they
-	// already proved read access to, which is why an ambiguous forSystem
-	// redacts Candidates below rather than trying to filter by a scope that
-	// cannot apply here.
-	//
-	// This still closes the CTE-side leak the scope check was added for:
-	// resolving once here, rather than leaving seed_sys to match forSystem by
-	// name over possibly more than one row (#627), means an ambiguous name is
-	// refused up front instead of silently seeding the cascade from every
-	// same-named system and unioning both systems' bindings into one answer.
-	// A system reference that resolves to none at all (absent, or ambiguous)
-	// binds uuid.Nil, a well-formed id no real row can ever have: seed_sys
-	// then matches nothing, preserving the existing "named a system with no
-	// binding here" silent-empty-band behavior (the doc comment on
-	// ResolveTags) rather than a new hard error, and distinctly from ""
-	// (which selects the primary membership instead).
+	// forSystem is resolved once here (uuid-or-name, ADR-0062), rather than
+	// left for seed_sys to match by name over possibly more than one row
+	// (#627): an ambiguous name is refused up front instead of silently seeding
+	// the cascade from every same-named system. Ambiguity is judged within
+	// systemRead, so its candidates are systems the caller may read. A
+	// reference that resolves to no system the caller may read binds uuid.Nil,
+	// a well-formed id no real row can ever have: seed_sys then matches
+	// nothing, the silent empty band a system with no binding here gets, and
+	// distinctly from "" (which selects the primary membership instead).
 	systemArg := forSystem
 	if forSystem != "" {
-		sys, err := scopedByName(ctx, p.pool, systemConfig, forSystem)
+		sys, err := scopedByNameInScope(ctx, p.pool, systemConfig, forSystem, "system", systemRead)
 		if errors.Is(err, ErrSystemNotFound) {
 			systemArg = uuid.Nil.String()
 		} else if err != nil {
-			return nil, withoutCandidates(err)
+			return nil, err
 		} else {
 			systemArg = sys.ID
 		}

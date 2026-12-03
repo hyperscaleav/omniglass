@@ -540,8 +540,15 @@ func optTime(t time.Time) any {
 // first (#940), over rng (AlarmRange), capped at limit. It
 // is what a system's Activity polls to explain its alarms, so the poll is
 // one request however many members the system has. The system is resolved
-// (and scope-checked) by the caller and passed by id.
-func (p *PG) ListSystemAlarms(ctx context.Context, systemID string, rng AlarmRange, limit int) ([]Alarm, error) {
+// (and scope-checked) by the caller and passed by id. compRead, the caller's
+// component:read set, decides which members' alarms it names (#3040, the rule
+// the system's members and health reads follow, #3032 and #3021): it is
+// injected into the query, so an alarm on a member the caller cannot read is
+// never fetched.
+func (p *PG) ListSystemAlarms(ctx context.Context, systemID string, rng AlarmRange, limit int, compRead scope.Set) ([]Alarm, error) {
+	if err := checkScopeWiring(compRead, "component"); err != nil {
+		return nil, err
+	}
 	var bound string
 	args := []any{systemID, limit}
 	if rng.Since.IsZero() {
@@ -551,10 +558,13 @@ func (p *PG) ListSystemAlarms(ctx context.Context, systemID string, rng AlarmRan
 		args = append(args, rng.Since, optTime(rng.Until))
 		bound = "(a.cleared_at is null or a.cleared_at >= $3) and ($4::timestamptz is null or a.raised_at <= $4)"
 	}
-	rows, err := p.pool.Query(ctx, `
+	f := newReadFilter(componentTable, compRead, len(args)+1)
+	args = append(args, f.Args...)
+	rows, err := p.pool.Query(ctx, f.With+`
 		select `+alarmCols+`
 		from alarm a
 		where a.component_id in (select m.component_id from system_member m where m.system_id = $1::uuid)
+		  and `+f.Pred("a.component_id")+`
 		  and `+bound+`
 		order by a.raised_at desc, a.id desc
 		limit $2`, args...)

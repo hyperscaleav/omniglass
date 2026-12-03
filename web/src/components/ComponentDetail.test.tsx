@@ -136,6 +136,30 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("a location the reader may not read (#3040)", () => {
+  // A second system shares the room, so the room is not the component's
+  // system's alone and its location card shows.
+  const shared = { ...view, systems: [...(view.systems ?? []), { id: uuidFor("cd-s-b"), name: "huddle", label: "Huddle", location: uuidFor("cd-room"), health: "healthy", dots: [] }] } as unknown as FleetView;
+  const unplaced = (extra: Record<string, unknown>) => {
+    const qc = seed();
+    qc.setQueryData([...FLEET_VIEW_KEY], shared);
+    qc.setQueryData([...COMPONENTS_KEY], [{ id: CID, name: "videobar-1", label: "Video Bar 1", product: "kestrel-vroom", actions: [], ...extra }]);
+    return qc;
+  };
+
+  it("a component with no location of its own reads its primary system's", async () => {
+    mountPage(undefined, unplaced({}));
+    const mark = await screen.findByTestId("location-provenance");
+    expect(mark.textContent).toBe("from its system");
+  });
+
+  it("a location withheld from the reader is still its own: the system's is not put in its place", async () => {
+    mountPage(undefined, unplaced({ location_withheld: true }));
+    await screen.findByTestId("component-detail");
+    expect(screen.queryByTestId("location-provenance")).toBeNull();
+  });
+});
+
 describe("one body in two hosts", () => {
   it("the blade renders every section, on every tab, that the page renders", async () => {
     mountPage();

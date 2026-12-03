@@ -167,7 +167,7 @@ func TestSeedHealthHistoryLandsOnASeededFleet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	alarms, err := gw.ListSystemAlarms(ctx, sys.ID, storage.AlarmRange{Since: end.Add(-30 * 24 * time.Hour), Until: time.Now()}, 50)
+	alarms, err := gw.ListSystemAlarms(ctx, sys.ID, storage.AlarmRange{Since: end.Add(-30 * 24 * time.Hour), Until: time.Now()}, 50, scope.Set{All: true})
 	if err != nil {
 		t.Fatal(err)
 	}

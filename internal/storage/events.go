@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/tail"
 	"github.com/hyperscaleav/omniglass/internal/valueorigin"
 )
@@ -297,10 +298,19 @@ func (p *PG) ListComponentEvents(ctx context.Context, componentRef string, windo
 // system in scope first (the non-disclosing-404 pattern every lane read
 // shares); membership is the system_member join, so a component shared with
 // another system appears in both systems' lists, which is what sharing means.
-func (p *PG) ListSystemEvents(ctx context.Context, systemID string, window time.Duration, limit int, filter EventFilter) ([]Event, error) {
+// compRead, the caller's component:read set, decides which members' events it
+// names (#3040, the rule the system's members, health and alarms follow): it is
+// injected into the query, so an event on a member the caller cannot read is
+// never fetched. The system's own events need no second check.
+func (p *PG) ListSystemEvents(ctx context.Context, systemID string, window time.Duration, limit int, filter EventFilter, compRead scope.Set) ([]Event, error) {
+	if err := checkScopeWiring(compRead, "component"); err != nil {
+		return nil, err
+	}
 	bound, args := tsSince("ts", window, systemID, limit)
 	fcond, args := filter.where(args)
-	rows, err := p.pool.Query(ctx, fmt.Sprintf(`
+	f := newReadFilter(componentTable, compRead, len(args)+1)
+	args = append(args, f.Args...)
+	rows, err := p.pool.Query(ctx, f.With+fmt.Sprintf(`
 		select event.id, ts, owner_kind,
 			coalesce(
 				(select s.name from system s where s.id = event.system_id),
@@ -310,10 +320,11 @@ func (p *PG) ListSystemEvents(ctx context.Context, systemID string, window time.
 			instance, origin, message, attributes, provenance, `+sourceRendered("event")+`, `+eventLineageCols+`
 		from event
 		where (event.system_id = $1::uuid
-		   or event.component_id in (select m.component_id from system_member m where m.system_id = $1::uuid))
+		   or (event.component_id in (select m.component_id from system_member m where m.system_id = $1::uuid)
+		       and %s))
 		  and %s%s
 		order by ts desc
-		limit $2`, bound, fcond), args...)
+		limit $2`, f.Pred("event.component_id"), bound, fcond), args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: list system events %s: %w", systemID, err)
 	}

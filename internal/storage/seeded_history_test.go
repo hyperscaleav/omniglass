@@ -180,7 +180,7 @@ func TestLandSeededAlarmsServesThemInTheirWindow(t *testing.T) {
 		t.Fatalf("land seeded alarms = %d, %v; want 1", n, err)
 	}
 
-	got, err := f.gw.ListSystemAlarms(ctx, sys, storage.AlarmRange{Since: now.Add(-30 * 24 * time.Hour), Until: now}, 50)
+	got, err := f.gw.ListSystemAlarms(ctx, sys, storage.AlarmRange{Since: now.Add(-30 * 24 * time.Hour), Until: now}, 50, all)
 	if err != nil {
 		t.Fatalf("list system alarms: %v", err)
 	}

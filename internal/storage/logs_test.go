@@ -190,7 +190,7 @@ func TestListSystemLogs(t *testing.T) {
 		t.Fatalf("insert logs: %v", err)
 	}
 
-	got, err := gw.ListSystemLogs(ctx, sys.ID, time.Hour, 10, storage.LogFilter{})
+	got, err := gw.ListSystemLogs(ctx, sys.ID, time.Hour, 10, storage.LogFilter{}, all)
 	if err != nil {
 		t.Fatalf("list system logs: %v", err)
 	}

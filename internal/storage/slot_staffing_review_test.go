@@ -102,7 +102,7 @@ func TestSlotWithdrawalWaitsForAStandardChange(t *testing.T) {
 	if err := f.gw.AssignSlot(ctx, "", "hq-huddle", "table-mic", "bar-2", f.all, f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.gw.SwapPositions(ctx, "", "hq-huddle", "table-mic", 1, 2, f.all, f.all); err != nil {
+	if err := f.gw.SwapPositions(ctx, "", "hq-huddle", "table-mic", 1, 2, f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
 	f.declareSlot(t, ctx, "huddle-next", storage.SystemSlotSpec{Name: "other", Label: "Other", Quorum: 1})

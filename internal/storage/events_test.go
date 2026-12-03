@@ -144,7 +144,7 @@ func TestListSystemEvents(t *testing.T) {
 		t.Fatalf("insert events: %v", err)
 	}
 
-	got, err := gw.ListSystemEvents(ctx, sys.ID, time.Hour, 10, storage.EventFilter{})
+	got, err := gw.ListSystemEvents(ctx, sys.ID, time.Hour, 10, storage.EventFilter{}, all)
 	if err != nil {
 		t.Fatalf("list system events: %v", err)
 	}
