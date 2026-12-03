@@ -486,13 +486,12 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                   face, so the edit slot and drafts never carry over (#854). */}
               <ConfigureFace mount={railEnd} kind="system" id={id()} guard={leave} host={props.host} destructive={destructive} />
             </Show>
-        {/* One axis of what happened (#2425), above the metrics on the same cursor. */}
+        {/* One axis of what happened (#2425): the overlay alone (#3096). */}
         <Show when={tab() === "timeline"}>
           <CursorProvider>
             <div data-testid="timeline-tab" class="flex min-w-0 flex-col gap-5 p-4">
               {/* Keyed on the id: another system is another timeline, its picks and its open detail left behind. */}
               <Show when={id()} keyed>{(oid) => <TimelineOverlay kind="systems" id={oid} range={range()} />}</Show>
-              <MetricsGrid kind="systems" id={id()} range={range()} />
             </div>
           </CursorProvider>
         </Show>

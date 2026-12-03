@@ -4,8 +4,6 @@ import { useNavigate, useSearchParams } from "@solidjs/router";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/solid-query";
 import TabRail from "./TabRail";
 import ConfigureFace from "./ConfigureFace";
-import OccurrenceList from "./OccurrenceList";
-import CommandsPanel from "./CommandsPanel";
 import DependenciesPanel from "./DependenciesPanel";
 import IdentitiesPanel from "./IdentitiesPanel";
 import SystemName from "./SystemName";
@@ -41,8 +39,8 @@ import { lifecycleRows } from "../lib/lifecycle";
 import { effectiveProperties, effectivePropertiesKey } from "../lib/component_properties";
 import { effectiveMetrics, effectiveMetricsKey } from "../lib/component_metrics";
 import { durationText } from "../lib/timeline";
-import MetricsGrid from "./MetricsGrid";
 import TimelineOverlay from "./TimelineOverlay";
+import type { CommandTarget } from "./IssueCommand";
 import TimeRangePicker from "./TimeRangePicker";
 import { CursorProvider } from "../lib/cursor";
 import { DEFAULT_RANGE, useHostTimeRange, type TimeRange } from "../lib/time_range";
@@ -130,6 +128,19 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   // A command asked for by address (an issue's toast opens its row): a page's
   // fact; a blade has no address of its own.
   const openCommand = props.host === "page" ? useCommandParam() : () => undefined;
+
+  // What the commands lane offers: Issue a command, and the empty lane's
+  // answer to why nothing can be sent (#1155, #2466).
+  const commandTarget = (): CommandTarget | undefined =>
+    can(me.data, "command", "read")
+      ? {
+          component: id(),
+          name: component()?.name ?? id(),
+          componentId: component()?.id,
+          productDriver: product()?.driver,
+          onAddEndpoint: can(me.data, "endpoint", "create") ? () => blades.push({ kind: "endpoint-create", id: component()?.id ?? id() }) : undefined,
+        }
+      : undefined;
 
   const view = useQuery(() => ({ queryKey: FLEET_VIEW_KEY, queryFn: fleetView }));
   const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
@@ -340,36 +351,14 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                   another face, never this one's drafts (#854). */}
               <ConfigureFace mount={railEnd} kind="component" id={id()} guard={leave} host={props.host} destructive={destructive} />
             </Show>
-            {/* One axis of what happened (#2425), above the metrics on the same
-                cursor; then what it was told and what it has been saying, which
-                the Activity tab held until #3093 (#3096 moves them onto the
-                overlay). */}
+            {/* One axis of what happened (#2425): health, alarms, properties,
+                metrics, and the events, logs and commands the Activity tab held
+                until #3093, each a lane on the one overlay (#3096). */}
             <Show when={leafTab() === "timeline"}>
               <CursorProvider>
                 <div data-testid="timeline-tab" class="flex min-w-0 flex-col gap-5 p-4">
                   {/* Keyed on the id: another component is another timeline, its picks and its open detail left behind. */}
-                  <Show when={id()} keyed>{(oid) => <TimelineOverlay kind="components" id={oid} range={range()} />}</Show>
-                  <MetricsGrid kind="components" id={id()} range={range()} omit={instanceKeys()} />
-                  {/* What it was told and where each command stands (#1155),
-                      above what it has been saying. */}
-                  <Show when={can(me.data, "command", "read")}>
-                    <CommandsPanel component={id()} name={component()?.name ?? id()} componentId={component()?.id} open={openCommand()} productDriver={product()?.driver} onAddEndpoint={can(me.data, "endpoint", "create") ? () => blades.push({ kind: "endpoint-create", id: component()?.id ?? id() }) : undefined} />
-                  </Show>
-                  <OccurrenceList
-                    kind="events"
-                    scope={{ type: "component", name: id() }}
-                    range={range()}
-                    hint="Discrete occurrences a component published natively (its driver maps them to their event types) or a rule derived, as opposed to the sampled metric and state values on Telemetry. Newest first, over the page's time range."
-                  />
-                  {/* The component's own words beside its occurrences (#1145):
-                      the log lines its driver read and its listeners left
-                      unclaimed. */}
-                  <OccurrenceList
-                    kind="logs"
-                    scope={{ type: "component", name: id() }}
-                    range={range()}
-                    hint="Raw log lines the component emitted, the ingest lane, untyped, that a rule may later derive events from: what its driver read as a log line, and anything its listeners did not claim. Newest first, over the page's time range."
-                  />
+                  <Show when={id()} keyed>{(oid) => <TimelineOverlay kind="components" id={oid} range={range()} openCommand={openCommand()} commands={commandTarget()} />}</Show>
                 </div>
               </CursorProvider>
             </Show>
