@@ -41,7 +41,7 @@ type endpointParams struct {
 // owner at ingest. A task that cannot be attempted (bad params, unresolved
 // host, no capability) lands a collection-failed story, never a false down,
 // so one bad task never stalls the rest. Workers run many tasks at once, so
-// the transition memories (verdicts, faultseen) are held under memMu; the
+// the transition memory (faultseen) is held under memMu; the
 // schedule, the report and the spool hold their own locks.
 type collector struct {
 	out      *telemetrySpool
@@ -62,22 +62,20 @@ type collector struct {
 	pings pingShare
 
 	memMu     sync.Mutex
-	verdicts  map[string]string
 	faultseen map[string]string
 }
 
 func newCollector(out *telemetrySpool, outpost string, runner *collection.Runner, sessions *sessionManager, sched *pollSchedule, report *collectionReport) *collector {
 	return &collector{out: out, outpost: outpost, runner: runner, sessions: sessions, sched: sched, report: report,
-		clock: time.Now, wake: func() {}, every: pollInterval, verdicts: map[string]string{}, faultseen: map[string]string{}}
+		clock: time.Now, wake: func() {}, every: pollInterval, faultseen: map[string]string{}}
 }
 
-// forgetTransitions drops the remembered verdicts and faults, so each lands
-// again: the run loop's answer to a spool overflow that may have dropped the
-// batch that carried them.
+// forgetTransitions drops the remembered faults, so each lands again: the run
+// loop's answer to a spool overflow that may have dropped the batch that
+// carried them. A verdict needs none: every judged run carries it.
 func (c *collector) forgetTransitions() {
 	c.memMu.Lock()
 	defer c.memMu.Unlock()
-	clear(c.verdicts)
 	clear(c.faultseen)
 }
 
@@ -214,19 +212,12 @@ func (c *collector) runProbe(ctx context.Context, task collection.TaskSpec) erro
 		c.sessions.verdict(task.EndpointID, task.ID, up, began)
 		c.wake()
 	}
-	// Compute and, on a transition only, append the endpoint reachability
-	// verdict as a state sample. The outpost remembers the last verdict per task
-	// and emits endpoint-reachable only on a flip or first observation, so
-	// the state series is transition-only, not one row per run. The key is
-	// the task id, not the endpoint name: endpoint names are unique only per
-	// component, so an outpost routinely probes two components' endpoints that
-	// share a friendly name (the default is the protocol), and a name-keyed
-	// map would suppress the second one's verdict. The task id is outpost-unique
-	// (a content hash over the endpoint). The property lane's transition
-	// guard, held in the ingest's insert, is the net for an outpost restart.
-	c.memMu.Lock()
-	dps = appendVerdict(dps, task.ID, c.verdicts)
-	c.memMu.Unlock()
+	// Compute and append the endpoint reachability verdict as a state
+	// sample, on every run that judges it (#3091): the property lane's
+	// transition guard, held in the ingest's insert, stores only a flip, and
+	// the delivery stamps the verdict's series observed, so the reachability
+	// read says when the verdict was last judged, not only when it changed.
+	dps = appendVerdict(dps)
 	dps = append(dps, pings...)
 	return publishBatch(c.out, c.outpost, task.ID, dps)
 }
@@ -394,14 +385,12 @@ func collectDriverTask(ctx context.Context, runner *collection.Runner, task coll
 }
 
 // appendVerdict computes the endpoint reachability verdict from a probe's
-// samples and appends it (a state sample carrying up/down) only when it
-// differs from the last verdict remembered for that task, or is the first
-// observation. It records the emitted verdict in verdicts (keyed by the
-// outpost-unique task id, since endpoint names collide across components) so the
-// next tick can tell a flip from a repeat. When the probe produced no
-// reachability metric (nothing to judge) or the verdict is unchanged, dps is
-// returned untouched.
-func appendVerdict(dps []collection.Sample, taskID string, verdicts map[string]string) []collection.Sample {
+// samples and appends it as a state sample carrying up or down. When the
+// probe produced no reachability reading (nothing to judge), dps is returned
+// untouched. Every judged run appends it, a repeat included: the ingest's
+// transition guard keeps a repeat out of the series, and its delivery stamps
+// the series observed (#3091).
+func appendVerdict(dps []collection.Sample) []collection.Sample {
 	up, ok := collection.EndpointReachability(dps)
 	if !ok {
 		return dps
@@ -410,10 +399,6 @@ func appendVerdict(dps []collection.Sample, taskID string, verdicts map[string]s
 	if up {
 		verdict = collection.VerdictUp
 	}
-	if prev, seen := verdicts[taskID]; seen && prev == verdict {
-		return dps // no transition: transition-only, emit nothing
-	}
-	verdicts[taskID] = verdict
 	return append(dps, collection.Sample{
 		Name:   collection.SignalEndpointReachable,
 		Text:   verdict,

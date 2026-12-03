@@ -3,7 +3,7 @@ title: "A value is last observed when its series last delivered it"
 date: 2026-12-03
 status: Accepted
 summary: "Every value read serves observed_at. A metric's is its shown sample's time. A property's, stored transition-only, is a per-series stamp (property_observed) the ingest writes for every series a batch delivers, changed or not, in one coalesced upsert under the transition guard's locks. A partial poll stamps what it delivered, and a fanned value its conduit stops reporting keeps its last time. A calculated value has none."
-refs: [3091, 3061, 455, 2877, 1282]
+refs: [3091, 3061, 455, 2877, 1282, 38]
 ---
 
 - **Date:** 2026-12-03 | **Status:** Accepted | **Pages:** [metrics and properties](/architecture/properties/#when-a-value-was-last-observed)
@@ -27,5 +27,9 @@ refs: [3091, 3061, 455, 2877, 1282]
      a responsive reading while a refusal holds that rung, since the probe no longer climbs to it. A
      value's `observed_at` is the later of its stamp and its row's time, since a change lands at once
      while the stamp may stand coalesced behind.
-  4. **A calculated value has none**, since a calc rule's output is no observation, and a metric
+  4. **The outpost delivers the reachability verdict on every judged run.** ADR-0038 had it remember
+     the last verdict and emit only a flip, which would leave the verdict's series unstamped while it
+     stood still. The stored series stays transition-only: the ingest guard keeps a repeat out, so a
+     repeat lands no row and judges no rule, and only its stamp moves.
+  5. **A calculated value has none**, since a calc rule's output is no observation, and a metric
      needs no stamp: it keeps every reading.

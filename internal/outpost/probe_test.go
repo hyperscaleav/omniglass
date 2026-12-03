@@ -102,40 +102,25 @@ func TestGroupForTS(t *testing.T) {
 	}
 }
 
-// TestAppendVerdict proves the outpost-side transition-only invariant: the first
-// observation emits a verdict, an unchanged verdict on the next tick emits
-// nothing, and a flip emits again. This is the primary defense; the ingest guard
-// is the restart net.
+// TestAppendVerdict: every probe run that judges the endpoint delivers its
+// verdict, unchanged or not, so the server stamps the verdict's series observed
+// on each run (#3091) while its transition guard stores only a flip; a run
+// that carries no reachability reading judges nothing and appends nothing.
 func TestAppendVerdict(t *testing.T) {
 	t.Parallel()
-	verdicts := map[string]string{}
 	up := []collection.Sample{{Name: collection.SignalTCPOpen, Text: collection.PortOpen, IsText: true}}
 	down := []collection.Sample{{Name: collection.SignalTCPOpen, Text: collection.PortClosed, IsText: true}}
 
-	// First observation (up): the verdict is appended.
-	got := appendVerdict(up, "if-1", verdicts)
-	if len(got) != 2 || !got[1].IsText || got[1].Text != collection.VerdictUp {
-		t.Fatalf("first tick: want an up verdict appended, got %+v", got)
+	for i, c := range []struct {
+		dps  []collection.Sample
+		want string
+	}{{up, collection.VerdictUp}, {up, collection.VerdictUp}, {down, collection.VerdictDown}} {
+		got := appendVerdict(c.dps)
+		if len(got) != 2 || !got[1].IsText || got[1].Name != collection.SignalEndpointReachable || got[1].Text != c.want {
+			t.Fatalf("tick %d: want a %s verdict appended, got %+v", i, c.want, got)
+		}
 	}
-
-	// Same up again: no transition, nothing appended.
-	if got := appendVerdict(up, "if-1", verdicts); len(got) != 1 {
-		t.Fatalf("unchanged tick: want no verdict appended, got %+v", got)
-	}
-
-	// Flip to down: the verdict is appended again.
-	got = appendVerdict(down, "if-1", verdicts)
-	if len(got) != 2 || got[1].Text != collection.VerdictDown {
-		t.Fatalf("flip tick: want a down verdict appended, got %+v", got)
-	}
-
-	// A different interface tracks independently (first observation emits).
-	if got := appendVerdict(up, "if-2", verdicts); len(got) != 2 {
-		t.Fatalf("other interface: want its own first verdict, got %+v", got)
-	}
-
-	// An interface whose probe carries no reachability metric has no verdict.
-	if got := appendVerdict([]collection.Sample{{Name: collection.SignalTCPConnectTime, Value: 3}}, "if-3", verdicts); len(got) != 1 {
+	if got := appendVerdict([]collection.Sample{{Name: collection.SignalTCPConnectTime, Value: 3}}); len(got) != 1 {
 		t.Fatalf("no reachability metric: want no verdict, got %+v", got)
 	}
 }
