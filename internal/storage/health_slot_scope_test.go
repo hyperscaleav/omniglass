@@ -57,6 +57,11 @@ func TestSystemHealthSlotsStayInComponentScope(t *testing.T) {
 		if rep.Verdict != full.Verdict || rep.Reason != full.Reason {
 			t.Errorf("%s: verdict %q (%q), want %q (%q): the verdict does not depend on who reads it", r.name, rep.Verdict, rep.Reason, full.Verdict, full.Reason)
 		}
+		// With its down names withheld, the slot still reads broken, not
+		// short-staffed: the reason is counted over every assignee.
+		if rep.Reason != "slot table-mic is impaired (0 of 1 occupying)" {
+			t.Errorf("%s: reason %q, want the slot impaired by a failure, not never installed", r.name, rep.Reason)
+		}
 		s := rep.Slots[0]
 		if s.Satisfying != full.Slots[0].Satisfying || s.Short != full.Slots[0].Short || s.Spare != full.Slots[0].Spare || !s.Impaired {
 			t.Errorf("%s: slot counts %+v, want the all-scoped %+v: the counts are the slot's own", r.name, s, full.Slots[0])

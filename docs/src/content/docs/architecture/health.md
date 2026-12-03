@@ -234,7 +234,9 @@ Every read is scope-injected, and an owner outside the caller's scope is a non-d
 **A system's explanation** carries its health, a `reason` line naming the slots behind it, every slot it
 needs filled and, for an impaired slot, the causing chain: "the `room-mic` slot wants 2 and has 1,
 because `mic-pod-2` went out on a `high` alarm raised at 14:02" tells the operator where to walk. A slot
-impaired with no assigned component out names no alarm, which tells **short-staffed** from **broken**.
+impaired with no assigned component out names no alarm, which tells **short-staffed** from **broken**
+to a reader who may open every assigned component; the `reason` tells them apart for any reader
+("slot `room-mic` is impaired (1 of 2 occupying)" against "slot `room-mic` is short 1 (never installed)").
 Each causing alarm carries `acknowledged`, `acknowledged_at` and `acknowledged_by`, so the system page's
 Why strip shows who has seen it and offers **Acknowledge** on the rest (#990); acknowledgement annotates
 an alarm and never moves health
@@ -249,8 +251,9 @@ the slot and its impact are the system's health rule.
 The explanation names only what its reader may open. Every component it names, among the members and in
 a slot's assigned components, the ones down and their alarms, is one the caller's component read scope
 admits. The health, the reason and each slot's counts are the system's own, counted over every assigned
-component, so they are the same for everyone who may read the system, and the reason still tells
-short-staffed from broken when the component at fault is one the reader cannot open (#3021, the rule a
+component, so they are the same for everyone who may read the system. A reader who cannot open the
+component at fault sees its slot impaired with no name in `down`, and the reason still says the slot is
+impaired rather than never installed (#3021, the rule a
 location's explanation follows for the systems beneath it,
 [ADR-2487](/architecture/decisions/#adr-2487-a-locations-health-drill-down-names-only-the-systems-its-reader-can-open)).
 
