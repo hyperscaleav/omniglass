@@ -25,18 +25,46 @@ func TestWalkthroughsDoNotShareASimulatedAddress(t *testing.T) {
 	if len(files) == 0 {
 		t.Fatal("no walkthrough scripts found; the glob or the layout moved")
 	}
-	addr := regexp.MustCompile(`\b127\.60\.\d{1,3}\.\d{1,3}\b`)
+	// Only what a step types counts, never a comment: a full address, or a
+	// host typed short (127.60.9) that a later step completes with a suffix (.11).
+	typed := regexp.MustCompile(`text:\s*'?(\S+?)'?\s*\}`)
+	full := regexp.MustCompile(`^127\.60\.\d{1,3}\.\d{1,3}$`)
+	short := regexp.MustCompile(`^127\.60\.\d{1,3}$`)
+	suffix := regexp.MustCompile(`^\.\d{1,3}$`)
 	holders := map[string]map[string]bool{}
+	hold := func(a, file string) {
+		if holders[a] == nil {
+			holders[a] = map[string]bool{}
+		}
+		holders[a][file] = true
+	}
 	for _, f := range files {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, a := range addr.FindAllString(string(b), -1) {
-			if holders[a] == nil {
-				holders[a] = map[string]bool{}
+		var prefixes, suffixes []string
+		for _, line := range strings.Split(string(b), "\n") {
+			if strings.HasPrefix(strings.TrimSpace(line), "#") {
+				continue
 			}
-			holders[a][filepath.Base(f)] = true
+			m := typed.FindStringSubmatch(line)
+			if m == nil {
+				continue
+			}
+			switch v := m[1]; {
+			case full.MatchString(v):
+				hold(v, filepath.Base(f))
+			case short.MatchString(v):
+				prefixes = append(prefixes, v)
+			case suffix.MatchString(v):
+				suffixes = append(suffixes, v)
+			}
+		}
+		for _, p := range prefixes {
+			for _, s := range suffixes {
+				hold(p+s, filepath.Base(f))
+			}
 		}
 	}
 	for a, by := range holders {
