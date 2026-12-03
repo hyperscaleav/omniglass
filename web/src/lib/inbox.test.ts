@@ -25,6 +25,6 @@ describe("inbox keys", () => {
 
 describe("inboxEntryHref", () => {
   it("leads to the component's Activity, by uuid", () => {
-    expect(inboxEntryHref({ component_id: "c-1" })).toBe("/components/c-1?tab=activity");
+    expect(inboxEntryHref({ component_id: "c-1" })).toBe("/components/c-1?tab=timeline");
   });
 });

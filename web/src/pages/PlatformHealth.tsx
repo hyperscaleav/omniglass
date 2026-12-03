@@ -368,7 +368,7 @@ function ServerPanels(props: { server: PlatformServer; view: PlatformView; open:
         onOpenChange={props.onOpenChange}
       >
         <div class="mb-3 text-xs">
-          <A href={`/components/${props.server.component}`} class="inline-flex items-center gap-1 hover:underline">
+          <A href={`/components/${props.server.component}?tab=telemetry`} class="inline-flex items-center gap-1 hover:underline">
             Open {props.server.name}'s component <ArrowUpRight size={12} />
           </A>
         </div>
