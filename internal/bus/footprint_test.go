@@ -311,7 +311,7 @@ func (f *footprintFixture) walLSN(tb testing.TB) string {
 	return lsn
 }
 
-// TestIngestFootprint measures the standard workload over the dev scenario's
+// TestIngestFootprint measures the standard workload over the corporate world's
 // fleet and holds the counts. A change to the ingest path that moves a count
 // fails here with the number, and the PR that moves it on purpose (batched
 // writes, #1274; narrow rows, #1275) updates the pin and says why.
@@ -364,7 +364,7 @@ func TestIngestFootprint(t *testing.T) {
 		t.Fatalf("wal diff: %v", err)
 	}
 
-	t.Logf("ingest footprint, standard mix, empty scenario, %d tasks x %d ticks = %d batches of %d groups, %d observations",
+	t.Logf("ingest footprint, standard mix, corporate scenario, 20 systems, %d tasks x %d ticks = %d batches of %d groups, %d observations",
 		len(f.tasks), footprintTicks, batches, len(f.tasks), observations)
 	t.Logf("  statements per batch     %8.2f", float64(statements)/float64(batches))
 	t.Logf("  metric rows per obs      %8.3f  (%d rows for %d metric observations)", float64(metricRows)/float64(checks*metricsPerBatch), metricRows, checks*metricsPerBatch)

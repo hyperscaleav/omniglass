@@ -74,7 +74,7 @@ func TestCollectionReportFootprint(t *testing.T) {
 		}
 	}
 	perMinute := float64(checkRows) * float64(time.Minute) / float64(30*time.Second)
-	t.Logf("collection report footprint, empty scenario, %d endpoints x %d windows = %d batches", len(f.tasks), windows, batches)
+	t.Logf("collection report footprint, corporate scenario, 20 systems, %d endpoints x %d windows = %d batches", len(f.tasks), windows, batches)
 	t.Logf("  statements per report batch %6.2f", float64(statements)/float64(batches))
 	t.Logf("  metric rows per window      %6.2f per endpoint (%d rows)", float64(rows)/float64(batches), rows)
 	t.Logf("  beside the standard mix     %6.1f%% at most: an endpoint that both polls and listens, against %d metric rows a check at 30 s (%.0f a minute)", 100*3/perMinute, checkRows, perMinute)
