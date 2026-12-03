@@ -8,7 +8,7 @@ import { api } from "../api/client";
 import type { KeyInstanceBody, KeyInstancesBody } from "../api/api.gen";
 import type { ChartSample } from "./chart";
 import { fmtClock, fmtTime } from "./format";
-import { vitalValueText } from "./component_leaf";
+import { formatValue } from "./value_format";
 
 export type ComponentKeyInstances = KeyInstancesBody;
 export type ComponentInstance = KeyInstanceBody;
@@ -73,10 +73,11 @@ export function missingWords(i: Pick<ComponentInstance, "presence" | "missing_si
 }
 
 // instanceValueText is how an instance's value reads in its row: a metric's
-// number as the vitals print it, a property's text as it is.
-export function instanceValueText(value: unknown): string {
+// number through the shared formatter (a ratio as a percent), a property's
+// text as it is.
+export function instanceValueText(value: unknown, unit?: string): string {
   if (value === null || value === undefined) return "";
-  return typeof value === "number" ? vitalValueText(value) : typeof value === "string" ? value : JSON.stringify(value);
+  return typeof value === "number" ? formatValue(value, unit).text : typeof value === "string" ? value : JSON.stringify(value);
 }
 
 // staleTables are a key's tables whose reads are failing: their rows are as

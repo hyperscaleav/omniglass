@@ -514,7 +514,7 @@ function Row(props: { row: PanelRow; server: PlatformServer; view: PlatformView;
       resolutionMs={PANEL_SERIES_RESOLUTION_S * 1000}
       now={now()}
       windowMs={PANEL_SERIES_HOURS * 3600_000}
-      unit={props.row.unit ? ` ${props.row.unit}` : ""}
+      unit={props.row.unit}
     />
   );
   return (

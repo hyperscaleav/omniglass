@@ -182,3 +182,22 @@ describe("TimeseriesChart y axis (#2454)", () => {
     expect(new Set(labels).size).toBe(3);
   });
 });
+
+describe("TimeseriesChart over a ratio unit (#3089)", () => {
+  const ratioSamples = [
+    { ts: "2026-08-20T05:00:00Z", value: 0.02 },
+    { ts: "2026-08-20T16:00:00Z", value: 0.04 },
+  ];
+
+  it("reads the end label and the axis as percents", () => {
+    const { getByTestId } = render(() => <TimeseriesChart samples={ratioSamples} unit="ratio" now={now} windowMs={24 * 3600_000} />);
+    const text = getByTestId("timeseries-chart").textContent ?? "";
+    expect(text).toContain("4%");
+    expect(text).not.toContain("0.04");
+  });
+
+  it("a non-ratio unit keeps its own spacing and values", () => {
+    const { getByTestId } = render(() => <TimeseriesChart samples={samples} unit="ms" now={now} windowMs={24 * 3600_000} />);
+    expect(getByTestId("timeseries-chart").textContent).toContain("23.5 ms");
+  });
+});

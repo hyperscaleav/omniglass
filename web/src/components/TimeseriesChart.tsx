@@ -2,6 +2,7 @@ import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
 import { bucketLayout, chartLayout, nearestByTime, tickLabels, timeAtX, xAtTime, type ChartBucket, type ChartPoint, type ChartSample } from "../lib/chart";
 import { useCursor } from "../lib/cursor";
 import { fmtClock, fmtTime } from "../lib/format";
+import { ratioTickLabels, valueWords } from "../lib/value_format";
 
 // The timeseries chart (#794): one series, drawn from chartLayout's pure
 // geometry. Single series, so no legend (the row or title names it); a 2px
@@ -62,10 +63,16 @@ export default function TimeseriesChart(props: {
   const last = () => (layout().linePath ? layout().endDot : undefined);
   const tip = (p: ChartPoint) =>
     p.min !== undefined && p.max !== undefined
-      ? `${fmtV(p.value)}${props.unit ?? ""} avg, ${fmtV(p.min)} to ${fmtV(p.max)} (${p.count} sample${p.count === 1 ? "" : "s"}) · ${fmtTime(p.ts)}`
-      : `${fmtV(p.value)}${props.unit ?? ""} · ${fmtTime(p.ts)}`;
-  const fmtV = (v: number) => (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1));
-  const tickText = createMemo(() => tickLabels(layout().yTicks));
+      ? `${fmtV(p.value)} avg, ${fmtV(p.min)} to ${fmtV(p.max)} (${p.count} sample${p.count === 1 ? "" : "s"}) · ${fmtTime(p.ts)}`
+      : `${fmtV(p.value)} · ${fmtTime(p.ts)}`;
+  const isRatio = () => props.unit?.trim() === "ratio";
+  const fmtV = (v: number) => {
+    if (isRatio()) return valueWords(v, "ratio");
+    const n = Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1);
+    const u = props.unit?.trim();
+    return u ? `${n} ${u}` : n;
+  };
+  const tickText = createMemo(() => (isRatio() ? ratioTickLabels(layout().yTicks) : tickLabels(layout().yTicks)));
   // The crosshair: at the shared cursor's instant, the sample nearest it, an
   // exact time and value where a sample exists, never an interpolation (#795
   // review). A bucketed series has no point further than a bucket from the
@@ -228,7 +235,6 @@ export default function TimeseriesChart(props: {
                   style={{ "font-variant-numeric": "tabular-nums" }}
                 >
                   {fmtV(layout().endValue ?? 0)}
-                  {props.unit ?? ""}
                 </text>
               </Show>
             </>

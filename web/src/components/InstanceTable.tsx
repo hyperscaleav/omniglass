@@ -10,6 +10,7 @@ import { ChevronRight } from "./icons";
 import { confirmAction } from "../lib/confirm";
 import { entityLabel } from "../lib/entities";
 import { instanceName } from "../lib/component_leaf";
+import { displayUnit, unitGap } from "../lib/value_format";
 import { createToggles } from "../lib/toggles";
 import { expiryWords, instanceValueText, missingWords, staleTables, whenWords, type ComponentKeyInstances, type SparkLine } from "../lib/component_instances";
 import { countWords, tableLabel, nounWords, removeWords, type InstanceGroup, type InstanceRow } from "../lib/instance_groups";
@@ -78,8 +79,8 @@ export default function InstanceTable(props: {
     const c = () => r.cells.get(k.key);
     return (
       <Show when={c()} fallback={<span class="text-faint">-</span>}>
-        {instanceValueText(c()!.value)}
-        <Show when={k.unit}>{" "}<span class="text-faint">{k.unit}</span></Show>
+        {instanceValueText(c()!.value, k.unit)}
+        <Show when={displayUnit(k.unit)}>{(u) => <>{unitGap(u())}<span class="text-faint">{u()}</span></>}</Show>
       </Show>
     );
   }
