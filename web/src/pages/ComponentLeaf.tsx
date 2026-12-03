@@ -60,6 +60,8 @@ export default function ComponentLeaf() {
   const primary = createMemo(() => rows().find((r) => r.primary) ?? rows()[0]);
   const locationId = () => {
     const sid = primary()?.systemId;
+    // A location withheld from this reader is still its own: no stand-in (#3040).
+    if (component()?.location_withheld) return null;
     return component()?.location_id ?? (sid ? (view.data?.systems ?? []).find((s) => s.id === sid)?.location ?? null : null);
   };
   // Line 2 is the Explore back link then the location path; the primary system rides line 1 beside the label.

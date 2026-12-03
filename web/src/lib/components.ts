@@ -22,6 +22,10 @@ export type Component = {
   // two components can now legally share a name and only the uuid tells them
   // apart).
   location_id?: string;
+  // True when the component is placed at a location the reader may not read
+  // (#3040): location and location_id are absent, yet it has a location of its
+  // own, so none is to be inferred from its system.
+  location_withheld?: boolean;
   parent?: string;
   parent_id?: string;
   // The name of the component's primary system, its default when no system is

@@ -28,7 +28,7 @@ type searchEntityBody struct {
 	Name           string   `json:"name" doc:"The entity's name; many components share one, the location_path tells them apart"`
 	Label          string   `json:"label,omitempty" doc:"The entity's display label, when it has one"`
 	LocationPath   string   `json:"location_path,omitempty" doc:"The locations it sits under, outermost first, joined with ' / '. Empty for a component that has no location of its own and is in a system; its system field says where it is"`
-	System         string   `json:"system,omitempty" doc:"A component's primary system, when it has one"`
+	System         string   `json:"system,omitempty" doc:"A component's primary system by name, when it has one the caller may read (system:read)"`
 	LocationLabels []string `json:"location_labels,omitempty" doc:"A component's location chain as the words a person reads, outermost first, one for each segment of location_path: a location's label (its name when it has none) where the caller may read it, its name where the caller may not"`
 	SystemLabel    string   `json:"system_label,omitempty" doc:"A component's primary system as a person reads it: its label (its name when it has none), when the caller may read that system"`
 	SystemLocation string   `json:"system_location,omitempty" doc:"The label (the name when it has none) of the location a component's primary system sits at, when the caller may read both the system and that location"`
@@ -149,9 +149,19 @@ func registerSearchRoutes(api huma.API, a *authenticator, gw storage.Gateway, lo
 			}
 			out.Body.Systems = append(out.Body.Systems, b)
 		}
+		sysRefs := make([]relatedRef, len(found.Components))
+		for i := range found.Components {
+			sysRefs[i] = relatedRef{"system", found.Components[i].PrimarySystemID}
+		}
+		rel, err := a.relatedReadsFor(ctx, gw, sysRefs)
+		if err != nil {
+			log.ErrorContext(ctx, "search: related reads", "error", err)
+			return nil, huma.Error500InternalServerError("search")
+		}
 		for _, c := range found.Components {
 			b := searchEntityBody{ID: c.ID, Name: c.Name, Label: c.Label, LocationPath: locationPathOf(c.PathSegments, false)}
-			if c.PrimarySystem != nil {
+			// The primary system by name only where the caller may open it (#3040).
+			if c.PrimarySystem != nil && rel.admits("system", c.PrimarySystemID) {
 				b.System = *c.PrimarySystem
 			}
 			b.LocationLabels = found.ComponentPlaces[c.ID]

@@ -31,3 +31,5 @@ refs: [2487, 1774, 2459]
     deliberate leaf-lock (`TestTheCrossTierReachIsOnlyASubtreeLocationGrants`) to close a leak the
     filter closes without widening anything, and leaves the next grant shape that reads a location
     without its systems open to the same leak.
+- **Amended (#3040):** the rule reaches every field that names a related row, on every read
+  ([ADR-3040.2](#adr-30402-a-read-names-a-related-row-only-where-its-reader-can-open-it)).

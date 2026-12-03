@@ -746,11 +746,11 @@ type Gateway interface {
 	ListComponentEvents(ctx context.Context, componentName string, window time.Duration, limit int, filter EventFilter) ([]Event, error)
 	// ListSystemEvents merges the system's own events with its members',
 	// newest first, each row naming its owner (#793).
-	ListSystemEvents(ctx context.Context, systemID string, window time.Duration, limit int, filter EventFilter) ([]Event, error)
+	ListSystemEvents(ctx context.Context, systemID string, window time.Duration, limit int, filter EventFilter, compRead scope.Set) ([]Event, error)
 	// ListSystemAlarms is the members' alarms in one read (#940): active ones
 	// whatever their age and those cleared inside the window, or those raised
 	// during an explicit range (#2425), newest first, capped.
-	ListSystemAlarms(ctx context.Context, systemID string, rng AlarmRange, limit int) ([]Alarm, error)
+	ListSystemAlarms(ctx context.Context, systemID string, rng AlarmRange, limit int, compRead scope.Set) ([]Alarm, error)
 	// ListFleetAlarms is the active alarms across every component in read, the
 	// Gateway injecting the scope (#2025): worst severity first, then newest,
 	// capped at limit. Unacknowledged narrows it to the queue nobody has worked;
@@ -793,7 +793,7 @@ type Gateway interface {
 	ListComponentLogSources(ctx context.Context, componentName string, window time.Duration) ([]string, error)
 	// ListSystemLogs merges the members' raw log lines newest first, each
 	// naming its writer (#793).
-	ListSystemLogs(ctx context.Context, systemID string, window time.Duration, limit int, filter LogFilter) ([]LogLine, error)
+	ListSystemLogs(ctx context.Context, systemID string, window time.Duration, limit int, filter LogFilter, compRead scope.Set) ([]LogLine, error)
 	ListSystemLogSources(ctx context.Context, systemID string, window time.Duration) ([]string, error)
 	ListOutpostLogs(ctx context.Context, outpostName string, window time.Duration, limit int) ([]LogLine, error)
 

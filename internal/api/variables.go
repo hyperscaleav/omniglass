@@ -97,8 +97,8 @@ type resolvedVariableBody struct {
 	Label     string  `json:"label,omitempty" doc:"The friendly string an operator reads; absent when unset"`
 	ValueType string  `json:"value_type"`
 	OwnerKind string  `json:"owner_kind"`
-	OwnerID   *string `json:"owner_id,omitempty" doc:"The owning entity's id, the canonical handle; absent for a platform owner"`
-	OwnerName string  `json:"owner_name,omitempty"`
+	OwnerID   *string `json:"owner_id,omitempty" doc:"The owning entity's id, the canonical handle; absent for a platform owner, and for an owner the caller may not read (its tier's read scope): the value still cascades"`
+	OwnerName string  `json:"owner_name,omitempty" doc:"The owning entity's name; absent where owner_id is"`
 	Band      int     `json:"band" doc:"Cascade tier: 0 platform, 1 location, 2 system, 3 component"`
 	Depth     int     `json:"depth" doc:"Distance up the tier's tree from the component (0 nearest)"`
 	Winner    bool    `json:"winner" doc:"True for the resolved value; false for a shadowed candidate"`
@@ -131,16 +131,26 @@ func registerVariableRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		if err != nil {
 			return nil, mapVariableErr(err)
 		}
+		kinds, ids := make([]string, len(resolved)), make([]*string, len(resolved))
+		for i := range resolved {
+			kinds[i], ids[i] = resolved[i].OwnerKind, resolved[i].OwnerID
+		}
+		rel, err := a.relatedReadsFor(ctx, gw, ownerRefs(kinds, ids))
+		if err != nil {
+			return nil, mapVariableErr(err)
+		}
 		out := &effectiveVariablesOutput{}
 		out.Body.Variables = make([]resolvedVariableBody, 0, len(resolved))
 		for i := range resolved {
 			r := &resolved[i]
-			out.Body.Variables = append(out.Body.Variables, resolvedVariableBody{
+			b := resolvedVariableBody{
 				ID: r.ID, Name: r.Name, Label: r.Label, ValueType: r.ValueType,
 				OwnerKind: r.OwnerKind, OwnerID: r.OwnerID, OwnerName: r.OwnerName,
 				Band: r.Band, Depth: r.Depth, Winner: r.Winner,
 				Value: decodeVariableValue(r.Value),
-			})
+			}
+			rel.keepOwner(b.OwnerKind, &b.OwnerID, &b.OwnerName)
+			out.Body.Variables = append(out.Body.Variables, b)
 		}
 		return out, nil
 	})

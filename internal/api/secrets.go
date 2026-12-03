@@ -166,8 +166,8 @@ type resolvedSecretBody struct {
 	SecretType   string            `json:"secret_type" doc:"The secret_type name"`
 	SecretTypeID string            `json:"secret_type_id" doc:"The secret_type's uuid"`
 	OwnerKind    string            `json:"owner_kind"`
-	OwnerID      *string           `json:"owner_id,omitempty" doc:"The owning entity's id, the canonical handle; absent for a platform owner"`
-	OwnerName    string            `json:"owner_name,omitempty"`
+	OwnerID      *string           `json:"owner_id,omitempty" doc:"The owning entity's id, the canonical handle; absent for a platform owner, and for an owner the caller may not read (its tier's read scope): the value still cascades"`
+	OwnerName    string            `json:"owner_name,omitempty" doc:"The owning entity's name; absent where owner_id is"`
 	Band         int               `json:"band" doc:"Cascade tier: 0 platform, 1 location, 3 component"`
 	Depth        int               `json:"depth" doc:"Distance up the tier's tree from the component (0 nearest)"`
 	Winner       bool              `json:"winner" doc:"True for the resolved secret; false for a shadowed candidate"`
@@ -200,6 +200,14 @@ func registerSecretRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err != nil {
 			return nil, mapSecretErr(err)
 		}
+		kinds, ids := make([]string, len(resolved)), make([]*string, len(resolved))
+		for i := range resolved {
+			kinds[i], ids[i] = resolved[i].OwnerKind, resolved[i].OwnerID
+		}
+		rel, err := a.relatedReadsFor(ctx, gw, ownerRefs(kinds, ids))
+		if err != nil {
+			return nil, mapSecretErr(err)
+		}
 		out := &effectiveSecretsOutput{}
 		out.Body.Secrets = make([]resolvedSecretBody, 0, len(resolved))
 		for i := range resolved {
@@ -208,11 +216,13 @@ func registerSecretRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 			for _, f := range r.Fields {
 				fields = append(fields, secretFieldBody{Name: f.Name, Value: f.Value, Secret: f.Secret})
 			}
-			out.Body.Secrets = append(out.Body.Secrets, resolvedSecretBody{
+			b := resolvedSecretBody{
 				ID: r.ID, Name: r.Name, Label: r.Label, SecretType: r.SecretType, SecretTypeID: r.SecretTypeID,
 				OwnerKind: r.OwnerKind, OwnerID: r.OwnerID, OwnerName: r.OwnerName,
 				Band: r.Band, Depth: r.Depth, Winner: r.Winner, Fields: fields,
-			})
+			}
+			rel.keepOwner(b.OwnerKind, &b.OwnerID, &b.OwnerName)
+			out.Body.Secrets = append(out.Body.Secrets, b)
 		}
 		return out, nil
 	})

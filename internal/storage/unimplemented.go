@@ -1102,11 +1102,11 @@ func (UnimplementedGateway) RecordServerIdentity(context.Context, string, string
 	return nil
 }
 
-func (UnimplementedGateway) ListSystemEvents(context.Context, string, time.Duration, int, EventFilter) ([]Event, error) {
+func (UnimplementedGateway) ListSystemEvents(context.Context, string, time.Duration, int, EventFilter, scope.Set) ([]Event, error) {
 	return nil, nil
 }
 
-func (UnimplementedGateway) ListSystemAlarms(context.Context, string, AlarmRange, int) ([]Alarm, error) {
+func (UnimplementedGateway) ListSystemAlarms(context.Context, string, AlarmRange, int, scope.Set) ([]Alarm, error) {
 	return nil, nil
 }
 
@@ -1117,7 +1117,7 @@ func (UnimplementedGateway) ListFleetAlarms(context.Context, scope.Set, scope.Se
 func (UnimplementedGateway) ListSystemLogSources(context.Context, string, time.Duration) ([]string, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) ListSystemLogs(context.Context, string, time.Duration, int, LogFilter) ([]LogLine, error) {
+func (UnimplementedGateway) ListSystemLogs(context.Context, string, time.Duration, int, LogFilter, scope.Set) ([]LogLine, error) {
 	return nil, nil
 }
 

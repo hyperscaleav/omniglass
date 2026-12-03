@@ -293,9 +293,11 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
 
   const primary = createMemo(() => rows().find((r) => r.primary) ?? rows()[0]);
   // Its own location, or (when it has none) its primary system's standing in.
+  // A location withheld from this reader is still its own: no stand-in (#3040).
   const systemLocation = createMemo(() => {
     const sid = primary()?.systemId;
-    return sid ? (view.data?.systems ?? []).find((s) => s.id === sid)?.location ?? null : null;
+    if (!sid || component()?.location_withheld) return null;
+    return (view.data?.systems ?? []).find((s) => s.id === sid)?.location ?? null;
   });
   const locationId = () => component()?.location_id ?? systemLocation();
   const provenance = () => (component()?.location_id ? "set here" : systemLocation() ? "from its system" : undefined);

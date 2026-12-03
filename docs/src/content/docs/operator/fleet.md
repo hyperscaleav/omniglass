@@ -532,7 +532,8 @@ view, the location's own section under Configure, and the new label read everywh
 
 A component is a piece of a system, so its view opens with its **location card** too, saying
 whether the location is the component's own (**set here**) or its system's standing in for one
-it does not have (**from its system**). Then the component card: the health and since when
+it does not have (**from its system**). A component placed somewhere you cannot read shows no
+location card at all, rather than its system's in its place. Then the component card: the health and since when
 (a component has no recorded edges, so since-when is what took it down: the worst active
 alarm and its age), its product, and its tabs.
 

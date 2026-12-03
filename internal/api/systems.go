@@ -27,9 +27,9 @@ type systemBody struct {
 	SystemType     string            `json:"system_type,omitempty" doc:"The system_type's name, for display: what this system is for (board, class, video-wall). Omitted for an unclassified system. Distinct from standard, which is the contract it is built to."`
 	SystemTypeID   string            `json:"system_type_id,omitempty" doc:"The system_type's uuid; the stable form of system_type"`
 	ParentID       *string           `json:"parent_id,omitempty" doc:"The parent system's id, the canonical handle"`
-	Parent         *string           `json:"parent,omitempty" doc:"The parent system's name, for display; absent for a root system"`
+	Parent         *string           `json:"parent,omitempty" doc:"The parent system's name, for display; absent for a root system, and (with parent_id) where the caller may not read the parent"`
 	LocationID     *string           `json:"location_id,omitempty" doc:"The location's id, the canonical handle"`
-	Location       *string           `json:"location,omitempty" doc:"The location's name, for display"`
+	Location       *string           `json:"location,omitempty" doc:"The location's name, for display; absent, with location_id, where the caller may not read it (location:read)"`
 	MemberCount    int               `json:"member_count" doc:"How many components are bound into this system"`
 	Path           string            `json:"path,omitempty" doc:"The dotted address (e.g. boi.17c.$sys.av). Set on a GET or LIST response; empty on a create/update/move/rename response (refetch the row to see it)."`
 	PathSegments   []string          `json:"path_segments,omitempty" doc:"path split on '.', accessors included, so the round trip through the resolver stays lossless."`
@@ -262,11 +262,19 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list systems")
 		}
+		rows := make([]*storage.System, len(systems))
+		for i := range systems {
+			rows[i] = &systems[i]
+		}
+		rel, err := a.relatedReadsFor(ctx, gw, systemRelated(rows...))
+		if err != nil {
+			return nil, huma.Error500InternalServerError("list systems")
+		}
 		out := &listSystemsOutput{}
 		out.Body.Total = total
 		out.Body.Systems = make([]systemBody, 0, len(systems))
 		for i := range systems {
-			b := toSystemBody(&systems[i])
+			b := rel.systemBody(&systems[i])
 			b.Actions = acts[systems[i].ID]
 			b.EffectiveTags = effTags[systems[i].ID]
 			out.Body.Systems = append(out.Body.Systems, b)
@@ -286,7 +294,7 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err != nil {
 			return nil, mapSystemErr(err)
 		}
-		return &systemOutput{Body: toSystemBody(s)}, nil
+		return a.systemOut(ctx, gw, s)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -309,7 +317,7 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err != nil {
 			return nil, mapSystemErr(err)
 		}
-		return &systemOutput{Body: toSystemBody(s)}, nil
+		return a.systemOut(ctx, gw, s)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -331,7 +339,7 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err != nil {
 			return nil, mapSystemErr(err)
 		}
-		return &systemOutput{Body: toSystemBody(s)}, nil
+		return a.systemOut(ctx, gw, s)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -359,7 +367,7 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 			}
 			return nil, mapSystemErr(err)
 		}
-		return &systemOutput{Body: toSystemBody(s)}, nil
+		return a.systemOut(ctx, gw, s)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -374,7 +382,7 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err != nil {
 			return nil, mapSystemErr(err)
 		}
-		return &systemOutput{Body: toSystemBody(s)}, nil
+		return a.systemOut(ctx, gw, s)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -389,7 +397,7 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err != nil {
 			return nil, mapSystemErr(err)
 		}
-		return &systemOutput{Body: toSystemBody(s)}, nil
+		return a.systemOut(ctx, gw, s)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
