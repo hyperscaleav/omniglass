@@ -11,8 +11,8 @@
 # size whose plan has what it names (the learner's 20 has all of it). A lab
 # layers it on with --scene training; a perf or scale lab seeds the plan bare.
 #
-# Each section is spelled as the dev fleet's fixture spells it
-# (internal/devseed/fixtures.yaml), where its why is told at length.
+# Each section is spelled as the retired dev fleet's fixture spelled it, where
+# its why was told at length (ADR-2863).
 
 scenario: corporate
 label: Training
@@ -115,6 +115,13 @@ faults:
     reading: { key: endpoint-reachable, instance: snmp, value: down, source: reachability }
   - component: hq/ds55/panel
     why: the display's link is congested, so every answer takes 400 ms
+    impairment: { latency_ms: 400 }
+    reading: { key: snmp-response-time, instance: snmp, value: 400.6, source: snmp }
+  # A second fault in the auditorium, so one system carries two open alarms
+  # (the DSP's reachability and this amplifier's slow answers): the system page's
+  # Why slot is held for one and for two (web/e2e/system-why-slot.spec.ts).
+  - component: hq/auditorium/amplifier
+    why: the amplifier's link is congested, so every answer takes 400 ms
     impairment: { latency_ms: 400 }
     reading: { key: snmp-response-time, instance: snmp, value: 400.6, source: snmp }
 

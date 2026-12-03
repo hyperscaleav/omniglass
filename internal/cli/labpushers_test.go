@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hyperscaleav/omniglass/internal/devseed"
 	"github.com/hyperscaleav/omniglass/internal/lab"
 	labscenario "github.com/hyperscaleav/omniglass/internal/lab/scenario"
 )
@@ -78,34 +77,5 @@ func TestScaleLabMintsATokenPerDeclaredPusher(t *testing.T) {
 	}
 	if strings.Contains(lab.FormatPusherTokens(ps), "tok-") {
 		t.Error("the seed's pusher tokens carry a plaintext token")
-	}
-}
-
-// The dev lab's pushers are its fleet's declarations, minted the same way
-// onto its one outpost; a lab with no outpost runs none, so it mints none.
-func TestDevLabMintsATokenPerDeclaredPusher(t *testing.T) {
-	doc, err := devseed.Fixtures()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(doc.SimPushers) == 0 {
-		t.Fatal("the dev fleet declares no pusher")
-	}
-	ps, err := devLabPushers(doc.SimPushers, false, fakeMint())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(ps) != len(doc.SimPushers) {
-		t.Fatalf("minted %d, want %d", len(ps), len(doc.SimPushers))
-	}
-	for i, p := range ps {
-		d := doc.SimPushers[i]
-		if p.Name != d.Name || p.Profile != d.Profile || p.Outpost != lab.OutpostName || p.Token == "" || p.TokenHash == "" {
-			t.Errorf("pusher %d = %+v, want %s (%s) on %s with a token", i, p, d.Name, d.Profile, lab.OutpostName)
-		}
-	}
-	none, err := devLabPushers(doc.SimPushers, true, fakeMint())
-	if err != nil || len(none) != 0 {
-		t.Errorf("with no outpost minted %v (%v), want none", none, err)
 	}
 }

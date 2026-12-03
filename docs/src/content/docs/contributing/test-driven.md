@@ -172,9 +172,9 @@ packages share a machine.
 
 The same idea one layer up is `storagetest.NewDSNFrom(t, key, build)`: a
 **derived template** is the base template plus a build step (a boot seed, a
-seeded fleet), run once per test binary, sealed, and cloned per test. A test
+seeded world), run once per test binary, sealed, and cloned per test. A test
 that only reads seeded state takes a clone; a test that verifies the seeding
-itself (idempotence, an option's effect, the large scenario) still runs the seed.
+itself (idempotence, an option's effect) still runs the seed.
 Like the base template it caches success and never failure. `internal/devseed`
 spent most of its time seeding the same fleet into every test before this, and
 `internal/api` now clones one booted seed (`seededDSN`) instead of running it in
@@ -223,7 +223,7 @@ thing. Knowing which answers a given question is most of the value:
 | Blind to | Anything a single statement does | Everything except one relation's access path | Reads, and time | A regression smaller than its tolerance or the runs' spread; times and usage on a host other than the baseline's | Anything smaller than the host's neighbours move it by | Anything smaller than the host's own noise |
 | Determinism | Exact. Same number every run | Exact. Independent of the fixture's size | Exact, except index bytes, which are bounded | Exact for the loss figures; the rest a median of N runs against a spread | Noisy. A median of N windows, with the range beside it | Noisy. Interpreted by comparison, never by threshold |
 | Gates a merge | **Yes.** Ordinary tests in `make test` | **Yes.** Ordinary tests in `make test` | **Yes.** An ordinary test in `make test` | **Opt in.** Fails the change it runs on; never a required check | **No.** A diagnostic | **No.** Inert without `-bench` |
-| Fleet it reads | The test's own fixture | The test's own fixture | The dev scenario's fleet, one standard workload | The corporate scenario at a named rung (`300` or `1000` systems), stated in the baseline it compares with | The corporate scenario at 20 systems by default, read from the lab's labels | The benchmark's own fixture |
+| Fleet it reads | The test's own fixture | The test's own fixture | The corporate scenario at 20 systems, one standard workload | The corporate scenario at a named rung (`300` or `1000` systems), stated in the baseline it compares with | The corporate scenario at 20 systems by default, read from the lab's labels | The benchmark's own fixture |
 | How you run it | `make test` | `make test` | `make test`; `make footprint` prints it | `make perf-check SIZE=300`, by hand on a test VM | `make lab-footprint` | `make bench`, deliberately, before and after |
 
 They are complements, not alternatives. A dropped index issues exactly as many statements
@@ -267,7 +267,7 @@ Three rules, and an assertion that breaks one of them is worse than none:
 
 `TestIngestFootprint` (`internal/bus/footprint_test.go`) holds what one outpost batch costs the
 database ([ADR-1272](/architecture/decisions/#adr-1272-the-ingest-footprint-is-counted-and-a-stored-rows-heap-bytes-are-a-count)).
-It seeds the dev scenario's fleet for real and delivers a **standard workload** through the
+It seeds the corporate scenario at 20 systems for real and delivers a **standard workload** through the
 telemetry handler exactly as JetStream would: the owner binding, `LandBatch` with its receipt,
 locks, transition guard, rule evaluation and the endpoint's seen stamp. The catalog fingerprint is
 read on the warm-up and the catalog's clock is frozen, so the window's batches reuse it as a

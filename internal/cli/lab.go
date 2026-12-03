@@ -107,7 +107,7 @@ func newLabRunCmd(version, imageDigest string) *cobra.Command {
 	cmd.Flags().IntVar(&port, "port", lab.DefaultPort, "the console's port on this machine; 0 lets Docker pick a free one, printed when the lab is ready")
 	cmd.Flags().StringVar(&listen, "listen", lab.DefaultListen, "the address the console is published on; anything but loopback exposes the lab, and its well-known login, to your network")
 	cmd.Flags().BoolVar(&fresh, "fresh", false, "remove the lab's data first and start over from the seed")
-	cmd.Flags().StringVar(&scenario, "scenario", lab.DefaultScenario, "the world the lab seeds on its first run, a scale lab scenario ("+strings.Join(labscenario.Names(), ", ")+"), or a seeded fleet (the seed-dev command lists them)")
+	cmd.Flags().StringVar(&scenario, "scenario", lab.DefaultScenario, "the world the lab seeds on its first run: "+strings.Join(lab.Scenarios(), ", ")+" (empty is a fresh install with no world)")
 	// The scale lab (#1357): a scenario manifest resolved at a size, brought
 	// up as one outpost per site (#1554), or printed with --plan.
 	cmd.Flags().IntVar(&systems, "systems", 0, fmt.Sprintf("how many systems a scale lab scenario resolves to; with none, the learner's lab at %d systems with the %s scene, kept between runs. A size makes a scale lab: no scene unless --scene, throwaway unless --keep", lab.DefaultSystems, lab.DefaultScene))
@@ -122,7 +122,7 @@ func newLabRunCmd(version, imageDigest string) *cobra.Command {
 	// A live omnibot (#2109): the key stays in the host's env, named here,
 	// and reaches the server as an env secret (#2223), seeded or scale lab (#2298).
 	cmd.Flags().StringVar(&keyEnv, "omnibot-key-env", "", "run omnibot on a live model (OpenRouter by default) with the key in this environment variable, e.g. OPENROUTER_API_KEY, handed to the server as its env secret lab-omnibot-key; without it, or the shell's own OMNIGLASS_SETTING__ASSISTANT__ and OMNIGLASS_SECRET__ variables, omnibot plays the recording --omnibot-replay names")
-	cmd.Flags().StringVar(&replay, "omnibot-replay", "", "the recording omnibot plays when no live model is configured, by name ("+strings.Join(lab.OmnibotReplays(), ", ")+"); default: the one written for the lab's world (training for a lab with the training scene, the learner's; corporate-outage for the bare corporate world; default for the seeded dev fleet)")
+	cmd.Flags().StringVar(&replay, "omnibot-replay", "", "the recording omnibot plays when no live model is configured, by name ("+strings.Join(lab.OmnibotReplays(), ", ")+"); default: the one written for the lab's world (training for a lab with the training scene, the learner's; corporate-outage for the bare corporate world; default, which calls nothing, for the empty install)")
 	cmd.Flags().StringVar(&project, "project", lab.DefaultProject, "the Docker compose project name")
 	_ = cmd.Flags().MarkHidden("project")
 	// For scripts, not learners (the demo pipeline's recorders and the
@@ -486,28 +486,27 @@ func runLab(ctx context.Context, out io.Writer, version string, f labFlags) erro
 	if m, err := labscenario.Shipped(f.scenario); err == nil {
 		return runLabScenario(ctx, out, m, f)
 	}
-	sc, err := devseed.LookupScenario(f.scenario)
-	if err != nil {
-		return fmt.Errorf("%w; scale lab scenarios: %s", err, strings.Join(labscenario.Names(), ", "))
+	if err := lab.CheckScenario(f.scenario); err != nil {
+		return err
 	}
 	if f.systems != 0 || f.plan {
-		return fmt.Errorf("--systems and --plan size a scale lab scenario (%s); %q is a seeded fleet, which has its own size",
+		return fmt.Errorf("--systems and --plan size a scale lab scenario (%s); %q is an empty install, which has no size",
 			strings.Join(labscenario.Names(), ", "), f.scenario)
 	}
 	if f.scale.induce {
-		return fmt.Errorf("--induce-unregistered is a scale lab's (%s); %q is a seeded fleet", strings.Join(labscenario.Names(), ", "), f.scenario)
+		return fmt.Errorf("--induce-unregistered is a scale lab's (%s); %q is an empty install", strings.Join(labscenario.Names(), ", "), f.scenario)
 	}
 	if f.scale.simClockOffset != 0 {
-		return fmt.Errorf("--sim-clock-offset moves a scale lab's calendar (%s); %q is a seeded fleet", strings.Join(labscenario.Names(), ", "), f.scenario)
+		return fmt.Errorf("--sim-clock-offset moves a scale lab's calendar (%s); %q is an empty install", strings.Join(labscenario.Names(), ", "), f.scenario)
 	}
 	if f.scale.healthHistory {
-		return fmt.Errorf("--health-history seeds a scale scenario's storyline (%s); %q is a seeded fleet", strings.Join(labscenario.Names(), ", "), f.scenario)
+		return fmt.Errorf("--health-history seeds a scale scenario's storyline (%s); %q is an empty install", strings.Join(labscenario.Names(), ", "), f.scenario)
 	}
 	if f.scene != "" {
-		return fmt.Errorf("--scene layers a scene onto a scale lab scenario's world (%s); %q is a seeded fleet, which carries its own", strings.Join(labscenario.Names(), ", "), f.scenario)
+		return fmt.Errorf("--scene layers a scene onto a scale lab scenario's world (%s); %q is an empty install, which has no scene", strings.Join(labscenario.Names(), ", "), f.scenario)
 	}
 	if f.keep {
-		return fmt.Errorf("--keep keeps a scale lab scenario's data (%s); %q is a seeded fleet, whose lab keeps its data already",
+		return fmt.Errorf("--keep keeps a scale lab scenario's data (%s); %q is an empty install, whose lab keeps its data already",
 			strings.Join(labscenario.Names(), ", "), f.scenario)
 	}
 	if f.omnibotReplay != "" {
@@ -520,10 +519,6 @@ func runLab(ctx context.Context, out io.Writer, version string, f labFlags) erro
 		return err
 	}
 	settingsEnv, err := labServerEnv(append(config.Environ(settings.EnvPrefix), config.Environ(secret.EnvPrefix)...))
-	if err != nil {
-		return err
-	}
-	faults, err := devseed.PlantedFaults(sc)
 	if err != nil {
 		return err
 	}
@@ -545,29 +540,19 @@ func runLab(ctx context.Context, out io.Writer, version string, f labFlags) erro
 	if err != nil {
 		return err
 	}
-	// The fleet's pushers' tokens (#1370, #1743), minted per run like the outpost's.
-	doc, err := devseed.Fixtures()
-	if err != nil {
-		return err
-	}
-	pushers, err := devLabPushers(doc.SimPushers, f.script.noOutpost, auth.NewBearerToken)
-	if err != nil {
-		return err
-	}
 	host, _ := os.Hostname()
 	wd, _ := os.Getwd()
 	r := labRunner(eng, daemon, out)
 	_, err = r.Run(ctx, lab.Config{
 		Options: lab.Options{
-			Project: f.project, Listen: f.listen, Port: f.port, Image: choice.Ref, Scenario: sc.Name,
+			Project: f.project, Listen: f.listen, Port: f.port, Image: choice.Ref, Scenario: lab.EmptyScenario,
 			OutpostToken: token, OutpostTokenHash: hex.EncodeToString(hash),
-			Pushers: pushers,
-			Owner:   lab.CurrentOwner(host), WorkDir: wd,
+			Owner: lab.CurrentOwner(host), WorkDir: wd,
 			Ephemeral: f.script.ephemeral, NoOutpost: f.script.noOutpost, Cadence: f.script.cadence,
 			PlatformHistory: f.script.platformHistory, SSO: f.script.sso, OmnibotKey: omnibotKey, OmnibotReplay: f.omnibotReplay,
 			ServerEnv: settingsEnv,
 		},
-		Image: choice, Fresh: f.fresh, PlantedFaults: plantedLabels(faults), Hold: true,
+		Image: choice, Fresh: f.fresh, Hold: true,
 		ReadyFile: f.script.readyFile, WhilePID: f.script.whilePID,
 	})
 	return err
@@ -658,6 +643,9 @@ func newLabSeedCmd() *cobra.Command {
 			if err := lab.CheckOmnibotReplay(replay); err != nil {
 				return err
 			}
+			if err := lab.CheckScenario(scenario); err != nil {
+				return err
+			}
 			// A scale lab scenario with no size is the default size (ADR-2863).
 			if _, err := labscenario.Shipped(scenario); err == nil && systems == 0 {
 				systems = lab.DefaultSystems
@@ -674,8 +662,8 @@ func newLabSeedCmd() *cobra.Command {
 			} else if healthHistory {
 				return errors.New("--health-history seeds a scale scenario's storyline: it needs --systems")
 			} else {
-				err = runLabSeed(cmd.Context(), cmd.OutOrStdout(), scenario, outpost, user, password, config.Get("OMNIGLASS_LAB_OUTPOST_TOKEN_HASH"), noOutpost,
-					pushers, reportSeconds, platformHistory, ssoDemo)
+				err = runLabSeed(cmd.Context(), cmd.OutOrStdout(), outpost, user, password, config.Get("OMNIGLASS_LAB_OUTPOST_TOKEN_HASH"), noOutpost,
+					reportSeconds, platformHistory, ssoDemo)
 			}
 			if err != nil {
 				return err
@@ -694,7 +682,7 @@ func newLabSeedCmd() *cobra.Command {
 			return lab.WriteOmnibotReplay(cfg().DataDir, replay)
 		},
 	}
-	cmd.Flags().StringVar(&scenario, "scenario", lab.DefaultScenario, "the world (a scale lab scenario, at --systems or the default size) or seeded fleet to seed on the first run")
+	cmd.Flags().StringVar(&scenario, "scenario", lab.DefaultScenario, "the world (a scale lab scenario, at --systems or the default size), or empty, to seed on the first run")
 	cmd.Flags().StringVar(&outpost, "outpost", lab.OutpostName, "the outpost to enroll")
 	cmd.Flags().StringVar(&user, "user", lab.LoginUser, "the owner's username")
 	cmd.Flags().StringVar(&password, "password", lab.LoginPassword, "the owner's password")
@@ -735,17 +723,13 @@ func writeLabWorlds(scenario string, systems int, dir string) error {
 	return err
 }
 
-// runLabSeed is the lab's seed one-off, in the trusted direct-DB lane like
-// bootstrap and seed-dev. It refuses a database that holds data and no lab
-// mark, marks a fresh one, seeds the fleet and the owner only on the first
-// run (a later run keeps the estate), makes sure the login works, and
-// enrolls the outpost with the hash of the token the lab minted for this run.
-// With noOutpost (a throwaway lab whose pages hold still, #1267) it seeds the
-// fleet without the simulated wiring, which nothing would collect from, and
-// enrolls no outpost, so the lab runs none.
-// pushers is each pusher's token for this run (#1370, #1743), by name: its
-// hash and non-secret prefix, never the token itself. Empty, none is set.
-
+// runLabSeed is the empty lab's seed one-off, in the trusted direct-DB lane
+// like bootstrap and seed-dev: a lab with no world (EmptyScenario), a fresh
+// install's first run. It refuses a database that holds data and no lab
+// mark, marks a fresh one, makes the owner on the first run (a later run keeps
+// the estate), makes sure the login works, and enrolls the outpost, when the
+// database holds one, with the hash of the token the lab minted for this run.
+// A world's lab seeds through runLabScaleSeed.
 // reportSeconds, when above zero, sets the platform's collection report
 // window (#1646) before the server and the outpost start, so both read it for
 // their first window: a walkthrough lab's 10s, where the platform's 60s would
@@ -756,11 +740,7 @@ func writeLabWorlds(scenario string, systems int, dir string) error {
 // its own server measured.
 // ssoDemo configures single sign-on against the lab's Dex (#2362, the lab's
 // --sso): see seedLabSSO.
-func runLabSeed(ctx context.Context, out io.Writer, scenario, outpost, user, password, outpostTokenHash string, noOutpost bool, pushers map[string]lab.PusherToken, reportSeconds int, platformHistory, ssoDemo bool) error {
-	sc, err := devseed.LookupScenario(scenario)
-	if err != nil {
-		return err
-	}
+func runLabSeed(ctx context.Context, out io.Writer, outpost, user, password, outpostTokenHash string, noOutpost bool, reportSeconds int, platformHistory, ssoDemo bool) error {
 	gw, st, err := openLabDB(ctx)
 	if err != nil {
 		return err
@@ -770,21 +750,20 @@ func runLabSeed(ctx context.Context, out io.Writer, scenario, outpost, user, pas
 	if err != nil {
 		return err
 	}
-	summary := "kept this lab's fleet from its last run"
+	summary := "kept this lab's install from its last run"
 	if !st.HoldsData {
 		if err := bootstrapLabOwner(ctx, gw, user, pwHash); err != nil {
 			return err
 		}
-		if err := devseed.RunScenario(ctx, gw, "", sc, devseed.Options{SimFleet: !noOutpost}); err != nil {
-			return err
-		}
-		summary = fmt.Sprintf("the %s fleet, seeded on this lab's first run", sc.Name)
+		summary = "an empty install, seeded on this lab's first run"
 		if platformHistory {
 			if err := devseed.SeedPlatformHistory(ctx, gw, lab.ServerName, time.Now()); err != nil {
 				return err
 			}
 			summary += ", with an hour of platform history"
 		}
+	} else if err := refuseRetiredDevFleet(ctx, gw, "lab seed", "start over with omniglass lab run --fresh"); err != nil {
+		return err
 	} else if ok, err := gw.SetPassword(ctx, user, pwHash); err != nil {
 		return err
 	} else if !ok {
@@ -817,21 +796,6 @@ func runLabSeed(ctx context.Context, out io.Writer, scenario, outpost, user, pas
 			return errors.New("lab seed: OMNIGLASS_LAB_OUTPOST_TOKEN_HASH is not set")
 		}
 		if _, err := gw.SetEnrollmentToken(ctx, "", outpost, outpostTokenHash, all); err != nil {
-			return err
-		}
-		// A kept fleet seeded before a pusher was declared holds no user for
-		// its token (#2194): seed the pusher, or the emulator pushes with a
-		// token nothing matches and every push is a 401.
-		if st.HoldsData {
-			missing, err := devseed.EnsureSimPushers(ctx, gw, "")
-			if err != nil {
-				return err
-			}
-			for _, m := range missing {
-				fmt.Fprintf(out, "note: this lab's fleet lacks the pusher %s, so it does not push; omniglass lab run --fresh restores it\n", m)
-			}
-		}
-		if err := setPusherTokens(ctx, out, gw, pushers); err != nil {
 			return err
 		}
 	}
@@ -1119,6 +1083,9 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 		if err != nil {
 			return err
 		}
+		if err := refuseRetiredDevFleet(ctx, gw, "lab seed", "start over with --fresh"); err != nil {
+			return err
+		}
 		if err := checkKeptScaleLab(ctx, gw, plan, worlds, recorded, "lab seed", "start over with --fresh"); err != nil {
 			return err
 		}
@@ -1209,6 +1176,41 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 		}
 	}
 	fmt.Fprintln(out, lab.FormatSeedResult(lab.SeedResult{Outpost: !f.noOutpost, Summary: summary}))
+	return nil
+}
+
+// devFleetMarkerUser is a user only the retired hand-seeded dev fleet seeded
+// (#2935): the field tech scoped to its East campus. No world or scene seeds it.
+const devFleetMarkerUser = "tech-east"
+
+// refuseRetiredDevFleet refuses a database kept with the hand-seeded dev fleet
+// (#2935): no scenario seeds it any more and it left no plan record, so a world
+// laid over it, or an "empty" lab running on it, would be neither. The fleet is
+// told by its marker user together with a fleet (a system beside the reserved
+// platform one) and no recorded plan, so a person who merely made a user of that
+// name in a lab of their own is not taken for it. startOver says how to discard
+// the database in the caller's terms.
+func refuseRetiredDevFleet(ctx context.Context, gw *storage.PG, prefix, startOver string) error {
+	if _, err := gw.ResolveUsername(ctx, devFleetMarkerUser); errors.Is(err, storage.ErrUserNotFound) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if recorded, err := gw.LabPlan(ctx); err != nil {
+		return err
+	} else if recorded.Recorded() {
+		return nil
+	}
+	systems, err := gw.ListSystems(ctx, scope.Set{All: true})
+	if err != nil {
+		return err
+	}
+	for _, s := range systems {
+		if s.Name != "platform" {
+			return fmt.Errorf("%s: this database was kept with the hand-seeded dev fleet (it holds the dev-only user %s and a fleet with no recorded plan), which no scenario seeds any more (ADR-2863); %s",
+				prefix, devFleetMarkerUser, startOver)
+		}
+	}
 	return nil
 }
 

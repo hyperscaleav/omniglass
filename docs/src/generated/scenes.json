@@ -125,6 +125,12 @@
           "at": "hq-ds55-1-panel-1"
         },
         {
+          "section": "faults",
+          "item": "the amplifier's link is congested, so every answer takes 400 ms",
+          "role": "hq/auditorium/amplifier",
+          "at": "hq-auditorium-1-amplifier-1"
+        },
+        {
           "section": "secrets",
           "item": "sim-panel-login (platform)"
         },

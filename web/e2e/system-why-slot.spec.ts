@@ -5,8 +5,9 @@ import { test, expect, type Page } from "@playwright/test";
 // whether the system is quiet or carries one, two or three alarms. Measured in a
 // real browser, since jsdom has no layout. The alarm count is set by trimming the
 // system's own health read (the same real console, only the count varies), so
-// the check does not depend on the lab's fault scenario. Skips without the e2e
-// login (make test-e2e) and on a fleet with no alarms (use the degraded lab scenario).
+// the check does not depend on the lab's fault timing. Skips without the e2e
+// login (make test-e2e); fails on a lab with no system carrying two open alarms
+// (the default lab's training scene has one).
 const USER = process.env.OG_E2E_USER;
 const PASSWORD = process.env.OG_E2E_PASSWORD;
 
@@ -66,7 +67,7 @@ for (const [label, viewport] of [["desktop", { width: 1320, height: 860 }], ["ph
   test.describe(`the system page, ${label}`, () => {
     test.skip(!USER || !PASSWORD, "set OG_E2E_USER/OG_E2E_PASSWORD (run via `make test-e2e`)");
 
-    test("the Components section and the map keep their place as alarms open", async ({ page, request }) => {
+    test("the Components section and the map keep their place as alarms open @simulator", async ({ page, request }) => {
       await page.setViewportSize(viewport);
       // The rail collapsed, so the phone width measures the page itself; the
       // expanded rail's squeeze is the shell's own, #1879's.
@@ -76,19 +77,30 @@ for (const [label, viewport] of [["desktop", { width: 1320, height: 860 }], ["ph
       await page.locator("#login-password").fill(PASSWORD as string);
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await page.waitForURL((url) => !url.pathname.endsWith("/login"));
-      // The system with the most open alarms, so one and two can both be shown.
-      const list = await (await page.request.get("/api/v1/systems?limit=100")).json();
-      let target: { id: string; alarms: number } | undefined;
-      for (const s of list.systems) {
-        const h = await (await page.request.get(`/api/v1/systems/${s.id}/health`)).json();
-        const ids = new Set<string>();
-        JSON.stringify(h, (k, v) => (k === "alarms" && Array.isArray(v) ? (v.forEach((a: Json) => ids.add(String(a.id))), v) : v));
-        if (!target || ids.size > target.alarms) target = { id: s.id, alarms: ids.size };
-      }
-      // The degraded lab scenario (`omniglass lab run --scenario degraded`) carries
-      // alarms; a fleet with none has nothing to open, so there is nothing to hold.
-      test.skip(!target || target.alarms < 2, "the fleet has no system with at least 2 open alarms");
-      const path = `/web/systems/${target!.id}`;
+      // The system with the most open alarms, so one and two can both be shown. The
+      // default lab (`omniglass lab run`, the training scene) puts two faults in the
+      // Hall (the DSP unplugged, the amplifier slow), so one system carries two open
+      // alarms once their sustain has passed: poll for it, and fail, not skip, if a
+      // lab with the world never gets there, so the layout is never silently unguarded.
+      // Runs on the world lab (@simulator); the empty install has no systems.
+      test.skip(!process.env.OG_E2E_SIMULATOR, "set OG_E2E_SIMULATOR (the world lab's pass)");
+      const mostAlarms = async () => {
+        const list = await (await page.request.get("/api/v1/systems?limit=100")).json();
+        let best: { id: string; alarms: number } | undefined;
+        for (const s of list.systems) {
+          const h = await (await page.request.get(`/api/v1/systems/${s.id}/health`)).json();
+          const ids = new Set<string>();
+          JSON.stringify(h, (k, v) => (k === "alarms" && Array.isArray(v) ? (v.forEach((a: Json) => ids.add(String(a.id))), v) : v));
+          if (!best || ids.size > best.alarms) best = { id: s.id, alarms: ids.size };
+        }
+        return best;
+      };
+      await expect.poll(async () => (await mostAlarms())?.alarms ?? 0, {
+        message: "the lab has no system with at least 2 open alarms; it must carry the training scene",
+        timeout: 90_000,
+      }).toBeGreaterThanOrEqual(2);
+      const target = (await mostAlarms())!;
+      const path = `/web/systems/${target.id}`;
 
       const quiet = await measure(page, path, 0);
       const one = await measure(page, path, 1);

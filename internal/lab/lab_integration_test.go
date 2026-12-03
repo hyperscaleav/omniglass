@@ -117,7 +117,7 @@ func corporateLabConfig(t *testing.T, systems int) Config {
 }
 
 // corporateTierGaps are devseed.TierGaps as the corporate world holds them
-// (#2932), until the dev fleet and its gap list retire (#2863's last PR): the
+// (#2932, with the dev fleet gone in #2935 this is the only list in use): the
 // account-wide scheduling service is a conduit like the meeting platform, its
 // room values fanning out to the systems (#1515), and the gooseneck carries a
 // collected class signal in the corporate rooms (the check reads one on every
@@ -761,7 +761,7 @@ func TestIntegrationLabRunsItsOwnBuildWhileTheSharedTagMovesOn(t *testing.T) {
 	})
 	var out bytes.Buffer
 	l, err := runner(eng, &out, host).Run(ctx, Config{
-		Options: Options{Project: project, Listen: DefaultListen, Port: 0, Image: choice.Ref, Scenario: "dev",
+		Options: Options{Project: project, Listen: DefaultListen, Port: 0, Image: choice.Ref, Scenario: "empty",
 			OutpostToken: "lab-it-outpost-token", OutpostTokenHash: tokenHash("lab-it-outpost-token"), Ephemeral: true,
 			Owner: Owner{Host: host, PID: os.Getpid(), PIDNS: CurrentPIDNS()}},
 		Image:         choice,

@@ -11,7 +11,7 @@ steps:
     caption: Rules turn readings into firings and alarms. Start a new one.
   - click: { role: button, name: New rule }
     caption: New rule opens the drawer.
-  - type: { target: { role: textbox, name: Name, exact: true }, text: reach-lost-not-aux }
+  - type: { target: { role: textbox, name: Name, exact: true }, text: no-aux }
     caption: Name it, the address an operator types. A rename later moves only the name; its alarms hold the rule by uuid.
   - type: { target: 'role=combobox[name="Reads"]', text: reachable }
     caption: Find what it reads by typing. Each match shows its name and the kind it is, grouped as metrics and properties.

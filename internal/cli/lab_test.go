@@ -155,18 +155,25 @@ func TestLabRunScenarioRefusals(t *testing.T) {
 		{[]string{"--scenario", "corporate", "--systems", "100", "--host-memory", "banana"}, "--host-memory"},
 		{[]string{"--scenario", "corporate", "--systems", "-3", "--plan"}, "out of range"},
 		{[]string{"--scenario", "corporate", "--systems", "2", "--plan"}, "ask for 3 to 10000"},
-		{[]string{"--scenario", "dev", "--systems", "100"}, `"dev" is a seeded fleet`},
-		{[]string{"--scenario", "dev", "--keep"}, `--keep keeps a scale lab scenario's data`},
+		{[]string{"--scenario", "empty", "--systems", "100"}, `"empty" is an empty install`},
+		{[]string{"--scenario", "empty", "--keep"}, `--keep keeps a scale lab scenario's data`},
 		{[]string{"--scenario", "corporate", "--systems", "20", "--keep", "--ephemeral"}, "--keep and --ephemeral"},
-		{[]string{"--scenario", "nope", "--plan"}, "scale lab scenarios: corporate"},
-		{[]string{"--scenario", "dev", "--scene", "training"}, "--scene layers a scene onto a scale lab scenario's world"},
+		{[]string{"--scenario", "nope", "--plan"}, `unknown scenario "nope" (known: corporate`},
+		// The names the hand-seeded dev fleet carried are gone, not aliased
+		// (#2935): each is refused naming the scenarios that exist.
+		{[]string{"--scenario", "dev"}, `unknown scenario "dev" (known: corporate`},
+		{[]string{"--scenario", "dev", "--systems", "100"}, "dev, large, degraded, storm retired"},
+		{[]string{"--scenario", "large", "--plan"}, `unknown scenario "large"`},
+		{[]string{"--scenario", "degraded"}, `unknown scenario "degraded"`},
+		{[]string{"--scenario", "storm"}, `unknown scenario "storm"`},
+		{[]string{"--scenario", "empty", "--scene", "training"}, "--scene layers a scene onto a scale lab scenario's world"},
 		{[]string{"--scenario", "corporate", "--systems", "20", "--scene", "nope"}, `no scene of that name: "nope" (known: training)`},
 		{[]string{"--scenario", "corporate", "--systems", "20", "--plan", "--scene", "nope"}, `no scene of that name: "nope" (known: training)`},
-		{[]string{"--scenario", "dev", "--induce-unregistered"}, "--induce-unregistered is a scale lab's"},
-		{[]string{"--scenario", "dev", "--sim-clock-offset", "36h"}, "--sim-clock-offset moves a scale lab's calendar"},
-		{[]string{"--scenario", "dev", "--health-history"}, "--health-history seeds a scale scenario's storyline"},
-		{[]string{"--scenario", "dev", "--omnibot-key-env", "OMNIGLASS_TEST_NO_SUCH_KEY"}, "OMNIGLASS_TEST_NO_SUCH_KEY is not set"},
-		{[]string{"--scenario", "dev", "--omnibot-replay", "nope"}, "omnibot recordings: corporate-outage, default"},
+		{[]string{"--scenario", "empty", "--induce-unregistered"}, "--induce-unregistered is a scale lab's"},
+		{[]string{"--scenario", "empty", "--sim-clock-offset", "36h"}, "--sim-clock-offset moves a scale lab's calendar"},
+		{[]string{"--scenario", "empty", "--health-history"}, "--health-history seeds a scale scenario's storyline"},
+		{[]string{"--scenario", "empty", "--omnibot-key-env", "OMNIGLASS_TEST_NO_SUCH_KEY"}, "OMNIGLASS_TEST_NO_SUCH_KEY is not set"},
+		{[]string{"--scenario", "empty", "--omnibot-replay", "nope"}, "omnibot recordings: corporate-outage, default"},
 		{[]string{"--scenario", "corporate", "--systems", "20", "--omnibot-replay", "nope"}, "omnibot recordings: corporate-outage, default"},
 		{[]string{"--scenario", "corporate", "--systems", "20", "--omnibot-key-env", "OMNIGLASS_TEST_NO_SUCH_KEY"}, "OMNIGLASS_TEST_NO_SUCH_KEY is not set"},
 	} {
@@ -561,7 +568,7 @@ func TestLabRunScaleTakesTheDevLabsOptions(t *testing.T) {
 	slices.Sort(got.PlantedFaults)
 	slices.Sort(got.Faulted)
 	if strings.Join(got.PlantedFaults, ",") != "Panel SNMP,Panel SSH,Panel console" ||
-		strings.Join(got.Faulted, ",") != "hq-auditorium-1-dsp-1,hq-ds55-1-panel-1" || len(got.SiteOutposts) != 3 {
+		strings.Join(got.Faulted, ",") != "hq-auditorium-1-amplifier-1,hq-auditorium-1-dsp-1,hq-ds55-1-panel-1" || len(got.SiteOutposts) != 3 {
 		t.Fatalf("a corporate lab with its scene waits on planted %v and faulted %v across %d sites", got.PlantedFaults, got.Faulted, len(got.SiteOutposts))
 	}
 }

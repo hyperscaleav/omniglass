@@ -1059,3 +1059,22 @@ func roomSystems(p *scenario.Plan) []string {
 	}
 	return out
 }
+
+// openSeededGateway is a gateway and a raw connection on a clone of a database
+// holding the boot seed only: the platform's own reference rows, no fleet.
+func openSeededGateway(t *testing.T) (context.Context, *storage.PG, *pgx.Conn) {
+	t.Helper()
+	dsn := devseed.BootSeededDSN(t)
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, dsn, devseed.SecretProvider())
+	if err != nil {
+		t.Fatalf("open gateway: %v", err)
+	}
+	t.Cleanup(gw.Close)
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close(ctx) })
+	return ctx, gw, conn
+}

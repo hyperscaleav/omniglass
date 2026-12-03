@@ -72,10 +72,11 @@ that commits the agents' own config. Then work through the list for what it cann
    guide died on the products slice; in both, a neighboring page kept teaching the falsified
    claim because only the slice's own page was updated.
 6. **Dev seed.** If the slice adds a new operator entity (a Storage Gateway create plus a surface
-   for it), it adds example rows for that entity to the dev seed (`internal/devseed/fixtures.yaml`),
-   so `make lab` comes up populated and nobody hand-creates locations, users, or grants to exercise
-   the feature. The seed stays idempotent: a re-run of `make lab` changes nothing. `n/a` when the
-   slice adds no new entity. This is the dev-only example fleet, never the boot seed
+   for it), it adds example rows for that entity to the world the lab seeds (the corporate scenario's
+   manifest, or the training scene under `internal/lab/scenario/scenes/`), so `make lab` comes up
+   populated and nobody hand-creates locations, users, or grants to exercise the feature. The seed
+   stays idempotent: a re-run of `make lab` changes nothing. `n/a` when the
+   slice adds no new entity. This is the dev-only simulated world, never the boot seed
    (`internal/seed`, ship-with reference data that also runs in production).
 7. **Review.** A reviewer pass over the diff (`/adversarial-review` for loop-built slices and
    any diff wanting the anti-pattern sweep; `code-review` or `cavecrew-reviewer` otherwise),

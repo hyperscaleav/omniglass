@@ -208,15 +208,14 @@ What the conversions settled is written once, for the next family:
 
 ## Fleets
 
-The catalog defines no fleet. A fleet is one of two things, both built from the platform's standards:
-
-- a **scale lab scenario**: a manifest (`internal/lab/scenario/manifests`) naming standards from the
-  template catalog, the system type of each, the catalog product filling each slot, and how many sites
-  of which shape hold how many systems. The [lab](/developer/lab/#scale-lab-scenarios) seeds the plan
-  it resolves to, and a product the simulator does not serve is refused, unless it is passive (a
-  loudspeaker, an analog microphone), which staffs its slot and is simulated by nothing;
-- the **dev fleet**: the dev seed's own hand-written systems, which `--scenario dev` still brings up
-  until it retires.
+The catalog defines no fleet. A fleet is a **scale lab scenario**, built from the platform's
+standards: a manifest (`internal/lab/scenario/manifests`) naming standards from the template catalog,
+the system type of each, the catalog product filling each slot, and how many sites of which shape hold
+how many systems. The [lab](/developer/lab/#scale-lab-scenarios) seeds the plan it resolves to, and a
+product the simulator does not serve is refused, unless it is passive (a loudspeaker, an analog
+microphone), which staffs its slot and is simulated by nothing. There is no hand-seeded fleet beside
+it: the dev fleet's rooms, people and faults moved onto the world (ADR-2863) and its scenario names
+were removed (#2935).
 
 The lab runs one world
 ([ADR-2863](/architecture/decisions/#adr-2863-one-simulated-world-the-scale-plan-seeds-every-lab-the-dev-fleets-lessons-join-corporate-as-the-training-scene)):
@@ -665,7 +664,7 @@ Components that read the calendar:
   meeting's or walk-in's actual attendees (over the room's capacity when the payload says so), zero in a
   no-show and in an empty room, and now and then one fewer in a meeting of two or more, as someone steps
   out. The lab's conference rooms carry one, so its count rises at a meeting's start and falls at its end.
-  A counter with no calendar (the dev fleet, which holds no world) keeps its own random walk, as a room
+  A counter with no calendar (a simulator run with no world file) keeps its own random walk, as a room
   with no calendar is left as it was.
 
 
@@ -689,7 +688,7 @@ Components that read the calendar:
   - The **scheduling panel** reads its own room: booked or free, `GET CURRENT` and `GET NEXT` for the
     booked meeting holding the room and the next (`<start> <end> <organizer>` of the slot, or
     `none`). BOOK and RELEASE are a momentary override that holds until the calendar's reading changes.
-  - A component with no calendar (the dev fleet has no world file) keeps its previous behavior exactly: the
+  - A component with no calendar (no world file) keeps its previous behavior exactly: the
     booking service its fixed meeting day, the scheduling service its 8 and no rooms, the panel its buttons.
 - **Room audio** (#2774): the ceiling microphone is active, with its level up and mute moving now and
   then, while someone is in the room (a no-show holds its slot with nobody in it, so it is idle). The
@@ -706,7 +705,7 @@ Components that read the calendar:
   no-show has none, a walk-in has one), at the first tick on or after it starts and ends; participants
   open at half to all of who came and move inside it, content is shared now and then, and a meeting
   that starts as the last one ends moves the call on in one tick. A dial or a hang-up on the component
-  holds against the calendar. A bar whose room has no calendar (the dev fleet has no world) keeps
+  holds against the calendar. A bar whose room has no calendar (no world) keeps
   #2754's own schedule, exactly as before. The bar's camera also counts the room (`status.video.people_count`,
   in its status snapshot): the calendar's attendees in a held meeting or a walk-in, one fewer now and then as
   the camera misses someone, and 0 in a no-show and outside any meeting; with no calendar it counts only the
@@ -743,7 +742,7 @@ Components that read the calendar:
     listed device in the world, so the inbox starts empty; a room a demo adds through the simulated
     platform's own add-a-room route, or a meeting started in a room the account has not seen, is one
     nobody bound, and lands there.
-  - A platform with no world (the dev fleet) keeps its own fixture rooms and components, two of them
+  - A platform with no world keeps its own fixture rooms and components, two of them
     deliberately unbound; on a world, the account's rooms and components are the world's alone, and the
     fixture's are not listed beside them (#2932). An id a demo invents through the platform's routes is
     kept either way.
@@ -841,7 +840,7 @@ read scope, and `site`, `building`, `room` and `system` narrow it. A window is a
 The server does not ask a simulator and does not learn the calendar from collected data. It computes
 it with the functions the simulator uses, from the world file the lab's seed wrote into the data
 volume the server shares ([the world it holds](#the-world-it-holds)), so a route and a component in
-the same room cannot disagree. A lab with no world (no plan, the dev fleet) has an empty calendar.
+the same room cannot disagree. A lab with no world (no plan) has an empty calendar.
 
 ### Scripted problems
 

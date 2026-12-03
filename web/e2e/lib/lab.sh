@@ -28,7 +28,7 @@
 # Usage:
 #   . web/e2e/lib/lab.sh
 #   lab_init ogwalk                # run id, traps
-#   lab_up [lab run flags...]      # the lab, seeded with STACK_SCENARIO (default: lab run's own);
+#   lab_up [lab run flags...]      # the lab, seeded with STACK_SCENARIO (default: lab run's own), at STACK_SYSTEMS systems when set;
 #                                  # flags pass through (--no-outpost: a fleet that holds still)
 #   lab_run <docker run args...>   # a one-shot container on the lab network
 #   lab_pw <command...>            # a Playwright container on the lab network
@@ -127,7 +127,7 @@ lab_up() {
   # down; the lab itself ignores INT, HUP and PIPE when held for a script.
   # The prefixer ends when the lab closes its output.
   # LAB_UP_LOG, when set, also keeps the lab's output (lab_note_infra reads it).
-  "$LAB_BIN" lab run --project "$LAB_ID" --ephemeral --port 0 ${STACK_SCENARIO:+--scenario "$STACK_SCENARIO"} \
+  "$LAB_BIN" lab run --project "$LAB_ID" --ephemeral --port 0 ${STACK_SCENARIO:+--scenario "$STACK_SCENARIO"} ${STACK_SYSTEMS:+--systems "$STACK_SYSTEMS" --scene training} \
     --ready-file "$LAB_READY" --while-pid $$ "$@" > >(trap '' INT TERM HUP; tee "${LAB_UP_LOG:-/dev/null}" | sed -u "s/^/lab $LAB_ID: /" >&2) 2>&1 &
   LAB_RUN_PID=$!
   until [ -s "$LAB_READY" ]; do

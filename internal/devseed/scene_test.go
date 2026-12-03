@@ -152,7 +152,7 @@ func TestTrainingSceneLandsTheInventory(t *testing.T) {
 	if _, err := gw.GetPersonalRule(ctx, op, "fleet-alarms"); err != nil {
 		t.Errorf("the operator's subscription: %v", err)
 	}
-	for _, c := range []string{"hq-auditorium-1-dsp-1", "hq-ds55-1-panel-1"} {
+	for _, c := range []string{"hq-auditorium-1-dsp-1", "hq-auditorium-1-amplifier-1", "hq-ds55-1-panel-1"} {
 		comp, err := gw.GetComponent(ctx, c, all)
 		if err != nil {
 			t.Fatal(err)
@@ -180,12 +180,37 @@ func TestTrainingSceneLandsTheInventory(t *testing.T) {
 		t.Fatal(err)
 	}
 	labels := map[string]bool{}
+	byLabel := map[string]storage.Endpoint{}
 	for _, e := range eps {
 		labels[e.Label] = true
+		byLabel[e.Label] = e
 	}
 	for _, l := range []string{"Panel console", "Panel SSH", "Panel SNMP", "Panel ping", "Panel web", "Display web admin"} {
 		if !labels[l] {
 			t.Errorf("no endpoint %q", l)
+		}
+	}
+	// The planted credential faults the walkthroughs fix (fix-a-rejected-session,
+	// trust-a-changed-host-key, the gated SNMP probe) carry the driver and the
+	// input each lesson reads; a typo in the scene would otherwise surface only
+	// as a broken recording.
+	for label, want := range map[string]struct{ driver, input string }{
+		"Panel console": {"newtron-nvp-telnet", "sim-panel-login"},
+		"Panel SSH":     {"newtron-nvp-ssh", "sim-panel-login-rotated"},
+		"Panel SNMP":    {"snmp-generic", "sim-snmp-revoked"},
+	} {
+		e, ok := byLabel[label]
+		if !ok {
+			continue
+		}
+		if e.Driver == nil || *e.Driver != want.driver {
+			t.Errorf("%s: driver %v, want %s", label, e.Driver, want.driver)
+		}
+		if !strings.Contains(string(e.Inputs), want.input) {
+			t.Errorf("%s: inputs %s do not name %s", label, e.Inputs, want.input)
+		}
+		if e.Outpost == nil || *e.Outpost == "" {
+			t.Errorf("%s: placed on no outpost", label)
 		}
 	}
 }
@@ -330,4 +355,69 @@ func TestASceneRefusesAnotherScenariosPlan(t *testing.T) {
 	if _, err := devseed.ShippedScene("training", p); err == nil || !strings.Contains(err.Error(), "layers onto the corporate scenario") {
 		t.Fatalf("the training scene on another scenario: %v, want a refusal", err)
 	}
+}
+
+// The training scene plants one secret name at the platform, on the conference
+// room, and on that room's touch panel (the retired dev fleet's
+// TestDevFleetPlantsASecretCascade, on the one world, #2935): the panel sees its
+// own copy win over the room's over the platform's, a sibling in the room sees
+// the room's win over the platform's, and anywhere else the platform's stands
+// alone. The resolver orders the copies winner first.
+func TestTrainingSceneSecretCascadeResolvesWinnerFirst(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("needs Postgres")
+	}
+	ctx, gw, _ := seedTrainingScene(t, true)
+	all := scope.Set{All: true}
+	copies := func(name string) []storage.ResolvedSecret {
+		t.Helper()
+		c, err := gw.GetComponent(ctx, name, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rs, err := gw.ResolveSecrets(ctx, c.ID, all, true)
+		if err != nil {
+			t.Fatalf("resolve secrets: %v", err)
+		}
+		var out []storage.ResolvedSecret
+		for _, r := range rs {
+			if r.Name == "sim-panel-login" {
+				out = append(out, r)
+			}
+		}
+		return out
+	}
+	want := func(what string, got []storage.ResolvedSecret, kinds ...string) {
+		t.Helper()
+		if len(got) != len(kinds) {
+			t.Fatalf("%s: %d copies of sim-panel-login, want %d (%v)", what, len(got), len(kinds), got)
+		}
+		for i, k := range kinds {
+			if got[i].OwnerKind != k {
+				t.Errorf("%s: copy %d is owned at %q, want %q", what, i, got[i].OwnerKind, k)
+			}
+			if got[i].Winner != (i == 0) {
+				t.Errorf("%s: copy %d (%s) winner = %v, want %v", what, i, got[i].OwnerKind, got[i].Winner, i == 0)
+			}
+		}
+	}
+	field := func(r storage.ResolvedSecret, name string) string {
+		for _, f := range r.Fields {
+			if f.Name == name {
+				return f.Value
+			}
+		}
+		return ""
+	}
+	panel := copies("hq-divisible-conference-1-touch-control-1")
+	want("the conference room's touch panel", panel, "component", "location", "platform")
+	if panel[0].OwnerName != "hq-divisible-conference-1-touch-control-1" {
+		t.Errorf("the component copy is owned by %q, want the panel", panel[0].OwnerName)
+	}
+	if a, b := field(panel[0], "username"), field(panel[1], "username"); a == "" || a == b {
+		t.Errorf("the panel's copy username %q is not distinguishable from the room's %q", a, b)
+	}
+	want("a sibling in the conference room", copies("hq-divisible-conference-1-camera-1"), "location", "platform")
+	want("a component in another room", copies("hq-auditorium-1-camera-1"), "platform")
 }

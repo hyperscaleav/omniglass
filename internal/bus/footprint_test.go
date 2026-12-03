@@ -12,6 +12,8 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/devseed"
 	"github.com/hyperscaleav/omniglass/internal/footprint"
+	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/secret"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -31,7 +33,7 @@ import (
 // handler, handleTelemetry, exactly as JetStream would: the owner binding, the
 // catalog fingerprint read, LandBatch with its receipt, locks, transition guard and rule
 // evaluation, and the endpoint's seen stamp. Only the transport is a double.
-// The fleet is the dev scenario's, seeded for real, and every batch is bound to
+// The fleet is the corporate world at 20, seeded for real, and every batch is bound to
 // one of its simulated endpoints' tasks, so the outpost writer's binding check
 // runs as it does in production.
 //
@@ -127,12 +129,26 @@ func newFootprintFixture(tb testing.TB) *footprintFixture {
 	if err := seed.Run(ctx, gw); err != nil {
 		tb.Fatalf("boot seed: %v", err)
 	}
-	dev, err := devseed.LookupScenario("dev")
+	// The corporate world at the learner's size, its simulated endpoints on one
+	// outpost: the fleet a lab runs, and what an outpost's tick carries.
+	m, err := scenario.Shipped("corporate")
 	if err != nil {
 		tb.Fatalf("scenario: %v", err)
 	}
-	if err := devseed.RunScenario(ctx, gw, "", dev, devseed.Options{SimFleet: true}); err != nil {
-		tb.Fatalf("dev seed: %v", err)
+	cat, err := scenario.ShippedCatalog()
+	if err != nil {
+		tb.Fatalf("catalog: %v", err)
+	}
+	plan, err := scenario.Resolve(m, cat, 20)
+	if err != nil {
+		tb.Fatalf("plan: %v", err)
+	}
+	all := scope.Set{All: true}
+	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: footprintOutpost, Label: "Footprint Outpost"}, all, all); err != nil {
+		tb.Fatalf("outpost: %v", err)
+	}
+	if _, err := devseed.SeedPlan(ctx, gw, "", plan, devseed.PlanOptions{Endpoints: true, Outpost: footprintOutpost}); err != nil {
+		tb.Fatalf("world seed: %v", err)
 	}
 	wl, err := gw.OutpostWorklist(ctx, footprintOutpost)
 	if err != nil {
@@ -154,7 +170,7 @@ func newFootprintFixture(tb testing.TB) *footprintFixture {
 	}
 	sort.Slice(tasks, func(i, j int) bool { return tasks[i].ID < tasks[j].ID })
 	if len(tasks) == 0 {
-		tb.Fatalf("the dev scenario placed no poll task on %s", footprintOutpost)
+		tb.Fatalf("the world placed no poll task on %s", footprintOutpost)
 	}
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {
@@ -295,7 +311,7 @@ func (f *footprintFixture) walLSN(tb testing.TB) string {
 	return lsn
 }
 
-// TestIngestFootprint measures the standard workload over the dev scenario's
+// TestIngestFootprint measures the standard workload over the corporate world's
 // fleet and holds the counts. A change to the ingest path that moves a count
 // fails here with the number, and the PR that moves it on purpose (batched
 // writes, #1274; narrow rows, #1275) updates the pin and says why.
@@ -348,7 +364,7 @@ func TestIngestFootprint(t *testing.T) {
 		t.Fatalf("wal diff: %v", err)
 	}
 
-	t.Logf("ingest footprint, standard mix, dev scenario, %d tasks x %d ticks = %d batches of %d groups, %d observations",
+	t.Logf("ingest footprint, standard mix, corporate scenario, 20 systems, %d tasks x %d ticks = %d batches of %d groups, %d observations",
 		len(f.tasks), footprintTicks, batches, len(f.tasks), observations)
 	t.Logf("  statements per batch     %8.2f", float64(statements)/float64(batches))
 	t.Logf("  metric rows per obs      %8.3f  (%d rows for %d metric observations)", float64(metricRows)/float64(checks*metricsPerBatch), metricRows, checks*metricsPerBatch)
@@ -392,7 +408,7 @@ func TestIngestFootprint(t *testing.T) {
 
 // BenchmarkIngestFootprint is the timed half (#1272): the wall-clock cost of one
 // outpost tick through the real handler, one batch of a group per task (#1582),
-// at a small fleet and the whole dev fleet, about a factor of ten apart
+// at a small fleet and the whole corporate world at 20 systems, about a factor of ten apart
 // (ADR-0094: two sizes, so a constant reads apart from a linear cost).
 // Diagnostic only: run with make bench before and after a change that claims
 // an effect, compare with benchstat, never assert.

@@ -15,8 +15,8 @@ import (
 )
 
 // What a LOCATION-scoped deploy grant reaches on the system and component
-// tiers, driven against the shape devseed ships as `tech-east`
-// (internal/devseed/fixtures.yaml): one deploy grant at a location root, with
+// tiers, driven against the shape the retired dev fleet shipped as
+// `tech-east`: one deploy grant at a location root, with
 // the under-only operator, and nothing else.
 //
 // Until #1498 that grant reached no system and no component at all, not even

@@ -7,15 +7,13 @@ import (
 	"io"
 	"sort"
 
-	"github.com/hyperscaleav/omniglass/internal/devseed"
 	"github.com/hyperscaleav/omniglass/internal/lab"
 	labscenario "github.com/hyperscaleav/omniglass/internal/lab/scenario"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
 // A lab's outside actors (#1743) are declared by its scenario, as its
-// devices are: a scale scenario's pushers per site, the dev fleet's in its
-// fixtures. Each run mints every declared pusher a token, the way it mints
+// devices are: a scale scenario's pushers per site. Each run mints every declared pusher a token, the way it mints
 // each outpost one: the plaintext goes to the emulator on the pusher's outpost,
 // the hash and prefix to the seed, which grants the pusher's user its
 // systems and sets the credential. One path for both lab kinds.
@@ -47,24 +45,6 @@ func scaleLabPushers(plan *labscenario.Plan, mint minter) ([]lab.Pusher, error) 
 			}
 			out = append(out, lp)
 		}
-	}
-	return out, nil
-}
-
-// devLabPushers mints a token for each pusher the dev fleet declares, on
-// the lab's one outpost. A lab with no outpost runs no emulator, so it seeds no
-// pusher and mints none. Pure but for mint.
-func devLabPushers(ps []devseed.SimPusher, noOutpost bool, mint minter) ([]lab.Pusher, error) {
-	if noOutpost {
-		return nil, nil
-	}
-	out := make([]lab.Pusher, 0, len(ps))
-	for _, p := range ps {
-		lp, err := mintPusher(p.Name, p.Profile, lab.OutpostName, mint)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, lp)
 	}
 	return out, nil
 }

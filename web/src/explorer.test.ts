@@ -24,7 +24,7 @@ import {
 } from "../e2e/explorerlib.mjs";
 import { run } from "../e2e/explorerrun.mjs";
 
-const mission = (id: string, surfaces: string[], lenses = ["ux"]) => ({ id, persona: "p", user: "operator", goal: "g", scenario: "dev", lenses, surfaces, done: "d" });
+const mission = (id: string, surfaces: string[], lenses = ["ux"]) => ({ id, persona: "p", user: "operator", goal: "g", scenario: "corporate", lenses, surfaces, done: "d" });
 
 describe("the shipped missions", () => {
   it("are well formed", () => {
@@ -45,6 +45,11 @@ describe("missionProblems", () => {
     expect(p.join("\n")).toMatch(/unknown lens "vibes"/);
     expect(p.join("\n")).toMatch(/id is used twice/);
     expect(p.join("\n")).toMatch(/names 1 to 2 lenses/);
+  });
+  it("takes an optional size and refuses one that is not a whole number of systems", () => {
+    expect(missionProblems({ missions: [{ ...mission("a", ["web/"]), systems: 300 }] })).toEqual([]);
+    expect(missionProblems({ missions: [{ ...mission("a", ["web/"]), systems: 0 }] }).join("\n")).toMatch(/`systems` is a positive whole number/);
+    expect(missionProblems({ missions: [{ ...mission("a", ["web/"]), systems: 2.5 }] }).join("\n")).toMatch(/`systems` is a positive/);
   });
 });
 

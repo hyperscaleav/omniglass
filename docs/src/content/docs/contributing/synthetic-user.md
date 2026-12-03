@@ -11,9 +11,9 @@ reads.
 
 ## The fleet it runs against
 
-Every run starts from a throwaway lab seeded with a **scenario**: a fresh install, the example
-fleet, the example fleet having a bad day, or the example fleet at enterprise size. Scenarios are
-`omniglass seed-dev --scenario <name>`; see [seed a different fleet](/deployment/simulator/#seed-a-different-fleet).
+Every run starts from a throwaway lab seeded with a **scenario**: a fresh install (`empty`) or the
+corporate world (`corporate`), at the mission's `systems` when it names one. Scenarios are
+`omniglass seed-dev --scenario <name>`; see [seed a different world](/deployment/simulator/#seed-a-different-world).
 
 ## The probe and its digest
 

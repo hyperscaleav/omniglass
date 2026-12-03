@@ -346,7 +346,7 @@ shortcut for OpenRouter: it declares that variable's value as the lab server's e
 (`--scenario corporate`) takes it too. Without either, the lab plays a recording, the one
 `--omnibot-replay` names, or else the one written for the lab: a lab carrying a scene plays that
 scene's recording (`training` on the default learner's lab), a bare corporate lab plays
-`corporate-outage`, and the seeded fleets play `default`.
+`corporate-outage`, and the empty install plays `default`.
 
 ### Giving omnibot a credential
 

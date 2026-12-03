@@ -1,6 +1,6 @@
 ---
 title: Running a simulator
-description: "Run the simulator beside an outpost: the flags, the privileges each one buys, and the seeded fleets to collect from."
+description: "Run the simulator beside an outpost: the flags, the privileges each one buys, and the simulated world to collect from."
 sidebar:
   order: 5
   badge:
@@ -66,42 +66,34 @@ alias for each simulated address it serves (the lab's fleet uses `127.60.0.0/16`
 A sidecar in the outpost's pod, offered by the Helm chart.
 :::
 
-## Seed a different fleet
+## Seed a different world
 
 The lab and `omniglass seed-dev` both seed the one simulated world by default
 ([ADR-2863](/architecture/decisions/#adr-2863-one-simulated-world-the-scale-plan-seeds-every-lab-the-dev-fleets-lessons-join-corporate-as-the-training-scene)):
 the `corporate` scenario at 20 systems with the training scene, its simulated endpoints on an outpost
 per site (`seed-dev` makes `edge-hq`, `edge-regional-01` and `edge-branch-01` when they are missing).
 `--systems` sizes the world and `--scene` names the scene (empty for none). `--scenario <name>` stands
-up a seeded fleet instead: a fresh install with nothing in it, the example fleet, the example fleet
-having a bad day, or the example fleet at enterprise size. The list, with what each one holds, is the
-command's own help, rendered in the [CLI reference](/reference/cli/#omniglass-seed-dev).
-Every seeded fleet except the fresh install is the example fleet plus a generated expansion of it, so a
-scenario never drifts from the fleet it grows from, and like the example fleet every one is
-idempotent. The degraded fleet is a scale fixture for the alarm queue: its extra alarms are raised by
-hand from templates, not by a rule (the example fleet's own alarms are all raised by rules), and they
-fit the device class: each template names the component types it applies to (the lamp-hours warning
-is for projectors and displays), so a microphone or a scheduler never reads "Lamp hours approaching
-end of life". Beside the simulator they are raised only where nothing simulates the component (the
-storm's replica copies): a simulated component collects healthy, so a hand-raised alarm on it would have
-no rule behind it and contradict what the device reports, and the degraded fleet's faults are the
-example fleet's own impairments judged by rules. Pick one with `--scenario` for the lab
-(on its first run, or with `--fresh`), or
-`STACK_SCENARIO` for the probe's lab (on a fresh install either is the server and its owner alone,
-and no outpost runs, since the outpost's simulated components come from the example fleet):
+up another scale lab scenario, or `empty`, a fresh install with nothing in it beyond the boot seed. The
+list is the command's own help, rendered in the [CLI reference](/reference/cli/#omniglass-seed-dev).
+The world is idempotent: a re-run creates only what is missing. Pick a scenario with `--scenario` for
+the lab (on its first run, or with `--fresh`), or `STACK_SCENARIO` for the probe's lab (on a fresh
+install either is the server and its owner alone, and no outpost runs, since the outpost's simulated
+components come from the world), and size a probe's lab with `STACK_SYSTEMS`:
 
 ```bash
-omniglass lab run --fresh --scenario degraded
-STACK_SCENARIO=large make probe
+omniglass lab run --fresh --scenario empty
+STACK_SYSTEMS=300 make probe
 ```
 
-The large fleet copies the example fleet's self-contained rooms (a room whose devices serve only the
-systems in it) under replica sites, and simulates only the example fleet's own devices, so the
-collector is not load-tested by accident (a device the example fleet does not declare is never
-wired by the seed, whatever the scenario). It takes a couple of minutes to seed.
+:::caution[Breaking: the hand-seeded dev fleet and its scenario names are gone]
+The CLI no longer accepts `--scenario dev`, `large`, `degraded` or `storm` (on `lab run`, `lab seed`
+or `seed-dev`): each fails naming the scenarios that exist. They were the hand-written fleet in
+`seed-dev`, and its copies and its alarm storm, retired with it (#2935). Use `corporate` sized by
+`--systems`, and `empty` for a fresh install. A database seeded with the dev fleet is not laid over by
+the world: start the lab again with `--fresh`.
+:::
 
-The training scene plants one secret cascade to read (the example fleet plants the same one in its
-own boardroom). The simulated panel login (`sim-panel-login`) exists at the platform, on the
+The training scene plants one secret cascade to read. The simulated panel login (`sim-panel-login`) exists at the platform, on the
 headquarters' divisible conference room (the location `hq-tower-12-01`), and on the touch panel
 inside it (`hq-divisible-conference-1-touch-control-1`), so the
 panel's [effective secrets](/reference/cli/#omniglass-component-effective-secret) (the secrets resolution on the component's page in the
