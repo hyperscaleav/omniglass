@@ -387,8 +387,7 @@ uses: a property (a state it is in) or a metric (a measurement, such as a room's
 computes from its members), each with its unit, its current value and when it was last observed.
 Group it by key, by instance or by kind, filter it by kind or by name, and open a row's menu for its
 **Source** (where the value came from) or its **History**, which opens the Timeline. A system's menu
-offers no **Alarm on this**: an alarm is raised on a component, so a rule watching a system's value
-is written from the Rules page instead. A system's Telemetry holds only its own values; its members'
+offers no **Alarm on this**: an alarm is raised on a component. A system's Telemetry holds only its own values; its members'
 values are on each member's page.
 
 ::screenshot{#fleet-data}

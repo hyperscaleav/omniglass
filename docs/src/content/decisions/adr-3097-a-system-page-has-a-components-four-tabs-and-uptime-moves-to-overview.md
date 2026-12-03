@@ -21,8 +21,7 @@ refs: [3097, 3061, 3093, 3096, 2741, 1632]
   3. **Telemetry lists the system's own values, and only those.** The component page's list on the
      system's metrics and properties reads (`owner="systems"`), with Last observed from `observed_at`
      (#3091). Aggregating the members' values is #3070. A system's row menu offers Source and History
-     and never **Alarm on this**: an alarm is raised on a component, so a rule watching a system's
-     value is written from the Rules page.
+     and never **Alarm on this**: an alarm is raised on a component.
   4. **Overview draws no chart.** The metrics grid retires as it did on a component (#3093): the same
      values in two renderings was the audit's finding. Telemetry lists them and the Timeline draws
      them as metric lanes.
