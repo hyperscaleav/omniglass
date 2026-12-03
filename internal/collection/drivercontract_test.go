@@ -723,6 +723,9 @@ func TestThePoESwitchTablesProposeWhatIsPluggedIntoEachPort(t *testing.T) {
 	for name, idx := range ports["port-index"] {
 		tables.Ports = append(tables.Ports, discovery.Port{Name: name, Index: idx})
 	}
+	// The server reads a table's rows in their natural order (ge2 before
+	// ge10); a map's order is random, so sort as it does.
+	slices.SortFunc(tables.Ports, func(a, b discovery.Port) int { return discovery.NaturalCompare(a.Name, b.Name) })
 	if len(tables.Ports) != 8 {
 		t.Fatalf("the ports poll indexed %d ports, want 8: %v", len(tables.Ports), ports["port-index"])
 	}
