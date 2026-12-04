@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-These are the terms the rest of the docs use, in the order data moves through Omniglass. The [glossary](/reference/glossary/) defines each one in a line.
+Omniglass uses a small set of terms throughout the console and these docs. This page walks through them in the order data moves: from the devices you manage, to the readings collected from them, to the alarms and notifications those readings can trigger. If you forget what a term means later, the [glossary](/reference/glossary/) has a short definition of each.
 
 ## Your fleet
 
