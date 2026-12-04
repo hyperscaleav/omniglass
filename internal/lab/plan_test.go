@@ -997,9 +997,9 @@ func TestPlanBoundsEveryOutpostAndOnlyTheOutposts(t *testing.T) {
 				continue
 			}
 			outposts++
-			if svc.CPUs != OutpostCPUs || svc.MemoryBytes != OutpostMemoryLimit(c) {
+			if svc.CPUs != OutpostCPULimit(c) || svc.MemoryBytes != OutpostMemoryLimit(c) {
 				t.Errorf("outpost %s capped at %g CPUs and %d bytes, want %g and %d for %d components",
-					svc.Name, svc.CPUs, svc.MemoryBytes, OutpostCPUs, OutpostMemoryLimit(c), c)
+					svc.Name, svc.CPUs, svc.MemoryBytes, OutpostCPULimit(c), OutpostMemoryLimit(c), c)
 			}
 			if want := GoMemLimitEnv(svc.MemoryBytes); !slices.Contains(svc.Env, want) {
 				t.Errorf("outpost %s env %v, want %s", svc.Name, svc.Env, want)
@@ -1025,6 +1025,43 @@ func TestOutpostMemoryLimit(t *testing.T) {
 	} {
 		if got := OutpostMemoryLimit(tc.components); got != tc.wantMiB<<20 {
 			t.Errorf("OutpostMemoryLimit(%d) = %d MiB, want %d", tc.components, got>>20, tc.wantMiB)
+		}
+	}
+}
+
+// An outpost's CPU cap is sized from its site's load, the cost model's steady
+// figure with half again for bursts, rounded up to a half CPU, never under the
+// one-CPU edge box (#3130): the hq of a 3,000-system lab, 1,846 components,
+// ran throttled and skipped a third of its due polls at a flat one.
+func TestOutpostCPULimit(t *testing.T) {
+	for _, tc := range []struct {
+		components int
+		want       float64
+	}{
+		{0, 1},     // the dev lab's outpost: the floor
+		{143, 1},   // a branch: 1.5 x (0.01 + 0.143) = 0.23, under the floor
+		{467, 1},   // a regional: 1.5 x 0.477 = 0.72, under the floor
+		{600, 1},   // 1.5 x 0.61 = 0.915, still under
+		{700, 1.5}, // 1.5 x 0.71 = 1.065, rounded up to a half
+		{1846, 3},  // the hq: 1.5 x 1.856 = 2.78, rounded up to a half
+	} {
+		if got := OutpostCPULimit(tc.components); got != tc.want {
+			t.Errorf("OutpostCPULimit(%d) = %g, want %g", tc.components, got, tc.want)
+		}
+	}
+}
+
+// The cap is never under the steady CPU the capacity check plans for the same
+// outpost, so the preflight and the caps read one model: a site the check
+// counts at N cores is never capped below N.
+func TestOutpostCPULimitCoversTheCapacityEstimate(t *testing.T) {
+	for _, n := range []int{0, 1, 50, 143, 467, 700, 1846, 5000} {
+		steady := MeasuredCost.Outpost.plus(MeasuredCost.Component, n).CPU
+		if got := OutpostCPULimit(n); got < steady {
+			t.Errorf("OutpostCPULimit(%d) = %g, under the estimate's %g cores", n, got, steady)
+		}
+		if n > 0 && OutpostCPULimit(n) < OutpostCPULimit(n-1) {
+			t.Errorf("OutpostCPULimit(%d) fell from %d components", n, n-1)
 		}
 	}
 }

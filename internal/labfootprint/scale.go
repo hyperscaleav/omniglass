@@ -565,6 +565,12 @@ type ScaleReport struct {
 	// DeliveryNote qualifies a read that was.
 	DeliveryNotRead string `json:"delivery_not_measured,omitempty"`
 	DeliveryNote    string `json:"delivery_note,omitempty"`
+	// ScheduleSkips is each outpost's schedule hop over the window, the
+	// outposts that skipped most first (#3130).
+	ScheduleSkips []OutpostSkips `json:"schedule_skips,omitempty"`
+	// ScheduleOutposts is every outpost the lab has, so an outpost with no counts
+	// landed reads as missing rather than as clean.
+	ScheduleOutposts []string `json:"schedule_outposts,omitempty"`
 
 	// WorklistLoss is each outpost's worst worklist pull loss over the window
 	// (#1868), by outpost; WorklistNotRead is why it was not read, when it was
@@ -640,6 +646,8 @@ func SummarizeScale(r ScaleRun) ScaleReport {
 		hops, out.DeliveryUnsettled, out.DeliveryEnded = DeliveryOf(d)
 		out.Delivery = append(out.Delivery, WithPublish(PublishRowOf(d.Publish), WithSchedule(ScheduleRowsOf(d.Schedule), hops))...)
 		out.DeliveryEndToEnd = EndToEndOf(out.Delivery)
+		out.ScheduleSkips = d.ScheduleByOutpost
+		out.ScheduleOutposts = d.OutpostNames
 		if !d.StreamClear {
 			_, why := d.Backlog.Settled(d.Published)
 			out.DeliveryNote = "unsettled: the telemetry stream had not settled when the settle ran out: " + why
@@ -740,6 +748,7 @@ func (r ScaleReport) Table() string {
 	}
 	b.WriteString("\n")
 	r.deliveryTable(&b)
+	r.skipTable(&b)
 	if r.IngestLagGap != nil {
 		b.WriteString("\n" + r.IngestLagGap.footer())
 	}
