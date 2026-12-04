@@ -1,11 +1,13 @@
 ---
 title: Overview
-description: "Omniglass is open source monitoring and control for AV and IT fleets, built to see whole systems rather than single devices."
+description: "Omniglass monitors integrated AV and IT systems as a whole, not just the devices in them."
 sidebar:
   order: 0
 ---
 
-Omniglass monitors and controls AV and IT fleets: the meeting rooms, displays, codecs, microphones, switches and services an organization runs. It is open source and self-hosted: one server over a PostgreSQL database you run, with a web console, an API and a CLI over the same data.
+Omniglass monitors and controls integrated AV and IT systems. A meeting room, a lecture hall or a control room is many devices working together, and the people who use it only care whether the room works. Omniglass watches each device, and it tells you whether each system is working as a whole, because that is what your users and operators actually experience.
+
+It is open source and self-hosted: one server over a PostgreSQL database you run, with a web console, an API and a CLI over the same data.
 
 ## Why AV needs its own tool
 
