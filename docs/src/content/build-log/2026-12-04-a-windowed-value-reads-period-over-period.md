@@ -13,5 +13,7 @@ recorded series, as the architect ruled: nothing is stored and no output key is 
 with nothing recorded before its end answers no previous and no change. A value is the newest sample before
 the instant of any age, since a steady output is written only when it changes. The route is gated by
 `view:read` and the owner kind's read, and the owner resolves inside that read's scope, an out-of-scope
-owner the usual 404. A metric's samples come through the series read, so the previous reaches back as far
-as the metric's raw retention.
+owner the usual 404. The read is tier-aware: an observed metric's instants older than its raw samples come from its hourly
+trend, a calculated metric's window that reaches past its raw retention is refused naming the limit, and
+`covered_from` says the earliest instant the key's tier holds, so a pruned absence reads differently from a
+never-recorded one. The as-of sample is a bounded read beside the newest-sample read, never a sort of a range.

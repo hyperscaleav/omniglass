@@ -274,7 +274,8 @@ A calculated output is read against its previous period without a second rule. `
 resolves a standard window (`month`, `last_30d`, `previous(week)`, ...) at the database clock and returns
 the output's value as of the end of the window's current span (or now, while it runs) and as of the
 end of the previous span, with their change, both taken from the recorded output series at read time. The
-output key is not duplicated and the rule does not run again. A rule writes its output only when it changes,
-so the value in force at a span's end is the newest sample before it, of any age; with nothing recorded
-before the previous span's end there is no previous and no change. The route and its scope are on the
+output key is not duplicated and the rule does not run again. A rule writes its output only when it changes, so the value in force at a span's end is the newest sample before
+it, of any age. A calculated output is not trended, so a window whose spans reach past the output's raw
+retention is refused, naming the limit; within it, an absent previous is told from a pruned one by the
+`covered_from` the read returns. The route and its scope are on the
 [views page](/architecture/views/).

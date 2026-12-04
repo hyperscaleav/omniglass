@@ -31,7 +31,8 @@ type windowedWire struct {
 		Value float64   `json:"value"`
 		At    time.Time `json:"at"`
 	} `json:"previous"`
-	Change *float64 `json:"change"`
+	Change      *float64  `json:"change"`
+	CoveredFrom time.Time `json:"covered_from"`
 }
 
 func windowedPath(ref, key, window string) string {
@@ -62,9 +63,15 @@ func TestViewsWindowedValue(t *testing.T) {
 	}
 	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	lastEnd := monthStart.Add(-time.Hour)
+	// Inside the current month and no later than now, so the first minute of a
+	// month cannot put it before the boundary.
+	current := now.Add(-time.Minute)
+	if current.Before(monthStart) {
+		current = monthStart
+	}
 	if err := f.gw.InsertMetricSamples(f.ctx, storage.PushWriter(), []storage.MetricSampleWrite{
 		{OwnerKind: "component", OwnerID: "codec-a", Key: "room-temperature", Value: 18, Source: "t", TS: lastEnd},
-		{OwnerKind: "component", OwnerID: "codec-a", Key: "room-temperature", Value: 21, Source: "t", TS: now.Add(-time.Minute)},
+		{OwnerKind: "component", OwnerID: "codec-a", Key: "room-temperature", Value: 21, Source: "t", TS: current},
 		{OwnerKind: "component", OwnerID: "codec-b", Key: "room-temperature", Value: 99, Source: "t", TS: now.Add(-time.Minute)},
 	}); err != nil {
 		t.Fatalf("insert: %v", err)
@@ -76,6 +83,9 @@ func TestViewsWindowedValue(t *testing.T) {
 	}
 	if got.Owner.Name != "codec-a" || got.Window != "month" || got.Zone != "UTC" || got.ValueType != "number" || !got.CurrentSpan.Start.Equal(monthStart) || !got.PreviousSpan.End.Equal(monthStart) {
 		t.Fatalf("read: %+v", got)
+	}
+	if got.CoveredFrom.IsZero() || got.CoveredFrom.After(got.PreviousSpan.End) {
+		t.Fatalf("covered_from %v, want the tier's floor before the previous span's end", got.CoveredFrom)
 	}
 	if got.Current == nil || got.Current.Value != 21 || got.Previous == nil || got.Previous.Value != 18 || got.Change == nil || *got.Change != 3 {
 		t.Fatalf("current %+v previous %+v change %v", got.Current, got.Previous, got.Change)
@@ -102,6 +112,10 @@ func TestViewsWindowedValue(t *testing.T) {
 	// Refusals: a window outside the vocabulary and an unknown key.
 	if status, _ := f.c.send(f.ownerTok, http.MethodGet, windowedPath("codec-a", "room-temperature", "fortnight"), nil); status != http.StatusUnprocessableEntity {
 		t.Fatalf("bad window: %d, want 422", status)
+	}
+	zone := "/views/windowed-value?" + url.Values{"kind": {"component"}, "ref": {"codec-a"}, "key": {"room-temperature"}, "window": {"month"}, "zone": {"Mars/Olympus"}}.Encode()
+	if status, body := f.c.send(f.ownerTok, http.MethodGet, zone, nil); status != http.StatusUnprocessableEntity || !strings.Contains(string(body), "query.zone") || strings.Contains(string(body), "query.window") {
+		t.Fatalf("bad zone: %d %s, want a 422 at query.zone", status, body)
 	}
 	if status, _ := f.c.send(f.ownerTok, http.MethodGet, windowedPath("codec-a", "no-such-key", "month"), nil); status != http.StatusNotFound {
 		t.Fatalf("unknown key: %d, want 404", status)

@@ -10581,8 +10581,10 @@ export type ViewRowsEvent = {
 };
 
 export type WindowedSampleBody = {
-  /** The instant the value was recorded */
+  /** The instant the value was recorded; for a value from the hourly trend, the start of its hour */
   at: string;
+  /** True when the value is the last of an hourly trend, read because the raw samples before the instant were pruned */
+  from_trend?: boolean;
   /** The recorded value: a number, a bool or a string, by the key's value_type */
   value: unknown;
 };
@@ -10611,6 +10613,8 @@ export type WindowedValueOutputBody = {
   readonly $schema?: string;
   /** current minus previous. Absent unless both are present and the key is a number */
   change?: number;
+  /** The earliest instant the key's storage tier still holds on this owner: the raw samples' floor, or for an observed metric its hourly trend's. A current or previous absent for an instant before it was pruned; one absent for an instant after it was never recorded */
+  covered_from: string;
   /** The key's value on the owner's aggregate instance as of the earlier of the current span's end and now: the newest observed or calculated sample at or before it. Absent when none is recorded */
   current?: WindowedSampleBody;
   /** The window's current span at now */
@@ -10621,7 +10625,7 @@ export type WindowedValueOutputBody = {
   now: string;
   /** The owner the value is read on */
   owner: ViewEntityBody;
-  /** The key's value as of the previous span's end: the newest sample before it, of any age, since a steady value is recorded only when it changes. Absent when nothing was recorded before that end, never an invented value */
+  /** The key's value as of the previous span's end: the newest sample before it, of any age, since a steady value is recorded only when it changes. Absent when nothing is held before that end, never an invented value (covered_from says whether the tier could still hold it) */
   previous?: WindowedSampleBody;
   /** The span immediately before the current one */
   previous_span: WindowedSpanBody;
@@ -29657,7 +29661,7 @@ export const getGetWindowedValueViewUrl = (params: GetWindowedValueViewParams,) 
 }
 
 /**
- * Reads one metric or property on one component or system as of the end of a standard window's current span (or now, while that span runs) and of its previous span, with both spans and their change, computed at read time from the recorded series: no rule computes twice and no output key is duplicated. The window is month, last_30d, previous(week) and the like, in an IANA zone for a calendar window. A value is the newest observed or calculated sample on the owner's aggregate instance before the instant, of any age; one with nothing recorded before the previous span's end has no previous and no change. A text or bool key has current and previous but no change. Metric samples are read through the series read, so the previous reaches back as far as the metric's raw retention. Instants are the database's. Gated by view:read, and by the owner kind's read (component:read or system:read) in whose scope the owner resolves: an owner outside it is a non-disclosing 404.
+ * Reads one metric or property on one component or system as of the end of a standard window's current span (or now, while that span runs) and of its previous span, with both spans and their change, computed at read time from the recorded series: no rule computes twice and no output key is duplicated. The window is month, last_30d, previous(week) and the like, in an IANA zone for a calendar window. A value is the newest observed or calculated sample on the owner's aggregate instance before the instant, of any age; one with nothing recorded before the previous span's end has no previous and no change. A text or bool key has current and previous but no change. Metric samples are read through the series read; an observed metric's instants older than its raw samples come from its hourly trend (the last value of the newest hour that ended by then), so it reaches back as far as retention.trend_days, and covered_from says the earliest instant the key's tier holds. A calculated metric is not trended: a window whose spans reach past its raw retention (retention.metric_days) is a 422 naming the limit. Instants are the database's. Gated by view:read, and by the owner kind's read (component:read or system:read) in whose scope the owner resolves: an owner outside it is a non-disclosing 404.
  * @summary Read a key's value period over period
  */
 export const getWindowedValueView = async (params: GetWindowedValueViewParams, options?: Parameters<typeof ogFetch>[1]): Promise<getWindowedValueViewResponse> => {

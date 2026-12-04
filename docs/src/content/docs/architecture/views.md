@@ -7,9 +7,10 @@ sidebar:
 
 A page built into the console reads through typed routes written for it. A dashboard widget pointed at
 any system, an agent's question, or a script's chart has no route written for it in advance, so it
-reads through a **view binding**: the one scoped read of the sample store, with its history at
-`POST /views:run` and its live rows at `GET /views:watch`.
-Both are in the [API reference](/reference/api/); this page is how they behave.
+reads through a **view binding**: the scoped read of the sample store, with its history at
+`POST /views:run` and its live rows at `GET /views:watch`. A third read, `GET /views/windowed-value`,
+answers one key period over period without a binding ([below](#a-value-period-over-period)).
+All three are in the [API reference](/reference/api/); this page is how they behave.
 
 ## Bindings: the scoped read of the sample store
 
@@ -84,19 +85,27 @@ where the first begins), and:
 - `change`: `current` minus `previous`, present only for a number with both.
 
 A value is the newest sample before the instant whatever its age, because a steady value is recorded only
-when it changes: a value last written before the previous span began still held at its end. When nothing
-was recorded before the previous span's end there is no `previous` and no `change`, never an invented one.
-A text or bool key has `current` and `previous` and no `change`. Nothing is stored for the read and no rule
-computes twice; a metric's samples come through the series read, so `previous` reaches back as far as
-the metric's raw retention (a longer reach needs a longer `metric_days`).
+when it changes: a value last written before the previous span began still held at its end. A text or bool
+key has `current` and `previous` and no `change`. Nothing is stored for the read and no rule computes twice.
+
+What a key can answer for is what its storage tier still holds, and `covered_from` is the earliest instant
+it does: an absent `previous` for an instant before `covered_from` was pruned, one after it was never
+recorded. A metric's samples come through the series read, and an observed metric's older instants come from
+its hourly trend, the last value of the newest hour that ended by the instant (`from_trend`, its `at` the
+hour's start), so its reach is `retention.trend_days`. A calculated metric is not trended, so a window whose
+spans reach past its raw retention (`retention.metric_days`, or the type's own) is a 422 naming the limit, for
+example that `month` reaches 63 days while the samples are kept 14. A property reaches back as far as
+`retention.property_days`.
 
 The read needs `view:read` and the owner kind's read, and the owner resolves inside that read's scope, an
 owner outside it the same 404 as one that does not exist.
 
 ## Scope
 
-Both routes need `view:read`, and each binding (and each topic) also needs its kind's read (`component:read` or
-`system:read`) and resolves inside that read's [scope](/architecture/identity-access/). A filter
+All three routes need `view:read`. `/views:run` and `/views:watch` also need, for each binding (and each topic),
+its kind's read (`component:read` or `system:read`) and resolve inside that read's
+[scope](/architecture/identity-access/); `/views/windowed-value` needs the read of its one owner's kind and
+resolves that owner inside the same scope, an owner outside it the same 404. A filter
 selector resolves to the entities the caller can see; a literal ref outside the scope is the same 404
 as one that does not exist. A topic outside the scope is the same `gone` event as one that does not exist.
 
