@@ -598,8 +598,8 @@ returns you to the row you came from.
 
 A metric's samples are its raw readings, the newest 2,000 in the range; past that the history says
 so and a shorter range reads every one. A property's changes read through the
-[views](/architecture/views/) read, so a viewer without `view:read` sees its chart and history fail
-with a retry.
+[views](/architecture/views/) read, so a viewer without `view:read` is told so in place of its chart
+and history.
 
 **Collection** shows each endpoint with its reachability ladder (the ping answers the path, the
 transport answers the service, the login answers the credential; each rung teaches itself on

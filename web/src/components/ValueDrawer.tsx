@@ -68,6 +68,9 @@ export type ValueDrawerProps = {
   now: number;
   colorOf: ColorOf;
   canAlarm: boolean;
+  // A property's changes read through the views read (view:read); a metric's
+  // samples through the series route, which needs none of its own.
+  canViews: boolean;
   open: boolean;
   onClose: () => void;
   // Focus the drawer on one instance, or (undefined) across them all.
@@ -104,7 +107,9 @@ export default function ValueDrawer(p: ValueDrawerProps): JSX.Element {
       return { from: w.from, to, points: new Map<string, Pt[]>(), spans, capped: false };
     },
     topics: [`${kind()}:${p.id}`],
+    enabled: metric() || p.canViews,
   }));
+  const unreadable = () => !metric() && !p.canViews;
   const from = () => q.data?.from ?? resolveRange(range(), p.now).from;
   const to = () => q.data?.to ?? p.now;
   const points = () => q.data?.points ?? new Map<string, Pt[]>();
@@ -207,6 +212,7 @@ export default function ValueDrawer(p: ValueDrawerProps): JSX.Element {
 
         {/* The chart: 20px under the actions, its legend 12px under its axis. */}
         <section data-testid="drawer-chart" class="mt-5 flex flex-col">
+          <Show when={!unreadable()} fallback={<p data-testid="drawer-no-views" class="text-xs text-muted">A property's changes read through the views read, which needs view:read; its value now is above.</p>}>
           <Show when={!q.isError} fallback={
             <div role="alert" class="alert alert-error alert-soft flex items-center justify-between gap-2 py-1 text-xs">
               <span>The history did not load.</span>
@@ -261,6 +267,7 @@ export default function ValueDrawer(p: ValueDrawerProps): JSX.Element {
               </ul>
             </Show>
           </Show>
+          </Show>
         </section>
 
         {/* A key with instances: its instances first; choosing one focuses the drawer on it. */}
@@ -288,6 +295,7 @@ export default function ValueDrawer(p: ValueDrawerProps): JSX.Element {
         </Show>
 
         {/* History, newest first, fifty a page. */}
+        <Show when={!unreadable()}>
         <section class="mt-4 flex flex-col gap-1">
           <h3 class="eyebrow">History</h3>
           <Show when={q.data?.capped}>
@@ -340,6 +348,7 @@ export default function ValueDrawer(p: ValueDrawerProps): JSX.Element {
             </span>
           </Show>
         </section>
+        </Show>
       </div>
     </Drawer>
   );

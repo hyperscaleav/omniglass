@@ -383,6 +383,7 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
                 now={now()}
                 colorOf={colorOf}
                 canAlarm={ctx.canAlarm()}
+                canViews={canTrend()}
                 open={drawerOpen()}
                 onClose={() => closeDrawer()}
                 onFocus={(instance) => state.setValue(valueAddress({ key: t().row.key, instance }))}

@@ -45,7 +45,7 @@ function mount(items: TelemetryItem[], focusInstance: string | undefined, d: Dra
   const focus = focusInstance === undefined ? (row.instances.length ? undefined : row.own) : row.instances.find((x) => x.instance === focusInstance);
   const props: ValueDrawerProps = {
     target: { row, focus }, owner: "components", id: CID, componentId: "uuid-pdu", range: DEFAULT_RANGE, now: NOW,
-    colorOf: (_k, v) => ["off", "on"].indexOf(v), canAlarm: true, open: true, onClose: () => {}, onFocus: () => {}, onTimeline: () => {}, ...over,
+    colorOf: (_k, v) => ["off", "on"].indexOf(v), canAlarm: true, canViews: true, open: true, onClose: () => {}, onFocus: () => {}, onTimeline: () => {}, ...over,
   };
   window.history.pushState({}, "", "/web/components/c-pdu");
   render(() => (
@@ -193,6 +193,20 @@ describe("a property with instances", () => {
     expect(legend.textContent).toMatch(/on.*in all/);
   });
 
+  it("clears the cursor on Escape and keeps the drawer open; the next Escape closes it", async () => {
+    const onClose = vi.fn();
+    mount(outlets, undefined, d(), { onClose });
+    const plot = await screen.findByTestId("plot-lanes");
+    plot.focus();
+    fireEvent.keyDown(plot, { key: "ArrowRight" });
+    expect(screen.getByTestId("plot-cursor")).toBeInTheDocument();
+    fireEvent.keyDown(plot, { key: "Escape" });
+    expect(screen.queryByTestId("plot-cursor")).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(plot, { key: "Escape" });
+    expect(onClose).toHaveBeenCalled();
+  });
+
   it("snaps the cursor to an edge and names it", async () => {
     mount(outlets, undefined, d());
     fireEvent.keyDown(await screen.findByTestId("plot-lanes"), { key: "ArrowRight" });
@@ -209,6 +223,14 @@ describe("a property with instances", () => {
     const rows = within(table).getAllByTestId("history-row");
     expect(within(rows[0]).getAllByRole("cell")[0].textContent).not.toBe("range start");
     expect(within(rows[1]).getAllByRole("cell")[0].textContent).toBe("range start");
+  });
+
+  it("says a viewer without view:read cannot read a property's changes, rather than failing a read", async () => {
+    mount(outlets, undefined, d(), { canViews: false });
+    expect((await screen.findByTestId("drawer-no-views")).textContent).toContain("view:read");
+    expect(screen.queryByTestId("plot-lanes")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByTestId("drawer-history")).toBeNull();
   });
 
   it("goes back to every outlet from one", async () => {
