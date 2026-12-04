@@ -128,18 +128,21 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
   const me = useMe();
   const now = createClock(CLOCK_TICK_MS);
   const state = createListState(props.host);
-  // The same reads (and query keys) the detail body around it keeps fresh,
-  // so the tab adds no poll and no request of its own but the driver catalog.
+  // A component's reads share their query keys with the detail body around
+  // it, which polls them, so the tab adds no poll of its own. Nothing around
+  // a system's list keeps its reads fresh, so on a system they follow the
+  // system's topic on the tab's stream, as its trends do (never a timer).
   const ofSystem = () => props.owner === "systems";
-  const propsQ = useQuery(() =>
+  const listTopics = () => (ofSystem() ? [`system:${props.id}`] : []);
+  const propsQ = liveQuery(() =>
     ofSystem()
-      ? { queryKey: ownerPropertiesKey("system", props.id), queryFn: () => ownerProperties("system", props.id) }
-      : { queryKey: effectivePropertiesKey(props.id), queryFn: () => effectiveProperties(props.id) },
+      ? { queryKey: ownerPropertiesKey("system", props.id) as readonly unknown[], queryFn: () => ownerProperties("system", props.id), topics: listTopics() }
+      : { queryKey: effectivePropertiesKey(props.id) as readonly unknown[], queryFn: () => effectiveProperties(props.id), topics: listTopics() },
   );
-  const metricsQ = useQuery(() =>
+  const metricsQ = liveQuery(() =>
     ofSystem()
-      ? { queryKey: systemMetricsKey(props.id) as readonly unknown[], queryFn: () => systemMetrics(props.id) }
-      : { queryKey: effectiveMetricsKey(props.id) as readonly unknown[], queryFn: () => effectiveMetrics(props.id) },
+      ? { queryKey: systemMetricsKey(props.id) as readonly unknown[], queryFn: () => systemMetrics(props.id), topics: listTopics() }
+      : { queryKey: effectiveMetricsKey(props.id) as readonly unknown[], queryFn: () => effectiveMetrics(props.id), topics: listTopics() },
   );
   const instancesQ = useQuery(() => ({ queryKey: componentInstancesKey(props.id), queryFn: () => componentInstances(props.id), enabled: !ofSystem() }));
   const driversQ = useQuery(() => ({ queryKey: DRIVERS_KEY, queryFn: listDrivers, enabled: props.drivers.length > 0 && can(me.data, "driver", "read"), staleTime: 60_000 }));

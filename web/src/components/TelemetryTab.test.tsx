@@ -609,6 +609,46 @@ describe("TelemetryTab on a system", () => {
     expect(within(screen.getByTestId("key-row-occupancy-mode")).getByTestId("trend-strip").dataset.changes).toBe("1");
   });
 
+  // Nothing around a system's list polls its reads (a component's detail
+  // body does), so the list follows the system's topic: a notice that the
+  // system changed refetches its values, never a timer.
+  it("refetches the system's values when its topic says it changed", async () => {
+    let ctl!: ReadableStreamDefaultController<Uint8Array>;
+    const watches: string[] = [];
+    let metricReads = 0;
+    const metric = (value: number) => ({ metric_type_name: "room-temperature", label: "Room Temperature", data_type: "float", unit: "C", value, is_sampled: true, from_contract: true, required: false, instance: "", instance_count: 1, missing_count: 0, metric_type_id: "m9", source: "calc", observed_at: iso(1), instances: [], value_origin: { kind: "calculated", label: "calculated", summary: "Averaged from the room sensors." } });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("/views:watch")) {
+        watches.push(decodeURIComponent(url));
+        const body = new ReadableStream<Uint8Array>({ start: (c) => (ctl = c) });
+        return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
+      }
+      if (url.includes(`/systems/${SID}/metrics`)) {
+        metricReads++;
+        // The first read is the refresh a newly opened stream makes; the
+        // next is the notice's.
+        return new Response(JSON.stringify({ metrics: [metric(metricReads === 1 ? 21.5 : 23.75)] }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      return new Response(null, { status: 204 });
+    });
+    try {
+      mountSystem();
+      await screen.findByTestId("key-row-room-temperature");
+      await waitFor(() => expect(watches.some((w) => w.includes(`system:${SID}`))).toBe(true));
+      const send = (event: string, data: unknown, id: string) =>
+        ctl.enqueue(new TextEncoder().encode(`id: ${id}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+      send("mark", { cursor: "boot.1" }, "boot.1");
+      await waitFor(() => expect(metricReads).toBe(1));
+      expect(within(screen.getByTestId("key-row-room-temperature")).getByTestId("value").textContent).toContain("21.5");
+      send("changed", { topic: `system:${SID}`, kind: "system", id: SID, op: "update", v: 2 }, "boot.2");
+      await waitFor(() => expect(metricReads).toBe(2));
+      await waitFor(() => expect(within(screen.getByTestId("key-row-room-temperature")).getByTestId("value").textContent).toContain("23.75"));
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   it("offers Source and History but never Alarm on this: an alarm needs a component", async () => {
     mountSystem(root);
     // root may create rules (the component's menu offers it), so the omission is the system's.
