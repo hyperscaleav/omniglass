@@ -174,6 +174,11 @@ availability** is the share it read `healthy` or was `impacted` (what the owner'
 **minutes lost by root** groups the non-healthy stretches by `root_alarm_id`, so one switch's outage is
 charged once across every room it took down. Rows recorded before causes existed read `own`.
 
+Experienced availability is computed today by a calc rule: a [system rule folding the system's own
+`health`](/concepts/rules/calculations/#system-rules) over a standard window,
+`time_in_state("healthy")` over `month`, writes the share as a calculated key on the system, recomputed
+as the window rolls over. Attributable availability and minutes lost by root are not folds yet.
+
 ### Recomputed at the write, in its transaction
 
 Every mutation that can move health recomputes it inside the caller's transaction, so the cause and the
@@ -295,7 +300,7 @@ reads as the grey of an unknown health
 
 - **Stale and unmeasured members.** A stale or never-measured member does not show in its system's health: `unknown` is a reading on the component's own reads and never enters the rollup. Tracked in [#2608](https://github.com/hyperscaleav/omniglass/issues/2608).
 - **Component-owned alarms only.** An alarm is owned by a component, so a rule cannot raise an alarm for a fault only a system or location cares about. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002).
-- **No fleet top, service levels or KPIs.** The rollup ends at a top location. There is no `global` owner, no recorded availability over a window (SLI, SLO, SLA) and no KPI set. Tracked in [#2607](https://github.com/hyperscaleav/omniglass/issues/2607).
+- **No fleet top, service levels or KPIs.** The rollup ends at a top location. There is no `global` owner, no service level target (SLO, SLA) and no KPI set; availability over a window is a system rule's fold of experienced availability, with no attributable availability or minutes lost by root. Tracked in [#2607](https://github.com/hyperscaleav/omniglass/issues/2607).
 
 Related: [core entities](/concepts/fleet/core-entities/#system-slots-what-a-system-needs-filled) for
 slots, quorum and the typed-slot guard; [alarms and actions](/concepts/health-and-alarms/alarms-actions/) for what

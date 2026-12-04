@@ -88,8 +88,10 @@ Every write is refused, with a 422 naming the field, when:
   transaction lock, so two writes cannot each close half a loop. This topology check sits beside
   [ADR-0069](/developer/architecture/decisions/adr-0069/)'s
   provenance rule; a loop through an event rule and an alarm is not in this graph.
-- **it reads `health`, or writes a reserved key.** An alarm moves health, so a rule reading it could
-  feed back; a native probe key belongs to the outpost and `health` to the rollup
+- **it reads `health` as a current value, or writes a reserved key.** An alarm moves health, so a rule
+  reading it could feed back; a system rule may [fold](#windows-and-folds) a system's own `health` over a
+  window ([ADR-3171](/developer/architecture/decisions/adr-3171/)); a native probe key belongs to the
+  outpost and `health` to the rollup
   ([the writer class](/concepts/telemetry/properties/#who-writes-a-key-the-writer-class)).
 - **its output is a key another enabled rule writes.** Two writers would mix their values on an owner.
 - **its output is a key a collection or a command writes.** Once a rule outputs a key it is of the
@@ -226,8 +228,9 @@ and a reduce of `avail * 100`.
   nothing until the window or the retention changes.
 - **Refusals.** A window and a fold go together, and an input is a fold or a `window_seconds` read, not
   both. `time_in_state` on a metric key is refused (a metric is a number sampled over time, not a state
-  held), as is a fold on a system rule's input, and `window: default` (the owner's default window is not
-  bound yet). One key folded two ways, or over two windows, is two inputs.
+  held), as is a component rule folding `health` (its output can raise an alarm that moves the health it
+  folds; [ADR-3171](/developer/architecture/decisions/adr-3171/)), and `window: default` (the owner's
+  default window is not bound yet). One key folded two ways, or over two windows, is two inputs.
 
 A fold is written from the CLI or the API: the console has no fold field.
 
@@ -246,9 +249,23 @@ is the systems' mean temperature. Beside the lists an expression reads the membe
 A member with no value of an input is named in the rule's state as skipped; when no member has a value
 the input is missing and nothing is written. The output is a system-owned calculated sample.
 
+A **fold input** on a system rule reads the **system's own** recorded series of its key, never its
+members': it binds one number, as on a component, and no member's record holds it. So a system's
+availability is a system rule folding its own `health`, which the rollup records on the system:
+
+`{"alias": "avail", "key": "health", "window": "month", "zone": "America/Denver", "fold": "time_in_state(\"healthy\")"}`
+
+with the expression `avail * 100`. A plain input beside a fold still reads every member's values. A
+system's own sample of a key a system rule folds marks that rule on the system; the tick marks a due
+fold on a system as on a component, so a system's share rolls over with no new sample. The health rollup
+records a system's `health` under its own lock, after any mark a write takes, so a health transition
+does not mark the rule: a fold of `health` catches up at its due time, within a minute
+([ADR-3171](/developer/architecture/decisions/adr-3171/)).
+
 A system with **no members** writes nothing and keeps its last calculated value; its state says since
-when (`no_members_since`), and the console flags the value as unsupported. A system-owned sample feeds
-no calc rule (system rules read their members).
+when (`no_members_since`), and the console flags the value as unsupported. A rule whose inputs are all
+folds reads the system itself, so it computes with no members. A system-owned sample feeds no plain
+input (system rules read their members) and no component rule.
 
 Event rules judge component samples only, so a system rule's output cannot raise an alarm.
 
@@ -324,7 +341,7 @@ pins a rule version is a later additive widening.
 - **Windowed inputs are partial.** A window cannot read a sample's outcome (a lost probe) or `rate`, cannot sit on a system rule, has no console field, and has no cap derived from the key's cadence or a backtest. Tracked in [#1143](https://github.com/hyperscaleav/omniglass/issues/1143).
 - **A system rule cannot alarm.** Event rules judge component samples only, so a system rule's calculated value cannot raise an alarm. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002).
 - **Few calc expressions.** A calc rule has no per-input filters and no `worst` fold. Tracked in [#1023](https://github.com/hyperscaleav/omniglass/issues/1023).
-- **Folds are partial.** The one fold is `time_in_state` on a property, over its transitions (so its reach is bounded by property retention, with no hourly rollup yet); there are no metric folds, no fold on a system rule or over a system's own key, no default window, and the state records the first fold input's span only. Tracked under [#3103](https://github.com/hyperscaleav/omniglass/issues/3103).
+- **Folds are partial.** The one fold is `time_in_state` on a property, over its transitions (so its reach is bounded by property retention, with no hourly rollup yet); there are no metric folds, no default window, and the state records the first fold input's span only. Tracked under [#3103](https://github.com/hyperscaleav/omniglass/issues/3103).
 
 ## Reading an output period over period
 
