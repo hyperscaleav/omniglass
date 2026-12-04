@@ -4,7 +4,7 @@
 # is the source of truth for what each step does; the page names the recording
 # step that shows each of its steps: page 1 and 2 are step 1 (Home holds both
 # the banner and the Need attention card), 3 is 2, 4 is 3, 5 is 6, 6 is 8,
-# 7 is 12, 8 is 11, 9 is 13 and 10 is 14.
+# 7 is 10, 8 is 11, 9 is 13 and 10 is 14.
 #
 # The component is hq-mr86-1-touch-control-1, the touch panel of the Hubble
 # system (hq-mr86-1), as in break-a-device-in-one-click. The recorder signs in
@@ -12,10 +12,10 @@
 #
 # The 60s budget is tight: the alarm is real time (the walkthrough lab probes
 # every 2s and the rule holds a down for its 15s fire sustain, about 24s from
-# Unplug to an alarm on screen). So the palette jump and opening Hubble run
-# inside that wait: the Hubble blade is open when the alarm arrives, its Why
-# strip names it (page step 8), and Escape returns to the panel's page, whose
-# Why strip names it too (page step 7). The palette opens from the top bar's
+# Unplug to an alarm on screen), so the palette jump runs inside that wait,
+# and Hubble opens only once the panel's page shows the alarm: the system's
+# view refetches when it opens, while an open one is several seconds slower to
+# see a new alarm than the panel's page, which polls every 5s. The palette opens from the top bar's
 # Search button: right after the Break menu, focus sits in the row's actions
 # cell, which keeps its keys to itself, so Ctrl-K pressed there does nothing.
 # The palette matches a name from its start, so it is typed from hq-.
@@ -40,13 +40,13 @@ steps:
     caption: Type the start of the panel's name. Enter opens the first match.
   - press: Enter
     caption: The panel's own page.
-  - click: '[data-testid="leaf-memberships"] li button'
-    caption: While the rule waits, open Hubble, the system the panel serves. It opens beside the panel.
-  - wait: { selector: 'aside[data-blade] [data-testid="alarm-strip"]', timeout: 50000 }
-    caption: Once the panel has not answered for 15 seconds, the reachability rule opens a High alarm, and Hubble's Why strip names it.
+  - wait: { selector: '[data-testid="leaf-alarms"]', timeout: 50000 }
+    caption: Once the panel has not answered for 15 seconds, the reachability rule opens a High alarm. The Why strip names it, beside the fault chip.
     poster: true
+  - click: '[data-testid="leaf-memberships"] li button'
+    caption: Hubble, the system the panel serves, opens beside it. Its Why strip names the same alarm.
   - press: Escape
-    caption: The panel's own Why strip names the same alarm, beside its fault chip.
+    caption: Back on the panel's page.
   - click: '[data-testid="leaf-header"] [data-testid="sim-fault-clear"] button'
     caption: The x on the fault chip plugs the panel back in.
   - wait: { selector: 'body:not(:has([data-testid="leaf-alarms"])) [data-testid="leaf-header"]:not(:has([data-testid="sim-fault-chip"]))', timeout: 20000 }
