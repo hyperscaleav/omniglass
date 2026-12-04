@@ -56,7 +56,8 @@ Name the whole system, never a slice of it. "An auditorium's sound system" reads
 the auditorium's video. A little repetition is clearer than subdividing systems. The house set of
 examples, mixed so a reader sees more than AV: an auditorium's, a lecture hall's or a conference
 room's AV system; a building's PA system; a hospital's nurse call system; a building's security
-system.
+system. Naming a system by where it is ("a conference room's AV system") is fine; saying the room is
+the system ("the room works", "the meeting room's health") is not.
 Location kinds are customer data: say "the kinds of location you define" or "such as region, site
 and building", never wording keyed on room or campus.
 
@@ -87,7 +88,8 @@ reader needs them to act. Those belong in Developer Guide > Architecture.
    reader. No preamble ("This page explains...").
 2. **The body**, in the order the reader needs it. Prefer, in this order: a short list, a table, a
    code block, a numbered procedure, a paragraph.
-3. **`## Limits today`** only on Core Concepts, User, Admin, Deployment and Developer pages, only for
+3. **`## Limits today`** never contradicts a ruling in section 10: word a limit around it ("an
+   action rule runs no multi-step flow", not "an action rule only notifies"). It appears only on Core Concepts, User, Admin, Deployment and Developer pages, only for
    a limit this reader would actually hit, one bullet each with its issue link. If a real limit has
    no issue, file one (`/file-bug`) and link it. **Never on Getting Started pages**: they introduce
    the product, they do not list its gaps.
@@ -100,7 +102,7 @@ reader needs them to act. Those belong in Developer Guide > Architecture.
 
 ## 4. Word budgets
 
-Body words, excluding frontmatter, imports, code blocks, tables, component tags and directives.
+Body words, excluding frontmatter, imports, code blocks, tables, component tags, directives and the `## Limits today` section. Numbered steps and list items count.
 
 | Page type | Budget |
 |---|---|
@@ -117,7 +119,9 @@ Over budget means cut the facts that matter least to this reader, not squeeze th
 - Present tense, active voice, second person for instructions ("Open the system's page").
 - One idea per sentence. No hedging ("generally", "typically", "note that", "it is worth").
 - No em dashes. Use commas, colons, periods or parentheses.
-- Console controls in bold, exactly as the console labels them (grep `web/src`): **Acknowledge**.
+- Console controls in bold, exactly as the console labels them (grep `web/src`): **Acknowledge**. An
+  icon-only button has no visible label: describe the icon and give its tooltip in bold, "the check
+  button (**Clear this alarm**)".
 - The glossary's words (`internal/vocab/terms.yaml`). Define a term once, in bold, on its home page;
   elsewhere link to that page.
 - No history ("used to", "was renamed", "now"). Describe what is.
@@ -181,6 +185,9 @@ agents do it:
 The architect's rulings this skill encodes, newest first. Add each new one here and fold it into
 the sections above.
 
+- 2026-12-04: Limits today is outside the word budget; icon-only buttons are named by their tooltip; a
+  system may be named by where it is, never as the room itself; limits never contradict a ruling
+  (sections 1, 3, 4, 5).
 - 2026-12-04: action rules are described as firing notifications and/or commands, ahead of the build (#3189, High). An architect override of section 6's built-only rule for this one case; when #3189 ships it is simply true.
 - 2026-12-04: name the whole system, never a subsystem ("an auditorium's AV system", not "sound system") (section 1).
 - 2026-12-04: write like a teacher, start with why (section 1).
