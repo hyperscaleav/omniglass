@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
@@ -12,6 +11,13 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/window"
 	"github.com/jackc/pgx/v5"
 )
+
+// ErrZoneInvalid is a zone the standard windows do not know: an IANA name.
+var ErrZoneInvalid = errors.New("storage: invalid zone")
+
+// ErrWindowBeyondRetention is a window whose spans reach further back than
+// the key's storage tier keeps; the error names the window and the limit.
+var ErrWindowBeyondRetention = errors.New("storage: window beyond retention")
 
 // ErrWindowInvalid is a window expression or zone the standard windows do not
 // parse; the error wraps window.Parse's own refusal, which names the
@@ -30,10 +36,13 @@ type WindowedRead struct {
 }
 
 // WindowedSample is a recorded value and the instant it was recorded:
-// a float64 (a number), a bool or a string, by the key's value type.
+// a float64 (a number), a bool or a string, by the key's value type. A value
+// read from the hourly trend (FromTrend) is the last of its hour, and At is
+// the hour's start.
 type WindowedSample struct {
-	Value any
-	At    time.Time
+	Value     any
+	At        time.Time
+	FromTrend bool
 }
 
 // WindowedSpan is one resolved span, [Start, End).
@@ -57,6 +66,11 @@ type WindowedValue struct {
 	// unless both are.
 	CurrentValue, PreviousValue *WindowedSample
 	Change                      *float64
+	// CoveredFrom is the earliest instant the key's storage tier still holds
+	// on this owner: the raw samples' floor, or the hourly trend's for an
+	// observed metric. A value absent for an instant before it was pruned; one
+	// absent for an instant after it was never recorded.
+	CoveredFrom time.Time
 }
 
 // ReadWindowedValue computes a key's period over period from its recorded
@@ -71,6 +85,9 @@ type WindowedValue struct {
 func (p *PG) ReadWindowedValue(ctx context.Context, in WindowedRead) (*WindowedValue, error) {
 	w, err := window.Parse(in.Window, in.Zone)
 	if err != nil {
+		if _, utc := window.Parse(in.Window, "UTC"); utc == nil {
+			return nil, fmt.Errorf("%w: %v", ErrZoneInvalid, err)
+		}
 		return nil, fmt.Errorf("%w: %v", ErrWindowInvalid, err)
 	}
 	tx, err := p.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
@@ -93,10 +110,17 @@ func (p *PG) ReadWindowedValue(ctx context.Context, in WindowedRead) (*WindowedV
 	if err := tx.QueryRow(ctx, `select now()`).Scan(&now); err != nil {
 		return nil, fmt.Errorf("storage: windowed read clock: %w", err)
 	}
+	tier, err := p.windowTier(ctx, tx, k, in.Kind, owner.ID, now)
+	if err != nil {
+		return nil, err
+	}
+	if tier.reach > 0 && w.Reach() > tier.reach {
+		return nil, fmt.Errorf("%w: %s reaches %d days; %s", ErrWindowBeyondRetention, w.String(), int((w.Reach()+24*time.Hour-1)/(24*time.Hour)), tier.limit)
+	}
 	cur, prev := w.Resolve(now), w.Previous(now)
 	out := &WindowedValue{
 		Owner: owner, Key: k.name, ValueType: k.valueType, Window: w.String(), Zone: w.Zone(), Now: now,
-		Current: WindowedSpan{cur.Start, cur.End}, Previous: WindowedSpan{prev.Start, prev.End},
+		Current: WindowedSpan{cur.Start, cur.End}, Previous: WindowedSpan{prev.Start, prev.End}, CoveredFrom: tier.floor,
 	}
 	// As of the span's end, exclusive; as of now, inclusive, while the span
 	// runs past it (a previous(...) window is over: its end is the instant).
@@ -134,22 +158,31 @@ func (p *PG) valueAsOf(ctx context.Context, q querier, k sampleKey, kind, ownerI
 	var raw string
 	var at time.Time
 	var err error
+	fromTrend := false
 	if k.lane == rules.LaneMetric {
 		var lane string
 		if lane, err = p.metricLane(ctx, q); err != nil {
 			return nil, err
 		}
-		if _, err := strconv.Atoi(lane); err != nil {
-			return nil, fmt.Errorf("storage: metric lane %q: %w", lane, err)
-		}
-		// The lookback is the type's raw retention: no older row exists.
-		err = q.QueryRow(ctx, `select r.value::text, r.ts
-			from metric_series s cross join lateral (`+
-			metricReadSQL("s.id", `$4::timestamptz - make_interval(days => coalesce((select retention_days from metric_type where id = $2::uuid), `+lane+`))`, "$4::timestamptz", lane)+`) r
+		err = q.QueryRow(ctx, `select n.value::text, n.ts
+			from metric_series s cross join lateral (`+metricAsOfSQL("s.id", "$4::timestamptz", lane)+`) n
 			where s.owner_id = $1::uuid and s.owner_kind = $3 and s.metric_type_id = $2::uuid
 			  and s.instance = '' and s.provenance in `+measuredProvenance+`
-			order by r.ts desc, s.id desc, `+metricLineageOrder("r", true)+`
+			order by n.ts desc, s.id desc
 			limit 1`, ownerID, k.id, kind, t).Scan(&raw, &at)
+		if errors.Is(err, pgx.ErrNoRows) {
+			// Past the raw rows an observed series still holds its hourly
+			// trend: the last value of the newest hour that ended by t.
+			fromTrend = true
+			err = q.QueryRow(ctx, `select tr.last::text, tr.hour
+				from metric_series s cross join lateral (
+					select x.hour, x.last from metric_trend x where x.series_id = s.id and x.hour <= $4::timestamptz - interval '1 hour'
+					order by x.hour desc limit 1) tr
+				where s.owner_id = $1::uuid and s.owner_kind = $3 and s.metric_type_id = $2::uuid
+				  and s.instance = '' and s.provenance = 'observed'
+				order by tr.hour desc, s.id desc
+				limit 1`, ownerID, k.id, kind, t).Scan(&raw, &at)
+		}
 	} else {
 		col, cerr := ownerColumn(kind)
 		if cerr != nil {
@@ -170,5 +203,67 @@ func (p *PG) valueAsOf(ctx context.Context, q querier, k sampleKey, kind, ownerI
 	if err != nil {
 		return nil, fmt.Errorf("storage: windowed read %s: %w", k.name, err)
 	}
-	return &WindowedSample{Value: v, At: at}, nil
+	return &WindowedSample{Value: v, At: at, FromTrend: fromTrend}, nil
+}
+
+// windowTier is what the key's storage tier keeps on an owner: the earliest
+// instant it holds (floor), and for a metric the longest reach a window may
+// have (reach, zero for none to refuse by) with the sentence naming the limit.
+// An observed metric series is compacted into hourly trends, kept
+// retention.trend_days; a calculated one is not, so its raw samples' window
+// (retention.metric_days, or the type's own) is all it has. A property keeps
+// its transitions retention.property_days.
+type windowTier struct {
+	floor time.Time
+	reach time.Duration
+	limit string
+}
+
+func (p *PG) windowTier(ctx context.Context, q querier, k sampleKey, kind, ownerID string, now time.Time) (windowTier, error) {
+	s, err := p.platformSettings(ctx, q)
+	if err != nil {
+		return windowTier{}, err
+	}
+	days := func(table string, platform int) (int, error) {
+		var d *int
+		if err := q.QueryRow(ctx, fmt.Sprintf(`select retention_days from %s where id = $1::uuid`, table), k.id).Scan(&d); err != nil {
+			return 0, fmt.Errorf("storage: windowed read %s retention: %w", k.name, err)
+		}
+		if d != nil {
+			return *d, nil
+		}
+		return platform, nil
+	}
+	day := 24 * time.Hour
+	if k.lane != rules.LaneMetric {
+		d, err := days("property_type", s.Retention.PropertyDays)
+		if err != nil {
+			return windowTier{}, err
+		}
+		return windowTier{floor: now.Add(-time.Duration(d) * day)}, nil
+	}
+	raw, err := days("metric_type", s.Retention.MetricDays)
+	if err != nil {
+		return windowTier{}, err
+	}
+	var observed, calculated bool
+	if err := q.QueryRow(ctx, `select coalesce(bool_or(provenance = 'observed'), false), coalesce(bool_or(provenance = 'calculated'), false)
+		from metric_series where owner_id = $1::uuid and owner_kind = $3 and metric_type_id = $2::uuid and instance = ''`,
+		ownerID, k.id, kind).Scan(&observed, &calculated); err != nil {
+		return windowTier{}, fmt.Errorf("storage: windowed read %s series: %w", k.name, err)
+	}
+	rawTier := windowTier{floor: now.Add(-time.Duration(raw) * day)}
+	switch {
+	case observed:
+		trend := s.Retention.TrendDays
+		return windowTier{
+			floor: now.Add(-time.Duration(trend) * day).Truncate(time.Hour),
+			reach: time.Duration(trend) * day,
+			limit: fmt.Sprintf("this metric's hourly trends are kept %d days (retention.trend_days)", trend),
+		}, nil
+	case calculated:
+		rawTier.reach = time.Duration(raw) * day
+		rawTier.limit = fmt.Sprintf("this metric's samples are kept %d days (retention.metric_days)", raw)
+	}
+	return rawTier, nil
 }

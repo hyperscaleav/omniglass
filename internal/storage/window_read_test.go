@@ -3,6 +3,7 @@ package storage_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -222,5 +223,105 @@ func TestReadWindowedValueScopeAndRefusals(t *testing.T) {
 	}
 	if _, err := readWindowed(t, ctx, gw, "view-a", "no-such-key", "month", "UTC", only); !errors.Is(err, storage.ErrSampleKeyNotFound) {
 		t.Fatalf("unknown key: %v, want ErrSampleKeyNotFound", err)
+	}
+}
+
+// At the default retention (14 days of samples) a previous span beyond the raw
+// rows is answered from the hourly trend: the last value of the newest
+// compacted hour ending at or before the instant, marked as the trend's,
+// with the earliest instant the key's tier still holds.
+func TestReadWindowedValueReadsThePreviousFromTheTrend(t *testing.T) {
+	t.Parallel()
+	f := newTrendRig(t)
+	now := time.Now().UTC()
+	// The compaction closes only hours inside the raw window, so the hour
+	// closes ten days back and its trend row then ages 21 days, as the
+	// hour would have by the time its raw rows had been pruned.
+	closed := now.Add(-10 * 24 * time.Hour).Truncate(time.Hour)
+	old := closed.Add(-21 * 24 * time.Hour)
+	f.plant(closed.Add(10*time.Minute), "observed", 3)
+	f.plant(closed.Add(40*time.Minute), "observed", 4)
+	f.plant(now.Add(-time.Hour), "observed", 9)
+	f.compact(100000)
+	if f.trendOf(closed) == "" {
+		t.Fatal("the hour did not close")
+	}
+	mustExec(t, f.conn, `update metric_trend set hour = hour - interval '21 days'`)
+	mustExec(t, f.conn, `delete from metric where ts < $1`, now.Add(-time.Hour))
+	got, err := f.gw.ReadWindowedValue(f.ctx, storage.WindowedRead{Kind: "component", Ref: "prune-c1", Key: "prune-rtt", Window: "last_30d", Read: scope.Set{All: true}})
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if got.CurrentValue == nil || got.CurrentValue.Value != 9.0 || got.CurrentValue.FromTrend {
+		t.Fatalf("current: %+v", got.CurrentValue)
+	}
+	if got.PreviousValue == nil || got.PreviousValue.Value != 4.0 || !got.PreviousValue.FromTrend || !got.PreviousValue.At.Equal(old) {
+		t.Fatalf("previous: %+v, want the trend's last (4) at its hour %v", got.PreviousValue, old)
+	}
+	if got.Change == nil || *got.Change != 5 {
+		t.Fatalf("change: %v", got.Change)
+	}
+	if got.CoveredFrom.After(got.Previous.End) || got.CoveredFrom.Before(now.Add(-731*24*time.Hour)) {
+		t.Fatalf("covered_from %v, want the trend tier's floor (about 730 days back)", got.CoveredFrom)
+	}
+}
+
+// A calculated metric series is not compacted: a window that reaches past its
+// raw retention is refused naming the limit, and one inside it reads, with
+// covered_from the raw floor so an absent previous reads as pruned or never
+// recorded by comparing it to the span.
+func TestReadWindowedValueRefusesAWindowItsTierCannotReach(t *testing.T) {
+	t.Parallel()
+	f := newPruneFixture(t)
+	now := time.Now().UTC()
+	f.plant(now.Add(-time.Hour), "calculated", 7)
+	read := func(expr string) (*storage.WindowedValue, error) {
+		return f.gw.ReadWindowedValue(f.ctx, storage.WindowedRead{Kind: "component", Ref: "prune-c1", Key: "prune-rtt", Window: expr, Read: scope.Set{All: true}})
+	}
+	_, err := read("month")
+	if !errors.Is(err, storage.ErrWindowBeyondRetention) {
+		t.Fatalf("month over 14 days of calculated samples: %v, want ErrWindowBeyondRetention", err)
+	}
+	for _, want := range []string{"month", "days", "14 days", "retention.metric_days"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal %q does not name %q", err, want)
+		}
+	}
+	got, err := read("last_7d")
+	if err != nil {
+		t.Fatalf("last_7d: %v", err)
+	}
+	if got.CurrentValue == nil || got.CurrentValue.Value != 7.0 || got.PreviousValue != nil || got.Change != nil {
+		t.Fatalf("last_7d: current %+v previous %+v", got.CurrentValue, got.PreviousValue)
+	}
+	if d := got.CoveredFrom.Sub(now.Add(-14 * 24 * time.Hour)); d > time.Minute || d < -time.Minute {
+		t.Fatalf("covered_from %v, want the raw floor 14 days back", got.CoveredFrom)
+	}
+}
+
+// An absent previous is told from a pruned one by covered_from: with nothing
+// ever recorded the floor sits before the previous span, so the key was
+// simply never recorded there.
+func TestReadWindowedValueCoveredFromTellsNeverRecordedFromPruned(t *testing.T) {
+	t.Parallel()
+	f := newPruneFixture(t)
+	now := time.Now().UTC()
+	f.plant(now.Add(-time.Hour), "observed", 1)
+	got, err := f.gw.ReadWindowedValue(f.ctx, storage.WindowedRead{Kind: "component", Ref: "prune-c1", Key: "prune-rtt", Window: "last_7d", Read: scope.Set{All: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.PreviousValue != nil || got.CoveredFrom.After(got.Previous.Start) {
+		t.Fatalf("previous %+v covered_from %v, want none recorded and a floor before the previous span %v", got.PreviousValue, got.CoveredFrom, got.Previous.Start)
+	}
+}
+
+// A zone the windows do not know is its own refusal, not the window's.
+func TestReadWindowedValueNamesABadZone(t *testing.T) {
+	t.Parallel()
+	ctx, gw, _, _ := viewGateway(t)
+	_, err := readWindowed(t, ctx, gw, "view-a", "room-temperature", "month", "Mars/Olympus", scope.Set{All: true})
+	if !errors.Is(err, storage.ErrZoneInvalid) || errors.Is(err, storage.ErrWindowInvalid) {
+		t.Fatalf("bad zone: %v, want ErrZoneInvalid alone", err)
 	}
 }
