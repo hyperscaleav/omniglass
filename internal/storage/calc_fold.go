@@ -78,6 +78,72 @@ const timeInStateSQL = `with s as (
 	t as (select v, ts, lead(ts, 1, $5::timestamptz) over (order by ts, id) as until from s)
 	select min(ts), coalesce(sum(extract(epoch from until - ts)) filter (where v = $6), 0)::float8 from t`
 
+// readTimeInState is the seconds a property series held value over [start,
+// end), and the first instant of it covered (nil when the series held no
+// value in or carried into it). The span's whole hours the time-in-state
+// rollup answers for are read from it (#3169), the rest from transitions
+// (timeInStateSQL): the hours after the rollup's mark, and a leading part
+// hour before its first. That leading part is read exactly from transitions
+// while they carry a value into the span's start; once they no longer do
+// (pruned) and the rollup holds the hour, the hour is read from the rollup
+// whole, coverage starting where the rollup says the series first held a
+// value in it, so the state says exactly what was read.
+func readTimeInState(ctx context.Context, tx pgx.Tx, owner calcOwner, typeID, instance, value string, start, end time.Time) (*time.Time, float64, error) {
+	transitions := func(a, b time.Time) (*time.Time, float64, error) {
+		var from *time.Time
+		var held float64
+		if err := tx.QueryRow(ctx, timeInStateSQL, owner.id, typeID, instance, a, b, value).Scan(&from, &held); err != nil {
+			return nil, 0, err
+		}
+		return from, held, nil
+	}
+	rollup := func(a time.Time) (PropertyStateHeld, error) {
+		return propertyStateHeld(ctx, tx, owner.kind, owner.id, typeID, instance, window.Span{Start: a, End: end})
+	}
+	r, err := rollup(start)
+	if err != nil {
+		return nil, 0, err
+	}
+	if !r.From.Before(r.Through) {
+		return transitions(start, end)
+	}
+	var edgeFrom *time.Time
+	var edgeHeld float64
+	if start.Before(r.From) {
+		ef, eh, err := transitions(start, r.From)
+		if err != nil {
+			return nil, 0, err
+		}
+		edgeFrom, edgeHeld = ef, eh
+		if ef == nil || !ef.Equal(start) {
+			whole, err := rollup(r.From.Add(-time.Hour))
+			if err != nil {
+				return nil, 0, err
+			}
+			if whole.From.Before(r.From) {
+				r, edgeFrom, edgeHeld = whole, nil, 0
+			}
+		}
+	}
+	held := r.Held[value].Seconds() + edgeHeld
+	from := edgeFrom
+	if from == nil && !r.CoveredFrom.IsZero() {
+		c := r.CoveredFrom
+		from = &c
+	}
+	if r.Through.Before(end) {
+		tf, th, err := transitions(r.Through, end)
+		if err != nil {
+			return nil, 0, err
+		}
+		held += th
+		if from == nil && tf != nil {
+			from = tf
+		}
+	}
+	return from, held, nil
+}
+
 // readCalcFold folds an input's key on an owner over its window, the span
 // resolved at the database clock's now: the read covers [span start, the
 // sooner of the span's end and now). The share is the seconds the key held
@@ -122,9 +188,8 @@ func (p *PG) readCalcFold(ctx context.Context, tx pgx.Tx, owner calcOwner, in ru
 	}
 	switch f.Kind {
 	case rules.FoldTimeInState:
-		var from *time.Time
-		var held float64
-		if err := tx.QueryRow(ctx, timeInStateSQL, owner.id, in.KeyID, in.Instance, span.Start, end, f.Value).Scan(&from, &held); err != nil {
+		from, held, err := readTimeInState(ctx, tx, owner, in.KeyID, in.Instance, f.Value, span.Start, end)
+		if err != nil {
 			return calcFold{}, fmt.Errorf("storage: calc fold %s %s: %w", in.Name(), f, err)
 		}
 		if from == nil {
@@ -151,9 +216,10 @@ type foldTier struct {
 }
 
 // foldTierOf is the one place a fold's read tier is looked up. time_in_state
-// reads a property's transitions, kept retention.property_days, or the
-// property type's own retention_days when it has one (#417).
-// TODO(#3169): time_in_state reads the hourly rollup, kept retention.trend_days.
+// reads the hourly time-in-state rollup (#3169), kept retention.trend_days,
+// and transitions for the hours the rollup has not closed; a property's
+// transitions, kept retention.property_days or the property type's own
+// retention_days (#417), reach further when that is longer.
 func (p *PG) foldTierOf(ctx context.Context, q querier, in rules.CalcInput) (foldTier, error) {
 	s, err := p.platformSettings(ctx, q)
 	if err != nil {
@@ -167,6 +233,9 @@ func (p *PG) foldTierOf(ctx context.Context, q querier, in rules.CalcInput) (fol
 	}
 	if own != nil {
 		t.days, t.setting = *own, "the property type "+in.Key+"'s retention_days"
+	}
+	if s.Retention.TrendDays >= t.days {
+		t = foldTier{what: "property time-in-state hours", days: s.Retention.TrendDays, setting: "retention.trend_days"}
 	}
 	return t, nil
 }

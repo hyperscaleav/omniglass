@@ -1369,7 +1369,7 @@ export type CalcInputBody = {
      * @pattern ^[A-Za-z_][A-Za-z0-9_]*$
      */
   alias: string;
-  /** What the input folds its key into over its window, with window: time_in_state("<value>"), the share (0 to 1) of the span a property held the value, exact over its transitions and the value carried into the span. Refused when the window reaches further back than the fold's tier keeps (a property's transitions: retention.property_days, or its type's retention_days) */
+  /** What the input folds its key into over its window, with window: time_in_state("<value>"), the share (0 to 1) of the span a property held the value, exact over the hourly time-in-state rollup for the span's closed hours and the transitions and the value carried in for the rest. Refused when the window reaches further back than the fold's tier keeps (the rollup: retention.trend_days, or a property's transitions when they are kept longer: retention.property_days, or its type's retention_days) */
   fold?: string;
   /**
      * Read one instance of the key: outlet 3 of a PDU's outlet-state is instance 3, and the alias binds that instance's current value alone (its samples, for a windowed input). Absent or empty reads every instance, except on a fold input, which folds the named instance, else the aggregate instance alone. A rule reads a key once per instance, so one rule may read outlet-state at 1 and at 3

@@ -446,10 +446,14 @@ func propertyPruneHorizon(ctx context.Context, q querier, before time.Time) (tim
 // the series held it over the span's whole hours the rollup answers for, which are
 // [From, Through). The caller reads transitions for the rest, [span start,
 // From) and [Through, span end); a span the rollup answers no whole hour of
-// answers nothing, with From and Through both the span's start.
+// answers nothing, with From and Through both the span's start. CoveredFrom
+// is the first instant in [From, Through) the series held a value (zero when
+// it held none): From when a value was carried into it, else within the first
+// hour with a row, its end less the seconds the hour held any value.
 type PropertyStateHeld struct {
 	Held          map[string]time.Duration
 	From, Through time.Time
+	CoveredFrom   time.Time
 }
 
 // PropertyStateHeld reads the rollup for one property series (ownerKind
@@ -492,9 +496,10 @@ func propertyStateHeld(ctx context.Context, q querier, ownerKind, ownerID, prope
 	if !from.Before(through) {
 		return out, nil
 	}
-	rows, err := q.Query(ctx, `with series as (
+	series := `with series as (
 			select owner_id, property_type_id, instance, hour, value, seconds, held_at_end from property_state_trend
-			where owner_id = $1::uuid and `+ownerKind+`_id is not null and property_type_id = $2::uuid and instance = $3),
+			where owner_id = $1::uuid and ` + ownerKind + `_id is not null and property_type_id = $2::uuid and instance = $3)`
+	rows, err := q.Query(ctx, series+`,
 		hrs as (
 			select distinct hour from series where hour >= $4 and hour < $5
 			union
@@ -521,6 +526,18 @@ func propertyStateHeld(ctx context.Context, q querier, ownerKind, ownerID, prope
 	}
 	if err := rows.Err(); err != nil {
 		return out, fmt.Errorf("storage: read property states: %w", err)
+	}
+	var covered *time.Time
+	if err := q.QueryRow(ctx, series+`
+		select case when (select c.value from series c where c.held_at_end and c.hour = (select max(hour) from series where hour < $4)) is not null
+			then $4::timestamptz
+			else (select f.hour + interval '1 hour' - sum(f.seconds)::float8 * interval '1 second' from series f
+				where f.hour = (select min(hour) from series where hour >= $4 and hour < $5) group by f.hour) end`,
+		ownerID, propertyTypeID, instance, from, through).Scan(&covered); err != nil {
+		return out, fmt.Errorf("storage: read property states: %w", err)
+	}
+	if covered != nil {
+		out.CoveredFrom = covered.UTC()
 	}
 	out.From, out.Through = from, through
 	return out, nil

@@ -268,37 +268,48 @@ func TestFoldDue(t *testing.T) {
 
 // TestCalcFoldTierRefusal proves a window that reaches past what its fold's
 // tier keeps is refused at write on the input's window, naming the fold and
-// the limit (#3168): previous(quarter) reaches past the 90 days property
-// transitions are kept, on create and on update; month does not; and a
-// property type keeping its own longer retention admits it.
+// the limit (#3168, #3169): time_in_state reads the hourly time-in-state
+// rollup, kept retention.trend_days (730), so previous(quarter) and year are
+// admitted where property transitions alone (90 days) would refuse them, and
+// previous(year) is refused on create and on update; a property type keeping
+// its own retention longer than the rollup's admits it, and a type keeping
+// less than the rollup is not the limit.
 func TestCalcFoldTierRefusal(t *testing.T) {
 	t.Parallel()
 	r := newFoldRig(t)
-	_, err := r.create(foldSpec("avail-quarter", "previous(quarter)", "avail"))
+	quarter := foldSpec("avail-quarter", "previous(quarter)", "avail")
+	quarter.Enabled = new(bool)
+	if _, err := r.create(quarter); err != nil {
+		t.Fatalf("previous(quarter): %v, want it admitted: the rollup reaches 730 days", err)
+	}
+	_, err := r.create(foldSpec("avail-2y", "previous(year)", "avail"))
 	var ce *rules.CalcError
 	if !errors.Is(err, storage.ErrCalcRuleInvalid) || !errors.As(err, &ce) || ce.Field != "inputs[0].window" ||
-		!strings.Contains(err.Error(), "time_in_state over previous(quarter) reaches 185 days; property transitions are kept 90 days (retention.property_days)") {
-		t.Fatalf("previous(quarter): %v, want a refusal on inputs[0].window naming the fold and the limit", err)
+		!strings.Contains(err.Error(), "time_in_state over previous(year) reaches 733 days; property time-in-state hours are kept 730 days (retention.trend_days)") {
+		t.Fatalf("previous(year): %v, want a refusal on inputs[0].window naming the fold and the rollup's limit", err)
 	}
-	month := foldSpec("avail-month", "month", "avail")
-	month.Enabled = new(bool)
-	if _, err := r.create(month); err != nil {
-		t.Fatalf("month: %v, want it admitted", err)
+	year := foldSpec("avail-year", "year", "avail")
+	year.Enabled = new(bool)
+	if _, err := r.create(year); err != nil {
+		t.Fatalf("year: %v, want it admitted", err)
 	}
-	long := []rules.CalcInput{{Alias: "avail", Key: "link-status", WindowExpr: "year", Fold: `time_in_state("healthy")`}}
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", "avail-month", storage.CalcRulePatch{Inputs: &long}, r.all); !errors.As(err, &ce) || ce.Field != "inputs[0].window" {
-		t.Fatalf("update to a year: %v, want a refusal on inputs[0].window", err)
+	long := []rules.CalcInput{{Alias: "avail", Key: "link-status", WindowExpr: "previous(year)", Fold: `time_in_state("healthy")`}}
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", "avail-year", storage.CalcRulePatch{Inputs: &long}, r.all); !errors.As(err, &ce) || ce.Field != "inputs[0].window" {
+		t.Fatalf("update to previous(year): %v, want a refusal on inputs[0].window", err)
 	}
 	days := 400
 	if _, err := r.gw.SetPropertyTypeRetention(r.ctx, "", "link-status", &days); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.create(foldSpec("avail-quarter", "previous(quarter)", "avail")); err != nil {
-		t.Fatalf("previous(quarter) with the type keeping 400 days: %v, want it admitted", err)
+	if _, err := r.create(foldSpec("avail-2y", "previous(year)", "avail")); err == nil || !strings.Contains(err.Error(), "(retention.trend_days)") {
+		t.Fatalf("previous(year) with the type keeping 400 days: %v, want the rollup's 730 days still the limit", err)
+	}
+	if _, err := r.gw.UpsertSettingBinding(r.ctx, "", "platform", "retention", map[string]any{"trend_days": 100}, nil); err != nil {
+		t.Fatal(err)
 	}
 	_, err = r.create(foldSpec("avail-2y", "previous(year)", "avail"))
-	if !errors.As(err, &ce) || !strings.Contains(err.Error(), "kept 400 days (the property type link-status's retention_days)") {
-		t.Fatalf("previous(year): %v, want the type's own limit named", err)
+	if !errors.As(err, &ce) || !strings.Contains(err.Error(), "property transitions are kept 400 days (the property type link-status's retention_days)") {
+		t.Fatalf("previous(year) with the rollup kept 100 days: %v, want the type's own longer limit named", err)
 	}
 }
 
@@ -362,8 +373,8 @@ func TestCalcFoldSurvivesAPrune(t *testing.T) {
 }
 
 // TestCalcFoldTierCheckedAtCompute proves a fold whose window comes to reach
-// past its tier after the rule was written (the property type's retention
-// lowered under it) is refused where it computes (#3168 review): the owner's
+// past its tier after the rule was written (the rollup's and the property
+// type's retention lowered under it) is refused where it computes (#3168 review): the owner's
 // state carries the error naming the fold and the new limit, and nothing is
 // written.
 func TestCalcFoldTierCheckedAtCompute(t *testing.T) {
@@ -381,12 +392,15 @@ func TestCalcFoldTierCheckedAtCompute(t *testing.T) {
 	if _, err := r.gw.SetPropertyTypeRetention(r.ctx, "", "link-status", &days); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := r.gw.UpsertSettingBinding(r.ctx, "", "platform", "retention", map[string]any{"trend_days": 20}, nil); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := r.conn.Exec(r.ctx, `update calc_rule_state set window_due_at = now() - interval '1 second', computed_at = now() - interval '2 seconds'`); err != nil {
 		t.Fatal(err)
 	}
 	r.drain()
 	got := scalar(t, r.conn, `select error || ' | ' || (value is null)::text from calc_rule_state`)
-	if !strings.Contains(got, "time_in_state over month reaches 32 days; property transitions are kept 20 days (the property type link-status's retention_days)") ||
+	if !strings.Contains(got, "time_in_state over month reaches 32 days; property time-in-state hours are kept 20 days (retention.trend_days)") ||
 		!strings.HasSuffix(got, "| true") {
 		t.Fatalf("state %q, want the fold refused at compute naming the limit, and no value", got)
 	}
