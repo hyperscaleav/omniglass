@@ -31,6 +31,9 @@ your secret tooling before install.
 Two things hold the state, and a restore needs both:
 
 - **The PostgreSQL database.** Take your database's own backups; the chart never touches an external one.
+  One table, the stamp of when each value was last observed, writes no WAL, so a physical backup, a
+  standby or a crash brings it back empty: values read with no last-observed time until the next poll
+  delivers them ([ADR-3127](/architecture/decisions/adr-3127/)).
 - **The encryption key.** Every stored secret is sealed under it, and losing it makes them unreadable
   with no recovery. Read it out after the first install and keep it outside the cluster
   ([the encryption key](/deployment/helm/#the-encryption-key)).
