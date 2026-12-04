@@ -45,11 +45,13 @@ refs: [3103, 3187]
      hour old, so generations are bounded by the kept hours. A separate lock and mark row were rejected:
      a second lock and read on every insert.
   4. **time_in_state keeps none (a divergence from the ruling).** The ruling named time_in_state
-     among the kept folds. Built and measured, a row per closed hour read 144 rows against the whole
-     read's 21 over six days of a series that changed a few times a day: the time-in-state rollup is
-     already sparse (a row only for an hour something happened in), so the whole read grows with the
-     series' changes, not its hours. The rollup read now takes the span's rows and the one carried in,
-     not every row the series has kept. A flapping series costs its changes either way.
+     among the kept folds. Built and measured over six days (144 closed hours), a row per closed hour
+     reads 144 rows every computation. The whole read, rollup rows and transitions counted, reads 16
+     for a series that changed once a day, and 133 for one that changed every hour and a half: the
+     time-in-state rollup is already sparse (a row only for an hour something happened in), so the
+     whole read grows with the series' changes, not its hours, and reaches the cache's cost only when
+     nearly every hour holds a change. The rollup read now takes the span's rows and the one carried
+     in, not every row the series has kept.
   5. **Percentiles and `time_above` stay raw.** Neither merges per hour without a sketch (#3166); their
      cost is the window's samples, stated as a limit with its bound.
 - **Context:** Before this, every fold recomputed its whole window each minute; since the compaction

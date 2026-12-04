@@ -7,6 +7,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/window"
 )
 
 // Incremental folds (#3103): a fold keeps each closed hour's partial, and
@@ -216,6 +217,22 @@ func TestCalcFoldTimeInStateReadsItsChanges(t *testing.T) {
 	if kr > 30 {
 		t.Errorf("a six-day read of a steady series read %d rows, want the span's changes (at most 30): not its 144 hours, nor the busy day's rows", kr)
 	}
+	// The rollup read reports exactly the rows it took: the span's, and the
+	// newest before it (the carry), none of the busy day's.
+	var typeID string
+	if err := r.conn.QueryRow(r.ctx, `select id::text from property_type where name = 'link-status'`).Scan(&typeID); err != nil {
+		t.Fatal(err)
+	}
+	held, err := r.gw.PropertyStateHeld(r.ctx, "component", r.comp, typeID, "", window.Span{Start: base, End: end})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := count(t, r.conn, `select count(*) from property_state_trend t where t.component_id = '`+r.comp+`'
+		and t.hour < '`+held.Through.Format(time.RFC3339)+`' and t.hour >= (select max(hour) from property_state_trend
+			where component_id = '`+r.comp+`' and hour < '`+held.From.Format(time.RFC3339)+`')`)
+	if want == 0 || held.Rows != int64(want) {
+		t.Errorf("the rollup read over [%v, %v) reported %d rows, want the %d it took", held.From, held.Through, held.Rows, want)
+	}
 }
 
 // TestCalcFoldTickKeepsHours proves the calc tick folds through the kept
@@ -412,6 +429,9 @@ func TestCalcFoldGenerationsGoWithTheirKeptHours(t *testing.T) {
 func TestCalcFoldMarksWaitOutTheGrace(t *testing.T) {
 	t.Parallel()
 	r, _, _, _ := keptRig(t)
+	// Moved again just before the check, so the hour the check computes is
+	// the one the move saw, whichever side of an hh:05 boundary the rig ran.
+	r.advanceFoldMarks()
 	var ok bool
 	if err := r.conn.QueryRow(r.ctx, `select fold_announced_through = date_bin('1 hour', now() - interval '5 minutes', timestamptz '2000-01-01 00:00:00+00')
 		and fold_closed_through = fold_announced_through from metric_trend_mark`).Scan(&ok); err != nil || !ok {

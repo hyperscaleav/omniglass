@@ -1020,7 +1020,9 @@ type Gateway interface {
 	// before before.
 	PrunePropertyStateTrends(ctx context.Context, before time.Time, limit int) (int64, error)
 	// PruneCalcFoldHours deletes up to limit kept calc fold hours before
-	// before, then the fold generations dirtied before it (#3103).
+	// before, then fold generations no kept hour needs any more (no kept
+	// row of their owner, key and hour is left) once they are an hour old
+	// (#3103).
 	PruneCalcFoldHours(ctx context.Context, before time.Time, limit int) (int64, error)
 	// MetricPartitions lists the metric table's daily partitions.
 	MetricPartitions(ctx context.Context) ([]MetricPartition, error)
