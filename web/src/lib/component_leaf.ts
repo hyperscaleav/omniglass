@@ -129,6 +129,13 @@ export function runningDrivers(endpoints: { component_id?: string; driver?: stri
   return [...new Set(names)];
 }
 
+// runningDriverIds is the same set by driver id: a name alone cannot tell an
+// operator's local driver from the shipped one it shadows (#2496).
+export function runningDriverIds(endpoints: { component_id?: string; driver_id?: string }[], componentId: string): string[] {
+  const ids = endpoints.filter((e) => e.component_id === componentId && !!e.driver_id).map((e) => e.driver_id!);
+  return [...new Set(ids)];
+}
+
 // identityRows keeps every property that resolves to a value (an explicit
 // set, a calc rule's value, or the contract default), and otherwise what the
 // component reports for it: a property only observed (a polled input, a

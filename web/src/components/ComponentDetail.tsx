@@ -50,7 +50,7 @@ import { getOutpost, outpostKey } from "../lib/outposts";
 import { PRODUCTS_KEY, listProducts } from "../lib/products";
 import { ENDPOINTS_KEY, listEndpoints } from "../lib/endpoints";
 import { PROPERTIES_KEY, listProperties } from "../lib/properties";
-import { LEAF_OUTPOST_POLL_MS, LEAF_POLL_MS, collectionState, dotHealth, identityRows, runningDrivers, leafAlarmSince, membershipRows, probeRows } from "../lib/component_leaf";
+import { LEAF_OUTPOST_POLL_MS, LEAF_POLL_MS, collectionState, dotHealth, identityRows, runningDriverIds, runningDrivers, leafAlarmSince, membershipRows, probeRows } from "../lib/component_leaf";
 import { entityLabel } from "../lib/entities";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { systemSlots, systemSlotsKey, SYSTEM_SLOTS_PREFIX } from "../lib/system_slots";
@@ -155,6 +155,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   // also read; the Driver row reads which drivers this component runs.
   const endpointsQ = useQuery(() => ({ queryKey: ENDPOINTS_KEY, queryFn: listEndpoints, enabled: !!component() }));
   const drivers = createMemo(() => runningDrivers(endpointsQ.data ?? [], component()?.id ?? id()));
+  const driverIds = createMemo(() => runningDriverIds(endpointsQ.data ?? [], component()?.id ?? id()));
 
   const memberships = useQuery(() => ({
     queryKey: componentSystemsKey(id()),
@@ -383,7 +384,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 componentId={component()?.id ?? id()}
                 host={props.host}
                 probes={probes()}
-                drivers={drivers()}
+                drivers={driverIds()}
                 reporter={component() ? entityLabel(component()!) : "the component"}
                 canRemove={canUpdate()}
                 onRemove={removeRow}

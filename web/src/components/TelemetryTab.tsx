@@ -112,7 +112,7 @@ export type TelemetryTabProps = {
   componentId: string;
   host: DetailHost;
   probes: ProbeRow[];
-  // The drivers its endpoints run: each key's poll interval comes from them.
+  // The ids of the drivers its endpoints run: each key's poll interval comes from them.
   drivers: string[];
   // Who reports the instances, as the remove's confirm says it ("the PDU").
   reporter: string;

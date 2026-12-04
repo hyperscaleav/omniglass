@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collectionState, dotHealth, identityRows, instanceName, leafAlarmSince, runningDrivers, membershipRows, probeRows, vitalValueText } from "./component_leaf";
+import { collectionState, dotHealth, identityRows, instanceName, leafAlarmSince, runningDriverIds, runningDrivers, membershipRows, probeRows, vitalValueText } from "./component_leaf";
 import type { FleetView } from "./fleet";
 import type { Outpost } from "./outposts";
 import type { ReachEndpoint } from "./reachability";
@@ -326,6 +326,18 @@ describe("probeRows (#1729)", () => {
   });
   it("leaves out the layers that are not probe properties, and an endpoint with none", () => {
     expect(probeRows([probed("ssh", [{ layer: "request", check: "udp-response", value: "up", ts: iso(1) }]), probed("x", [])])).toEqual([]);
+  });
+});
+
+describe("runningDriverIds", () => {
+  it("lists the component's endpoint drivers by id, so a local driver and the shipped one it shadows stay apart", () => {
+    const eps = [
+      { component_id: "a", driver: "sw", driver_id: "local-sw" },
+      { component_id: "a", driver: "sw", driver_id: "local-sw" },
+      { component_id: "a" },
+      { component_id: "b", driver: "sw", driver_id: "builtin-sw" },
+    ];
+    expect(runningDriverIds(eps, "a")).toEqual(["local-sw"]);
   });
 });
 

@@ -123,7 +123,7 @@ function mount(opts: { me?: Me; path?: string; host?: DetailHost; onRemove?: (i:
                 componentId={CID}
                 host={opts.host ?? "page"}
                 probes={[probe]}
-                drivers={["sw-snmp"]}
+                drivers={[uuidFor("tt-driver")]}
                 reporter="the switch"
                 canRemove={opts.canRemove ?? true}
                 onRemove={(i) => opts.onRemove?.(i) ?? Promise.resolve()}

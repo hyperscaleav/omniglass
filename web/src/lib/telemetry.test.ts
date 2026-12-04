@@ -138,6 +138,15 @@ describe("driverIntervals", () => {
     expect(m.get("link-state")).toBe(30_000);
   });
 
+  it("reads only the driver the endpoint runs, not a shipped one its local twin shadows", () => {
+    const d = (id: string, namespace: string, every: string): Driver => ({
+      id, name: "sw", label: "sw", namespace, official: namespace === "builtin",
+      spec: { version: 1, transport: "snmp", polls: [{ name: "p", schedule: { every }, request: {}, emits: [{ name: "cpu" }] }] },
+    });
+    const m = driverIntervals([d("local-sw", "local", "10m"), d("builtin-sw", "builtin", "30s")], ["local-sw"]);
+    expect(m.get("cpu")).toBe(600_000);
+  });
+
   it("reads a duration the way a driver writes one", () => {
     expect(everyMs("30s")).toBe(30_000);
     expect(everyMs("1.5m")).toBe(90_000);

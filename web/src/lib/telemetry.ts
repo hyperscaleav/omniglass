@@ -141,12 +141,13 @@ export function everyMs(every?: string): number | undefined {
 }
 
 // driverIntervals is how often each key is read: the fastest poll emitting
-// it among the drivers this component's endpoints run.
+// it among the drivers this component's endpoints run, matched by id, since
+// an operator's local driver may share a shipped driver's name (#2496).
 export function driverIntervals(drivers: Driver[], running: string[]): Map<string, number> {
   const out = new Map<string, number>();
   const mine = new Set(running);
   for (const d of drivers) {
-    if (!mine.has(d.name)) continue;
+    if (!mine.has(d.id)) continue;
     for (const poll of d.spec?.polls ?? []) {
       const ms = everyMs(poll.schedule?.every);
       if (!ms) continue;
