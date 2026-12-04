@@ -336,7 +336,7 @@ func TestRenumberADR(t *testing.T) {
 	want := []string{
 		".claude/skills/s/SKILL.md",
 		"docs/src/content/decisions/adr-0004-mine.md",
-		"docs/src/content/docs/architecture/x.md",
+		"docs/src/content/docs/developer/architecture/x.md",
 		"internal/foo/foo.go",
 		"proto/og/v1/telemetry.proto",
 	}
@@ -416,7 +416,7 @@ func TestRenumberADRRepairsTwoHolders(t *testing.T) {
 	}
 	root := t.TempDir()
 	dec := filepath.Join(root, "docs", "src", "content", "decisions")
-	page := filepath.Join(root, "docs", "src", "content", "docs", "architecture", "x.md")
+	page := filepath.Join(root, "docs", "src", "content", "docs", "developer", "architecture", "x.md")
 	git(t, root, "init", "-q", "-b", "main")
 	name, text := adrFile("0001", "first", "First", "2026-06-27", "")
 	writeFile(t, filepath.Join(dec, name), text)
@@ -469,7 +469,7 @@ func TestRenumberADRRepairsTwoHolders(t *testing.T) {
 	}
 	want := []string{
 		"docs/src/content/decisions/adr-0003-mine.md",
-		"docs/src/content/docs/architecture/x.md",
+		"docs/src/content/docs/developer/architecture/x.md",
 		"internal/foo/foo.go",
 	}
 	if !reflect.DeepEqual(changed, want) {
@@ -488,7 +488,7 @@ func TestRenumberADRSuffix(t *testing.T) {
 		name, text := adrFile(d[0], d[1], d[1], "2026-10-24", "refs: ["+strings.Split(d[0], ".")[0]+"]\n")
 		writeFile(t, filepath.Join(dec, name), text)
 	}
-	page := filepath.Join(root, "docs", "src", "content", "docs", "architecture", "x.md")
+	page := filepath.Join(root, "docs", "src", "content", "docs", "developer", "architecture", "x.md")
 	writeFile(t, page, "[ADR-990011.2](/developer/architecture/decisions/adr-990011-2/) amends [ADR-990011](/developer/architecture/decisions/adr-990011/), not ADR-990011.25; adr-990011.2-mine.md.\n")
 	changed, err := RenumberADR(root, "990011.2", "990011.3", RenumberOptions{})
 	if err != nil {
@@ -501,7 +501,7 @@ func TestRenumberADRSuffix(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dec, "adr-990011.3-mine.md")); err != nil {
 		t.Errorf("the suffixed file did not move: %v", err)
 	}
-	if !reflect.DeepEqual(changed, []string{"docs/src/content/decisions/adr-990011.3-mine.md", "docs/src/content/docs/architecture/x.md"}) {
+	if !reflect.DeepEqual(changed, []string{"docs/src/content/decisions/adr-990011.3-mine.md", "docs/src/content/docs/developer/architecture/x.md"}) {
 		t.Errorf("changed = %v", changed)
 	}
 
