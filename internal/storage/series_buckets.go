@@ -236,9 +236,10 @@ func trendedSeries(a string) string {
 // been recomputed: the dirty mark is written in the sample's own transaction
 // and cleared in the recompute's, and the read is one statement. A series
 // whose instance also has a series without trends (a calculated one beside
-// the observed) takes no hour from its trends: a trend row does not say when
-// in its hour its last sample fell, so a bucket both share could not pick its
-// last as the series read does.
+// the observed) takes no hour from its trends: a trend row folded before
+// first_ts and last_ts (#3170) does not say when in its hour its last sample
+// fell, so a bucket both share could not pick its last as the series read
+// does. Rows written since carry it, but the read keeps the one rule for all.
 const trendLoSQL = `(case when $9 then least(` + bucketHiSQL + `, date_bin('1 hour', greatest(` + bucketLoSQL + `,
 		now() - make_interval(days => $8::int)) - interval '1 microsecond', ` + trendEpoch + `) + interval '1 hour')
 		else ` + bucketHiSQL + ` end)`

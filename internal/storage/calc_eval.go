@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -541,11 +542,13 @@ type calcMember struct {
 // calcPlan is a rule's reduce ready to run: its inputs typed from the
 // catalogs and its program, read and compiled once per computation (or
 // once per preview), and the metric lane's days its metric inputs are read
-// through the series read by (metricLane).
+// through the series read by (metricLane), and the trend tier's days a
+// metric fold reads hourly trends back to (retention.trend_days).
 type calcPlan struct {
-	typed []rules.TypedInput
-	prog  *rules.CalcProgram
-	days  string
+	typed     []rules.TypedInput
+	prog      *rules.CalcProgram
+	days      string
+	trendDays int
 }
 
 // calcPlan types a rule's inputs and compiles its reduce; a non-empty fault
@@ -564,11 +567,11 @@ func (p *PG) calcPlan(ctx context.Context, tx pgx.Tx, r CalcRule) (calcPlan, str
 	if err != nil {
 		return calcPlan{}, err.Error(), nil
 	}
-	days, err := p.metricLane(ctx, tx)
+	set, err := p.platformSettings(ctx, tx)
 	if err != nil {
 		return calcPlan{}, "", err
 	}
-	return calcPlan{typed: typed, prog: prog, days: days}, "", nil
+	return calcPlan{typed: typed, prog: prog, days: strconv.Itoa(set.Retention.MetricDays), trendDays: set.Retention.TrendDays}, "", nil
 }
 
 func (p *PG) reduceCalc(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner) (calcOutcome, error) {
@@ -612,7 +615,7 @@ func (p *PG) reduceWith(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 		if in.Folded() {
 			// A fold reads the owner's own series, a component's or a
 			// system's (#3171), never a member's. It binds one number.
-			fold, err := p.readCalcFold(ctx, tx, owner, in)
+			fold, err := p.readCalcFold(ctx, tx, owner, in, plan)
 			if err != nil {
 				var bad *calcValueError
 				if errors.As(err, &bad) {

@@ -33,8 +33,8 @@ func TestParseFold(t *testing.T) {
 	}
 	for src, says := range map[string]string{
 		``:                           "a fold is",
-		`avg`:                        "a fold is",
-		`p95`:                        "a fold is",
+		`median`:                     "a fold is",
+		`p90`:                        "a fold is",
 		`time_in_state`:              "a value",
 		`time_in_state()`:            "a value",
 		`time_in_state(healthy)`:     "quoted",
@@ -115,6 +115,9 @@ func TestCompileCalcFoldRefusals(t *testing.T) {
 		"health on a component":  {OwnerComponent, folded("h", HealthKey, LaneProperty, ValueText, "month", "", tis), "inputs[0].fold", "system rule"},
 		"time_in_state a metric": {OwnerComponent, folded("s", "cpu", LaneMetric, ValueNumber, "month", "", tis), "inputs[0].fold", "property"},
 		"plain health on system": {OwnerSystem, in("h", HealthKey, ValueText), "inputs[0].key", "may not be an input"},
+		"avg a property":         {OwnerComponent, prop("month", "", "avg"), "inputs[0].fold", "metric"},
+		"p95 a property":         {OwnerComponent, prop("month", "", "p95"), "inputs[0].fold", "metric"},
+		"time_above a property":  {OwnerComponent, prop("month", "", "time_above(3)"), "inputs[0].fold", "metric"},
 	} {
 		_, err := CompileCalc(tc.owner, []TypedInput{tc.in}, CalcReduce{Expr: "1.0"}, ValueNumber)
 		var ce *CalcError
@@ -181,6 +184,96 @@ func TestCanonicalFoldInput(t *testing.T) {
 	} {
 		if got := CanonicalFoldInput(tc.in); got != tc.want {
 			t.Errorf("%+v: %+v, want %+v", tc.in, got, tc.want)
+		}
+	}
+}
+
+// The metric folds parse to their canonical forms (#3170): a combinable fold
+// or a percentile is its bare name (empty parentheses dropped), time_above
+// its threshold as a number; each reads its tier.
+func TestParseMetricFold(t *testing.T) {
+	for src, want := range map[string]struct {
+		canon string
+		kind  FoldKind
+		reads FoldRead
+	}{
+		`avg`:                {"avg", FoldAvg, FoldReadsTrends},
+		` sum () `:           {"sum", FoldSum, FoldReadsTrends},
+		`count`:              {"count", FoldCount, FoldReadsTrends},
+		`min`:                {"min", FoldMin, FoldReadsTrends},
+		`max()`:              {"max", FoldMax, FoldReadsTrends},
+		`first`:              {"first", FoldFirst, FoldReadsTrends},
+		`last`:               {"last", FoldLast, FoldReadsTrends},
+		`rate`:               {"rate", FoldRate, FoldReadsTrends},
+		`p50`:                {"p50", FoldP50, FoldReadsRaw},
+		`p95`:                {"p95", FoldP95, FoldReadsRaw},
+		`p99()`:              {"p99", FoldP99, FoldReadsRaw},
+		`time_above(80)`:     {"time_above(80)", FoldTimeAbove, FoldReadsRaw},
+		`time_above( -2.50)`: {"time_above(-2.5)", FoldTimeAbove, FoldReadsRaw},
+		`time_above(1e3)`:    {"time_above(1000)", FoldTimeAbove, FoldReadsRaw},
+		`time_in_state("x")`: {`time_in_state("x")`, FoldTimeInState, FoldReadsTransitions},
+	} {
+		f, err := ParseFold(src)
+		if err != nil {
+			t.Errorf("%s: %v", src, err)
+			continue
+		}
+		if f.Kind != want.kind || f.String() != want.canon || f.Reads() != want.reads {
+			t.Errorf("%s: %+v (%s, reads %v), want %s reading %v", src, f, f.String(), f.Reads(), want.canon, want.reads)
+		}
+		again, err := ParseFold(f.String())
+		if err != nil || again != f {
+			t.Errorf("%s: canonical form does not round trip: %+v, %v", src, again, err)
+		}
+	}
+	if f, _ := ParseFold("time_above(2.5)"); f.Threshold != 2.5 {
+		t.Errorf("threshold %v, want 2.5", f.Threshold)
+	}
+	if f, _ := ParseFold("p95"); f.Percentile() != 0.95 {
+		t.Errorf("p95 percentile %v, want 0.95", f.Percentile())
+	}
+	for src, says := range map[string]string{
+		`avg(1)`:            "takes nothing",
+		`avg("x")`:          "takes nothing",
+		`p95(2)`:            "takes nothing",
+		`time_above`:        "threshold",
+		`time_above()`:      "threshold",
+		`time_above("80")`:  "a number",
+		`time_above(80, 2)`: "a number",
+		`time_above(NaN)`:   "a number",
+		`time_above(Inf)`:   "a number",
+		`time_in_state(1)`:  "quoted",
+		`avg(`:              "a fold is",
+	} {
+		if _, err := ParseFold(src); err == nil || !strings.Contains(err.Error(), says) {
+			t.Errorf("%q: %v, want a refusal saying %q", src, err, says)
+		}
+	}
+}
+
+// A metric fold binds one number, documented as what it folds (#3170).
+func TestCompileCalcMetricFoldBindsOneNumber(t *testing.T) {
+	for fold, says := range map[string]string{
+		"avg":            "mean",
+		"rate":           "per second",
+		"p95":            "95th percentile",
+		"time_above(80)": "above 80",
+		"count":          "samples",
+	} {
+		x := folded("t", "temp", LaneMetric, ValueNumber, "last_30d", "", fold)
+		c, err := CompileCalc(OwnerComponent, []TypedInput{x}, CalcReduce{Expr: "t * 2"}, ValueNumber)
+		if err != nil {
+			t.Errorf("%s: %v", fold, err)
+			continue
+		}
+		var typ, doc string
+		for _, b := range c.Env.Bindings() {
+			if b.Name == "t" {
+				typ, doc = b.Type, b.Doc
+			}
+		}
+		if typ != "float64" || !strings.Contains(doc, says) || !strings.Contains(doc, "last_30d") {
+			t.Errorf("%s binds %q (%q), want float64 documented with %q over last_30d", fold, typ, doc, says)
 		}
 	}
 }

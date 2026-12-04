@@ -271,3 +271,33 @@ func TestCalcSystemOwnSampleMarksItsFold(t *testing.T) {
 		t.Fatalf("mode on since a second ago over today %v (ok %v), want 1: on over all it covers", v, ok)
 	}
 }
+
+// TestCalcSystemFoldsItsOwnMetric proves a metric fold on a system rule
+// reads the system's own metric series, as a property fold does (#3171,
+// #3170): avg over the last six hours of the system's own booking-count
+// (2, 4, 6) is 4, whatever its member reports of the same key.
+func TestCalcSystemFoldsItsOwnMetric(t *testing.T) {
+	t.Parallel()
+	r := newSystemFoldRig(t)
+	r.assign("sys-1", "left", "m1")
+	now := time.Now()
+	var ws []storage.MetricSampleWrite
+	for i, v := range []float64{2, 4, 6} {
+		ws = append(ws, storage.MetricSampleWrite{OwnerKind: "system", OwnerID: r.ids["sys-1"], Key: "booking-count", Value: v,
+			Source: "test", TS: now.Add(time.Duration(i-3) * time.Hour)})
+	}
+	ws = append(ws, storage.MetricSampleWrite{OwnerKind: "component", OwnerID: r.ids["m1"], Key: "booking-count", Value: 100, Source: "test", TS: now.Add(-time.Hour)})
+	if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), ws); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.create(storage.CalcRuleSpec{Name: "sys-bookings", OwnerKind: rules.OwnerSystem,
+		Selector: storage.CalcRuleSelector{Systems: []string{r.ids["sys-1"]}},
+		Inputs:   []rules.CalcInput{{Alias: "b", Key: "booking-count", WindowExpr: "last_6h", Fold: "avg"}},
+		Reduce:   rules.CalcReduce{Expr: "b"}, OutputKey: "availability"}); err != nil {
+		t.Fatal(err)
+	}
+	r.drain()
+	if v, ok, missing, _, _ := r.systemFoldState("sys-bookings", "sys-1"); !ok || v != 4 {
+		t.Fatalf("avg of the system's own booking-count %v (ok %v, missing %s), want 4: the member's 100 is not the system's", v, ok, missing)
+	}
+}
