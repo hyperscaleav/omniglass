@@ -1369,6 +1369,8 @@ export type CalcInputBody = {
      * @pattern ^[A-Za-z_][A-Za-z0-9_]*$
      */
   alias: string;
+  /** What the input folds its key into over its window, with window: time_in_state("<value>"), the share (0 to 1) of the span a property held the value, exact over its transitions and the value carried into the span. Refused when the window reaches further back than the fold's tier keeps (a property's transitions: retention.property_days, or its type's retention_days) */
+  fold?: string;
   /**
      * Read one instance of the key: outlet 3 of a PDU's outlet-state is instance 3, and the alias binds that instance's current value alone (its samples, for a windowed input). Absent or empty reads every instance. A rule reads a key once per instance, so one rule may read outlet-state at 1 and at 3
      * @maxLength 255
@@ -1379,11 +1381,15 @@ export type CalcInputBody = {
      * @minLength 1
      */
   key: string;
+  /** Fold the key over a standard window instead of reading its current values, with fold: last_<N><m|h|d> (rolling), day, week, week(<weekday>), month, quarter or year (a calendar period in zone), optionally inside over(...) or previous(...) (the period before). Stored in its canonical form (over(...) dropped). The alias then binds one number, the fold over the window's span so far */
+  window?: string;
   /**
      * Read the key over the last this many seconds (1 to 3600, a component rule's only) instead of its current values: the alias binds as the list of its samples in the window, oldest first, each a record with value, at (unix seconds) and instance, and the list functions fold it by value, so avg over it is a rolling mean. Absent or 0 reads current values
      * @minimum 0
      */
   window_seconds?: number;
+  /** The IANA zone a calendar window's boundaries fall in (America/Denver); absent is UTC. A rolling window has none */
+  zone?: string;
 };
 
 /**
@@ -1400,6 +1406,8 @@ export const CalcInputReadBodyLane = {
 export type CalcInputReadBody = {
   /** The name the reduce's expression binds the input by */
   alias: string;
+  /** The fold the input binds, canonical (time_in_state("healthy")); absent for an input that is not a fold */
+  fold?: string;
   /** The one instance of the key the input reads; absent for an input that reads every instance */
   instance?: string;
   /** The key's name now */
@@ -1408,8 +1416,12 @@ export type CalcInputReadBody = {
   key_id: string;
   /** Which catalog the key is in */
   lane: CalcInputReadBodyLane;
+  /** The standard window a fold input folds its key over, canonical; absent for an input that reads current values or window_seconds */
+  window?: string;
   /** The window the input reads its key over, in seconds; absent for an input that reads current values */
   window_seconds?: number;
+  /** The IANA zone a fold's calendar window falls in; absent for a rolling window or no fold */
+  zone?: string;
 };
 
 export type CalcMemberBody = {
@@ -1446,6 +1458,10 @@ export type CalcStaleBody = {
 export type CalcOwnerStateBody = {
   /** When the rule last computed on the owner; absent when it has not yet */
   computed_at?: string;
+  /** Where the part of the span recorded data covers began: the span's start when a value was carried into it, else the key's first transition in it (an owner created mid-window covers less); absent when the fold found no value */
+  covered_from?: string;
+  /** Where the covered part ends: the sooner of the span's end and now; absent when the fold found no value */
+  covered_through?: string;
   /** When a deferred mark (a failed computation backing off) is due */
   due_at?: string;
   /** Why the rule could not compute (a run-time failure, a reduce that no longer compiles, a database fault it is backing off from) */
@@ -1483,6 +1499,10 @@ export type CalcOwnerStateBody = {
   stale_hidden: number;
   /** The value the rule last computed on the owner; absent when it could not compute */
   value?: unknown;
+  /** Where that span ends (a calendar period's end, past now while the period runs); absent when the rule reads no fold */
+  window_end?: string;
+  /** Where the span of the rule's first fold input began when it last computed: its window resolved at the database clock's now; absent when the rule reads no fold */
+  window_start?: string;
 };
 
 /**

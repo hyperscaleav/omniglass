@@ -22,6 +22,9 @@ type calcInputBody struct {
 	// field, so the contract does not restate it.
 	WindowSeconds int    `json:"window_seconds,omitempty" required:"false" minimum:"0" doc:"Read the key over the last this many seconds (1 to 3600, a component rule's only) instead of its current values: the alias binds as the list of its samples in the window, oldest first, each a record with value, at (unix seconds) and instance, and the list functions fold it by value, so avg over it is a rolling mean. Absent or 0 reads current values"`
 	Instance      string `json:"instance,omitempty" required:"false" maxLength:"255" doc:"Read one instance of the key: outlet 3 of a PDU's outlet-state is instance 3, and the alias binds that instance's current value alone (its samples, for a windowed input). Absent or empty reads every instance. A rule reads a key once per instance, so one rule may read outlet-state at 1 and at 3"`
+	Window        string `json:"window,omitempty" required:"false" doc:"Fold the key over a standard window instead of reading its current values, with fold: last_<N><m|h|d> (rolling), day, week, week(<weekday>), month, quarter or year (a calendar period in zone), optionally inside over(...) or previous(...) (the period before). Stored in its canonical form (over(...) dropped). The alias then binds one number, the fold over the window's span so far"`
+	Zone          string `json:"zone,omitempty" required:"false" doc:"The IANA zone a calendar window's boundaries fall in (America/Denver); absent is UTC. A rolling window has none"`
+	Fold          string `json:"fold,omitempty" required:"false" doc:"What the input folds its key into over its window, with window: time_in_state(\"<value>\"), the share (0 to 1) of the span a property held the value, exact over its transitions and the value carried into the span. Refused when the window reaches further back than the fold's tier keeps (a property's transitions: retention.property_days, or its type's retention_days)"`
 }
 
 // calcInputReadBody is an input as a rule holds it: its alias, and its key
@@ -33,6 +36,9 @@ type calcInputReadBody struct {
 	Lane          string `json:"lane" enum:"property,metric" doc:"Which catalog the key is in"`
 	WindowSeconds int    `json:"window_seconds,omitempty" required:"false" doc:"The window the input reads its key over, in seconds; absent for an input that reads current values"`
 	Instance      string `json:"instance,omitempty" required:"false" doc:"The one instance of the key the input reads; absent for an input that reads every instance"`
+	Window        string `json:"window,omitempty" required:"false" doc:"The standard window a fold input folds its key over, canonical; absent for an input that reads current values or window_seconds"`
+	Zone          string `json:"zone,omitempty" required:"false" doc:"The IANA zone a fold's calendar window falls in; absent for a rolling window or no fold"`
+	Fold          string `json:"fold,omitempty" required:"false" doc:"The fold the input binds, canonical (time_in_state(\"healthy\")); absent for an input that is not a fold"`
 }
 
 type calcReduceBody struct {
@@ -102,7 +108,8 @@ func toCalcRuleBody(r *storage.CalcRule) calcRuleBody {
 	}
 	b.Inputs = make([]calcInputReadBody, len(r.Inputs))
 	for i, in := range r.Inputs {
-		b.Inputs[i] = calcInputReadBody{Alias: in.Alias, Key: in.Key, KeyID: in.KeyID, Lane: string(in.Lane), WindowSeconds: in.Window, Instance: in.Instance}
+		b.Inputs[i] = calcInputReadBody{Alias: in.Alias, Key: in.Key, KeyID: in.KeyID, Lane: string(in.Lane), WindowSeconds: in.Window, Instance: in.Instance,
+			Window: in.WindowExpr, Zone: in.Zone, Fold: in.Fold}
 	}
 	return b
 }
@@ -110,7 +117,8 @@ func toCalcRuleBody(r *storage.CalcRule) calcRuleBody {
 func fromCalcInputs(in []calcInputBody) []rules.CalcInput {
 	out := make([]rules.CalcInput, len(in))
 	for i, x := range in {
-		out[i] = rules.CalcInput{Alias: x.Alias, Key: x.Key, Window: x.WindowSeconds, Instance: x.Instance}
+		out[i] = rules.CalcInput{Alias: x.Alias, Key: x.Key, Window: x.WindowSeconds, Instance: x.Instance,
+			WindowExpr: x.Window, Zone: x.Zone, Fold: x.Fold}
 	}
 	return out
 }
