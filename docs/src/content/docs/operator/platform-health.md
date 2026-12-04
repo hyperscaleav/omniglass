@@ -502,7 +502,7 @@ gap open and clear.
 `omniglass platform health` reads this page for a terminal or a script: the health values, the open alarms,
 each hop's loss and the end to end, the outposts with loss, and every failure above zero, as one table or
 `--json`, exiting nonzero when the platform is not healthy or a part of it is not visible to the token.
-The [CLI reference](/reference/cli/#omniglass-platform-health) lists its sampling flags.
+The [CLI reference](/reference/cli/platform/#omniglass-platform-health) lists its sampling flags.
 
 The page is one read of the platform view, so `omniglass view platform list` returns the same
 answer: the system health, each server's build and start time with its panel groups (each key's

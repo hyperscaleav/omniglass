@@ -278,7 +278,7 @@ A lab's login is well known and its data is disposable, so it is kept apart from
 
 ## Flags
 
-The [CLI reference](/reference/cli/#omniglass-lab-run) renders every flag and its default from the
+The [CLI reference](/reference/cli/lab/#omniglass-lab-run) renders every flag and its default from the
 command itself; here is when you would reach for each:
 
 - `--port` moves the console off 8080 when something else holds it. A taken port fails before
@@ -289,7 +289,7 @@ command itself; here is when you would reach for each:
 - `--fresh` starts over from the seed, removing the lab's data first.
 - `--scenario` picks another world for the lab's first run: a scale lab scenario
   (`corporate`, the default) or `empty`, a fresh install with nothing beyond the boot seed (the
-  [seed-dev reference](/reference/cli/#omniglass-seed-dev) lists them). **Breaking:** the names the
+  [seed-dev reference](/reference/cli/seed-dev/#omniglass-seed-dev) lists them). **Breaking:** the names the
   hand-seeded dev fleet carried, `dev`, `large`, `degraded` and `storm`, were removed (#2935): each is
   refused, naming the scenarios that exist. On a lab that already has data, pair it with `--fresh`.
 - `--scene` layers another scene onto the world (the learner's lab layers `training`).
@@ -629,7 +629,7 @@ flag; a lab without them, or a `dev` lab (which has no size), says so and stops.
 as JSON (`--json`, `lab-measure.json` by default, empty for none), so two runs diff.
 
 Every flag, its default and its meaning is in the generated
-[CLI reference](/reference/cli/#omniglass-lab-measure), which `make gen` writes from the command itself.
+[CLI reference](/reference/cli/lab/#omniglass-lab-measure), which `make gen` writes from the command itself.
 
 How to read each row:
 
@@ -1169,7 +1169,7 @@ pinned baseline refuses it; sample a lab to watch it, and check against a baseli
 The gate never runs in CI and is never a required check: a run takes a scale lab for the better part of
 an hour, and its times and usage gate only on the baseline's host class, which a GitHub runner is not
 ([ADR-1787](/architecture/decisions/#adr-1787-the-perf-gate-runs-on-a-test-vm-not-in-ci)). Run it by hand
-on a test VM before a change that could move a figure. Every flag is in the [CLI reference](/reference/cli/#omniglass-lab-perf-check).
+on a test VM before a change that could move a figure. Every flag is in the [CLI reference](/reference/cli/lab/#omniglass-lab-perf-check).
 
 #### Measuring each driver's cost
 
@@ -1231,7 +1231,7 @@ interrupt, a lab that failed) still writes the drivers it had measured. Commit i
 up by its kind and poll interval; a shipped driver the table lacks reads there as not yet measured, so the table cannot quietly fall behind the drivers. `--only`
 measures named drivers. A full sweep takes several hours, most of it in the windows of drivers that
 poll every five minutes; run it on the host class the figures should describe. Every flag is in the
-[CLI reference](/reference/cli/#omniglass-lab-perf-drivers).
+[CLI reference](/reference/cli/lab/#omniglass-lab-perf-drivers).
 
 ### Sampling a scale lab over time
 
@@ -1261,7 +1261,7 @@ shorter than the `--window` it measures, and `--json`. The schedule's health on 
 latency are not in a sample yet (#1625, #1626).
 
 A sample reads the lab from its host, through Docker. To read the same platform from anywhere else,
-with a token and the API alone, use [`omniglass platform health`](/reference/cli/#omniglass-platform-health): one
+with a token and the API alone, use [`omniglass platform health`](/reference/cli/platform/#omniglass-platform-health): one
 reading whose exit status is the soak verdict, or the same `--every`, `--window`, `--append` and
 `--page-clients` series against a server you can reach but not shell into, such as a soak's from your
 desk.
