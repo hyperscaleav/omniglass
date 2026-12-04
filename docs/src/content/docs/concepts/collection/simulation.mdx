@@ -480,9 +480,10 @@ the component's simulation read offers its family's faults (`fault_choices`).
 
 The driver reads each the way it reads the real one: `lamp-near-end` as `light-source-life` under a
 tenth, which the official `light-source-worn` rule raises; `filter-due` as `filter-state` `due`, which
-`filter-due` raises; and `no-sync` as `signal-state` `absent`, which `no-signal-in-use` raises only
-while the component's room is booked and not read vacant
-([the room a rule reads](/concepts/health-and-alarms/alarms-actions/#the-room-a-rule-reads)).
+`filter-due` raises; and `no-sync` as `signal-state` `absent`, a reading and no alarm. A component's
+alarm states a truth of that one box, and no picture on the input a room expects is a condition across
+the room's components (the source, the switcher, the display), which is a system-level standard
+rule's, a separate epic ([ADR-3175](/developer/architecture/decisions/adr-3175/)).
 
 A fault that takes an input (`no-sync`) is planted on the input named, or with none on the input the
 component has selected, followed as it changes: the cable came out of whatever the room is showing.

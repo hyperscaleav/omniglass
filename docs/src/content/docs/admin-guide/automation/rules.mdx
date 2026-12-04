@@ -38,12 +38,11 @@ These rules ship with Omniglass, rendered here from the seed itself:
 
 All of them are **official**: they update with Omniglass, so they are read-only, and the blade footer shows one
 "Official, read-only" note in place of Edit and Delete. `reachability-lost` and `port-link-down` watch the fleet's
-reachability, and three watch a room's picture (#3175): `light-source-worn` opens a warning on a
-projector with less than a tenth of its rated light-source life left, `filter-due` a warning on one
-whose air filter is past its clean interval, and `no-signal-in-use` an average alarm on a display or a
-projector with no signal on its selected input while its room is booked and not read vacant, held 30 s
-([the room a rule reads](/concepts/health-and-alarms/alarms-actions/#the-room-a-rule-reads)); an empty
-room with nothing plugged in raises nothing. The rest watch Omniglass itself. `ingest-lag-high` opens a warning alarm on
+reachability, and two watch a projector's own wear (#3175): `light-source-worn` opens a warning on a
+projector with less than a tenth of its rated light-source life left, and `filter-due` a warning on one
+whose air filter is past its clean interval. A component's alarm states a truth of that one box; a
+condition across components (no picture on the input a room expects, a routing mismatch) is a
+system-level standard rule's, a separate epic, so a display reading no signal raises nothing yet. The rest watch Omniglass itself. `ingest-lag-high` opens a warning alarm on
 the server's own component when the server lands telemetry more than 30 s behind its samples for 2
 minutes ([messaging](/developer/architecture/messaging/#measuring-the-pipeline)). `outpost-silent` opens a high
 alarm on an outpost's own component once the outpost has gone 90 s, three heartbeats, without checking in,

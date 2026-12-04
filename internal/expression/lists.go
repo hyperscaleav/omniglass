@@ -630,27 +630,6 @@ func (p *Program) Reads(name string) bool {
 	return reads
 }
 
-// ReadsMember reports whether the program reads field of the binding name
-// (component.room_booking), by a member access, either spelling.
-func (p *Program) ReadsMember(name, field string) bool {
-	root := p.prog.Node()
-	reads := false
-	ast.Walk(&root, visitFunc(func(node *ast.Node) {
-		m, ok := (*node).(*ast.MemberNode)
-		if !ok {
-			return
-		}
-		id, ok := m.Node.(*ast.IdentifierNode)
-		if !ok || id.Value != name {
-			return
-		}
-		if prop, ok := m.Property.(*ast.StringNode); ok && prop.Value == field {
-			reads = true
-		}
-	}))
-	return reads
-}
-
 // WholeListsOnly reports whether the program reads each of the named
 // bindings only as a whole list folded into one value (the one argument of
 // max, min, avg, sum, majority, any, all, slope, growth, span, len or

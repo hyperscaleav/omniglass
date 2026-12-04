@@ -307,31 +307,6 @@ on its component at a level that takes it out of its slots, and whether that tak
 slot's impact and quorum. `outpost-silent` reads the `checkin-age` the server writes every 15 s
 ([self-monitoring](/developer/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself)).
 
-### The room a rule reads
-
-A rule's criteria also read the room its component serves (#3175,
-[ADR-3175](/developer/architecture/decisions/adr-3175/)): the component's **`room_booking`** (`booked`, `free`)
-and **`room_occupancy`** (`occupied`, `vacant`) (a criterion reads `value == "absent" && component.room_booking == "booked"`), from the newest `booking-state` and
-`occupancy-state` samples of the systems the component is a slot-bound member of. Shared gear, a
-component in several systems, is in use when any of them is: `booked` when any of its rooms reads
-booked, `free` when its rooms report and none is, and empty when none reports at all, which a rule
-reads as not in use. So a fault that only matters while people are in the room alarms only then:
-the shipped **`no-signal-in-use`** fires on a display's or projector's `signal-state` reading `absent`
-while its room is booked and not read vacant, and an empty room with nothing plugged in raises nothing.
-
-A booking changing sends the component's own series no sample, so the reconcile pass judges again,
-for every rule whose criteria read the room, each series of every member of a system that took a
-booking or an occupancy sample since its last pass: a sync lost before class raises (after the rule's
-sustain) when the booking arrives and clears when it lifts. The pass reads those members' series in
-one statement a lane and judges each in memory, so it works only the series whose decision the room
-moved, all of them, past the cap it puts on trend re-judges. An ingest batch reads the room only when
-one of the rules it judges reads it.
-
-The two fields each read across the component's rooms on their own, so gear shared by a room that is
-booked and vacant and one that is free and occupied reads booked and occupied. A component taken out
-of its room's slot keeps a room alarm until its next sample or its rooms' next booking. A
-[preview](/admin-guide/automation/rules/) judges past samples against the room as it reads now.
-
 ### A trend rule reads a window, not a sample
 
 A rule on a metric can judge where its series is heading (#1985). Its **`sample_window`** binds the

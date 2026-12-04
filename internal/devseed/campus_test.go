@@ -403,7 +403,7 @@ func TestCampusComponentFaultsAreTheSimulatorsImpairments(t *testing.T) {
 // With no simulator the campus's faults inside a projector land the reading an
 // outpost would have (#3175), and the shipped rules judge them: the lamp near
 // its end and the filter due raise their alarms. The no-sync reading raises
-// nothing, since no booking says a class has the room.
+// nothing: no picture on an input is a reading, not one box's alarm (ADR-3175).
 func TestCampusComponentFaultReadingsRaiseTheShippedRules(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {

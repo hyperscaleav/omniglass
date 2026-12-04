@@ -55,9 +55,10 @@ faults:
   # Faults inside a projector that still answers (#3175, ADR-3175): each a
   # named fault the projector's family declares, which the simulator holds on
   # its state, so the shipped driver reads it off the projector's own SNMP face
-  # and a shipped rule raises it. The first classroom's projector has no picture
-  # on its selected input, which alarms only while a class has the room booked
-  # (no-signal-in-use) and clears between classes.
+  # and a shipped rule judges it where it is one box's own truth. The first
+  # classroom's projector has no picture on its selected input: its driver
+  # reads signal-state absent, a reading and no alarm, since no picture on the
+  # input a room expects is a system-level standard rule's (a separate epic).
   - component: main/medium-classroom/projection
     why: the classroom's projector shows no picture on its selected input during class, its source cable pulled out
     impairment: { faults: [{ name: no-sync }] }

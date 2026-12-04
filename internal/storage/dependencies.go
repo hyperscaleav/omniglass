@@ -8,7 +8,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -386,58 +385,6 @@ const PortLinkKey = "link-state"
 func dependentPortsSQL(col string) string {
 	return `array(select distinct d.port from component_dependency d where d.upstream_id = ` + col +
 		` and d.kind = 'path' and d.port is not null and d.port <> '' order by d.port)`
-}
-
-// The room a component serves, as a rule reads it (#3175, ADR-3175): the
-// booking and the occupancy of the systems it is a slot-bound member of.
-const (
-	RoomBookingKey   = "booking-state"
-	RoomOccupancyKey = "occupancy-state"
-)
-
-// roomSQL is the room component col serves on one key, as a rule reads it
-// (component.room_booking, component.room_occupancy): each system col is a
-// slot-bound member of read at its newest observed or calculated sample of
-// key, then on when any of them reads on, off when some read and none is on,
-// and ” when none reads at all. Shared gear in several rooms is in use when
-// any of its rooms is (ADR-3175).
-func roomSQL(col, key, on, off string) string {
-	return `(select case when count(*) = 0 then '' when bool_or(x.v = '` + on + `') then '` + on + `' else '` + off + `' end from (
-		select (select p.value #>> '{}' from property p where p.system_id = m.system_id and p.instance = ''
-			and p.property_type_id = (select id from property_type_in_effect() property_type where name = '` + key + `')
-			and p.provenance in ('observed', 'calculated') order by p.id desc limit 1) v
-		from (select distinct ra.system_id from system_slot_assignment ra join system s on s.id = ra.system_id
-			join system_slot r on r.id = ra.slot_id and ` + slotOfSystemSQL("r", "s") + ` where ra.component_id = ` + col + `) m) x
-		where x.v is not null)`
-}
-
-// ruleContextSQL is what a rule's criteria read of component col beyond its
-// name and type, three columns: component.dependent_ports (#2895), then
-// component.room_booking and component.room_occupancy (#3175).
-func ruleContextSQL(col string) string {
-	return dependentPortsSQL(col) + `, ` + roomSQL(col, RoomBookingKey, "booked", "free") + `, ` +
-		roomSQL(col, RoomOccupancyKey, "occupied", "vacant")
-}
-
-// ruleContextNoRoomSQL is ruleContextSQL for rules none of which read the
-// room: the room's two columns empty, so an ingest batch whose rules do not
-// read it pays nothing for it.
-func ruleContextNoRoomSQL(col string) string {
-	return dependentPortsSQL(col) + `, '', ''`
-}
-
-// ruleContext is what ruleContextSQL reads.
-type ruleContext struct {
-	ports              []string
-	booking, occupancy string
-}
-
-// scan is the three columns' destinations, in ruleContextSQL's order.
-func (c *ruleContext) scan() []any { return []any{&c.ports, &c.booking, &c.occupancy} }
-
-// component is the criteria's component with this context.
-func (c ruleContext) component(name, typeName string) rules.Component {
-	return rules.Component{Name: name, Type: typeName, DependentPorts: c.ports, RoomBooking: c.booking, RoomOccupancy: c.occupancy}
 }
 
 // PortLinkRule is the shipped event rule on PortLinkKey (#2895): a port with

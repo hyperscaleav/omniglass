@@ -5434,18 +5434,6 @@
    "clear_event_type": "rule-cleared"
   },
   {
-   "name": "no-signal-in-use",
-   "label": "No signal in use",
-   "description": "A display or projector shows no signal on its selected input while its room is booked and not read vacant.",
-   "sample_key": "signal-state",
-   "fire": "value == \"absent\" \u0026\u0026 component.room_booking == \"booked\" \u0026\u0026 component.room_occupancy != \"vacant\"",
-   "clear": "value == \"present\" || component.room_booking != \"booked\" || component.room_occupancy == \"vacant\"",
-   "fire_sustain": "30s",
-   "severity": "average",
-   "fire_event_type": "rule-fired",
-   "clear_event_type": "rule-cleared"
-  },
-  {
    "name": "ingest-lag-high",
    "label": "Ingest lag high",
    "description": "The server is landing telemetry more than 30 seconds behind its sample timestamps.",

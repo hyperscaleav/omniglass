@@ -255,9 +255,9 @@ fault you repair stays repaired across a lab restart (`omniglass lab run --fresh
 - **The Hall's amplifier answers 400 ms late too** (`hq-auditorium-1-amplifier-1`). The same rule opens
   a second **Warning**, so the Hall carries two open alarms at once, the DSP's and the amplifier's.
 - **The Hubble room's display shows no picture** (`hq-mr86-1-main-display-1`, a `no-sync` fault
-  inside it). It answers on every protocol and its **Signal State** reads `absent`; the official
-  `no-signal-in-use` rule opens an **Average** alarm only while a meeting has the room booked, and
-  clears it between meetings. Lift the fault in the drawer and the signal reads `present` again.
+  inside it). It answers on every protocol and its **Signal State** reads `absent`, a reading and no
+  alarm: no picture on the input a room expects is a system-level standard rule's, not one box's.
+  Lift the fault in the drawer and the signal reads `present` again.
 
 The scene also carries a rule for a fault it does not start with: `display-powered-off` opens a
 **Warning** on a display whose own power report reads `off` (standby pages no one, and a projector is

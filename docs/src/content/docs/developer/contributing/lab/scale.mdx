@@ -185,15 +185,16 @@ degraded; lifting the impairment on the Simulation page clears the alarm and res
 
 Three classroom projectors fail inside instead, answering on every protocol while the simulator holds
 a named [device fault](/concepts/collection/simulation/#faults-inside-a-component) on each (#3175): the
-first classroom's projector has no picture on its selected input (`no-sync`), so **No signal in use**
-raises while a class has the room booked and clears between classes; the second's lamp has run 97%
+first classroom's projector has no picture on its selected input (`no-sync`), which its page reads as
+Signal State `absent`, a reading and no alarm (no picture on the input a room expects is a
+system-level standard rule's, a separate epic, ADR-3175); the second's lamp has run 97%
 of its rated life (`lamp-near-end`), so **Light source worn** raises; and the third's filter is past
 its clean interval (`filter-due`), so **Filter due** raises. Each reads on the projector's page as the
 shipped driver collects it (its signal, its light-source life against its rated hours, its filter
 state), and lifting the fault on the Simulation page clears it. The plan at the learner's 20 systems
 has one lecture hall, the unplugged one, so the lamp fault sits in a classroom. The training scene
 carries one too: the Hubble room's display (`hq/mr86/main-display`) has no picture on its selected
-input, raised only while a meeting has the room booked.
+input, likewise a reading.
 
 ```sh
 omniglass lab run --scenario university                     # the learner's university lab, with the campus scene

@@ -4,9 +4,7 @@
 # (fire_event_type, required) and clears (clear_event_type, optional), and the
 # severity its alarm is raised at (absent: informational, no alarm) (#948).
 # Criteria are expressions over the sample (#957): value, key, instance,
-# source (its observer, ADR-2877), component.name, component.type,
-# component.dependent_ports, component.room_booking and
-# component.room_occupancy (#3175); an
+# source (its observer, ADR-2877), component.name and component.type; an
 # absent clear is !(fire). A rule with
 # a sample_window also reads window, the series' points over that span, oldest
 # first, so its criteria can judge a trend with slope, growth and span (#1985).
@@ -46,12 +44,12 @@ rules:
     severity: average
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
-  # What an AV team services a room's picture for (#3175, ADR-3175). A
-  # projector's light source near the end of its rated life: less than a tenth
-  # of it left, as the projector reports it, so the picture is dimming and a
-  # replacement is due. It clears on a new source. (The campus scene's
-  # light-source-worn read hours past a fixed 20,000; the life left reads any
-  # projector against its own rating.)
+  # A projector's light source near the end of its rated life (#3175,
+  # ADR-3175): less than a tenth of it left, as the projector reports it, so
+  # the picture is dimming and a replacement is due. It clears on a new
+  # source. (The campus scene's light-source-worn read hours past a fixed
+  # 20,000; the life left reads any projector against its own rating.) Each
+  # judges one box's own reading, a truth of that box alone.
   - name: light-source-worn
     label: Light source worn
     description: A projector's light source has less than a tenth of its rated life left, so its picture is dimming and a replacement is due.
@@ -70,25 +68,6 @@ rules:
     fire: 'value == "due"'
     clear: 'value == "clean"'
     severity: warning
-    fire_event_type: rule-fired
-    clear_event_type: rule-cleared
-  # No picture on a display's or a projector's selected input while its room
-  # is in use: booked now, and not read vacant. An empty room with nothing
-  # plugged in raises nothing, nor does a booked room its occupancy sensor
-  # reads vacant (a no-show). The room is the systems the component is a
-  # slot-bound member of; shared gear is in use when any of its rooms is. A
-  # signal lost before class is judged again as the room's booking changes, so
-  # it raises when class starts and clears when class ends. The sustain rides
-  # out a source switching inputs.
-  - name: no-signal-in-use
-    label: No signal in use
-    description: A display or projector shows no signal on its selected input while its room is booked and not read vacant.
-    sample_key: signal-state
-    component_types: [display, projector]
-    fire: 'value == "absent" && component.room_booking == "booked" && component.room_occupancy != "vacant"'
-    fire_sustain: 30s
-    clear: 'value == "present" || component.room_booking != "booked" || component.room_occupancy == "vacant"'
-    severity: average
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
   # The server falling behind its fleet (#1094, #1628): the oldest sample

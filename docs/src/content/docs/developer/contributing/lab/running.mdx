@@ -113,8 +113,9 @@ in the Hall (the headquarters' auditorium, `hq-auditorium-1-dsp-1`) is unplugged
 display's panel (`hq-ds55-1-panel-1`) and the Hall's amplifier (`hq-auditorium-1-amplifier-1`) answer slowly. A
 fourth fails inside while it answers, so the readiness line waits on it like any other: the Hubble
 room's display (`hq-mr86-1-main-display-1`) has no picture on its selected input, a
-[device fault](/concepts/collection/simulation/#faults-inside-a-component) whose alarm raises only
-while a meeting has the room booked. A rule raised each alarm, the
+[device fault](/concepts/collection/simulation/#faults-inside-a-component) its page shows as Signal
+State `absent`, a reading and no alarm (no picture on the input a room expects is a system-level
+rule's, ADR-3175). A rule raised each of the other three's alarms, the
 device's own page agrees with it, and repairing the device on the Simulation page clears it
 ([three faults the lab starts with](/user-guide/platform/simulation/#three-faults-the-lab-starts-with)). You and
 `operator` are subscribed to the fleet's alarms in the console inbox, so the bell in the top bar
