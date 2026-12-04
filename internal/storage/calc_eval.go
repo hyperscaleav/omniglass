@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -48,31 +49,46 @@ import (
 // way an ingest does, and retries whole on the abort (retryDeadlock).
 
 // calcMarks is a write's owners and the keys each sample on them carried,
-// each key as lane:name (a property and a metric may share a name).
+// each key as lane:name (a property and a metric may share a name):
+// components' samples, which mark component rules and the system rules of
+// the systems a component staffs, and systems' own samples, which mark the
+// system rules folding the key on that system (#3171).
 type calcMarks struct {
-	keys map[string]map[string]bool // component id -> lane:name
+	keys    map[string]map[string]bool // component id -> lane:name
+	systems map[string]map[string]bool // system id -> lane:name
 }
 
-func newCalcMarks() *calcMarks { return &calcMarks{keys: map[string]map[string]bool{}} }
+func newCalcMarks() *calcMarks {
+	return &calcMarks{keys: map[string]map[string]bool{}, systems: map[string]map[string]bool{}}
+}
 
-// add records a sample: only component-owned samples mark. A system rule
-// reads its members' (component) samples, so a system-owned sample, a
-// system rule's own output included, feeds no calc rule.
+// add records a sample: a component's, or a system's own. A system's own
+// sample feeds only a system rule's fold of the key on it (a system rule's
+// plain inputs read its members); a system rule's own output marks no other
+// rule but a fold of it, and never itself (the write's exceptRule). Any
+// other owner's sample feeds no calc rule.
 func (m *calcMarks) add(ownerKind, ownerID string, lane rules.Lane, key string) {
-	if ownerKind != rules.OwnerComponent {
+	set := m.keys
+	switch ownerKind {
+	case rules.OwnerComponent:
+	case rules.OwnerSystem:
+		set = m.systems
+	default:
 		return
 	}
-	if m.keys[ownerID] == nil {
-		m.keys[ownerID] = map[string]bool{}
+	if set[ownerID] == nil {
+		set[ownerID] = map[string]bool{}
 	}
-	m.keys[ownerID][string(lane)+":"+key] = true
+	set[ownerID][string(lane)+":"+key] = true
 }
 
 func (m *calcMarks) allKeys() []string {
 	set := map[string]bool{}
-	for _, ks := range m.keys {
-		for k := range ks {
-			set[k] = true
+	for _, owners := range []map[string]map[string]bool{m.keys, m.systems} {
+		for _, ks := range owners {
+			for k := range ks {
+				set[k] = true
+			}
 		}
 	}
 	out := make([]string, 0, len(set))
@@ -261,9 +277,11 @@ pass:
 }
 
 // markCalcWindowsDue marks, for the pass, up to limit owners whose windowed
-// rule's oldest sample has left its window since the rule last computed there
-// (calc_rule_state.window_due_at, set by that computation), so a window that
-// ages out with no new sample still recomputes (#1142). Each mark is its own
+// rule's oldest sample has left its window since the rule last computed there,
+// or whose fold is due (calc_rule_state.window_due_at, set by that
+// computation), so a window that ages out with no new sample still recomputes
+// (#1142). Owners are components and systems alike: a system's fold of its
+// own series rolls over as a component's does (#3171). Each mark is its own
 // statement, so it holds no other mark while it waits on one a serve holds.
 // It takes the rule's row FOR SHARE SKIP LOCKED, as a serve does: a rule a
 // write holds FOR UPDATE (whose reset re-marks its owners anyway, or whose
@@ -273,17 +291,20 @@ pass:
 // recompute replaces it, so a mark passed over or lost to a crash is made
 // again on the next tick.
 func (p *PG) markCalcWindowsDue(ctx context.Context, limit int) error {
-	rows, err := p.pool.Query(ctx, `select rule_id::text, component_id::text from calc_rule_state
-		where window_due_at <= now() and computed_at < window_due_at and component_id is not null
+	rows, err := p.pool.Query(ctx, `select rule_id::text, owner_kind, coalesce(component_id, system_id)::text from calc_rule_state
+		where window_due_at <= now() and computed_at < window_due_at and (component_id is not null or system_id is not null)
 		order by window_due_at, rule_id limit $1`, limit)
 	if err != nil {
 		return fmt.Errorf("storage: find due calc windows: %w", err)
 	}
-	type due struct{ rule, comp string }
+	type due struct {
+		rule  string
+		owner calcOwner
+	}
 	var found []due
 	for rows.Next() {
 		var x due
-		if err := rows.Scan(&x.rule, &x.comp); err != nil {
+		if err := rows.Scan(&x.rule, &x.owner.kind, &x.owner.id); err != nil {
 			rows.Close()
 			return fmt.Errorf("storage: find due calc windows: %w", err)
 		}
@@ -294,9 +315,9 @@ func (p *PG) markCalcWindowsDue(ctx context.Context, limit int) error {
 		return err
 	}
 	for _, x := range found {
-		if _, err := p.pool.Exec(ctx, `insert into calc_pending (rule_id, owner_kind, component_id)
-			select r.id, 'component', $2::uuid from calc_rule r where r.id = $1::uuid and r.enabled for share skip locked
-			on conflict on constraint calc_pending_key do update set marked_at = calc_pending.marked_at`, x.rule, x.comp); err != nil {
+		if _, err := p.pool.Exec(ctx, `insert into calc_pending (rule_id, owner_kind, `+x.owner.col()+`)
+			select r.id, $2, $3::uuid from calc_rule r where r.id = $1::uuid and r.enabled for share skip locked
+			on conflict on constraint calc_pending_key do update set marked_at = calc_pending.marked_at`, x.rule, x.owner.kind, x.owner.id); err != nil {
 			return fmt.Errorf("storage: mark a due calc window: %w", err)
 		}
 	}
@@ -521,11 +542,13 @@ type calcMember struct {
 // calcPlan is a rule's reduce ready to run: its inputs typed from the
 // catalogs and its program, read and compiled once per computation (or
 // once per preview), and the metric lane's days its metric inputs are read
-// through the series read by (metricLane).
+// through the series read by (metricLane), and the trend tier's days a
+// metric fold reads hourly trends back to (retention.trend_days).
 type calcPlan struct {
-	typed []rules.TypedInput
-	prog  *rules.CalcProgram
-	days  string
+	typed     []rules.TypedInput
+	prog      *rules.CalcProgram
+	days      string
+	trendDays int
 }
 
 // calcPlan types a rule's inputs and compiles its reduce; a non-empty fault
@@ -544,11 +567,11 @@ func (p *PG) calcPlan(ctx context.Context, tx pgx.Tx, r CalcRule) (calcPlan, str
 	if err != nil {
 		return calcPlan{}, err.Error(), nil
 	}
-	days, err := p.metricLane(ctx, tx)
+	set, err := p.platformSettings(ctx, tx)
 	if err != nil {
 		return calcPlan{}, "", err
 	}
-	return calcPlan{typed: typed, prog: prog, days: days}, "", nil
+	return calcPlan{typed: typed, prog: prog, days: strconv.Itoa(set.Retention.MetricDays), trendDays: set.Retention.TrendDays}, "", nil
 }
 
 func (p *PG) reduceCalc(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner) (calcOutcome, error) {
@@ -573,23 +596,26 @@ func (p *PG) reduceWith(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 		}
 	}
 	var out calcOutcome
-	if owner.kind == rules.OwnerSystem && len(members) == 0 {
+	if owner.kind == rules.OwnerSystem && len(members) == 0 && !allFolded(typed) {
 		// No member to read: nothing is written, so the system keeps its
-		// last calculated value, which the state names unsupported.
+		// last calculated value, which the state names unsupported. A rule
+		// whose inputs are all folds reads the system itself (#3171) and
+		// needs no member.
 		out.noMembers = true
 		out.missing = inputKeys(r.Inputs)
 		return out, nil
 	}
 	values := make([][]any, len(typed))
+	own := make([]any, len(typed))
 	read := make([]rules.CalcMember, len(members))
 	for j, m := range members {
 		read[j] = rules.CalcMember{ID: m.id, Name: m.name, Values: make([][]any, len(typed)), Record: make([]any, len(typed))}
 	}
 	for i, in := range typed {
 		if in.Folded() {
-			// A fold input is a component rule's (rules.checkFoldOwner): one
-			// member, the owner. It binds one number.
-			fold, err := p.readCalcFold(ctx, tx, owner, in)
+			// A fold reads the owner's own series, a component's or a
+			// system's (#3171), never a member's. It binds one number.
+			fold, err := p.readCalcFold(ctx, tx, owner, in, plan)
 			if err != nil {
 				var bad *calcValueError
 				if errors.As(err, &bad) {
@@ -607,7 +633,7 @@ func (p *PG) reduceWith(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 				out.missing = append(out.missing, in.Name())
 				continue
 			}
-			values[i] = []any{fold.value}
+			values[i], own[i] = []any{fold.value}, fold.value
 			continue
 		}
 		if in.Window > 0 {
@@ -655,7 +681,7 @@ func (p *PG) reduceWith(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 	}
 	var v any
 	if owner.kind == rules.OwnerSystem {
-		v, err = prog.ReduceSystem(read)
+		v, err = prog.ReduceSystemOwn(own, read)
 	} else {
 		v, err = prog.Reduce(values)
 	}
@@ -665,6 +691,17 @@ func (p *PG) reduceWith(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 	}
 	out.value = v
 	return out, nil
+}
+
+// allFolded reports whether every input is a fold: a system rule reading
+// only its own series, which needs no member.
+func allFolded(typed []rules.TypedInput) bool {
+	for _, in := range typed {
+		if !in.Folded() {
+			return false
+		}
+	}
+	return true
 }
 
 // slotOfSystemSQL is the predicate that a system_slot row (alias r) is one
@@ -1170,8 +1207,13 @@ const calcProbeSQL = `with k(lane, name) as (select * from unnest($1::text[], $2
 
 // markSystemRulesBySamples marks, for the system rules a write's keys
 // reach, every selected system that a sampled component is a slot-bound
-// member of and whose rule reads a key that component's samples carried.
-// One statement, the marks in (rule, system) order.
+// member of and whose rule reads a key that component's samples carried as a
+// plain input (a fold reads the system's own series, never a member's), and
+// every selected system whose own sample carried a key the rule folds
+// (#3171). One statement over both hit sets, so the marks go in (rule,
+// system) order across them, as markCalcPending's component insert does.
+// health is not written through here (the rollup records it under its own
+// lock), so a fold of a system's health is moved by its due time.
 func markSystemRulesBySamples(ctx context.Context, tx pgx.Tx, ruleIDs []string, marks *calcMarks) error {
 	var comps, lanes, keys []string
 	for comp, ks := range marks.keys {
@@ -1180,14 +1222,22 @@ func markSystemRulesBySamples(ctx context.Context, tx pgx.Tx, ruleIDs []string, 
 			comps, lanes, keys = append(comps, comp), append(lanes, lane), append(keys, name)
 		}
 	}
-	if len(comps) == 0 {
+	var systems, sysLanes, sysKeys []string
+	for sys, ks := range marks.systems {
+		for k := range ks {
+			lane, name, _ := strings.Cut(k, ":")
+			systems, sysLanes, sysKeys = append(systems, sys), append(sysLanes, lane), append(sysKeys, name)
+		}
+	}
+	if len(comps) == 0 && len(systems) == 0 {
 		return nil
 	}
 	if _, err := tx.Exec(ctx, `with samples(component_id, lane, key) as (select * from unnest($2::uuid[], $3::text[], $4::text[])),
+		own(system_id, lane, key) as (select * from unnest($5::uuid[], $6::text[], $7::text[])),
 		hits as (
-			select distinct r.id as rule_id, s.id as system_id
+			select r.id as rule_id, s.id as system_id
 			from calc_rule r
-			join calc_rule_input i on i.rule_id = r.id
+			join calc_rule_input i on i.rule_id = r.id and i.fold is null
 			left join property_type ipt on ipt.id = i.property_type_id
 			left join metric_type imt on imt.id = i.metric_type_id
 			join samples x on x.lane = i.lane and x.key = coalesce(ipt.name, imt.name)
@@ -1195,10 +1245,20 @@ func markSystemRulesBySamples(ctx context.Context, tx pgx.Tx, ruleIDs []string, 
 			join system s on s.id = ra.system_id
 			join system_slot sr on sr.id = ra.slot_id and `+slotOfSystemSQL("sr", "s")+`
 			where r.id = any($1::uuid[]) and `+systemSelectedSQL("r", "s")+`
+			union
+			select r.id, s.id
+			from calc_rule r
+			join calc_rule_input i on i.rule_id = r.id and i.fold is not null
+			left join property_type ipt on ipt.id = i.property_type_id
+			left join metric_type imt on imt.id = i.metric_type_id
+			join own x on x.lane = i.lane and x.key = coalesce(ipt.name, imt.name)
+			join system s on s.id = x.system_id
+			where r.id = any($1::uuid[]) and r.owner_kind = 'system' and `+systemSelectedSQL("r", "s")+`
 		)
 		insert into calc_pending (rule_id, owner_kind, system_id)
 		select rule_id, 'system', system_id from hits order by rule_id, system_id
-		on conflict on constraint calc_pending_key do update set marked_at = calc_pending.marked_at`, ruleIDs, comps, lanes, keys); err != nil {
+		on conflict on constraint calc_pending_key do update set marked_at = calc_pending.marked_at`,
+		ruleIDs, comps, lanes, keys, systems, sysLanes, sysKeys); err != nil {
 		return fmt.Errorf("storage: mark system calc rules: %w", err)
 	}
 	return nil

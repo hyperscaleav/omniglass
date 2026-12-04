@@ -6410,6 +6410,16 @@
       "name": "last",
       "type": "double precision",
       "nullable": false
+     },
+     {
+      "name": "first_ts",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "last_ts",
+      "type": "timestamp with time zone",
+      "nullable": true
      }
     ],
     "checks": [

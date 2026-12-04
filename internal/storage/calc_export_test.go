@@ -1,6 +1,12 @@
 package storage
 
-import "context"
+import (
+	"context"
+	"strconv"
+	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/rules"
+)
 
 // SetCalcServeHook installs a hook the calc drain calls at each stage of
 // serving a mark ("taken": the mark is deleted in the serving transaction,
@@ -50,3 +56,30 @@ func SetCalcPreviewWorkCap(n int) func() {
 // ExportFoldDue is when a fold over a window computed at now is next due
 // (#3168): the sooner of the window's boundary and a minute on.
 var ExportFoldDue = foldDue
+
+// FoldMetricOver folds a metric key on a component over [from, to) by fold
+// (#3170), as a fold input reads it on the calc tick, in a transaction it
+// rolls back: the number, whether there was one, and the first instant
+// covered.
+func (p *PG) FoldMetricOver(ctx context.Context, componentID, key, instance, fold string, from, to time.Time) (float64, bool, time.Time, error) {
+	f, err := rules.ParseFold(fold)
+	if err != nil {
+		return 0, false, time.Time{}, err
+	}
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return 0, false, time.Time{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var keyID string
+	if err := tx.QueryRow(ctx, `select id::text from metric_type where name = $1`, key).Scan(&keyID); err != nil {
+		return 0, false, time.Time{}, err
+	}
+	s, err := p.platformSettings(ctx, tx)
+	if err != nil {
+		return 0, false, time.Time{}, err
+	}
+	in := rules.TypedInput{Alias: "x", Key: key, KeyID: keyID, Lane: rules.LaneMetric, Instance: instance}
+	m, err := foldMetric(ctx, tx, componentID, in, f, from, to, strconv.Itoa(s.Retention.MetricDays), s.Retention.TrendDays)
+	return m.value, m.ok, m.from, err
+}

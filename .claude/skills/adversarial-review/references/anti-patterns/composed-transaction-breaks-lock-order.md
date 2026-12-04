@@ -21,3 +21,8 @@
   chain, waiting on their health locks while still holding the alarm rows it had skip-locked. Fixed
   by marking them (`health_recompute_due`, plain inserts) for the sweep to recompute in its own
   transaction (`TestAnOutagesRaiseDoesNotWaitOnADependentsHealthLock`).
+- **Instance (#3171):** a system rule's marks were inserted by two statements, one for the members'
+  samples and one for the systems' own (a fold), each in (rule, system) order but not together, so two
+  batches marking the same rules could take them in crossing orders and deadlock (retried, but the
+  order the lock comment claims was false). Fixed by one statement over the union of both hit sets,
+  ordered once (`markSystemRulesBySamples`), the shape of `markCalcPending`'s component insert.

@@ -4,6 +4,9 @@ import (
 	"math"
 	"testing"
 	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
 // time_in_state over the hourly time-in-state rollup (#3169): a window's
@@ -121,5 +124,56 @@ func TestCalcFoldReadsAPrunedEdgeHourWhole(t *testing.T) {
 	}
 	if want := down.Sub(hour).Seconds() / s.through.Sub(hour).Seconds(); !s.hasValue || math.Abs(s.value-want) > 1e-9 {
 		t.Fatalf("share %v, want %v over the hour-aligned coverage", s.value, want)
+	}
+}
+
+// TestCalcSystemFoldReadsTheRollup proves a system rule folding its own
+// health over a long window reads the time-in-state rollup too (#3169,
+// #3171): last week's availability, the transitions before the rollup's mark
+// pruned, equals the share before the prune.
+func TestCalcSystemFoldReadsTheRollup(t *testing.T) {
+	t.Parallel()
+	r := newSystemFoldRig(t)
+	r.clearHealth("system_id", r.ids["sys-1"])
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	monday := today.AddDate(0, 0, -((int(today.Weekday()) + 6) % 7))
+	week := monday.AddDate(0, 0, -7)
+	r.healthAt("sys-1", "down", week.Add(-time.Hour))
+	r.healthAt("sys-1", "healthy", week.Add(30*time.Hour))
+	r.healthAt("sys-1", "down", week.Add(100*time.Hour+15*time.Minute))
+	r.healthAt("sys-1", "healthy", week.Add(150*time.Hour+30*time.Minute))
+	spec := storage.CalcRuleSpec{Name: "sys-avail-week", OwnerKind: rules.OwnerSystem,
+		Selector: storage.CalcRuleSelector{Systems: []string{r.ids["sys-1"]}},
+		Inputs:   []rules.CalcInput{healthFold("previous(week)")}, Reduce: rules.CalcReduce{Expr: "avail"}, OutputKey: "availability"}
+	if _, err := r.create(spec); err != nil {
+		t.Fatal(err)
+	}
+	r.drain()
+	before, ok, _, _, _ := r.systemFoldState("sys-avail-week", "sys-1")
+	if !ok {
+		t.Fatal("no share before the prune")
+	}
+
+	if _, err := r.gw.CompactPropertyStateTrends(r.ctx, 10000, 90); err != nil {
+		t.Fatal(err)
+	}
+	rows := func() int {
+		return count(t, r.conn, `select count(*) from property where system_id = '`+r.ids["sys-1"]+`'
+			and property_type_id = (select id from property_type where name = 'health')`)
+	}
+	n := rows()
+	if _, err := r.gw.PruneSamples(r.ctx, "property", time.Now(), 100000); err != nil {
+		t.Fatal(err)
+	}
+	if rows() >= n {
+		t.Fatalf("%d health rows after the prune, from %d: want the compacted ones gone", rows(), n)
+	}
+	if _, err := r.conn.Exec(r.ctx, `update calc_rule_state set window_due_at = now() - interval '1 second', computed_at = now() - interval '2 seconds'`); err != nil {
+		t.Fatal(err)
+	}
+	r.drain()
+	after, ok, _, from, _ := r.systemFoldState("sys-avail-week", "sys-1")
+	if !ok || math.Abs(after-before) > 1e-9 || from == nil || !from.Equal(week) {
+		t.Fatalf("share after the prune %v (covered from %v), want %v from %v as before it", after, from, before, week)
 	}
 }

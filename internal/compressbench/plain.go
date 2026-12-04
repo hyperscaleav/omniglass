@@ -175,7 +175,8 @@ func (p Plain) rawSpans() string {
 	union all select series_id, ts, 'raw' from metric`
 }
 
-// trend is metric_trend (migration 20261029171258_metric_trend) as a rollup
+// trend is metric_trend (migrations 20261029171258_metric_trend and
+// 20261204170909_metric_trend_first_last_ts) as a rollup
 // beside a candidate: one row a series-hour. Its foreign key to metric_series
 // is left out, since the benchmark has no series table and the key adds no
 // bytes.
@@ -191,12 +192,14 @@ func trend(name string) *Cagg {
 	sum double precision not null,
 	first double precision not null,
 	last double precision not null,
+	first_ts timestamptz,
+	last_ts timestamptz,
 	constraint metric_trend_pkey primary key (series_id, hour),
 	constraint metric_trend_count_check check (count > 0)
 )`, `create index metric_trend_hour_brin on metric_trend using brin (hour)`},
-		Refresh: []string{`insert into metric_trend (series_id, hour, count, min, max, sum, first, last)
+		Refresh: []string{`insert into metric_trend (series_id, hour, count, min, max, sum, first, last, first_ts, last_ts)
 select series_id, date_trunc('hour', ts), count(*), min(value), max(value), sum(value),
-	(array_agg(value order by ts, seq))[1], (array_agg(value order by ts desc, seq desc))[1]
+	(array_agg(value order by ts, seq))[1], (array_agg(value order by ts desc, seq desc))[1], min(ts), max(ts)
 from staging.sample group by 1, 2`},
 		ReadBuckets: `select date_bin($4::interval, hour, ` + blockOrigin + `) as bk, sum(count)::int8, min(min), max(max), sum(sum) / sum(count)
 from metric_trend where series_id = $1 and hour >= $2 and hour < $3 group by bk order by bk`,
