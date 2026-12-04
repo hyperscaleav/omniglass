@@ -53,7 +53,7 @@ the average line; spark mode is 160 by 36 with no chrome. It is imported by exac
 |---|---|---|---|---|---|---|
 | V01 | `TimeseriesChart spark` in the server panel `Row` (`pages/PlatformHealth.tsx`) | `/platform` | metric | `metricBuckets("components", server, key, 1 h, 60 s)` via `panelSeriesRequest` (`lib/platformhealth.ts`, `lib/series.ts`) | poll 30 s, only while the server's disclosure is open and the key is reported | sparkline row |
 | V02 | `TimeseriesChart` full, the expanded panel row (`pages/PlatformHealth.tsx`) | `/platform` | metric | the same series query as V01 | poll 30 s, shares V01's query | metric chart |
-| V03 | `MetricsGrid` card per metric, a fluid `TimeseriesChart` on the shared cursor (`components/MetricsGrid.tsx`, `lib/cursor.tsx`); no page mounts it since #3097 retired the system Overview's grid into Telemetry | `/systems/<id>`, its blade | metric | `metricBuckets("systems", id, metric, hours, step, instance)` per effective metric over the page range (`lib/metrics_grid.ts`, `lib/time_range.ts`) | poll 30 s; the metric list polls 5 s | metric chart |
+| V03 | `MetricsGrid` card per metric, retired and deleted (#3098): the system Overview's grid moved into Telemetry (#3097), the component's with it (#3093), and a metric's chart is the Telemetry Trend (V08a) and the value drawer (V08b) | none | metric | none; `lib/metrics_grid.ts` keeps `gridWindow`, which the Trend's read uses | none | metric chart |
 
 ## Metric cards and figures
 
@@ -115,8 +115,8 @@ value on at a quieter step, a steady value grey.
 
 | ID | Component | Pages | Primitive | Source | Live behavior | Widget |
 |---|---|---|---|---|---|---|
-| V34 | `alarm-strip` "Why": `SeverityBadge`, `SnoozedBadge`, the `AlarmActions` group (acknowledge, snooze, troubleshoot, timeline), `AlarmTimeline` (`components/SystemDetail.tsx`) | `/systems/<id>`, its blade | event | `systemAlarms` | live: refetches on the `system:<id>` topic (ADR-2731) | new: alarm list |
-| V35 | `stretch-list` and "Other alarms" (`components/SystemDetail.tsx`), retired with the Activity tab (#3097): the Timeline's Alarms lane lists every alarm in the range | `/systems/<id>`, its blade (Timeline) | event | `systemAlarms`, `systemHealth` | live: refetches on the `system:<id>` topic (ADR-2731) | new: alarm list |
+| V34 | `alarm-strip` "Why": `SeverityBadge`, `SnoozedBadge`, the `AlarmActions` group (acknowledge, snooze, troubleshoot, timeline), `AlarmTimeline` (`components/SystemDetail.tsx`) | `/systems/<id>`, its blade | event | `systemHealth`, read through `alarmRows` (`lib/system_zoom.ts`) | live: refetches on the `system:<id>` topic (ADR-2731) | new: alarm list |
+| V35 | `stretch-list` and "Other alarms" (`components/SystemDetail.tsx`), retired with the Activity tab (#3097): the Timeline's Alarms lane lists every alarm in the range | `/systems/<id>`, its blade (Timeline) | event | `systemHealth` | live: refetches on the `system:<id>` topic (ADR-2731) | new: alarm list |
 | V36 | `leaf-alarms` "Why": `SeverityBadge`, `SnoozedBadge`, the `AlarmActions` group (acknowledge, snooze, troubleshoot, timeline), `AlarmTimeline` (`components/ComponentDetail.tsx`) | `/components/<id>`, its blade | event | `componentAlarmsRead` (`lib/alarms.ts`) | poll 5 s | new: alarm list |
 | V37 | `AlarmsPanel`: grouped by severity, unacknowledged badge, `AlarmTimeline` (`components/AlarmsPanel.tsx`) | `/components/<id>` (Configure tab), component blades | event | `componentAlarms` | mount+focus (focus refetch off) | new: alarm list |
 | V38 | Rule detail "Open alarms" and "Firing" lists with `SeverityBadge` and `AlarmTimeline` (`pages/Rules.tsx`) | `/event-rules` (blade) | event | `getRuleState` | poll 5 s | new: alarm list |

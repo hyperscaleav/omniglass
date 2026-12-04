@@ -277,7 +277,7 @@ closing closes the dialog first and clears the address after. Every chart in it 
 property) or swimlanes (a property's instances under an **All** share row), over a time axis and,
 for a metric, a value axis on nice steps (`lib/axis.ts`). Its cursor snaps to samples and to
 transition edges and names the edge (`lib/plot_cursor.ts`); a drawer passes one cursor to every
-chart in it. The drawer draws a steady value in its own colour: only the list draws it grey.
+chart in it. The drawer draws a steady value in its own colour: only the list draws it grey. The Timeline's Properties lane draws every band in the same palette, so a value is one colour in the list, the drawer and the Timeline.
 Spacing in the drawer: 20px from the actions to the chart, 12px from the axis to the legend, 16px to
 the next section.
 
@@ -406,6 +406,20 @@ notifications, Esc closes the focused one, and a burst past four queues behind t
 #1155) rather than a string frozen when it was raised; its action opens where the outcome lives. New fleet list pages consume these; new
 surface *classes* (dashboards, alarms, explore, learn) add their own primitive rather than
 bending `ListShell`.
+
+### The telemetry primitives (#3061)
+
+The Telemetry list and its value drawer are built from six pieces, each reusable by the next list of
+values. The rules for each are under [Rows with actions](#rows-with-actions); this is where to find them.
+
+| Primitive | Where | Use it for |
+|---|---|---|
+| `FlatTable` | `components/FlatTable.tsx` | aligned columns under one header, sortable headers, heading rows for a grouping, a fixed 40px trailing actions cell, `rowKey` with `cellAt` / `trailingAt` for a polled list, `onRowClick` for a row that opens something, a column's own `head`. `FlatList` draws it; a tab with a toolbar of its own consumes it directly |
+| `Menu` | `components/ui/Menu.tsx` | a row's **⋯** actions, grouped under eyebrow headings, with a detail swapped into the same panel (Back); the one wrapper over Kobalte's dropdown |
+| `TelemetryTrend` | `components/TelemetryTrend.tsx` | the Trend cell: a sparkline, a state strip, an envelope or a share over time in one 16px box, all on one shared cursor with a readout tooltip |
+| `lib/state_palette` | `lib/state_palette.ts` | a property value's colour: its place in the catalog's declared values (blue, copper, berry, then the same hues at a quieter step), a steady value grey in the list, the same colour in the drawer and the Timeline's Properties lane. No green, amber or red |
+| `DrawerPlot` | `components/DrawerPlot.tsx` | the one chart of the value drawer: lines, a strip or swimlanes on a time axis (and a nice-step value axis for a metric), with a cursor that snaps to samples and named edges |
+| `ValueDrawer` | `components/ValueDrawer.tsx` | a value's chart, its instances and its paged history over its own range, addressed in the page's URL (`?value=`) and opened by a row click or the menu's **History** |
 
 ### Interactive primitives are wrappers over Kobalte
 
