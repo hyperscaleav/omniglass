@@ -80,12 +80,23 @@ const timeInStateSQL = `with s as (
 // span's start when a value is carried in, else at the key's first row in
 // the span (an owner created mid-window covers less). An input naming an
 // instance reads that instance, else the aggregate instance ”.
-func readCalcFold(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.TypedInput) (calcFold, error) {
+func (p *PG) readCalcFold(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.TypedInput) (calcFold, error) {
 	w, f, err := rules.FoldInput(in)
 	if err != nil {
 		// A stored fold the compile check would refuse: the plan never gets
 		// here with one.
 		return calcFold{}, &calcValueError{msg: fmt.Sprintf("input %s: %v", in.Alias, err)}
+	}
+	// The tier is checked again here, not only at write: a retention lowered
+	// under an enabled fold's reach (the setting, or the type's own) would
+	// otherwise read a span whose start is pruned away. The owner's state
+	// carries the refusal as its error.
+	t, err := p.foldTierOf(ctx, tx, rules.CalcInput{Key: in.Key, KeyID: in.KeyID})
+	if err != nil {
+		return calcFold{}, err
+	}
+	if msg := foldReachRefusal(f, w, t); msg != "" {
+		return calcFold{}, &calcValueError{msg: fmt.Sprintf("input %s: %s", in.Alias, msg)}
 	}
 	var now time.Time
 	if err := tx.QueryRow(ctx, `select now()`).Scan(&now); err != nil {
@@ -172,13 +183,22 @@ func (p *PG) checkFoldTiers(ctx context.Context, q querier, r CalcRule) error {
 		if err != nil {
 			return err
 		}
-		reach := w.Reach()
-		if reach <= time.Duration(t.days)*24*time.Hour {
-			continue
+		if msg := foldReachRefusal(f, w, t); msg != "" {
+			return invalidCalc(fmt.Sprintf("inputs[%d].window", i), "%s", msg)
 		}
-		days := int(math.Ceil(reach.Hours() / 24))
-		return invalidCalc(fmt.Sprintf("inputs[%d].window", i), "%s over %s reaches %d days; %s are kept %d days (%s)",
-			f.Kind, w, days, t.what, t.days, t.setting)
 	}
 	return nil
+}
+
+// foldReachRefusal says why a fold over a window cannot be read from its
+// tier (the window's Reach past the tier's days), naming the fold, the reach
+// and the limit; empty when the tier keeps enough. The one statement of the
+// refusal the write and the computation both make.
+func foldReachRefusal(f rules.Fold, w window.Window, t foldTier) string {
+	reach := w.Reach()
+	if reach <= time.Duration(t.days)*24*time.Hour {
+		return ""
+	}
+	days := int(math.Ceil(reach.Hours() / 24))
+	return fmt.Sprintf("%s over %s reaches %d days; %s are kept %d days (%s)", f.Kind, w, days, t.what, t.days, t.setting)
 }

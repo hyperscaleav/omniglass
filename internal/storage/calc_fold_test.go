@@ -347,3 +347,37 @@ func TestCalcFoldSurvivesAPrune(t *testing.T) {
 		t.Fatalf("covered from %v, want the span's start %v", s.from, s.start)
 	}
 }
+
+// TestCalcFoldTierCheckedAtCompute proves a fold whose window comes to reach
+// past its tier after the rule was written (the property type's retention
+// lowered under it) is refused where it computes (#3168 review): the owner's
+// state carries the error naming the fold and the new limit, and nothing is
+// written.
+func TestCalcFoldTierCheckedAtCompute(t *testing.T) {
+	t.Parallel()
+	r := newFoldRig(t)
+	r.statusAt(r.comp, "healthy", time.Now().Add(-time.Hour))
+	if _, err := r.create(foldSpec("avail-month", "month", "avail")); err != nil {
+		t.Fatal(err)
+	}
+	r.drain()
+	if got := r.calculated("availability"); len(got) != 1 {
+		t.Fatalf("availability rows %v, want one before retention is lowered", got)
+	}
+	days := 20
+	if _, err := r.gw.SetPropertyTypeRetention(r.ctx, "", "link-status", &days); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.conn.Exec(r.ctx, `update calc_rule_state set window_due_at = now() - interval '1 second', computed_at = now() - interval '2 seconds'`); err != nil {
+		t.Fatal(err)
+	}
+	r.drain()
+	got := scalar(t, r.conn, `select error || ' | ' || (value is null)::text from calc_rule_state`)
+	if !strings.Contains(got, "time_in_state over month reaches 32 days; property transitions are kept 20 days (the property type link-status's retention_days)") ||
+		!strings.HasSuffix(got, "| true") {
+		t.Fatalf("state %q, want the fold refused at compute naming the limit, and no value", got)
+	}
+	if got := r.calculated("availability"); len(got) != 1 {
+		t.Fatalf("availability rows %v, want still one: a refused fold writes nothing", got)
+	}
+}

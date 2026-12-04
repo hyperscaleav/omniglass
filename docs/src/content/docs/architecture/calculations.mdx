@@ -217,7 +217,10 @@ and a reduce of `avail * 100`.
   `inputs[i].window`) only when its window reaches further back than that tier keeps, naming the fold and
   the limit: `time_in_state over previous(quarter) reaches 185 days; property transitions are kept 90 days
   (retention.property_days)`. A window's reach is its longest span, twice that for `previous(...)`; a
-  property's transitions are kept `retention.property_days`, or its type's own `retention_days`.
+  property's transitions are kept `retention.property_days`, or its type's own `retention_days`. The
+  same check runs each time the fold computes, so a retention lowered under an enabled rule's reach
+  makes that rule's state on each owner an error naming the fold and the new limit, and it writes
+  nothing until the window or the retention changes.
 - **Refusals.** A window and a fold go together, and an input is a fold or a `window_seconds` read, not
   both. `time_in_state` on a metric key is refused (a metric is a number sampled over time, not a state
   held), as is a fold on a system rule's input, and `window: default` (the owner's default window is not
