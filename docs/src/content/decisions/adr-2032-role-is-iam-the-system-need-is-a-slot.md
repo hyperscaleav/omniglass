@@ -7,8 +7,8 @@ refs: [2032, 2028, 2061]
 ---
 
 - **Date:** 2026-11-16 | **Status:** Accepted | **Pages:** [glossary](/reference/glossary/),
-  [core entities](/architecture/core-entities/), [health](/architecture/health/),
-  [identity and access](/architecture/identity-access/)
+  [core entities](/concepts/fleet/core-entities/), [health](/concepts/health-and-alarms/health/),
+  [identity and access](/concepts/access/identity-access/)
 - **Decision:** (#2032.) **Role** means one thing: the IAM permission bundle granted to a
   principal (`/roles`, the `role` table, `role:read:admin`, the Admin Roles page), unchanged. The
   place in a system that a component fills is a **system slot**, on every surface: the schema

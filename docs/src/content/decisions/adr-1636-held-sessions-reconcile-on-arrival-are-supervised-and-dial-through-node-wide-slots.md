@@ -1,12 +1,12 @@
 ---
 title: "Held sessions reconcile on arrival, are supervised, and dial through node-wide slots"
 date: 2026-11-10
-status: "Folded into [Outposts](/architecture/outposts/)"
+status: "Folded into [Outposts](/concepts/collection/outposts/)"
 summary: "Accepted: a worklist reconciles held sessions the moment it lands, with a reconcile on its own heartbeat-interval timer as the safety net; every session-layer goroutine runs under a recover that turns a panic into that session's ordinary failure; a session's first dial and handshake share node-wide slots (--session-dials, default 16), a redial takes none; unclaimed lines and push counts flush on a housekeeping timer at the shorter of the report window and the heartbeat. All of it stays on the one run-loop goroutine (ADR-1637), so #1634's lock is not needed for the push count. Publishing the recovered-panic count as a node metric is #1700."
 refs: [1636, 1637, 1624, 1634, 1094, 1625, 1700, 816, 1588]
 ---
 
-- **Date:** 2026-11-10 | **Status:** Folded into [Outposts](/architecture/outposts/) | **Pages:** [nodes](/architecture/nodes/#sessions), [collection](/architecture/collection/)
+- **Date:** 2026-11-10 | **Status:** Folded into [Outposts](/concepts/collection/outposts/) | **Pages:** [nodes](/architecture/nodes/#sessions), [collection](/concepts/collection/)
 - **Decision:**
   1. **Reconcile on arrival.** The worklist case of the node's run loop reconciles held sessions and
      datagram sockets as soon as a new worklist lands, instead of storing it for the next heartbeat
@@ -15,7 +15,7 @@ refs: [1636, 1637, 1624, 1634, 1094, 1625, 1700, 816, 1588]
      safety net for a gate or a retry that changed between worklists.
   2. **One owner.** Every reconcile, the heartbeat's work and the housekeeping pass run on the one
      run-loop goroutine, the session maps' one writer (ADR-1637); the lane workers that borrow a
-     session read the maps under their lock ([ADR-1634](/architecture/decisions/adr-1634/)).
+     session read the maps under their lock ([ADR-1634](/developer/architecture/decisions/adr-1634/)).
      The loop is a `select` over channels, so a test drives it with clocks it owns and a heartbeat
      that never fires.
   3. **Supervision.** A `Supervise` primitive in `internal/collection` wraps each session-layer

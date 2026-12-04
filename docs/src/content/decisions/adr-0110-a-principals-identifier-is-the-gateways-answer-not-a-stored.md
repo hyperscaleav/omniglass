@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "`principal_label(uuid)` is dropped. What names a principal (a human's username, else a service account's own identifying column) is declared once in the gateway (`internal/storage/principal_ident.go`) and rendered into the statements it binds. A READ projects both sources and folds them in Go; the audit insert binds the fold as one expression, because it runs inside the CALLER's transaction on every operator write and a Go resolution there would cost a second round trip the alarm write path pins as an exact equation. Two shapes of one policy are held together by an invariant test over every principal kind, not by care. A `node` stayed out of the resolution, exactly as the dropped function had it. **Amended (#738):** it is the third source, `node.name`, because preserving the omission preserved a blank actor on an audit row; a node's identifier is its unique, operator-visible `name`, never its optional `display_name`"
 ---
 
-- **Date:** 2026-08-13 | **Status:** Accepted | **Pages:** [storage](/architecture/storage/), [audit](/architecture/audit/), [identity and access](/architecture/identity-access/)
+- **Date:** 2026-08-13 | **Status:** Accepted | **Pages:** [storage](/developer/architecture/storage/), [audit](/concepts/access/audit/), [identity and access](/concepts/access/identity-access/)
 - **Context:** `principal_label(uuid)` was a stored SQL function,
   `coalesce(human.username, service.label)`, and it was wrong on both counts. It put the platform's
   answer to "what names this principal" in the database, which is the one place this repository says

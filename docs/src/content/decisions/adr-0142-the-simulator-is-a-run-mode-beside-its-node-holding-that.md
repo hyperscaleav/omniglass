@@ -1,11 +1,11 @@
 ---
 title: "The simulator is a run mode beside its node, holding that node's identity"
 date: 2026-10-18
-status: "Folded into [Simulation](/architecture/simulation/)"
+status: "Folded into [Simulation](/concepts/collection/simulation/)"
 summary: "The simulator is `omniglass sim run`, a run mode beside its node that holds the node's identity and simulates the components placed on it; impairments are opt-in (`--impairments` and `NET_ADMIN`), the console's operations run in process, a rate limit holds both ways, hits are live, not stored, and `simulation:read` (with component scope) is the whole gate on the simulated fleet"
 ---
 
-- **Date:** 2026-10-18 | **Status:** Folded into [Simulation](/architecture/simulation/) | **Pages:** [simulation](/architecture/simulation/), [API](/architecture/api/)
+- **Date:** 2026-10-18 | **Status:** Folded into [Simulation](/concepts/collection/simulation/) | **Pages:** [simulation](/concepts/collection/simulation/), [API](/developer/architecture/api/)
 - **Decision:** Omniglass simulates its own fleet with `omniglass sim run`, a run mode of the one
   binary that runs beside a collection node and shares its loopback (the same host, or the same
   container or pod network namespace). It holds the node's identity and rides the node's subject

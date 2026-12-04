@@ -3,10 +3,10 @@
 Open observability and control plane for AV/IT fleets, and a learning tool for monitoring
 itself. Single Go binary (run modes: server, outpost, migrate), BYO PostgreSQL. The
 architecture of record is the docs site under [docs/](docs/) (published at
-docs.omniglass.hyperscaleav.com), laid out by audience (#2153): Start here, Operator, Admin,
-Developer, Deployment, Architecture (badged, the architecture of record) and Reference
-(generated). The old pages sit under **Being rebuilt** and stay the reference until their
-section lands. Read [the model in one pass](docs/src/content/docs/start/the-model.md)
+docs.omniglass.hyperscaleav.com), read top to bottom from fundamentals to advanced (#3145):
+Getting Started, Core Concepts (the architecture of record for each concept), User Guide, Admin
+Guide, Deployment Guide, Developer Guide (with Architecture, the internals and the decision log)
+and Reference (generated). Read [the model in one pass](docs/src/content/docs/getting-started/the-model.md)
 before non-trivial changes.
 
 This repo is **public from the first commit** and built **one vertical slice per PR**.
@@ -25,7 +25,7 @@ Treat every change as portfolio-quality and externally visible.
    the same PR, and **a page describes only what is built** (ADR-3115): no status badge, no design
    fence, no plan written as if built; a current limit a reader would hit is a `Limits today` bullet
    linking its issue, deleted by the slice that lifts it. Log any divergence from a page in the
-   [decision log](docs/src/content/docs/architecture/decisions.mdx). Each ADR (and each
+   [decision log](docs/src/content/docs/developer/architecture/decisions.mdx). Each ADR (and each
    adversarial-review anti-pattern) is **its own file** in a fragment directory
    (`docs/src/content/decisions/`), never an append to a shared page, so PRs never conflict on
    them; an ADR takes the number of the issue it was decided under, renders as its own page
@@ -44,7 +44,7 @@ not static diagrams.
 [.claude/skills/assess-ui/references/design-system.md](.claude/skills/assess-ui/references/design-system.md). Authorization is
 two layers, both in the app: a `<resource>:<action>` permission checked on **every** route,
 and ABAC **scope** injected by the Storage Gateway on **every** applicable query. These are
-invariants, not conventions; see [identity and access](docs/src/content/docs/architecture/identity-access.md) and [storage](docs/src/content/docs/architecture/storage.md).
+invariants, not conventions; see [identity and access](docs/src/content/docs/concepts/access/identity-access.mdx) and [storage](docs/src/content/docs/developer/architecture/storage.md).
 
 ## Generate first
 
@@ -143,6 +143,11 @@ on close), and never set Priority or the iteration: those are the architect's al
 
 - No em dashes in written artifacts; use commas, colons, periods, or parentheses.
 - Head-noun-last naming (`<qualifier>_<genus>`); match the [glossary](docs/src/content/docs/reference/glossary.md).
+- Docs labels (#3145): a section is a directory and a group a subdirectory, labelled by its name in
+  Title Case (`health-and-alarms` is Health and Alarms). A page's `title` is its sidebar label, a
+  sentence-case noun phrase (no leading "The", "A" or "Your", no question, no `sidebar.label`); a
+  catalog page is "<X> types"; a title appears once in a section; every section and group opens
+  with a page titled "Overview". `TestLabels` enforces it.
 - Any change that alters an operator-facing (UI) surface ships **live screenshots** in the PR
   body (driven against `make lab`, not mocked), per the PR template's Visual confirmation
   section. Host them with the `gh image` extension (`gh image <path>` auto-extracts the browser
@@ -176,7 +181,7 @@ Three buckets, never conflated:
   embedded YAML, authoritative via `ON CONFLICT DO UPDATE`; operator rows untouched. Narrow
   carve-out: a table with no operator write path whose leftover rows are not inert may
   reconcile-and-delete instead (`choice_alternate`, ADR-0087, and `reserved_key`, #1447); see
-  [storage](docs/src/content/docs/architecture/storage.md) before extending it to another table.
+  [storage](docs/src/content/docs/developer/architecture/storage.md) before extending it to another table.
 - **One-time data backfills** (dbmate): transforming existing operator data, run once.
 
 ## Skills

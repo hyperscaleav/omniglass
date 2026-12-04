@@ -14,7 +14,7 @@ import (
 // they need neither Postgres nor the d2 binary and run in make test.
 
 // erdSVG is the render the docs inline for the data-model page's first diagram.
-const erdSVG = "../../docs/public/d2/docs/architecture/data-model-0.svg"
+const erdSVG = "../../docs/public/d2/docs/developer/architecture/data-model-0.svg"
 
 const drawn = `<svg><text>identity</text><text>person</text><text>user_id</text><text>uuid</text><text>PK</text></svg>`
 const source = "identity: {\n  person: {\n    shape: sql_table\n    user_id: uuid {constraint: primary_key}\n  }\n}\n"

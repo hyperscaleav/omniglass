@@ -6,7 +6,7 @@ summary: "A lab's meetings are one calendar every simulated room acts out, a pur
 refs: [2757, 2764, 2769, 2773, 2797, 2798]
 ---
 
-- **Date:** 2026-11-26 | **Status:** Accepted | **Pages:** [simulation](/architecture/simulation/)
+- **Date:** 2026-11-26 | **Status:** Accepted | **Pages:** [simulation](/concepts/collection/simulation/)
 - **Decision:** The lab calendar is derived, never stored. `calendar.Generate(room, knobs, seed, window)`
   is pure (no clock, no global): a room's day is generated whole from the seed, the room key (site,
   building, room) and the UTC day, so a day is the same across runs, engines and windows. The

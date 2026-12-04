@@ -6,10 +6,10 @@ summary: "A fifth performance instrument, diagnostic only: make lab-footprint br
 refs: [1277, 1272, 1265]
 ---
 
-- **Date:** 2026-10-29 | **Status:** Accepted | **Pages:** [test-driven](/contributing/test-driven/), [lab](/developer/lab/)
+- **Date:** 2026-10-29 | **Status:** Accepted | **Pages:** [test-driven](/contributing/test-driven/), [lab](/developer/contributing/lab/)
 - **Decision:** (#1277, the half of #1272 that needs Docker; extends
-  [ADR-1272](/architecture/decisions/adr-1272/)
-  and [ADR-0094](/architecture/decisions/adr-0094/).)
+  [ADR-1272](/developer/architecture/decisions/adr-1272/)
+  and [ADR-0094](/developer/architecture/decisions/adr-0094/).)
   1. **A running lab is measured, never gated.** `make lab-footprint` (`cmd/labfootprint`,
      `internal/labfootprint`) brings up a throwaway lab of its own project, warms it up, and
      measures N back-to-back windows. Each figure is the median, printed with the lowest and the

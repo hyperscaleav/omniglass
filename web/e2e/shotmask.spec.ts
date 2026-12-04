@@ -131,7 +131,7 @@ const cases: {
 }[] = [
   {
     name: "audit's When column (a relative age that counts up)",
-    page: "admin/audit.md",
+    page: "admin-guide/access/audit.md",
     shot: "audit",
     value: "text=/\\d+[smhd] ago/",
     markup: tableRow(190),
@@ -141,7 +141,7 @@ const cases: {
   },
   {
     name: "files' Added column (a relative age that counts up)",
-    page: "admin/files.md",
+    page: "admin-guide/values/files.md",
     shot: "files",
     value: "text=/\\d+[smhd] ago/",
     markup: tableRow(170),
@@ -151,7 +151,7 @@ const cases: {
   },
   {
     name: "the entity blade's since-line",
-    page: "operator/entities.md",
+    page: "user-guide/fleet-setup/entities.md",
     shot: "entity-blade",
     value: "[data-testid=since-line]",
     markup: bladeRow,
@@ -163,9 +163,9 @@ const cases: {
   // header every one of them renders.
   ...(
     [
-      ["the entity edit face's since-line", "operator/entities.md", "entity-edit-face"],
-      ["the location view's since-line", "operator/fleet.md", "fleet-location"],
-      ["the location view's since-line beside its system cards", "operator/fleet.md", "fleet-location-systems"],
+      ["the entity edit face's since-line", "user-guide/fleet-setup/entities.md", "entity-edit-face"],
+      ["the location view's since-line", "user-guide/basics/fleet.md", "fleet-location"],
+      ["the location view's since-line beside its system cards", "user-guide/basics/fleet.md", "fleet-location-systems"],
     ] as const
   ).map(([name, page, shot]) => ({
     name,
@@ -179,7 +179,7 @@ const cases: {
   })),
   {
     name: "a system summary card's since-line",
-    page: "operator/fleet.md",
+    page: "user-guide/basics/fleet.md",
     shot: "fleet-location-systems",
     value: "[data-testid=summary-since]",
     markup: summaryCard,

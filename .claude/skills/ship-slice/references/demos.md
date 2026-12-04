@@ -1,7 +1,7 @@
 # Demos
 
 A **demo** is a short recording of a pull request's feature working, made on the
-[lab](https://docs.omniglass.hyperscaleav.com/developer/lab/) (the server, and an outpost collecting from the simulator in its own process, all in
+[lab](https://docs.omniglass.hyperscaleav.com/developer/contributing/lab/) (the server, and an outpost collecting from the simulator in its own process, all in
 Docker: the same lab a learner runs, "lab instance" banner and all) and posted on the PR, so a reviewer watches the feature work rather than
 reading a transcript of it. A demo is one concept with two recorders, one for each way the product
 is driven:
@@ -190,7 +190,7 @@ Write it the way an operator would work:
   runs Dex beside it, with single sign-on configured against it and a demo person, Avery Quinn,
   whose identity there is linked (the demo values are in `internal/lab/sso.go`). The provider's
   address is on the lab network, which the recorder's browser joins and yours does not, so only a
-  script's lab runs it, and the [lab guide](https://docs.omniglass.hyperscaleav.com/developer/lab/) lists that walkthrough as recorded
+  script's lab runs it, and the [lab guide](https://docs.omniglass.hyperscaleav.com/developer/contributing/lab/) lists that walkthrough as recorded
   rather than followed. The probe runs it too, and plays such a walkthrough in a browser context of
   its own, so the walkthroughs after it still play as the owner.
 
@@ -356,9 +356,9 @@ host serves it as a download (GitHub plays no inline video a workflow can attach
 preview stay the inline glance). jsDelivr serves only public repositories, so this depends on the
 repository staying public. What the label runs is described with the rest of the automation labels
 in [labels](../../contribute/references/labels.md); why it is hosted this way is
-[ADR-0149](https://docs.omniglass.hyperscaleav.com/architecture/decisions/adr-0149/),
+[ADR-0149](https://docs.omniglass.hyperscaleav.com/developer/architecture/decisions/adr-0149/),
 and why both recorders share it is
-[ADR-1132](https://docs.omniglass.hyperscaleav.com/architecture/decisions/adr-1132/).
+[ADR-1132](https://docs.omniglass.hyperscaleav.com/developer/architecture/decisions/adr-1132/).
 
 **The evidence refs have a cost, and are pruned.** A ref keeps its commits, so every run adds its
 files (a terminal demo's GIF and MP4 are a few MB together; a walkthrough is about 2 to 3.5 MB,
@@ -407,7 +407,7 @@ still, so nothing moves for a reader whose system asks for reduced motion until 
 and that still again inside it for a browser that plays no video. The docs carry no animated
 preview: a page that plays the video has no use for it, so the preview stays PR evidence. Below the
 video come the title,
-the description, a link to the mp4, and every step's caption over its still, folded under a disclosure. [Simulate a fleet](https://docs.omniglass.hyperscaleav.com/operator/simulation/#see-it) carries the first one.
+the description, a link to the mp4, and every step's caption over its still, folded under a disclosure. [Simulate a fleet](https://docs.omniglass.hyperscaleav.com/user-guide/platform/simulation/#see-it) carries the first one.
 
 The assets reach the site by a copy, committed like the screenshots:
 

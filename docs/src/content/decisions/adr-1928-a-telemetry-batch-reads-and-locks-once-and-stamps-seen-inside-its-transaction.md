@@ -6,7 +6,7 @@ summary: "The batch's transaction carries the event rules it read, the owners it
 refs: [1928, 311, 1279, 1299, 933, 1896]
 ---
 
-- **Date:** 2026-11-14 | **Status:** Accepted | **Pages:** [storage](/architecture/storage/), [metrics and properties](/architecture/properties/)
+- **Date:** 2026-11-14 | **Status:** Accepted | **Pages:** [storage](/developer/architecture/storage/), [metrics and properties](/concepts/telemetry/properties/)
 - **Decision:** (#1928.)
   1. **The transaction carries what it took.** `batchTx` records the event rules `lockGroups` read FOR SHARE, the owners it marked for each calc rule and the property series whose advisory lock it took. The rule evaluator, the calc marker and the property lane ask it first, so a lane does not read the rules, probe the calc marks or lock a series the batch already holds. The record is filled only by `lockGroups` on the outer transaction, shared by its savepoints, and starts empty on each retry, so the lock order (rule rows, then calc marks, then the series in sorted order) is unchanged.
   2. **The seen stamp is in the batch's transaction.** `LandBatch` stamps the endpoints its admitted groups carried (and the batch's own `SeenEndpoint`) as its last write (a redelivery that lands nothing still stamps), under the same `liveStampEvery` rate limit and `SKIP LOCKED`, so a batch commits once. A refused group's endpoint is not stamped. This reverses ADR-0311 point 2's "the freshness stamp stays after the transaction": the stamp now holds an `endpoint_live` row lock until commit, which `SKIP LOCKED` keeps from blocking a concurrent stamp, and a failed stamp retries or fails the batch with the rest of it.

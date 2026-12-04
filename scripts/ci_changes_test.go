@@ -37,7 +37,7 @@ func TestCIChangesSelectsJobsByArea(t *testing.T) {
 		files  []string
 		wantOn string // the outputs expected true, space separated; every other output is false
 	}{
-		{"docs only", false, []string{"docs/src/content/docs/operator/notifications.md", "docs/screenshots/baseline/x.png"}, "docs"},
+		{"docs only", false, []string{"docs/src/content/docs/user-guide/daily-work/notifications.md", "docs/screenshots/baseline/x.png"}, "docs"},
 		{"a readme and the screenshots", false, []string{"README.md", ".github/screenshots/1/a.png"}, "docs"},
 		{"web only", false, []string{"web/src/pages/Users.tsx"}, "web gen image"},
 		{"go only", false, []string{"internal/storage/x.go"}, "go gen image"},

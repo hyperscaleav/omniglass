@@ -7,9 +7,18 @@ import d2 from 'astro-d2';
 import { defineConfig } from 'astro/config';
 import { fileURLToPath } from 'node:url';
 import remarkDirective from 'remark-directive';
+import { LOG_PATH, OLD_LOG_PATH, parseDecisions, readDecisionDir } from './src/lib/decisions.mjs';
 import starlightOpenAPI, { openAPISidebarGroups } from 'starlight-openapi';
 import { remarkScreenshots } from './src/plugins/remark-screenshots.mjs';
 import { remarkWalkthroughs } from './src/plugins/remark-walkthroughs.mjs';
+
+// Every decision's page moved with the log (#3145); its old URL redirects to the new one.
+const adrRedirects = Object.fromEntries(
+  parseDecisions(readDecisionDir(fileURLToPath(new URL('./src/content/decisions', import.meta.url)))).map((d) => [
+    `${OLD_LOG_PATH}${d.slug}/`,
+    `${LOG_PATH}${d.slug}/`,
+  ]),
+);
 
 export default defineConfig({
   site: 'https://docs.omniglass.hyperscaleav.com',
@@ -38,60 +47,60 @@ export default defineConfig({
   // Keep its old URL alive for external links and bookmarks.
   redirects: {
     // The Developer section replaced the CLI, agent, lab and PR preview guides (#2159).
-    '/guides/cli/': '/developer/cli/',
-    '/guides/agents/': '/developer/agents/',
-    '/guides/lab/': '/developer/lab/',
-    '/guides/pr-previews/': '/developer/pr-previews/',
-    '/guides/console/': '/operator/',
+    '/guides/cli/': '/developer/integration/cli/',
+    '/guides/agents/': '/developer/integration/agents/',
+    '/guides/lab/': '/developer/contributing/lab/',
+    '/guides/pr-previews/': '/developer/contributing/pr-previews/',
+    '/guides/console/': '/user-guide/',
     // The Deployment guides became the Deployment section (#2160).
     '/guides/deployment/': '/deployment/',
     '/guides/install/': '/deployment/install/',
     '/guides/container-image/': '/deployment/container-image/',
     '/guides/helm/': '/deployment/helm/',
-    '/architecture/datapoints/': '/architecture/properties/',
+    '/architecture/datapoints/': '/concepts/telemetry/properties/',
     // The joint Types guide split into one page per catalog (#598); the old
     // URL lands on the location half, which inherited most of its content.
-    '/guides/admin/types/': '/admin/location-types/',
+    '/guides/admin/types/': '/admin-guide/catalog/location-types/',
     // The Admin guide's access and values pages became the Admin section (#2158);
     // secret types folded into the secrets page.
-    '/guides/admin/': '/admin/',
-    '/guides/admin/users/': '/admin/users/',
-    '/guides/admin/access/': '/admin/access/',
-    '/guides/admin/audit/': '/admin/audit/',
-    '/guides/admin/secrets/': '/admin/secrets/',
-    '/guides/admin/secret-types/': '/admin/secrets/#secret-types',
-    '/guides/admin/variables/': '/admin/variables/',
-    '/guides/admin/files/': '/admin/files/',
+    '/guides/admin/': '/admin-guide/',
+    '/guides/admin/users/': '/admin-guide/access/users/',
+    '/guides/admin/access/': '/admin-guide/access/roles/',
+    '/guides/admin/audit/': '/admin-guide/access/audit/',
+    '/guides/admin/secrets/': '/admin-guide/values/secrets/',
+    '/guides/admin/secret-types/': '/admin-guide/values/secrets/#secret-types',
+    '/guides/admin/variables/': '/admin-guide/values/variables/',
+    '/guides/admin/files/': '/admin-guide/values/files/',
     // The Drivers page joined the Admin section and its spec reference the Developer section (#2200).
-    '/guides/admin/drivers/': '/admin/drivers/',
+    '/guides/admin/drivers/': '/admin-guide/catalog/drivers/',
     // The catalog pages joined the Admin section (#2190); vendors folded into
     // the products page.
-    '/guides/admin/location-types/': '/admin/location-types/',
-    '/guides/admin/tags/': '/admin/tags/',
-    '/guides/admin/products/': '/admin/products/',
-    '/guides/admin/vendors/': '/admin/products/#vendors',
-    '/guides/admin/properties/': '/admin/properties/',
-    '/guides/admin/metrics/': '/admin/metrics/',
-    '/guides/admin/events/': '/admin/events/',
-    '/guides/admin/commands/': '/admin/commands/',
-    '/guides/admin/standards/': '/admin/standards/',
+    '/guides/admin/location-types/': '/admin-guide/catalog/location-types/',
+    '/guides/admin/tags/': '/admin-guide/values/tags/',
+    '/guides/admin/products/': '/admin-guide/catalog/products/',
+    '/guides/admin/vendors/': '/admin-guide/catalog/products/#vendors',
+    '/guides/admin/properties/': '/admin-guide/catalog/properties/',
+    '/guides/admin/metrics/': '/admin-guide/catalog/metrics/',
+    '/guides/admin/events/': '/admin-guide/catalog/events/',
+    '/guides/admin/commands/': '/admin-guide/catalog/commands/',
+    '/guides/admin/standards/': '/admin-guide/catalog/standards/',
     // The automation pages joined the Admin section (#2191).
-    '/guides/admin/rules/': '/admin/rules/',
-    '/guides/admin/calc-rules/': '/admin/calc-rules/',
-    '/guides/admin/notifications/': '/admin/notifications/',
+    '/guides/admin/rules/': '/admin-guide/automation/rules/',
+    '/guides/admin/calc-rules/': '/admin-guide/automation/calc-rules/',
+    '/guides/admin/notifications/': '/admin-guide/automation/notifications/',
     // Find things in your fleet folded into the outline guide (#861).
-    '/guides/operator/inventory/': '/operator/fleet/',
+    '/guides/operator/inventory/': '/user-guide/basics/fleet/',
     // The operator guide became the Operator section (#2157); alarms and
     // commands moved off the entity page onto their own.
-    '/guides/operator/': '/operator/',
-    '/guides/operator/sign-in/': '/operator/sign-in/',
-    '/guides/operator/fleet/': '/operator/fleet/',
-    '/guides/operator/entities/': '/operator/entities/',
-    '/guides/operator/notifications/': '/operator/notifications/',
-    '/guides/operator/templates/': '/operator/templates/',
-    '/guides/operator/collection/': '/operator/collection/',
-    '/guides/operator/platform-health/': '/operator/platform-health/',
-    '/guides/operator/simulation/': '/operator/simulation/',
+    '/guides/operator/': '/user-guide/',
+    '/guides/operator/sign-in/': '/user-guide/basics/sign-in/',
+    '/guides/operator/fleet/': '/user-guide/basics/fleet/',
+    '/guides/operator/entities/': '/user-guide/fleet-setup/entities/',
+    '/guides/operator/notifications/': '/user-guide/daily-work/notifications/',
+    '/guides/operator/templates/': '/user-guide/fleet-setup/templates/',
+    '/guides/operator/collection/': '/user-guide/collection/outposts/',
+    '/guides/operator/platform-health/': '/user-guide/platform/platform-health/',
+    '/guides/operator/simulation/': '/user-guide/platform/simulation/',
     // The process pages moved beside the skills that run them (#3120); walkthroughs
     // had already become one of a demo's two recorders (#1132).
     '/contributing/visualization-inventory/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/assess-ui/references/visualization-inventory.md',
@@ -111,13 +120,103 @@ export default defineConfig({
     '/contributing/release-ci/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/release-ci.md',
     '/contributing/walkthroughs/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/ship-slice/references/demos.md',
     // The collecting process became the outpost (ADR-2031, #2059).
-    '/architecture/nodes/': '/architecture/outposts/',
+    '/architecture/nodes/': '/concepts/collection/outposts/',
     // The pages describe only what is built, so the status grid and the build
     // log left (#3115); the release notes carry what shipped.
-    '/architecture/status/': '/architecture/',
+    '/architecture/status/': '/developer/architecture/',
     '/architecture/build-log/': 'https://github.com/hyperscaleav/omniglass/releases',
     // The frozen architecture glossary left for the generated one (#2320).
     '/architecture/glossary/': '/reference/glossary/',
+    // The nav reads fundamentals to advanced (#3145): Start here became Getting Started,
+    // Operator and Admin the User and Admin Guides, the user-facing Architecture pages
+    // Core Concepts, and the internals the Developer Guide's Architecture group. The
+    // decision log's old index is a page that carries its fragment on
+    // (src/pages/architecture/decisions/index.astro); every ADR page's old URL is in
+    // adrRedirects, generated from the decision files.
+    '/start/': '/getting-started/',
+    '/start/what-omniglass-is/': '/getting-started/',
+    '/start/the-model/': '/getting-started/the-model/',
+    '/start/first-ten-minutes/': '/getting-started/first-ten-minutes/',
+    '/start/walkthroughs/': '/getting-started/walkthroughs/',
+    '/architecture/roadmap/': '/getting-started/roadmap/',
+    '/architecture/core-entities/': '/concepts/fleet/core-entities/',
+    '/architecture/templates/': '/concepts/fleet/templates/',
+    '/architecture/groups/': '/concepts/fleet/groups/',
+    '/architecture/health/': '/concepts/health-and-alarms/health/',
+    '/architecture/alarms-actions/': '/concepts/health-and-alarms/alarms-actions/',
+    '/architecture/properties/': '/concepts/telemetry/properties/',
+    '/architecture/events/': '/concepts/telemetry/events/',
+    '/architecture/commands/': '/concepts/telemetry/commands/',
+    '/architecture/collection/': '/concepts/collection/',
+    '/architecture/transports/': '/concepts/collection/transports/',
+    '/architecture/outposts/': '/concepts/collection/outposts/',
+    '/architecture/simulation/': '/concepts/collection/simulation/',
+    '/architecture/cascade/': '/concepts/values/cascade/',
+    '/architecture/tags/': '/concepts/values/tags/',
+    '/architecture/variables/': '/concepts/values/variables/',
+    '/architecture/files/': '/concepts/values/files/',
+    '/architecture/settings/': '/concepts/values/settings/',
+    '/architecture/expressions/': '/concepts/rules/expressions/',
+    '/architecture/calculations/': '/concepts/rules/calculations/',
+    '/architecture/identity-access/': '/concepts/access/identity-access/',
+    '/architecture/audit/': '/concepts/access/audit/',
+    '/operator/': '/user-guide/',
+    '/operator/sign-in/': '/user-guide/basics/sign-in/',
+    '/operator/find/': '/user-guide/basics/find/',
+    '/operator/fleet/': '/user-guide/basics/fleet/',
+    '/operator/alarms/': '/user-guide/daily-work/alarms/',
+    '/operator/commands/': '/user-guide/daily-work/commands/',
+    '/operator/notifications/': '/user-guide/daily-work/notifications/',
+    '/operator/add-a-component/': '/user-guide/fleet-setup/add-a-component/',
+    '/operator/entities/': '/user-guide/fleet-setup/entities/',
+    '/operator/templates/': '/user-guide/fleet-setup/templates/',
+    '/operator/collection/': '/user-guide/collection/outposts/',
+    '/operator/platform-health/': '/user-guide/platform/platform-health/',
+    '/operator/simulation/': '/user-guide/platform/simulation/',
+    '/admin/': '/admin-guide/',
+    '/admin/users/': '/admin-guide/access/users/',
+    '/admin/access/': '/admin-guide/access/roles/',
+    '/admin/audit/': '/admin-guide/access/audit/',
+    '/admin/secrets/': '/admin-guide/values/secrets/',
+    '/admin/variables/': '/admin-guide/values/variables/',
+    '/admin/files/': '/admin-guide/values/files/',
+    '/admin/tags/': '/admin-guide/values/tags/',
+    '/admin/settings/': '/admin-guide/values/settings/',
+    '/admin/catalog-links/': '/admin-guide/catalog/',
+    '/admin/location-types/': '/admin-guide/catalog/location-types/',
+    '/admin/products/': '/admin-guide/catalog/products/',
+    '/admin/drivers/': '/admin-guide/catalog/drivers/',
+    '/admin/standards/': '/admin-guide/catalog/standards/',
+    '/admin/properties/': '/admin-guide/catalog/properties/',
+    '/admin/metrics/': '/admin-guide/catalog/metrics/',
+    '/admin/events/': '/admin-guide/catalog/events/',
+    '/admin/commands/': '/admin-guide/catalog/commands/',
+    '/admin/rules/': '/admin-guide/automation/rules/',
+    '/admin/calc-rules/': '/admin-guide/automation/calc-rules/',
+    '/admin/notifications/': '/admin-guide/automation/notifications/',
+    '/developer/api/': '/developer/integration/api/',
+    '/developer/cli/': '/developer/integration/cli/',
+    '/developer/agents/': '/developer/integration/agents/',
+    '/developer/driver-spec/': '/developer/integration/driver-spec/',
+    '/developer/lab/': '/developer/contributing/lab/',
+    '/developer/lab-running/': '/developer/contributing/lab/running/',
+    '/developer/lab-scale/': '/developer/contributing/lab/scale/',
+    '/developer/lab-measuring/': '/developer/contributing/lab/measuring/',
+    '/developer/lab-manifest/': '/developer/contributing/lab/manifest/',
+    '/developer/pr-previews/': '/developer/contributing/pr-previews/',
+    '/architecture/': '/developer/architecture/',
+    '/architecture/storage/': '/developer/architecture/storage/',
+    '/architecture/data-model/': '/developer/architecture/data-model/',
+    '/architecture/messaging/': '/developer/architecture/messaging/',
+    '/architecture/workers/': '/developer/architecture/workers/',
+    '/architecture/time/': '/developer/architecture/time/',
+    '/architecture/self-monitoring/': '/developer/architecture/self-monitoring/',
+    '/architecture/scaling/': '/developer/architecture/scaling/',
+    '/architecture/api/': '/developer/architecture/api/',
+    '/architecture/ui/': '/developer/architecture/ui/',
+    '/architecture/views/': '/developer/architecture/views/',
+    '/architecture/ai/': '/developer/architecture/ai/',
+    ...adrRedirects,
   },
   integrations: [
     // Diagrams are authored in D2 and rendered to inline SVG. ELK layout; dark theme
@@ -158,6 +257,8 @@ export default defineConfig({
           },
         ]),
       ],
+      // Relabels each autogenerated group from its directory name (#3145).
+      routeMiddleware: './src/route-middleware.ts',
       components: {
         // Mount the diagram lightbox (click-to-expand) on every page.
         Head: './src/components/Head.astro',
@@ -173,20 +274,24 @@ export default defineConfig({
         baseUrl: 'https://github.com/hyperscaleav/omniglass/edit/main/docs/',
       },
       sidebar: [
-        // The rebuilt site, by audience (#2153). Each section's sidebar is generated from its
-        // directory, so a new page needs no edit here; a page orders itself with sidebar.order.
-        { label: 'Start here', items: [{ autogenerate: { directory: 'start' } }] },
-        { label: 'Operator', items: [{ autogenerate: { directory: 'operator' } }] },
-        { label: 'Admin', items: [{ autogenerate: { directory: 'admin' } }] },
-        { label: 'Developer', items: [{ autogenerate: { directory: 'developer' } }] },
-        { label: 'Deployment', items: [{ autogenerate: { directory: 'deployment' } }] },
-        { label: 'Architecture', items: [{ autogenerate: { directory: 'architecture' } }] },
+        // Seven sections, read top to bottom from fundamentals to advanced (#3145). Each is a
+        // directory and each group a subdirectory, so the sidebar is generated: a new page needs
+        // no edit here and orders itself with sidebar.order. A group's label is its directory's
+        // name in Title Case (src/route-middleware.ts). Only Getting Started loads open; Starlight
+        // opens the section and group that hold the current page.
+        { label: 'Getting Started', items: [{ autogenerate: { directory: 'getting-started' } }] },
+        { label: 'Core Concepts', collapsed: true, items: [{ autogenerate: { directory: 'concepts', collapsed: true } }] },
+        { label: 'User Guide', collapsed: true, items: [{ autogenerate: { directory: 'user-guide', collapsed: true } }] },
+        { label: 'Admin Guide', collapsed: true, items: [{ autogenerate: { directory: 'admin-guide', collapsed: true } }] },
+        { label: 'Deployment Guide', collapsed: true, items: [{ autogenerate: { directory: 'deployment', collapsed: true } }] },
+        { label: 'Developer Guide', collapsed: true, items: [{ autogenerate: { directory: 'developer', collapsed: true } }] },
         // Listed, not autogenerated, the one section that is: the API pages are routes injected by
         // starlight-openapi, not files in reference/, and autogenerate would label the cli/ and mcp/
         // directories by their raw names. Every page here is written by a generator, so a new one
         // already means a generator change, and its entry lands in the same PR.
         {
           label: 'Reference',
+          collapsed: true,
           items: [
             { label: 'Overview', slug: 'reference' },
             // All generated: the glossary by cmd/vocabgen, the CLI pages by cmd/docsgen, the MCP tools pages by
@@ -211,6 +316,7 @@ export default defineConfig({
       },
     }),
     mdx(),
-    sitemap(),
+    // The decision log's old URL is a page only to carry a fragment on (#3145); it is not content.
+    sitemap({ filter: (page) => page !== new URL(OLD_LOG_PATH, 'https://docs.omniglass.hyperscaleav.com').href }),
   ],
 });

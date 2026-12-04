@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "`rank` is dropped from `location_type`, `system_type`, and `component_type`; the three list operations sort by `display_name, id` instead"
 ---
 
-- **Date:** 2026-07-14 | **Status:** Accepted | **Pages:** [core-entities](/architecture/core-entities/), [Types guide](/guides/admin/types/)
+- **Date:** 2026-07-14 | **Status:** Accepted | **Pages:** [core-entities](/concepts/fleet/core-entities/), [Types guide](/guides/admin/types/)
 - **Decision:** `rank` is dropped from `location_type`, `system_type`, and `component_type`: the
   column (a new idempotent migration), the three API bodies and create/update inputs, the
   boot-seed YAMLs, the generated client and CLI, and the Types catalog page (no Rank column, no

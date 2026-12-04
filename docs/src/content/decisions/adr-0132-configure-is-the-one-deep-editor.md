@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "Every fleet workspace carries a Configure tab as the ONE deep editor; the blade stays a quick face whose rows jump into it; `?edit=1` retargets to Configure and the classic detail face retires with an explicit miss face (#800, diverging deliberately from ADR-0129's edit-in-blade target)"
 ---
 
-- **Date:** 2026-08-25 | **Status:** Accepted | **Pages:** [ui](/architecture/ui/)
+- **Date:** 2026-08-25 | **Status:** Accepted | **Pages:** [ui](/developer/architecture/ui/)
 - **Decision:** Every fleet workspace (system zoom, location zoom, component leaf) carries a
   Configure tab, and it is the ONE deep editor: identity, classification, placement, the
   kind's manage panels, and tags in one savable face. The blade stays a quick face: its label

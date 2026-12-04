@@ -6,9 +6,9 @@ summary: "The metric lane's chunked prune works only inside a day a longer type'
 refs: [1957, 1958, 1527, 1275, 1276]
 ---
 
-- **Date:** 2026-11-15 | **Status:** Accepted | **Pages:** [storage](/architecture/storage/)
-- **Decision:** (#1957, amending [ADR-1527](/architecture/decisions/adr-1527/) point 4
-  and the exact window of [ADR-1275](/architecture/decisions/adr-1275/)
+- **Date:** 2026-11-15 | **Status:** Accepted | **Pages:** [storage](/developer/architecture/storage/)
+- **Decision:** (#1957, amending [ADR-1527](/developer/architecture/decisions/adr-1527/) point 4
+  and the exact window of [ADR-1275](/developer/architecture/decisions/adr-1275/)
   point 6.)
   1. **The lane's prune skips a day the drop will take.** Before it deletes in a day, the metric lane's
      chunked prune (the one for every type with no window of its own) asks the drop's own question
@@ -27,7 +27,7 @@ refs: [1957, 1958, 1527, 1275, 1276]
      series is gone (its owner deleted) leaves the same way, unless a held day keeps it for the
      prune. A type with a window of its own is still pruned to its window exactly, in every day.
   4. **Unchanged:** the trend horizon still caps both the prune and the drop
-     ([ADR-1276](/architecture/decisions/adr-1276/)
+     ([ADR-1276](/developer/architecture/decisions/adr-1276/)
      point 5), and a held day keeps every type's window exact inside it.
 - **Context:** the prune ran in every day as the cutoff crossed it, so by the time a day was wholly
   past the window the prune had already deleted every row in it, and the drop only ever removed

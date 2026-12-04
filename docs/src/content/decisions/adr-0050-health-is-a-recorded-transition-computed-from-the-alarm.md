@@ -5,16 +5,16 @@ status: "Accepted"
 summary: "Health is **recorded as a transition** and **recomputed at the write**, never on read. An **`alarm`** is component-local and names the **capabilities** it degrades; a component satisfies a role only when it provides every required capability and none of them is degraded; a role below its **quorum** is impaired and contributes its **`impact`** (`outage` / `degraded` / `none`); a system takes the worst of its roles, a location the worst of its systems. The verdict domain is **`healthy` / `degraded` / `outage`** and the judgement is a **pure package** (`internal/health`), unit-tested with no database. The recorded carrier is **`state_datapoint`**, already transition-only, so the history is edges and only edges; **compute-on-read** (no history) and **write-through-on-read** (the edge timestamped when somebody looked) are both rejected. A **read never writes**, and it computes the verdict it serves from the same rows it shows, so a report cannot contradict its own evidence. PR8 of the estate-model shift, closing epic [#266](https://github.com/hyperscaleav/omniglass/issues/266)"
 ---
 
-- **Date:** 2026-07-21 | **Status:** Accepted | **Pages:** [health](/architecture/health/),
-  [core entities](/architecture/core-entities/), [API](/architecture/api/), [glossary](/reference/glossary/),
-  [Standards guide](/admin/standards/), [Work with an entity](/operator/entities/)
+- **Date:** 2026-07-21 | **Status:** Accepted | **Pages:** [health](/concepts/health-and-alarms/health/),
+  [core entities](/concepts/fleet/core-entities/), [API](/developer/architecture/api/), [glossary](/reference/glossary/),
+  [Standards guide](/admin-guide/catalog/standards/), [Work with an entity](/user-guide/fleet-setup/entities/)
 - **Decision:** Health is a **verdict** on a system or a location, **derived** from what is wrong with the
   components staffing it and **recorded as a transition** at the moment it changes. Five calls carry that.
 
   **1. Capability is the routing key, and an alarm is how a component loses one.** An **`alarm`** is
   **component-local** (`component_id`, a `severity` of `info` / `warning` / `critical`, a `message`, a
   `raised_at`, and a **nullable `cleared_at`**), and **`alarm_capability`** names the
-  [capabilities](/architecture/decisions/adr-0044/) it degrades. Clearing **keeps the row**, so
+  [capabilities](/developer/architecture/decisions/adr-0044/) it degrades. Clearing **keeps the row**, so
   the record of what was wrong and when survives the fix. The chain from there is one sentence per hop: a
   component **satisfies** a role only when it provides **every** required capability and **none of those is
   currently degraded**; a role with fewer satisfying components than its **quorum** is **impaired**; an
@@ -86,14 +86,14 @@ summary: "Health is **recorded as a transition** and **recomputed at the write**
 - **Deferred:** the **same FK gap** on `metric_datapoint`, `event`, `property_value`, `alarm`, and the role
   tables' name-addressed columns, tracked in
   [#314](https://github.com/hyperscaleav/omniglass/issues/314). An alarm today is **written by an operator or
-  an API caller**, not produced by an [`event_rule`](/architecture/alarms-actions/) over datapoints; the rule
+  an API caller**, not produced by an [`event_rule`](/concepts/health-and-alarms/alarms-actions/) over datapoints; the rule
   that opens and clears one automatically is the next tier. Also deferred: **system-** and **location-owned**
   alarms (the alarm arc is component-only today), the **`unknown`** verdict with its coverage and staleness
   reasons, the **`global`** estate top, the **SLI / SLO / SLA** family and the **KPI** set, an alarm's
   interaction with **operational mode** (maintenance suppressing a contribution), and **dependency
   suppression**.
-- **Supersedes:** three earlier calls on [health](/architecture/health/). (a) **The value vocabulary**:
-  [ADR-0003](/architecture/decisions/adr-0003/) named the healthy state `ok` over an ordered
+- **Supersedes:** three earlier calls on [health](/concepts/health-and-alarms/health/). (a) **The value vocabulary**:
+  [ADR-0003](/developer/architecture/decisions/adr-0003/) named the healthy state `ok` over an ordered
   `ok < degraded < down`; the built domain is **`healthy` < `degraded` < `outage`**, keeping that entry's
   reasoning (name the verdict, not the ping) and changing only the words, since `outage` says what a broken
   room means to the people in it. (b) **Where impact is declared**: the design hung an optional `health`
@@ -104,13 +104,13 @@ summary: "Health is **recorded as a transition** and **recomputed at the write**
   `informational` member tag on a `system_template_member` is superseded by **quorum plus impact** on a
   `system_role`, which expresses the same three cases without a fourth vocabulary (required is quorum 1 with
   impact `outage`, redundant is a quorum below the number assigned, informational is impact `none`). It also
-  closes [ADR-0049](/architecture/decisions/adr-0049/)'s
+  closes [ADR-0049](/developer/architecture/decisions/adr-0049/)'s
   deferral of `impact` and its "quorum ships without health" note.
 - **Tracked under** epic [#266](https://github.com/hyperscaleav/omniglass/issues/266). This is **PR8** of the
   estate-model shift toward property / event / command plus vendor / product / driver / capability / standard /
   role / health, and the slice that **closes the epic**: it is the one that consumes what the previous seven
   built.
-- **Amended by [ADR-0087](/architecture/decisions/adr-0087/):**
+- **Amended by [ADR-0087](/developer/architecture/decisions/adr-0087/):**
   chain item 1 above (capability as the routing key: an alarm names the capabilities it degrades, a component
   satisfies a role only when it provides every required one) retires with the whole capability registry
   ([#626](https://github.com/hyperscaleav/omniglass/issues/626)). An alarm now impairs its component's own

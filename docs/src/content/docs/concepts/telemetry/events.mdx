@@ -1,0 +1,89 @@
+---
+title: Events
+description: "How events are built: our assertion that something happened, the event_type catalog, and the four ways an event arrives."
+sidebar:
+  order: 302
+---
+
+import SchemaTable from '../../../../components/SchemaTable.astro';
+
+An **event** is our semantic assertion that something happened, in our vocabulary: a discrete,
+point-in-time occurrence the action layer reacts to, owned through the same exclusive arc as a sample.
+It is not a sample ([the has-a-value-now razor](/concepts/telemetry/properties/#the-has-a-value-now-razor-sample-vs-event)):
+samples are what rules read, and events are what event rules produce. To operate event types, see
+[the admin Events page](/admin-guide/catalog/events/). The model is
+[ADR-0063](/developer/architecture/decisions/adr-0063/).
+
+## The event_type catalog
+
+A sample and an event are different shapes, so each gets its own catalog: `metric_type` and
+`property_type` for [samples](/concepts/telemetry/properties/#the-two-catalogs), `event_type` for events.
+An `event_type` row is `(name, label, payload_schema, official, ...)`. It is built: list, get and
+custom-type create, update and delete over `/event-types`, with seeded official types
+(`call-started`, `command-issued`) that are read-only and operator-extensible beside them. Declaring
+types gives events a known schema and makes them inspectable.
+
+:::caution[Open question]
+Today `official` is a boolean. Whether the sample catalog's fuller org and official scope ladder
+extends to event types is undecided.
+:::
+
+## Events: caught, caused, derived, scheduled
+
+An event's **origin** is one of four, none manufactured from a value flip (a transition is already
+two consecutive sample rows):
+
+1. **caught**: a component publishes a structured occurrence natively (an xAPI event, a webhook, an
+   SNMP trap), and a driver's emit maps it to its event type
+   ([an emit lands on any lane](/concepts/collection/#an-emit-lands-on-any-lane)). Built: it is
+   validated against `event_type` and landed under the same owner confinement and reject-not-project
+   as a metric.
+2. **caused**: we issued a [command](/concepts/telemetry/commands/), recorded as a `command-issued` event.
+   Built.
+3. **derived**: an event rule fuses signals into an operator-meaningful fact. Built for event rules:
+   a rule writes its fire event when it fires and its clear event when it clears, once per edge, in
+   the same transaction as the alarm transition ([alarms and actions](/concepts/health-and-alarms/alarms-actions/#the-event_rule)).
+4. **scheduled**: the clock fired a schedule. Nothing writes it: there is no clock, and no derivation rule turns a raw log line into a registered event.
+
+Raw log lines are a separate ingest lane, not events
+([ADR-0066](/developer/architecture/decisions/adr-0066/)): the
+component-only `log_line` table and the outpost-owned `outpost_log` self-log table
+([ADR-0079](/developer/architecture/decisions/adr-0079/)).
+
+## Storage
+
+The `event` row is the semantic-occurrence log and `event_type` its key catalog. An event carries the
+lineage columns that name what produced it (`source_event_id`, `source_log_line_id`,
+`derived_by_rule_id`), a flat `correlation_id` that threads a causal chain, and a nullable `alarm_id`:
+a rule's fire event names the alarm it opened and its clear event the alarm it resolved. The component
+and system event reads return the rule and the alarm on each such row. Layout and partitioning live on
+[storage](/developer/architecture/storage/).
+
+An event is born in a Postgres transaction on the record lane ([messaging](/developer/architecture/messaging/)). No change-data-capture publisher fans the committed row onto JetStream for action consumers.
+
+<SchemaTable
+  table="event"
+  notes={{
+    event_type_id: 'The registered key this occurrence asserts',
+    origin: 'How the event arrived: caught, caused, derived, or scheduled',
+    instance: 'The sub-entity the occurrence is about, when the owner is not enough',
+    source_event_id: 'Lineage: the parent event, when one event caused another',
+    source_log_line_id: 'Lineage: the raw log line a derivation rule promoted',
+    derived_by_rule_id: 'Lineage: the rule that did the deriving; NULL when the rule is deleted or the event was caught',
+    alarm_id: 'The alarm a rule\'s fire event opened or its clear event resolved; NULL for most events',
+    correlation_id: 'Threads the causal chain flat, across lineage hops',
+  }}
+/>
+
+<SchemaTable
+  table="event_type"
+  notes={{
+    payload_schema: 'The JSON Schema an occurrence of this key promises its attributes satisfy',
+    official: 'Shipped-canonical versus org-local; official rows are read-only',
+  }}
+/>
+
+## Limits today
+
+- **No log derivation or scheduled events.** A raw log line is never promoted to a registered event, and no clock writes `origin=scheduled` events. Tracked in [#410](https://github.com/hyperscaleav/omniglass/issues/410) and [#419](https://github.com/hyperscaleav/omniglass/issues/419).
+- **No CDC publisher.** A committed event is not fanned onto the bus by a change-data-capture publisher, so event consumers on the bus read no events from the record lane. Tracked in [#2611](https://github.com/hyperscaleav/omniglass/issues/2611).

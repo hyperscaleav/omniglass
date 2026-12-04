@@ -5,10 +5,10 @@ status: "Accepted"
 summary: "The variable member ships plaintext, typed inline against a `value_type` enum (no `variable_type` registry), on the secret owner arc; template scope, groups, the `$var:` consumer deferred"
 ---
 
-- **Date:** 2026-07-11 | **Status:** Accepted | **Pages:** [config, secrets, and variables](/architecture/variables/)
+- **Date:** 2026-07-11 | **Status:** Accepted | **Pages:** [config, secrets, and variables](/concepts/values/variables/)
 - **Decision:** The **variable** member of the trio ships its first slice: a typed, cascade-resolved **plaintext**
-  value owned on the exclusive arc and resolved most-specific-wins down the [cascade](/architecture/cascade/), with a
-  Variables directory and a per-component effective-variables panel, mirroring the [secret](/architecture/decisions/adr-0017/)
+  value owned on the exclusive arc and resolved most-specific-wins down the [cascade](/concepts/values/cascade/), with a
+  Variables directory and a per-component effective-variables panel, mirroring the [secret](/developer/architecture/decisions/adr-0017/)
   member minus crypto, masking, and the reveal. `variable:create,update` is granted to **operators** (delete stays
   admin and owner), the same split secret got. Three parts of the written design are deferred to keep the slice one
   vertical cut. First, **typing is inline**: a `value_type` enum (`string | int | float | bool | json`) on the row
@@ -19,7 +19,7 @@ summary: "The variable member ships plaintext, typed inline against a `value_typ
   and template scope plus cascade groups land together in [#184](https://github.com/hyperscaleav/omniglass/issues/184),
   because they touch the shared resolver once for both members. Third, the **`$var:` consumer** and the
   **secret-flagged** variable are deferred (the consumer has no live interpolation site yet, as with `$sec:`).
-- **Context:** The written [variables](/architecture/variables/) page sketched a `variable_type` registry and a
+- **Context:** The written [variables](/concepts/values/variables/) page sketched a `variable_type` registry and a
   shared config/variable cell carrying `observed_value` and `reconcile`. Building the member showed those belong to
   **config** (the declared-vs-observed member), not the free macro: a variable has no observed side. So `variable`
   shipped as its own single table, typed inline, and the page's Storage section is corrected to match. This diverges

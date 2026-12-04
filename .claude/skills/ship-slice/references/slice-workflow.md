@@ -6,7 +6,7 @@ through a fixed lifecycle so quality is a process, not a hope. When several rela
 as one approved body of work through an agent loop, the PR granularity changes (one rollup PR
 per approved definition) while this lifecycle holds inside each slice: see
 [feature loops](../../run-feature-loop/references/feature-loops.md) and
-[ADR-0074](https://docs.omniglass.hyperscaleav.com/architecture/decisions/adr-0074/).
+[ADR-0074](https://docs.omniglass.hyperscaleav.com/developer/architecture/decisions/adr-0074/).
 
 ## The lifecycle
 
@@ -16,7 +16,7 @@ per approved definition) while this lifecycle holds inside each slice: see
 | **Design** | read the capability's page, rebuilt or not yet (the docs are the spec); locate the seam; name the thin cut | the cut is explicit |
 | **Branch** | a git worktree off `origin/main` under `.claude/worktrees/`, never a commit on `main`; a `PreToolUse` hook in `.claude/settings.json` enforces this by blocking `git commit`, `merge`, `rebase`, and `push` while on `main`, and any force push to `main` from any branch | only after Define is approved |
 | **Build** | [test-first](../../contribute/references/test-driven.md): the failing test, then the feature, committing each increment. A slice cuts every entry point it touches, **API + CLI + UI**: the CLI command is generated from the OpenAPI (`make gen`); the UI view is built where the entity is live, or rendered as an honest stub where its backend does not exist yet | RED then GREEN; all three surfaces present (stub allowed) |
-| **Document** | the teaching [docs ship with it](../../contribute/references/docs-with-everything.md): the **architecture** page (the model) and, when the slice ships or changes an operator surface, its **operator guide** under `/operator/` or `/admin/` (the how-to); each page describing only what is built (a lifted `Limits today` bullet deleted), and a [decision-log](https://docs.omniglass.hyperscaleav.com/architecture/decisions/) entry for any divergence | docs in the same PR; limits current; divergence logged |
+| **Document** | the teaching [docs ship with it](../../contribute/references/docs-with-everything.md): the **architecture** page (the model) and, when the slice ships or changes an operator surface, its **operator guide** under `/user-guide/` or `/admin-guide/` (the how-to); each page describing only what is built (a lifted `Limits today` bullet deleted), and a [decision-log](https://docs.omniglass.hyperscaleav.com/developer/architecture/decisions/) entry for any divergence | docs in the same PR; limits current; divergence logged |
 | **Validate** | `make test` green (run fresh), `make gen` clean, no drift | green, fresh |
 | **Demo** | the feature recorded working, on the PR: a [terminal demo](demos.md) for CLI and API behavior, a walkthrough for a console flow, tagged in the PR body (`demo: <id>`) and recorded by the `run:demo` label, which writes its clip into the body | the tag and the clip, or `demo: none (<reason>)` |
 | **Review** | a reviewer pass over the diff, findings addressed; a security lens when it touches authz, secrets, the edge, or an invariant | findings cleared |
@@ -37,7 +37,7 @@ Not a vibe at each gate, a check:
   at review. The PreToolUse hook (`.claude/hooks/guard-main-branch.sh`) enforces the branch rule
   mechanically: `git commit`, `merge`, `rebase`, and `push` on `main`, and any force push
   targeting `main`, are blocked with a redirect message. The one carve-out is the [autopilot](../../autopilot/references/autopilot.md)
-  ([ADR-0138](https://docs.omniglass.hyperscaleav.com/architecture/decisions/adr-0138/)):
+  ([ADR-0138](https://docs.omniglass.hyperscaleav.com/developer/architecture/decisions/adr-0138/)):
   a slice it scopes for itself files the marked definition and proceeds, and the architect's
   approval is paid at the PR instead; what it may self-scope is bounded on that page.
 - **Tests are tiered and fresh.** Unit (pure, fast), integration (real Postgres via
@@ -48,7 +48,7 @@ Not a vibe at each gate, a check:
   architecture-of-record stays consistent, and any divergence is stated, never silent.
 - **Pages describe what is built.** A slice writes what it ships into its page as fact, deletes any
   `Limits today` bullet it lifts, and records any divergence from what a page said in the
-  [decision log](https://docs.omniglass.hyperscaleav.com/architecture/decisions/), the ADR numbered by the slice's issue (a decision on issue
+  [decision log](https://docs.omniglass.hyperscaleav.com/developer/architecture/decisions/), the ADR numbered by the slice's issue (a decision on issue
   #NNNN is ADR-NNNN). Each ADR is a new file of its own and renders as its own page, never an edit
   to the log page ([the decision log is one file per entry](../../contribute/references/docs-with-everything.md#the-decision-log-is-one-file-per-entry)).
   A plan written as fact is a drift bug.

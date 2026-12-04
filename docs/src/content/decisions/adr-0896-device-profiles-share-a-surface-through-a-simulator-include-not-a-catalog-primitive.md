@@ -6,7 +6,7 @@ summary: "A surface two simulated devices share (the Newtron panel's room and so
 refs: [896, 1266, 1360]
 ---
 
-- **Date:** 2026-11-02 | **Status:** Accepted | **Pages:** [simulation](/architecture/simulation/#the-catalog)
+- **Date:** 2026-11-02 | **Status:** Accepted | **Pages:** [simulation](/concepts/collection/simulation/#the-catalog)
 - **Decision:** (#896, agreed by the architect on #896 as option A.)
   1. **Share in the simulator, by `include:`.** A fragment under `sim/profiles/surfaces/` holds subjects and commands. An interface lists fragments in `include:`; `profile.LoadStoreFS` expands them ahead of the interface's own subjects and commands, before the profile is validated. An unknown fragment, two fragments defining one command or subject, or an interface restating a fragment's command or subject is a load error, so a copy cannot drift in beside the original.
   2. **No composition primitive in the product catalog.** What the processor and the panel share is a fact about what the simulated devices answer, not about what a product or driver is. The seed's products stay flat.

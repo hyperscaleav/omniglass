@@ -118,7 +118,7 @@ jobs:
             internal/mcp/catalog_gen.go \
             docs/src/content/docs/reference/cli/ \
             docs/src/content/docs/reference/mcp/ \
-            docs/src/content/docs/architecture/data-model.md \
+            docs/src/content/docs/developer/architecture/data-model.md \
             web/src/api/ \
             proto/og/v1/ \
             docs/src/generated/ \
