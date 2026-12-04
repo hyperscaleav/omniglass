@@ -190,9 +190,17 @@ func TestAProductsEndOfLifeReachesItsComponentsByInheritance(t *testing.T) {
 	if testing.Short() {
 		t.Skip("needs Postgres")
 	}
-	ctx, gw, _ := seedUniversity(t, 20, "", false, time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC))
+	ctx, gw, p := seedUniversity(t, 20, "", false, time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC))
 	all := scope.Set{All: true}
-	if err := gw.UpsertProductProperty(ctx, "boreal-edge-65", storage.ProductPropertySpec{PropertyTypeName: "end-of-life", DefaultValue: json.RawMessage(`"2031-03-31"`)}); err != nil {
+	r, err := scenario.ParseRole("main/classroom/class-display")
+	if err != nil {
+		t.Fatal(err)
+	}
+	display, ok := p.Pick(r)
+	if !ok {
+		t.Fatal("the plan places no classroom display")
+	}
+	if err := gw.UpsertProductProperty(ctx, display.Product, storage.ProductPropertySpec{PropertyTypeName: "end-of-life", DefaultValue: json.RawMessage(`"2031-03-31"`)}); err != nil {
 		t.Fatal(err)
 	}
 	one, two := "main-classroom-1-class-display-1", "main-classroom-2-class-display-1"

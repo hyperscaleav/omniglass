@@ -288,7 +288,11 @@ func TestUniversityDeclaresEveryPlacedProductsLifecycle(t *testing.T) {
 			t.Errorf("product %s carries no manufacturer warranty term: %+v", c.Name, pl)
 		}
 	}
-	proj, ok := p.ProductLife("boreal-beam-340")
+	hall, placed := p.Pick(Role{Archetype: "main", Standard: "auditorium", System: 1, Slot: "projection", N: 1})
+	if !placed {
+		t.Fatal("the plan places no projector in the first lecture hall")
+	}
+	proj, ok := p.ProductLife(hall.Product)
 	if !ok || proj.EndOfLife == "" || proj.EndOfLife >= "2026-12-04" || proj.EndOfSupport == "" || proj.EndOfSupport > proj.EndOfLife {
 		t.Errorf("the lecture hall projector's product life is %+v, want an end of support and an end of life before 2026-12-04", proj)
 	}
@@ -345,7 +349,7 @@ func TestValidateChecksTheLifecycleBlock(t *testing.T) {
 		"refresh_years":        func(m *Manifest) { m.Lifecycle.Standards[0].RefreshYears = 1 },
 		"warranty_years":       func(m *Manifest) { m.Lifecycle.Products[0].WarrantyYears = 0 },
 		"no warranty term for": func(m *Manifest) { m.Lifecycle.Products = m.Lifecycle.Products[1:] },
-		"places no product":    func(m *Manifest) { m.Lifecycle.Products[0].Product.Name = "boreal-edge-1000" },
+		"places no product":    func(m *Manifest) { m.Lifecycle.Products[0].Product.Name = "no-such-product" },
 		"end_of_life":          func(m *Manifest) { m.Lifecycle.Products[0].EndOfLife = "2025-13-01" },
 		"after its end of life": func(m *Manifest) {
 			m.Lifecycle.Products[0].EndOfSupport, m.Lifecycle.Products[0].EndOfLife = "2030-01-01", "2029-01-01"
