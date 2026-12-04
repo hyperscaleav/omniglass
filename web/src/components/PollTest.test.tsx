@@ -133,6 +133,17 @@ describe("PollTest", () => {
     expect(heard).toEqual([true]);
   });
 
+  it("says nothing once the card is gone while it waits on the probe", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => probeGate.clone());
+    const heard: boolean[] = [];
+    const view = mount({ autoRun: true, retry: { within: 2000, every: 30 }, onResult: (_p, o) => heard.push(o.ok) });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    view.unmount();
+    await new Promise((r) => setTimeout(r, 150));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(heard).toEqual([]);
+  });
+
   it("reports the gate once the wait runs out", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => probeGate.clone());
     const heard: boolean[] = [];

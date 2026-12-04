@@ -69,9 +69,11 @@ export default function PollTest(props: { endpoint: string; autoRun?: boolean; r
         props.onResult?.(poll, { ok: true, run });
         return;
       } catch (e) {
+        if (patience && !alive) return;
         const failure = classifyPollFailure(e);
         if (patience && alive && awaitsProbe(failure) && Date.now() < until) {
           await new Promise((r) => setTimeout(r, patience.every));
+          if (!alive) return;
           continue;
         }
         setResults(poll, { state: failure.kind, failure });
