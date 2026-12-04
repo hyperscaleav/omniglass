@@ -4,6 +4,7 @@ import {
   addressOf,
   changeWords,
   heldTotals,
+  historyTime,
   laneLabel,
   metricHistory,
   metricStats,
@@ -156,14 +157,27 @@ describe("propertyHistory", () => {
 
   it("lists every stretch newest first: when, from, to and how long it held", () => {
     expect(propertyHistory(spans)).toEqual([
-      { t: T0 + 57 * 60 * S, instance: "4", from: "off", to: "on", heldMs: 3 * 60 * S },
-      { t: T0, instance: "1", from: undefined, to: "on", heldMs: 60 * 60 * S },
-      { t: T0, instance: "4", from: undefined, to: "off", heldMs: 57 * 60 * S },
+      { t: T0 + 57 * 60 * S, instance: "4", from: "off", to: "on", heldMs: 3 * 60 * S, carried: false },
+      { t: T0, instance: "1", from: undefined, to: "on", heldMs: 60 * 60 * S, carried: false },
+      { t: T0, instance: "4", from: undefined, to: "off", heldMs: 57 * 60 * S, carried: false },
     ]);
   });
 
   it("keeps one instance when asked", () => {
     expect(propertyHistory(spans, "1")).toHaveLength(1);
+  });
+
+  it("marks a stretch carried in from before the range, which is no change", () => {
+    const rows = propertyHistory(spans, undefined, T0);
+    expect(rows.map((r) => r.carried)).toEqual([false, true, true]);
+  });
+});
+
+describe("historyTime", () => {
+  it("says the time to the second, with the day when it is not today", () => {
+    const now = new Date(2026, 11, 4, 9, 0, 0).getTime();
+    expect(historyTime(new Date(2026, 11, 4, 8, 59, 42).getTime(), now)).toMatch(/^0?8:59:42 AM$|^08:59:42$/);
+    expect(historyTime(new Date(2026, 11, 3, 23, 25, 11).getTime(), now)).toMatch(/^Dec 3, (11:25:11 PM|23:25:11)$/);
   });
 });
 

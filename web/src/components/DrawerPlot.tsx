@@ -245,7 +245,8 @@ export default function DrawerPlot(p: {
                     {([v, k]) => {
                       const y0 = (acc / b.total) * ALL_H;
                       acc += k;
-                      return <rect x={x(b.t0)} y={y0} width={Math.max(x(b.t1) - x(b.t0), 0.5)} height={(k / b.total) * ALL_H} style={{ fill: fill(v) }} />;
+                      // Half a pixel over the next bucket: adjacent buckets leave no seam.
+                      return <rect x={x(b.t0)} y={y0} width={Math.max(x(b.t1) - x(b.t0), 0.5) + 0.5} height={(k / b.total) * ALL_H} style={{ fill: fill(v) }} />;
                     }}
                   </For>
                 );

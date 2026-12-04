@@ -205,6 +205,10 @@ describe("a property with instances", () => {
     expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Time", "Outlet", "From", "To", "Held for"]);
     const first = within(table).getAllByTestId("history-row")[0];
     expect(within(first).getAllByRole("cell").map((c) => c.textContent).slice(1)).toEqual(["4", "off", "on", "3 min"]);
+    // Each outlet's first stretch was carried in from before the range: no change then.
+    const rows = within(table).getAllByTestId("history-row");
+    expect(within(rows[0]).getAllByRole("cell")[0].textContent).not.toBe("range start");
+    expect(within(rows[1]).getAllByRole("cell")[0].textContent).toBe("range start");
   });
 
   it("goes back to every outlet from one", async () => {

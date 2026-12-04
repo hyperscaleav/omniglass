@@ -9,7 +9,7 @@ import { Observed, ValueCell } from "./TelemetryValue";
 import SegmentedControl from "./ui/SegmentedControl";
 import { ActivityIcon, ToggleIcon } from "./icons";
 import { CursorProvider, createCursor } from "../lib/cursor";
-import { fmtCount, fmtTime } from "../lib/format";
+import { fmtCount } from "../lib/format";
 import { nounWords } from "../lib/instance_groups";
 import { instanceName } from "../lib/component_leaf";
 import { liveQuery } from "../lib/live";
@@ -28,6 +28,7 @@ import {
   SERIES_LIMIT,
   changeWords,
   heldTotals,
+  historyTime,
   laneLabel,
   metricHistory,
   metricStats,
@@ -140,7 +141,7 @@ export default function ValueDrawer(p: ValueDrawerProps): JSX.Element {
   const stats = createMemo(() => (many() ? undefined : metricStats(ownPoints())));
 
   const metricRows = createMemo(() => metricHistory(points(), many() ? undefined : (ownSeries() ?? "")).filter((r) => !many() || instances().includes(r.instance)));
-  const propRows = createMemo(() => propertyHistory(spans(), many() ? undefined : (ownSeries() ?? "")).filter((r) => !many() || instances().includes(r.instance)));
+  const propRows = createMemo(() => propertyHistory(spans(), many() ? undefined : (ownSeries() ?? ""), from()).filter((r) => !many() || instances().includes(r.instance)));
   const total = () => (metric() ? metricRows().length : propRows().length);
   const fmt = (v: unknown) => valueWords(v, row().unit);
   const dimRow = (instance: string) => !!hl() && hl() !== instance;
@@ -308,7 +309,8 @@ export default function ValueDrawer(p: ValueDrawerProps): JSX.Element {
                 <For each={propRows().slice(0, shown())} fallback={<EmptyRow cols={many() ? 5 : 4} pending={q.isPending} />}>
                   {(r) => (
                     <tr data-testid="history-row" class="transition-opacity" classList={{ "opacity-40": dimRow(r.instance) }}>
-                      <td class="text-xs text-muted">{fmtTime(new Date(r.t).toISOString())}</td>
+                      {/* A stretch carried in from before the range is no change. */}
+                      <td class="text-xs text-muted">{r.carried ? <span class="text-faint">range start</span> : historyTime(r.t, p.now)}</td>
                       <Show when={many()}><td class="font-data text-xs">{instanceName(r.instance)}</td></Show>
                       <td class="font-data text-xs text-muted">{r.from ?? "-"}</td>
                       <td class="font-data text-xs">{r.to}</td>
@@ -320,7 +322,7 @@ export default function ValueDrawer(p: ValueDrawerProps): JSX.Element {
                 <For each={metricRows().slice(0, shown())} fallback={<EmptyRow cols={many() ? 4 : 3} pending={q.isPending} />}>
                   {(r) => (
                     <tr data-testid="history-row" class="transition-opacity" classList={{ "opacity-40": dimRow(r.instance) }}>
-                      <td class="text-xs text-muted">{fmtTime(new Date(r.t).toISOString())}</td>
+                      <td class="text-xs text-muted">{historyTime(r.t, p.now)}</td>
                       <Show when={many()}><td class="font-data text-xs">{instanceName(r.instance)}</td></Show>
                       <td class="font-data text-xs">{fmt(r.value)}</td>
                       <td class="font-data text-xs text-muted">{changeWords(r.value, r.prev, row().unit)}</td>

@@ -23,14 +23,18 @@ export function niceStep(span: number, count: number): number {
 const exact = (v: number) => Number(v.toPrecision(12));
 
 // niceTicks is a value axis over [lo, hi]: whole steps from at or below lo
-// to at or above hi. A flat series is padded, so its line sits mid-axis.
+// to at or above hi. A flat series is padded, so its line sits mid-axis; a
+// series that never goes below zero never draws an axis below it (a count
+// of nothing reads 0 up, not -1 to 1).
 export function niceTicks(lo: number, hi: number, count = 4): number[] {
   if (!Number.isFinite(lo) || !Number.isFinite(hi)) return [];
+  const floor = lo >= 0;
   if (lo === hi) {
     const pad = Math.abs(lo) * 0.1 || 1;
     lo -= pad;
     hi += pad;
   }
+  if (floor) lo = Math.max(lo, 0);
   const step = niceStep(hi - lo, count);
   const start = Math.floor(lo / step + 1e-9);
   const end = Math.ceil(hi / step - 1e-9);

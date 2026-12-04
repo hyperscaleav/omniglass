@@ -14,6 +14,7 @@ import type { ValueSpan } from "./timeline_lanes";
 import { instanceName } from "./component_leaf";
 import { nounWords } from "./instance_groups";
 import { formatValue, unitGap } from "./value_format";
+import { fmtClock, fmtDay } from "./format";
 import { rangeKey, type TimeRange } from "./time_range";
 
 export const HISTORY_PAGE = 50;
@@ -127,16 +128,18 @@ export function metricHistory(by: ReadonlyMap<string, readonly Pt[]>, only?: str
   return out.sort((a, b) => b.t - a.t || a.instance.localeCompare(b.instance));
 }
 
-export type PropertyRow = { t: number; instance: string; from?: string; to: string; heldMs: number };
+export type PropertyRow = { t: number; instance: string; from?: string; to: string; heldMs: number; carried: boolean };
 
 // propertyHistory is every stretch of one value, newest first: when it
 // began, what it changed from (none for the range's first), and how long it
-// held (to the range's end, or now, for the last).
-export function propertyHistory(by: ReadonlyMap<string, readonly ValueSpan[]>, only?: string): PropertyRow[] {
+// held (to the range's end, or now, for the last). A first stretch starting
+// at the range's start (windowFrom) was carried in from before it: no change
+// happened then.
+export function propertyHistory(by: ReadonlyMap<string, readonly ValueSpan[]>, only?: string, windowFrom?: number): PropertyRow[] {
   const out: PropertyRow[] = [];
   for (const [instance, spans] of by) {
     if (only !== undefined && instance !== only) continue;
-    spans.forEach((s, i) => out.push({ t: s.from, instance, from: spans[i - 1]?.value, to: s.value, heldMs: s.to - s.from }));
+    spans.forEach((s, i) => out.push({ t: s.from, instance, from: spans[i - 1]?.value, to: s.value, heldMs: s.to - s.from, carried: i === 0 && windowFrom !== undefined && s.from <= windowFrom }));
   }
   return out.sort((a, b) => b.t - a.t || a.instance.localeCompare(b.instance));
 }
@@ -169,4 +172,12 @@ export function metricStats(pts: readonly Pt[]): { min: number; max: number; avg
   if (!pts.length) return undefined;
   const v = pts.map((p) => p.v);
   return { min: Math.min(...v), max: Math.max(...v), avg: v.reduce((a, b) => a + b, 0) / v.length, n: v.length };
+}
+
+// historyTime is a history row's time to the second (samples land seconds
+// apart), with its day when it is not today.
+export function historyTime(t: number, now: number): string {
+  const iso = new Date(t).toISOString();
+  const clock = fmtClock(iso, { seconds: true });
+  return new Date(t).toDateString() === new Date(now).toDateString() ? clock : `${fmtDay(iso, { local: true })}, ${clock}`;
 }

@@ -40,6 +40,11 @@ describe("niceTicks", () => {
     expect(t.at(-1)).toBeGreaterThan(1000);
   });
 
+  it("never runs a non-negative series below zero: a flat zero count reads 0 up", () => {
+    expect(niceTicks(0, 0, 4)).toEqual([0, 0.25, 0.5, 0.75, 1]);
+    expect(niceTicks(0.5, 0.5, 4)[0]).toBeGreaterThanOrEqual(0);
+  });
+
   it("gives nothing for a value that is not a number", () => {
     expect(niceTicks(Number.NaN, 1)).toEqual([]);
   });
