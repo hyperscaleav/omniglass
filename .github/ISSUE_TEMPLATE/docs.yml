@@ -36,7 +36,7 @@ body:
     id: acceptance
     attributes:
       label: Acceptance criteria
-      description: A checkbox list, one testable criterion per line (the docs lint suite green, the page's status badge, the build-log fragment, the screenshot ids).
+      description: A checkbox list, one testable criterion per line (the docs lint suite green, the screenshot ids).
       value: |
         - [ ] the docs lint suite is green
         - [ ]

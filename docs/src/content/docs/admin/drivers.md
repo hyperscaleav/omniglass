@@ -3,9 +3,6 @@ title: Drivers
 description: "The Drivers catalog: official rows read-only, admin-gated custom ones, attaching a driver to an endpoint, built-in and collected data, records and identity, and checking a spec."
 sidebar:
   order: 11
-  badge:
-    text: Built
-    variant: success
 ---
 
 **Catalog, under Components: Drivers** (`/drivers`, with `driver:read`, covered by every viewer's `*:read` floor)

@@ -3,9 +3,6 @@ title: Files and blobs
 description: "How files are built: a searchable file handle over a content-addressed blob store, behind the Storage Gateway."
 sidebar:
   order: 24
-  badge:
-    text: Partial
-    variant: note
 ---
 
 import SchemaTable from '../../../components/SchemaTable.astro';
@@ -49,29 +46,6 @@ never visible across installs. The default backend is `pgblobs`, a dedicated Pos
 keeps the single-binary story. A file delete frees its blob synchronously when nothing else
 references it.
 
-:::design[Alternate blob backends, tracked in #248]
-An S3-compatible object store for scale and a disk backend for local use, behind the same
-`blob.Store` seam. The handle and the hash are identical across backends. Chunking and streaming for
-very large blobs on `pgblobs` is open.
-:::
-
-:::design[Attachments, hash-refs from the signal lanes, and async GC, tracked in #242]
-Attaching a file to components or device types is not built. Nor are hash-refs from a large
-`log_line` body or a `collection.failed` raw payload (rows reference a hash, never inline bytes), nor
-the async mark-sweep GC that collects a blob only when no reference points at it and a grace floor has
-passed, coupled to retention.
-:::
-
-:::design[Tags on files, tracked in #191]
-A file binds [tags](/architecture/tags/) as a flat per-file set: the shared key vocabulary, with no
-cascade.
-:::
-
-:::design[Resource classification and clearance, tracked in #243]
-A lattice that subsumes the binary `sensitive` flag across files and secrets, and an external-user
-class that keeps an outside integrator from internal files.
-:::
-
 ## Storage
 
 <SchemaTable
@@ -88,3 +62,10 @@ class that keeps an outside integrator from internal files.
     sha256: 'The content address; dedup key across every referencing file',
   }}
 />
+
+## Limits today
+
+- **One blob backend.** Blobs live in the `pgblobs` Postgres table only; there is no S3-compatible or disk backend, and very large blobs are not chunked or streamed. Tracked in [#248](https://github.com/hyperscaleav/omniglass/issues/248).
+- **No attachments or hash-references.** A file cannot be attached to components or device types, and a large `log_line` body or `collection.failed` raw payload is stored inline rather than as a hash reference. There is no async garbage collection; a file delete frees its blob synchronously when nothing else references it. Tracked in [#242](https://github.com/hyperscaleav/omniglass/issues/242).
+- **No tags on files.** A file cannot bind tags. Tracked in [#191](https://github.com/hyperscaleav/omniglass/issues/191).
+- **Binary sensitivity only.** A file is either `sensitive` or not; there is no classification lattice or external-user class to keep an outside integrator from internal files. Tracked in [#243](https://github.com/hyperscaleav/omniglass/issues/243).

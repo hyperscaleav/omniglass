@@ -21,9 +21,6 @@ screenshots:
       - "[data-testid=alarm-strip]"
 sidebar:
   order: 3
-  badge:
-    text: Built
-    variant: success
 ---
 
 Omniglass serves the **Model Context Protocol** (MCP), so an AI agent you already use (Claude Code, or

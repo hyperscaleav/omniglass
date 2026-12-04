@@ -3,9 +3,6 @@ title: Identity and access
 description: "How identity and access are built: users and their credentials, roles and grants, and the two authorization layers, a permission on every route and ABAC scope injected by the Storage Gateway on every query."
 sidebar:
   order: 61
-  badge:
-    text: Partial
-    variant: note
 ---
 
 import SchemaTable from '../../../components/SchemaTable.astro';
@@ -94,11 +91,6 @@ and every call to the provider goes through the egress allow list. A sweep redee
 refresh token every `sso.recheck_minutes` (15 by default) and revokes the sessions and tokens made
 through it once the provider refuses. Owners keep password sign-in as break-glass.
 
-:::design[Identity provider provisioning and SAML, tracked in #2364 and #2365]
-A first sign-in provisions the person, and password sign-in can be reserved for owners (#2364); and
-SAML 2.0 is a second protocol beside OpenID Connect (#2365).
-:::
-
 Provider groups map to Omniglass user groups so scoped grants follow the directory
 ([#2363](https://github.com/hyperscaleav/omniglass/issues/2363)): a groups-claim value keyed by issuer
 maps to a `user_group` (`/user-groups/{group}/idp-mappings`, gated `user_group`). The sign-in and each
@@ -163,12 +155,7 @@ What an outpost's batch may write is then held at the gateway: every row lands o
 task collects for, under the [writer class](/architecture/storage/#every-key-has-one-writer) its keys
 admit.
 
-:::design[A bus credential of its own, tracked in #2616]
-Today the enrollment token doubles as the outpost's bus password. The target spends the token at the
-claim and issues a distinct bus credential (an nkey with a JWT carrying the outpost's subject
-permissions), so a leaked enrollment token cannot be replayed and re-enrolling cuts the old
-credential off.
-:::
+The enrollment token doubles as the outpost's bus password.
 
 ## Roles
 
@@ -214,14 +201,6 @@ grant a role above its own. `owner` is `>`, break-glass, and cannot be impersona
 A role row carries a namespace (`builtin` for the shipped five) and an `official` flag. Roles are
 read-only today: `GET /roles` (`role:read:admin`) lists them, and the console's role blade shows each
 against the permission universe, held versus missing.
-
-:::design[Custom-role management, tracked in #527]
-### Custom roles
-
-An admin creates an `official: false` role with a chosen permission set over the IAM API, inheriting
-from any role, and edits it on the same blade. An official role inherits only official roles. A
-custom role cannot take an official role's name, so `inherits: [viewer]` is never ambiguous.
-:::
 
 ### The permission universe, published per route
 
@@ -310,11 +289,7 @@ reads every permission stamp in the generated spec and fails on a resource regis
 gateway answers a set resolved for the wrong tier with a wiring error, a 500, never the 404 an empty
 grant would earn.
 
-:::design[The cross-tier modify actions and the group scope, tracked in #10]
-A location grant also renames, moves and deletes the systems and components placed in it, and a
-`group` scope reaches the members of an entity group, recomputed as membership changes. Today the
-modify actions stay on their own tier, and the schema refuses a `group` scope.
-:::
+The modify actions stay on their own tier, and the schema refuses a `group` scope.
 
 ### Install-wide authority is not fleet scope
 
@@ -592,8 +567,12 @@ The users, their grants and the roles; the patterns behind them are on
   }}
 />
 
-:::design[The permission cache, tracked in #527]
-The role index and each user's grants are cached in process and invalidated on change, with a bounded
-staleness and an in-transaction re-read for IAM writes, so the hot path does not read the database
-for authorization. Today grants are read on every request, which is always current.
-:::
+Grants are read on every request, so a change applies at the next call.
+
+## Limits today
+
+- **No custom roles.** Roles are the five built-in ones and are read-only; an admin cannot create or edit a role. Tracked in [#527](https://github.com/hyperscaleav/omniglass/issues/527).
+- **Outpost bus credential.** The enrollment token doubles as the outpost's bus password, so a leaked enrollment token can be replayed and re-enrolling does not cut the old credential off. Tracked in [#2616](https://github.com/hyperscaleav/omniglass/issues/2616).
+- **Single sign-on provisioning and protocols.** A first sign-in does not provision the person, password sign-in cannot be reserved for owners, and OpenID Connect is the only protocol (no SAML). Tracked in [#2364](https://github.com/hyperscaleav/omniglass/issues/2364) and [#2365](https://github.com/hyperscaleav/omniglass/issues/2365).
+- **Cross-tier modify actions and group scope.** A location grant does not rename, move or delete the systems and components placed in it, and there is no `group` scope. Tracked in [#10](https://github.com/hyperscaleav/omniglass/issues/10).
+- **No permission cache.** Authorization reads the role index and grants from the database on every request. Tracked in [#527](https://github.com/hyperscaleav/omniglass/issues/527).

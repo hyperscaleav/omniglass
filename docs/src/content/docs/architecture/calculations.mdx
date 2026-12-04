@@ -3,9 +3,6 @@ title: Calculations
 description: "How calc rules are built: a rule derives one key on each component or system it selects from aliased inputs folded by an expression, checked acyclic at write and run on a durable pending set."
 sidebar:
   order: 42
-  badge:
-    text: Partial
-    variant: note
 ---
 
 import SchemaTable from '../../../components/SchemaTable.astro';
@@ -25,9 +22,8 @@ Three rule families run server-side over typed samples, each its own table with 
   ([alarms and actions](/architecture/alarms-actions/#the-action_rule-when-a-message-is-sent)).
 
 Parsing a raw payload into samples is not a rule: it is a driver's job at the edge
-([collection](/architecture/collection/)). Reconciling one key reported by several sources is the key's
-fusion policy, not a calc ([fusion](/architecture/properties/#fusion)); a calc rule derives a **new**
-key.
+([collection](/architecture/collection/)). Several sources of one key land as source-tagged rows, not as a calc
+([properties](/architecture/properties/#limits-today)); a calc rule derives a **new** key.
 
 ## The calc rule
 
@@ -183,11 +179,7 @@ peak, and `count(rtt, .value > 50)` how many samples crossed 50.
   owner whose due time has passed. An empty window is a missing input.
 - **Preview** weighs a windowed input as a range read, so a windowed candidate previews fewer owners.
 
-:::design[The rest of windowed inputs, tracked in #1143]
-A sample's outcome (a lost probe) and `rate`, which need the observation model of #1063; windows on a
-system rule; the console's window field (a windowed rule is written from the CLI or the API today); a
-window cap derived from the key's declared cadence; and a backtest over the window.
-:::
+A windowed rule is written from the CLI or the API: the console has no window field. A window is set by hand, with no cap derived from the key's declared cadence, and a windowed rule has no backtest. A sample's outcome (a lost probe) and `rate` are not windowed inputs, and a system rule has no windows.
 
 ### System rules
 
@@ -208,9 +200,7 @@ A system with **no members** writes nothing and keeps its last calculated value;
 when (`no_members_since`), and the console flags the value as unsupported. A system-owned sample feeds
 no calc rule (system rules read their members).
 
-:::design[Event rules over a system's calculated value, tracked in #1002]
-Event rules judge component samples only, so a system rule's output cannot raise an alarm yet.
-:::
+Event rules judge component samples only, so a system rule's output cannot raise an alarm.
 
 ## State and preview
 
@@ -226,11 +216,6 @@ output and whether they differ, and what was missing. A candidate is checked as 
 rule that could not be saved is refused before it is. On a system with a member the caller may not read,
 an expression that could expose **one member's value** (`members[1].value.t`) is withheld, while one that
 reads each list only whole (`avg(t)`, `len(members)`) is previewed.
-
-:::design[More calc expressions, tracked in #1023]
-Per-input filters, a `worst` fold once property types declare an order, and a windowed `time_in_state`
-for service levels ([health](/architecture/health/)).
-:::
 
 ## Storage
 
@@ -276,3 +261,9 @@ pins a rule version is a later additive widening.
     window_due_at: 'When the oldest kept sample of a windowed input leaves its window',
   }}
 />
+
+## Limits today
+
+- **Windowed inputs are partial.** A window cannot read a sample's outcome (a lost probe) or `rate`, cannot sit on a system rule, has no console field, and has no cap derived from the key's cadence or a backtest. Tracked in [#1143](https://github.com/hyperscaleav/omniglass/issues/1143).
+- **A system rule cannot alarm.** Event rules judge component samples only, so a system rule's calculated value cannot raise an alarm. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002).
+- **Few calc expressions.** A calc rule has no per-input filters, no `worst` fold and no windowed `time_in_state`. Tracked in [#1023](https://github.com/hyperscaleav/omniglass/issues/1023).

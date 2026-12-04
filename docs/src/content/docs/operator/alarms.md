@@ -4,9 +4,6 @@ description: "An alarm's life on a component (raise, acknowledge, snooze, clear)
 sidebar:
   label: Alarms and health
   order: 4
-  badge:
-    text: Partial
-    variant: note
 walkthroughs:
   - id: find-a-cleared-alarm
 screenshots:
@@ -327,11 +324,10 @@ Once, in order, on a real system:
    degraded, with the edge at the moment the alarm went up rather than the moment you opened this page.
    That is the whole point: come back in three weeks and the answer is still exact.
 
-:::design[Target design, tracked in #1344 and #1345]
-An alarm runs a flow: remediate, wait, check again, and escalate only if the fix did not hold (#1344).
-Alarms sharing an owner, a tag or a correlation roll up by location into one dispatch (#1345).
-:::
-
 An alarm storm behind one dead switch already pages once: the alarms of everything that depends on the
 switch are its consequences, grouped under it and written suppressed
 ([a parent's outage explains its dependents' alarms](/architecture/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)).
+
+## Limits today
+
+- **No remediation flow or rollup.** An alarm notifies through its action rules but does not run a flow (remediate, wait, check again, escalate), and alarms sharing an owner, a tag or a correlation are not rolled up by location into one dispatch. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344) and [#1345](https://github.com/hyperscaleav/omniglass/issues/1345).

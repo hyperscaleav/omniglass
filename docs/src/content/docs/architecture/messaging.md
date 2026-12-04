@@ -3,9 +3,6 @@ title: Messaging
 description: "The bus between the server and its outposts: the subject grammar and its grants, the telemetry stream and how a batch lands once, the loss ratio that accounts for every item, and the figures the server measures itself by."
 sidebar:
   order: 34
-  badge:
-    text: Partial
-    variant: note
 ---
 
 Omniglass has two typed contracts. The [public API](/architecture/api/) is HTTP. This page is the
@@ -47,11 +44,6 @@ The push lane, `og.v1.api.telemetry`, sits in a segment of its own rather than u
 publishes there for `POST /telemetry:push` (whose route already checked the caller's scope) and for
 `POST /webhooks/{token}`, and the consumer believes the owner a batch names only because of the
 subject it arrived on. A batch on an outpost's subject that names an owner is refused.
-
-:::design[Per-tenant NATS accounts, tracked in #529]
-One NATS account per tenant, the same boundary as one database per tenant
-([identity and access](/architecture/identity-access/)).
-:::
 
 ## The ingest paths
 
@@ -188,11 +180,9 @@ sum), and a boot whose gaps could still fill reads **unsettled**, with no ratio.
 `omniglass lab measure` prints the table ([lab](/developer/lab/#reading-the-delivery-table)), and
 [Platform health](/operator/platform-health/#where-work-is-lost) reads the same hops live.
 
-:::design[A killed boot's unshipped tail, tracked in #1733]
 An outpost's spool is memory, so an outpost that restarts with batches in it loses them, and nothing
 that landed says how many items they held. The read names such a boot's unshipped tail beside the
 table; counting it on the outpost hop is not built.
-:::
 
 ## The pipeline, end to end
 
@@ -221,30 +211,9 @@ The edge parses a device's answer into samples, so no raw payload crosses the bu
 ([collection](/architecture/collection/)). The ingest lanes confine each group to the outpost's own
 tasks and land it; the landing transaction evaluates the event rules that read the batch's keys and
 marks pending the calc rules it feeds. Everything downstream of the store runs on the server's ticks
-([workers](/architecture/workers/)).
-
-:::design[Two lanes, one bus, tracked in #2611]
-
-## Two lanes, one bus
-
-The target splits traffic by what is moving:
-
-- **The data lane carries samples on the bus.** Untrusted publishers (an outpost, a webhook sender)
-  publish to a raw ingress subject; an **admission consumer** owner-confines each sample and
-  republishes the confined ones, original `Nats-Msg-Id` kept, to a **trusted** stream. Trusted server
-  producers (calc output, a command's intended write) publish to the trusted stream directly. The rule
-  engine reads the trusted stream live, and a **persistence consumer** sinks it into the sample
-  tables asynchronously, so a slow sink holds up only the durable copy, never the live signal.
-  Confinement happens before evaluation: a forged owner is dropped before it can open an alarm.
-- **The record lane is Postgres first, then CDC.** Events, alarms, actions and operator writes are
-  born in a Postgres transaction. A leader-elected **CDC publisher** reads committed changes off the
-  WAL through a replication slot (ensured in the boot phase, never a migration) and publishes each to
-  JetStream for the action, reconcile and projection consumers, at least once with an idempotency key
-  per change. No dual write and no `LISTEN`/`NOTIFY` fan-out.
-
-Today one stream's ingest lanes do admission and persistence inline, and the record lane's work runs
-on ticks over Postgres rows ([ADR-0618](/architecture/decisions/#adr-0618-notifications-are-postgres-rows-drained-by-a-server-tick-not-cdc-to-a-jetstream-sender)).
-:::
+([workers](/architecture/workers/)). One stream's ingest lanes do admission and persistence inline,
+and the record lane's work runs on ticks over Postgres rows
+([ADR-0618](/architecture/decisions/#adr-0618-notifications-are-postgres-rows-drained-by-a-server-tick-not-cdc-to-a-jetstream-sender)).
 
 ## Measuring the pipeline
 
@@ -303,13 +272,13 @@ system whose health recomputed, which an alarm's raise or clear, a slot or a mem
 when it changed
 ([ADR-2731](/architecture/decisions/#adr-2731-the-console-follows-state-over-its-one-live-stream-and-polling-is-guarded-out)).
 
-:::design[Derived rows and collection changes on the live stream, tracked in #1830 and #2732]
 The tail carries what the ingest lanes land and the entity changes a health recompute names. Rows a
-calc or event rule derives, and a change to a scoped collection (a list page's), are not on it yet.
-:::
+calc or event rule derives, and a change to a scoped collection (a list page's), are not on it.
 
-:::design[The JetStream KV and object store, tracked in #529]
-**KV** for config, distributed locks and leader election, and the user and permission cache;
-**object store** for internal artifacts. User files stay on the
-[blob store](/architecture/files/).
-:::
+## Limits today
+
+- **One NATS account.** The bus is one NATS account, not one per tenant. Tracked in [#529](https://github.com/hyperscaleav/omniglass/issues/529).
+- **Unshipped tail is uncounted.** Counting a killed boot's unshipped tail on the outpost hop is not built; the read names the boot but not how many items it held. Tracked in [#1733](https://github.com/hyperscaleav/omniglass/issues/1733).
+- **Ingest is inline.** One stream's ingest lanes do admission and persistence inline, and the record lane runs on ticks over Postgres rows, with no admission consumer, persistence consumer or CDC publisher. Tracked in [#2611](https://github.com/hyperscaleav/omniglass/issues/2611).
+- **The live tail is partial.** The live stream does not carry rows a calc or event rule derives, or a change to a scoped collection such as a list page's. Tracked in [#1830](https://github.com/hyperscaleav/omniglass/issues/1830) and [#2732](https://github.com/hyperscaleav/omniglass/issues/2732).
+- **No JetStream KV or object store.** Config, locks, leader election and the permission cache do not use the JetStream KV or object store. Tracked in [#529](https://github.com/hyperscaleav/omniglass/issues/529).

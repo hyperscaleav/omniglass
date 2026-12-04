@@ -3,9 +3,6 @@ title: Events
 description: "How events are built: our assertion that something happened, the event_type catalog, and the four ways an event arrives."
 sidebar:
   order: 22
-  badge:
-    text: Partial
-    variant: note
 ---
 
 import SchemaTable from '../../../components/SchemaTable.astro';
@@ -46,12 +43,7 @@ two consecutive sample rows):
 3. **derived**: an event rule fuses signals into an operator-meaningful fact. Built for event rules:
    a rule writes its fire event when it fires and its clear event when it clears, once per edge, in
    the same transaction as the alarm transition ([alarms and actions](/architecture/alarms-actions/#the-event_rule)).
-4. **scheduled**: the clock fired a schedule.
-
-:::design[Log derivation and the scheduled producer, tracked in #410 and #419]
-Derivation rules that turn a raw log line into a registered event, and the clock that writes
-`origin=scheduled` events (a leader-elected singleton), are not built.
-:::
+4. **scheduled**: the clock fired a schedule. Nothing writes it: there is no clock, and no derivation rule turns a raw log line into a registered event.
 
 Raw log lines are a separate ingest lane, not events
 ([ADR-0066](/architecture/decisions/#adr-0066-logs-are-a-raw-ingest-lane-not-events)): the
@@ -67,11 +59,7 @@ a rule's fire event names the alarm it opened and its clear event the alarm it r
 and system event reads return the rule and the alarm on each such row. Layout and partitioning live on
 [storage](/architecture/storage/).
 
-:::design[The CDC publisher for event consumers, tracked in #2611]
-An event is born in a Postgres transaction on the record lane, and a change-data-capture publisher
-would fan the committed row onto JetStream for the action consumers, with no dual write
-([messaging](/architecture/messaging/)). The publisher is not built.
-:::
+An event is born in a Postgres transaction on the record lane ([messaging](/architecture/messaging/)). No change-data-capture publisher fans the committed row onto JetStream for action consumers.
 
 <SchemaTable
   table="event"
@@ -94,3 +82,8 @@ would fan the committed row onto JetStream for the action consumers, with no dua
     official: 'Shipped-canonical versus org-local; official rows are read-only',
   }}
 />
+
+## Limits today
+
+- **No log derivation or scheduled events.** A raw log line is never promoted to a registered event, and no clock writes `origin=scheduled` events. Tracked in [#410](https://github.com/hyperscaleav/omniglass/issues/410) and [#419](https://github.com/hyperscaleav/omniglass/issues/419).
+- **No CDC publisher.** A committed event is not fanned onto the bus by a change-data-capture publisher, so event consumers on the bus read no events from the record lane. Tracked in [#2611](https://github.com/hyperscaleav/omniglass/issues/2611).

@@ -4,9 +4,6 @@ description: "The words Omniglass is built on, in the order the data travels: th
 sidebar:
   label: The model
   order: 2
-  badge:
-    text: Partial
-    variant: note
 ---
 
 Every monitoring system has the same shape: **collect, evaluate, raise, act, and see it the whole
@@ -29,11 +26,6 @@ The **fleet** is everything an install manages.
 
 The products, vendors, types and drivers the fleet is typed by are the **catalog**: Omniglass ships
 one, and an admin extends it.
-
-:::design[Target design, tracked in #876, #877 and #879]
-Every system has a location, which bounds where its components sit (#876, #877), and a system can
-group other systems, such as a divisible hall and the rooms it splits into (#879).
-:::
 
 ## Collecting
 
@@ -70,22 +62,12 @@ worst of everything in it. A system's health is one of four values:
 
 Every change of health is recorded, so a system's health has a history.
 
-:::design[Target design, tracked in #1002]
-An event rule can also judge a system's own values, such as a calc rule's result, so an alarm can
-be raised on the system rather than only on one of its components.
-:::
-
 ## Acting
 
 An **action rule** decides when a **notification** about an alarm is sent and to which
 **notification targets**: a webhook, a mailbox, a user group or a person. A **command** is an
 instruction sent to a component (power on, select an input), typed by a **command type**, with its
 outcome recorded.
-
-:::design[Target design, tracked in #1344 and #1345]
-A flow runs on an alarm: remediate, wait, check again, escalate only if the fix did not hold (#1344).
-And alarms sharing an owner or a tag roll up by location into one dispatch (#1345).
-:::
 
 An alarm storm behind one dead switch pages once already: the dependency graph makes every alarm it
 causes downstream a consequence of the switch's outage, grouped under it and never paged on its own.
@@ -100,5 +82,11 @@ every component in it. A **tag** is an operator's key and value on anything in t
 Who may see and do what is two layers: a **role** grants permissions to a **user** or a **user
 group**, and the grant is scoped to part of the fleet. Every privileged action writes an **audit
 event**.
+
+## Limits today
+
+- **Systems are not grouped.** A system does not group other systems, such as a divisible hall and the rooms it splits into. Tracked in [#879](https://github.com/hyperscaleav/omniglass/issues/879).
+- **Event rules judge components only.** An event rule does not judge a system's own values, such as a calc rule's result, so an alarm is raised on a component and not on the system itself. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002).
+- **No remediation flow or rollup.** An alarm does not run a flow (remediate, wait, check again, escalate), and alarms sharing an owner or a tag are not rolled up by location into one dispatch. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344) and [#1345](https://github.com/hyperscaleav/omniglass/issues/1345).
 
 Next: [your first ten minutes](/start/first-ten-minutes/), on a lab with a simulated fleet.

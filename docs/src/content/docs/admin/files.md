@@ -3,9 +3,6 @@ title: Files
 description: "The Files directory under Values: upload, find, download, and delete the opaque bytes kept with a fleet, deduplicated and content-addressed, with a sensitive tier for confidential ones."
 sidebar:
   order: 6
-  badge:
-    text: Built
-    variant: success
 screenshots:
   - id: files
     path: /web/files

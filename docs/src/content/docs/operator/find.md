@@ -4,9 +4,6 @@ description: "The command palette (Ctrl-K or Cmd-K): type a name and jump to the
 sidebar:
   label: Find anything
   order: 11
-  badge:
-    text: Built
-    variant: success
 screenshots:
   - id: palette-find
     path: /web/explore

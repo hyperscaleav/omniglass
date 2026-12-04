@@ -182,8 +182,6 @@ func TestCheckInvocationRejectsDoubledSegments(t *testing.T) {
 // reference is excluded because it cannot drift.
 var docsCommandExcluded = map[string]bool{
 	"decisions.md": true,
-	"build-log.md": true,
-	"status.mdx":   true,
 }
 
 func TestDocsOnlyNameRealCommands(t *testing.T) {

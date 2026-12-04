@@ -9,20 +9,20 @@ sidebar:
   order: 3
 ---
 
-The pages are written in the present tense as the **target design**, and each rebuilt page carries a
-status badge that says how much of it is built ([implementation status](/architecture/status/)). Neither
-axis carries **history**: why a call was made, when it was reversed, or why the shipped code differs from
-the page that describes it. That is what this log is for.
+The pages describe what Omniglass does today
+([ADR-3115](#adr-3115-the-docs-describe-only-what-is-built)). They carry no **history**: why a call was
+made, when it was reversed, or why the shipped code differs from what an earlier page said. That is what
+this log is for.
 
-A page tells you what the design **is** and how much is built. This log tells you how it **got there**:
+A page tells you what **is** built. This log tells you how it **got there**:
 the decisions that bind the design, the ones that were reversed in the open, and the points where the
 implementation has deliberately (or accidentally) drifted from the prose. It is the project's
 architecture decision record (ADR), kept lightweight and append-only.
 
 ## How it works
 
-- **One entry per decision** that reverses a prior call, settles an [open question](/architecture/status/),
-  or records a point where the build diverges from a page's present-tense design.
+- **One entry per decision** that reverses a prior call, settles an open question,
+  or records a point where the build diverges from what a page said.
 - Each entry carries a **date**, a **status** (`Proposed`, `Accepted`, `Resolved`, or `Superseded`), the **decision**
   in one line, the **context** that forced it, and the **page(s)** it touches.
 - A **divergence** entry is the partner of a page's inline note: the page says what is true *now*, this

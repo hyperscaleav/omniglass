@@ -4,9 +4,6 @@ description: "Explore: every location in the fleet as one outline, and the detai
 sidebar:
   label: Explore the fleet
   order: 2
-  badge:
-    text: Partial
-    variant: note
 screenshots:
   # The component is reached the way an operator reaches it: from the
   # degraded Hall's view (the headquarters' auditorium, where the training
@@ -302,12 +299,6 @@ sit, and only what you hold the create permission for.
 
 Everything on the page is already filtered to [your scope](#scope). Health values here are a
 glance; monitoring lives on the detail views.
-
-:::design[Target design, tracked in #1833 and #1830]
-A **dashboard** owns a chosen part of the fleet: a grid of widgets you drag and resize (#1833), each
-reading through one scoped binding that streams its live tail (#1830). Choosing a scope is the
-dashboard's job, which is why the outline's filter has no location facet.
-:::
 
 ## One view per system
 
@@ -652,3 +643,7 @@ its outpost, never the whole fleet, and stops while the browser tab is hidden.
 The page shows only what you can read. Without system read access you see the location
 tree with no contents; with no fleet access at all you see an empty page, not an error.
 An out-of-scope root is absent.
+
+## Limits today
+
+- **No dashboards.** The fleet page is the one view of your scope; there is no grid of draggable widgets you choose a part of the fleet for, and no scoped live-tail binding behind one. Tracked in [#1833](https://github.com/hyperscaleav/omniglass/issues/1833) and [#1830](https://github.com/hyperscaleav/omniglass/issues/1830).

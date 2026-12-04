@@ -3,9 +3,6 @@ title: Events
 description: "The Events catalog and the occurrences behind it: the canonical happening names, the payload schema an entry can carry, and the four-way origin vocabulary an occurrence records."
 sidebar:
   order: 13
-  badge:
-    text: Partial
-    variant: note
 ---
 
 import SeededSet from '../../../components/SeededSet.astro';
@@ -94,15 +91,13 @@ writers:
   it fires and its clear event when it clears, once per edge, naming the rule and carrying the alarm
   it opened or resolved.
 
-:::design[Target design, tracked in #410 and #419]
-Two producers complete the vocabulary. A derivation rule turns a raw log line into a registered
-**derived** event (#410), and the clock writes a **scheduled** event each time a schedule fires
-(#419), so an action subscribes to a schedule the same way it subscribes to any other event.
-:::
-
 A component's detail carries an **Events** panel reading its recent occurrences, newest first
 over the last 24 hours; the same read is `GET /components/{name}/events`, gated by
 `component:read`, and a component outside your read scope is a non-disclosing 404.
 
 From the CLI, the catalog is `omniglass event-type list|get|create|update|delete`, and the
 occurrence read is `omniglass component event list` (see the [CLI reference](/reference/cli/)).
+
+## Limits today
+
+- **Two event producers are missing.** No derivation rule turns a raw log line into a registered derived event, and the clock writes no scheduled event when a schedule fires, so an action cannot subscribe to a schedule. Tracked in [#410](https://github.com/hyperscaleav/omniglass/issues/410) and [#419](https://github.com/hyperscaleav/omniglass/issues/419).

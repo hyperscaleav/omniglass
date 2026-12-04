@@ -1,13 +1,13 @@
 ---
 name: docs-audit
-description: The periodic fan-out audit of the docs corpus against the code, catching the semantic drift no lint can see (inverted claims, stale arguments, missing surfaces, lagging badges). Run quarterly or before a release tag; the output lands as GitHub issues, never as a file merged to main.
+description: The periodic fan-out audit of the docs corpus against the code, catching the semantic drift no lint can see (inverted claims, stale arguments, missing surfaces, stale limits). Run quarterly or before a release tag; the output lands as GitHub issues, never as a file merged to main.
 ---
 
 # Docs audit
 
 The lint suite (`internal/docslint`, the CLI docs guard) catches identifier drift: a
-retired noun, a phantom route or permission or column, a wrong flag, a badge that
-disagrees with its fences. It cannot catch **semantic** drift: a claim the code inverted
+retired noun, a phantom route or permission or column, a wrong flag, a status badge or
+design fence (the site describes only what is built, ADR-3115). It cannot catch **semantic** drift: a claim the code inverted
 (the audit's canonical case: "alarms never write samples" after a health slice made them),
 an argument that stopped being true, a read surface a page forgot to mention, a
 capability that outgrew its page. That class needs a periodic human-shaped read, and the
@@ -25,16 +25,17 @@ corpus might have quietly inverted a premise. Not per-PR: that is what the lints
 
 ## The drift definition (use it verbatim)
 
-Architecture pages describe the target model, so documented-but-unbuilt is fine when a
-design fence or the badge says so. **"Drift" means one of:**
+Pages describe only what is built (ADR-3115), so documented-but-unbuilt is drift, except as a
+`Limits today` bullet that names the gap and its issue. **"Drift" means one of:**
 
 - the code does something different from the prose with no divergence note;
-- a built capability sits behind a `Design` badge or inside a design fence;
+- the prose describes a capability that is not built (a plan written as fact);
+- a `Limits today` bullet names a limit the code has since lifted;
 - the prose uses vocabulary the code retired;
 - a claim names a test, route, command, column, or file that does not exist.
 
 (The last two classes are lint-covered now; the audit re-checks them only where a lint
-is allowlisted, exempt, or fenced. The first two are the audit's real work.)
+is allowlisted or exempt. The first two are the audit's real work.)
 
 ## Procedure: the fan-out
 
@@ -65,7 +66,7 @@ lighter pass: only the built-today notes and any claim of existence are checked.
 
 ## The output shape (six sections, as the 2026-07-30 audit ran them)
 
-1. **Where the implementation actually is**: the snapshot (page/badge census, table and
+1. **Where the implementation actually is**: the snapshot (page census, `Limits today` count, table and
    route and command counts, the mature-vs-thin map).
 2. **Cross-cutting drift themes**: the classes, not the instances.
 3. **Page-by-page verdicts**: one row per page, verdict plus the one-line reason.

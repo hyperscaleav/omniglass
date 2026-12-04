@@ -6,9 +6,8 @@ description: A feature is not done until the docs that teach it ship in the same
 Omniglass ships its documentation *as part of the product*. The docs are not an
 afterthought in a separate wiki; they are Astro Starlight content under `docs/`, compiled
 to a static site and published at docs.omniglass.hyperscaleav.com (and, in time, embedded
-into the Go binary to serve at `/docs`). The architecture is
-published ahead of the code, so the design is visible (and reviewable) before, or
-alongside, the feature that implements it.
+into the Go binary to serve at `/docs`). The pages describe what Omniglass does today; a
+plan lives in its GitHub issue until it ships.
 
 ## The rule
 
@@ -32,8 +31,8 @@ The suite covers vocabulary (retired identifiers must not appear in current-tens
 prose, in the docs, the operator strings, and the generated OpenAPI descriptions),
 the decision log's format, routes and permissions (both checked against the generated
 spec, permissions in both directions), make targets, env vars, file paths, and
-table.column references (against the generated schema facts), plus the badge-fence
-coverage check and the docs-command-and-flag guard in `internal/cli`. The semantic
+table.column references (against the generated schema facts), plus the built-only check
+(no status badge, no design fence) and the docs-command-and-flag guard in `internal/cli`. The semantic
 drift no lint can see gets the periodic `/docs-audit` pass (#429).
 
 A worked example of the rule: the collection page's per-transport probe table (each transport's
@@ -55,10 +54,9 @@ one is a generator change that adds its entry in the same PR:
 - **Developer** (`/developer/`): the API, the CLI, agents and MCP, the lab and PR previews, and
   contributing.
 - **Deployment** (`/deployment/`): installing Omniglass and running it in production.
-- **Architecture** (`/architecture/`): how it is built, one page per subsystem, badged; the
-  architecture of record, where each official term is defined once and not redefined, with the [implementation status](/architecture/status/) grid, the
-  [roadmap](/architecture/roadmap/), the [decision log](/architecture/decisions/) and the
-  [build log](/architecture/build-log/).
+- **Architecture** (`/architecture/`): how it is built, one page per subsystem; the
+  architecture of record, where each official term is defined once and not redefined, with the
+  [roadmap](/architecture/roadmap/) and the [decision log](/architecture/decisions/).
 - **Reference** (`/reference/`): generated, never hand-written: the
   [glossary](/reference/glossary/), the [CLI](/reference/cli/), the [MCP tools](/reference/mcp/)
   and the API.
@@ -66,8 +64,7 @@ one is a generator change that adds its entry in the same PR:
 **A slice that ships or changes a user-facing surface updates the page for whoever does the task in
 the same PR**, not just the architecture page: the architecture page says how the surface is built,
 the audience page says how to use it. Until a section is rebuilt, its old pages (under **Being
-rebuilt** in the sidebar: `/guides/`, `/contributing/` and the unbadged `/architecture/` pages, which
-set `sidebar.hidden` so the Architecture section lists only rebuilt pages) are where that update
+rebuilt** in the sidebar: `/contributing/`) are where that update
 goes; the section's PR deletes them and their sidebar entries.
 
 A word an operator or an admin reads (an entity, a nav label, a health value) is a row in
@@ -85,53 +82,39 @@ So a feature that adds an operator surface usually touches two homes: the **Arch
 page (the model) and the audience section's page (the how-to). A purely internal change
 touches neither and states its one-line justification in the PR body.
 
-## Status moves with the code
+## Pages describe what is built
 
-:::note[The site is being rebuilt]
-The docs site is being rebuilt by audience, section by section, in the vocabulary's words
-([ADR-2087.2](/architecture/decisions/#adr-20872-the-docs-site-is-rebuilt-by-audience-the-old-pages-leave-as-their-section-lands)). The rebuilt pages carry the status badges. The pages that predate
-the rebuild carry none: each stays the reference for its capability, kept true when a slice falsifies it,
-until its section is rebuilt and the section's PR deletes it. Git is their history.
-:::
+A page states what Omniglass does today, in the present tense
+([ADR-3115](/architecture/decisions/#adr-3115-the-docs-describe-only-what-is-built)). A plan is not
+written into a page, not even marked off as future: it lives in its GitHub epic or issue, and the
+[roadmap](/architecture/roadmap/) indexes the epics. The docs lint suite fails a page that carries a
+status badge or a `:::design` fence, the two devices the site used to keep target design beside
+built fact.
 
-The rebuilt pages are written in the present tense as the **target design**, so build status is
-carried *alongside* the prose, not woven into it, and keeping it current is part of docs-with-everything.
-A slice that advances a rebuilt page updates three surfaces in the **same PR**:
+Where the build falls short in a way a reader would hit (a cap, a capability they would reasonably
+expect, a security caveat, a manual step), the page says so plainly, in a `Limits today` section at
+its end, one bullet per limit, each linking the issue that tracks lifting it:
 
-- the page's **status badge** moves to its new floor (`Design` to `Partial` to `Built`), which the live
-  grid on [implementation status](/architecture/status/) reads directly, so the grid never lies;
-- the [build log](/architecture/build-log/) gains the slice's entry, a new file of its own
-  ([one file per entry](#the-logs-are-one-file-per-entry)); and
-- if the shipped code **diverges** from a page's design, the page carries an inline note and a
-  [decision-log](/architecture/decisions/) entry (an ADR) lands in the same PR.
+```markdown
+## Limits today
 
-Forward-looking intent that is not yet a slice lives in a GitHub epic and is indexed on the
-[roadmap](/architecture/roadmap/); it is not written into a page as if built. This is the contract that
-keeps the published design describing what exists: a built capability never sits behind a `Design` badge,
-and a divergence is never silent.
+- **One reply per worklist.** An outpost's whole worklist travels in one bus reply, so `max_payload`
+  (1 MB) caps how much one outpost can run. Tracked in [#2606](https://github.com/hyperscaleav/omniglass/issues/2606).
+```
 
-### The logs are one file per entry
+A slice that lifts a limit deletes its bullet in the same PR, and a slice that ships a capability
+writes it into the page as fact. If the shipped code **diverges** from what a page says, the page is
+corrected and a [decision-log](/architecture/decisions/) entry (an ADR) lands in the same PR. What
+shipped, PR by PR, is the [release notes](https://github.com/hyperscaleav/omniglass/releases), not a
+page.
 
-Nearly every PR adds a build-log entry and many add an ADR, so while each log was one page that every
-PR appended to, any two open PRs conflicted at the same line. The [build log](/architecture/build-log/)
-and the [decision log](/architecture/decisions/) are instead **fragment directories**: each entry is its
-own file, the page holds none, and the docs build splices the entries into the page where a directive sits
-(`::build-log`, `::decision-index`, `::decision-log`), rendered by `docs/src/plugins/fragments.mjs`. Two PRs
-adding entries add two files.
+### The decision log is one file per entry
 
-- **A build-log entry** is `docs/src/content/build-log/<YYYY-MM-DD>-<slug>.md`, named for the day it lands
-  (entries of one day order by slug). Its frontmatter is the heading and the references, and its body is the
-  entry's prose:
-
-  ```markdown
-  ---
-  title: "The thing that landed, said as an outcome (#1234)"
-  date: 2026-10-24
-  refs: [1234]
-  ---
-
-  What shipped, how it is proven, and what was deferred where.
-  ```
+Many PRs add an ADR, so while the decision log was one page that every PR appended to, any two open PRs
+conflicted at the same line. The [decision log](/architecture/decisions/) is instead a **fragment
+directory**: each entry is its own file, the page holds none, and the docs build splices the entries into
+the page where a directive sits (`::decision-index`, `::decision-log`), rendered by
+`docs/src/plugins/fragments.mjs`. Two PRs adding decisions add two files.
 
 - **A decision** is `docs/src/content/decisions/adr-NNNN-<slug>.md`, its frontmatter the index row (title,
   date, status, summary, and `refs`) and its body the entry; the index table is generated from the files.
@@ -154,35 +137,9 @@ When you retitle an ADR, the build names the links to fix.
 The frontmatter is a small line grammar (a double-quoted or single-quoted string, a list of integers like
 `[1234]`, or a bare word), read identically by the docs build and by `internal/docslint`, which checks every
 entry's shape and fails an entry written into a log page instead of its own file. An entry body carries
-no headings of its own and no directive lines (`::screenshot`, `:::design`) outside a code fence: a
+no headings of its own and no directive lines (`::screenshot`) outside a code fence: a
 directive resolves against the page's frontmatter, and an entry has none. The adversarial-review
 anti-pattern catalog follows the same pattern, one file per entry under the skill's `references/anti-patterns/`.
-
-## The design fence
-
-A badge is page-granular, and a page is not one thing: most architecture pages mix built
-behavior with target design. The **design fence** marks the unbuilt part structurally, at
-the section where it lives, instead of a hand-written "still design" sentence at the top
-that rots when a slice ships:
-
-```markdown
-:::design[Target design, tracked in #434]
-The prose in here describes something that does not exist yet.
-:::
-```
-
-The fence renders as a visually distinct aside (dashed, purple, labeled), and its label
-**must name the issue or ADR that tracks the gap**; a fence with neither fails the docs
-build, so unbuilt prose always has an owner. To nest a normal aside inside a fence, give
-the fence more colons (`::::design` around a `:::note`), which is remark-directive's
-nesting rule.
-
-The fence is also the boundary the [docs lint suite](#the-rule) keys on
-(`internal/docslint`, the `Regions` split): the **vocabulary lint runs everywhere**,
-fenced or not, because future design must still be written in current nouns, while the
-**existence lints** (routes, permissions, tables, make targets, env vars, paths) run
-only outside a fence, where prose claims to describe something that exists. Building a fenced section
-means **deleting the fence in the same PR**, exactly like moving the badge.
 
 ## Screenshots are generated, not pasted
 

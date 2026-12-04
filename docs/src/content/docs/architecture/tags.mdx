@@ -3,9 +3,6 @@ title: Tags
 description: "How tags are built: a governed key vocabulary, per-entity value bindings, and union-on-key, shadow-on-value resolution down the cascade."
 sidebar:
   order: 20
-  badge:
-    text: Partial
-    variant: note
 ---
 
 import SchemaTable from '../../../components/SchemaTable.astro';
@@ -82,16 +79,6 @@ caller's `system:read`: a system the caller cannot read resolves the empty band 
 not exist does, so naming one never tells it the component is bound there
 ([ADR-3040](/architecture/decisions/#adr-3040-a-refusal-answers-a-row-outside-read-as-it-answers-no-row)).
 
-:::design[Binding through groups and onto templates, tracked in #184]
-A binding owned by a [group](/architecture/groups/) or a template, folded in by the shared cascade
-resolver, is not built.
-:::
-
-:::design[Binding onto a file, tracked in #191]
-A [file](/architecture/files/) is not on the structural arc and has no parent to cascade from, so it
-needs the flat, non-propagating form of the same key model.
-:::
-
 :::caution[Open question]
 Whether a key may carry a typed value (int, bool, date) and normalize values on input, so `Prod` and
 `prod ` resolve to one value. The enum was the first slice; the rest is deferred.
@@ -120,3 +107,8 @@ Both tables are built; the column mechanics render from the generated schema fac
     value: 'The bound value the cascade resolves',
   }}
 />
+
+## Limits today
+
+- **No binding through groups or templates.** A tag binding cannot be owned by a group or a template, so the shared cascade resolver folds in neither. Tracked in [#184](https://github.com/hyperscaleav/omniglass/issues/184).
+- **No tags on files.** A file is not on the structural arc and has no parent to cascade from, so a tag cannot be bound onto a file. Tracked in [#191](https://github.com/hyperscaleav/omniglass/issues/191).

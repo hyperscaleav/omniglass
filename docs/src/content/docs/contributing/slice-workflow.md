@@ -49,13 +49,12 @@ Not a vibe at each gate, a check:
   database-backed behavior, and a green claim is not evidence until the tier actually executed.
 - **Docs ship with the feature.** The page that teaches the concept lands in the same PR, the
   architecture-of-record stays consistent, and any divergence is stated, never silent.
-- **Status moves with the code.** A slice that advances a rebuilt page flips its **status badge** to the new
-  floor (`Design` to `Partial` to `Built`), adds the [build log](/architecture/build-log/) entry, and records any
-  divergence from the design both inline on the page and in the [decision log](/architecture/decisions/),
-  the ADR numbered by the slice's issue (a decision on issue #NNNN is ADR-NNNN).
-  Each log entry is a new file of its own, never an edit to the log page
-  ([the logs are fragment directories](/contributing/docs-with-everything/#the-logs-are-one-file-per-entry)).
-  A built capability behind a `Design` badge is a drift bug.
+- **Pages describe what is built.** A slice writes what it ships into its page as fact, deletes any
+  `Limits today` bullet it lifts, and records any divergence from what a page said in the
+  [decision log](/architecture/decisions/), the ADR numbered by the slice's issue (a decision on issue
+  #NNNN is ADR-NNNN). Each ADR is a new file of its own, never an edit to the log page
+  ([the decision log is a fragment directory](/contributing/docs-with-everything/#the-decision-log-is-one-file-per-entry)).
+  A plan written as fact is a drift bug.
 - **The API cannot drift.** `make gen` regenerates the OpenAPI and the clients (the cobra CLI and the
   typed SPA client) from the Go; a non-empty diff fails the slice until committed.
 - **Every entry point is covered.** A slice that adds or changes an operation surfaces it in all three
@@ -100,7 +99,7 @@ Demo:      the tag (demo: <id>) and the clip run:demo writes into the Demo secti
            terminal demo for CLI and API behavior, a walkthrough for a console flow |
            demo: none (<reason>)
 Docs:      what shipped; arch-of-record consistent or a divergence note
-Status:    pages advanced (page: Design->Partial); build-log entry; ADR-#### if diverged
+Status:    pages updated; Limits today bullets added/removed; ADR-#### if diverged
 Review:    findings and how addressed; security note if relevant
 
 Decisions I made (your veto window): the judgment calls that bound the design

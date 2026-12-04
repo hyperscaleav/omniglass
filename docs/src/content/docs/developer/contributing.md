@@ -3,9 +3,6 @@ title: Contributing
 description: "How Omniglass is built: the five doctrines, the slice workflow, and the pages that teach each part of it."
 sidebar:
   order: 6
-  badge:
-    text: Built
-    variant: success
 ---
 
 Omniglass is public from its first commit and built one vertical slice per pull request. Work

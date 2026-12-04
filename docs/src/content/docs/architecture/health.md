@@ -3,9 +3,6 @@ title: Health
 description: "How health is built: a chain from a component's alarms through the slots it fills to its system and location, decided by a pure function and recorded as transitions at the write that moved it."
 sidebar:
   order: 40
-  badge:
-    text: Partial
-    variant: note
 ---
 
 **Health** is what a system, a location or a component is right now: `healthy`, `incomplete`,
@@ -64,15 +61,6 @@ component was observed.
 
 This `unknown` is a reading of those reads alone. It never enters the rollup, so an unobserved member
 neither raises nor hides its system's health.
-
-:::design[Unknown in the rollup, tracked in #2608]
-A stale or unmeasured member should show in its system's health. The design adds `unknown` off the
-order, with a reason: **`stale`** (it had a value and lost it, the staleness watchdog on
-[time](/architecture/time/)), **`no-data`** (covered, never reported) and **`uncovered`** (no rule that
-moves health watches it). Every collected component seeds a baseline reachability rule, keeping
-`uncovered` rare. How `unknown` composes upward is still open: a required slot whose only member is
-unmeasured is not `healthy`, and calling its system an outage overstates it.
-:::
 
 ## Impact lives on the slot
 
@@ -306,39 +294,11 @@ system and location detail views. Healthy reads green, and a muted green in the 
 reads as the grey of an unknown health
 ([ADR-0154](/architecture/decisions/#adr-0154-healthy-reads-green-tiered-so-a-calm-fleet-stays-calm)).
 
-## Where health goes next
+## Limits today
 
-:::design[Alarms owned by a system or a location, tracked in #1002]
-An alarm is component-only today. The design gives an alarm the same exclusive-arc owner a sample has,
-so a system-scoped rule reading member data raises a **system-owned** alarm for a fault only the system
-cares about: a display on input 2 is normal for the display and wrong for the room, and the component
-stays generic. A vendor's "offline" from a shared API follows the same discipline: an observed signal to
-write system rules over, never a health of its own. The chain stays acyclic: an alarm that feeds health
-moves its owner's own health, an alarm raised off the `health` state moves nothing, and a calc rule
-reading `health` is refused, so health only rolls up.
-:::
-
-:::design[Service levels, KPIs and the fleet top, tracked in #2607]
-**The `global` owner.** The rollup ends at a top location today. A singleton `global` owner above every
-location carries fleet-wide health and KPIs; the owner gives a reading its level, so one `health` key
-serves every tier.
-
-**SLI, SLO, SLA.** A service level indicator is a derived value over a window of the recorded health:
-availability is the share of the last 30 days a system read `healthy`, exact and cheap over a series of
-edges. The SLO is the target (availability at least 99.9%), a [variable](/architecture/variables/) on
-the entity or its standard. The SLA is meeting it: an event rule fires when the SLI breaches the
-target. Rolling windows serve trends; calendar windows (the billing month, in an IANA zone) serve
-contracts, riding the clock on [time](/architecture/time/).
-
-**KPIs.** A KPI is a derived value registered as canonical and owned at the level it describes. The
-shipped set starts with availability at every level, and adds the AV-native utilization family once
-occupancy and booking signals exist: occupancy against capacity, used against idle minutes, booked
-against unbooked minutes, and ghost meetings (booked, nobody came).
-
-This is the Zabbix service tree done as one model rather than a separate subsystem: the system tree is
-the service tree, health is a recorded sample, the SLI a calc over it and the SLA an alarm. How a parent
-system relates to its subsystems' health is decided with system grouping (#879).
-:::
+- **Stale and unmeasured members.** A stale or never-measured member does not show in its system's health: `unknown` is a reading on the component's own reads and never enters the rollup. Tracked in [#2608](https://github.com/hyperscaleav/omniglass/issues/2608).
+- **Component-owned alarms only.** An alarm is owned by a component, so a rule cannot raise an alarm for a fault only a system or location cares about. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002).
+- **No fleet top, service levels or KPIs.** The rollup ends at a top location. There is no `global` owner, no recorded availability over a window (SLI, SLO, SLA) and no KPI set. Tracked in [#2607](https://github.com/hyperscaleav/omniglass/issues/2607).
 
 Related: [core entities](/architecture/core-entities/#system-slots-what-a-system-needs-filled) for
 slots, quorum and the typed-slot guard; [alarms and actions](/architecture/alarms-actions/) for what

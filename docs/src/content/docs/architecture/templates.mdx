@@ -3,9 +3,6 @@ title: Templates
 description: "How templates are built: example configurations shipped in the binary, cloned into rows the operator owns outright, with no link back, so a template can improve in any release without migrating anyone."
 sidebar:
   order: 44
-  badge:
-    text: Partial
-    variant: note
 ---
 
 import SeededSet from '../../../components/SeededSet.astro';
@@ -138,18 +135,7 @@ preset), and **Start from this template** opens the form that calls the matching
 system, location and component create flows each offer **Start from a template**, and a row a template
 created opens with a notice that it is the operator's own and nothing follows the template (#1329).
 
-:::design[Operator-authored templates, tracked in #1330]
-Only shipped templates exist. An operator authoring a template of their own, or saving an existing
-standard, system or location subtree as one, is not built.
-:::
+## Limits today
 
-:::design[Trust for templates from outside the binary, tracked in #2610]
-Once templates arrive from somewhere other than the release (a hosted catalog, a marketplace, an
-import), an operator needs to know who wrote one and what it will do:
-
-- **a signature**: an optional author signature verified on import, distinct from a content-hash
-  integrity check;
-- **a capability manifest**: the write commands and credential shapes a template exercises, shown and
-  approved when creating from it, so a template that changes devices never gains powers the operator did
-  not see.
-:::
+- **Shipped templates only.** An operator cannot author a template of their own or save an existing standard, system or location subtree as one. Tracked in [#1330](https://github.com/hyperscaleav/omniglass/issues/1330).
+- **No template trust.** Templates come only from the release, so there is no author signature or capability manifest to show what a template will do before it is created from. Tracked in [#2610](https://github.com/hyperscaleav/omniglass/issues/2610).

@@ -3,9 +3,6 @@ title: Commands
 description: "How commands are built: the command type catalog, the issue that records want and told in one transaction, actuation over each outpost's queue, settlement against what the device reports, and the command read."
 sidebar:
   order: 9
-  badge:
-    text: Partial
-    variant: note
 ---
 
 import SchemaTable from '../../../components/SchemaTable.astro';
@@ -98,10 +95,7 @@ ends with the endpoint still down
 ([alarms and actions](/architecture/alarms-actions/#judged-as-samples-land),
 [ADR-2927](/architecture/decisions/#adr-2927-a-planned-disruption-holds-the-reachability-fire-not-the-probe)).
 
-:::design[Holding an endpoint on another outpost, tracked in #1655]
-Only endpoints served by the delivering outpost are sent today. A hold set that reaches an endpoint
-served by a second outpost holds it there too.
-:::
+Only endpoints served by the delivering outpost are sent.
 
 ## Issuing a command composes the whole model
 
@@ -140,11 +134,7 @@ a 403 ([the three-way split](/architecture/identity-access/#the-three-way-status
 (1 to 120 s, 30 by default) passes, and answers with the command as it stands. At most 64 waits run
 per server and 4 per user; a wait past either is a 429 refused before anything is issued.
 
-:::design[Rule-issued and scheduled commands, tracked in #1344 and #419]
-Commands are issued by an operator or an agent today. A rule issuing one, as a step in an action
-rule's flow ([#1344](https://github.com/hyperscaleav/omniglass/issues/1344)), and a command run on a
-schedule, on the clock ([#419](https://github.com/hyperscaleav/omniglass/issues/419)), are ahead.
-:::
+Commands are issued by an operator or an agent.
 
 ## Actuation: the wire to the device
 
@@ -169,12 +159,8 @@ The issue records; the wire actuates
   device's reply; `executed_at` stamps once, and only from the outpost serving the dispatched
   endpoint. A report from any other outpost is rejected and logged.
 
-:::design[A command runs the moment it is issued, tracked in #1635]
-An outpost pulls its queue once a heartbeat today, so a settle window shorter than the heartbeat can
-time a command out before any outpost takes it. The target is a server wake with a fallback pull,
-the command run on its own pool ahead of scheduled work
-([ADR-1637](/architecture/decisions/#adr-1637-a-node-runs-each-kind-of-work-on-its-own-timer-and-pool-one-request-per-endpoint-at-a-time)).
-:::
+An outpost pulls its queue once a heartbeat, so a settle window shorter than the heartbeat can
+time a command out before any outpost takes it.
 
 ### Queue health: each outpost's command queue, measured
 
@@ -340,7 +326,9 @@ neither reply nor error.
   }}
 />
 
-:::design[Terminal commands age out, tracked in #1684]
-The `command` table is not pruned today: a terminal command stays until retention gains a command
-lane, after a configurable window.
-:::
+## Limits today
+
+- **No cross-outpost holds.** A hold set holds only endpoints served by the delivering outpost; an endpoint served by a second outpost is not held there. Tracked in [#1655](https://github.com/hyperscaleav/omniglass/issues/1655).
+- **Operator and agent issue only.** A rule cannot issue a command as a step in an action rule's flow, and a command cannot run on a schedule. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344) and [#419](https://github.com/hyperscaleav/omniglass/issues/419).
+- **Heartbeat-paced delivery.** An outpost pulls its command queue once a heartbeat, so a settle window shorter than the heartbeat can time a command out before any outpost takes it. Tracked in [#1635](https://github.com/hyperscaleav/omniglass/issues/1635).
+- **Commands are not pruned.** The `command` table is not aged out; a terminal command stays until retention gains a command lane. Tracked in [#1684](https://github.com/hyperscaleav/omniglass/issues/1684).

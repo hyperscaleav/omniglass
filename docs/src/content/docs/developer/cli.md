@@ -3,9 +3,6 @@ title: The CLI
 description: "The omniglass CLI: a generated client of the HTTP API for scripting, how it connects and signs in, and the seam for hand-written commands."
 sidebar:
   order: 2
-  badge:
-    text: Built
-    variant: success
 ---
 
 The `omniglass` binary is both the server and the client. Its data commands are

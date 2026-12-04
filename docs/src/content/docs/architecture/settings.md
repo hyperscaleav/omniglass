@@ -3,9 +3,6 @@ title: Settings
 description: "How settings are built: one typed Go struct declares every setting, layers merge into an effective document with per-key provenance, and only the console's binding is stored."
 sidebar:
   order: 62
-  badge:
-    text: Partial
-    variant: note
 ---
 
 A **setting** configures the install itself (how long telemetry is kept, the console theme, the
@@ -123,20 +120,9 @@ omniglass setting update retention --body '{"metric_days": null}'
 omniglass setting list
 ```
 
-:::design[Per-key CLI flags, tracked in #1914]
-`omniglass setting update` takes one flag per key, generated from the settings struct rather than the
-OpenAPI document.
-:::
+## Limits today
 
-:::design[The group and user levels, locks and the read-only file, tracked in #270]
-- **Group and user levels.** A `profile` namespace takes a binding per user group and per user, so
-  `user > group > platform > environment > file` and a person sets their own preferences on their
-  profile, each user editing only their own row.
-- **Locks.** An admin locks a key at a level, which pins its value and forbids any more specific level
-  from shadowing it; a broader lock wins over a narrower one, so a user may edit a key only where no
-  broader level locked it. The resolver already honors a stored lock and reports it; nothing writes one
-  yet, and with one level there is nothing beneath it to lock.
-- **The file as authority.** A generated JSONSchema validates the settings file at boot, a read-only
-  mode makes the file win over the console for GitOps installs, and a signal reloads it without a
-  restart.
-:::
+- **No per-key CLI flags.** `omniglass setting update` takes the change as a `--body` JSON document, not one flag per key. Tracked in [#1914](https://github.com/hyperscaleav/omniglass/issues/1914).
+- **Platform level only.** A `profile` namespace takes no binding per user group or per user, so a person cannot set their own preferences. Tracked in [#270](https://github.com/hyperscaleav/omniglass/issues/270).
+- **No locks.** The resolver honors and reports a stored lock, but nothing writes one, and with one level there is nothing beneath it to lock. Tracked in [#270](https://github.com/hyperscaleav/omniglass/issues/270).
+- **The file is not authority.** The settings file is not validated against a generated JSONSchema at boot, has no read-only mode that makes it win over the console, and is not reloaded by a signal. Tracked in [#270](https://github.com/hyperscaleav/omniglass/issues/270).

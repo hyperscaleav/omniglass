@@ -3,9 +3,6 @@ title: Workers
 description: "How the server does its background work: the telemetry consumer, the ticks that drain Postgres rows, how each reports keeping up, and the consumer machinery, backtest and reconcile still to come."
 sidebar:
   order: 35
-  badge:
-    text: Partial
-    variant: note
 ---
 
 The server's background work is everything that happens without a request waiting on it: landing
@@ -20,7 +17,7 @@ database share the work, and a restart resumes where the last pass stopped.
 
 The telemetry consumer is the one consumer built
 ([messaging](/architecture/messaging/#delivery-a-batch-lands-once)). It carries the exactly-once
-triple every consumer here is meant to share: the stream deduplicates a batch's `Nats-Msg-Id`, the
+triple: the stream deduplicates a batch's `Nats-Msg-Id`, the
 consumer double-acks, and the sink is idempotent, a batch's receipt written in the batch's own
 transaction
 ([ADR-0311](/architecture/decisions/#adr-0311-a-telemetry-batch-lands-once-in-one-transaction-under-its-receipt)).
@@ -56,32 +53,6 @@ There is no projector stage: a current value is read from the latest series row
 deliberately **not** background work. [Health](/architecture/health/) rolls up inside the transaction
 that changed it, since a rollup a hop later would record its transition at the wrong moment. Parsing
 happens at the edge ([collection](/architecture/collection/)).
-
-:::design[One firing engine for the ticks, tracked in #419]
-Each tick is an independent loop. The clock is to be one firing engine for all of them, with a
-singleton lease and a missed-fire policy per register (code-declared jobs, schedule rows, armed
-timers), so new periodic work stops arriving as another ticker. It is also what fires schedules and
-the `origin=scheduled` events ([time](/architecture/time/)).
-:::
-
-:::design[Consumers for derivation, actions and persistence, tracked in #2611]
-The target replaces the inline ingest and the Postgres-row ticks with stages on the bus, one
-machinery over a pool of competing consumers (each message to exactly one member, no leader):
-
-- an **admission consumer** that owner-confines raw ingress and republishes to a trusted stream
-  ([messaging](/architecture/messaging/#two-lanes-one-bus));
-- a **rule engine** that reads the trusted stream, applies calc and event rules, publishes derived
-  samples back onto it, and writes events and alarm transitions to Postgres in one transaction;
-- a **persistence consumer** that sinks the trusted stream into the sample tables, so rules never
-  wait on Postgres;
-- an **action sender** fed by a CDC publisher reading committed changes off the WAL, which takes over
-  the notification tick's rows.
-
-The CDC publisher and the clock each run as exactly one active instance. The pipeline from sample to
-alarm to action is never one transaction: calc re-enters the data lane and terminates by
-write-on-change (a recompute that lands the same value publishes nothing), with a depth cap as the
-backstop for a cyclic rule.
-:::
 
 ## Stateless and stateful work
 
@@ -123,15 +94,8 @@ them ([ADR-1628](/architecture/decisions/#adr-1628-ingest-lag-is-the-commit-time
 The rules that alarm on the server itself, `rule-sweep-stalled` among them, are on
 [self-monitoring](/architecture/self-monitoring/#self-monitoring-the-servers-account-of-itself).
 
-:::design[Backtest and reconcile, tracked in #526]
-**Backtest** re-runs a changed calc or event rule over the retained samples and diffs it against the
-old version's output, writing to a shadow and never to live state; promoting the result is a
-separate, audited step. Only calculated and event-derived data re-derives: observed samples were
-parsed at the edge and no raw payload is stored. It runs historical (each row's own rule version)
-or prospective (today's rules, the last 30 days by default).
+## Limits today
 
-**Reconcile** is the system-level form of a [declared value](/architecture/variables/)'s
-`reconcile: enforce`: a loop that compares what is declared with what is observed and acts only on
-drift, asserting outpost config and the commands that should stay asserted. Its cadence, and its
-backoff on a flapping target, are open.
-:::
+- **Independent tick loops.** Each tick is its own loop, with no shared firing engine, singleton lease or missed-fire policy. Tracked in [#419](https://github.com/hyperscaleav/omniglass/issues/419).
+- **No consumers on the bus for derivation, actions or persistence.** Ingest, rules and notifications run inline or on ticks, not as competing consumers on the bus. Tracked in [#2611](https://github.com/hyperscaleav/omniglass/issues/2611).
+- **No backtest or reconcile.** A changed calc or event rule cannot be re-run over retained samples and diffed against its old output, and no loop compares declared values with observed ones and acts on drift. Tracked in [#526](https://github.com/hyperscaleav/omniglass/issues/526).

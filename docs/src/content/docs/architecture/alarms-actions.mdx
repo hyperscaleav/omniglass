@@ -3,9 +3,6 @@ title: Alarms and actions
 description: "How alarms and actions are built: event rules raise and clear alarms as samples land, severity levels say what an alarm does to health, and action rules send notifications to people and tools."
 sidebar:
   order: 41
-  badge:
-    text: Partial
-    variant: note
 ---
 
 import SchemaTable from '../../../components/SchemaTable.astro';
@@ -397,14 +394,7 @@ read, or criteria reading `window` without one, is refused at write. The reconci
 series too, since a trend can move with no sample arriving, at most 200 a pass
 ([ADR-1985](/architecture/decisions/#adr-1985-a-trend-rule-reads-its-series-window-through-list-functions)).
 
-:::design[The rest of the event rule, tracked in #1002 and #1023]
-**System-owned alarms** (#1002): a rule scoped to whichever arc owns its sample, so a system-scoped rule
-reads member data and raises a system-owned alarm with the same machinery. The alarm then gains the
-owner arc, keyed `(event_rule, owner)`. Event rules do not judge a system-owned sample today.
-
-**An expression selector** (#1023): `scope: 'component.product == "polaris-dsp-16"'`, fanning out one
-alarm per match, beside the built type-and-id selector.
-:::
+Event rules do not judge a system-owned sample, and a rule's scope is the type-and-id selector only.
 
 ## Severity: a catalog of named levels
 
@@ -621,7 +611,7 @@ omniglass action-rule create --name page-ops --on '["raised","cleared"]' \
 the alarm facts in snake_case (`component`, `location`, `severity`, `message`, `rule`, ...), plus
 `severity_rank` (so `severity_rank >= 40` is `high` and above) and `platform`. An empty `when` always
 holds. Acknowledgement and snooze never notify, since an operator act is not an alarm's edge; a clear
-is, whoever records it. One message per transition per rule per target: no grouping and no digest yet.
+is, whoever records it. One message per transition per rule per target: no grouping and no digest.
 
 ### Delivery: the `notification` row
 
@@ -686,7 +676,7 @@ arrive within a grace period of a few intervals.
 The collection, sample and alarm core is acyclic by construction, and only data authors events: an
 event rule over samples is the only way a derived event enters the log. The loop left is the
 **data-mediated control loop**: an action commands a device, the new state arrives as a sample, opens an
-alarm, and fires the action again. Three rules close it:
+alarm, and fires the action again. Two rules close it:
 
 1. **A rule never routes on its own consequences.** Every consequence write is labeled
    `provenance='calculated'` with its producer named (the health rollup's `property` row is
@@ -695,21 +685,6 @@ alarm, and fires the action again. Three rules close it:
 2. **Operator acts do not match action rules.** An action rule fires on `raised` and `cleared` alone;
    acknowledging and snoozing queue nothing. The one exception, a snooze's end re-announcing a raised
    alarm, re-sends a transition already announced and happens once, so it cannot loop.
-3. **The control loop is lineage-guarded at dispatch**, needed once an action can run a command.
-
-:::design[Flows and the lineage guard, tracked in #1344]
-**Flows.** A multi-step action is a **flow**: a bounded list of `notify`, `wait`, `branch` and `command`
-steps, started per open alarm by a transition, cancelled when the alarm clears, and finite by a step cap.
-Single-step and multi-step are one model, distinguished only by the length of the step list, so the
-built `action_rule` with its one `notify` step is the degenerate case. The canonical flow is an
-escalation: notify, wait, re-check the real sample the alarm is built on, escalate if unchanged. A flow
-carries its state in an `action` row (`status`, `current_step`, a due time), its step transitions on the
-alarm's timeline. A flow does not author events: any effect returns as ordinary data.
-
-**The lineage guard.** Before an action runs a command, the engine walks the triggering event's causation
-lineage (`correlation_id` and `source_event_id` on the event, stamped by the command onto the value it
-expects); if the same action and owner appear upstream it is suppressed, with a depth bound as backstop.
-:::
 
 ## A parent's outage explains its dependents' alarms
 
@@ -784,12 +759,6 @@ A planned disruption (a reboot, an outlet cycle) raises no alarm while its hold 
 `port-link-down` alarm of the switch port its device is plugged into included
 ([ADR-2927](/architecture/decisions/#adr-2927-a-planned-disruption-holds-the-reachability-fire-not-the-probe)),
 so it never roots one: correlation is for the outages nobody planned.
-
-:::design[Action-level grouping, tracked in #1345]
-**Action-level grouping** coalesces alarms sharing an owner, a tag or a `correlation_id` into one
-dispatch (one ticket with N members), the alarms staying distinct rows, and rolls notifications up by
-location. Dependency correlation above feeds it the dependency reason.
-:::
 
 ## Namespacing
 
@@ -920,3 +889,9 @@ with the targets it sends to and its opt-outs, and the `notification` delivery r
 />
 
 <SchemaTable table="notification_type" notes={{ subject: 'The one-line subject rule, rendered over the alarm facts; whitespace collapses', text: 'The body text rule; its lines are kept' }} />
+
+## Limits today
+
+- **No system-owned alarms or expression selector.** An alarm is owned by a component, so an event rule cannot judge member data and raise an alarm on a system, and a rule's scope is a type-and-id selector with no expression. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002) and [#1023](https://github.com/hyperscaleav/omniglass/issues/1023).
+- **No flows or lineage guard.** An action rule runs one `notify` step. There are no multi-step flows (notify, wait, re-check, escalate), no action runs a command, and there is no lineage guard that would suppress an action whose own command caused the event it reacts to. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344).
+- **No action-level grouping.** Each alarm dispatches its own notification: alarms that share an owner, a tag or a correlation are not coalesced into one ticket, and notifications are not rolled up by location. Tracked in [#1345](https://github.com/hyperscaleav/omniglass/issues/1345).

@@ -3,9 +3,6 @@ title: Simulation
 description: "How the simulator in the binary serves a fleet of fictional components on loopback addresses, beside an outpost or inside it, so collection, alarms and the console can be exercised and taught without real gear."
 sidebar:
   order: 36
-  badge:
-    text: Partial
-    variant: note
 ---
 
 import CollectionMethods from '../../../components/CollectionMethods.astro';
@@ -383,10 +380,8 @@ continuously (`internal/closedloop`), shown on
 loss
 ([ADR-1895](/architecture/decisions/#adr-1895-a-window-across-a-change-to-the-sims-served-fleet-reads-restarted)).
 
-:::design[Session and stream traffic in the outpost's tally, tracked in #1661]
-The outpost tallies http, snmp and tcp reachability requests today. Its held sessions and streams are
-not tallied yet, so their side of the bracket is the simulator's alone.
-:::
+The outpost tallies http, snmp and tcp reachability requests. Its held sessions and streams are
+not tallied, so their side of the bracket is the simulator's alone.
 
 ### In the outpost's own process
 
@@ -400,11 +395,6 @@ simulator's flags, refused without `--simulate`. When either half stops, the oth
 With `--impairments`, root and `NET_ADMIN` sit on the outpost process, so the mode belongs in a
 container of its own, where the privilege reaches only that namespace. The impairments touch only the
 simulated components' addresses; the outpost's traffic to the server is never shaped.
-
-:::design[The simulator as a Helm sidecar, tracked in #892]
-In a Kubernetes deployment the simulator runs as a sidecar in the outpost's pod, granted `NET_ADMIN`
-and the unprivileged-port sysctl, so it binds the families' real ports and ping tells the truth.
-:::
 
 ## The learner's world
 
@@ -472,10 +462,8 @@ defaults, which the component's row in the fleet read carries. An unplugged comp
 `down`, and the official `reachability-lost` [event rule](/architecture/alarms-actions/#the-event_rule)
 opens an alarm on it after its sustain.
 
-:::design[Refusing one protocol and pinning a value, tracked in #909]
-A simulated component cannot yet refuse one protocol while the others answer, or hold a value so a
+A simulated component cannot refuse one protocol while the others answer, or hold a value so a
 collector reads plausible but wrong data.
-:::
 
 ### An outlet powers what it feeds
 
@@ -988,3 +976,9 @@ ordinary create, with the caller's scope and an audit row.
 The console's **Simulation** page, shown while a simulator is connected, lists the simulated components,
 lights a row when the outpost reaches it, and adds components and systems; its drawer carries a component's
 status, its impairment and its API surface ([simulation guide](/operator/simulation/)).
+
+## Limits today
+
+- **Session and stream tally.** The outpost's tally covers http, snmp and tcp reachability requests only, so the outpost side of a held session or stream is not reconciled against the simulator. Tracked in [#1661](https://github.com/hyperscaleav/omniglass/issues/1661).
+- **No Helm sidecar.** The simulator does not run as a sidecar in a Kubernetes outpost pod, so a cluster deployment cannot give it the privilege and the real ports that ping needs. Tracked in [#892](https://github.com/hyperscaleav/omniglass/issues/892).
+- **Faults are whole-component.** A simulated component cannot refuse one protocol while the others answer, or hold a value so a collector reads plausible but wrong data. Tracked in [#909](https://github.com/hyperscaleav/omniglass/issues/909).

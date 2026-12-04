@@ -3,9 +3,6 @@ title: API
 description: "How the API is built: Huma operations that generate the OpenAPI document and every client, AIP-style resources and :verb methods, one error shape, and a permission stamped on every route."
 sidebar:
   order: 50
-  badge:
-    text: Partial
-    variant: note
 ---
 
 The API is the one way into Omniglass. The console, the CLI, the [MCP server](#also-an-mcp-surface),
@@ -137,17 +134,9 @@ which.
 ## Lists: filter, order, page
 
 Every list runs through the scoped gateway, so it never returns a row outside the caller's visible
-set, and any count is over visible rows only. Lists take their own typed filters today (a severity, a
+set, and any count is over visible rows only. Lists take their own typed filters (a severity, a
 location subtree, `include_cleared`). Those that can grow without bound page: `GET /alarms` with an
 opaque `page_token` and `next_page_token`, and `GET /audit-log` backward with `before` and `limit`, and `GET /components` by `limit` with the same opaque `page_token` and `next_page_token`.
-
-:::design[The AIP list parameters and the read mask, tracked in #522 and #1011]
-Every list takes `filter`, `order_by`, `page_size` and `page_token`, and every read takes a `fields`
-mask. Pages are cursors, never offsets, so a concurrent insert neither skips nor repeats a row. The
-`filter` is one [Omniglass expression](/architecture/expressions/) over the resource's fields, and every
-field any of the three names resolves through the gateway's allow-list, with values bound as
-parameters, so none of them can inject SQL.
-:::
 
 ## Writes: the update mask
 
@@ -215,16 +204,6 @@ it. A caller that would rather wait passes `wait` and a `wait_timeout` of at mos
 answered with the row as it stands when it settles or the wait runs out
 ([commands](/architecture/commands/)).
 
-:::design[Idempotency keys, optimistic concurrency, and one handle for every long operation, tracked in #522]
-- **`Idempotency-Key`** on a `POST` or a state-changing custom method: a retry with the same key
-  returns the original success rather than doing it twice. Only a success is remembered, and a replay
-  runs authorization again first, so a revoked grant is never bypassed by a replay.
-- **Optimistic concurrency**: a conditional update carries the row's version, and a write against a
-  stale one is a 409 rather than a silent last writer wins.
-- **Every long operation returns a handle** the way a command does, so a reconcile or a rotation is
-  followed the same way.
-:::
-
 ## Reads shaped for a surface
 
 A typed `GET` answers "what is this row". A few reads answer "what does this screen need" instead,
@@ -291,10 +270,7 @@ embedded **skills** as MCP prompts, workflows such as triaging an alarm, listed 
 ([ADR-2026](/architecture/decisions/#adr-2026-the-mcp-server-serves-embedded-skills-as-prompts)). How
 an agent signs in and what it may do: [connect an agent](/developer/agents/) and [AI](/architecture/ai/).
 
-:::design[The fleet query tool over the binding, tracked in #2050]
-An agent's fleet query tool, and the analytics skill over it, call the view binding with no read path
-of their own. Today the binding's generated tool, `run-views`, is the only way in.
-:::
+An agent has no fleet query tool of its own: the view binding's generated tool, `run-views`, is the only way in.
 
 ## The outpost path is the NATS contract
 
@@ -302,3 +278,9 @@ An outpost calls the API once, to claim its enrollment (`POST /outposts:claim`),
 where to reach the bus. Everything after that, telemetry up and commands down, rides NATS subjects on
 JetStream, typed and versioned like this document: see [messaging](/architecture/messaging/) and
 [outposts](/architecture/outposts/).
+
+## Limits today
+
+- **No generic list parameters.** Lists take their own typed filters and only a few page (alarms, the audit log, components). There is no common `filter`, `order_by` or `page_size`, and no `fields` read mask. Tracked in [#522](https://github.com/hyperscaleav/omniglass/issues/522) and [#1011](https://github.com/hyperscaleav/omniglass/issues/1011).
+- **No idempotency or optimistic concurrency.** A `POST` has no `Idempotency-Key`, so a retry can repeat the act, and a conditional update carries no version, so concurrent writers last-write-win. A long operation returns a handle only where it is a command. Tracked in [#522](https://github.com/hyperscaleav/omniglass/issues/522).
+- **No fleet query tool.** An agent reaches the fleet only through the view binding's generated `run-views` tool. Tracked in [#2050](https://github.com/hyperscaleav/omniglass/issues/2050).

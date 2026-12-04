@@ -61,8 +61,7 @@ List open PRs and split them by the marker line:
 - **Autopilot PRs** are yours to drive to green before any new work: merge conflicts
   resolved (merge the base in, never rebase a pushed branch), red CI root-caused and
   fixed, human review comments implemented or answered, reviewer re-requested after
-  pushing. The logs cannot conflict (each build-log entry, ADR, and anti-pattern is its own
-  file, #1095), and an ADR is numbered by its issue (#1108), so it cannot collide either,
+  pushing. The logs cannot conflict (each ADR and anti-pattern is its own file, #1095), and an ADR is numbered by its issue (#1108), so it cannot collide either,
   except when two PRs add the same issue's next suffix: a decisions-lint failure naming two
   files means that, and `make adr-renumber FROM=NNNN.2 TO=NNNN.3 FILE=adr-NNNN.2-<yours>.md`
   moves yours (`/record-decision`). A conflict in a generated file is resolved by `make gen`,
@@ -112,7 +111,7 @@ Take the first that applies, and note in the report which rung fired:
    Project field; fall back to newest when the field is unreadable), sized for one day.
    The fix starts with the failing regression test.
 4. **A self-scoped cut.** Read the roadmap, the epics, the docs rebuild epic (#2153), and
-   the [status grid](/architecture/status/); a rebuilt page whose badge is `Partial` names its own gaps. Pick the next thin cut, draft the
+   the pages' `Limits today` sections, each bullet a gap with its issue. Pick the next thin cut, draft the
    definition in the `/define-work` shape, file it with the autopilot marker line, put it
    on the board (`scripts/board.sh add <n>`), and proceed immediately; the PR is where it
    gets approved.

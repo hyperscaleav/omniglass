@@ -5,16 +5,11 @@ sidebar:
   order: 2
 ---
 
-The design is written as one timeless description and converges **in place** as the code catches up:
-a rebuilt page moves `Design` to `Partial` to `Built`, it is never forked into a separate
-"future" copy that later gets deleted. So this page is not a shadow architecture. It is the **readable
-index of direction**: the epics in flight, the big architectural arc still ahead, and pointers to where
-each lands in the spine.
+The pages describe only what is built
+([ADR-3115](/architecture/decisions/#adr-3115-the-docs-describe-only-what-is-built)), so this page is the
+**readable index of direction**: the epics in flight and the big architectural arc still ahead.
 
-Three surfaces carry the time axis, and this page ties them together:
-
-- **[Implementation status](/architecture/status/)** is the live map of what is built (the rebuilt pages'
-  badges and the per-slice log).
+- **[Release notes](https://github.com/hyperscaleav/omniglass/releases)** carry what shipped.
 - **[Decision log](/architecture/decisions/)** is the dated history of calls, reversals, and divergences.
 - **GitHub epics** are the **source of truth** for scope and sequencing; this page links them and is not a
   substitute for them. Nothing here is a commitment that a detail ships unchanged; an epic is where the
@@ -23,8 +18,7 @@ Three surfaces carry the time axis, and this page ties them together:
 ## What has landed
 
 The platform half is well past its midpoint. The single binary runs in `server` / `outpost` / `migrate`
-modes over a BYO Postgres, and the tiers below are shipped, tested, and live in the console; the
-per-slice detail is on [implementation status](/architecture/status/).
+modes over a BYO Postgres, and the tiers below are shipped, tested, and live in the console.
 
 - **Identity and access, end to end.** Password, session-cookie, and API-token auth with expiry,
   lockout, and password policy; the full user lifecycle (disable, archive, purge); impersonation
@@ -88,7 +82,7 @@ collection work after the tag on [#1187](https://github.com/hyperscaleav/omnigla
 
 ## The architectural arc ahead
 
-The spine has converged over most of its lower half; what remains `Design` is concentrated in the
+The spine has converged over most of its lower half; what remains is concentrated in the
 automation and read tier. The broad order the remaining work follows, each band pointing at the page
 that describes the target:
 
@@ -136,7 +130,6 @@ that describes the target:
    [UI](/architecture/ui/), plus the [AI](/architecture/ai/) seam over the same gateway.
 
 This arc is a reading order, not a schedule. Each numbered band becomes one or more epics with their own
-scope and approval before any branch; when a slice in it ships, the relevant spine page moves off
-`Design` and, if the build differs from the prose, the difference is logged in
-[decisions](/architecture/decisions/). That is how directional intent becomes built architecture without
-ever maintaining two copies of it.
+scope and approval before any branch; when a slice in it ships, the relevant page gains it as fact and,
+if the build differs from what was argued, the difference is logged in
+[decisions](/architecture/decisions/).

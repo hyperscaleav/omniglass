@@ -28,18 +28,14 @@ that commits the agents' own config. Then work through the list for what it cann
    non-empty diff means the committed spec or clients drifted from the Go; commit the regen.
 3. **House style.** No em dashes in any changed file (grep the diff; scan the commit messages
    and the PR body).
-4. **Docs with everything, status, and decisions.** The teaching docs ship in this PR, and the
-   architecture-of-record stays consistent. Three status surfaces move with the code, never
-   silently: the build-log entry is added as **its own file**,
-   `docs/src/content/build-log/<YYYY-MM-DD>-<slug>.md` (frontmatter `title`, `date`, `refs`;
-   the body is the entry's prose, the title becomes its heading); **each rebuilt page the slice
-   advances has its status badge flipped to its new floor** (`Design` to `Partial` to `Built`; the
-   old pages carry none and leave as their section is rebuilt, ADR-2087.2); and
-   if the build diverges from a page's present-tense design, the page carries an inline note **and**
-   a [decision-log](/architecture/decisions/) entry (an ADR) lands in the same PR, as its own file
-   via `/record-decision`. Never append to `build-log.md` or `decisions.md`: they hold no entries,
-   and one file per entry is what keeps two PRs from conflicting (#1095). A page that
-   gained a built capability but kept a `Design` badge is a red gate.
+4. **Docs with everything and decisions.** The teaching docs ship in this PR, and every page
+   describes only what is built (ADR-3115): a capability the slice ships is written into its page
+   as fact, a `Limits today` bullet the slice lifts is deleted, and a limit it leaves that a reader
+   would hit is a `Limits today` bullet linking its issue. If the build diverges from what a page
+   says, the page is corrected **and** a [decision-log](/architecture/decisions/) entry (an ADR)
+   lands in the same PR, as its own file via `/record-decision`. Never append to `decisions.md`:
+   it holds no entries, and one file per entry is what keeps two PRs from conflicting (#1095). A
+   page that still states a lifted limit, or a plan as fact, is a red gate.
    Beyond status, **every operator surface the diff moves takes its guide in the same PR**. Grep
    the diff and walk the surfaces, mapping each to its home in the audience section of whoever
    does the task (Operator, Admin, Developer, Deployment); until that section is rebuilt (#2153),
@@ -55,10 +51,10 @@ that commits the agents' own config. Then work through the list for what it cann
      `admin/`; a catalog or automation surface to `guides/admin/` until #2190 and #2191 land) plus the live screenshots (item 9).
 
    Mechanically, run the docs lint suite; it must be green:
-   `go test ./internal/docslint/ ./internal/cli/ -run 'TestVocabulary|TestDecisionsFormat|TestBuildLogFormat|TestLogsStayFragments|TestDocsOnlyNameRealCommands|TestBadgeFence' -count=1`.
-   Then sweep the pages the slice touches for `Still Design`, `later slice`,
-   `not yet`, `soon`, and `deferred` fences and confirm none of them describes what the slice
-   just built; a fence still hedging a shipped capability is a red gate. And if the slice
+   `go test ./internal/docslint/ ./internal/cli/ -run 'TestVocabulary|TestDecisionsFormat|TestLogsStayFragments|TestDocsOnlyNameRealCommands|TestBuiltOnly' -count=1`.
+   Then sweep the pages the slice touches for `Limits today` bullets, `not yet`, `soon` and
+   `deferred` and confirm none of them describes what the slice just built; a limit the slice
+   lifted that still reads as a limit is a red gate. And if the slice
    renames or retires an identifier, the `internal/docslint` denylist entry and the docs sweep
    land in the same PR (the rename ripple, like `/storage-schema-change`'s gateway ripple).
 5. **The neighbor check.** A slice that flips a behavior greps the docs for the claim it
@@ -225,8 +221,7 @@ Dev seed:  <new-entity example rows added to internal/devseed | n/a>
 
 Docs:      <what shipped; arch-of-record consistent | divergence note; lint: green;
             neighbor-check hits and how resolved | none>
-Status:    <pages advanced (page: Design->Partial); build-log entry file; ADR-#### file if diverged;
-            fences swept: <pages | n/a>>
+Status:    <pages updated; Limits today bullets added/removed | n/a; ADR-#### file if diverged>
 Review:    <reviewer findings + how addressed; agent-review: ship | findings addressed; security: n/a | note>
 
 Decisions I made (your veto window): <judgment calls that bound the design>

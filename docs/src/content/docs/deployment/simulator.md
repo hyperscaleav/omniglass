@@ -3,9 +3,6 @@ title: Running a simulator
 description: "Run the simulator beside an outpost: the flags, the privileges each one buys, and the simulated world to collect from."
 sidebar:
   order: 5
-  badge:
-    text: Partial
-    variant: note
 ---
 
 The simulator is the same binary, so a deployment can serve simulated components to an outpost
@@ -62,10 +59,6 @@ On **macOS**, loopback answers only `127.0.0.1` until an address is aliased, so 
 alias for each simulated address it serves (the lab's fleet uses `127.60.0.0/16`), for example
 `for i in $(seq 1 20); do sudo ifconfig lo0 alias 127.60.0.$i up; done`. Impairments are Linux only.
 
-:::design[Target design, tracked in #892]
-A sidecar in the outpost's pod, offered by the Helm chart.
-:::
-
 ## Seed a different world
 
 The lab and `omniglass seed-dev` both seed the one simulated world by default
@@ -101,3 +94,7 @@ console, or `omniglass component effective-secret list <panel id>`) show the pan
 the room's and the platform's shadowed beneath it. Another component in that room resolves the room's
 copy, and every component elsewhere the platform's. Secrets carry no system band, so there are three
 tiers, not four. Re-seeding creates none of them twice.
+
+## Limits today
+
+- **No Helm sidecar.** The chart does not offer a simulator as a sidecar in the outpost's pod. Tracked in [#892](https://github.com/hyperscaleav/omniglass/issues/892).

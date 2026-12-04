@@ -4,9 +4,6 @@ description: "The install-wide settings on Admin > Settings: how long each kind 
 sidebar:
   label: Settings
   order: 7
-  badge:
-    text: Partial
-    variant: note
 ---
 
 **Admin > Settings** holds the install-wide settings, grouped in **namespaces** (`retention`,
@@ -96,12 +93,7 @@ floor above (its latest value per series is never removed); a metric type keeps 
 its window and none past it, so a series no longer measured shows no reading within retention. See
 [storage](/architecture/storage/#retention-what-is-kept-and-for-how-long) for how it works.
 
-:::design[Target design, tracked in #1159, #1339 and #1340]
-Events, closed alarms, and the audit log each age out on a window of their own: events with a floor
-that keeps any event an alarm still references (#1159), closed alarms after a retention window
-(#1339), and the audit log on a policy that records its own prunes (#1340). Today all three are kept
-indefinitely.
-:::
+Events, closed alarms, and the audit log are kept indefinitely: none has a retention window of its own.
 
 ## How often an endpoint reports on itself
 
@@ -121,3 +113,7 @@ rows per window, however fast its driver polls. A change nudges every outpost to
 once, so it is in force within a second. See
 [collection telemetry](/architecture/collection/#collection-telemetry-every-endpoints-account-of-itself)
 for what each count means.
+
+## Limits today
+
+- **Events, closed alarms and the audit log are never pruned.** Each is kept indefinitely; there is no window for events, closed alarms or the audit log. Tracked in [#1159](https://github.com/hyperscaleav/omniglass/issues/1159), [#1339](https://github.com/hyperscaleav/omniglass/issues/1339), and [#1340](https://github.com/hyperscaleav/omniglass/issues/1340).

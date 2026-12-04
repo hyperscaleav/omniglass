@@ -3,9 +3,6 @@ title: Metrics and properties
 description: "How the two sample lanes are built: a metric is a quantity and a property is a value, each typed by its own catalog, with provenance, the writer class, current values read from the series, and reconciliation."
 sidebar:
   order: 8
-  badge:
-    text: Partial
-    variant: note
 ---
 
 import SchemaTable from '../../../components/SchemaTable.astro';
@@ -262,12 +259,6 @@ driver's emit names a catalog row, checked when the spec is written. A
 [template](/architecture/templates/) is never a scope: it is cloned, never pointed at
 ([ADR-0827](/architecture/decisions/#adr-0827-the-template-layer-owns-the-clone-model-and-the-componenttemplate-authoring-model-is-superseded-by-the-driver-spec)).
 
-:::design[Catalog content from outside the release, tracked in #318]
-Beyond `builtin` and `local`, a catalog accepts content from outside the binary (a community or private
-tier) and a `local` key merges into any key. Trust comes from distribution: a shipped name is in the
-release and not spoofable; an imported one is the admin's to vet.
-:::
-
 ## Units: one canonical unit per metric
 
 Only a metric has a unit, and even a dimensionless one has one (`ratio`, `count`). **Storage is
@@ -276,15 +267,6 @@ threshold and calc compares like with like. A driver normalizes at the edge (a F
 driver emits Celsius), so the native unit is a collection fact, never a storage fact. A ratio is
 stored `0..1` (`cpu-utilization` is `0.9`, shown as 90%). `precision` is a display default; storage
 keeps full precision.
-
-:::design[The unit catalog and conversion, tracked in #2613 and #2609]
-A `unit` catalog groups units by family (temperature, data size, bitrate), one canonical unit per
-family plus alternates, each with transforms to and from canonical
-([#2613](https://github.com/hyperscaleav/omniglass/issues/2613)). A read converts out to a user's
-display unit off the same rows, and `convert(value, "fahrenheit") > 100` authors a Fahrenheit
-threshold over Celsius storage, same-family targets only
-([#2609](https://github.com/hyperscaleav/omniglass/issues/2609)).
-:::
 
 ## Provenance: how we know a value
 
@@ -443,29 +425,6 @@ The pipeline stays acyclic:
 The one forward edge, a command to its intended row, is terminal, so rules reading only observed and
 calculated values keep the graph acyclic with no runtime guard.
 
-:::design[disagree and divergence, tracked in #2609]
-
-## disagree and divergence
-
-Drift becomes an operator, **`disagree(A, B)`**, usable in event rule criteria over two provenances
-or two sources of one key: `disagree(intended, observed)` (a command did not land),
-`disagree(declared, observed)` (the world drifted from a declared value), and
-`disagree(observed, observed)` across `source` (sensors conflict). Any two provenances of one name
-that disagree are one anomaly, with one detector.
-:::
-
-:::design[Fusion, tracked in #2614]
-
-## Fusion
-
-Several sources reporting one key land as **perspectives**, source-tagged observed rows, all kept. A
-reduce-on-read policy produces the effective value: priority, weighted, majority, worst, average or
-latest, with a tie-break and per-source weights, defaulting from the type's `fusion_policy` (stored
-today, read by nothing) and left open for read time where no default is right. Event rules judge the
-fused value; the perspectives stay queryable. Fusion across different names (`room-in-use` from
-display power, call state and occupancy) is a [calc rule](/architecture/calculations/), never fusion.
-:::
-
 ## The sample tables
 
 The partitioning and lineage CHECKs are on [storage](/architecture/storage/).
@@ -511,3 +470,10 @@ The partitioning and lineage CHECKs are on [storage](/architecture/storage/).
     namespace: 'builtin for a shipped row, local for an admin one',
   }}
 />
+
+## Limits today
+
+- **No outside catalog content.** A catalog holds `builtin` and `local` rows only; there is no community or private tier, and a `local` key does not merge into another key. Tracked in [#318](https://github.com/hyperscaleav/omniglass/issues/318).
+- **No unit catalog or conversion.** Each metric type declares one canonical unit, and a read does not convert to a user's display unit; a threshold is written in the canonical unit. Tracked in [#2613](https://github.com/hyperscaleav/omniglass/issues/2613) and [#2609](https://github.com/hyperscaleav/omniglass/issues/2609).
+- **No `disagree` operator.** An event rule cannot compare two provenances or two sources of one key directly. Tracked in [#2609](https://github.com/hyperscaleav/omniglass/issues/2609).
+- **No fusion.** Several sources of one key land as source-tagged rows, but no reduce-on-read policy produces an effective value; a type's `fusion_policy` is stored and read by nothing. Tracked in [#2614](https://github.com/hyperscaleav/omniglass/issues/2614).

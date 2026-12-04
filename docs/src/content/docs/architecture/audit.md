@@ -3,9 +3,6 @@ title: Audit
 description: "How the audit log is built: the who-did-what record, written once in the same transaction as the change it describes."
 sidebar:
   order: 23
-  badge:
-    text: Partial
-    variant: note
 ---
 
 The audit log answers "who changed this, and to what?": every mutation is recorded once, at the
@@ -58,20 +55,15 @@ see it. Rows return newest first, filterable by `resource`, `verb`, `agent`, `ch
 paged backward with `before` and `limit` (default 100, at most 500). Redaction is the write side's:
 the read passes images through verbatim.
 
-:::design[The read-audit toggle, tracked in #526]
-Optional audit of ordinary reads, per resource or by a verbosity setting, off by default.
-:::
-
 ## Retention and integrity
 
-Audit is append-only by construction and meant to have the longest retention of any log.
-
-:::design[Retention partitioning and the consumers, tracked in #526]
-Retention by time-partitioning `audit_log`, so aging out drops a partition and never deletes row by
-row, is not built. Neither are the consumers that read operator transitions and config changes from
-the trail: backtest, reconcile, and the alarm projection of ack and snooze.
-:::
+Audit is append-only by construction.
 
 :::caution[Open question]
 Tamper evidence (a hash chain or signed audit) for high-assurance installs.
 :::
+
+## Limits today
+
+- **Reads are not audited.** Only a read of secret material writes a row; there is no toggle to audit ordinary reads, per resource or by verbosity. Tracked in [#526](https://github.com/hyperscaleav/omniglass/issues/526).
+- **No retention partitioning.** `audit_log` is not time-partitioned, so aging out cannot drop a partition. Nothing reads operator transitions and config changes from the trail (backtest, reconcile, the alarm projection of ack and snooze). Tracked in [#526](https://github.com/hyperscaleav/omniglass/issues/526).

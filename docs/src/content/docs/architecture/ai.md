@@ -3,9 +3,6 @@ title: AI
 description: "How AI is built into Omniglass: agents act through the same API, permissions and scope as any caller, on a person's token, audited and marked, with an install policy on what they may do."
 sidebar:
   order: 53
-  badge:
-    text: Partial
-    variant: note
 ---
 
 AI in Omniglass is not a side channel. An agent reaches the fleet through the same three seams every
@@ -104,17 +101,6 @@ configured, and says so; otherwise a run is a 503.
 echo off, creates the secret with the person's own token, and adds only its reference to the
 conversation. The model binds it by that name and the server uses it.
 
-:::design[AI from assistive to operational, tracked in #1161]
-AI is a capability that spans enrichment to action, governed like any other actor:
+## Limits today
 
-- **Enrichment**: a likely cause and a next step on the alarm in front of an operator, read-only.
-- **Diagnosis and reporting**: root cause across correlated signals, health summaries and reviews.
-- **Natural-language authoring**: a question about the fleet, a rule, a driver, drafted for an
-  operator to edit and approve through the ordinary audited create, never saved by the AI itself.
-- **Operational actions**: acting on an operator's behalf under that operator's grants.
-- **Closed-loop automation**: diagnose and fix a known class of failure, gated by a person until the
-  class has earned looser handling.
-
-Every AI-produced output (an explanation, a drafted rule or driver, a report) is marked as AI-sourced,
-so a reader can always tell what came from a model, weigh it, and trace it.
-:::
+- **AI is assistive.** omnibot answers and acts for a person under that person's grants. There is no alarm enrichment, no root cause across correlated signals, no AI-drafted rule or driver, and no closed-loop remediation. Tracked in [#1161](https://github.com/hyperscaleav/omniglass/issues/1161).

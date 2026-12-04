@@ -199,18 +199,11 @@ The API is **self-describing**: the running server serves `GET /api/v1/openapi.j
 
 Writes go through resource CRUD (each emitting an `audit_log` row in the same transaction).
 
-:::design[Target design: named views, tracked in #2051]
-
-**Reads no typed route was written for go through views**, and views are part of the public API (the
-[binding](/architecture/views/) at `POST /views:run` is built): a **view** is a named query over a
-binding, answering its typed series or rows, so one widget serves every view of a primitive;
-**default views** ship with the binary, **private views** are
-operator-saved *structured* queries, never raw SQL; `GET /views/{id}:run?param=` binds declared
-params (undeclared or missing-required is a clean 400); and every view executes through the
-**scoped Storage Gateway**, the safety boundary that lets the read side be a public BFF without
-handing operators raw SQL. The full contract is [views](/architecture/views/).
-
-:::
+Reads no typed route was written for go through the [views binding](/architecture/views/) at
+`POST /views:run`, which answers a binding's typed series or rows so one widget serves every view of
+a primitive. It executes through the **scoped Storage Gateway**, the safety boundary that lets the
+read side be a public BFF without handing operators raw SQL. Named, saved views are not built
+([#2051](https://github.com/hyperscaleav/omniglass/issues/2051)).
 
 ## The per-route gate
 

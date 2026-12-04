@@ -4,9 +4,6 @@ description: "Every reference in a catalog drawer is a link to the row it names,
 sidebar:
   label: Follow the catalog
   order: 9
-  badge:
-    text: Built
-    variant: success
 ---
 
 The catalog is a web of references: a product names its vendor, its driver and its component type; a rule

@@ -3,9 +3,6 @@ title: Your first ten minutes
 description: "Bring up a working Omniglass on Docker with a simulated fleet, then break a device in the console in ten steps and watch the platform notice."
 sidebar:
   order: 3
-  badge:
-    text: Built
-    variant: success
 ---
 
 A **lab** is a working Omniglass on your own machine: the real server and console, its own Postgres,

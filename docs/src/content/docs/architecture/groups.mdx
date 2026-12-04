@@ -1,19 +1,16 @@
 ---
 title: Groups
-description: "How groups are built: user groups as a grant subject today, and the planned entity groups that overlay the cascade and scope access."
+description: "How groups are built: user groups as a grant subject, and what groups do not do yet."
 sidebar:
   order: 21
-  badge:
-    text: Partial
-    variant: note
 ---
 
 import SchemaTable from '../../../components/SchemaTable.astro';
 
 A **group** is a named set of entities that cuts across the structural trees. The tree handles
 configuration by position and kind; a group handles it by attribute or by a hand-picked set ("all AV
-displays"). One primitive is meant to serve two jobs, a [cascade](/architecture/cascade/) overlay and
-an [access](/architecture/identity-access/) scope, which an anonymous predicate cannot.
+displays"). The built group is the user group, a subject of [access](/architecture/identity-access/)
+grants.
 
 ## What is built: user groups
 
@@ -36,29 +33,6 @@ refused with a 422.
 
 <SchemaTable table="user_group_member" />
 
-:::design[Entity groups on the cascade: weights, dynamic membership, and group-as-scope, tracked in #10]
-The general `group` table adds component, system and location kinds, and:
+## Limits today
 
-- **Static or dynamic membership.** An explicit list, or a filter re-evaluated live, so a device
-  leaves the moment it stops matching.
-- **A weight.** A group sits on the cascade's one specificity scale by weight: high above deployment
-  (a must-apply override), low below it. The scale and precedence key are stated once on
-  [cascade](/architecture/cascade/#groups-overlay-the-cascade-placed-by-weight).
-- **Bindings.** Variable, tag and rule bindings, folded with the cascade's per-kind combinators. An
-  entity belongs to a flat set of groups with no second precedence axis, and
-  [the resolve view](/architecture/cascade/#the-resolve-view) names the winner.
-- **No nesting.** A dynamic filter already expresses a union, so groups do not contain groups.
-- **Access scope.** The group is also a visibility and permission scope.
-
-A type (device, room) is a classification attribute, never a tree position: author a dynamic group
-filtered on type and place it by weight.
-
-What it is for:
-
-- **A fleet-wide fix that clears itself.** A dynamic group `model == "Room Kit Pro" && firmware < "11.5"`
-  at high weight slows the poll and suppresses a false alarm, and each codec drops out when it upgrades.
-- **A policy as a floor.** Stricter thresholds on a low-weight "PCI-scope" group, so a lab that needs
-  its own values still wins.
-- **A hand-picked set no filter can name.** Executive briefing rooms in a static group, with the
-  exec-support team granted visibility to that same group.
-:::
+- **User groups only.** Groups collect people and are a grant subject. There is no `group` table for components, systems or locations, so no dynamic membership, weights on the cascade, group bindings, or group-as-scope. Tracked in [#10](https://github.com/hyperscaleav/omniglass/issues/10).

@@ -3,9 +3,6 @@ title: Self-monitoring
 description: "How Omniglass watches itself: every outpost and server reports its own health as platform metrics on a component of the reserved platform system, read and alarmed on like any other component."
 sidebar:
   order: 33
-  badge:
-    text: Partial
-    variant: note
 ---
 
 import PlatformKeys from '../../../components/PlatformKeys.astro';
@@ -192,8 +189,6 @@ the rules and the list, so it shows what alarms today:
 
 <PlatformCoverage />
 
-:::design[The rest of the platform system, tracked in #1094]
-The NATS and Postgres services read from their own side, as components of their own beside the
-server's view of them, and the outpost counts the first design named that are not yet sent (tasks
-attempted, ran and failed; endpoints probed, up and down).
-:::
+## Limits today
+
+- **NATS and Postgres are not components of their own.** The server's view of them is all the platform system holds, and the outpost does not yet send its task counts (attempted, ran, failed) or its endpoint counts (probed, up, down). Tracked in [#1094](https://github.com/hyperscaleav/omniglass/issues/1094).

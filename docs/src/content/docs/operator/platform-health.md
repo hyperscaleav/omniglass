@@ -4,9 +4,6 @@ description: "Platform health: whether Omniglass itself is well, from the build 
 sidebar:
   label: Platform health
   order: 9
-  badge:
-    text: Partial
-    variant: note
 screenshots:
   # The docs lab runs no outpost process: its one outpost, edge-hq, is enrolled and
   # silent (a lab with --no-outpost holds it), so it reads never and
@@ -222,11 +219,7 @@ The path starts at the outpost's spool. The outpost hop's loss by cause (a spool
 a dropped self-log line, an encode failure) is not drawn here: each batch's ledger carries it, and a
 lab run reads it per kind ([reading the delivery table](/developer/lab/#reading-the-delivery-table)).
 
-:::design[Target design, tracked in #1739]
-The path starts one hop earlier, at the **schedule** hop: whether each run the worklist asks for is
-run. Outposts already write its figures, at the instance `schedule/{kind}` on their own component,
-where its series read; the page draws them as the path's first hop.
-:::
+Outposts write the figures of the **schedule** hop, whether each run the worklist asks for is run, at the instance `schedule/{kind}` on their own component, where its series read. The page does not draw it as a hop.
 
 ## The server panels
 
@@ -452,10 +445,6 @@ the locations from the root down that sit beside it. The **State** column is nev
 target due over the window that saw no request); the ones that need a look sort first. A device's name
 opens its drawer on the Simulation page.
 
-:::design[Target design, tracked in #1721]
-The device table also shows what each device answered.
-:::
-
 ### The sliding window
 
 The simulator's and the outpost's counters only grow from the moment each starts, so a total since start
@@ -508,12 +497,6 @@ opens. Tcp retransmits what it loses, and a connect that never completes sent no
 device slows it but opens no gap. The walkthrough below drops an snmp device's packets and watches the
 gap open and clear.
 
-:::design[Target design, tracked in #1722, #1662 and #1723]
-Each outpost reports its own cadence, so the server stops being told it (#1722). An impairment's
-attribution narrows from the outpost to the protocol it touched (#1662). An outpost tallies each dial,
-so a dropped tcp connect opens a gap too (#1723).
-:::
-
 ## From the CLI
 
 `omniglass platform health` reads this page for a terminal or a script: the health values, the open alarms,
@@ -553,3 +536,11 @@ open on Platform health read as impaired, then repair it and watch the gap retur
 slides past.
 
 ::walkthrough{#watch-an-impaired-device}
+
+## Limits today
+
+- **The schedule hop is not drawn.** The path starts at the next hop; the schedule hop's figures are written but not shown here. Tracked in [#1739](https://github.com/hyperscaleav/omniglass/issues/1739).
+- **The device table omits answers.** It does not show what each device answered. Tracked in [#1721](https://github.com/hyperscaleav/omniglass/issues/1721).
+- **Cadence is told to the server.** Each outpost does not report its own cadence; the server is told it. Tracked in [#1722](https://github.com/hyperscaleav/omniglass/issues/1722).
+- **Impairment attribution is per outpost.** A gap reads impaired when any device on the outpost is impaired, not by the protocol the impairment touched. Tracked in [#1662](https://github.com/hyperscaleav/omniglass/issues/1662).
+- **A dropped tcp connect opens no gap.** The outpost does not tally each dial, so loss on a tcp connect slows a device without opening a gap. Tracked in [#1723](https://github.com/hyperscaleav/omniglass/issues/1723).

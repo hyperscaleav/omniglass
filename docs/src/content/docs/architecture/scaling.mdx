@@ -3,9 +3,6 @@ title: Scaling and deployment
 description: "How Omniglass scales: one binary in two run modes, an embedded bus, ingest lanes that land a batch per tick, the figures that say when to scale up or out, what a driver costs an outpost, and per-deployment tenancy."
 sidebar:
   order: 63
-  badge:
-    text: Partial
-    variant: note
 ---
 
 import DriverCost from '../../../components/DriverCost.astro';
@@ -33,14 +30,9 @@ database, outposts talk to the server only over the bus). It runs two ways:
 `omniglass migrate` applies the schema, and the server's boot refuses a schema newer than it knows.
 A release ships as binaries for each platform, a multi-arch container image and a Helm chart.
 
-Until embedded Postgres lands, the one-command way to run everything on a laptop is the
+The one-command way to run everything on a laptop is the
 [lab](/developer/lab/): Postgres, the server and an outpost with a simulated fleet, as containers. It
 is a place to learn, not a deployment: its data is disposable and its sign-in well known.
-
-:::design[Embedded Postgres, tracked in #19]
-The server brings Postgres up in process as a managed subprocess, a real Postgres rather than SQLite,
-so one container with no external setup is a complete install.
-:::
 
 ## Coordination: the bus moves, Postgres remembers
 
@@ -54,12 +46,6 @@ in the order it sent them while the partitions land side by side
 ([ADR-1896](/architecture/decisions/#adr-1896-ingest-lands-on-a-lane-per-partition-of-the-nodes-name-in-order-per-node)).
 There are four by default, `OMNIGLASS_INGEST_PARTITIONS` sets from 1 to 64, and each lane confines
 and persists inline.
-
-:::design[The two-lane data plane, tracked in #2611]
-Samples move on a data lane to a persistence consumer and a rule engine consumer, and every row born
-in a Postgres transaction is fanned onto the bus by a leader-elected CDC publisher reading the WAL
-([messaging](/architecture/messaging/#two-lanes-one-bus)).
-:::
 
 ## Ingest: one batch per tick
 
@@ -179,17 +165,10 @@ Configuration comes in two tiers:
 
 ## Horizontal scale and high availability
 
-Today one server process owns the bus and the background loops: the Helm chart runs it with the
+One server process owns the bus and the background loops: the Helm chart runs it with the
 `Recreate` strategy so two never share the JetStream store. The outposts scale out freely, one or
 many per site, and the edge rides out a WAN outage on its own spool. Postgres high availability is the
 database's concern (a managed cluster, an operator).
-
-:::design[More than one server, tracked in #2617]
-Several servers run against one database and one bus: the API is stateless behind a load balancer,
-the bus is a JetStream cluster, and each singleton (the background loops, the worklist and heartbeat
-consumers) runs on one replica at a time and moves on failure, so the server tier has no single point
-of failure. The clock's lease is #419.
-:::
 
 ## Multi-tenancy: per database, per account, per deployment
 
@@ -197,7 +176,7 @@ Tenant isolation is physical, not a row predicate: a tenant is **one database an
 There is no `tenant_id` column anywhere and nothing shared to reach across, so the data model stays
 single-tenant in shape and multi-tenancy lives in orchestration.
 
-:::design[A NATS account per tenant, tracked in #529]
-Where tenants share a NATS cluster, each is one NATS account, so per-database isolation (storage) and
-per-account isolation (the bus) are the same boundary.
-:::
+## Limits today
+
+- **Embedded Postgres.** The server does not bring Postgres up itself: every install points at an external Postgres, and the lab runs one as a container. Tracked in [#19](https://github.com/hyperscaleav/omniglass/issues/19).
+- **One server.** A single server process owns the bus and the background loops, so the server tier has a single point of failure and the API is not load balanced across replicas. Tracked in [#2617](https://github.com/hyperscaleav/omniglass/issues/2617) and [#419](https://github.com/hyperscaleav/omniglass/issues/419).

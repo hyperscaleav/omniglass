@@ -3,9 +3,6 @@ title: Outposts
 description: "How an outpost works: it pulls its worklist, runs each task on its own interval through its endpoint's lane, holds sessions, gates on reachability, and ships what it collects once."
 sidebar:
   order: 32
-  badge:
-    text: Partial
-    variant: note
 ---
 
 An **outpost** is a collection process placed near the fleet that runs tasks and commands over
@@ -64,11 +61,7 @@ session blocks and credentials tasks share ride once in dictionaries a task name
 reply also carries a `config_generation`, the newest `updated_at` among the outpost's endpoints, which
 moves at operator pace, never at telemetry pace.
 
-:::design[A cadence an operator overrides, tracked in #1373]
-Today a poll's interval is its driver's `schedule.every`. The target resolves every collection cadence
-from a platform default, the driver's declaration and an operator's override down the cascade, and
-the worklist carries the resolved interval.
-:::
+A poll's interval is its driver's `schedule.every`.
 
 ### Pulling the worklist
 
@@ -100,15 +93,8 @@ The worklist grows only when an operator changes what the outpost runs or the ou
 something: a key pinned on first use or an endpoint's last rejection, each riding once on its
 endpoint's entry.
 
-:::design[The worklist syncs endpoint by endpoint against a manifest, tracked in #2606]
-One reply still carries an outpost's whole worklist, so `max_payload` (1 MB) caps how much one outpost
-can run: on the 3,000-system corporate seed, headquarters is about 463 KB gzipped. The target pulls a
-**manifest** first (the generation, a set digest, and a content digest per endpoint), answered
-`unchanged` with no body in the steady state; then asks by id for only the endpoints that changed, in
-batches under the limit; and applies the new set once it holds every endpoint listed, running its last
-worklist until then. An endpoint too large for any batch fails alone, by id
-([ADR-1586](/architecture/decisions/#adr-1586-a-node-syncs-its-worklist-endpoint-by-endpoint-against-a-manifest)).
-:::
+One reply carries an outpost's whole worklist, so `max_payload` (1 MB) caps how much one outpost
+can run: on the 3,000-system corporate seed, headquarters is about 463 KB gzipped.
 
 ### The change nudge
 
@@ -167,12 +153,6 @@ dispatched, and one never reported is redelivered or expires, so a restarted out
 ([ADR-0136](/architecture/decisions/#adr-0136-actuation-is-a-per-node-pull-rendered-at-dispatch),
 [queue health](/architecture/commands/#queue-health-each-outposts-command-queue-measured)).
 
-:::design[A command runs the moment it is issued, tracked in #1635]
-The server wakes the outpost when a command is issued, with the pull as the fallback, and the command
-takes a bounded command pool through its endpoint's lane, so no command waits on the heartbeat, and the
-heartbeat publishes liveness and nothing else.
-:::
-
 ### Delivery: a batch lands once
 
 The outpost publishes **at-least-once** and the platform lands each batch **once**
@@ -208,10 +188,8 @@ any batch carried them (self-log lines the bounded buffer dropped, a group that 
 running totals. So the read can tell the outpost hop from the ingest hop
 ([the loss ratio](/architecture/messaging/#accounting-every-item-the-loss-ratio)).
 
-:::design[A killed boot's unshipped tail is counted, tracked in #1733]
 A restart mints a new boot, so batches still spooled when an outpost is killed can never settle. The
 read names that boot unshipped and reads it as far as it landed, but cannot count what it held.
-:::
 
 ### On-demand runs: asked, answered once
 
@@ -232,21 +210,11 @@ travel to the outpost, confined to the components placed on it. The outpost hold
 and never writes them; a rotated secret moves the connection fingerprint and recycles the session
 ([ADR-0158](/architecture/decisions/#adr-0158-one-connection-fingerprint-gates-every-connection-on-a-ladder-the-driver-declares)).
 
-:::design[Secrets ride a TLS bus and are decrypted on use, tracked in #1250]
-The secrets travel over TLS and stay sealed until the moment a connection needs them, never held in
-plaintext longer than that use.
-:::
-
 ### Enrollment
 
 An outpost is created server-side first. Pressing **Enroll** mints a per-outpost enrollment token
 (`POST /outposts/{name}:enroll`), and the outpost claims its identity on first connect
 (`POST /outposts:claim`), exchanging the token for its bus credential.
-
-:::design[Fleet auto-enrollment, tracked in #1025]
-A shared enrollment token plus a discovery rule enrolls a rollout of outposts with no token per
-outpost: each derives its name from its own stable facts, editable server-side after deploy.
-:::
 
 ## Placement
 
@@ -254,41 +222,13 @@ A listener runs where its transport puts it
 ([ADR-1024](/architecture/decisions/#adr-1024-omniglass-receives-webhooks-on-the-server-and-a-webhook-token-is-a-sealed-secret)).
 A **webhook** is received by the **server**, which a cloud sender reaches over public HTTPS and an
 outpost behind NAT cannot, so a webhook endpoint takes no outpost and its URL is the server's
-(`/api/v1/webhooks/<token>`). The pushes that should not cross a WAN (syslog, SNMP traps, tcp and udp
-on a shared port) are received by an **outpost** beside the gear.
-
-:::design[The cross pairings, tracked in #1157 and #1158]
-An outpost hosts a webhook listener for senders on its LAN (#1157), and the server hosts syslog, trap
-and shared-port listeners for a sender with no outpost near it (#1158), one listener primitive serving
-both placements.
-:::
+(`/api/v1/webhooks/<token>`).
 
 ## Load distribution across a site's outposts
 
-Today an endpoint runs on the outpost its `outpost_id` names, set by hand. A site with two outposts
+An endpoint runs on the outpost its `outpost_id` names, set by hand. A site with two outposts
 splits its components only as an operator splits them, and a lost outpost's endpoints wait for someone
 to re-point them.
-
-:::design[A site's components spread across its outposts, tracked in #1687, #1688 and #1689]
-The design is [ADR-1638](/architecture/decisions/#adr-1638-a-sites-components-spread-across-its-nodes-by-expected-cost-guarded-by-measured-headroom):
-
-- **The unit is the component** (#1687): every outpost-run endpoint of one component runs on one
-  outpost, since they share a device, a gate and its exclusion. A server-hosted push endpoint stays
-  outside the unit.
-- **The pool is the location**: a component's candidates are the claimed outposts at its location, or
-  at its nearest ancestor that has any. An endpoint's explicit `outpost_id` stays a **pin** for the
-  whole component. Every outpost in a pool must reach every device in it; the operator builds the pool
-  so it holds. Pushes over a shared port land on any outpost in the pool, claimed by source address.
-- **Expected cost balances, measured headroom guards** (#1688): a component costs the sum over its
-  tasks of runs a second (a listen task at a flagged weight), and an outpost whose schedule loss or
-  `worker-busy-fraction` is over a ceiling takes no new component. A server reconcile applies a pure
-  `assign`: pins win, assignments are sticky, new components go to the least-loaded outpost,
-  dependency neighbours pull together, and rebalancing moves past a hysteresis, capped per pass.
-- **Loss and join** (#1689): a lost outpost's components spread over its unsaturated peers after the
-  silent window plus a grace; a joining outpost fills gradually. A move between live outposts is
-  two-phase, confirmed by the generation the old outpost reports running, so two live outposts never
-  hold one single-session device.
-:::
 
 ## Running tasks
 
@@ -309,11 +249,6 @@ endpoint's lane, never the heartbeat or another endpoint's work
 | commands | pulled on the heartbeat | one at a time, each through its endpoint's lane |
 | held sessions | while the worklist holds them, reconciled the moment it lands | one supervised goroutine each |
 | housekeeping | the shorter of the report window and the heartbeat | unclaimed lines, push counts, the collection report |
-
-:::design[Cascaded labels at the edge and raw bytes on failure, tracked in #1253 and #1251]
-The outpost stamps each sample with its endpoint's cascaded labels (#1253), and a `collection-failed`
-event carries the raw wire bytes that did not parse (#1251).
-:::
 
 ## Sessions
 
@@ -348,13 +283,9 @@ recycles: trusted on first use and published as `tls-certificate`, replaced by a
 delivers, forgotten when the worklist withdraws it (the ssh host key likewise)
 ([tls](/architecture/transports/#tls)).
 
-:::design[A session's pool knobs and the held transports still to come, tracked in #1254, #1036, #1039, #1040 and #1041]
-A held session's reconnect, backoff and keepalive are fixed today; its pool knobs (idle timeout,
-maximum lifetime, more than one connection per endpoint) are declared per driver (#1254). The held
-transports beyond the line protocol, the http stream and the websocket are each their own issue: mqtt
-(#1036), modbus/tcp (#1039), bacnet/ip (#1040) and knxnet/ip (#1041)
+A held session's reconnect, backoff and keepalive are fixed. The held transports are the line protocol
+over tcp, the http stream and the websocket
 ([ADR-0153](/architecture/decisions/#adr-0153-the-held-session-proof-is-the-line-protocol-over-tcp-other-held-transports-are-their-own-issues)).
-:::
 
 ## Inbound handling on a shared connection
 
@@ -364,11 +295,6 @@ unclaimed, counted once a report window as the endpoint's `push-unclaimed-count`
 ([ADR-0151](/architecture/decisions/#adr-0151-a-held-line-session-routes-every-inbound-line-listeners-first-answers-by-reply-shape),
 [listeners over a held session](/architecture/collection/#listeners-over-a-held-session)). A websocket
 exchange is matched by an id the outpost mints into it instead.
-
-:::design[A driver's declared prompt delimits a held answer, tracked in #1057]
-Where a device frames its answers with a prompt, the driver declares it and the outpost reads an answer
-up to that prompt, rather than taking one line.
-:::
 
 ## The endpoint lane
 
@@ -393,12 +319,6 @@ component or of fifty, run side by side.
 
 The outpost's queues are not durable: on reconnect it re-pulls its worklist and commands and ships its
 spool, each batch landing once by its receipt.
-
-:::design[Component-wide exclusion and a session's pool size, tracked in #1649 and #1254]
-A driver whose device cannot take two endpoints' requests at once keys its component's lanes on the
-component (#1649). More than one request in flight to one endpoint comes only from a held session's
-declared pool size (#1254).
-:::
 
 ### Sizing the pool
 
@@ -465,16 +385,10 @@ The gate is published as `endpoint-rejection` and carried back on the worklist, 
 adopts a refusal and an upstream hold rather than retrying against an unchanged fingerprint; it does
 not adopt `unreachable` or `disrupted`, which the probe re-earns.
 
-:::design[Gates across outposts and a session's upstream wait, tracked in #1655 and #1703]
-An upstream, a hold set or a preview on another outpost is not followed today (#1655), and a held
-session's own redial does not yet wait out its path upstream's hold (#1703).
-:::
+An upstream, a hold set or a preview on another outpost is not followed, and a held
+session's own redial does not wait out its path upstream's hold.
 
-:::design[The ping's rtt and loss as observations, tracked in #1063]
-Each echo lands as one observation and a lost echo as one with outcome `lost`, and rtt, variation and
-packet loss derive from them. Today the shared ping reports `icmp-reachable` and an averaged
-`icmp-rtt-avg`, and no loss.
-:::
+The shared ping reports `icmp-reachable` and an averaged `icmp-rtt-avg`, and no loss.
 
 ## Shipping samples
 
@@ -513,7 +427,20 @@ The window's high-water marks (`worker-busy-count`, `dispatch-queue-depth`) are 
 `dispatch window` self-log line, only for a window that skipped a due or refused an operator's request,
 so an outpost keeping its schedule logs nothing.
 
-:::design[Probes apart from the pool and a per-task deadline, tracked in #1624]
-Probes run at a high fixed concurrency with short timeouts, so the cheap gate is never throttled by a
-small lane pool, and each poll task gets a deadline of its own.
-:::
+## Limits today
+
+- **Cadence is the driver's.** A poll's interval is its driver's `schedule.every`; an operator cannot override it. Tracked in [#1373](https://github.com/hyperscaleav/omniglass/issues/1373).
+- **One reply carries the whole worklist.** An outpost's worklist is capped by the bus's `max_payload` (1 MB), so one outpost can run only so much. Tracked in [#2606](https://github.com/hyperscaleav/omniglass/issues/2606).
+- **A command waits for the heartbeat.** The outpost pulls commands on its heartbeat, so a command can wait up to one heartbeat before it runs. Tracked in [#1635](https://github.com/hyperscaleav/omniglass/issues/1635).
+- **A killed boot's tail is uncounted.** Batches spooled when an outpost is killed never settle, and the loss read cannot say how many items they held. Tracked in [#1733](https://github.com/hyperscaleav/omniglass/issues/1733).
+- **Secrets travel unencrypted on the bus.** An endpoint's secrets ride the worklist over the bus, which does not use TLS, and the outpost holds them in memory. Tracked in [#1250](https://github.com/hyperscaleav/omniglass/issues/1250).
+- **Enrollment is per outpost.** Each outpost needs its own enrollment token; there is no shared token for a fleet. Tracked in [#1025](https://github.com/hyperscaleav/omniglass/issues/1025).
+- **Push listeners sit on one side.** A webhook is received only by the server; syslog, SNMP traps and shared-port tcp and udp listeners are not built. Tracked in [#1157](https://github.com/hyperscaleav/omniglass/issues/1157) and [#1158](https://github.com/hyperscaleav/omniglass/issues/1158).
+- **Placement is manual.** Components do not spread across a site's outposts, and a lost outpost's endpoints are not reassigned. Tracked in [#1687](https://github.com/hyperscaleav/omniglass/issues/1687), [#1688](https://github.com/hyperscaleav/omniglass/issues/1688) and [#1689](https://github.com/hyperscaleav/omniglass/issues/1689).
+- **No cascaded labels or raw bytes at the edge.** Samples are not stamped with their endpoint's cascaded labels, and a `collection-failed` event does not carry the wire bytes that failed to parse. Tracked in [#1253](https://github.com/hyperscaleav/omniglass/issues/1253) and [#1251](https://github.com/hyperscaleav/omniglass/issues/1251).
+- **Session pool knobs are fixed.** A held session cannot declare an idle timeout, a maximum lifetime or more than one connection, and mqtt, modbus/tcp, bacnet/ip and knxnet/ip have no held transport. Tracked in [#1254](https://github.com/hyperscaleav/omniglass/issues/1254), [#1036](https://github.com/hyperscaleav/omniglass/issues/1036), [#1039](https://github.com/hyperscaleav/omniglass/issues/1039), [#1040](https://github.com/hyperscaleav/omniglass/issues/1040) and [#1041](https://github.com/hyperscaleav/omniglass/issues/1041).
+- **No prompt framing.** A driver cannot declare a prompt that delimits a held answer. Tracked in [#1057](https://github.com/hyperscaleav/omniglass/issues/1057).
+- **No component-wide exclusion.** Exclusion is per endpoint, so a device that cannot take two endpoints' requests at once is not protected. Tracked in [#1649](https://github.com/hyperscaleav/omniglass/issues/1649).
+- **Gates stop at the outpost.** Upstream, hold-set and preview gates do not cross outposts, and a held session's redial does not wait out its upstream's hold. Tracked in [#1655](https://github.com/hyperscaleav/omniglass/issues/1655) and [#1703](https://github.com/hyperscaleav/omniglass/issues/1703).
+- **No ping loss.** The ping reports reachability and an averaged round trip, not packet loss or variation. Tracked in [#1063](https://github.com/hyperscaleav/omniglass/issues/1063).
+- **Probes share the lane pool.** Probes run in the same pool as polls, so a small pool can throttle the reachability gate. Tracked in [#1624](https://github.com/hyperscaleav/omniglass/issues/1624).

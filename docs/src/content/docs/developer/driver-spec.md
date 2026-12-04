@@ -3,9 +3,6 @@ title: The driver spec
 description: "The declarative driver spec reference for driver authors: the document one engine interprets, its transports, sessions, ladder, emits, commands and push ingress."
 sidebar:
   order: 6
-  badge:
-    text: Built
-    variant: success
 ---
 
 **For:** someone writing or reading a [driver](/admin/drivers/)'s spec. An admin attaching an existing

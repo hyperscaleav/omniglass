@@ -3,9 +3,6 @@ title: "Variables, secrets, and declared values"
 description: "How operator-set values are built: variables and secrets as cascaded cells, secrets sealed at rest behind an audited reveal, and declared values as rows in the property series."
 sidebar:
   order: 7
-  badge:
-    text: Partial
-    variant: note
 ---
 
 import SchemaTable from '../../../components/SchemaTable.astro';
@@ -49,14 +46,6 @@ cascade.
     label: 'The friendly string a person reads; null falls back to the name, verbatim',
   }}
 />
-
-:::design[Variables in text, tracked in #296]
-A variable is written into text as `$var:<name>` (and a secret field as `$sec:<name>.<field>`), in an
-endpoint input, a driver argument or a property value, and resolved at the moment it is consumed.
-The token parser exists (`internal/secret`); no consumer splices a token yet, and the property value
-that holds a source reference rather than a literal is
-[#296](https://github.com/hyperscaleav/omniglass/issues/296).
-:::
 
 ## secret: an encrypted cascaded value
 
@@ -128,19 +117,6 @@ fields, and a write to it is a 409 naming the variable to change instead.
   }}
 />
 
-:::design[The secret lifecycle and validity health, tracked in #2615 and #1119]
-A secret gains a lifecycle, each part a declared use of driver commands and the clock:
-
-- **Refresh** of an oauth2 access token, lazily on use within a skew of expiry
-  ([#1119](https://github.com/hyperscaleav/omniglass/issues/1119)).
-- **Rotation** as a flow: generate, set on the device through a driver command, store, verify, retire
-  the old value, on a schedule ([#2615](https://github.com/hyperscaleav/omniglass/issues/2615)).
-- **Expiry**: a stated or intrinsic expiry (a certificate's `notAfter`) raises an alarm before it
-  lapses.
-- **Validity health**: authentication failures consumers report flip a secret unhealthy after a run
-  of them. A secret's health is its validity, never its value.
-:::
-
 ## Declared values: device state, keyed to a signal
 
 A **declared value** is the state an operator says a component or system should hold. It is the
@@ -173,33 +149,7 @@ registered ones.
 Drift is computed on every properties read: each row carries **want** (the declared value, or the
 contract default), **told** (the last command's intended value) and **is** (the observed value), and
 `drift` is true when an observed instance disagrees with want
-([reconciliation](/architecture/properties/#reconciliation-want-told-is)). Nothing acts on drift yet.
-
-::::design[A declared value's reconcile policy, tracked in #1248]
-A per-item `reconcile` policy turns drift into action:
-
-- **`observe`** (default): record the drift and show it; no alarm.
-- **`warn`**: raise a warning alarm on the owner; change nothing.
-- **`enforce`**: the declared value wins. Issue the signal's command through the driver's binding,
-  which writes an intended row and settles against the next observation; raise an alarm if the set
-  fails.
-
-Adopting the observed value as the declared one is a separate one-shot import, never a mode. With
-`enforce`, remediation needs no rule: declare, enforce, and the cascade, drift and the command
-binding close the loop, with a per-item backoff so a refusing device is not hammered. Declaring on a
-standard's slot (`video-input = hdmi1` on the main-display slot) reaches whichever display fills it.
-The contract gains a driver access column (get, set, or declare-only) beside the policy.
-::::
-
-:::design[Target design: values across owners, sources and files, tracked in #1255, #296 and #242]
-- **Across owners**: a value resolving down the cascade (product, location, system, component),
-  deepest wins, rather than on one owner over its default
-  ([#1255](https://github.com/hyperscaleav/omniglass/issues/1255)).
-- **Sources**: a value that holds a reference (a variable, a secret, a sample, a file) rather than a
-  literal, with the picker that sets one ([#296](https://github.com/hyperscaleav/omniglass/issues/296)).
-- **File typing**: a `file` data type giving an attached file a role by the property it fills, a
-  floor plan or a firmware image ([#242](https://github.com/hyperscaleav/omniglass/issues/242)).
-:::
+([reconciliation](/architecture/properties/#reconciliation-want-told-is)). Nothing acts on drift.
 
 ## Storage
 
@@ -207,3 +157,10 @@ The contract gains a driver access column (get, set, or declare-only) beside the
 variable does not; both own on the exclusive arc and are keyed for the cascade by name. A declared
 value has no table of its own: it is a [`property`](/architecture/properties/#the-sample-tables)
 row. The physical layout is on [storage](/architecture/storage/).
+
+## Limits today
+
+- **Variables in text.** The `$var:<name>` and `$sec:<name>.<field>` token parser exists (`internal/secret`), but no consumer splices a token, so a variable or secret cannot be written into an endpoint input, a driver argument or a property value. A property value cannot hold a source reference rather than a literal. Tracked in [#296](https://github.com/hyperscaleav/omniglass/issues/296).
+- **No secret lifecycle.** A secret is not refreshed, rotated or expired, and failed authentications do not mark it unhealthy; an operator rotates it by hand. Tracked in [#2615](https://github.com/hyperscaleav/omniglass/issues/2615) and [#1119](https://github.com/hyperscaleav/omniglass/issues/1119).
+- **Drift is advisory.** A declared value has no reconcile policy: drift is computed and shown, and nothing raises an alarm or re-issues the command. Tracked in [#1248](https://github.com/hyperscaleav/omniglass/issues/1248).
+- **Declared values resolve on one owner.** A declared value is read on the owner that holds it over its default, not down the cascade, and there is no `file` data type. Tracked in [#1255](https://github.com/hyperscaleav/omniglass/issues/1255) and [#242](https://github.com/hyperscaleav/omniglass/issues/242).

@@ -3,9 +3,6 @@ title: Rules and severity
 description: "Writing an event rule: what it reads, when it fires and clears, the events it writes, how long the criteria must hold, the severity level it raises an alarm at (or none, for an informational rule), and how to watch it work, from the console, the CLI, or the API."
 sidebar:
   order: 20
-  badge:
-    text: Partial
-    variant: note
 walkthroughs:
   - id: watch-a-rule-raise-an-alarm
   - id: write-a-rule-as-an-expression
@@ -248,10 +245,6 @@ carries the link in its heading too. Properties and the other places a component
 
 ### Write a trend rule
 
-:::design[The console drawer does not edit a sample window yet, tracked in #2315]
-Until it does, a trend rule is written from the CLI or the API, as below.
-:::
-
 A rule on a metric can fire on where its series is heading rather than where it is: a heap that keeps
 climbing, a database that keeps growing. Write it with the API or
 the CLI (`--sample-window 6h` on the create command). Its **`sample_window`** (a duration up to a
@@ -440,3 +433,7 @@ name, or a result that is not true or false; the 422 names the criterion, line a
 severity level that does not exist is refused with a 422; a name already taken is a 409 (on create and
 on rename); an official rule refuses every write, a rename included, with a 409. Every write is audited,
 and every write answers the rule with its `id`, the handle a client keeps across renames.
+
+## Limits today
+
+- **Trend rules are written outside the console.** The console drawer does not edit a sample window, so a trend rule is written from the CLI or the API. Tracked in [#2315](https://github.com/hyperscaleav/omniglass/issues/2315).

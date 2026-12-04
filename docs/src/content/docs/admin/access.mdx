@@ -3,9 +3,6 @@ title: Roles, groups, and grants
 description: "Giving a user access: the built-in roles, user groups as shared grant anchors, and the grant builder that assigns a role at a scope."
 sidebar:
   order: 2
-  badge:
-    text: Partial
-    variant: note
 screenshots:
   - id: grant-builder
     path: /web/users
@@ -46,11 +43,6 @@ dimmed, listed one per line in alphabetical order. Held is resolved the same way
 admin-sensitive permission like `audit:read:admin` is tinted for its `:admin` tier. It is a teaching surface: it
 renders the real seeded roles against the real routed capabilities, not a static table. Today the built-in
 roles are read-only.
-
-:::design[Target design, tracked in #527]
-Custom roles: an admin creates an `official: false` role with a chosen permission set, inheriting from any
-role, and edits it on the same blade ([custom roles](/architecture/identity-access/#custom-roles)).
-:::
 
 The same matrix, rendered here from the seed itself (`make gen`) with inheritance, wildcards, and
 the read floor resolved exactly as the authorizer resolves them at runtime:
@@ -160,3 +152,7 @@ Hovering a role in the picker shows its description and the permissions it grant
 you are assigning before you stage it.
 
 From the CLI a direct grant is `omniglass user grant create alice --role viewer --scope-kind location --scope-id boi.17c` (the user by username or machine user name, the scope root by name or dotted address) / `omniglass user grant delete alice <grantId>`; a grant has no name, so it alone is addressed by its uuid.
+
+## Limits today
+
+- **No custom roles.** The built-in roles are the only roles; an admin cannot create a role with a chosen permission set or edit one on the blade. Tracked in [#527](https://github.com/hyperscaleav/omniglass/issues/527).

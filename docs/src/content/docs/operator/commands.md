@@ -4,9 +4,6 @@ description: "Sending an instruction to a component, following it from queued to
 sidebar:
   label: Commands
   order: 5
-  badge:
-    text: Built
-    variant: success
 ---
 
 A **command** is an instruction sent to a component: power on, select an input, set a volume. Its

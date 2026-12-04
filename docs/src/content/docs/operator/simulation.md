@@ -4,9 +4,6 @@ description: "Running the simulator beside an outpost, watching the collector re
 sidebar:
   label: Simulate a fleet
   order: 10
-  badge:
-    text: Built
-    variant: success
 walkthroughs:
   - id: sample-simulation
 ---

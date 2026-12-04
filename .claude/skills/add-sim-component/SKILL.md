@@ -158,9 +158,8 @@ Write each test before the code it needs; watch it fail for the right reason.
    surface changed. Seed rows move docs shots: `make docs-shots-verify` is the structural check and builds no image; run it
    even with no `web/` diff. `make docs-shots-check` depends on `all` and builds the image: leave it to
    whoever runs the live pass.
-5. **Docs with everything.** Advance the simulation page only where it teaches something new; add a
-   fragment `docs/src/content/build-log/<date>-<slug>.md` (`title`, `date`, `refs`); record a
-   divergence from a page's design as an ADR (`/record-decision`).
+5. **Docs with everything.** Advance the simulation page only where it teaches something new, stating
+   only what is built (ADR-3115); record a divergence from a page as an ADR (`/record-decision`).
 6. `make test`, then `/ship-slice`. PR only; never merge.
 
 ## Gotchas this codebase hit

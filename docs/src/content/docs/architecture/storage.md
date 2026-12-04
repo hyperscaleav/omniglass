@@ -3,9 +3,6 @@ title: Storage
 description: "How storage is built: Postgres as the system of record behind one Storage Gateway, dbmate migrations in three buckets, the narrow metric lane and its folded tiers, and retention."
 sidebar:
   order: 60
-  badge:
-    text: Partial
-    variant: note
 ---
 
 Postgres is the system of record: entities, telemetry, events, alarms, audit, catalogs and
@@ -16,12 +13,7 @@ owns them, rendered from the migrated schema: [samples](/architecture/properties
 [events](/architecture/events/), [audit](/architecture/audit/), [files](/architecture/files/), and
 [identity and access](/architecture/identity-access/#storage).
 
-Postgres is **bring your own** today: an install points the server at a database it runs.
-
-:::design[Embedded Postgres, tracked in #19]
-The all-in-one run mode brings Postgres up in-process as a managed subprocess, a real Postgres (so
-partitioning, JSONB and the CHECK constraints behave as they do at scale), never SQLite.
-:::
+Postgres is **bring your own**: an install points the server at a database it runs.
 
 ## The Storage Gateway and tiering
 
@@ -52,17 +44,7 @@ Opaque bytes (a firmware image, a configuration dump) live in the content-addres
 [blob store](/architecture/files/), a `blob.Store` seam behind the same gateway. The built backend
 holds the bytes in Postgres, and a row references a blob by its `sha256`, never inline.
 
-:::design[Alternate blob backends, tracked in #248]
-An S3-compatible or disk backend swaps in beneath the same `blob.Store` seam with no model change,
-since rows reference blobs by hash.
-:::
-
-:::design[The cold tier and typed query construction, tracked in #529]
-Aged metric and log partitions tier out to a columnar or object store behind the same gateway, so a
-historical query fans across hot and cold with no model change. Queries are built with a type-safe
-builder generated from the dbmate schema, so a wrong column name is a compile error rather than a
-reviewed convention; today every statement is hand-written SQL with bound parameters.
-:::
+Queries are built with hand-written SQL and bound parameters.
 
 ### Every key has one writer
 
@@ -211,10 +193,7 @@ each answers the same before a day folds and after
 `TestNoDirectMetricReads` fails on any read of the raw table outside a short allowlist, each entry
 with its reason.
 
-:::design[Raw rows drop after the fold, tracked in #1574]
-The blocks are written beside the raw rows, which no pass drops yet. Once the early drop lands, raw
-rows live about two days and history is the blocks, kept for the metric window.
-:::
+The blocks are written beside the raw rows, which no pass drops.
 
 ## Ingest lands a batch in one transaction
 
@@ -244,12 +223,7 @@ a lock whose holder waits on it. Then come the event rule rows reading its keys 
 calc marks, the property series' transition locks, and the series and health locks its judging
 takes. A deadlock abort still retries the whole batch.
 
-:::design[The two-lane data plane, tracked in #2611]
-The samples tables become an asynchronous sink behind a persistence consumer, and every row born in
-a Postgres transaction is fanned onto the bus by a leader-elected CDC publisher reading the WAL
-([messaging](/architecture/messaging/#two-lanes-one-bus)). Today the ingest lanes confine and persist
-inline.
-:::
+The ingest lanes confine and persist inline.
 
 ## Retention: what is kept, and for how long
 
@@ -288,16 +262,6 @@ day wholly past every window that reaches it, and past the trend's compacted mar
 concurrently and dropped whole
 ([ADR-1957](/architecture/decisions/#adr-1957-the-metric-lanes-prune-leaves-a-droppable-day-to-the-drop)).
 
-:::design[Partitioning the other append-only tables, tracked in #1417]
-`event`, `log_line` and `outpost_log` are range-partitioned by `ts` like the metric lane, so their
-retention is a dropped partition rather than row deletes.
-:::
-
-:::design[A per-outpost log window, tracked in #1351]
-An outpost's log window resolves down the cascade with the outpost as its leaf, rather than one
-install-wide value per band.
-:::
-
 ### What a retention pass reports
 
 Each pass lands its figures as platform metrics on the server's own component in the platform
@@ -323,3 +287,13 @@ for five minutes, and the first pass that reads it 0 clears it. Beside the figur
 it did as `log_line` rows on the same component (facility `retention`), one per kind of work, and a
 pass that did nothing writes nothing
 ([ADR-1708](/architecture/decisions/#adr-1708-the-platforms-self-narration-is-log-lines-on-its-platform-component-not-a-table-of-its-own)).
+
+## Limits today
+
+- **Bring your own Postgres.** The server needs a Postgres database an operator runs; no embedded Postgres ships with the all-in-one run mode. Tracked in [#19](https://github.com/hyperscaleav/omniglass/issues/19).
+- **One blob backend.** Blobs live in Postgres only; there is no S3-compatible or disk backend. Tracked in [#248](https://github.com/hyperscaleav/omniglass/issues/248).
+- **No cold tier.** Aged metric and log partitions stay in Postgres; nothing tiers out to a columnar or object store, and SQL is hand-written rather than built by a generated type-safe builder. Tracked in [#529](https://github.com/hyperscaleav/omniglass/issues/529).
+- **Raw rows are kept after the fold.** The folded blocks sit beside the raw metric rows, which no pass drops early, so raw rows live for the whole metric window. Tracked in [#1574](https://github.com/hyperscaleav/omniglass/issues/1574).
+- **Ingest persists inline.** The ingest lanes confine and persist inline; the samples tables are not an asynchronous sink behind a persistence consumer. Tracked in [#2611](https://github.com/hyperscaleav/omniglass/issues/2611).
+- **Other tables retain by delete.** `event`, `log_line` and `outpost_log` are not partitioned by `ts`, so their retention is row deletes rather than dropped partitions. Tracked in [#1417](https://github.com/hyperscaleav/omniglass/issues/1417).
+- **Log windows are install-wide.** An outpost has no log window of its own: each band has one install-wide value. Tracked in [#1351](https://github.com/hyperscaleav/omniglass/issues/1351).

@@ -3,9 +3,6 @@ title: Manage users
 description: "The user directory: create a person, edit and rename, the disable-archive-purge lifecycle, admin password reset, single sign-on identity links, and profile pictures."
 sidebar:
   order: 1
-  badge:
-    text: Built
-    variant: success
 screenshots:
   - id: users
     path: /web/users

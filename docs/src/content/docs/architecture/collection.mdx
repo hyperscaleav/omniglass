@@ -3,9 +3,6 @@ title: Data collection
 description: "How collection is built: an endpoint per device API, a driver's declarative spec attached to it, tasks derived from the spec, and an outpost that runs them, parses at the edge and reports every endpoint's account of itself."
 sidebar:
   order: 30
-  badge:
-    text: Partial
-    variant: note
 ---
 
 import SchemaTable from '../../../components/SchemaTable.astro';
@@ -102,11 +99,7 @@ spec is a stub and cannot be attached. A spec declares:
 
 <SeededSet kind="drivers" />
 
-:::design[Expression transforms, step guards and shared functions in a spec, tracked in #1331]
-An emit's transform is a fixed declared chain today. An expression transform on an extract, a guard
-that skips a function, and functions shared across drivers are not built; the expression engine is
-deliberately not a dependency of the interpreter yet.
-:::
+An emit's transform is a fixed declared chain (`cast`, `scale`, enum `map`). A spec has no expression transform on an extract, no guard that skips a function, and no functions shared across drivers; the expression engine is not a dependency of the interpreter.
 
 ### Attach and re-derive
 
@@ -157,11 +150,7 @@ username). Before a group of samples is queued, the outpost masks those values, 
 credential takes on the wire, out of every string it carries on every lane, so a device that echoes its
 credential never puts it on the stream or in storage.
 
-:::design[One cadence model for every collection interval, tracked in #1373]
-Every endpoint shares one report window today, and a poll's interval is its spec's. A cadence that
-resolves from a platform default, the driver's declaration and an operator's setting down the cascade
-is not built.
-:::
+Every endpoint shares one report window, and a poll's interval is its spec's.
 
 ### An emit lands on any lane
 
@@ -596,15 +585,6 @@ A binding declared once at a location or a system, binding every member below it
 purpose: it would widen who can place a value on an owner without the conduit end's consent
 (ADR-1282, point 8).
 
-### Discovery: unbound identities become candidates
-
-:::design[The discovery rule, tracked in #1395]
-A discovery rule turns a conduit's unbound inbox into proposed bindings or candidate entities, each
-seeded with the identity that surfaced it, so onboarding a platform that reports a hundred rooms needs
-no hand-mapping. It is idempotent on rediscovery (keyed on the match key and value) and carries a
-cascade scope and an official or private standing like the other rule families.
-:::
-
 ## Storage
 
 The **transports** are a code registry the binary ships (`internal/transport`), not a table
@@ -639,3 +619,9 @@ the list is on [transports](/architecture/transports/). The physical layout of e
     spec: 'The driver function, whole, its emit lanes resolved at attach',
   }}
 />
+
+## Limits today
+
+- **Fixed transforms.** A spec cannot compute with an expression, guard a function or share functions across drivers. Tracked in [#1331](https://github.com/hyperscaleav/omniglass/issues/1331).
+- **No cadence cascade.** A poll's interval is its driver spec's and every endpoint shares one report window, so an operator cannot override a cadence per entity. Tracked in [#1373](https://github.com/hyperscaleav/omniglass/issues/1373).
+- **No discovery rule.** A conduit's unbound identities are not turned into proposed bindings or candidate entities automatically, so onboarding a platform that reports many rooms means mapping each by hand. Tracked in [#1395](https://github.com/hyperscaleav/omniglass/issues/1395).

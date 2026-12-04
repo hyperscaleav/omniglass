@@ -3,9 +3,6 @@ title: Variables
 description: "Plaintext typed free values owned at one scope and resolved down the cascade: the directory, create, and edit."
 sidebar:
   order: 5
-  badge:
-    text: Built
-    variant: success
 screenshots:
   - id: variables
     path: /web/variables

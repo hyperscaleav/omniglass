@@ -3,9 +3,6 @@ title: Views
 description: "How the read side for consumers no route was written for is built: a view binding reads samples inside the caller's scope, its history then its live tail from one cursor."
 sidebar:
   order: 52
-  badge:
-    text: Partial
-    variant: note
 ---
 
 A page built into the console reads through typed routes written for it. A dashboard widget pointed at
@@ -94,29 +91,7 @@ the server; past either, opening one is a 429.
 - **An agent**: `run-views` on the [MCP tools](/reference/mcp/) catalog, under the agent's token and
   scope like any other call.
 
-:::design[An agent's fleet query tool over the binding, tracked in #2050]
-An agent's fleet query tool, and the analytics skill over it, call the binding rather than a read path
-of their own.
-:::
+## Limits today
 
-::::design[Named, saved views, tracked in #2051]
-A **view** is a named query over a binding that the platform ships or an operator saves, run by its
-id at `/views/{id}:run` with typed parameters bound at run time (an undeclared or a missing required
-parameter is a 400).
-
-- **A shipped view** comes with the binary, curated and reviewed, read unchanged by a widget or an
-  agent.
-- **A saved view** is an operator's structured query (filter, order, fields, parameters), never raw
-  SQL, in the operator's namespace beside the shipped ones as every catalog is.
-- **It answers what its binding answers**, typed series or rows, so a widget that renders one view of
-  a primitive renders every view of it.
-- **It cannot widen its author's scope**: it resolves against whoever runs it, at run time, so a saved
-  query is never a privilege escape, and it is read-only by construction.
-- **It evolves additively**: a shipped view gains fields or optional parameters and never loses one;
-  a breaking change is a new view.
-
-:::caution[Open question]
-The grammar a saved view's filter is written in, shared with the API's list `filter`
-([expressions](/architecture/expressions/)).
-:::
-::::
+- **No named or saved views.** A consumer sends the whole binding query each time to `POST /views:run`. There is no shipped or operator-saved view to run by id. Tracked in [#2051](https://github.com/hyperscaleav/omniglass/issues/2051).
+- **No fleet query tool.** An agent reaches the binding only through its generated `run-views` tool, with no fleet query tool or analytics skill over it. Tracked in [#2050](https://github.com/hyperscaleav/omniglass/issues/2050).

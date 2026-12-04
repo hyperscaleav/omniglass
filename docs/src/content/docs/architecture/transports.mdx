@@ -3,9 +3,6 @@ title: Transports
 description: "How each transport is built: the probe it runs, how it holds or does not hold a connection, how it authenticates and refuses, and the server-hosted webhook that receives pushes."
 sidebar:
   order: 31
-  badge:
-    text: Partial
-    variant: note
 ---
 
 import SeededSet from '../../../components/SeededSet.astro';
@@ -146,12 +143,7 @@ scheme from what its worklist delivered, so a credentialed http driver with comm
 carry its credential (refused at write otherwise). A binding may settle from the reply's body through
 the same extraction ([commands](/architecture/commands/)).
 
-:::design[A credentialed probe and OAuth2 client credentials, tracked in #1120 and #1119]
-The probe sends no credential, so a driver with commands and no polls has no session rung of its own;
-a declared credentialed probe request is #1120. An OAuth2 client-credentials grant needs no new
-primitive (a login step posting the client's secret fields, a captured `access_token` and its
-`expires_in`, a bearer header), but its seeded proof is #1119.
-:::
+The probe sends no credential, so a driver with commands and no polls has no session rung of its own.
 
 ### Logging in over http
 
@@ -322,18 +314,9 @@ silent agent a timeout naming it. Every GETBULK counts on the outpost's request 
 walks run one at a time ([collection](/architecture/collection/#an-snmp-poll-walks-a-table)). No v1:
 a v1 agent has no GETBULK, and v1 is its own issue.
 
-:::design[The held transports and protocol features still ahead, tracked in #1036, #1039, #1040, #1041, #1083 and #1057]
-- **mqtt** (#1036), **modbus/tcp** (#1039), **bacnet/ip** (#1040) and **knxnet/ip** (#1041) are each
-  their own transport issue.
-- **snmp v3** with USM, whose report PDUs make an auth refusal detectable, is #1083.
-- A held session's answer is delimited by its declared reply shape today; a driver's declared
-  **prompt** delimiting it (Q-SYS-style framing) is #1057.
-:::
+A held session's answer is delimited by its declared reply shape.
 
-:::design[Probe timings as one observation, tracked in #1063]
-Each transport lands a timing under its own name (`udp-response-time`, `snmp-response-time`). Every
-probe becoming one observation, with round trip, variation and loss derived from it, is #1063.
-:::
+Each transport lands a timing under its own name (`udp-response-time`, `snmp-response-time`).
 
 ## Push ingress: webhooks on the server
 
@@ -388,9 +371,11 @@ A post to a token no endpoint holds lands its sender in the **unclaimed sources*
 cut to 512 bytes, at most 256 sources, aged out after seven days. The token a stranger tried is never
 kept.
 
-:::design[Outpost-hosted push: shared tcp and udp ports, syslog and SNMP traps, tracked in #1148, #1149 and #1150]
-An outpost hosts the same listener primitive for pushes that should not cross a WAN: a shared udp or tcp
-port routed by source address (#1148), syslog over udp, tcp and tls (#1149), and SNMP traps and informs
-(#1150). The source address authorizes the endpoints placed on that outpost that declare it, and a
-payload's identity only selects within that set.
-:::
+## Limits today
+
+- **No credentialed probe.** The probe sends no credential, so a driver with commands and no polls has no session rung of its own, and OAuth2 client credentials has no seeded proof. Tracked in [#1120](https://github.com/hyperscaleav/omniglass/issues/1120) and [#1119](https://github.com/hyperscaleav/omniglass/issues/1119).
+- **Held transports.** Beyond the line family, the http stream and the websocket there is no mqtt, modbus/tcp, bacnet/ip or knxnet/ip transport. Tracked in [#1036](https://github.com/hyperscaleav/omniglass/issues/1036), [#1039](https://github.com/hyperscaleav/omniglass/issues/1039), [#1040](https://github.com/hyperscaleav/omniglass/issues/1040) and [#1041](https://github.com/hyperscaleav/omniglass/issues/1041).
+- **No snmp v3.** Only snmp v2c is built, so an agent that drops a wrong community is indistinguishable from a stopped one. Tracked in [#1083](https://github.com/hyperscaleav/omniglass/issues/1083).
+- **No prompt framing.** A held session's answer is delimited only by its declared reply shape, never a prompt the driver declares. Tracked in [#1057](https://github.com/hyperscaleav/omniglass/issues/1057).
+- **Probe timings are per transport.** Each transport lands its timing under its own name; there is no single observation per probe with round trip, variation and loss derived from it. Tracked in [#1063](https://github.com/hyperscaleav/omniglass/issues/1063).
+- **Pushes land on the server only.** Only the server-hosted webhook receives pushes. An outpost does not host shared tcp and udp ports, syslog, or SNMP traps and informs. Tracked in [#1148](https://github.com/hyperscaleav/omniglass/issues/1148), [#1149](https://github.com/hyperscaleav/omniglass/issues/1149) and [#1150](https://github.com/hyperscaleav/omniglass/issues/1150).

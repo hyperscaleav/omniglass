@@ -4,9 +4,6 @@ description: "Adding a device in one flow: its product and name, the system it s
 sidebar:
   label: Add a component
   order: 3
-  badge:
-    text: Built
-    variant: success
 walkthroughs:
   - id: add-a-component
 ---

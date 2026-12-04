@@ -4,9 +4,6 @@ description: "Enrolling a collection outpost, adding a transport-named endpoint 
 sidebar:
   label: Outposts and reachability
   order: 8
-  badge:
-    text: Built
-    variant: success
 walkthroughs:
   - id: set-up-monitoring
   - id: fix-an-endpoint-in-place

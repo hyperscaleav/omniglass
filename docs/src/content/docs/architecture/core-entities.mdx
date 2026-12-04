@@ -3,9 +3,6 @@ title: Core entities
 description: "How the fleet is modeled: components, systems, locations and outposts, the catalogs that classify them, slots and membership, the exclusive-arc owner, and how every entity is named and addressed."
 sidebar:
   order: 5
-  badge:
-    text: Partial
-    variant: note
 ---
 
 import SchemaTable from '../../../components/SchemaTable.astro';
@@ -41,26 +38,7 @@ A system is the logical grouping the business cares about; a location is the phy
 location holds exactly one system the two coincide, and the console shows them as one detail view
 ([ADR-0139](/architecture/decisions/#adr-0139-a-detail-view-is-one-per-system-its-place-a-card-of-context)).
 A component joins a system through membership ([below](#membership-what-a-slot-attaches-to)), and
-may also carry a location of its own.
-
-::::design[Target design: every system has a location and bounds its components (ADR-0140), tracked in #876, #877, #878 and #879]
-Today a system's location is optional, a component's location is only what was explicitly set, and
-system nesting exists in storage with no console surface.
-[ADR-0140](/architecture/decisions/#adr-0140-a-system-is-what-the-business-groups-a-location-is-where-things-sit-and-a-room-is-one-thing)
-settles the model:
-
-- **Every system has a location** ([#876](https://github.com/hyperscaleav/omniglass/issues/876)),
-  the deepest one spanning everything it needs; a system with none backfills to the deepest
-  location containing its members.
-- **A system's location bounds its components and subsystems**
-  ([#877](https://github.com/hyperscaleav/omniglass/issues/877)): a component's own location sits at
-  or below its primary system's, and a move that would strand one is refused, naming it.
-- **A component inherits its primary system's location unless set**
-  ([#878](https://github.com/hyperscaleav/omniglass/issues/878)), derived at read time, so moving a
-  system carries its components with it.
-- **Systems group into systems** ([#879](https://github.com/hyperscaleav/omniglass/issues/879)): a
-  divisible hall is one system holding the shared head-end, with a subsystem per room.
-::::
+may also carry a location of its own. A system's location is optional, and a component's location is only what was explicitly set.
 
 <SchemaTable
   table="component"
@@ -77,7 +55,7 @@ settles the model:
   table="system"
   notes={{
     parent_id: 'The system tree: a hall over its rooms',
-    location_id: 'Where it is located; optional today',
+    location_id: 'Where it is located; optional',
     standard_id: 'The contract it is built to; optional',
     system_type_id: 'What it is for; optional',
   }}
@@ -407,43 +385,19 @@ an `owner_kind` column, the matching typed foreign key (`component_id`, `system_
 system owns its health and what a push or a calc rule reports for it as a whole, an outpost its
 self-health. A location owns its declared properties and calculated health, and no observed sample
 ([ADR-0422](/architecture/decisions/#adr-0422-a-system-owns-its-own-telemetry-and-a-location-owns-no-observed-sample)).
-Alarms are component-owned today ([alarms and actions](/architecture/alarms-actions/)).
+Alarms are component-owned ([alarms and actions](/architecture/alarms-actions/)).
 
 The config cells ride a sibling arc with a `platform` arm instead of `outpost`: a variable, secret
 or tag binding is owned at `platform`, a location, a system or a component (a tag also at an
 outpost; a secret never at a system), and resolves down the [cascade](/architecture/cascade/). The
 DDL pattern is on [storage](/architecture/storage/).
 
-## Lifecycle: delete today
+## Lifecycle: delete
 
 A delete is refused while the row still has structural children or something still references
 it: a location with child locations, a system with subsystems, a component filling a slot, a
 product or type still classifying something. Deleting a system removes its memberships and keeps
 the components. The console shows what is in the way ([entities](/operator/entities/#delete-and-what-is-in-the-way)).
-
-:::design[Operational mode, tracked in #528]
-
-## Operational mode: active, maintenance, disabled
-
-Every entity has an operational mode, resolved down the cascade:
-
-- **active** (default): collect, evaluate, act, enforce drift, count toward availability.
-- **maintenance**: keep collecting, but hold action dispatch, observe drift without enforcing it,
-  roll no impact into the parent's health (shown as "outage (maintenance)"), and exclude the window
-  from availability. A window starts and ends on the [clock](/architecture/time/), or stays open
-  until cleared.
-- **disabled**: stop collecting and interacting entirely until re-enabled.
-
-Each transition is [audited](/architecture/audit/), and maintenance on a system covers its
-components.
-:::
-
-:::design[Decommission, purge, and the delete cascade, tracked in #528]
-"Delete" becomes a soft **decommission**: out of placement, worklists and default views, history
-kept until retention ages it out, re-commissionable. Open alarms resolve, pending commands cancel,
-and bindings drop. **Purge** is the privileged, audited hard erase for a genuine mistake. An
-outpost's decommission re-homes its tasks and revokes its credential.
-:::
 
 ## How an entity is identified
 
@@ -543,3 +497,9 @@ nothing restamps until an admin runs `:previewLabels` and then `:recomputeLabels
 `title` consults the `label.acronyms` [setting](/architecture/settings/), one replaceable
 install-wide list, so `dsp` renders `DSP`
 ([ADR-0099](/architecture/decisions/#adr-0099-the-acronym-list-is-one-replaceable-setting-not-a-shipped-list-plus-operator-additions)).
+
+## Limits today
+
+- **No operational mode.** An entity has no active, maintenance or disabled mode, so there is no way to hold actions or exclude a window from availability while a site is worked on. Tracked in [#528](https://github.com/hyperscaleav/omniglass/issues/528).
+- **No decommission cascade.** A delete is refused while anything still depends on the row, and there is no decommission that resolves open alarms, cancels pending commands and drops bindings in one act. Tracked in [#528](https://github.com/hyperscaleav/omniglass/issues/528).
+- **Systems need not have a location.** Nothing requires a system to have a location, bounds a component's location by its system's, or derives a component's location from its primary system. Tracked in [#876](https://github.com/hyperscaleav/omniglass/issues/876), [#877](https://github.com/hyperscaleav/omniglass/issues/877), [#878](https://github.com/hyperscaleav/omniglass/issues/878) and [#879](https://github.com/hyperscaleav/omniglass/issues/879).

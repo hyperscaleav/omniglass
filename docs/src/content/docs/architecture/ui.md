@@ -3,9 +3,6 @@ title: UI
 description: "How the operator console is built: a SolidJS SPA over the generated client, flat identity routes grouped by a sidebar, detail views and blades, and reads that follow the tab's one live stream."
 sidebar:
   order: 51
-  badge:
-    text: Partial
-    variant: note
 ---
 
 The console is a single-page app the server embeds and serves at `/web`. It reads and writes only
@@ -102,21 +99,6 @@ logs. `createViewBinding` (`web/src/lib/binding.ts`) reads the history through t
 folds in the live rows from the tab's one `/views:watch` stream, so a chart moves as the server
 records rather than on a poll. Platform health's sparklines are drawn this way.
 
-::::design[The renderer library and composable dashboards, tracked in #1826]
-One renderer library, two ways to compose it:
-
-- **Renderers**, coded once (a stat, a table, a status grid, a timeline, a line), each taking a
-  binding's series or rows and a field mapping, so adding a view never adds a renderer.
-- **Coded pages** compose them with their own interaction: the console as shipped.
-- **Dashboards**, built by an operator with no code: a canvas of widgets, each a binding, a renderer,
-  a field mapping and parameters, with dashboard parameters flowing into every widget so one dashboard
-  points at any system.
-
-:::caution[Open question]
-The field-mapping contract between a binding's result and each renderer.
-:::
-::::
-
 ## Live data: one stream per tab
 
 Each tab holds one live stream, `/views:watch`, and the server says on it what changed; the console
@@ -166,3 +148,7 @@ Home (`/`) is a row of tiles, each a real scoped read: Locations, Open alarms, N
 Systems from the fleet projection, and Outposts and Platform for a caller who may read outposts. A tile
 opens the page behind it, and one that cannot count says why (loading, an error, a permission it
 lacks), never a dash.
+
+## Limits today
+
+- **No operator-built dashboards.** Pages are coded in the console; there is no canvas where an operator composes widgets from a binding, a renderer and a field mapping. Tracked in [#1826](https://github.com/hyperscaleav/omniglass/issues/1826).

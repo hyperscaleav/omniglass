@@ -4,9 +4,6 @@ description: "Opening an entity's blade, drilling into its children, and creatin
 sidebar:
   label: Create and edit
   order: 3
-  badge:
-    text: Built
-    variant: success
 screenshots:
   - id: entity-blade
     path: /web/explore
