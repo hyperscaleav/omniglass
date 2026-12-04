@@ -3,6 +3,7 @@ package rules
 import (
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,65 +21,158 @@ type FoldKind string
 
 // The folds. time_in_state is the share of the read span (0 to 1) a property
 // held a value, exact over its transitions and the value carried into the
-// span.
+// span. The metric folds (#3170) fold a metric's samples in the span: avg,
+// sum, count, min, max, first, last and rate combine across hours, so they
+// read the hourly trends for whole hours; the percentiles and time_above do
+// not, so they read the samples alone.
 const (
 	FoldTimeInState FoldKind = "time_in_state"
+	FoldAvg         FoldKind = "avg"
+	FoldSum         FoldKind = "sum"
+	FoldCount       FoldKind = "count"
+	FoldMin         FoldKind = "min"
+	FoldMax         FoldKind = "max"
+	FoldFirst       FoldKind = "first"
+	FoldLast        FoldKind = "last"
+	FoldRate        FoldKind = "rate"
+	FoldP50         FoldKind = "p50"
+	FoldP95         FoldKind = "p95"
+	FoldP99         FoldKind = "p99"
+	FoldTimeAbove   FoldKind = "time_above"
+)
+
+// FoldRead is the tier of history a fold reads, which bounds how far back its
+// window may reach.
+type FoldRead int
+
+const (
+	// FoldReadsTransitions reads a property's transitions.
+	FoldReadsTransitions FoldRead = iota + 1
+	// FoldReadsTrends reads a metric's hourly trends for the span's whole
+	// compacted hours and its samples for the rest: the fold combines
+	// across hours.
+	FoldReadsTrends
+	// FoldReadsRaw reads a metric's samples alone: the fold does not combine
+	// across hours (#3166 adds the per-hour partials that would).
+	FoldReadsRaw
 )
 
 // foldArg is what a fold takes between its parentheses.
 type foldArg int
 
 const (
+	// argNone is nothing: the fold is its bare name (empty parentheses
+	// accepted).
+	argNone foldArg = iota
 	// argString is one quoted string literal.
-	argString foldArg = iota + 1
+	argString
+	// argNumber is one finite number.
+	argNumber
 )
 
 // foldDef is one fold's grammar and where it applies: its argument, the
-// lanes whose keys it reads, and why another lane's key cannot be folded by it.
+// lanes whose keys it reads, why another lane's key cannot be folded by it,
+// the tier it reads, what its number is (binds, for the binding's doc), and
+// a percentile's fraction.
 type foldDef struct {
 	arg   foldArg
 	lanes []Lane
 	why   string
+	reads FoldRead
+	binds func(Fold) string
+	pct   float64
+}
+
+const metricWhy = "a property holds states, folded with time_in_state(\"<value>\")"
+
+// metricFold is a metric fold's entry: it reads the tier reads and binds what
+// binds says.
+func metricFold(reads FoldRead, binds string) foldDef {
+	return foldDef{lanes: []Lane{LaneMetric}, why: metricWhy, reads: reads, binds: func(Fold) string { return binds }}
+}
+
+// percentileFold is a percentile's entry.
+func percentileFold(pct float64) foldDef {
+	d := metricFold(FoldReadsRaw, fmt.Sprintf("the %gth percentile of the key's samples in the window's span so far", pct*100))
+	d.pct = pct
+	return d
 }
 
 // folds is the fold vocabulary. A fold is added here: its argument shape, its
-// lanes, and (in storage) its query.
+// lanes, its tier, and (in storage) its query.
 var folds = map[FoldKind]foldDef{
-	FoldTimeInState: {arg: argString, lanes: []Lane{LaneProperty},
-		why: "time_in_state reads a property's transitions; a metric is a number sampled over time, not a state held"},
+	FoldTimeInState: {arg: argString, lanes: []Lane{LaneProperty}, reads: FoldReadsTransitions,
+		why: "time_in_state reads a property's transitions; a metric is a number sampled over time, not a state held",
+		binds: func(Fold) string {
+			return "the share (0 to 1) of the window's span so far the key held the value"
+		}},
+	FoldAvg:   metricFold(FoldReadsTrends, "the mean of the key's samples in the window's span so far"),
+	FoldSum:   metricFold(FoldReadsTrends, "the sum of the key's samples in the window's span so far"),
+	FoldCount: metricFold(FoldReadsTrends, "how many samples the key has in the window's span so far"),
+	FoldMin:   metricFold(FoldReadsTrends, "the least of the key's samples in the window's span so far"),
+	FoldMax:   metricFold(FoldReadsTrends, "the greatest of the key's samples in the window's span so far"),
+	FoldFirst: metricFold(FoldReadsTrends, "the key's first sample in the window's span"),
+	FoldLast:  metricFold(FoldReadsTrends, "the key's last sample in the window's span so far"),
+	FoldRate: metricFold(FoldReadsTrends,
+		"the key's change per second over the window's span so far: its last sample less its first, over the seconds between them"),
+	FoldP50: percentileFold(0.50),
+	FoldP95: percentileFold(0.95),
+	FoldP99: percentileFold(0.99),
+	FoldTimeAbove: {arg: argNumber, lanes: []Lane{LaneMetric}, why: metricWhy, reads: FoldReadsRaw,
+		binds: func(f Fold) string {
+			return "the seconds of the window's span so far the key was above " + formatThreshold(f.Threshold) +
+				", each sample holding until the next"
+		}},
 }
 
 // foldVocabulary says what a fold may be.
-const foldVocabulary = `a fold is time_in_state("<value>")`
+const foldVocabulary = `a fold is time_in_state("<value>") on a property, or on a metric avg, sum, count, min, max, first, last, rate, p50, p95, p99 or time_above(<number>)`
 
 // Fold is one parsed fold: its kind and its argument.
 type Fold struct {
 	Kind FoldKind
 	// Value is a string argument (time_in_state's value).
 	Value string
+	// Threshold is a number argument (time_above's threshold).
+	Threshold float64
 }
 
+// Reads is the tier of history the fold reads.
+func (f Fold) Reads() FoldRead { return folds[f.Kind].reads }
+
+// Percentile is a percentile fold's fraction (0.95 for p95); 0 for any other.
+func (f Fold) Percentile() float64 { return folds[f.Kind].pct }
+
+// formatThreshold is a threshold's canonical spelling: the shortest that
+// reads back as the same number.
+func formatThreshold(x float64) string { return strconv.FormatFloat(x, 'g', -1, 64) }
+
 // ParseFold reads a fold expression: a fold's name, then its argument in
-// parentheses (time_in_state takes one double-quoted string literal). Every
-// refusal says what a fold may be.
+// parentheses (time_in_state takes one double-quoted string literal,
+// time_above one number, the rest nothing, their parentheses optional).
+// Every refusal says what a fold may be.
 func ParseFold(src string) (Fold, error) {
 	s := strings.TrimSpace(src)
-	name, rest, _ := strings.Cut(s, "(")
+	name, rest, paren := strings.Cut(s, "(")
 	name = strings.TrimSpace(name)
 	def, ok := folds[FoldKind(name)]
 	if !ok {
 		return Fold{}, fmt.Errorf("%q: %s", src, foldVocabulary)
 	}
 	f := Fold{Kind: FoldKind(name)}
-	if !strings.Contains(s, "(") {
-		return Fold{}, fmt.Errorf("%q: %s takes a value in parentheses: %s", src, name, foldVocabulary)
-	}
-	if !strings.HasSuffix(rest, ")") {
+	if paren && !strings.HasSuffix(rest, ")") {
 		return Fold{}, fmt.Errorf("%q: %s", src, foldVocabulary)
 	}
 	arg := strings.TrimSpace(strings.TrimSuffix(rest, ")"))
 	switch def.arg {
+	case argNone:
+		if arg != "" {
+			return Fold{}, fmt.Errorf("%q: %s takes nothing in parentheses: %s", src, name, foldVocabulary)
+		}
 	case argString:
+		if !paren {
+			return Fold{}, fmt.Errorf("%q: %s takes a value in parentheses: %s", src, name, foldVocabulary)
+		}
 		if arg == "" {
 			return Fold{}, fmt.Errorf("%q: %s takes a value to count, e.g. %s(\"healthy\")", src, name, name)
 		}
@@ -90,14 +184,30 @@ func ParseFold(src string) (Fold, error) {
 			return Fold{}, fmt.Errorf("%q: %s takes a value to count, not the empty string", src, name)
 		}
 		f.Value = v
+	case argNumber:
+		if arg == "" {
+			return Fold{}, fmt.Errorf("%q: %s takes a threshold in parentheses, e.g. %s(80)", src, name, name)
+		}
+		x, err := strconv.ParseFloat(arg, 64)
+		if err != nil || math.IsNaN(x) || math.IsInf(x, 0) {
+			return Fold{}, fmt.Errorf("%q: %s takes a number, one finite one, e.g. %s(80)", src, name, name)
+		}
+		f.Threshold = x
 	}
 	return f, nil
 }
 
-// String is the fold's canonical expression: its name and its argument, a
-// string re-quoted. ParseFold(f.String()) == f.
+// String is the fold's canonical expression: its name, and its argument in
+// parentheses, a string re-quoted, a number in its shortest form.
+// ParseFold(f.String()) == f.
 func (f Fold) String() string {
-	return string(f.Kind) + "(" + strconv.Quote(f.Value) + ")"
+	switch folds[f.Kind].arg {
+	case argString:
+		return string(f.Kind) + "(" + strconv.Quote(f.Value) + ")"
+	case argNumber:
+		return string(f.Kind) + "(" + formatThreshold(f.Threshold) + ")"
+	}
+	return string(f.Kind)
 }
 
 // checkLane refuses a fold on a key of a lane it does not read, naming why.
@@ -196,5 +306,9 @@ func foldDoc(x TypedInput) string {
 	if x.Zone != "" {
 		where += " in " + x.Zone
 	}
-	return fmt.Sprintf("%s: %s over %s, the share (0 to 1) of the window's span so far the key held the value, one number", x.Name(), x.Fold, where)
+	f, err := ParseFold(x.Fold)
+	if err != nil {
+		return fmt.Sprintf("%s: %s over %s, one number", x.Name(), x.Fold, where)
+	}
+	return fmt.Sprintf("%s: %s over %s, %s, one number", x.Name(), f, where, folds[f.Kind].binds(f))
 }

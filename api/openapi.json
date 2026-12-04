@@ -1784,7 +1784,7 @@
             "type": "string"
           },
           "fold": {
-            "description": "What the input folds its key into over its window, with window: time_in_state(\"<value>\"), the share (0 to 1) of the span a property held the value, exact over its transitions and the value carried into the span. Refused when the window reaches further back than the fold's tier keeps (a property's transitions: retention.property_days, or its type's retention_days)",
+            "description": "What the input folds its key into over its window, with window. On a property: time_in_state(\"<value>\"), the share (0 to 1) of the span the property held the value, exact over its transitions and the value carried into the span. On a metric: avg, sum, count, min, max, first, last or rate (last less first per second), exact, from the hourly trends for the span's whole compacted hours and the samples for the rest; p50, p95, p99 (interpolated) or time_above(<number>) (seconds above it, each sample holding until the next), from the samples alone. Refused when the window reaches further back than the fold's tier keeps: a property's transitions (retention.property_days, or its type's retention_days); for a combinable metric fold the hourly trends (retention.trend_days), or the samples for a key a calc rule writes; for a percentile or time_above the samples (retention.metric_days, or the type's retention_days)",
             "type": "string"
           },
           "instance": {
@@ -1826,7 +1826,7 @@
             "type": "string"
           },
           "fold": {
-            "description": "The fold the input binds, canonical (time_in_state(\"healthy\")); absent for an input that is not a fold",
+            "description": "The fold the input binds, canonical (time_in_state(\"healthy\"), avg, time_above(80)); absent for an input that is not a fold",
             "type": "string"
           },
           "instance": {
@@ -1903,7 +1903,7 @@
             "type": "string"
           },
           "covered_from": {
-            "description": "Where the part of the span recorded data covers began: the span's start when a value was carried into it, else the key's first transition in it (an owner created mid-window covers less); absent when the fold found no value",
+            "description": "Where the part of the span recorded data covers began: the span's start when a value was carried into it, else the key's first transition (a property) or first sample (a metric) in it (an owner created mid-window covers less); absent when the fold found no value",
             "format": "date-time",
             "type": "string"
           },
