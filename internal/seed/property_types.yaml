@@ -182,11 +182,10 @@ property_types:
     description: The date it reaches end of life and is due for replacement, an ISO-8601 calendar date (YYYY-MM-DD).
   - name: video-input
     data_type: string
-    validation: { enum: [hdmi1, hdmi2, hdmi3, dp1, usbc, camera] }
+    validation: { enum: [hdmi1, hdmi2, hdmi3, dp1, usbc] }
     label: Video Input
     description: >-
-      The selected video input on a display, switcher or document camera
-      (camera is a document camera's own lens, #3176). A settable state: the
+      The selected video input on a display or switcher. A settable state: the
       set-input command tells the device which input to select (opening an intended
       value), and the device reports the observed input, so the two reconcile.
   # Settable and observed states the http drivers read (#902).
@@ -336,6 +335,11 @@ property_types:
     validation: { enum: ["on", "off"] }
     label: Lamp State
     description: Whether a component's own light is lit, as it reports it (a document camera's stage lamp).
+  - name: camera-source
+    data_type: string
+    validation: { enum: [camera, hdmi1] }
+    label: Camera Source
+    description: What a document camera shows on its output, as it reports it, its own lens (camera) or the laptop on its HDMI input passed through (hdmi1).
   - name: freeze-state
     data_type: string
     validation: { enum: [frozen, live] }

@@ -108,3 +108,22 @@ func TestARebootRestoresTheDefaults(t *testing.T) {
 		t.Errorf("after a reboot: freeze %v epoch %v", f.Read(pathFreeze), f.Read(pathBootEpoch))
 	}
 }
+
+// An operator's standby puts the lamp out and a wake lights it again, so a
+// sleeping camera never reports a lit lamp.
+func TestStandbyPutsTheLampOut(t *testing.T) {
+	f := spectest.NewFake(Spec(), "kestrel-folio-d4")
+	power := route(t, "POST /api/power")
+	power.Handle(f, spec.HTTPRequest{Body: map[string]any{"power": "standby"}})
+	if doc := get(t, f, "GET /api/camera"); doc["power"] != "standby" || doc["lamp"] != "off" {
+		t.Fatalf("after standby: %v", doc)
+	}
+	f.Ticks(spec.TickContext{Room: calendar.RoomState{HasCalendar: true, Scheduled: true}, Now: f.Clock})
+	if f.Read(pathLamp) != "off" {
+		t.Fatalf("a tick after standby relit the lamp: %v", f.Read(pathLamp))
+	}
+	power.Handle(f, spec.HTTPRequest{Body: map[string]any{"power": "on"}})
+	if doc := get(t, f, "GET /api/camera"); doc["lamp"] != "on" {
+		t.Fatalf("after waking: %v", doc)
+	}
+}

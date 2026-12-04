@@ -790,8 +790,8 @@ Components that read the calendar:
   heartbeat age is read off the clock). The document camera wakes for the room's meetings as a display
   does, its lamp lit and its own lens selected on the wake, and goes to standby with its lamp out once
   the cooldown has run. The assistive listening transmitter's input level rides the program audio while
-  someone attends and rests at its noise floor otherwise, and in standby. A component whose room has no
-  calendar keeps its state.
+  someone attends and rests at its noise floor otherwise, and in standby whatever the room does. With no
+  calendar the transmitter's level walks on its own and the others keep their state.
 - **Room control and switching** (#2776): the room is started and ended for its meetings. The Newtron
   control processor holds the room's system power (`status.control.room_power`, read as `GET ROOMPOWER`) on
   from (by default) two minutes before a booked meeting someone attends (at the start of a walk-in) to five minutes after

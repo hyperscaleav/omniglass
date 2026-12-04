@@ -15,9 +15,11 @@ refs: [3176, 3052, 3165, 2836]
      fictional vendor, Basalt), `shinra-capture-c2` (the existing `recorder`) and `lyra-assist-t1`
      (`assistive-listening-transmitter`, under audio devices). Each serves a real-shaped HTTP JSON
      API and is read by its own driver over the real wire. Signals reuse the canon where one fits
-     (`power-state`, `video-input` with a new `camera` value, `zoom-level`, `video-resolution`,
+     (`power-state`, `zoom-level`, `video-resolution`,
      `service-state`, `software-version`, `cpu-utilization`, `memory-utilization`,
      `storage-utilization`, `audio-level`) and add only what none carries: `lamp-state`,
+     `camera-source` (its own lens or the HDMI it passes through; `video-input`, whose enum every
+     display's and switcher's set-input command is checked against, is left as it was),
      `freeze-state`, `login-state`, `recording-state`, `transmit-channel`, `heartbeat-age` and
      `scheduled-recording-count`.
   2. **The lecture hall is a variant, not a new slot on the auditorium.** The university's lecture

@@ -236,11 +236,11 @@ func TestAFixedValueCommandTypeIntendsItsValue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.CreatePropertyType(ctx, "", storage.PropertyTypeSpec{Name: "lamp-state", DataType: "string",
+	if _, err := gw.CreatePropertyType(ctx, "", storage.PropertyTypeSpec{Name: "fixture-lamp-state", DataType: "string",
 		Validation: []byte(`{"enum": ["on", "off"]}`)}); err != nil {
 		t.Fatal(err)
 	}
-	ct, err := gw.CreateCommandType(ctx, "", storage.CommandTypeSpec{Name: "lamp-off", TargetPropertyType: "lamp-state",
+	ct, err := gw.CreateCommandType(ctx, "", storage.CommandTypeSpec{Name: "lamp-off", TargetPropertyType: "fixture-lamp-state",
 		IntendedValue: json.RawMessage(`"off"`), SettleWindowSeconds: 30})
 	if err != nil {
 		t.Fatalf("create a fixed-value type: %v", err)
@@ -253,10 +253,10 @@ func TestAFixedValueCommandTypeIntendsItsValue(t *testing.T) {
 		spec    storage.CommandTypeSpec
 		refused string
 	}{
-		{"beside a value param", storage.CommandTypeSpec{Name: "lamp-a", TargetPropertyType: "lamp-state", IntendedValue: json.RawMessage(`"off"`),
+		{"beside a value param", storage.CommandTypeSpec{Name: "lamp-a", TargetPropertyType: "fixture-lamp-state", IntendedValue: json.RawMessage(`"off"`),
 			ParamsSchema: []byte(`{"type": "object", "required": ["state"], "properties": {"state": {"enum": ["on", "off"]}}}`), ValueParam: "state"},
 			"intended_value and value_param are exclusive"},
-		{"outside the target's enum", storage.CommandTypeSpec{Name: "lamp-b", TargetPropertyType: "lamp-state", IntendedValue: json.RawMessage(`"dim"`)},
+		{"outside the target's enum", storage.CommandTypeSpec{Name: "lamp-b", TargetPropertyType: "fixture-lamp-state", IntendedValue: json.RawMessage(`"dim"`)},
 			`intended_value "dim" is not a value the target accepts`},
 		{"no target", storage.CommandTypeSpec{Name: "lamp-c", IntendedValue: json.RawMessage(`"off"`)}, "intended_value needs a target"},
 	} {
@@ -272,7 +272,7 @@ func TestAFixedValueCommandTypeIntendsItsValue(t *testing.T) {
 	if _, err := gw.UpdateCommandType(ctx, "", "lamp-off", storage.CommandTypePatch{ParamsSchema: schema, ValueParam: &state}); !errors.Is(err, storage.ErrCommandTypeInvalid) {
 		t.Fatalf("patching a value param beside the fixed value: err = %v, want refused", err)
 	}
-	if _, err := gw.CreateCommandType(ctx, "", storage.CommandTypeSpec{Name: "lamp-set", TargetPropertyType: "lamp-state",
+	if _, err := gw.CreateCommandType(ctx, "", storage.CommandTypeSpec{Name: "lamp-set", TargetPropertyType: "fixture-lamp-state",
 		ParamsSchema: schema, ValueParam: "state"}); err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +320,7 @@ func TestAFixedValueCommandTypeIntendsItsValue(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := gw.LandBatch(ctx, storage.IngestBatch{BatchID: "lamp-off", Writer: storage.OutpostWriter(comp.ID, "http"),
-		Properties: []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: comp.ID, Key: "lamp-state",
+		Properties: []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: comp.ID, Key: "fixture-lamp-state",
 			Source: "http", Value: "off", TS: time.Now().UTC()}}}); err != nil {
 		t.Fatalf("land the reading: %v", err)
 	}

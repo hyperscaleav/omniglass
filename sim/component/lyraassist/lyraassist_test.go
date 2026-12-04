@@ -75,3 +75,17 @@ func TestTheLevelRidesTheClassAndRestsInStandby(t *testing.T) {
 		t.Errorf("in standby during a class: %v, want the floor", got)
 	}
 }
+
+// In standby the level rests at the floor even in a room with no calendar,
+// where an open transmitter walks on its own.
+func TestStandbyRestsAtTheFloorWithNoCalendar(t *testing.T) {
+	f := spectest.NewFake(Spec(), "lyra-assist-t1")
+	src := behave.NewSource("als-off")
+	_ = f.Write(pathPower, "standby")
+	for i := 0; i < 30; i++ {
+		f.Ticks(spec.TickContext{Room: spectest.IdleRoom(), Now: f.Clock, Rand: src})
+		if got := f.Read(pathLevel).(float64); got > program.FloorBand.Hi || got < program.FloorBand.Lo {
+			t.Fatalf("tick %d in standby with no calendar: %v, want the floor", i, got)
+		}
+	}
+}

@@ -14,8 +14,8 @@
 // In a room with a lab calendar the input level rides the program audio while
 // a class someone attends runs and rests at the noise floor otherwise, as a
 // microphone's does (behave.MicLevel), and at the floor whatever the room does
-// while the transmitter is in standby. A room with no calendar walks the level
-// on its own.
+// while the transmitter is in standby. An open transmitter in a room with no
+// calendar walks the level on its own.
 package lyraassist
 
 import (
@@ -23,6 +23,7 @@ import (
 	"strconv"
 
 	"github.com/hyperscaleav/omniglass/sim/behave"
+	"github.com/hyperscaleav/omniglass/sim/calendar"
 	"github.com/hyperscaleav/omniglass/sim/component/internal/bind"
 	"github.com/hyperscaleav/omniglass/sim/spec"
 	"github.com/hyperscaleav/omniglass/sim/surface"
@@ -135,13 +136,19 @@ func Spec() spec.Spec {
 
 // programLevel is the input level following the room's class
 // (behave.MicLevel): the transmitter hears audio while someone attends and it
-// is on, and its floor otherwise.
+// is on, and its floor otherwise, and always its floor in standby.
 func programLevel() spec.Tick {
 	return spec.Tick{
 		Name: "program_level", Interval: bind.Seconds(10), OnStart: true, Writes: []string{pathLevel},
 		Run: func(d spec.Component, c spec.TickContext) []surface.Change {
-			prev := behave.MicState{Active: c.Room.Attendees > 0, Mute: spec.String(d, pathPower) != "on", LevelDB: spec.Float(d, pathLevel)}
-			return []surface.Change{{Path: pathLevel, Value: behave.MicLevel(prev, c.Room, program, c.Rand)}}
+			room := c.Room
+			if spec.String(d, pathPower) != "on" {
+				// In standby it hears nothing, calendar or not: read as a
+				// room nobody is in, which rests the level at its floor.
+				room = calendar.RoomState{HasCalendar: true}
+			}
+			prev := behave.MicState{Active: room.Attendees > 0, LevelDB: spec.Float(d, pathLevel)}
+			return []surface.Change{{Path: pathLevel, Value: behave.MicLevel(prev, room, program, c.Rand)}}
 		},
 	}
 }

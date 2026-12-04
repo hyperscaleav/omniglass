@@ -154,6 +154,14 @@ func roomClass() spec.Tick {
 	}
 }
 
+// lampFor is the lamp a power state leaves: lit when on, out otherwise.
+func lampFor(p any) string {
+	if p == power.On {
+		return "on"
+	}
+	return "off"
+}
+
 type systemDoc struct {
 	Model        string `json:"model"`
 	Manufacturer string `json:"manufacturer"`
@@ -200,7 +208,12 @@ func routes() []spec.HTTPRoute {
 		httpapi.Control{
 			Match: "POST /api/power", Summary: "Power the camera on or put it in standby", Example: "{\"power\": \"standby\"}\n",
 			Fields: []httpapi.Field{{Path: pathPower, Name: "power", Kind: httpapi.Choice, Values: []string{power.On, power.Standby}}},
-			Ack:    okAck,
+			// The lamp goes out in standby and lights again when it wakes, as
+			// the room's wake and sleep do.
+			Also: func(_ spec.Component, set map[string]any) []surface.Change {
+				return []surface.Change{{Path: pathLamp, Value: lampFor(set[pathPower])}}
+			},
+			Ack: okAck,
 		}.Route(),
 		httpapi.Control{
 			Match: "POST /api/camera/lamp", Summary: "Turn the stage lamp on or off", Example: "{\"lamp\": \"off\"}\n",

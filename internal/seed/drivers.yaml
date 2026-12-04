@@ -783,7 +783,7 @@ drivers:
           emits:
             - { name: power-state, extract: { jsonpath: power } }
             - { name: lamp-state, extract: { jsonpath: lamp } }
-            - { name: video-input, extract: { jsonpath: input } }
+            - { name: camera-source, extract: { jsonpath: input } }
             - { name: freeze-state, extract: { jsonpath: freeze } }
             - { name: zoom-level, extract: { jsonpath: magnification } }
             - { name: video-resolution, extract: { jsonpath: resolution } }
