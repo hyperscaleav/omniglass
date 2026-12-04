@@ -12,10 +12,7 @@ import (
 // no target prose to set apart). Either one coming back reintroduces the second
 // axis the site retired.
 
-var (
-	sidebarBadge = regexp.MustCompile(`^\s+badge:`)
-	designFence  = regexp.MustCompile(`^\s*:{3,}design\b`)
-)
+var sidebarBadge = regexp.MustCompile(`^\s+badge:`)
 
 // frontmatterEnd returns the byte offset of the end of the leading YAML
 // frontmatter block (just past its closing `---`), or -1 when the document has
@@ -31,28 +28,20 @@ func frontmatterEnd(content string) int {
 	return 4 + i + len("\n---")
 }
 
-// scanBuiltOnly reports a sidebar badge in the frontmatter and a design fence
-// opener outside a code block.
+// scanBuiltOnly reports a sidebar badge in the frontmatter and every design
+// fence, found by Regions so a fence shown inside a code block is not one.
 func scanBuiltOnly(rel, content string) []Finding {
 	var findings []Finding
-	end := frontmatterEnd(content)
-	inCode := false
-	offset := 0
-	for i, line := range strings.Split(content, "\n") {
-		start := offset
-		offset += len(line) + 1
-		if end >= 0 && start < end {
+	if end := frontmatterEnd(content); end >= 0 {
+		for i, line := range strings.Split(content[:end], "\n") {
 			if sidebarBadge.MatchString(line) {
 				findings = append(findings, Finding{rel, i + 1, "a page carries no status badge: the docs describe only what is built (#3115)"})
 			}
-			continue
 		}
-		if codeFenceDelim.MatchString(line) {
-			inCode = !inCode
-			continue
-		}
-		if !inCode && designFence.MatchString(line) {
-			findings = append(findings, Finding{rel, i + 1, "no :::design fence: a plan lives in its issue, and a current limit is a `Limits today` bullet linking it (#3115)"})
+	}
+	for _, r := range Regions(content) {
+		if r.Fenced {
+			findings = append(findings, Finding{rel, r.StartLine, "no :::design fence: a plan lives in its issue, and a current limit is a `Limits today` bullet linking it (#3115)"})
 		}
 	}
 	return findings
