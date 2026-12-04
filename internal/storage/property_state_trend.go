@@ -274,11 +274,13 @@ func (p *PG) foldStateHour(ctx context.Context, h time.Time, first bool) error {
 	}
 	ser := `select k.owner_kind, k.owner_id, k.property_type_id, k.instance, $1::timestamptz as lo, $1 + interval '1 hour' as hi
 		from (` + series + `) k`
-	transitions := `join lateral (select x.ts, x.id, x.value #>> '{}' as value from property x
-			where x.ts >= s.lo and x.ts < s.hi and x.owner_kind = s.owner_kind
-				and coalesce(x.component_id, x.system_id, x.location_id, x.outpost_id) = s.owner_id
-				and x.property_type_id = s.property_type_id and x.instance = s.instance
-				and x.provenance in ('observed', 'calculated')) x on true`
+	// The hour's transitions are read once, through the ts range, and
+	// matched to their series, rather than probed series by series.
+	transitions := `join (select x.ts, x.id, x.value #>> '{}' as value, x.owner_kind,
+				coalesce(x.component_id, x.system_id, x.location_id, x.outpost_id) as owner_id, x.property_type_id, x.instance
+			from property x
+			where x.ts >= $1 and x.ts < $1 + interval '1 hour' and x.provenance in ('observed', 'calculated')) x
+		on x.owner_kind = s.owner_kind and x.owner_id = s.owner_id and x.property_type_id = s.property_type_id and x.instance = s.instance`
 	if _, err := tx.Exec(ctx, `delete from property_state_trend where hour = $1`, h); err != nil {
 		return fmt.Errorf("storage: fold the property states of the hour from %s: %w", h.Format(time.RFC3339), err)
 	}

@@ -47,7 +47,7 @@ func TestRetentionStatusReadsThePartitionsAndTheSizes(t *testing.T) {
 	if !st.Partitions[0].From.Equal(old) {
 		t.Errorf("oldest partition starts %s, want the day created 40 days back %s", st.Partitions[0].From, old)
 	}
-	tables := []string{"log_line", "metric", "metric_block", "metric_trend", "outpost_log", "property"}
+	tables := []string{"log_line", "metric", "metric_block", "metric_trend", "outpost_log", "property", "property_state_trend"}
 	if got := slices.Sorted(maps.Keys(st.TableBytes)); !slices.Equal(got, tables) {
 		t.Errorf("sized tables %v, want %v", got, tables)
 	}
