@@ -178,8 +178,9 @@ Cause before arithmetic:
   panel), the slot it impairs, and how long it has been raised.
 - **At a glance** comes next: each member filling a slot gets a card of its starred values (the
   keys the drivers it runs star, as on [a component's](#at-a-glance)), under the member's name,
-  in the order the components list below them; **Open** opens the member's panel, and a value's
-  **Show on Timeline** opens the member's Timeline. A member you
+  in the order the components list below them; **Open** opens the member's panel, and on the page a
+  value's **Show on Timeline** opens the member's Timeline (in a panel, **Open** is the way there). A
+  card re-reads its values as often as the member's own page does. A member you
   cannot read is never listed, a member that stars nothing it holds has no card, and the section is
   absent when no card is left. A system's own keys are never starred, and nothing adds members'
   values together here.
@@ -277,7 +278,7 @@ collapsible:
 - **Properties** and **Metrics**: the properties and metrics you pick (**Pick** on the lane). On a component, a lane
   starts on the keys its running drivers star (the ones [At a glance](#at-a-glance) shows), the
   ones the component holds; a pick replaces them, and picking none (`-` in the address) keeps the lane
-  empty. A lane with nothing to show (a role without `driver:read`, a driver that stars nothing, a
+  empty. A lane with nothing to show (a role without `driver:read` or `endpoint:read`, a driver that stars nothing, a
   system, whose own keys are never starred) shows only its header and a count of 0. **Pick** offers what changed in the range ("12 changed in this range"): one click adds each,
   and **Add all changed** adds them all. A change is a value that differs from the one before it, so a
   value's first reading in the range is never a change. Your picks are kept in the page's address, so
@@ -346,7 +347,7 @@ range and row menu (Source, History, Alarm on this), and a key with instances is
 instance chips. The driver decides the list, so a change to its stars changes every component it
 runs on, with nothing to set per component. A starred key the component does not hold, or one you
 cannot read, has no row, and the section is absent when no row is left (as it is for a role without
-`driver:read`). The same keys open the Timeline's Properties and Metrics lanes.
+`driver:read`, which reads the stars, or `endpoint:read`, which reads what the component runs). The same keys open the Timeline's Properties and Metrics lanes.
 
 ::screenshot{#fleet-component}
 

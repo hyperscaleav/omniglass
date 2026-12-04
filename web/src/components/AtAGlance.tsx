@@ -9,7 +9,7 @@ import { createStarredKeys } from "../lib/driver_stars";
 // running drivers, so a page, a blade, a system's member list (#3163) or a
 // dashboard widget (#1826) renders the same thing. Nothing starred that the
 // owner holds, or no driver:read, and it renders nothing.
-export type AtAGlanceProps = Omit<TelemetryTabProps, "glance" | "owner"> & {
+export type AtAGlanceProps = Omit<TelemetryTabProps, "glance" | "owner" | "glanceLabel" | "glanceRight"> & {
   // The card's eyebrow, "At a glance" unless a host names it (a member's name).
   label?: string;
   // The eyebrow's right end (a system's member card opens the member there).
@@ -36,6 +36,7 @@ export default function AtAGlance(props: AtAGlanceProps): JSX.Element {
         glance={keys()}
         glanceLabel={props.label}
         glanceRight={props.right}
+        glanceFollow={props.glanceFollow}
       />
     </Show>
   );

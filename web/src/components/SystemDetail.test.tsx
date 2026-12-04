@@ -25,6 +25,8 @@ import { TAGS_KEY } from "../lib/tags";
 import { ME_KEY, type Me } from "../lib/auth";
 import { pendingTriage, requestTriage } from "../lib/handover";
 import { uuidFor } from "../lib/testids";
+import { ViewHub } from "../lib/live";
+import { LEAF_POLL_MS } from "../lib/component_leaf";
 import { ENDPOINTS_KEY } from "../lib/endpoints";
 import { DRIVERS_KEY } from "../lib/drivers";
 import { effectivePropertiesKey } from "../lib/component_properties";
@@ -687,6 +689,61 @@ describe("a system's At a glance", () => {
     qc.setQueryData([...systemMembersKey(SID)], [{ system: "boardroom", system_id: SID, component: "mic-1", component_id: MIC, primary: true, system_count: 1, component_health: "outage" }]);
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.getByTestId("at-a-glance")).toBe(card);
+  });
+
+  // A member card follows the system's one topic, never its own: a topic per
+  // member would pass the watch's topic cap on a large system and drop the
+  // page's live notices (#3069 review).
+  it("follows the system's topic, never one per member", async () => {
+    const watch = vi.spyOn(ViewHub.prototype, "watch");
+    mountPage(`/web/systems/${SID}`, starring([{ key: "mute", lane: "property" }]));
+    await screen.findByTestId("at-a-glance");
+    await waitFor(() => expect(watch.mock.calls.some(([t]) => t.includes(`system:${SID}`))).toBe(true));
+    expect(watch.mock.calls.flatMap(([t]) => t)).not.toContain(`component:${MIC}`);
+  });
+
+  // Nothing on a system page notices a member's value writes, so its card
+  // re-reads them on the component page's poll and never reads stale.
+  it("re-reads a member's values on the component page's poll", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const qc = starring([{ key: "mute", lane: "property" }]);
+    const reads: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input instanceof Request ? input.url : input);
+      reads.push(url);
+      return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
+    });
+    mountPage(`/web/systems/${SID}`, qc);
+    await screen.findByTestId("at-a-glance");
+    const before = reads.filter((u) => u.includes(MIC) && u.includes("properties")).length;
+    await vi.advanceTimersByTimeAsync(LEAF_POLL_MS + 100);
+    expect(reads.filter((u) => u.includes(MIC) && u.includes("properties")).length).toBeGreaterThan(before);
+    vi.useRealTimers();
+  });
+
+  // In a blade, the drawer has no Show on Timeline: leaving for the member's
+  // page would drop the blade stack (ADR-0129); Open pushes the member instead.
+  it("offers no Show on Timeline in a blade", async () => {
+    mountBlade("/web/explore", starring([{ key: "mute", lane: "property" }]));
+    const card = await screen.findByTestId("at-a-glance");
+    fireEvent.click(within(within(card).getByTestId("key-row-mute")).getAllByRole("cell")[0]);
+    await screen.findByTestId("value-drawer");
+    expect(screen.queryByRole("button", { name: "Show on Timeline" })).toBeNull();
+  });
+
+  it("reads no endpoint list for a reader who may not read drivers", async () => {
+    const qc = starring([{ key: "mute", lane: "property" }]);
+    qc.removeQueries({ queryKey: [...ENDPOINTS_KEY] });
+    qc.setQueryData([...ME_KEY], { ...me, permissions: ["system:read", "component:read", "endpoint:read", "view:read", "location:read"] });
+    const reads: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      reads.push(String(input instanceof Request ? input.url : input));
+      return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
+    });
+    mountPage(`/web/systems/${SID}`, qc);
+    await screen.findByTestId("overview-tab");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(reads.filter((u) => u.includes("/endpoints"))).toEqual([]);
   });
 
   it("renders the same in a blade", async () => {

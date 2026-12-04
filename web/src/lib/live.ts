@@ -430,6 +430,8 @@ export function liveQuery<TData>(
     queryFn: () => Promise<TData>;
     topics: string[];
     enabled?: boolean;
+    // A poll beside the topics, for a read whose writes no topic notices.
+    refetchInterval?: number | false;
   },
   hub?: ViewHub,
 ) {

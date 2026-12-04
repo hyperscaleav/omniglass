@@ -123,8 +123,9 @@ export type TelemetryTabProps = {
   reporter: string;
   canRemove: boolean;
   onRemove: (instance: string, reads: { endpoint: string; poll: string }[]) => Promise<unknown>;
-  // The value drawer's Show on Timeline: the page's Timeline tab.
-  onTimeline: () => void;
+  // The value drawer's Show on Timeline: the page's Timeline tab. A host with
+  // no Timeline to show (a member's card in a blade) leaves it out.
+  onTimeline?: () => void;
   // The page's time range, which the trends draw over.
   range: TimeRange;
   // At a glance (#3162): only these keys, in this order, as a card on
@@ -135,6 +136,11 @@ export type TelemetryTabProps = {
   // right end (where that card opens the member).
   glanceLabel?: string;
   glanceRight?: JSX.Element;
+  // A card hosted off its own component's page (a system's member card)
+  // follows the host's topic instead of its own, so a page of many cards
+  // stays one topic on the stream, and re-reads its values on this poll,
+  // since no topic notices a value write.
+  glanceFollow?: { topic: string; pollMs: number };
 };
 
 export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
@@ -149,16 +155,17 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
   // At a glance may sit on a page that polls nothing of the component's (a
   // system's Overview lists its members'), so it follows the component's own
   // topic too.
-  const listTopics = () => (ofSystem() ? [`system:${props.id}`] : props.glance ? [`component:${props.id}`] : []);
+  const listTopics = () => (ofSystem() ? [`system:${props.id}`] : props.glanceFollow ? [props.glanceFollow.topic] : props.glance ? [`component:${props.id}`] : []);
+  const listPoll = () => props.glanceFollow?.pollMs ?? false;
   const propsQ = liveQuery(() =>
     ofSystem()
       ? { queryKey: ownerPropertiesKey("system", props.id) as readonly unknown[], queryFn: () => ownerProperties("system", props.id), topics: listTopics() }
-      : { queryKey: effectivePropertiesKey(props.id) as readonly unknown[], queryFn: () => effectiveProperties(props.id), topics: listTopics() },
+      : { queryKey: effectivePropertiesKey(props.id) as readonly unknown[], queryFn: () => effectiveProperties(props.id), topics: listTopics(), refetchInterval: listPoll() },
   );
   const metricsQ = liveQuery(() =>
     ofSystem()
       ? { queryKey: systemMetricsKey(props.id) as readonly unknown[], queryFn: () => systemMetrics(props.id), topics: listTopics() }
-      : { queryKey: effectiveMetricsKey(props.id) as readonly unknown[], queryFn: () => effectiveMetrics(props.id), topics: listTopics() },
+      : { queryKey: effectiveMetricsKey(props.id) as readonly unknown[], queryFn: () => effectiveMetrics(props.id), topics: listTopics(), refetchInterval: listPoll() },
   );
   const instancesQ = useQuery(() => ({ queryKey: componentInstancesKey(props.id), queryFn: () => componentInstances(props.id), enabled: !ofSystem() }));
   const driversQ = useQuery(() => ({ queryKey: DRIVERS_KEY, queryFn: listDrivers, enabled: props.drivers.length > 0 && can(me.data, "driver", "read"), staleTime: 60_000 }));
@@ -193,7 +200,7 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
   const trendsQ = liveQuery(() => ({
     queryKey: telemetryTrendsKey(props.id, keys().metrics, keys().properties, props.range, props.owner),
     queryFn: () => telemetryTrends(props.id, keys().metrics, keys().properties, props.range, props.owner),
-    topics: [`${ofSystem() ? "system" : "component"}:${props.id}`],
+    topics: props.glanceFollow ? [props.glanceFollow.topic] : [`${ofSystem() ? "system" : "component"}:${props.id}`],
     enabled: canTrend() && keys().metrics.length + keys().properties.length > 0,
   }));
   // A value's colour is its place in the catalog's declared values, so it
@@ -358,7 +365,7 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
               open={drawerOpen()}
               onClose={() => closeDrawer()}
               onFocus={(instance) => state.setValue(valueAddress({ key: t().row.key, instance }))}
-              onTimeline={() => closeDrawer(() => props.onTimeline())}
+              onTimeline={props.onTimeline ? () => closeDrawer(() => props.onTimeline!()) : undefined}
             />
           )}
         </Show>

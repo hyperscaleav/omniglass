@@ -233,8 +233,9 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
     return v >= 99 ? "good" : v >= 95 ? "warn" : "bad";
   };
   const comps = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
-  // What each member runs, for its At a glance card (#3163).
-  const endpointsQ = useQuery(() => ({ queryKey: ENDPOINTS_KEY, queryFn: listEndpoints }));
+  // What each member runs, for its At a glance card (#3163): only a reader
+  // who may read the drivers' stars can have a card, so only they read it.
+  const endpointsQ = useQuery(() => ({ queryKey: ENDPOINTS_KEY, queryFn: listEndpoints, enabled: can(me.data, "driver", "read") }));
   const prods = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts }));
   const ctypes = useQuery(() => ({ queryKey: COMPONENT_TYPES_KEY, queryFn: listComponentTypes }));
 
@@ -510,7 +511,8 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                                 reporter={row().label}
                                 canRemove={false}
                                 onRemove={async () => undefined}
-                                onTimeline={() => navigate(`/components/${mid}?tab=timeline`)}
+                                onTimeline={props.host === "blade" ? undefined : () => navigate(`/components/${mid}?tab=timeline`)}
+                                glanceFollow={{ topic: `system:${id()}`, pollMs: LEAF_POLL_MS }}
                                 range={range()}
                                 label={row().label}
                                 right={
