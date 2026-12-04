@@ -568,6 +568,9 @@ type ScaleReport struct {
 	// ScheduleSkips is each outpost's schedule hop over the window, the
 	// outposts that skipped most first (#3130).
 	ScheduleSkips []OutpostSkips `json:"schedule_skips,omitempty"`
+	// ScheduleOutposts is every outpost the lab has, so an outpost with no counts
+	// landed reads as missing rather than as clean.
+	ScheduleOutposts []string `json:"schedule_outposts,omitempty"`
 
 	// WorklistLoss is each outpost's worst worklist pull loss over the window
 	// (#1868), by outpost; WorklistNotRead is why it was not read, when it was
@@ -644,6 +647,7 @@ func SummarizeScale(r ScaleRun) ScaleReport {
 		out.Delivery = append(out.Delivery, WithPublish(PublishRowOf(d.Publish), WithSchedule(ScheduleRowsOf(d.Schedule), hops))...)
 		out.DeliveryEndToEnd = EndToEndOf(out.Delivery)
 		out.ScheduleSkips = d.ScheduleByOutpost
+		out.ScheduleOutposts = d.OutpostNames
 		if !d.StreamClear {
 			_, why := d.Backlog.Settled(d.Published)
 			out.DeliveryNote = "unsettled: the telemetry stream had not settled when the settle ran out: " + why

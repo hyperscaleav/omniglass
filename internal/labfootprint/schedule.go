@@ -177,25 +177,60 @@ func ParseScheduleByOutpost(out string) ([]OutpostSkips, error) {
 	return rows, nil
 }
 
-// skipTable is the schedule skips per outpost: each outpost that skipped due
-// runs, worst first, with its share of its dues, or a line saying none did. A
-// report that read no per-outpost counts prints nothing.
+// OutpostNamesQuery lists every outpost the lab has, one name a line, so the
+// per-outpost schedule read can say which outposts it could not see.
+func OutpostNamesQuery() string { return `select name from outpost order by name` }
+
+// ParseOutpostNames reads what OutpostNamesQuery writes, sorted.
+func ParseOutpostNames(out string) []string {
+	var names []string
+	for _, line := range strings.Split(out, "\n") {
+		if n := strings.TrimSpace(line); n != "" {
+			names = append(names, n)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
+// skipTable is the schedule skips per outpost: how many outposts the read saw,
+// each outpost that skipped due runs, worst first, with its share of its dues,
+// and each outpost with no counts landed yet, named. "none" reads only when
+// every outpost reported and none skipped; a read that missed any says their
+// skips are unknown. A report that read no per-outpost counts prints nothing.
 func (r ScaleReport) skipTable(b *strings.Builder) {
-	if len(r.ScheduleSkips) == 0 {
+	if len(r.ScheduleOutposts) == 0 {
 		return
 	}
-	any := false
+	read := map[string]bool{}
+	for _, s := range r.ScheduleSkips {
+		read[s.Outpost] = true
+	}
+	var missing []string
+	for _, n := range r.ScheduleOutposts {
+		if !read[n] {
+			missing = append(missing, n)
+		}
+	}
+	fmt.Fprintf(b, "%-18sskips read for %d of %d outposts\n", "schedule skips", len(r.ScheduleOutposts)-len(missing), len(r.ScheduleOutposts))
+	skipped := false
 	for _, s := range r.ScheduleSkips {
 		if s.Skipped == 0 {
 			continue
 		}
-		if !any {
-			fmt.Fprintf(b, "%-18s%-9s%-9s%-9s%s\n", "schedule skips", "due", "made", "skipped", "loss")
-			any = true
+		if !skipped {
+			fmt.Fprintf(b, "%-18s%-9s%-9s%-9s%s\n", "", "due", "made", "skipped", "loss")
+			skipped = true
 		}
 		fmt.Fprintf(b, "%-18s%-9d%-9d%-9d%s\n", s.Outpost, s.Due, s.Made, s.Skipped, ratio(float64(s.Skipped)/float64(s.Due)))
 	}
-	if !any {
-		fmt.Fprintf(b, "%-18s%s\n", "schedule skips", "none on any outpost")
+	for _, n := range missing {
+		fmt.Fprintf(b, "%-18sno data yet (ingest backlog)\n", n)
+	}
+	switch {
+	case len(missing) > 0:
+		fmt.Fprintf(b, "%-18sskips unknown for the %d outposts with no data yet\n", "", len(missing))
+	case !skipped:
+		fmt.Fprintf(b, "%-18snone on any outpost\n", "")
 	}
 }

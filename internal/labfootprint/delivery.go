@@ -81,6 +81,8 @@ type DeliveryRead struct {
 	Schedule []ScheduleCount
 	// ScheduleByOutpost is the same hop per outpost (#3130).
 	ScheduleByOutpost []OutpostSkips
+	// OutpostNames is every outpost the lab has; empty when the per-outpost read failed.
+	OutpostNames []string
 	// Publish is the push lane's turn: the calls that reached it and the
 	// calls it refused (#1746).
 	Publish PublishCount

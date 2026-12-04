@@ -95,26 +95,64 @@ func TestParseScheduleByOutpost(t *testing.T) {
 }
 
 // The report names each outpost that skipped, with its share of its dues, so
-// the one at fault stands out; a window with none says so.
+// the one at fault stands out, and says how many outposts it read.
 func TestScheduleSkipsTable(t *testing.T) {
 	var b strings.Builder
-	ScaleReport{ScheduleSkips: []OutpostSkips{{Outpost: "edge-hq", Due: 1000, Made: 660, Skipped: 340},
-		{Outpost: "edge-branch-01", Due: 100, Made: 100}}}.skipTable(&b)
+	ScaleReport{ScheduleOutposts: []string{"edge-branch-01", "edge-hq"},
+		ScheduleSkips: []OutpostSkips{{Outpost: "edge-hq", Due: 1000, Made: 660, Skipped: 340},
+			{Outpost: "edge-branch-01", Due: 100, Made: 100}}}.skipTable(&b)
 	got := b.String()
 	if !strings.Contains(got, "edge-hq") || !strings.Contains(got, "340") || !strings.Contains(got, "0.34") {
 		t.Errorf("skip table lacks the hq's 340 skips at 0.34:\n%s", got)
+	}
+	if !strings.Contains(got, "skips read for 2 of 2 outposts") {
+		t.Errorf("skip table lacks the read count:\n%s", got)
 	}
 	if strings.Contains(got, "edge-branch-01") {
 		t.Errorf("skip table lists an outpost that skipped nothing:\n%s", got)
 	}
 	b.Reset()
-	ScaleReport{ScheduleSkips: []OutpostSkips{{Outpost: "edge-a", Due: 9, Made: 9}}}.skipTable(&b)
-	if !strings.Contains(b.String(), "none") {
-		t.Errorf("a window with no skips reads %q, want none", b.String())
-	}
-	b.Reset()
 	ScaleReport{}.skipTable(&b)
 	if b.Len() != 0 {
 		t.Errorf("a report with no schedule read printed %q", b.String())
+	}
+}
+
+// "none" reads only when every outpost reported and none skipped; a read that
+// missed outposts names each, says their skips are unknown, and never reads none.
+func TestScheduleSkipsNoneOnlyOnACompleteRead(t *testing.T) {
+	var b strings.Builder
+	ScaleReport{ScheduleOutposts: []string{"edge-a", "edge-b"},
+		ScheduleSkips: []OutpostSkips{{Outpost: "edge-a", Due: 9, Made: 9}, {Outpost: "edge-b", Due: 9, Made: 9}}}.skipTable(&b)
+	if got := b.String(); !strings.Contains(got, "none on any outpost") || !strings.Contains(got, "2 of 2") {
+		t.Errorf("a complete clean read reads %q, want none and 2 of 2", got)
+	}
+	b.Reset()
+	ScaleReport{ScheduleOutposts: []string{"edge-a", "edge-b", "edge-hq"},
+		ScheduleSkips: []OutpostSkips{{Outpost: "edge-a", Due: 9, Made: 9}}}.skipTable(&b)
+	got := b.String()
+	if strings.Contains(got, "none") && !strings.Contains(got, "unknown") {
+		t.Errorf("an incomplete read reads none:\n%s", got)
+	}
+	if strings.Contains(got, "none on any outpost") {
+		t.Errorf("an incomplete read reads all-clear:\n%s", got)
+	}
+	for _, want := range []string{"skips read for 1 of 3 outposts", "edge-b", "edge-hq", "no data yet (ingest backlog)", "unknown"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("an incomplete read lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "edge-a ") && strings.Contains(got, "no data yet (ingest backlog)\nedge-a") {
+		t.Errorf("a reporting outpost is named as missing:\n%s", got)
+	}
+}
+
+// The outposts the lab has are read beside the counts, so a missing one shows.
+func TestOutpostNamesQuery(t *testing.T) {
+	if q := OutpostNamesQuery(); !strings.Contains(q, "from outpost") || !strings.Contains(q, "order by") {
+		t.Errorf("the outpost names query is %q", q)
+	}
+	if got := ParseOutpostNames("edge-b\n\nedge-a\n"); len(got) != 2 || got[0] != "edge-a" || got[1] != "edge-b" {
+		t.Errorf("parsed %v", got)
 	}
 }
