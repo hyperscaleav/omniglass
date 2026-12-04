@@ -1,8 +1,8 @@
 ---
-title: What Omniglass is
-description: "The problem Omniglass solves, why AV needs its own observability platform, and what Omniglass does about it."
+title: Overview
+description: "What Omniglass is: the problem Omniglass solves, why AV needs its own observability platform, and what Omniglass does about it."
 sidebar:
-  order: 1
+  order: 0
 ---
 
 Run AV at scale and you know the feeling. You find out a room is broken when someone walks out of
@@ -74,7 +74,7 @@ system -> floor
 **It acts.** A rule watching a signal raises an alarm, and an action rule sends the notification to
 the people who should know.
 
-It is open source, vendor-agnostic and free. [The model](/start/the-model/) is the next page: the
+It is open source, vendor-agnostic and free. [The model](/getting-started/the-model/) is the next page: the
 words, in one pass.
 
 ## Limits today

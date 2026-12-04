@@ -1,12 +1,12 @@
 ---
 title: "Lab measure samples a running lab into a JSONL series and times the system page as the page reads it"
 date: 2026-11-09
-status: "Folded into [Measuring a scale lab](/developer/lab-measuring/)"
+status: "Folded into [Measuring a scale lab](/developer/contributing/lab/measuring/)"
 summary: "Accepted: lab measure gains a sampling mode (--every, --samples, --append) that measures one window per interval against a running lab and writes one ScaleSample line each, at the one-shot report's JSON paths, and a system page load (--page-clients) that issues every read a cold open of the console's system page makes. The read list is whatever the page makes today, held equal to it by a generated fixture and a vitest, which drops the alarms read and adds the catalog reads the issue's line references predated."
 refs: [1632, 1623, 1625, 1626]
 ---
 
-- **Date:** 2026-11-09 | **Status:** Folded into [Measuring a scale lab](/developer/lab-measuring/) | **Pages:** [the lab guide](/developer/lab-measuring/#sampling-a-scale-lab-over-time), [CLI reference](/reference/cli/lab/#omniglass-lab-measure)
+- **Date:** 2026-11-09 | **Status:** Folded into [Measuring a scale lab](/developer/contributing/lab/measuring/) | **Pages:** [the lab guide](/developer/contributing/lab/measuring/#sampling-a-scale-lab-over-time), [CLI reference](/reference/cli/lab/#omniglass-lab-measure)
 - **Decision:**
   1. **One window a sample, the lab found once.** `--every` finds the lab, signs in and warms up
      once, then measures one `--window` per interval with the same code the one-shot run uses

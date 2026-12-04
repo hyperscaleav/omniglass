@@ -2,16 +2,16 @@
 title: Variables
 description: "Plaintext typed free values owned at one scope and resolved down the cascade: the directory, create, and edit."
 sidebar:
-  order: 5
+  order: 202
 ---
 
-A **variable** is the plaintext sibling of a [secret](/admin/secrets/): a typed free
-value (a macro), owned at one scope and resolved down the [cascade](/architecture/cascade/) the
+A **variable** is the plaintext sibling of a [secret](/admin-guide/values/secrets/): a typed free
+value (a macro), owned at one scope and resolved down the [cascade](/concepts/values/cascade/) the
 same way, but shown in the clear because it is not sensitive. The model underneath is [config
-and credentials](/architecture/variables/).
+and credentials](/concepts/values/variables/).
 
 **Values > Variables** (with `variable:read`) is the directory of every
-[variable](/architecture/variables/). Each row shows its name under its **label** where it has one, a
+[variable](/concepts/values/variables/). Each row shows its name under its **label** where it has one, a
 **type badge** (`string`, `int`, `float`, `bool`, `json`), a **scope** label (Platform, or the
 location / system / component it attaches to), and the **value in the clear** (no mask, no reveal).
 The list reads in label order, with the variables that carry none at the end, and a variable with no

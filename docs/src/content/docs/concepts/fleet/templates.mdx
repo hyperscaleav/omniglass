@@ -2,35 +2,35 @@
 title: Templates
 description: "How templates are built: example configurations shipped in the binary, cloned into rows the operator owns outright, with no link back, so a template can improve in any release without migrating anyone."
 sidebar:
-  order: 44
+  order: 102
 ---
 
-import SeededSet from '../../../components/SeededSet.astro';
+import SeededSet from '../../../../components/SeededSet.astro';
 
 A **template** is an example you clone to start a standard, a component, a system or a set of locations,
 then own what you get. Templates ship inside the binary as a menu, never as data: nothing is inserted
 until somebody picks one, and what they pick lands as ordinary rows. **Nothing points back at the
 template**: creating from one is one-time, with no inheritance and no back-pointer, so a template can be
 rewritten in any release without migrating a single install (#827). To use one, see
-[Start from a template](/operator/templates/).
+[Start from a template](/user-guide/fleet-setup/templates/).
 
 ## Copy, not pin
 
 A template is a starting point an instance copies and then forgets, so it can change freely, because no
 instance is watching
-([ADR-0071](/architecture/decisions/adr-0071/)).
+([ADR-0071](/developer/architecture/decisions/adr-0071/)).
 The live relationships are elsewhere, and they are not templates:
 
 | The shape of a... | is its... | and the relationship is |
 |---|---|---|
-| component | [product](/architecture/core-entities/), naming its [driver](/architecture/collection/#drivers-the-declarative-menu) | a pointer, `component.product_id` |
-| system | [standard](/architecture/core-entities/) | **conformance**, with live inheritance |
+| component | [product](/concepts/fleet/core-entities/), naming its [driver](/concepts/collection/#drivers-the-declarative-menu) | a pointer, `component.product_id` |
+| system | [standard](/concepts/fleet/core-entities/) | **conformance**, with live inheritance |
 
 Creating from a template applies a template to a row, once. Conformance applies a standard to a system,
 continuously: a standard's contract default resolves for every conforming system until that system binds
 its own value. How to reach and read a class of device is not a template's job either: that is the
 driver's spec
-([ADR-0827](/architecture/decisions/adr-0827/)).
+([ADR-0827](/developer/architecture/decisions/adr-0827/)).
 
 This removes the shipped-defaults problem. A vendor-updated row either overwrites operator edits or
 freezes the defaults; a pinned version means persuading every install to re-point. When the thing the
@@ -39,8 +39,8 @@ migration.
 
 ## The four kinds
 
-- **Standard template**: a [standard](/architecture/core-entities/)'s attributes, its
-  [system slots](/architecture/core-entities/#system-slots-what-a-system-needs-filled) (accepted types,
+- **Standard template**: a [standard](/concepts/fleet/core-entities/)'s attributes, its
+  [system slots](/concepts/fleet/core-entities/#system-slots-what-a-system-needs-filled) (accepted types,
   pinned products, quorum, capacity, choices) and its property and metric contract lines. "Start from a
   meeting room" yields the slots the room needs filled, not only a name.
 - **Component template**: a product, a driver attach preset (every driver input except the address,
@@ -51,7 +51,7 @@ migration.
   and optional nested locations and system templates.
 
 A location type is not a template kind: it is an official row an operator reshapes through the catalog
-fork ([ADR-0106](/architecture/decisions/adr-0106/)).
+fork ([ADR-0106](/developer/architecture/decisions/adr-0106/)).
 A location template only builds a subtree whose types its parents allow, with no logic keyed on any
 particular type.
 
@@ -125,7 +125,7 @@ candidate products (the products the simulator serves, or the one a template nam
 quorum, capped by its capacity, and taking one alternate per choice. The planned create,
 `storage.CreatePlan`, lands the standards to create, the locations parents first, each system with its
 components, endpoints, declared values and slot assignments, in one transaction, with one health
-recompute before commit ([health](/architecture/health/)).
+recompute before commit ([health](/concepts/health-and-alarms/health/)).
 
 ## In the console
 

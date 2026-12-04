@@ -1,11 +1,11 @@
 ---
 title: "TLS is its own transport over a shared primitive, and its pin is the public key"
 date: 2026-10-24
-status: "Folded into [Transports](/architecture/transports/)"
+status: "Folded into [Transports](/concepts/collection/transports/)"
 summary: "`tls` is its own held line transport (rung `handshake`) over one TLS dial primitive the http, websocket and mqtt carriers consume later, so a component holds a raw port and a TLS one side by side (#1035). The verification mode is the driver input `tls-mode` (verify, pin, skip), the driver's default, verify when none, skip never a default. The pin is the public key (SPKI, the ssh `SHA256:` form), trusted on first use as `tls-certificate`, delivered back by the worklist, one per endpoint shared by its session and probe; a changed key or a failed verification is a terminal `certificate` refusal at the transport rung, the gate carrying the pinned and offered keys as data; `:retry` with `certificate` accepts a new key. The probe lands one `tls-handshake-time` per answered probe and, for an accepted certificate, `tls-certificate-expiry` and `tls-certificate-days-left`"
 ---
 
-- **Date:** 2026-10-24 | **Status:** Folded into [Transports](/architecture/transports/) | **Pages:** [collection](/architecture/collection/), [nodes](/architecture/nodes/), [glossary](/reference/glossary/), [drivers](/admin/drivers/), [simulation](/architecture/simulation/), [api](/architecture/api/)
+- **Date:** 2026-10-24 | **Status:** Folded into [Transports](/concepts/collection/transports/) | **Pages:** [collection](/concepts/collection/), [nodes](/architecture/nodes/), [glossary](/reference/glossary/), [drivers](/admin-guide/catalog/drivers/), [simulation](/concepts/collection/simulation/), [api](/developer/architecture/api/)
 - **Decision:** (#1035, under the architect's approval of epic #1076, decisions 1 to 4 and 7a.)
   1. **A distinct transport over a shared primitive.** `tls` joins the registry as a held line
      transport with the handshake as its rung: the line protocol rides it exactly as it rides
@@ -14,11 +14,11 @@ summary: "`tls` is its own held line transport (rung `handshake`) over one TLS d
      consume later as a capability on their own transport. **The placement rule:** a secure
      variant of a carrier that needs its own endpoint name and its own rung is its own registry
      entry over a shared primitive; one that needs neither is a capability on the carrier. This
-     amends [ADR-0153](/architecture/decisions/adr-0153/),
+     amends [ADR-0153](/developer/architecture/decisions/adr-0153/),
      which placed tls as a capability on tcp. **Amended (#902):** https meets both tests (its rung
      is the handshake, and a component may serve a plain web port beside a TLS one), so it is its
      own registry entry over this primitive, not a capability on http
-     ([ADR-0902](/architecture/decisions/adr-0902/));
+     ([ADR-0902](/developer/architecture/decisions/adr-0902/));
      wss beside websocket follows the same answer (decision 4 of #1113).
   2. **The mode is a driver input.** `tls-mode` (`verify`, `pin`, `skip`) is derived into the
      endpoint's params as the `host` and `port` inputs are (those into the one `target` key, as
@@ -32,7 +32,7 @@ summary: "`tls` is its own held line transport (rung `handshake`) over one TLS d
      system roots and the host input as the server name. TLS 1.2 is the floor.
   3. **The pin is the public key.** The fingerprint of the leaf's SubjectPublicKeyInfo, in the
      `SHA256:` form ssh fingerprints a host key in, so a renewal that keeps the key is no change.
-     Pin on first use follows [ADR-0157](/architecture/decisions/adr-0157/)
+     Pin on first use follows [ADR-0157](/developer/architecture/decisions/adr-0157/)
      point 3: the node trusts the first key, publishes it as the observed `tls-certificate` (a
      node-only key the push lane refuses and no driver may emit), and the worklist delivers it back (the declared
      value first); the declared pin alone is a fingerprint input. The node keeps **one pin per
@@ -43,7 +43,7 @@ summary: "`tls` is its own held line transport (rung `handshake`) over one TLS d
      reject with their reason, never a timeout; beneath the gate only the TCP connect runs, so no
      handshake (and so no login, poll, command or arm) reaches the new key, across a node restart
      too. For a changed key the gate value carries both keys as the evidence
-     [ADR-0159](/architecture/decisions/adr-0159/)
+     [ADR-0159](/developer/architecture/decisions/adr-0159/)
      gives a refused host key (`<rung> <class> <fingerprint> <pinned-key> <offered-key>`), and the
      reachability read serves them as `pinned_key` and `offered_key`, so the console's trust-this-key
      notice renders a certificate refusal unchanged and never parses a reason. An operator accepts it with `:retry` and `certificate`, or `host_key` (the

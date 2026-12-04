@@ -1,12 +1,12 @@
 ---
 title: "Every foreign key stores a primary key"
 date: 2026-07-22
-status: "Accepted; the slug-keyed carve-out is retired by [ADR-0062](/architecture/decisions/adr-0062/), the health carve-out amended (#717)"
+status: "Accepted; the slug-keyed carve-out is retired by [ADR-0062](/developer/architecture/decisions/adr-0062/), the health carve-out amended (#717)"
 summary: "Every foreign key stores a primary key. **Amended (#717):** the health carve-out is gone: the advisory lock hashes `health/<kind>/<id>` and has since the identity epic (#627) landed its addressing slice, because a name-keyed lock partitions the estate only while names do and that epic scoped a location's name uniqueness to its placement"
 ---
 
 - **Date:** 2026-07-22 | **Status:** Accepted; the slug-keyed carve-out below is retired by
-  [ADR-0062](/architecture/decisions/adr-0062/) | **Pages:** [storage](/architecture/storage/),
+  [ADR-0062](/developer/architecture/decisions/adr-0062/) | **Pages:** [storage](/developer/architecture/storage/),
   [api-first](/contributing/api-first/)
 - **Decision:** every foreign key stores the target's **primary key**: a uuid for an estate entity,
   `principal_id` for a node, and the slug itself for a slug-keyed catalog (`product`, `standard`,
@@ -14,9 +14,9 @@ summary: "Every foreign key stores a primary key. **Amended (#717):** the health
   In exchange, the API accepts **either form** wherever a reference is written (a path segment or a
   join field in a body), trying the uuid first, and every response carries **both**: the name an
   operator reads and the id it resolves to.
-- **Context: this reverses a direction set two ADRs ago.** [ADR-0053](/architecture/decisions/adr-0053/)
+- **Context: this reverses a direction set two ADRs ago.** [ADR-0053](/developer/architecture/decisions/adr-0053/)
   found eleven tables keyed by name and six by id, and resolved the split by declaring the majority
-  correct. [ADR-0055](/architecture/decisions/adr-0055/) then converted the
+  correct. [ADR-0055](/developer/architecture/decisions/adr-0055/) then converted the
   six to match, and the follow-on work was converting the rest. The premise was never examined: a
   friendly, renameable key is valuable *because* it can change, which is the one thing a foreign key
   must not do.
@@ -38,7 +38,7 @@ summary: "Every foreign key stores a primary key. **Amended (#717):** the health
   sentence stopped being true at #627; see the amendment below.** It is left standing because the log
   is append-only and because its argument is the one that reversed it.) (The
   slug-keyed targets themselves later took uuid keys too, so those columns moved to the uuid; see
-  [ADR-0062](/architecture/decisions/adr-0062/).)
+  [ADR-0062](/developer/architecture/decisions/adr-0062/).)
 - **Amended (#717): the health carve-out above is no longer true, and what unmade it is the reason it
   was a carve-out at all.** The lock hashes **`health/<kind>/<id>`**, and has since the identity epic
   ([#627](https://github.com/hyperscaleav/omniglass/issues/627)) landed its addressing slice
@@ -50,7 +50,7 @@ summary: "Every foreign key stores a primary key. **Amended (#717):** the health
   compare-then-act recompute needs for correctness. Both halves of the argument survive, and only the
   conclusion moved. The same fact moved the lock ORDER a slice later, because a comparison that leaves
   two owners tied is not an order at all
-  ([#670](https://github.com/hyperscaleav/omniglass/issues/670)); the [health](/architecture/health/)
+  ([#670](https://github.com/hyperscaleav/omniglass/issues/670)); the [health](/concepts/health-and-alarms/health/)
   page has said `id` since. This entry was the last page in the corpus describing a keying scheme that
   would be a live defect if implemented from it, so the key now lives in one named function
   (`healthLockKey`) with a unit test asserting that two same-named rooms do not share a lock.

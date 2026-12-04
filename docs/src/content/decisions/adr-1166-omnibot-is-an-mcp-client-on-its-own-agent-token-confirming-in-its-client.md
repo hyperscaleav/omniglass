@@ -6,7 +6,7 @@ summary: "omnibot drives the server's MCP tools as a one-day agent token it mint
 refs: [1166, 1161, 1179, 2048, 2063]
 ---
 
-- **Date:** 2026-11-17 | **Status:** Accepted | **Pages:** [AI](/architecture/ai/), [audit](/architecture/audit/), [connect an agent](/developer/agents/#omnibot-the-assistant-in-the-cli)
+- **Date:** 2026-11-17 | **Status:** Accepted | **Pages:** [AI](/developer/architecture/ai/), [audit](/concepts/access/audit/), [connect an agent](/developer/integration/agents/#omnibot-the-assistant-in-the-cli)
 - **Decision:** (#1166, slice 1 of the re-scoped split under #1161.)
   1. **omnibot is a client of the MCP server, not a path beside it.** It lists and calls the same
      generated tools any agent does, so every call is authorized, scoped, refused and audited by the
@@ -14,13 +14,13 @@ refs: [1166, 1161, 1179, 2048, 2063]
   2. **Its identity is a minted agent token, not an OAuth sign-in.** At the start of a run the
      person's token mints an agent token named `omnibot`, held to the `omnibot` channel, for one day;
      at the end the person's token revokes it, however the run ended. OAuth 2.1
-     ([ADR-2048](/architecture/decisions/adr-2048/))
+     ([ADR-2048](/developer/architecture/decisions/adr-2048/))
      is for a third-party client the person has to consent to; omnibot ships in the binary the person
      already signed in with, so a consent screen would add a step and no assurance, and a token that
      lives one run is narrower than a client's standing grant. Only a person can mint, so omnibot
      cannot run on an agent token.
   3. **Confirmation is in the client.** Each listed tool carries its resolved agent policy
-     ([ADR-2063](/architecture/decisions/adr-2063/)): `always` runs, `ask` runs once the person says yes, `never`
+     ([ADR-2063](/developer/architecture/decisions/adr-2063/)): `always` runs, `ask` runs once the person says yes, `never`
      is not offered, and a tool with no readable policy is `ask`. The server holds no pending action
      and no approval queue: a declined call is never sent, and the model is told it was declined.
   4. **The channel is the credential's.** A token held to the `omnibot` channel alone is accepted

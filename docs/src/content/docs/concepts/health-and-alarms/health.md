@@ -2,15 +2,15 @@
 title: Health
 description: "How health is built: a chain from a component's alarms through the slots it fills to its system and location, decided by a pure function and recorded as transitions at the write that moved it."
 sidebar:
-  order: 40
+  order: 201
 ---
 
 **Health** is what a system, a location or a component is right now: `healthy`, `incomplete`,
 `degraded` or `outage`. It is the one thing an operator reads first, and it answers two questions:
 "is this working?" and "since when?". An endpoint's up or down is its **reachability**, an input to
 health rather than a health of its own. To work with health in the console, see
-[Work with an entity](/operator/entities/) and [alarms](/operator/alarms/); the alarms that drive it are
-on [alarms and actions](/architecture/alarms-actions/).
+[Work with an entity](/user-guide/fleet-setup/entities/) and [alarms](/user-guide/daily-work/alarms/); the alarms that drive it are
+on [alarms and actions](/concepts/health-and-alarms/alarms-actions/).
 
 Health is a first-class model, not a by-product of the rule engine. It is a chain where every link is
 something an operator already declares, decided by a pure function, and recorded on the ordinary
@@ -29,12 +29,12 @@ an alarm on a component
             -> a location takes the worst of the systems and locations under it
 ```
 
-- An [alarm](/architecture/alarms-actions/#the-alarm-a-stateful-entity) is **component-local** and
+- An [alarm](/concepts/health-and-alarms/alarms-actions/#the-alarm-a-stateful-entity) is **component-local** and
   moves its component's health **wholesale**, by the `health_effect` of its
-  [severity level](/architecture/alarms-actions/#severity-a-catalog-of-named-levels): `none` leaves the
+  [severity level](/concepts/health-and-alarms/alarms-actions/#severity-a-catalog-of-named-levels): `none` leaves the
   component healthy (the alarm is still listed), `degraded` degrades it, `outage` takes it out. An
   alarm existing implies nothing beyond what its level declares.
-- A component **fills** each [system slot](/architecture/core-entities/#system-slots-what-a-system-needs-filled)
+- A component **fills** each [system slot](/concepts/fleet/core-entities/#system-slots-what-a-system-needs-filled)
   it is assigned to unless its own health is `outage`. A degraded component still counts: severity is
   how loudly to tell somebody, not a second staffing threshold. The typed-slot guard (the component
   types a slot accepts, optionally pinned products) is checked once, at assignment, and plays no part in
@@ -43,7 +43,7 @@ an alarm on a component
   the worst contribution; a location takes the worst across its subtree.
 
 A component's own health is the only thing that travels from the device that broke to the slot that
-cares ([ADR-0050](/architecture/decisions/adr-0050/)).
+cares ([ADR-0050](/developer/architecture/decisions/adr-0050/)).
 A component that fills no slot still records its own health, and moves nothing above it.
 
 ### A component nothing has observed
@@ -89,7 +89,7 @@ healthy  <  incomplete  <  degraded  <  outage
 ```
 
 The order gives "worst" a meaning. `outage`, not `down`: a device is down, a room has an outage
-([ADR-0003](/architecture/decisions/adr-0003/)).
+([ADR-0003](/developer/architecture/decisions/adr-0003/)).
 
 **`incomplete` is a commissioning gap, not a fault.** A slot can be short of its quorum two ways. Its
 assigned hardware can be failing, which is what `impact` describes and what an alarm fires for. Or the
@@ -129,9 +129,9 @@ readable weeks later. So health is computed at the **write** that changed it and
 changes.
 
 The carrier already exists. Each component, system and location owns a `health` series on the
-[property lane](/architecture/properties/), which is transition-only by construction, written with
+[property lane](/concepts/telemetry/properties/), which is transition-only by construction, written with
 `provenance='calculated'` and `source_rule='health-rollup'` and read back along the
-[owner arc](/architecture/core-entities/#ownership-the-exclusive-arc). There is no `health_history`
+[owner arc](/concepts/fleet/core-entities/#ownership-the-exclusive-arc). There is no `health_history`
 table: it would be a second, worse copy. An owner's first value is always recorded, even `healthy`, so
 "healthy since we started watching" differs from "never evaluated".
 
@@ -139,7 +139,7 @@ One instance writes health history it did not derive: a throwaway lab seeded wit
 lands 30 days of past edges (and the alarms that explain them) so it reads like a fleet that had been
 running. Those rows carry `source='devseed'`, go before each owner's own record (never after or
 over it, so the newest row is still the platform's own), and exist on no other instance
-([ADR-2726](/architecture/decisions/adr-2726/)).
+([ADR-2726](/developer/architecture/decisions/adr-2726/)).
 
 Computing health on read would keep no history at all. Computing on read and writing the result through
 is worse: the history looks real but is sampled by whoever opens a page, so a room that broke on Friday
@@ -148,9 +148,9 @@ night and was opened on Monday reads as breaking on Monday.
 ### Health carries its cause
 
 Health is severity plus a structured **cause** (#3102,
-[ADR-2895](/architecture/decisions/adr-2895/)).
+[ADR-2895](/developer/architecture/decisions/adr-2895/)).
 Each recorded transition gains `cause` and `root_alarm_id`: `impacted` when everything holding the owner at
-its health is a [consequence of an upstream outage](/architecture/alarms-actions/#a-parents-outage-explains-its-dependents-alarms),
+its health is a [consequence of an upstream outage](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms),
 `own` otherwise, and the earliest root alarm it sits under (its id, the component read through it), set on an impacted row and on a mixed one. A healthy row carries neither. The worst-wins order is
 unchanged: a cause never moves a value, so an outage is an outage whoever caused it.
 
@@ -246,7 +246,7 @@ explanation it does not render**.
   console's `HealthBadge` takes a health from its caller and fetches only when nobody has one.
 
 Every read is scope-injected, and an owner outside the caller's scope is a non-disclosing 404
-([API](/architecture/api/)).
+([API](/developer/architecture/api/)).
 
 **A system's explanation** carries its health, a `reason` line naming the slots behind it, every slot it
 needs filled and, for an impaired slot, the causing chain: "the `room-mic` slot wants 2 and has 1,
@@ -257,11 +257,11 @@ to a reader who may open every assigned component; the `reason` tells them apart
 Each causing alarm carries `acknowledged`, `acknowledged_at` and `acknowledged_by`, so the system page's
 Why strip shows who has seen it and offers **Acknowledge** on the rest (#990); acknowledgement annotates
 an alarm and never moves health
-([acknowledgement](/architecture/alarms-actions/#acknowledgement-a-fact-about-a-person)).
+([acknowledgement](/concepts/health-and-alarms/alarms-actions/#acknowledgement-a-fact-about-a-person)).
 
 It also lists `members`: every component bound into the system, with its own health, its open alarms and
 the slot it fills, or `outside_slot`. A member outside every slot is **shown, not rolled up**
-([ADR-2459](/architecture/decisions/adr-2459/)):
+([ADR-2459](/developer/architecture/decisions/adr-2459/)):
 its alarms appear on the system so nothing is hidden, and they move nothing above the component, since
 the slot and its impact are the system's health rule.
 
@@ -289,7 +289,7 @@ has no start, carries none. `first_recorded_at` says when the owner was first re
 The console renders health as **HealthBadge**, **HealthHistory** and **AlarmsPanel** on the component,
 system and location detail views. Healthy reads green, and a muted green in the outline, so it never
 reads as the grey of an unknown health
-([ADR-0154](/architecture/decisions/adr-0154/)).
+([ADR-0154](/developer/architecture/decisions/adr-0154/)).
 
 ## Limits today
 
@@ -297,7 +297,7 @@ reads as the grey of an unknown health
 - **Component-owned alarms only.** An alarm is owned by a component, so a rule cannot raise an alarm for a fault only a system or location cares about. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002).
 - **No fleet top, service levels or KPIs.** The rollup ends at a top location. There is no `global` owner, no recorded availability over a window (SLI, SLO, SLA) and no KPI set. Tracked in [#2607](https://github.com/hyperscaleav/omniglass/issues/2607).
 
-Related: [core entities](/architecture/core-entities/#system-slots-what-a-system-needs-filled) for
-slots, quorum and the typed-slot guard; [alarms and actions](/architecture/alarms-actions/) for what
-raises an alarm; [metrics and properties](/architecture/properties/) for the property lane;
-[standards](/admin/standards/) for the slots a standard declares.
+Related: [core entities](/concepts/fleet/core-entities/#system-slots-what-a-system-needs-filled) for
+slots, quorum and the typed-slot guard; [alarms and actions](/concepts/health-and-alarms/alarms-actions/) for what
+raises an alarm; [metrics and properties](/concepts/telemetry/properties/) for the property lane;
+[standards](/admin-guide/catalog/standards/) for the slots a standard declares.

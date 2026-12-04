@@ -1,12 +1,12 @@
 ---
-title: Audit
+title: Audit trail
 description: "How the audit log is built: the who-did-what record, written once in the same transaction as the change it describes."
 sidebar:
-  order: 23
+  order: 702
 ---
 
 The audit log answers "who changed this, and to what?": every mutation is recorded once, at the
-source. To read it, see [the admin Audit page](/admin/audit/).
+source. To read it, see [the admin Audit page](/admin-guide/access/audit/).
 
 ## The model
 
@@ -24,16 +24,16 @@ source. To read it, see [the admin Audit page](/admin/audit/).
   in `old`. Images are read under the row's lock, so they are the state the write replaced. Where there is no row to lock, an advisory lock stands in: an append-only series (property values) has no single row, and a create-or-update path (settings) may not have its row yet. A secret's
   image is its metadata and a digest of the sealed value, never the plaintext, and the password verbs
   carry no field images.
-- **The actor** is a person, machine user or outpost, resolved by the [Storage Gateway](/architecture/storage/#the-storage-gateway-and-tiering), the one layer every database read and write passes through, to its identifier and
+- **The actor** is a person, machine user or outpost, resolved by the [Storage Gateway](/developer/architecture/storage/#the-storage-gateway-and-tiering), the one layer every database read and write passes through, to its identifier and
   snapshotted on the row (`actor_username`), so the trail stays attributable after the actor is purged
-  ([ADR-0110](/architecture/decisions/adr-0110/)).
+  ([ADR-0110](/developer/architecture/decisions/adr-0110/)).
   An impersonated action records both actors.
 - **How it arrived rides beside the actor.** A row carries `channel` and `client`: an
-  [MCP](/architecture/api/#also-an-mcp-surface) call reads `channel = 'mcp'` with the client the caller
-  declared, and an [omnibot](/architecture/ai/) run reads `omnibot`, stamped from the credential and
+  [MCP](/developer/architecture/api/#also-an-mcp-surface) call reads `channel = 'mcp'` with the client the caller
+  declared, and an [omnibot](/developer/architecture/ai/) run reads `omnibot`, stamped from the credential and
   never claimed by the caller.
 - **An agent token names its agent.** A row written with an
-  [agent token](/architecture/identity-access/#agent-tokens) carries `agent` beside the person, on
+  [agent token](/concepts/access/identity-access/#agent-tokens) carries `agent` beside the person, on
   every channel.
 - **A token is audited.** Minting and revoking write rows carrying the prefix, purpose and expiry,
   never the token or its hash.

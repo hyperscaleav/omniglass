@@ -1,11 +1,11 @@
 ---
-// One page per ADR (#3118), at /architecture/decisions/adr-NNNN/ (a suffixed
+// One page per ADR (#3118), at /developer/architecture/decisions/adr-NNNN/ (a suffixed
 // ADR-NNNN.2 at adr-NNNN-2/), inside the Starlight shell so it is searched,
 // themed and headed like every docs page. The pages stay out of the sidebar:
-// the decision log's index (architecture/decisions.mdx) is the way in.
+// the decision log's index (developer/architecture/decisions.mdx) is the way in.
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
 import { getCollection, render } from 'astro:content';
-import { plainInline } from '../../../lib/decisions.mjs';
+import { LOG_PATH, plainInline } from '../../../../lib/decisions.mjs';
 
 export async function getStaticPaths() {
   const decisions = await getCollection('decisions');
@@ -32,7 +32,7 @@ const d = entry.data;
     <span set:html={d.statusHtml} />
   </p>
   <Content />
-  <p class="adr-back"><a href="/architecture/decisions/">All decisions</a></p>
+  <p class="adr-back"><a href={LOG_PATH}>All decisions</a></p>
 </StarlightPage>
 
 <style>

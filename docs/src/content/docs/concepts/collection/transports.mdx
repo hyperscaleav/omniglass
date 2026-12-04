@@ -2,21 +2,21 @@
 title: Transports
 description: "How each transport is built: the probe it runs, how it holds or does not hold a connection, how it authenticates and refuses, and the server-hosted webhook that receives pushes."
 sidebar:
-  order: 31
+  order: 401
 ---
 
-import SeededSet from '../../../components/SeededSet.astro';
+import SeededSet from '../../../../components/SeededSet.astro';
 
 A **transport** is the wire an endpoint speaks over. Transports are code the binary ships
 (`internal/transport`), not rows
-([ADR-0073](/architecture/decisions/adr-0073/)):
+([ADR-0073](/developer/architecture/decisions/adr-0073/)):
 each entry declares its connection params, its default ladder rung, whether it is held, and the probe
 keys it lands. The protocol knowledge for a device (its OIDs, its commands, its paths) lives in a
-[driver](/architecture/collection/#drivers-the-declarative-menu), never here.
+[driver](/concepts/collection/#drivers-the-declarative-menu), never here.
 
 This page is how each transport behaves on the wire. The model they share (sessions, listeners, the
-gate and its fingerprint) is on [data collection](/architecture/collection/), and the spec fields a
-driver author writes are on [the driver spec](/developer/driver-spec/).
+gate and its fingerprint) is on [data collection](/concepts/collection/), and the spec fields a
+driver author writes are on [the driver spec](/developer/integration/driver-spec/).
 
 <SeededSet kind="transports" />
 
@@ -44,14 +44,14 @@ cannot say:
 
 There is no serial transport: an RS-232 or RS-485 device is reached through an IP-to-serial gateway,
 which is `tcp`, `tls` or `telnet` like any other line protocol
-([ADR-0153](/architecture/decisions/adr-0153/)).
+([ADR-0153](/developer/architecture/decisions/adr-0153/)).
 
 ## The line family: tcp, telnet and ssh
 
 The **line protocol** is the held-session proof: a request is a line, an answer is a line, and pushes
 arrive between them. It is held over `tcp`, `tls`, `telnet` and `ssh`, and polls, commands and
 listeners on one endpoint share its one connection
-([sessions](/architecture/collection/#sessions)).
+([sessions](/concepts/collection/#sessions)).
 
 - **`tcp`** is the line protocol over a raw socket; its probe is the connect.
 - **`telnet`** is the same behind a filter that strips option negotiation and refuses every option
@@ -71,7 +71,7 @@ fingerprints. An operator who trusts the new key (a replaced device) retries wit
 `host_key`, audited), which declares the new pin; a key the refusal on record does not name is refused.
 A pin is trusted only as that path wrote it, so a pin the worklist stops delivering is forgotten and the
 next key is trusted on first use again
-([ADR-1100](/architecture/decisions/adr-1100/)).
+([ADR-1100](/developer/architecture/decisions/adr-1100/)).
 
 ### tls
 
@@ -138,7 +138,7 @@ beneath it until the secret rotates, an input is edited, or an operator retries.
 **Commands** carry their rendered request and never a credential: the outpost applies the endpoint's
 scheme from what its worklist delivered, so a credentialed http driver with commands needs a poll to
 carry its credential (refused at write otherwise). A binding may settle from the reply's body through
-the same extraction ([commands](/architecture/commands/)).
+the same extraction ([commands](/concepts/telemetry/commands/)).
 
 The probe sends no credential, so a driver with commands and no polls has no session rung of its own.
 
@@ -303,7 +303,7 @@ OID index, and the walk is bounded by the end of the subtree, its row cap (`max_
 100,000 at most) and the poll's timeout across the whole walk. A refused community is the get's
 terminal `auth`, an agent's error status or an out-of-order answer is a fault naming the column, and a
 silent agent a timeout naming it. Every GETBULK counts on the outpost's request tally, and one endpoint's
-walks run one at a time ([collection](/architecture/collection/#an-snmp-poll-walks-a-table)). No v1:
+walks run one at a time ([collection](/concepts/collection/#an-snmp-poll-walks-a-table)). No v1:
 a v1 agent has no GETBULK, and v1 is its own issue.
 
 A held session's answer is delimited by its declared reply shape.
@@ -327,7 +327,7 @@ the client address the server resolves: the connection's peer, or the rightmost 
 `webhook-token` secret on the component: sealed, revealed only under `secret:reveal`, deleted with the
 endpoint, and rotated by `POST /endpoints/{endpoint}:rotateToken`. A sender posts to
 `/api/v1/webhooks/<token>`. The token names one endpoint and so one component, which is the conduit for
-any identities a post names ([shared-API collection](/architecture/collection/#shared-api-collection-one-component-many-owners)).
+any identities a post names ([shared-API collection](/concepts/collection/#shared-api-collection-one-component-many-owners)).
 
 **The scheme** is declared by the driver, never defaulted:
 
@@ -355,7 +355,7 @@ parameter, or answers `204`.
 **Writers, refusals and strangers.** A post lands with its component as owner under a writer that admits
 only `collected` keys, so a leaked token writes only collected keys on one component. A refused post is
 counted, never gated: it lands as `webhook-refusal-count` beside `webhook-post-count`
-([collection telemetry](/architecture/collection/#collection-telemetry-every-endpoints-account-of-itself)).
+([collection telemetry](/concepts/collection/#collection-telemetry-every-endpoints-account-of-itself)).
 A post to a token no endpoint holds lands its sender in the **unclaimed sources** inbox
 (`GET /unclaimed-sources`, `outpost:read`): one row per source address with a count and the last message
 cut to 512 bytes, at most 256 sources, aged out after seven days. The token a stranger tried is never

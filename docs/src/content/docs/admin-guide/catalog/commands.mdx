@@ -1,28 +1,28 @@
 ---
-title: Commands
+title: Command types
 description: "The Commands catalog and the invocations behind it: the canonical names for what a component can be told, the two-armed target and settle window each carries, and the recorded status an issued command earns."
 sidebar:
-  order: 14
+  order: 308
 ---
 
-import SeededSet from '../../../components/SeededSet.astro';
+import SeededSet from '../../../../components/SeededSet.astro';
 
 **Catalog, under Actions: Commands** (with `command_type:read`, covered by every viewer's `*:read` floor) is
 the fleet's **"do" catalog**: the directory of what a component can be **told**. The other
-catalogs name what the fleet knows (a [property](/admin/properties/) is a value, a
-[metric](/admin/metrics/) is a quantity) and what happened (an
-[event](/admin/events/) is an occurrence); a **command type** names an instruction
+catalogs name what the fleet knows (a [property](/admin-guide/catalog/properties/) is a value, a
+[metric](/admin-guide/catalog/metrics/) is a quantity) and what happened (an
+[event](/admin-guide/catalog/events/) is an occurrence); a **command type** names an instruction
 (`set-input`, `reboot`) and carries the two facts that belong to the driver, not the abstract
 signal: the **target** it sets and the **settle window** the device needs to act. The name is
 its canonical identifier, a single lowercase kebab segment.
 
 A command type is used in two moves, and this page walks both: the **catalog** names the
 instruction, and **issuing records** an invocation typed by it, which a settleable command then
-reconciles against what the device reports ([commands](/architecture/commands/)).
+reconciles against what the device reports ([commands](/concepts/telemetry/commands/)).
 
 The console page lives at `/command-types`, the type-named route, since what a component was told
 is read on the component itself: its **Timeline** tab carries its command history as a Commands lane
-([commands on a component](/operator/commands/)).
+([commands on a component](/user-guide/daily-work/commands/)).
 
 The catalog is fleet-wide reference data, not a scoped resource, so every command type is
 visible to every reader; the write gates decide who may change it.
@@ -120,9 +120,9 @@ visible to every reader; the write gates decide who may change it.
 - An **official** command type is always read-only: the blade footer shows one note, "Official, read-only", with the reason on hover: "Official: ships with Omniglass and updates with it."
   The shared vocabulary is the same from install to
   install, the same deliberate exception to the operator-owned rule the
-  [Properties catalog](/admin/properties/) makes, and for the same reason: a command type
+  [Properties catalog](/admin-guide/catalog/properties/) makes, and for the same reason: a command type
   name is the vocabulary a driver maps onto, so a release has to be able to correct it
-  ([the seed model](/architecture/core-entities/#the-seed-model-templates-versus-canonical-catalogs)).
+  ([the seed model](/concepts/fleet/core-entities/#the-seed-model-templates-versus-canonical-catalogs)).
 
   The baseline ships this catalog, rendered from the seed itself (`make gen`) so the list cannot
   drift from the binary:
@@ -133,7 +133,7 @@ visible to every reader; the write gates decide who may change it.
 - A **target** must be a key a command may write. A command opens an intended value on it and its
   reply lands as an observation of it, so a native probe key (the outpost's own observation), `health`
   (the rollup's) or a calc rule's output is refused (422) naming the key
-  ([who writes a key](/architecture/properties/#who-writes-a-key-the-writer-class)).
+  ([who writes a key](/concepts/telemetry/properties/#who-writes-a-key-the-writer-class)).
 
 ## Issue a command
 
@@ -143,7 +143,7 @@ non-disclosing 404. One transaction records three things:
 
 - the **command row**: the invocation itself, with its params and who issued it;
 - a **caused event**, typed `command-issued`, on the component's
-  [event log](/admin/events/#the-occurrences-behind-the-catalog); and
+  [event log](/admin-guide/catalog/events/#the-occurrences-behind-the-catalog); and
 - for a settleable command given a **value** (in the body, from its value param, or the type's
   own intended value; a body value beside either of the last two is a 422), an **intended** series
   row in the target's lane:
@@ -170,7 +170,7 @@ when it ended). A command given no
 instance is judged on what the endpoint that carries it (the one it went out over, or the one it is
 queued for) observes of the component's own value, and one no endpoint can carry on every live
 observation of its target, settling when any of them agrees
-([which observation](/architecture/commands/#settlement-the-settlement-is-computed-the-outcome-is-recorded)). The command row also
+([which observation](/concepts/telemetry/commands/#settlement-the-settlement-is-computed-the-outcome-is-recorded)). The command row also
 records a terminal **status**, `issued` until it is stamped `settled`, `failed` (the device
 reported a different value, or its reply said no), or `timed-out` (the window expired with
 nothing observed), with `settled_at` as the terminal moment. A fire-and-forget command has no
@@ -178,12 +178,12 @@ value to observe, so its outpost's execution report decides it: `settled` when t
 out, `failed` when the execution failed (or its binding could not render), and `timed-out` when
 no report arrives within its ten minute delivery window, the reason saying where it stopped. Which evidence settles a command is
 the driver's declaration on its binding: the device's reply, or the next observation of the
-target ([commands](/architecture/commands/)). The check runs at issue, when the execution report
+target ([commands](/concepts/telemetry/commands/)). The check runs at issue, when the execution report
 lands, when an observation of the target lands, and on a sweep every few seconds for commands
 past their window, so a zero-window command returns already terminal, a fire-and-forget command
 returns `issued` and waits on its report, and no command stays `issued` past its window. A
 command that has reached a terminal status is never delivered to an outpost. An outpost carries the invocation to the device over the endpoint whose driver binds the
-type ([commands](/architecture/commands/#actuation-the-wire-to-the-device)).
+type ([commands](/concepts/telemetry/commands/#actuation-the-wire-to-the-device)).
 
 ## Read a command back
 
@@ -213,7 +213,7 @@ read but whose commands you may not is a 403. Each command carries:
   observed after, or carried by no endpoint at all;
 - who **issued** it.
 
-Each terminal status also lands on the component's [event log](/admin/events/#the-occurrences-behind-the-catalog)
+Each terminal status also lands on the component's [event log](/admin-guide/catalog/events/#the-occurrences-behind-the-catalog)
 as `command-settled`, `command-failed` or `command-timed-out`, naming the command (its reason and
 evidence stay on the command, which takes `command:read`). A reply the server cannot mask, because
 it could not read the endpoint's credentials, is withheld rather than stored.

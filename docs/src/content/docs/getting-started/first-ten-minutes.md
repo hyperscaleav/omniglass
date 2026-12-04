@@ -1,8 +1,8 @@
 ---
-title: Your first ten minutes
+title: Quick start
 description: "Bring up a working Omniglass on Docker with a simulated fleet, then break a device in the console in ten steps and watch the platform notice."
 sidebar:
-  order: 3
+  order: 2
 ---
 
 A **lab** is a working Omniglass on your own machine: the real server and console, its own Postgres,
@@ -34,7 +34,7 @@ Your omniglass lab is ready (it took 14s).
              omniglass lab run --fresh starts over from the seed.
 ```
 
-What each stage means and what "ready" checks is in [the lab](/developer/lab-running/#when-the-lab-is-ready).
+What each stage means and what "ready" checks is in [the lab](/developer/contributing/lab/running/#when-the-lab-is-ready).
 
 ## Break a device, in ten steps
 
@@ -65,15 +65,15 @@ serves the system Hubble.
     in; on the next reading the alarm clears, and the system and Home go back to how they were.
 
 That is the whole loop: collect, judge, alarm, recover. The model behind it is
-[the model in one pass](/start/the-model/); the rule that fired is in
-[alarms and health](/operator/alarms/).
+[the model in one pass](/getting-started/the-model/); the rule that fired is in
+[alarms and health](/user-guide/daily-work/alarms/).
 
 ## Keep going
 
 - **More guided walkthroughs**, each a recording of a real console flow on this same lab:
-  [the list](/start/walkthroughs/).
+  [the list](/getting-started/walkthroughs/).
 - **Faults already planted for you**, such as a rotated credential or a reimaged device's changed key,
-  and how to break any device yourself: [planted faults](/developer/lab-running/#planted-faults).
+  and how to break any device yourself: [planted faults](/developer/contributing/lab/running/#planted-faults).
 - **Stopping the lab and keeping your data**: press Ctrl-C. The lab removes its containers and keeps
   its data for next time; `omniglass lab run --fresh` starts over from the seed
-  ([the lab](/developer/lab-running/#stopping-it-and-your-data)).
+  ([the lab](/developer/contributing/lab/running/#stopping-it-and-your-data)).

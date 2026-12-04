@@ -1,13 +1,13 @@
 ---
-title: "Measuring a scale lab"
+title: Measurement
 description: "Reading what a scale lab costs to run: the measure table, the delivery table, the perf baseline, per-driver cost, sampling over time and the soak."
 sidebar:
-  order: 4.3
+  order: 213
 ---
 
-import PerfGateFigures from '../../../components/PerfGateFigures.astro';
+import PerfGateFigures from '../../../../../components/PerfGateFigures.astro';
 
-The [lab overview](/developer/lab/) lists the pages about the lab. This one measures a running [scale lab](/developer/lab-scale/): one measurement, a trend, a baseline check and a soak.
+The [lab overview](/developer/contributing/lab/) lists the pages about the lab. This one measures a running [scale lab](/developer/contributing/lab/scale/): one measurement, a trend, a baseline check and a soak.
 
 ## Measuring a scale lab
 
@@ -82,7 +82,7 @@ How to read each row:
 - **ingest lag p50, p95, p99**: the time from a sample's probe (the timestamp the outpost gave it) to the
   commit of its row, over the newest observed metric rows the window landed (up to 20,000, the count is
   shown). It includes the outpost's batching, the bus, the consumer and the insert. Percentiles are
-  nearest-rank; the p99 is the figure the [scaling targets](/architecture/scaling/#ingest-one-batch-per-tick)
+  nearest-rank; the p99 is the figure the [scaling targets](/developer/architecture/scaling/#ingest-one-batch-per-tick)
   hold the ingest path to. An outpost flushes its spool once a second, so a lag near one second with a
   flat tail is the spool wait, not a queue. It is not network time to a real device: the simulators
   answer from the same host.
@@ -182,7 +182,7 @@ Below the table, an **endpoints** block closes the loop: what every outpost sent
 endpoint saw arrive and how it answered, and what landed in the database, reconciled hop by hop.
 Each outpost is read through `GET /outposts/{name}/simulation/observation` at the window's start and at its
 end, and each read is a bracket of three (the simulator, the outpost, the simulator again; see
-[what an endpoint observed](/architecture/simulation/#what-an-endpoint-observed)). The start's
+[what an endpoint observed](/concepts/collection/simulation/#what-an-endpoint-observed)). The start's
 reads follow a read of the database's clock and the end's precede one, so the telemetry receipts
 that clock bounds fall inside the reads. Per protocol it prints:
 
@@ -233,10 +233,10 @@ figure is still reported.
 
 Below the endpoints block, the delivery table says how much telemetry the lab lost on the way in, as a
 **loss ratio** per kind per hop, `(in - out) / in`, read the same way for every kind
-([messaging](/architecture/messaging/#accounting-every-item-the-loss-ratio)). Each lane reads apart:
+([messaging](/developer/architecture/messaging/#accounting-every-item-the-loss-ratio)). Each lane reads apart:
 `outpost` is what the outposts collected and shipped, `push` what was pushed to the server (`POST
 /telemetry:push` and the webhook receivers). The scale lab's push lane comes from the outside actors
-its scenario declares ([the manifest format](/developer/lab-manifest/#the-manifest-format)): `corporate` places one booking
+its scenario declares ([the manifest format](/developer/contributing/lab/manifest/#the-manifest-format)): `corporate` places one booking
 service a site, each pushing its four systems' bookings, and one meeting platform account for the
 fleet, posting a signed report of its rooms' meeting state, both every 30 seconds from the simulator
 beside the site's outpost. So every corporate lab reads push rows: metrics and properties from the
@@ -433,9 +433,9 @@ push lane that is keeping up from one whose pushers queue behind each other:
   Healthy is a few milliseconds; a p99 that climbs toward 5,000 is the push lane about to refuse.
   A corporate 3,000 lab pushes about 5 times a second and reads a p99 near 0.01 ms with no
   refusals, the measurement the one publish turn stands on
-  ([ADR-1746.2](/architecture/decisions/adr-1746-2/)).
+  ([ADR-1746.2](/developer/architecture/decisions/adr-1746-2/)).
 
-Platform health shows all four on the server's [Ingest panel](/operator/platform-health/#ingest),
+Platform health shows all four on the server's [Ingest panel](/user-guide/platform/platform-health/#ingest),
 the refusals as a share of the publishes. The CLI reads the same panel:
 
 ```bash
@@ -454,7 +454,7 @@ docker compose -p omniglass-scale exec db psql -U omniglass -d omniglass -c "
 ```
 
 Every corporate lab pushes, so every corporate lab writes them: a booking service and a meeting
-platform account at each site ([the manifest format](/developer/lab-manifest/#the-manifest-format)'s `pushers:`), so the
+platform account at each site ([the manifest format](/developer/contributing/lab/manifest/#the-manifest-format)'s `pushers:`), so the
 number of pushers grows with the sites. To read the turn at a size, run that size and measure it:
 
 ```bash
@@ -466,7 +466,7 @@ make scale-measure SYSTEMS=1000                            # or bring one up, me
 ### Checking against the baseline
 
 `omniglass lab perf` turns the measurement into a regression gate
-([ADR-1640](/architecture/decisions/adr-1640/)):
+([ADR-1640](/developer/architecture/decisions/adr-1640/)):
 it measures fresh throwaway labs of a named size and compares them with that size's committed baseline,
 so a change that makes the fleet costlier to run fails before it merges.
 
@@ -573,7 +573,7 @@ pinned baseline refuses it; sample a lab to watch it, and check against a baseli
 
 The gate never runs in CI and is never a required check: a run takes a scale lab for the better part of
 an hour, and its times and usage gate only on the baseline's host class, which a GitHub runner is not
-([ADR-1787](/architecture/decisions/adr-1787/)). Run it by hand
+([ADR-1787](/developer/architecture/decisions/adr-1787/)). Run it by hand
 on a test VM before a change that could move a figure. Every flag is in the [CLI reference](/reference/cli/lab/#omniglass-lab-perf-check).
 
 ### Measuring each driver's cost
@@ -621,7 +621,7 @@ in turn on an outpost that runs only the outpost:
   step's tasks, so the sweep instead halves the step, down to just above the last step it measured,
   and caps any later growth there.
 - **The cross-check.** CPU per run is the CPU slope over the driver's run rate. Beside it sits the
-  outpost's own [`poll-cpu-time`](/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself), the
+  outpost's own [`poll-cpu-time`](/developer/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself), the
   polling thread's kernel clock, averaged over the reports wholly inside each step's window and read
   once the last has landed, after two of the lab's live report windows. Thread share is the one over
   the other: the part of a run's cost the thread clock sees. A low share is work the run hands
@@ -632,7 +632,7 @@ The run writes its table to `internal/labfootprint/drivercost/shipped.json`, rel
 directory, so run it from the repository's root. The table is stamped with the date and the build, and
 with the host's cores and memory when the lab's Docker daemon is local. A sweep stopped part way (an
 interrupt, a lab that failed) still writes the drivers it had measured. Commit it after `make gen`, which renders it on the
-[scaling page](/architecture/scaling/#what-a-driver-costs-an-outpost), each driver on its own and rolled
+[scaling page](/developer/architecture/scaling/#what-a-driver-costs-an-outpost), each driver on its own and rolled
 up by its kind and poll interval; a shipped driver the table lacks reads there as not yet measured, so the table cannot quietly fall behind the drivers. `--only`
 measures named drivers. A full sweep takes several hours, most of it in the windows of drivers that
 poll every five minutes; run it on the host class the figures should describe. Every flag is in the
@@ -729,7 +729,7 @@ shows as `uptime_seconds` falling.
 
 **Retention inside the run.** A soak shorter than the retention windows never sees retention remove
 anything. Once the lab is up, shorten the metric window so the run crosses it: retention's
-`metric_days` on **Admin > Settings** ([how long data is kept](/admin/settings/#how-long-data-is-kept)),
+`metric_days` on **Admin > Settings** ([how long data is kept](/admin-guide/values/settings/#how-long-data-is-kept)),
 or over the API with a token of the lab's:
 
 ```sh

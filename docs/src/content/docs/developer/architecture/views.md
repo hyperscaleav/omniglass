@@ -2,7 +2,7 @@
 title: Views
 description: "How the read side for consumers no route was written for is built: a view binding reads samples inside the caller's scope, its history then its live tail from one cursor."
 sidebar:
-  order: 52
+  order: 310
 ---
 
 A page built into the console reads through typed routes written for it. A dashboard widget pointed at
@@ -25,7 +25,7 @@ A binding names four things:
 An optional `step_seconds` answers a metric or property as an epoch-aligned grid of buckets instead
 of raw points. A metric bucket carries `count`, `min`, `max`, `avg` and `last`, so the renderer picks
 the aggregate. A step that is a whole number of hours and reaches past raw retention reads the older
-hours from the hourly trends ([storage](/architecture/storage/)).
+hours from the hourly trends ([storage](/developer/architecture/storage/)).
 
 A read too large to answer whole (past 200 entities, 20,000 raw points or 5,000 buckets) is a 422
 naming the limit, never a silently truncated answer.
@@ -47,7 +47,7 @@ One stream carries up to 32 bindings, as server-sent events:
   runs the history again.
 
 The same stream carries **changed notices** for the `topics` a watch names, a component or a system
-([ADR-2731](/architecture/decisions/adr-2731/)).
+([ADR-2731](/developer/architecture/decisions/adr-2731/)).
 A write that moves one (a health recompute, which every alarm, slot and member change makes) lands a
 notice on the tail's change lane once its transaction commits, and a `changed` event names the topic,
 at most once each 250 ms per stream. It carries no data; the reader refetches the route it reads.
@@ -69,7 +69,7 @@ and a second server does not see the first's commits.
 ## Scope
 
 Both routes need `view:read`, and each binding (and each topic) also needs its kind's read (`component:read` or
-`system:read`) and resolves inside that read's [scope](/architecture/identity-access/). A filter
+`system:read`) and resolves inside that read's [scope](/concepts/access/identity-access/). A filter
 selector resolves to the entities the caller can see; a literal ref outside the scope is the same 404
 as one that does not exist. A topic outside the scope is the same `gone` event as one that does not exist.
 
@@ -85,7 +85,7 @@ the server; past either, opening one is a 429.
   the query cache and subscribes it to the tab's one hub (`web/src/lib/live.ts`), which opens as few
   watches as hold the page's bindings and its topics. Platform health's sparklines are bindings, and
   the system page's health, slots and members follow its topic through `liveQuery`
-  ([UI](/architecture/ui/)).
+  ([UI](/developer/architecture/ui/)).
 - **The CLI**: `omniglass view run` and `omniglass view watch`, generated from the routes.
 - **An agent**: `run-views` on the [MCP tools](/reference/mcp/) catalog, under the agent's token and
   scope like any other call.

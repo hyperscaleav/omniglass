@@ -2,7 +2,7 @@
 title: Agents and MCP
 description: "Point Claude Code, or any MCP client, at omniglass: the MCP server's tools are generated from the API and run with your token."
 sidebar:
-  order: 3
+  order: 103
 ---
 
 Omniglass serves the **Model Context Protocol** (MCP), so an AI agent you already use (Claude Code, or
@@ -11,7 +11,7 @@ the console and the CLI: each MCP tool is one API operation, generated from the 
 each call runs with **your token**, so the agent sees and changes exactly what your permissions and
 scope allow (and the install's [agent policy](#what-an-agent-may-do) permits) and every change it makes is audited as yours, marked as having arrived over MCP. The
 [MCP tools reference](/reference/mcp/) lists every tool, its gate, and what a client may assume of it.
-The design is on the [API page](/architecture/api/#also-an-mcp-surface).
+The design is on the [API page](/developer/architecture/api/#also-an-mcp-surface).
 
 ## Sign in from the client
 
@@ -296,7 +296,7 @@ That runs `openai/gpt-4.1-mini` on OpenRouter; `model` names another, and `base_
 server (`http://ollama.internal:11434/v1`, say). The server reads these at the start of each run, so a
 change is the next run's, with no restart. It unseals the key for each run and sends it only to the
 model; no setting, route, event or log line shows it, and omnibot never sees it. A server on an
-internal address is one the [egress guard](/admin/notifications/) refuses until
+internal address is one the [egress guard](/admin-guide/automation/notifications/) refuses until
 the notification settings' `egress_allow` names it. A run whose provider fails (a refused key, a rate limit, the
 server down) ends on an error that names the cause; a configured key secret that is gone refuses the
 run, naming it, rather than playing the recording. `{"provider":"none"}` turns the model off.
@@ -319,7 +319,7 @@ the same way, with no field to reveal. A console edit still wins over the enviro
 
 A lab forwards every such variable from your shell, or from `.env` and `.env.local` in the
 directory you run it from, so a lab with those five runs omnibot on Bedrock with no further command
-([the lab guide](/developer/lab/)). `omniglass lab run --omnibot-key-env OPENROUTER_API_KEY` is the
+([the lab guide](/developer/contributing/lab/)). `omniglass lab run --omnibot-key-env OPENROUTER_API_KEY` is the
 shortcut for OpenRouter: it declares that variable's value as the lab server's env secret
 `lab-omnibot-key` and sets `provider` and `key_secret` to it, under any you set yourself; a scale lab
 (`--scenario corporate`) takes it too. Without either, the lab plays a recording, the one
@@ -351,7 +351,7 @@ model.
 ### Omnibot in the console
 
 The console runs omnibot too, on the server, as above. **Ask omnibot** in the top bar opens it in a
-panel, and so does the [command palette](/operator/#getting-around)'s last row, which carries
+panel, and so does the [command palette](/user-guide/#getting-around)'s last row, which carries
 what you typed there as a draft for you to send. Each prompt runs on one conversation, kept on the
 server like any other; **New conversation** starts another.
 
@@ -386,7 +386,7 @@ the one after carries it again (#2162).
 **Troubleshoot an alarm in one click.** The bot button on an active alarm row runs the triage-alarm
 [skill](#skills) on that alarm, handed by its component and rule, never its message: the panel opens
 and omnibot reads the alarm, its component and its reachability before it says anything (#2164). The
-[alarms guide](/operator/alarms/#troubleshooting-an-alarm-with-omnibot) has the rest.
+[alarms guide](/user-guide/daily-work/alarms/#troubleshooting-an-alarm-with-omnibot) has the rest.
 
 ::screenshot{#omnibot-page}
 
@@ -494,7 +494,7 @@ answer: a sample's text, labels and identity, the faults, and a refusal's text.
 
 ## Seeing what it did
 
-An agent's writes are yours in the [audit trail](/admin/audit/), with how they arrived beside
+An agent's writes are yours in the [audit trail](/admin-guide/access/audit/), with how they arrived beside
 them. In the console, Admin > Audit marks each with an `mcp` pill over its client and, for an agent
 token, an `agent <name>` tag beside you; type `channel:mcp` to see only what came through an agent. An
 admin reads the same from the CLI with:

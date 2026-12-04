@@ -2,10 +2,10 @@
 title: Tags
 description: "The Tags directory: mint the governed key vocabulary, set what each key applies to and whether it cascades, and edit or delete a key."
 sidebar:
-  order: 9
+  order: 204
 ---
 
-**Catalog, under Metadata: Tags** (with `tag:read`) is the directory of the governed [tag](/architecture/tags/) key
+**Catalog, under Metadata: Tags** (with `tag:read`) is the directory of the governed [tag](/concepts/values/tags/) key
 vocabulary: the tenant-wide set of `key: value` label names an operator binds onto the fleet. Each row
 shows the **name** (the key a binding then carries) under the **label** where the key has one, its
 **Applies to** (the entity kinds it may bind to, or **Any**), and its **Binding** (**cascades** to
@@ -32,7 +32,7 @@ component, system, or location, and its detail blade carries a **Tags** panel: t
 offers the catalog keys that apply to that entity kind, and with `tag:create` a **Create key** shortcut
 opens this same create form), give it a value, and it binds on **Add**; the **x** on a chip removes it.
 Each write is gated by that entity's own `:update`, so an operator tags what it may already edit. The
-[Explore's filter](/operator/fleet/#finding-one-thing) then matches each location, system and component on its **effective** tags
+[Explore's filter](/user-guide/basics/fleet/#finding-one-thing) then matches each location, system and component on its **effective** tags
 (the resolved cascade, keys unioning and values shadowing most-specific-wins), and the outpost list shows them in a Tags column. The same operations are
 `omniglass component setTag` / `system setTag` / `location setTag` and `omniglass component effective-tag list
 <name>` from the CLI.

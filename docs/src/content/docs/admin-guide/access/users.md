@@ -1,15 +1,15 @@
 ---
-title: Manage users
+title: Users
 description: "The user directory: create a person, edit and rename, the disable-archive-purge lifecycle, admin password reset, single sign-on identity links, and profile pictures."
 sidebar:
-  order: 1
+  order: 101
 ---
 
 **Admin > Users** is the admin directory of every user, persons and machine users,
 each with the roles granted to it. This page is the account lifecycle: creating, editing,
 disabling, and removing a user. Giving a user access, a role at a scope, is the [grant
-builder](/admin/access/#the-grant-builder) on the next page. The model underneath is
-[identity and access](/architecture/identity-access/).
+builder](/admin-guide/access/roles/#the-grant-builder) on the next page. The model underneath is
+[identity and access](/concepts/access/identity-access/).
 
 Every row leads with the user's avatar, its uploaded picture when it has one and its
 initials otherwise. You see the directory only if you hold `user:read:admin`, the

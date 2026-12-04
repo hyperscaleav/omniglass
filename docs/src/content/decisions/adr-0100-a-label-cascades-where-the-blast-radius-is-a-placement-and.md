@@ -5,13 +5,13 @@ status: "Accepted"
 summary: "A label rule reads its entity's PLACEMENT (a component's location label and its primary system's type label, a system's location label), reversing ADR-0098's exclusion, and the write paths that keep those honest are derived from the map rather than enumerated, a derivation the epic's review pass then caught missing the one the DATABASE performs (an `ON DELETE CASCADE` is a write path with no Go on it, so a system's delete now releases its memberships explicitly). The line is BLAST RADIUS, not ownership: bounded by a placement (the rows at one location, one system's members, one component's membership) it cascades inside the act's own transaction; bounded only by the estate (a rule at any tier, a classification row's display_name, the acronym list) it waits for the preview-then-apply verb. A preview is an apply that rolls back, so it lists exactly what the apply changes including the second hop. One audit row per operation, keyed on the rule, never one per changed entity"
 ---
 
-- **Date:** 2026-08-10 | **Status:** Accepted | **Pages:** [core entities](/architecture/core-entities/),
-  [storage](/architecture/storage/), [identity and access](/architecture/identity-access/),
+- **Date:** 2026-08-10 | **Status:** Accepted | **Pages:** [core entities](/concepts/fleet/core-entities/),
+  [storage](/developer/architecture/storage/), [identity and access](/concepts/access/identity-access/),
   [glossary](/reference/glossary/)
 - **Decision (placement is in the data map):** A component's label rule reads `LocationLabel` (the
   label of the location it sits at) and `SystemTypeLabel` (the label of its primary system's type); a
   system's reads `LocationLabel`. This **reverses the narrowing in
-  [ADR-0098](/architecture/decisions/adr-0098/)**, whose title is now
+  [ADR-0098](/developer/architecture/decisions/adr-0098/)**, whose title is now
   false of the code and is left standing as the record of what was believed. The worked example is
   `{{.SystemTypeLabel}} {{.LocationLabel}} {{.TypeName}}` rendering `Boardroom 204B Display`.
 - **The keys are flat, never dotted,** because the map is a closed `map[string]string` and that

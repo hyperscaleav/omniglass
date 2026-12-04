@@ -6,7 +6,7 @@ summary: "The console serves IBM Plex Sans and JetBrains Mono from its own origi
 ---
 
 - **Date:** 2026-08-15 | **Status:** Accepted | **Pages:** [design system](/contributing/design-system/),
-  [UI](/architecture/ui/)
+  [UI](/developer/architecture/ui/)
 - **Decision:** The console serves both of its typefaces, **IBM Plex Sans** (UI) and **JetBrains
   Mono** (data), from its own origin. The woff2 files are vendored under `web/public/fonts/`, which
   Vite copies verbatim into the build `internal/webui/spa_embed.go` embeds, so the faces travel

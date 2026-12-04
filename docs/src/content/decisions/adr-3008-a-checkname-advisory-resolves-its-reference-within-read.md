@@ -1,12 +1,12 @@
 ---
 title: "A checkName advisory resolves its reference within read"
 date: 2026-12-02
-status: "Folded into [Identity and access](/architecture/identity-access/)"
+status: "Folded into [Identity and access](/concepts/access/identity-access/)"
 summary: "The three :checkName advisories serve a create form only and resolve the parent, and a component's or system's location, strictly within the caller's read scope on that reference's tier, so a reference outside read answers what a reference to nothing answers; availability stays bucket-wide. A rename form checks its name with :rename and validate_only, which writes nothing."
 refs: [3008, 1964, 1343, 627]
 ---
 
-- **Date:** 2026-12-02 | **Status:** Folded into [Identity and access](/architecture/identity-access/) | **Pages:** [identity and access](/architecture/identity-access/#the-three-way-status-split), [API](/architecture/api/)
+- **Date:** 2026-12-02 | **Status:** Folded into [Identity and access](/concepts/access/identity-access/) | **Pages:** [identity and access](/concepts/access/identity-access/#the-three-way-status-split), [API](/developer/architecture/api/)
 - **Decision:** (#3008) `ComponentNameTaken`, `SystemNameTaken` and `LocationNameTaken` resolve the
   reference that selects the bucket through `resolvePlacementRef`: the parent within the tier's own
   `<resource>:read`, the location within `location:read`. Unreadable and nonexistent are one answer,

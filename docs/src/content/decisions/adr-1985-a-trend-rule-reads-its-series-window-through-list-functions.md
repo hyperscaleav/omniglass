@@ -6,7 +6,7 @@ summary: "An event rule on a metric may name a sample_window (up to a week); its
 refs: [1985, 1623, 957, 1142]
 ---
 
-- **Date:** 2026-11-16 | **Status:** Accepted | **Pages:** [alarms and actions](/architecture/alarms-actions/#a-trend-rule-reads-a-window-not-a-sample), [expressions](/architecture/expressions/)
+- **Date:** 2026-11-16 | **Status:** Accepted | **Pages:** [alarms and actions](/concepts/health-and-alarms/alarms-actions/#a-trend-rule-reads-a-window-not-a-sample), [expressions](/concepts/rules/expressions/)
 - **Decision:** (#1985, under the self-alarming epic #1623.)
   1. **The window is a rule field, the trend is an expression.** An `event_rule` on a metric may set
      `sample_window`, an interval up to a week. Its criteria (fire and clear alike) then bind

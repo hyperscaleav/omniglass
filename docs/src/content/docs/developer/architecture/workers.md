@@ -2,7 +2,7 @@
 title: Workers
 description: "How the server does its background work: the telemetry consumer, the ticks that drain Postgres rows, how each reports keeping up, and the consumer machinery, backtest and reconcile still to come."
 sidebar:
-  order: 35
+  order: 304
 ---
 
 The server's background work is everything that happens without a request waiting on it: landing
@@ -16,43 +16,43 @@ database share the work, and a restart resumes where the last pass stopped.
 ## One machinery, several consumers
 
 The telemetry consumer is the one consumer built
-([messaging](/architecture/messaging/#delivery-a-batch-lands-once)). It carries the exactly-once
+([messaging](/developer/architecture/messaging/#delivery-a-batch-lands-once)). It carries the exactly-once
 triple: the stream deduplicates a batch's `Nats-Msg-Id`, the
 consumer double-acks, and the sink is idempotent, a batch's receipt written in the batch's own
 transaction
-([ADR-0311](/architecture/decisions/adr-0311/)).
+([ADR-0311](/developer/architecture/decisions/adr-0311/)).
 It runs as one durable per partition of the outpost's name, each holding one batch in flight, so an
 outpost's batches land in order while the partitions land side by side
-([ADR-1896](/architecture/decisions/adr-1896/)).
+([ADR-1896](/developer/architecture/decisions/adr-1896/)).
 Order matters for the property lane, whose transition guard compares a value with the series' latest:
 a lock per series stops two batches writing one value twice, but cannot reorder them. A transient
 failure is redelivered after a growing delay, up to five deliveries; the consumer then gives the batch
-up and records why ([accounting](/architecture/messaging/#accounting-every-item-the-loss-ratio)).
+up and records why ([accounting](/developer/architecture/messaging/#accounting-every-item-the-loss-ratio)).
 
 The rest runs on ticks, each a goroutine of its own in `internal/bus` or `internal/notifier`, so a slow
 pass of one never delays another:
 
 | Tick | Every | What it drains |
 | --- | --- | --- |
-| calc | 1 s | up to 500 pending calc marks a pass, each in its own transaction, oldest first ([ADR-0148](/architecture/decisions/adr-0148/)) |
-| notification | 2 s | the queued `notification` rows an alarm transition wrote, and the snoozes past their deadline ([ADR-0618](/architecture/decisions/adr-0618/)) |
-| settlement | 5 s | commands past their settle window, then event rule streaks held for their sustain ([ADR-0144](/architecture/decisions/adr-0144/)) |
+| calc | 1 s | up to 500 pending calc marks a pass, each in its own transaction, oldest first ([ADR-0148](/developer/architecture/decisions/adr-0148/)) |
+| notification | 2 s | the queued `notification` rows an alarm transition wrote, and the snoozes past their deadline ([ADR-0618](/developer/architecture/decisions/adr-0618/)) |
+| settlement | 5 s | commands past their settle window, then event rule streaks held for their sustain ([ADR-0144](/developer/architecture/decisions/adr-0144/)) |
 | rule reconcile | 1 min | event rule state against the newest samples, healing a rare race; once at start too |
 | check-in age | 15 s | every claimed outpost's `checkin-age` |
 | orphan flush | 1 min | the orphaned-batch counts on each outpost row |
 | receipt prune | 1 h | telemetry receipts older than a day |
-| sample retention | 1 h | samples past their retention window ([storage](/architecture/storage/#what-a-retention-pass-reports)) |
+| sample retention | 1 h | samples past their retention window ([storage](/developer/architecture/storage/#what-a-retention-pass-reports)) |
 
 A silent outpost produces no message, so its liveness is read rather than drained: the check-in age
 timer writes the seconds since each outpost last spoke, and the seeded `outpost-silent` rule reads that
 series like any other
-([ADR-1707](/architecture/decisions/adr-1707/)).
+([ADR-1707](/developer/architecture/decisions/adr-1707/)).
 
 There is no projector stage: a current value is read from the latest series row
-([storage](/architecture/storage/)), and `alarm` holds its own state. Two pieces of work are
-deliberately **not** background work. [Health](/architecture/health/) rolls up inside the transaction
+([storage](/developer/architecture/storage/)), and `alarm` holds its own state. Two pieces of work are
+deliberately **not** background work. [Health](/concepts/health-and-alarms/health/) rolls up inside the transaction
 that changed it, since a rollup a hop later would record its transition at the wrong moment. Parsing
-happens at the edge ([collection](/architecture/collection/)).
+happens at the edge ([collection](/concepts/collection/)).
 
 ## Stateless and stateful work
 
@@ -67,13 +67,13 @@ The axis that decides how a piece of work is written:
 
 Every derived sample carries its lineage on the row: `provenance` says where it came from (observed,
 calculated, intended or declared), and a calculated row names its `source_rule` and the rule's id, so its
-history outlives the rule ([metrics and properties](/architecture/properties/)).
+history outlives the rule ([metrics and properties](/concepts/telemetry/properties/)).
 
 ## Measuring the ticks
 
 The consumer and the ticks report how they keep up on the server's own platform component once a
 report window (#1628), beside the pipeline figures
-([messaging](/architecture/messaging/#measuring-the-pipeline)). Every failure count sits beside its
+([messaging](/developer/architecture/messaging/#measuring-the-pipeline)). Every failure count sits beside its
 attempts, so a loss reads as a ratio where 0 is healthy.
 
 - **Calc**: `calc-pending-depth` is the deepest the pending set stood at any pass in the window,
@@ -86,12 +86,12 @@ attempts, so a loss reads as a ratio where 0 is healthy.
   a backoff is not a wait; a due age that grows says the sender is not reaching its rows.
 - **Settlement**: `sweep-duration`, `sweep-count` and `sweep-failure-count`, each at two instances,
   `command-settlement` and `event-rule`. A pass that succeeds writes its failure count as 0, so
-  [Platform health](/operator/platform-health/) reads each sweep's failures against its passes.
+  [Platform health](/user-guide/platform/platform-health/) reads each sweep's failures against its passes.
 
 These read the server's clock against its own database, so unlike ingest lag no outpost clock is in
-them ([ADR-1628](/architecture/decisions/adr-1628/)).
+them ([ADR-1628](/developer/architecture/decisions/adr-1628/)).
 The rules that alarm on the server itself, `rule-sweep-stalled` among them, are on
-[self-monitoring](/architecture/self-monitoring/#self-monitoring-the-servers-account-of-itself).
+[self-monitoring](/developer/architecture/self-monitoring/#self-monitoring-the-servers-account-of-itself).
 
 ## Limits today
 

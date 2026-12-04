@@ -2,16 +2,15 @@
 title: Outposts and reachability
 description: "Enrolling a collection outpost, adding a transport-named endpoint to a component, and reading the per-endpoint reachability and the log events an outpost reports."
 sidebar:
-  label: Outposts and reachability
-  order: 8
+  order: 401
 ---
 
 Collection is how the fleet learns whether a device is reachable and what it reports. An **edge
 outpost** runs the probes, a component's **endpoint** is the API the outpost reaches for, the component's
 **Reachability** panel shows the reachability, and the **Events** and **Logs** lanes of its Timeline mark the
 occurrences the outpost ships back. This page walks the console surfaces; the model behind them is
-[data collection](/architecture/collection/), and every action here has the same
-[scope](/operator/#what-you-see-is-your-scope) and permission checks as the rest of the console.
+[data collection](/concepts/collection/), and every action here has the same
+[scope](/user-guide/#what-you-see-is-your-scope) and permission checks as the rest of the console.
 
 ## Outposts
 
@@ -33,7 +32,7 @@ last-heartbeat time, and its tags. A row opens the outpost's detail.
   placement picked from the fleet's locations, not a scope); the **name is immutable** (it is
   the fleet address and enrollment identity). The location clears if that location is deleted.
 - The detail carries a **Tags** panel: with `outpost:update`, edit mode adds and removes governed
-  [tags](/admin/tags/) (keys whose vocabulary allows outposts), the same tag editor the
+  [tags](/admin-guide/values/tags/) (keys whose vocabulary allows outposts), the same tag editor the
   component and location details use. The outpost list shows a Tags column and filters by any tag key.
 - With `outpost:delete`, **Delete** (the destructive action, left of the footer) **decommissions** the outpost after a confirm: its endpoints, derived tasks, tags, and enrollment are removed. The telemetry it collected for components stays.
 - **Enroll** (or **Re-enroll**, if it is already enrolled) is a secondary action in the detail's
@@ -98,7 +97,7 @@ secrets it is bound to (never a value), whether it is an out-of-band management 
 poll with its interval, what it last read, and the **Test** that runs it now. The long
 sections fold under a one-line summary.
 
-- A new device gets its first endpoint in [the add-a-component flow](/operator/add-a-component/),
+- A new device gets its first endpoint in [the add-a-component flow](/user-guide/fleet-setup/add-a-component/),
   which picks the product's driver and credential and tests it before it ends.
 - With `endpoint:create`, **Add endpoint** on the component detail creates one, in either of
   two faces:
@@ -133,7 +132,7 @@ sections fold under a one-line summary.
     pre-filled, credentials as **secret references** (the name of a secret of the declared
     shape, never a value). The spec derives the transport, the target, and the endpoint's
     tasks: a poll task per poll function, a standing listen task per listener. The
-    [Drivers](/admin/drivers/) page shows each spec's menu before you attach it.
+    [Drivers](/admin-guide/catalog/drivers/) page shows each spec's menu before you attach it.
 
     From the CLI or the API the same attach is one call. An input the spec declares as a number
     takes a JSON number, so the SNMP port is `10161`, not `"10161"` (a string still works, and the
@@ -154,7 +153,7 @@ sections fold under a one-line summary.
 - With `endpoint:delete`, deleting an endpoint removes it and **cascades its derived task**.
 - Deleting an endpoint also clears, at once, the alarms on the values only it observed, each
   recording that its endpoint was deleted; a value another endpoint still observes keeps its alarm,
-  judged by that endpoint ([alarms](/operator/alarms/)).
+  judged by that endpoint ([alarms](/user-guide/daily-work/alarms/)).
 
 Setting up monitoring on a component nothing collects from yet is both faces in turn: the SNMP
 driver for what the component reports, then a probe for reachability, each placed on an outpost, with
@@ -273,7 +272,7 @@ so its row reads it in amber and the endpoint's row wears **unverified** without
 mode is one of the endpoint's driver inputs (`tls-mode`), edited on the endpoint's detail like its
 host or port. A pinned key that changes reads **rejected** with class `certificate`, naming both
 keys; once you know the component was replaced, `omniglass endpoint retry <component>/https --certificate <the
-offered key>` trusts the new one ([tls](/architecture/transports/#tls)).
+offered key>` trusts the new one ([tls](/concepts/collection/transports/#tls)).
 
 An **http** or **https** endpoint's driver sends real requests, each carrying the endpoint's
 credential (a basic login, a bearer token, or an API key, by the driver's declared scheme). Its
@@ -282,7 +281,7 @@ first answer that accepts the credential reads yes. A component that refuses it 
 endpoint, class `auth`, its row saying why and offering **Retry** ([a refusal with no
 session](#a-refusal-with-no-session)), and nothing that carries the credential is sent again until
 the endpoint changes (point it at the right secret, or rotate the secret) or you retry it, while its
-ping and its transport keep reporting ([http and https](/architecture/transports/#http-and-https)).
+ping and its transport keep reporting ([http and https](/concepts/collection/transports/#http-and-https)).
 
 A driver whose component signs in once (a form login that sets a cookie, a JSON login that answers
 a token) logs in before its first request and keeps that session for every poll and command after,
@@ -291,7 +290,7 @@ forgets the session (a reboot, an idle timeout) the next request logs in exactly
 endpoint stays up. A wrong password is one login attempt: the endpoint reads **rejected**, class
 `auth`, with the component's reason (`auth: the login was sent back to the login page (302 to
 /login)`), and logs in again only once you fix the secret (or point the endpoint at the right one)
-([logging in over http](/architecture/transports/#logging-in-over-http)). A component answering
+([logging in over http](/concepts/collection/transports/#logging-in-over-http)). A component answering
 HTTP digest is read the same way, its password never sent.
 
 An http or https endpoint whose driver holds the component's server-sent events stream (the seeded
@@ -300,7 +299,7 @@ stream is open, and every change the component announces lands the moment it hap
 involved. A dropped stream reads **recovering**, then picks up where it left off (from the last event
 it was sent, which the component replays after), so nothing is lost or counted twice; a component that refuses the stream's credential
 reads **rejected** with the reason, and holds the endpoint's polls beneath the same refusal until you
-fix the secret ([a server-sent events stream](/architecture/transports/#a-server-sent-events-stream)).
+fix the secret ([a server-sent events stream](/concepts/collection/transports/#a-server-sent-events-stream)).
 
 A **websocket** or **wss** endpoint (the seeded Kestrel control socket driver is one) holds one
 socket that carries everything: its session pill reads **up** while the socket is open, a change the
@@ -310,7 +309,7 @@ component stops answering the outpost's pings, reads **recovering** and comes ba
 subscription sent again; a component that refuses the upgrade's credential reads **rejected** with
 the reason after one attempt, until you fix the secret. A wss endpoint pins its component's key as
 an https endpoint does, and **Trust this key** works the same way
-([websocket and wss](/architecture/transports/#websocket-and-wss)).
+([websocket and wss](/concepts/collection/transports/#websocket-and-wss)).
 
 A **udp** endpoint has no port to open, so its breakdown lists its **request** rung beside the ping:
 the driver's named request, answered (with its round trip) or not, which is the layer its reachability
@@ -321,7 +320,7 @@ while a request that goes unanswered reads **no answer** (the service is down, t
 the datagrams are lost); one that blocks ping but answers reads up. A lost datagram is re-sent within the endpoint's timeout, so a little
 loss never reads down. The endpoint binds its own port on the outpost (its driver's `listen-port`
 input, else one the outpost picks), which the component's pushes arrive on; edit it on the endpoint's
-detail like its host or port ([udp](/architecture/transports/#udp)).
+detail like its host or port ([udp](/concepts/collection/transports/#udp)).
 
 To author a reachability check, add an **endpoint** to the component (above), from this
 panel's own header: a bare probe endpoint is the reachability check, and **attaching a
@@ -437,9 +436,9 @@ The **Events** lane marks the typed **events**: discrete things that *happened* 
 that a component published natively, its driver mapped from what it read, or a rule derived.
 Clicking a marker lists the events it stands for, each with its **time**, the **event type** it is
 typed by, and its **message**. The **Logs** lane marks the component's raw **log lines** (the
-ingest lane, [ADR-0066](/architecture/decisions/adr-0066/)):
+ingest lane, [ADR-0066](/developer/architecture/decisions/adr-0066/)):
 untyped text a rule may later derive events from, what its driver read as a log line and what its
-listeners left unclaimed ([an emit lands on any lane](/architecture/collection/#an-emit-lands-on-any-lane)),
+listeners left unclaimed ([an emit lands on any lane](/concepts/collection/#an-emit-lands-on-any-lane)),
 each marker coloured by its worst **severity** (one of RFC 5424's eight levels). The lane reads the
 lines at or above the severity picked beside it (**warning and worse** to start), and a line is
 placed by when it arrived, so a component whose clock reset still shows what it logged today; its
@@ -450,6 +449,6 @@ carries. Most log lines never become events.
 
 Where a reachability is a sampled state, an event or a log line is a past occurrence, so the
 panels are read differently: the reachability answers "is it reachable *now*", the logs and events answer
-"what did it *say*, and when". Both land under the same [scope](/operator/#what-you-see-is-your-scope) and owner
+"what did it *say*, and when". Both land under the same [scope](/user-guide/#what-you-see-is-your-scope) and owner
 checks as every other reading, so an out-of-scope component's events and logs are a non-disclosing 404,
 exactly like its reachability. Every value is a real occurrence from the outpost.

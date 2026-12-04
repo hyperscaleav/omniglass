@@ -1,16 +1,15 @@
 ---
-title: Your inbox and alarm subscriptions
+title: Inbox
 description: "Read the alarms you are told about in your inbox, and subscribe yourself to the ones you care about: a personal rule, tested against your own recent alarms."
 sidebar:
-  label: Your inbox
-  order: 6
+  order: 203
 ---
 
 Omniglass tells people about alarms in two ways, and both end up in the same place: **your inbox**.
 An admin can point a rule at a group you belong to ("the on-call group gets every critical alarm"),
 and you can **subscribe yourself** to the alarms you care about. Either way you are only ever told
 about an alarm on a component you can read, and an entry about a component you lose access to
-disappears from your inbox ([alarms and actions](/architecture/alarms-actions/#people-group-and-person-targets-and-the-inbox)).
+disappears from your inbox ([alarms and actions](/concepts/health-and-alarms/alarms-actions/#people-group-and-person-targets-and-the-inbox)).
 
 ## Your inbox
 

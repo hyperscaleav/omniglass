@@ -1,23 +1,23 @@
 ---
 title: "The telemetry model is typed registries over bare-noun data tables"
 date: 2026-07-23
-status: "Accepted; superseded in part by [ADR-0079](/architecture/decisions/adr-0079/); revised in part by [ADR-0141](/architecture/decisions/adr-0141/)"
+status: "Accepted; superseded in part by [ADR-0079](/developer/architecture/decisions/adr-0079/); revised in part by [ADR-0141](/developer/architecture/decisions/adr-0141/)"
 summary: "The telemetry model is typed registries over bare-noun data tables"
 ---
 
-- **Date:** 2026-07-23 | **Status:** Accepted | **Pages:** [datapoints](/architecture/properties/), [events](/architecture/events/), [variables](/architecture/variables/), [storage](/architecture/storage/), [glossary](/reference/glossary/)
+- **Date:** 2026-07-23 | **Status:** Accepted | **Pages:** [datapoints](/concepts/telemetry/properties/), [events](/concepts/telemetry/events/), [variables](/concepts/values/variables/), [storage](/developer/architecture/storage/), [glossary](/reference/glossary/)
 - **Decision:** every component interaction normalizes to one of three **registries**, each suffixed
   `_type` (`property_type`, `event_type`, `command_type`), over bare-noun **data tables**
   (`metric`, `state`, `property`, `event`, `command`). A registry is a classification, so it takes the
   `_type` suffix; the bare noun holds the instances. This retires the last confusion left by the
-  [datapoint_type to property rename](/architecture/decisions/adr-0062/):
+  [datapoint_type to property rename](/developer/architecture/decisions/adr-0062/):
   today's `property` registry becomes `property_type` (`kind` in `{metric, state}`), and today's
   `property_value` becomes `property`, the latest-value cache. `event` and `command` gain their own
   registries and are no longer modeled as a `property` kind.
 - **Context:** using bare nouns for registries was the root inconsistency. `property` named the
   registry while `property_value` named the data; `event` had been folded into the property registry as
-  `kind=log`, the "false unification" [datapoints](/architecture/properties/) and
-  [events](/architecture/events/) explicitly warn against; and the code said `property` while the pages
+  `kind=log`, the "false unification" [datapoints](/concepts/telemetry/properties/) and
+  [events](/concepts/telemetry/events/) explicitly warn against; and the code said `property` while the pages
   still said `datapoint_type`. Suffixing the registry `_type` and freeing the bare noun for the data
   fixes all three at once, and it **vindicates the two-registry separation the pages always wanted**:
   `property_type` and `event_type` stay distinct catalogs, they were never one universal registry.

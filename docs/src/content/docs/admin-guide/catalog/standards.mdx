@@ -2,34 +2,34 @@
 title: Standards
 description: "The Standards catalog: the contract a system is built to, its variants, the properties it declares, and the slots a conforming system must staff; a standard is created from a template into a row you own outright."
 sidebar:
-  order: 15
+  order: 304
 ---
 
-import SeededSet from '../../../components/SeededSet.astro';
+import SeededSet from '../../../../components/SeededSet.astro';
 
 **Catalog, under Systems: Standards** (`/standards`, with `standard:read`, covered by every viewer's `*:read` floor)
 is the directory of **standards**: the contracts your systems are built to. A **Huddle Room**, a
 **Classroom**, an **Auditorium** are standards; the meeting room on the third floor is a
-[system](/operator/fleet/) that **conforms** to one. Each row shows the **name** (the
+[system](/user-guide/basics/fleet/) that **conforms** to one. Each row shows the **name** (the
 operator-facing name, for example `huddle-room`), the **label**, its **parent
 standard** if it is a variant, and its **origin**. A standard also carries an `id`, a uuid minted
 by the database, the internal address the handle resolves to
-([ADR-0062](/architecture/decisions/adr-0062/)); the handle is what you type and read.
+([ADR-0062](/developer/architecture/decisions/adr-0062/)); the handle is what you type and read.
 
-A standard is the **system-side counterpart of a [product](/admin/products/)**. A product says
+A standard is the **system-side counterpart of a [product](/admin-guide/catalog/products/)**. A product says
 what a component *is* and what it carries; a standard says what a system is built to be and what it
 carries. It was formerly a bare label catalog that carried no contract, and its promotion into a
 first-class catalog entity is why it has its own page and its own `standard:*` permission rather than
 sitting under the shared type catalog
-([ADR-0048](/architecture/decisions/adr-0048/)).
+([ADR-0048](/developer/architecture/decisions/adr-0048/)).
 
 **A standard is not a system type.** They are two axes and a system can carry either, both, or
-neither. The **[system type](/architecture/core-entities/#catalog-reference-data-system_type)**
+neither. The **[system type](/concepts/fleet/core-entities/#catalog-reference-data-system_type)**
 (Catalog, under Systems: Types) says what a system is **for**, meeting,
 teaching, signage; the standard is the contract it is **built to**. One fleet
 holds ten signage standards and six classroom standards under a single type, which is why the
 classifier is its own catalog rather than a use of a standard's own parent-variant chain
-([ADR-0096](/architecture/decisions/adr-0096/)).
+([ADR-0096](/developer/architecture/decisions/adr-0096/)).
 
 - **Conforming is optional.** A system points at a standard through its **Standard** field, and
   leaving it empty is legitimate: a **one-off system** that matches no standard carries only its own
@@ -56,14 +56,14 @@ The same operations are `omniglass standard list/get/create/update/delete` from 
 
 A fresh install holds **no standards**. Omniglass ships a catalog of **standard templates** instead,
 examples you create a standard of your own from
-([templates](/architecture/templates/)). The ones this release ships, rendered from the catalog:
+([templates](/concepts/fleet/templates/)). The ones this release ships, rendered from the catalog:
 
 <SeededSet kind="templates" of="standard_template" />
 
 In the console, the **New standard** drawer offers **From scratch** (the form above) or **From a
 template**: pick one of the standard templates, read the slots and choices it would write, give the
 standard a name if you want one of your own, and **Create standard** lands on your new standard's panel
-with a note that it is yours now ([starting from a template](/operator/templates/)). Creating one from a template (with
+with a note that it is yours now ([starting from a template](/user-guide/fleet-setup/templates/)). Creating one from a template (with
 `standard:create`, `POST /standards:createFromTemplate`) writes one
 standard, **not official and not read-only**, carrying the template's slots, choices, property and
 metric contract lines and map, in one write:
@@ -85,28 +85,28 @@ omniglass standard createFromTemplate --template meeting-room --name hq-meeting 
   plants it again on the next boot.
 
 This is the clone model of
-[ADR-0071](/architecture/decisions/adr-0071/):
+[ADR-0071](/developer/architecture/decisions/adr-0071/):
 the thing the vendor updates (the template) and the thing you own (the standard) are two different
 objects, which is the whole point. A fleet that booted an older release holds the standards that
 release planted; they are ordinary rows of yours now, renameable and deletable, and they do not
 return.
 
-The exception is the **canonical vocabulary**: the [property](/admin/properties/),
-[metric](/admin/metrics/), [event](/admin/events/) and [command](/admin/commands/) catalogs are the
+The exception is the **canonical vocabulary**: the [property](/admin-guide/catalog/properties/),
+[metric](/admin-guide/catalog/metrics/), [event](/admin-guide/catalog/events/) and [command](/admin-guide/catalog/commands/) catalogs are the
 shared namespace a driver maps onto, so they must read the same on every install. Those entries stay **official** and read-only, and a release can correct them. See
-[the seed model](/architecture/core-entities/#the-seed-model-templates-versus-canonical-catalogs)
+[the seed model](/concepts/fleet/core-entities/#the-seed-model-templates-versus-canonical-catalogs)
 for the full reasoning.
 
 ## Declared properties: the standard's contract
 
 A standard's blade carries a **Declared properties** panel, its **contract**: which
-[properties](/admin/properties/) every system conforming to it exposes, and what each one
+[properties](/admin-guide/catalog/properties/) every system conforming to it exposes, and what each one
 defaults to. It is the same editor as a product's contract, on the system side.
 
 - **Declare a property** (with `standard:update`) picks a name from the property catalog, optionally
   types a **default**, and optionally marks it **required**. The property must already exist in the
   catalog, since the contract only names it: mint it under
-  [Catalog, under Telemetry: Properties](/admin/properties/) first. Declaring is **idempotent**, so declaring a
+  [Catalog, under Telemetry: Properties](/admin-guide/catalog/properties/) first. Declaring is **idempotent**, so declaring a
   property already on the contract revises that line in place.
 - **The default is typed by the catalog, not here.** Type and validation live on the property, so a
   standard cannot redefine what `room-capacity` means, only what a system conforming to it starts with.
@@ -130,7 +130,7 @@ it**, the same live inheritance the contract has, so a standard is not only a sh
 that says which rooms are short a component.
 
 A slot is a **position in a room**, and it has nothing to do with the
-[roles under Admin](/admin/access/) that grant people access. Different word, different namespace,
+[roles under Admin](/admin-guide/access/roles/) that grant people access. Different word, different namespace,
 no overlap.
 
 The standard's blade carries a **Slots** panel beside its contract. Each slot has:
@@ -138,7 +138,7 @@ The standard's blade carries a **Slots** panel beside its contract. Each slot ha
 - a **name** (its address within the standard, e.g. `room-mic`) and a **label**;
 - a **quorum**, how many components should fill it. Two ceiling mics is **one slot with quorum 2**, not
   two slots. The minimum is one, since a slot no component need fill is not a slot;
-- **accepted types**, the [component types](/architecture/core-entities/#catalog-reference-data-component_type)
+- **accepted types**, the [component types](/concepts/fleet/core-entities/#catalog-reference-data-component_type)
   a filling component's product may be classified under (self or a descendant); empty accepts any
   type. Optionally **pinned products**, narrowing further to specific products within an accepted
   type; empty accepts any product of an accepted type. This is the **typed-slot guard**: a slot
@@ -158,7 +158,7 @@ depending on the job it was doing, so the judgement lives on the slot rather tha
 A dead **confidence monitor** is not a dead **main display**, and this is where you say so. Set the main
 display to **outage** and the confidence monitor to **none**, and a failed confidence monitor stops paging
 anybody about a room that is running fine. What that impact does downstream is the
-[health rollup](/architecture/health/): a slot short of its quorum contributes its impact, and the system
+[health rollup](/concepts/health-and-alarms/health/): a slot short of its quorum contributes its impact, and the system
 takes the worst one.
 
 **Quorum is your redundancy setting**, and it pairs with impact. A slot wanting **one** mic with **two**
@@ -185,12 +185,12 @@ From the CLI: `omniglass standard slot list meeting-room`,
 ## Staff a system against its standard
 
 Declaring the slot is half of it; the other half happens on the system. Open a system from
-[Explore](/operator/fleet/) and its detail carries a **Slots** panel showing **every slot it
+[Explore](/user-guide/basics/fleet/) and its detail carries a **Slots** panel showing **every slot it
 needs filled**: the ones inherited from its standard and any declared on the system itself, each marked
 with where it came from.
 
 1. **Conform the system to the standard.** A system's **Standard** field is what makes it inherit;
-   a [one-off system](/operator/entities/) that conforms to nothing sees only slots declared
+   a [one-off system](/user-guide/fleet-setup/entities/) that conforms to nothing sees only slots declared
    directly on it.
 2. **Assign a component to the slot.** Each slot lists the components filling it and lets you add
    another. The picker is scoped to what you can see, and assignment is idempotent. Staffing a slot
@@ -199,7 +199,7 @@ with where it came from.
    refused with the scope named, and the same holds for unassigning one.
 3. **Read the understaffed count.** A slot wanting two components with one assigned reads as short by
    one, immediately, without any monitoring running: staffing is a fact about what you have entered. The
-   room's **[health](/operator/alarms/#health-on-a-system-or-location)** asks the second question,
+   room's **[health](/user-guide/daily-work/alarms/#health-on-a-system-or-location)** asks the second question,
    of the components that **are** assigned, how many can currently do the job, and routes the answer up
    through the slot's impact.
 4. **Unassign when a component moves out.** The slot goes back to understaffed until something else
@@ -244,4 +244,4 @@ and `omniglass system slot assignment delete <name> <slot> <component>`.
 
 Once the slots are declared and staffed, the whole loop (raise an alarm, watch the room go degraded, find
 the cause, clear it, read the history) is on
-[Work with an entity](/operator/alarms/#health-on-a-system-or-location).
+[Work with an entity](/user-guide/daily-work/alarms/#health-on-a-system-or-location).

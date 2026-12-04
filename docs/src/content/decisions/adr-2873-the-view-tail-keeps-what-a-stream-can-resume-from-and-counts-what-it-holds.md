@@ -1,13 +1,13 @@
 ---
 title: "The view tail keeps what a stream can resume from and counts what it holds"
 date: 2026-12-04
-status: "Folded into [Views](/architecture/views/)"
+status: "Folded into [Views](/developer/architecture/views/)"
 summary: "The view tail's ring is bounded by age as well as bytes: a commit older than the two minute resume window is dropped when the next lands. Each published commit is copied to an exact-size slice and weighed at its capacity, so the byte bound is the memory retained. The ring still fills with no stream following, because a first stream's history-to-live seam needs the commits that landed between its read and its connect."
 refs: [2873, 2056, 1830, 2731]
 ---
 
-- **Date:** 2026-12-04 | **Status:** Folded into [Views](/architecture/views/) | **Pages:** [views](/architecture/views/)
-- **Decision:** (#2873) Refines [ADR-1830](/architecture/decisions/adr-1830/)
+- **Date:** 2026-12-04 | **Status:** Folded into [Views](/developer/architecture/views/) | **Pages:** [views](/developer/architecture/views/)
+- **Decision:** (#2873) Refines [ADR-1830](/developer/architecture/decisions/adr-1830/)
   item 2.
   1. **An age bound.** The ring drops a commit once it is older than `tailMaxAge`, two minutes, checked
      when the next commit lands (a `tail.MaxAge` option on the hub; the newest commit is held whatever its

@@ -1,9 +1,8 @@
 ---
-title: Simulate a fleet
+title: Simulated fleet
 description: "Running the simulator beside an outpost, watching the collector reach its simulated components, exercising one's API, adding one, and breaking one on purpose to watch monitoring react."
 sidebar:
-  label: Simulate a fleet
-  order: 10
+  order: 502
 ---
 
 Omniglass can simulate the components it monitors. The simulator ships in the same binary: beside a
@@ -11,8 +10,8 @@ collection outpost it serves every component placed on that outpost whose produc
 each on its own loopback address, speaking the protocols the real product speaks. The outpost collects
 from those simulated components exactly as it would from hardware, so the whole monitoring loop runs with no gear
 at all, and an operator can break one on purpose to see what monitoring makes of it. The model
-behind it is [simulation](/architecture/simulation/); every action here passes the same
-[scope](/operator/#what-you-see-is-your-scope) and permission checks as the rest of the
+behind it is [simulation](/concepts/collection/simulation/); every action here passes the same
+[scope](/user-guide/#what-you-see-is-your-scope) and permission checks as the rest of the
 console.
 
 ## Run it
@@ -20,7 +19,7 @@ console.
 **In a lab**, with nothing but Docker, run `omniglass lab run` (`make lab` from a checkout): its own
 server and database, and an outpost per site (`edge-hq`, `edge-regional-01`, `edge-branch-01`), each
 running the simulator in its own process with impairments applied, so the simulated world is collected for real and the console is at `http://127.0.0.1:8080/web`
-([your first ten minutes](/start/first-ten-minutes/)).
+([your first ten minutes](/getting-started/first-ten-minutes/)).
 
 **Beside an outpost of your own**, run the outpost with the simulator in its process:
 `omniglass outpost run --simulate` serves the components placed on that outpost on its own loopback, with
@@ -93,7 +92,7 @@ omniglass component simulation fire panel-1 --surface nvp --command "GET INPUT" 
 
 To add a device you will monitor the way you would add real hardware (its product, its system and
 slot, its driver, its credential, a test), use **Add and monitor a device**, which opens
-[the add-a-component flow](/operator/add-a-component/) with a new simulated component as its address.
+[the add-a-component flow](/user-guide/fleet-setup/add-a-component/) with a new simulated component as its address.
 The button below is the quick path: it creates the component and its endpoint in one go.
 
 **Add simulated component** on the Simulation page (with `simulation:update`, `component:create` and
@@ -224,11 +223,11 @@ omniglass component impairment set panel-1                   # repaired
 ```
 
 Unplugging closes the monitoring loop with nobody in between. Once the component's endpoint has
-read `down` for the official reachability rule's fire sustain ([the shipped rules](/admin/rules/#the-rules-that-ship)),
+read `down` for the official reachability rule's fire sustain ([the shipped rules](/admin-guide/automation/rules/#the-rules-that-ship)),
 the rule opens an alarm at its severity on it, the component goes to outage and stops filling its slots, and its system's health follows (degraded or
 out, as the slot's impact says). **Catalog > Actions > Event rules** shows the rule's open alarm while it
 lasts. Repair it and the next `up` reading clears the alarm and the health recovers. The
-[rules guide](/admin/rules/) walks the same loop with a rule of your own.
+[rules guide](/admin-guide/automation/rules/) walks the same loop with a rule of your own.
 
 ### Three faults the lab starts with
 
@@ -257,7 +256,7 @@ fire on the component's activity. Neither the seed nor anyone else writes an ala
 and cleared by its rule. The lab's readiness line counts an impaired device's endpoints as broken on
 purpose, so it never waits for them.
 
-Loss shows from the far end too. [Platform health](/operator/platform-health/#with-a-simulator)
+Loss shows from the far end too. [Platform health](/user-guide/platform/platform-health/#with-a-simulator)
 sets what each simulated component saw beside what the outpost sent and the server collected: drop an snmp
 device's packets and the outpost's **sent, not received** gap for snmp opens, read as impaired rather than
 lost, while the device's received count falls; repair it and the attribution clears once the window

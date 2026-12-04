@@ -6,7 +6,7 @@ architecture of record is the docs site under [docs/](docs/) (published at
 docs.omniglass.hyperscaleav.com), laid out by audience (#2153): Start here, Operator, Admin,
 Developer, Deployment, Architecture (badged, the architecture of record) and Reference
 (generated). The old pages sit under **Being rebuilt** and stay the reference until their
-section lands. Read [the model in one pass](docs/src/content/docs/start/the-model.md)
+section lands. Read [the model in one pass](docs/src/content/docs/getting-started/the-model.md)
 before non-trivial changes.
 
 This repo is **public from the first commit** and built **one vertical slice per PR**.
@@ -25,7 +25,7 @@ Treat every change as portfolio-quality and externally visible.
    the same PR, and **a page describes only what is built** (ADR-3115): no status badge, no design
    fence, no plan written as if built; a current limit a reader would hit is a `Limits today` bullet
    linking its issue, deleted by the slice that lifts it. Log any divergence from a page in the
-   [decision log](docs/src/content/docs/architecture/decisions.mdx). Each ADR (and each
+   [decision log](docs/src/content/docs/developer/architecture/decisions.mdx). Each ADR (and each
    adversarial-review anti-pattern) is **its own file** in a fragment directory
    (`docs/src/content/decisions/`), never an append to a shared page, so PRs never conflict on
    them; an ADR takes the number of the issue it was decided under, renders as its own page
@@ -44,7 +44,7 @@ not static diagrams.
 [.claude/skills/assess-ui/references/design-system.md](.claude/skills/assess-ui/references/design-system.md). Authorization is
 two layers, both in the app: a `<resource>:<action>` permission checked on **every** route,
 and ABAC **scope** injected by the Storage Gateway on **every** applicable query. These are
-invariants, not conventions; see [identity and access](docs/src/content/docs/architecture/identity-access.md) and [storage](docs/src/content/docs/architecture/storage.md).
+invariants, not conventions; see [identity and access](docs/src/content/docs/architecture/identity-access.md) and [storage](docs/src/content/docs/developer/architecture/storage.md).
 
 ## Generate first
 
@@ -176,7 +176,7 @@ Three buckets, never conflated:
   embedded YAML, authoritative via `ON CONFLICT DO UPDATE`; operator rows untouched. Narrow
   carve-out: a table with no operator write path whose leftover rows are not inert may
   reconcile-and-delete instead (`choice_alternate`, ADR-0087, and `reserved_key`, #1447); see
-  [storage](docs/src/content/docs/architecture/storage.md) before extending it to another table.
+  [storage](docs/src/content/docs/developer/architecture/storage.md) before extending it to another table.
 - **One-time data backfills** (dbmate): transforming existing operator data, run once.
 
 ## Skills

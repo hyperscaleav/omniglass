@@ -45,15 +45,15 @@ Reference's is generated from its directory, so a new page needs no config edit 
 with `sidebar.order`). Reference is listed in the config: its pages come from generators, so a new
 one is a generator change that adds its entry in the same PR:
 
-- **Start here** (`/start/`): what Omniglass is, the model in one pass, the first ten minutes.
-- **Operator** (`/operator/`): running the fleet from the console and the CLI.
-- **Admin** (`/admin/`): accounts, access, audit, secrets and variables, the catalog, automation.
+- **Start here** (`/getting-started/`): what Omniglass is, the model in one pass, the first ten minutes.
+- **Operator** (`/user-guide/`): running the fleet from the console and the CLI.
+- **Admin** (`/admin-guide/`): accounts, access, audit, secrets and variables, the catalog, automation.
 - **Developer** (`/developer/`): the API, the CLI, agents and MCP, the lab and PR previews, and
   contributing.
 - **Deployment** (`/deployment/`): installing Omniglass and running it in production.
-- **Architecture** (`/architecture/`): how it is built, one page per subsystem; the
+- **Architecture** (`/developer/architecture/`): how it is built, one page per subsystem; the
   architecture of record, where each official term is defined once and not redefined, with the
-  [roadmap](https://docs.omniglass.hyperscaleav.com/architecture/roadmap/) and the [decision log](https://docs.omniglass.hyperscaleav.com/architecture/decisions/).
+  [roadmap](https://docs.omniglass.hyperscaleav.com/getting-started/roadmap/) and the [decision log](https://docs.omniglass.hyperscaleav.com/developer/architecture/decisions/).
 - **Reference** (`/reference/`): generated, never hand-written: the
   [glossary](https://docs.omniglass.hyperscaleav.com/reference/glossary/), the [CLI](https://docs.omniglass.hyperscaleav.com/reference/cli/), the [MCP tools](https://docs.omniglass.hyperscaleav.com/reference/mcp/)
   and the API.
@@ -83,9 +83,9 @@ touches neither and states its one-line justification in the PR body.
 ## Pages describe what is built
 
 A page states what Omniglass does today, in the present tense
-([ADR-3115](https://docs.omniglass.hyperscaleav.com/architecture/decisions/adr-3115/)). A plan is not
+([ADR-3115](https://docs.omniglass.hyperscaleav.com/developer/architecture/decisions/adr-3115/)). A plan is not
 written into a page, not even marked off as future: it lives in its GitHub epic or issue, and the
-[roadmap](https://docs.omniglass.hyperscaleav.com/architecture/roadmap/) indexes the epics. The docs lint suite fails a page that carries a
+[roadmap](https://docs.omniglass.hyperscaleav.com/getting-started/roadmap/) indexes the epics. The docs lint suite fails a page that carries a
 status badge or a `:::design` fence, the two devices the site used to keep target design beside
 built fact.
 
@@ -102,7 +102,7 @@ its end, one bullet per limit, each linking the issue that tracks lifting it:
 
 A slice that lifts a limit deletes its bullet in the same PR, and a slice that ships a capability
 writes it into the page as fact. If the shipped code **diverges** from what a page says, the page is
-corrected and a [decision-log](https://docs.omniglass.hyperscaleav.com/architecture/decisions/) entry (an ADR) lands in the same PR. What
+corrected and a [decision-log](https://docs.omniglass.hyperscaleav.com/developer/architecture/decisions/) entry (an ADR) lands in the same PR. What
 shipped, PR by PR, is the [release notes](https://github.com/hyperscaleav/omniglass/releases), not a
 page.
 
@@ -111,7 +111,7 @@ page.
 Many PRs add an ADR, so while the decision log was one page that every PR appended to, any two open PRs
 conflicted at the same line. Each decision is instead **its own file and its own page**: the file
 `docs/src/content/decisions/adr-NNNN-<slug>.md` renders at `/architecture/decisions/adr-NNNN/`, and the
-[decision log](https://docs.omniglass.hyperscaleav.com/architecture/decisions/) page is the index, its table generated from the files
+[decision log](https://docs.omniglass.hyperscaleav.com/developer/architecture/decisions/) page is the index, its table generated from the files
 (`docs/src/lib/decisions.mjs`). Two PRs adding decisions add two files.
 
 - **A decision** is `docs/src/content/decisions/adr-NNNN-<slug>.md`, its frontmatter the index row (title,
@@ -150,7 +150,7 @@ extension made `.yaml`; its `screenshots:` list holds the shot's `id`, the conso
 and any interaction `steps`), and embeds it in the prose with a directive. The recipe stays out of
 the page's frontmatter because its selectors and step lists would bury the prose; a page whose
 frontmatter carries `screenshots:` or `walkthroughs:` fails the docs lint, which names the sidecar.
-The sidecar for `admin/secrets.mdx` is `docs/src/content/shots/admin/secrets.yaml`:
+The sidecar for `admin-guide/values/secrets.mdx` is `docs/src/content/shots/admin-guide/values/secrets.yaml`:
 
 ```yaml
 screenshots:

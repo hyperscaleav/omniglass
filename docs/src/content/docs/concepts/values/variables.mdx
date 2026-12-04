@@ -1,26 +1,26 @@
 ---
-title: "Variables, secrets, and declared values"
+title: Variables and secrets
 description: "How operator-set values are built: variables and secrets as cascaded cells, secrets sealed at rest behind an audited reveal, and declared values as rows in the property series."
 sidebar:
-  order: 7
+  order: 503
 ---
 
-import SchemaTable from '../../../components/SchemaTable.astro';
+import SchemaTable from '../../../../components/SchemaTable.astro';
 
 Three kinds of value are **set** by an operator rather than collected. They share the
-[cascade](/architecture/cascade/), but differ in what they are keyed by and what lifecycle they
+[cascade](/concepts/values/cascade/), but differ in what they are keyed by and what lifecycle they
 carry:
 
 | | **variable** | **secret** | **declared value** |
 |---|---|---|---|
 | what it is | a free named value | a credential, encrypted at rest | the state a component or system should hold |
-| keyed by | its own name | its own name, shaped by a `secret_type` | a canonical [property type](/architecture/properties/#the-two-catalogs) |
+| keyed by | its own name | its own name, shaped by a `secret_type` | a canonical [property type](/concepts/telemetry/properties/#the-two-catalogs) |
 | resolves | down the cascade | down the cascade, no system band | on one owner, over its classifier's default |
 | has an observed side | no | its validity, never its value | yes: what the device reports |
 | example | `poll-interval = 30`, a base URL | an `snmp-community`, a `basic-auth` | `video-input = hdmi1` |
 
-To operate them, see [variables](/admin/variables/), [secrets](/admin/secrets/) and
-[properties](/admin/properties/).
+To operate them, see [variables](/admin-guide/values/variables/), [secrets](/admin-guide/values/secrets/) and
+[properties](/admin-guide/catalog/properties/).
 
 ## variable: a free cascaded value
 
@@ -49,7 +49,7 @@ cascade.
 ## secret: an encrypted cascaded value
 
 A **secret** is an encrypted credential set at one level of the fleet and inherited below it
-([ADR-0017](/architecture/decisions/adr-0017/)).
+([ADR-0017](/developer/architecture/decisions/adr-0017/)).
 It is its own primitive, stored sealed and read back only through a masked, audited path, never a
 sensitivity flag on an ordinary value. It is owned at `platform`, a location or a component: a
 secret authenticates a session with the device itself, so it has no system band. Shared versus
@@ -67,16 +67,16 @@ the **encryption key** and stored as a `{ciphertext, nonce, wrapped_dek, key_id}
 The key comes from `OMNIGLASS_ENCRYPTION_KEY`, from `OMNIGLASS_ENCRYPTION_KEY_FILE`, or from a
 warned fallback under `OMNIGLASS_DATA_DIR`, behind a seam a KMS can later fill. The old names
 (`OMNIGLASS_SECRET_KEY` and its `_FILE`) are still read, with a warning, when neither new name is set
-([ADR-0558](/architecture/decisions/adr-0558/)).
+([ADR-0558](/developer/architecture/decisions/adr-0558/)).
 
 **Masked everywhere but an audited decrypt.** Every read masks a secret field (`••••••`). Reading
 the plaintext is `secret:reveal`, as an on-screen `:reveal` or a clipboard `:copy`, each recorded on
-the [audit log](/architecture/audit/) under its own verb. Naming a secret where it will be used (an
+the [audit log](/concepts/access/audit/) under its own verb. Naming a secret where it will be used (an
 endpoint's input, a notification target, the mail relay) takes `secret:bind` on it
-([identity and access](/architecture/identity-access/)).
+([identity and access](/concepts/access/identity-access/)).
 
 **Two axes decide who reaches a secret**
-([ADR-0025](/architecture/decisions/adr-0025/)).
+([ADR-0025](/developer/architecture/decisions/adr-0025/)).
 Placement scope gives locality: a field tech scoped to Singapore works the device secrets under
 Singapore, not one owned at `platform`. The per-secret `admin_sensitive` flag gives same-scope
 sensitivity: when set, every action on that secret lifts to the `:admin` tier.
@@ -89,7 +89,7 @@ sensitivity: when set, every action on that secret lifts to the `:admin` tier.
 - Creating an admin-sensitive secret needs `secret:create:admin`. Delete stays with admin and owner.
 
 **A platform secret may come from the environment**
-([ADR-2223.2](/architecture/decisions/adr-2223-2/)).
+([ADR-2223.2](/developer/architecture/decisions/adr-2223-2/)).
 `OMNIGLASS_SECRET__<NAME>` declares a `platform` secret named `<name>` (lowercased, each `_` a `-`),
 its value one JSON object `{"type": "<secret type>", "fields": {...}}`. The boot checks it against
 the `secret_type` catalog as a create would and fails naming the variable, never quoting the value,
@@ -123,11 +123,11 @@ declared side of a canonical signal: `video-input` is one key with two sides, th
 the device reports and the **declared** value an operator sets, and their gap is **drift**.
 
 A declared value is a row in the property series itself, `provenance = 'declared'`
-([ADR-0079](/architecture/decisions/adr-0079/)):
+([ADR-0079](/developer/architecture/decisions/adr-0079/)):
 an edit appends, an unset appends a tombstone, and the current value is the latest row
-([properties](/architecture/properties/#declared-an-operators-assertion-as-a-series-row)). It
+([properties](/concepts/telemetry/properties/#declared-an-operators-assertion-as-a-series-row)). It
 resolves on one owner, over the default its classifier's contract declares
-([declared properties](/architecture/core-entities/#declared-properties-the-classifier-contracts-and-the-declared-rows)),
+([declared properties](/concepts/fleet/core-entities/#declared-properties-the-classifier-contracts-and-the-declared-rows)),
 and is written with `PUT /{components,systems,locations}/{name}/properties/{property}`. Each piece
 has one home:
 
@@ -148,14 +148,14 @@ registered ones.
 Drift is computed on every properties read: each row carries **want** (the declared value, or the
 contract default), **told** (the last command's intended value) and **is** (the observed value), and
 `drift` is true when an observed instance disagrees with want
-([reconciliation](/architecture/properties/#reconciliation-want-told-is)). Nothing acts on drift.
+([reconciliation](/concepts/telemetry/properties/#reconciliation-want-told-is)). Nothing acts on drift.
 
 ## Storage
 
 `variable` and `secret` are separate tables, since a secret carries sealing and a masked read path a
 variable does not; both own on the exclusive arc and are keyed for the cascade by name. A declared
-value has no table of its own: it is a [`property`](/architecture/properties/#the-sample-tables)
-row. The physical layout is on [storage](/architecture/storage/).
+value has no table of its own: it is a [`property`](/concepts/telemetry/properties/#the-sample-tables)
+row. The physical layout is on [storage](/developer/architecture/storage/).
 
 ## Limits today
 

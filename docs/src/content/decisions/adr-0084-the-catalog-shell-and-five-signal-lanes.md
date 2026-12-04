@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "Catalog is one rail entry opening a shell: a grouped subrail (Telemetry, Actions, Components, Systems, Locations, Metadata) navigating to the per-registry pages at canonical URLs, with an Overview landing; the organizing axis is direction (Telemetry is what you receive, Actions what you send or run), the lane collective noun becomes five signal lanes, and secret types loses its nav slot"
 ---
 
-- **Date:** 2026-08-07 | **Status:** Accepted | **Pages:** [UI](/architecture/ui/),
+- **Date:** 2026-08-07 | **Status:** Accepted | **Pages:** [UI](/developer/architecture/ui/),
   [glossary](/reference/glossary/)
 - **Decision:** Catalog is a single rail entry opening a **shell**: a grouped subrail whose
   entries navigate to the real per-registry pages, rendered in the pane at their canonical flat

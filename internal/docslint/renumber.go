@@ -250,8 +250,8 @@ func rewriteBlamed(root, rel string, b []byte, rewrite func([]byte) []byte, mine
 //     another decision, left alone, as is a page path (decisions/adr-NNNN-2/
 //     is ADR-NNNN.2's page, not ADR-NNNN's).
 func adrRewriter(from, to string) func([]byte) []byte {
-	page := regexp.MustCompile(`/architecture/decisions/adr-` + regexp.QuoteMeta(adrPageSlug(from)) + `/`)
-	pageTo := []byte("/architecture/decisions/adr-" + adrPageSlug(to) + "/")
+	page := regexp.MustCompile(`/developer/architecture/decisions/adr-` + regexp.QuoteMeta(adrPageSlug(from)) + `/`)
+	pageTo := []byte("/developer/architecture/decisions/adr-" + adrPageSlug(to) + "/")
 	mention := regexp.MustCompile(`(?i)\b(adr-)` + regexp.QuoteMeta(from) + `\b`)
 	suffixAfter := regexp.MustCompile(`^\.\d`)
 	return func(b []byte) []byte {
@@ -259,7 +259,7 @@ func adrRewriter(from, to string) func([]byte) []byte {
 		var out []byte
 		last := 0
 		for _, m := range mention.FindAllSubmatchIndex(b, -1) {
-			if suffixAfter.Match(b[m[1]:]) || bytes.HasSuffix(b[:m[0]], []byte("/architecture/decisions/")) {
+			if suffixAfter.Match(b[m[1]:]) || bytes.HasSuffix(b[:m[0]], []byte("/developer/architecture/decisions/")) {
 				continue
 			}
 			out = append(out, b[last:m[3]]...)

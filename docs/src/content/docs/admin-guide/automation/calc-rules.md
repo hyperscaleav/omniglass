@@ -2,7 +2,7 @@
 title: Calc rules
 description: "Writing a calc rule: the value it derives on each component or system, the inputs it reads and the aliases its expression uses for them, the expression that folds them into one value, what it writes, previewing it before saving, and reading what it last computed on each owner, from the console, the CLI, or the API."
 sidebar:
-  order: 21
+  order: 402
 ---
 
 **Catalog, under Actions: Calc rules** (with `rule:read`) is where a value is **derived from others**:
@@ -11,9 +11,9 @@ occupancy, a system's average temperature from its members. A **calc rule** read
 owner it selects, each by an **alias**, reduces them to one value with an **expression**, and writes
 that as a **calculated** sample of its **output key**, naming the rule. The value then reads like any
 other: it shows on a component's Telemetry and a system's data, linked back to the rule
-("by calc rule rtt-worst"), and event rules judge it on a component like an observed sample. How it runs is on [calculations](/architecture/calculations/).
+("by calc rule rtt-worst"), and event rules judge it on a component like an observed sample. How it runs is on [calculations](/concepts/rules/calculations/).
 
-Calc rules read like a catalog, as [event rules](/admin/rules/) do: any grant carrying
+Calc rules read like a catalog, as [event rules](/admin-guide/automation/rules/) do: any grant carrying
 `rule:read` lists them all, with live counts over the owners you may read. **Writing** one is
 fleet-wide, so **New rule**, Edit, Disable and Delete are offered on an all-scope grant only.
 
@@ -101,7 +101,7 @@ is listed on its Telemetry, its menu leading to the rule.
 
 The next one writes a count of a component's slow endpoints as a `sum`, the most common first mistake:
 the field explains it on the `sum`, links its code to the
-[diagnostics table](/architecture/expressions/#diagnostics-clear-messages-and-quick-fixes), and **Use
+[diagnostics table](/concepts/rules/expressions/#diagnostics-clear-messages-and-quick-fixes), and **Use
 count** fixes it in one click before the rule is saved.
 
 ::walkthrough{#fix-an-expression-with-a-quick-fix}
@@ -142,7 +142,7 @@ omniglass calc-rule create --name rtt-5m --owner-kind component \
 
 The value moves as samples arrive and again as old ones leave the window, with no new sample needed;
 a window left empty writes nothing and the rule's state names the input missing. Windows are for
-component rules ([how they read](/architecture/calculations/#windowed-inputs)).
+component rules ([how they read](/concepts/rules/calculations/#windowed-inputs)).
 
 ## Limits today
 

@@ -2,15 +2,15 @@
 title: Identity and access
 description: "How identity and access are built: users and their credentials, roles and grants, and the two authorization layers, a permission on every route and ABAC scope injected by the Storage Gateway on every query."
 sidebar:
-  order: 61
+  order: 701
 ---
 
-import SchemaTable from '../../../components/SchemaTable.astro';
-import SeededSet from '../../../components/SeededSet.astro';
+import SchemaTable from '../../../../components/SchemaTable.astro';
+import SeededSet from '../../../../components/SeededSet.astro';
 
 Identity and access decides who may call Omniglass and which slice of the fleet each caller sees and
 acts on. It is enforced entirely in the application, in two layers, each held in one place. To
-operate it, see [the admin Users page](/admin/users/) and [Access](/admin/access/).
+operate it, see [the admin Users page](/admin-guide/access/users/) and [Access](/admin-guide/access/roles/).
 
 ## The two invariants
 
@@ -23,7 +23,7 @@ operate it, see [the admin Users page](/admin/users/) and [Access](/admin/access
 2. **ABAC scope injected by the Storage Gateway on every query.** Every gateway method over a scoped
    resource takes the caller's resolved scope, `visible_set(P, action)`, as a required `scope.Set`
    argument and turns it into a parameterized filter on the row's owner. The
-   [Storage Gateway](/architecture/storage/#the-storage-gateway-and-tiering) is the only path to the
+   [Storage Gateway](/developer/architecture/storage/#the-storage-gateway-and-tiering) is the only path to the
    database (no row-level security, no PostgREST), so there is no unscoped path to forget.
 
 The route permission is a fast reject, never the authorization: it asks only whether the caller holds
@@ -34,7 +34,7 @@ gateway requires.
 ## Users and credentials
 
 A **user** is who a role is granted to, identified by an opaque uuid, never an email or a name
-([ADR-2036](/architecture/decisions/adr-2036/)).
+([ADR-2036](/developer/architecture/decisions/adr-2036/)).
 `users.kind` is one of two:
 
 | kind | is | signs in with |
@@ -64,7 +64,7 @@ and `purpose` tells a `session` from a `token`:
 - **A bearer token** is `ogp_<locator>_<secret>`: a prefix for secret scanners, a non-secret
   locator, and a 192-bit random secret. The server stores only its `sha256` and returns the token
   once, at mint. Every credential expires
-  ([ADR-0019](/architecture/decisions/adr-0019/)),
+  ([ADR-0019](/developer/architecture/decisions/adr-0019/)),
   checked at authentication.
 - **A password** is at least 12 characters, not on a common-password list, and does not contain the
   username (`auth.ValidatePassword`). Five consecutive misses lock the person for 15 minutes, refused
@@ -78,13 +78,13 @@ and `purpose` tells a `session` from a `token`:
 ### Single sign-on
 
 A person can sign in through an OpenID Connect provider
-([ADR-2361](/architecture/decisions/adr-2361/)).
+([ADR-2361](/developer/architecture/decisions/adr-2361/)).
 An `oidc` credential is a **link** from the person to the provider's subject: it holds no Omniglass
 secret, only the provider's sealed refresh token, and a sign-in through it mints the ordinary
 session. A link is made explicitly, by an admin under the takeover guard or by the person after
 confirming their current password, never by matching an email. The sign-in is the code flow with
 PKCE and a nonce derived from the browser binding rather than stored
-([ADR-2362](/architecture/decisions/adr-2362/)),
+([ADR-2362](/developer/architecture/decisions/adr-2362/)),
 and every call to the provider goes through the egress allow list. A sweep redeems each link's
 refresh token every `sso.recheck_minutes` (15 by default) and revokes the sessions and tokens made
 through it once the provider refuses. Owners keep password sign-in as break-glass.
@@ -95,7 +95,7 @@ maps to a `user_group` (`/user-groups/{group}/idp-mappings`, gated `user_group`)
 re-check refresh whose id_token carries the claim sync that issuer's `idp` memberships in their own
 transaction, audited. The owner guard refuses both a mapping to a group with an owner grant and an
 owner grant on a mapped group
-([ADR-2363](/architecture/decisions/adr-2363/)).
+([ADR-2363](/developer/architecture/decisions/adr-2363/)).
 
 ### Agent tokens
 
@@ -112,7 +112,7 @@ An **agent token** is a token type on the person's own credential, not a user of
 roles: authentication strips them (`rbac.Set.Without`), so even an owner's `>` loses them, and the
 same applies to any token used through MCP. An agent works with a credential only through routes that
 use it server-side. Everything else its person may do, it may do
-([ADR-2047](/architecture/decisions/adr-2047/)),
+([ADR-2047](/developer/architecture/decisions/adr-2047/)),
 including binding a secret to a target, which takes `secret:bind` for any caller. An agent token is
 refused minting a token, changing a password, and impersonation. Every write it makes records its
 person as the actor and the agent's name in the audit row's `agent`.
@@ -121,7 +121,7 @@ person as the actor and the agent's name in the audit row's `agent`.
 
 An MCP client gets an agent token without its person minting one, through the OAuth 2.1
 authorization code flow the MCP authorization spec names
-([ADR-2048](/architecture/decisions/adr-2048/)).
+([ADR-2048](/developer/architecture/decisions/adr-2048/)).
 Omniglass is both the resource server and the authorization server:
 
 - **Discovery.** `/mcp` answers a request with no token with a challenge naming
@@ -130,13 +130,13 @@ Omniglass is both the resource server and the authorization server:
 - **Registration.** `POST /oauth/register` is open dynamic registration of a public client, with
   https or loopback redirect URIs. A client may instead name itself by an https URL serving its
   metadata, fetched through the egress contract and never from a private address
-  ([ADR-2074](/architecture/decisions/adr-2074/)).
+  ([ADR-2074](/developer/architecture/decisions/adr-2074/)).
 - **Consent.** `GET /oauth/authorize` (code flow, S256 PKCE, the `/mcp` resource) leads to a console
   consent page where the signed-in person approves roles they cover. An agent token cannot consent.
 - **Exchange and refresh.** `POST /oauth/token` spends the five-minute code and mints an agent token
   on the `mcp` channel only, good for an hour, with a refresh token good for 30 days that rotates on
   every use; a spent refresh token presented again ends the grant
-  ([ADR-2073](/architecture/decisions/adr-2073/)).
+  ([ADR-2073](/developer/architecture/decisions/adr-2073/)).
 
 The token is an ordinary agent token from then on.
 
@@ -147,9 +147,9 @@ outpost presents it to `POST /outposts:claim`, the one public route that takes a
 body, in exchange for its bus connection details. The embedded NATS server authenticates each
 connection in process and grants it publish and subscribe only on that outpost's own subjects, so an
 outpost cannot publish or pull as another
-([ADR-0036](/architecture/decisions/adr-0036/)).
+([ADR-0036](/developer/architecture/decisions/adr-0036/)).
 What an outpost's batch may write is then held at the gateway: every row lands on the component its
-task collects for, under the [writer class](/architecture/storage/#every-key-has-one-writer) its keys
+task collects for, under the [writer class](/developer/architecture/storage/#every-key-has-one-writer) its keys
 admit.
 
 The enrollment token doubles as the outpost's bus password.
@@ -174,7 +174,7 @@ audit:read:admin            an admin-tier permission, three tokens
   `audit:read:admin`. The directories of users, roles and user groups read at this tier.
 - **Sensitive resources.** A bare `*` never names `secret`, `settings`, `platform` or
   `notification_target`; only a literal grant, a resource wildcard (`secret:*`) or `>` does
-  ([ADR-0025](/architecture/decisions/adr-0025/)).
+  ([ADR-0025](/developer/architecture/decisions/adr-0025/)).
 - **The read floor.** Any permission on a resource implies reading it, evaluated in the matcher on
   every call (`rbac.Set.Allows`) rather than expanded ahead.
 - **Additive only.** Inheritance composes by union, and there is no negative permission; to narrow,
@@ -246,7 +246,7 @@ components whose placement is in that subtree, and their create. Every read deri
 component's scope (its alarms, notifications, dependencies) follows through the same filter. The
 same reach covers the **endpoints** on those components, for read and create, so the device a
 location grant creates can be commissioned to collect
-([ADR-2687](/architecture/decisions/adr-2687/));
+([ADR-2687](/developer/architecture/decisions/adr-2687/));
 editing, retrying or running an endpoint stays on the component tier.
 
 A read through a location names only the systems its caller's own `system:read` admits, whatever
@@ -285,9 +285,9 @@ The modify actions stay on their own tier, and the schema refuses a `group` scop
 
 ### Install-wide authority is not fleet scope
 
-The [cascade](/architecture/cascade/)'s least-specific tier is `platform`, the value for the whole
+The [cascade](/concepts/values/cascade/)'s least-specific tier is `platform`, the value for the whole
 install. A write there needs **two** permissions, the resource's own and `platform:<action>`
-([ADR-0057](/architecture/decisions/adr-0057/)):
+([ADR-0057](/developer/architecture/decisions/adr-0057/)):
 
 ```
 variable:update + platform:update   change the install-wide value of a variable
@@ -380,7 +380,7 @@ may only reach someone who could have read it.
 A **create** has no target yet, so the split is made on the row it is placed under, and a
 `:renderLabel` draft and a `:move` make it on the parent they name the same way, on every tier: a
 parent the caller cannot read answers the same 404 as a parent that does not exist, byte for byte
-([ADR-1343](/architecture/decisions/adr-1343/)).
+([ADR-1343](/developer/architecture/decisions/adr-1343/)).
 The read set only picks the refusal; it never admits the write. Where the caller can read what it
 named, the 403 says what is wrong and what to do next rather than a bare `forbidden`:
 
@@ -426,7 +426,7 @@ variable (`<owner>/<name>`), a file, a user group and its members.
 
 A bind costs a write on both of its ends. A component created into a system writes that system's
 membership, so it needs `system:update`
-([ADR-0107](/architecture/decisions/adr-0107/));
+([ADR-0107](/developer/architecture/decisions/adr-0107/));
 a membership or slot write naming a component needs `component:update` on it.
 
 ### Resources with no owner
@@ -438,10 +438,10 @@ scope by:
 - **Catalogs** (the metric, property, event and command types, tags, products, standards): each its
   own resource with its own verbs (`property_type:create`, `standard:update`), so a curator role mints
   entries without IAM. A shipped row is forked, never written
-  ([storage](/architecture/storage/#conventions)).
+  ([storage](/developer/architecture/storage/#conventions)).
 - **Settings**: the permission alone gates them, a recorded carve-out
-  ([ADR-0034](/architecture/decisions/adr-0034/),
-  [settings](/architecture/settings/)).
+  ([ADR-0034](/developer/architecture/decisions/adr-0034/),
+  [settings](/concepts/values/settings/)).
 
 ### Coverage grows with the surface, by test
 
@@ -464,7 +464,7 @@ grants, gated on `user_group`.
 ### People as notification audiences
 
 A user group, a person or a role is also an **audience** for alarm notifications
-([alarms and actions](/architecture/alarms-actions/#people-group-and-person-targets-and-the-inbox)).
+([alarms and actions](/concepts/health-and-alarms/alarms-actions/#people-group-and-person-targets-and-the-inbox)).
 The scope invariant holds for what a person is told, not only what they query: each member is told
 only when their own component read scope admits the alarm's component, judged at the transition and
 again when they read their inbox, so a revoked grant empties the entry at once.
@@ -505,7 +505,7 @@ retires them.
 A profile picture is normalized on the server (JPEG, PNG or WebP in, at most 8 MiB and 8000 pixels a
 side, cropped and re-encoded to a 256 pixel square JPEG) and read back as JSON, not raw bytes, so its
 route stays behind the same middleware as every other
-([ADR-0018](/architecture/decisions/adr-0018/)).
+([ADR-0018](/developer/architecture/decisions/adr-0018/)).
 
 ## Bootstrap and break-glass
 
@@ -519,7 +519,7 @@ every API reset and revoke refuses an owner target.
 ## Storage
 
 The users, their grants and the roles; the patterns behind them are on
-[storage](/architecture/storage/).
+[storage](/developer/architecture/storage/).
 
 <SchemaTable table="users" notes={{ kind: 'person or machine; the per-kind table holds the rest, and an outpost&#39;s machine user keeps its detail on its outpost row' }} />
 
