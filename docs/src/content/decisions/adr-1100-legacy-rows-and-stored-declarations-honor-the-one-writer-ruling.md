@@ -8,7 +8,7 @@ refs: [1100]
 
 - **Date:** 2026-10-24 | **Status:** Accepted | **Pages:** [storage](/architecture/storage/), [metrics and properties](/architecture/properties/), [collection](/architecture/collection/), [api](/architecture/api/), [glossary](/reference/glossary/), [drivers](/admin/drivers/)
 - **Decision:** (#1100, approved in session on 2026-10-24, amending
-  [ADR-0161](#adr-0161-every-key-has-one-writer-class-held-at-the-storage-gateway).) The ruling held
+  [ADR-0161](/architecture/decisions/adr-0161/).) The ruling held
   every new write; this holds what was written or declared before it, wherever it would still act.
   1. **A pin's provenance is its path.** A declared pin row (an ssh host key, a tls certificate's
      public key) carries `source` `key-pin`, which only the endpoint's audited `:retry` writes, and
@@ -60,7 +60,7 @@ refs: [1100]
      admits a command alone, so no push, node, driver or event rule puts a command on a timeline.
      **Amended (#1155):** the class also holds a command's terminal events, `command-settled`,
      `command-failed` and `command-timed-out`, each written with the outcome it reports
-     ([ADR-1155](#adr-1155-a-command-is-read-whole-its-evidence-kept-and-masked-and-an-issue-may-wait)).
+     ([ADR-1155](/architecture/decisions/adr-1155/)).
 - **Context:** A write-side invariant shipped over existing data rules only what is written next.
   Rows and declarations from before it kept acting where nothing re-read them against it: a
   declared row the pin reads still took, a forward-dated row still read as the latest, a stored

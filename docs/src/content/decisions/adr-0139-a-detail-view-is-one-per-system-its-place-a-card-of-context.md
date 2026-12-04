@@ -37,5 +37,5 @@ summary: "Systems are the unit Omniglass monitors; places are folders and metada
   carry), stay with #862.
 - **Amended (#2423):** the side panel is no longer the glance. A fleet blade renders its detail
   page's own body, every section, tab and action included
-  ([ADR-2423](#adr-2423-a-fleet-blade-renders-its-detail-pages-body)); the rest of this decision
+  ([ADR-2423](/architecture/decisions/adr-2423/)); the rest of this decision
   stands.

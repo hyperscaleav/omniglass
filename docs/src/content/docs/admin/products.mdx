@@ -4,9 +4,6 @@ description: "The Products and Vendors catalogs: a product is a concrete SKU bin
 sidebar:
   label: Products and vendors
   order: 10
-  badge:
-    text: Built
-    variant: success
 ---
 
 import SeededSet from '../../../components/SeededSet.astro';
@@ -21,7 +18,7 @@ it and the [driver](/admin/drivers/) that speaks to it, classified by a **kind**
 **name** (for example `kestrel-vroom`), the **label**, its
 **vendor**, **driver**, **kind**, and its **origin** (**official** or **custom**). A
 product also carries an `id`, a uuid minted by the database, the internal address the handle resolves
-to ([ADR-0062](/architecture/decisions/)); the handle is what you type and read.
+to ([ADR-0062](/architecture/decisions/adr-0062/)); the handle is what you type and read.
 
 A product's drawer links its vendor, driver and type, lists the components that are the product, and shows what
 its driver collects, apart from the contract the product declares: see [Follow the catalog](/admin/catalog-links/).
@@ -132,7 +129,7 @@ A vendor is not a device; it is the company a device comes from. Each row shows 
 (**manufacturer**, **integrator**, or **developer**), an optional **icon** glyph key, and its
 **origin** (**official** or **custom**). A vendor also carries an `id`, a uuid
 minted by the database, the internal address the handle resolves to
-([ADR-0062](/architecture/decisions/)); the handle is what you type and read.
+([ADR-0062](/architecture/decisions/adr-0062/)); the handle is what you type and read.
 
 A vendor is consumed by the product catalog: a `product` ("Acme 123A,
 by Acme") references its vendor through an optional `vendor_id`, chosen from a vendor picker on

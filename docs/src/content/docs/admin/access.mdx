@@ -3,18 +3,6 @@ title: Roles, groups, and grants
 description: "Giving a user access: the built-in roles, user groups as shared grant anchors, and the grant builder that assigns a role at a scope."
 sidebar:
   order: 2
-  badge:
-    text: Partial
-    variant: note
-screenshots:
-  - id: grant-builder
-    path: /web/users
-    alt: "A user's edit blade with the grant builder: a role @ scope chip and the field to stage another."
-    steps:
-      - action: click
-        selector: "text=Operator"
-      - action: click
-        selector: "role=button[name=/edit/i]"
 ---
 
 import SeededSet from '../../../components/SeededSet.astro';
@@ -47,11 +35,6 @@ admin-sensitive permission like `audit:read:admin` is tinted for its `:admin` ti
 renders the real seeded roles against the real routed capabilities, not a static table. Today the built-in
 roles are read-only.
 
-:::design[Target design, tracked in #527]
-Custom roles: an admin creates an `official: false` role with a chosen permission set, inheriting from any
-role, and edits it on the same blade ([custom roles](/architecture/identity-access/#custom-roles)).
-:::
-
 The same matrix, rendered here from the seed itself (`make gen`) with inheritance, wildcards, and
 the read floor resolved exactly as the authorizer resolves them at runtime:
 
@@ -67,7 +50,7 @@ immediately, and is bounded by the same rule as a direct grant (you cannot grant
 **New user group** creates one (name, label, description); the **name** is an ordinary entity name
 (lowercase letters, digits, and hyphens, no dots and no underscores), while the label is free
 text. The name is not patchable once the group exists: moving it is `POST /user-groups/{group}:rename`,
-gated by `user_group:rename` rather than `:update` ([ADR-0077](/architecture/decisions/)), and the
+gated by `user_group:rename` rather than `:update` ([ADR-0077](/architecture/decisions/adr-0077/)), and the
 console's group blade shows the name read-only. The new group then opens
 **directly in edit mode**, so you add its members and grants right away and one **Save** commits them (they
 are attached to the group once it exists, so creating and populating stay one flow). Deleting a group drops
@@ -118,7 +101,7 @@ their groups at the provider or remove the mapping.
 **No provider group reaches an owner.** A group that carries an `owner` grant at any scope cannot be
 mapped, and a mapped group cannot be given an `owner` grant: both are refused with a `409`. Owner stays
 a grant an owner makes, never one the provider's administrators can hand out
-([ADR-2361](/architecture/decisions/#adr-2361-single-sign-on-links-a-person-to-an-identity-provider-subject-never-by-email)).
+([ADR-2361](/architecture/decisions/adr-2361/)).
 
 Every add and remove the sync makes is in the audit log as a `user_group_member` change with
 `source: idp` and the issuer; a mapping's create and delete are `user_group_idp_mapping` rows.
@@ -160,3 +143,7 @@ Hovering a role in the picker shows its description and the permissions it grant
 you are assigning before you stage it.
 
 From the CLI a direct grant is `omniglass user grant create alice --role viewer --scope-kind location --scope-id boi.17c` (the user by username or machine user name, the scope root by name or dotted address) / `omniglass user grant delete alice <grantId>`; a grant has no name, so it alone is addressed by its uuid.
+
+## Limits today
+
+- **No custom roles.** The built-in roles are the only roles; an admin cannot create a role with a chosen permission set or edit one on the blade. Tracked in [#527](https://github.com/hyperscaleav/omniglass/issues/527).

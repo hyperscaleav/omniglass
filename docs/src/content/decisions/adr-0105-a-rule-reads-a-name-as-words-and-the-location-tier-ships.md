@@ -8,8 +8,8 @@ summary: "`words` joins the closed FuncMap (a run of `-` or `_` becomes one spac
 - **Date:** 2026-08-11 | **Status:** Accepted | **Pages:** [core entities](/architecture/core-entities/),
   [find things in your estate](/operator/fleet/#finding-one-thing), [location types](/admin/location-types/)
 - **Context:** epic [#657](https://github.com/hyperscaleav/omniglass/issues/657) shipped a label engine
-  ([ADR-0098](#adr-0098-a-label-rule-reads-what-an-entity-is-never-where-it-sits)) and an operator-owned
-  acronym dictionary ([ADR-0099](#adr-0099-the-acronym-list-is-one-replaceable-setting-not-a-shipped-list-plus-operator-additions))
+  ([ADR-0098](/architecture/decisions/adr-0098/)) and an operator-owned
+  acronym dictionary ([ADR-0099](/architecture/decisions/adr-0099/))
   that nothing could reach. `title` upper-cases each word and leaves the SEPARATOR standing, so
   `{{title .Name}}` renders `north-wing` as "North-Wing"; the closed FuncMap's other three run the
   other way (`slug`) or ignore word boundaries entirely (`upper`, `lower`). There was therefore no rule
@@ -48,8 +48,8 @@ summary: "`words` joins the closed FuncMap (a run of `-` or `_` becomes one spac
   [#613](https://github.com/hyperscaleav/omniglass/issues/613)'s, corrected the same day for having the
   same confusion in it.
 - **Consequence (the upgrade is not automatic, and says so):** a shipped rule change restamps nothing by
-  itself ([ADR-0100](#adr-0100-a-label-cascades-where-the-blast-radius-is-a-placement-and-waits-for-the-verb-where-it-is-the-estate),
-  [ADR-0102](#adr-0102-a-name-rule-is-a-declaration-a-type-opts-in-with-and-a-rule-change-renames-nothing)):
+  itself ([ADR-0100](/architecture/decisions/adr-0100/),
+  [ADR-0102](/architecture/decisions/adr-0102/)):
   the blast radius is the whole estate, so it waits for the verb. A new estate gets a rendered label at
   create; an existing one keeps its raw kebab locations until an operator runs
   `/locations:recomputeLabels`, and the operator docs say that plainly rather than implying a release

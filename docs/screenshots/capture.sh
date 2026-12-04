@@ -15,7 +15,7 @@ set -euo pipefail
 # an operator runs.
 #
 # The capture list is not here: web/e2e/docs-shots.mjs reads the `screenshots`
-# frontmatter from every docs page, so a new shot is a frontmatter edit only.
+# recipes from every docs page's sidecar (docs/src/content/shots/), so a new shot is a sidecar edit only.
 #
 # Determinism: capture runs in a pinned Playwright image, so raster output is
 # reproducible, and the console serves its own typefaces from the binary under
@@ -24,7 +24,7 @@ set -euo pipefail
 # in those faces aborts the capture rather than being written.
 # The seed still generates random UUIDs (avatar hues, audit ids),
 # so the regions that render them (id subtexts, seed-time stamps) are masked in
-# each page's frontmatter; the freshness gate (docs-shots-diff.mjs) then compares
+# each page's sidecar; the freshness gate (docs-shots-diff.mjs) then compares
 # at zero tolerance, any unmasked pixel change failing it (#398, #623).
 #
 # Env: DOCS_SHOTS_OUT overrides the clean-shot dir (default docs/public/screenshots);

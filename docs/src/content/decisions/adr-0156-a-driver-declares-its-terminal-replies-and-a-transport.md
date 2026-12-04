@@ -1,11 +1,11 @@
 ---
 title: "A driver declares its terminal replies, and a transport classifies its own refusals"
 date: 2026-10-23
-status: "Accepted"
+status: "Folded into [Data collection](/architecture/collection/)"
 summary: "Non-retryable errors are defined in drivers (#1049, the architect's ruling): a spec's `session.terminal` lists the replies retrying cannot fix, each a match with a class (`auth`, `host-key`, `certificate`, `protocol`, a code-held set), applied to the login and to every answer, refusal and arm reply; a transport classifies its own protocol refusals into the same classes. The primitive is `collection.TerminalError{Class, Reason}`; anything unclassified stays retryable, and a terminal poll fault waits its interval rather than the failure backoff"
 ---
 
-- **Date:** 2026-10-23 | **Status:** Accepted | **Pages:** [collection](/architecture/collection/), [glossary](/reference/glossary/), [drivers](/admin/drivers/)
+- **Date:** 2026-10-23 | **Status:** Folded into [Data collection](/architecture/collection/) | **Pages:** [collection](/architecture/collection/), [glossary](/reference/glossary/), [drivers](/admin/drivers/)
 - **Decision:** The architect's ruling, made in session on 2026-10-23 (#1049): non-retryable errors
   are defined in drivers.
   1. A spec's `session.terminal` lists the replies retrying cannot fix, each a `match` (a prefix
@@ -13,7 +13,7 @@ summary: "Non-retryable errors are defined in drivers (#1049, the architect's ru
      `certificate`, `protocol`), refused at write when unknown, grown in code as transports need.
   2. A rule applies to every line the component sends the session's way: the login's lines, every
      exchange's answer and declared refusal, and every arm reply. A match fails that exchange with
-     the refusal and rejects the session ([ADR-0155](#adr-0155-auth-is-a-layer-that-gates-a-held-session-and-a-terminal-refusal-reads-rejected)).
+     the refusal and rejects the session ([ADR-0155](/architecture/decisions/adr-0155/)).
   3. A transport classifies its own protocol-level refusals into the same classes (an ssh auth
      failure is `auth`, a changed host key `host-key`), so a driver need not declare what the
      protocol already says.

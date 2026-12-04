@@ -23,7 +23,7 @@ summary: "A field's resolved value is deepest-set-wins down `product -> location
 - **Closes the gap:** the multi-scope cascade is tracked by
   [#291](https://github.com/hyperscaleav/omniglass/issues/291); this ADR settles only the resolution rule
   and the type-default floor.
-- **Amended by [ADR-0057](#adr-0057-the-cascades-least-specific-tier-is-platform-and-a-default-is-not-a-tier):**
+- **Amended by [ADR-0057](/architecture/decisions/adr-0057/):**
   the resolution outcome is unchanged (any value set at any scope beats the default, and the default is what
   remains when the arc is empty), but the default is **off the axis**, a column on the definition row, rather
   than the cascade's bottom rung. The vocabulary moved; the rule did not.

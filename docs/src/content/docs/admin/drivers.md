@@ -3,9 +3,6 @@ title: Drivers
 description: "The Drivers catalog: official rows read-only, admin-gated custom ones, attaching a driver to an endpoint, built-in and collected data, records and identity, and checking a spec."
 sidebar:
   order: 11
-  badge:
-    text: Built
-    variant: success
 ---
 
 **Catalog, under Components: Drivers** (`/drivers`, with `driver:read`, covered by every viewer's `*:read` floor)
@@ -17,7 +14,7 @@ talked to (for example `Generic SNMP` or `Newtron NVP`). Each row shows the **na
 operator-facing name, for example `snmp-generic`), the **label**, an optional
 **version**, and its **origin** (**official** or **custom**). A driver also carries
 an `id`, a uuid minted by the database, the internal address the handle resolves to
-([ADR-0062](/architecture/decisions/)); the handle is what you type and read.
+([ADR-0062](/architecture/decisions/adr-0062/)); the handle is what you type and read.
 
 A driver's body is its **spec**, a versioned declarative document (data, not code) that one engine
 interprets. Writing one is driver-author work, covered by [the driver spec](/developer/driver-spec/);

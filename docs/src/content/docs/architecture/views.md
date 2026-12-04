@@ -3,16 +3,12 @@ title: Views
 description: "How the read side for consumers no route was written for is built: a view binding reads samples inside the caller's scope, its history then its live tail from one cursor."
 sidebar:
   order: 52
-  badge:
-    text: Partial
-    variant: note
 ---
 
 A page built into the console reads through typed routes written for it. A dashboard widget pointed at
 any system, an agent's question, or a script's chart has no route written for it in advance, so it
 reads through a **view binding**: the one scoped read of the sample store, with its history at
-`POST /views:run` and its live rows at `GET /views:watch`
-([ADR-1830](/architecture/decisions/#adr-1830-a-view-binding-reads-its-history-and-follows-the-tail-from-the-same-cursor)).
+`POST /views:run` and its live rows at `GET /views:watch`.
 Both are in the [API reference](/reference/api/); this page is how they behave.
 
 ## Bindings: the scoped read of the sample store
@@ -51,7 +47,7 @@ One stream carries up to 32 bindings, as server-sent events:
   runs the history again.
 
 The same stream carries **changed notices** for the `topics` a watch names, a component or a system
-([ADR-2731](/architecture/decisions/#adr-2731-the-console-follows-state-over-its-one-live-stream-and-polling-is-guarded-out)).
+([ADR-2731](/architecture/decisions/adr-2731/)).
 A write that moves one (a health recompute, which every alarm, slot and member change makes) lands a
 notice on the tail's change lane once its transaction commits, and a `changed` event names the topic,
 at most once each 250 ms per stream. It carries no data; the reader refetches the route it reads.
@@ -64,7 +60,7 @@ The reader refetches what shows the topic once, its route answers why, and stops
 
 The tail holds the newest 4,096 commits or 64 MiB of rows, and nothing older than two minutes, whichever
 is least, so a burst cannot grow it without bound and a quiet hour does not fill it. The two minutes are the
-resume window ([ADR-2873](/architecture/decisions/#adr-2873-the-view-tail-keeps-what-a-stream-can-resume-from-and-counts-what-it-holds)):
+resume window:
 the console's hub retries within 30 seconds and a watch that ends at its lifetime reconnects at once, so a
 stream that comes back inside the window resumes with no gap, and one that was away longer gets a `reset` and
 reads history again. The 64 MiB counts what the ring holds, each commit's slice at its capacity. It is the server's own ingest landing: a value a rule or a calc derives is not on it,
@@ -94,29 +90,7 @@ the server; past either, opening one is a 429.
 - **An agent**: `run-views` on the [MCP tools](/reference/mcp/) catalog, under the agent's token and
   scope like any other call.
 
-:::design[An agent's fleet query tool over the binding, tracked in #2050]
-An agent's fleet query tool, and the analytics skill over it, call the binding rather than a read path
-of their own.
-:::
+## Limits today
 
-::::design[Named, saved views, tracked in #2051]
-A **view** is a named query over a binding that the platform ships or an operator saves, run by its
-id at `/views/{id}:run` with typed parameters bound at run time (an undeclared or a missing required
-parameter is a 400).
-
-- **A shipped view** comes with the binary, curated and reviewed, read unchanged by a widget or an
-  agent.
-- **A saved view** is an operator's structured query (filter, order, fields, parameters), never raw
-  SQL, in the operator's namespace beside the shipped ones as every catalog is.
-- **It answers what its binding answers**, typed series or rows, so a widget that renders one view of
-  a primitive renders every view of it.
-- **It cannot widen its author's scope**: it resolves against whoever runs it, at run time, so a saved
-  query is never a privilege escape, and it is read-only by construction.
-- **It evolves additively**: a shipped view gains fields or optional parameters and never loses one;
-  a breaking change is a new view.
-
-:::caution[Open question]
-The grammar a saved view's filter is written in, shared with the API's list `filter`
-([expressions](/architecture/expressions/)).
-:::
-::::
+- **No named or saved views.** A consumer sends the whole binding query each time to `POST /views:run`. There is no shipped or operator-saved view to run by id. Tracked in [#2051](https://github.com/hyperscaleav/omniglass/issues/2051).
+- **No fleet query tool.** An agent reaches the binding through its generated `run-views` tool, with no dedicated fleet query tool or analytics skill over it. Tracked in [#2050](https://github.com/hyperscaleav/omniglass/issues/2050).

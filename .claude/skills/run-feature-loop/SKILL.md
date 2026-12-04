@@ -5,7 +5,7 @@ description: "Use when an approved definition (an Epic or Feature issue in the /
 
 # Run a feature loop
 
-The executor procedure for the [feature loops contract](../../../docs/src/content/docs/contributing/feature-loops.md).
+The executor procedure for the [feature loops contract](references/feature-loops.md).
 The contract page is the authority on the lifecycle, decision authority, and limits; this
 skill is the run-book. The loop never merges to `main`; merge is the architect's call.
 
@@ -56,9 +56,9 @@ skill is the run-book. The loop never merges to `main`; merge is the architect's
      DB path);
    - the docs lint suite (`go test ./internal/docslint/ -count=1`);
    - the docs that teach the slice, in the same slice (docs-with-everything does not wait
-     for the rollup), its build-log entry and any ADR each **a new file** in their fragment
-     directories (`docs/src/content/build-log/`, `docs/src/content/decisions/`), never an
-     append to a shared page, so slices merging inward never conflict on the logs;
+     for the rollup), describing only what is built (ADR-3115), and any ADR as **a new file**
+     in its fragment directory (`docs/src/content/decisions/`), never an append to a shared
+     page, so slices merging inward never conflict on the log;
    - the slice's demo, in the same slice: a tape under `scripts/demo/` for the CLI or API
      behavior it adds, a walkthrough script for a console flow, each recorded green with
      `make demo ID=<id>` (`n/a` with a reason for a test-only or docs-only slice);
@@ -69,7 +69,7 @@ skill is the run-book. The loop never merges to `main`; merge is the architect's
    built-in workflow), so update nothing else.
 
 The board moves only through `scripts/board.sh` and never touches Priority
-([the board](../../../docs/src/content/docs/contributing/labels.md#the-board)). Where the
+([the board](../contribute/references/labels.md#the-board)). Where the
 script cannot run (no `gh`, or a token without the `project` scope; it says which), the
 missed moves go in the ship-review rather than being dropped.
 

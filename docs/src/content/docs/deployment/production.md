@@ -1,11 +1,8 @@
 ---
 title: Running in production
-description: "What a production Omniglass needs: BYO PostgreSQL sized for telemetry, the three chart values, upgrades and rollback, the encryption key, single sign-on through your identity provider, and what is still to come."
+description: "What a production Omniglass needs: BYO PostgreSQL sized for telemetry, the three chart values, upgrades and rollback, the encryption key, single sign-on through your identity provider, and its current limits."
 sidebar:
   order: 4
-  badge:
-    text: Partial
-    variant: note
 ---
 
 A production deployment is the same binary and [chart](/deployment/helm/) as a preview, with three
@@ -29,10 +26,6 @@ The bundled Postgres is an `emptyDir` and does not survive a pod restart, so it 
 server and the `migrate` init container. Supply it with `--set-file externalDsn=<file>` or fill it from
 your secret tooling before install.
 
-:::design[Target design, tracked in #1291]
-The bundled Postgres keeps its data and says it is for demos only.
-:::
-
 ## What to back up
 
 Two things hold the state, and a restore needs both:
@@ -54,10 +47,6 @@ pod fails there rather than serve on a schema it does not know ([how it boots](/
 Migrations only move forward. Back up the database before an upgrade; a `helm rollback` to an image older
 than the schema stops at `migrate`, so roll back the image only together with that backup, or roll forward.
 
-:::design[Target design, tracked in #1290]
-A readiness probe that reflects the bus and its consumer, so a rollout waits on more than the process being up.
-:::
-
 ## Sizing PostgreSQL
 
 Postgres ships with settings sized for a small machine it shares with other work, and a fleet's
@@ -77,7 +66,7 @@ would see:
 Leave `synchronous_commit` on. Turning it off trades durability for throughput: a crash loses the
 last transactions the server already acknowledged, and an acknowledged sample that disappears is the
 loss the platform exists to measure. `track_commit_timestamp=on` is needed only by
-[`omniglass lab measure`](/developer/lab/#measuring-a-scale-lab), which reads ingest lag from commit
+[`omniglass lab measure`](/developer/lab-measuring/#measuring-a-scale-lab), which reads ingest lag from commit
 times.
 
 In a container, `shared_buffers` is not held in `/dev/shm`: Postgres maps it as anonymous memory, so
@@ -86,24 +75,10 @@ queries share, and Docker's default 64 MB can be too small for a large parallel 
 fails with `could not resize shared memory segment`; raise it with `docker run --shm-size` or
 Compose's `shm_size`.
 
-:::design[Target design, tracked in #1293]
-Resource profiles and a connection pool cap, from measurement. Until then, size the database as above
-and watch the server's own memory.
-:::
-
 ## Hardening and TLS
 
-:::design[Target design, tracked in #1294 and #1295]
-An optional network policy and restricted pod security (#1294), and the server terminating TLS itself
-and verifying a client certificate (#1295). Until then terminate TLS at your ingress or proxy.
-:::
-
 When the server runs behind a reverse proxy, name the proxy ranges in `OMNIGLASS_TRUSTED_PROXIES` (for
-example through `server.extraEnv`) so forwarded client addresses are honored.
-
-:::design[Target design, tracked in #1231]
-The trusted-proxy default is loopback only, and the chart declares its ingress range.
-:::
+example through `server.extraEnv`) so forwarded client addresses are honored. The default trusts loopback and private ranges.
 
 ## Single sign-on
 
@@ -195,6 +170,14 @@ How soon a refusal comes depends on the provider (as each one's documentation st
 
 The model, and what is deferred (SCIM deprovisioning, several providers at once, provisioning
 and an enforce mode for everyone but owners), is
-[ADR-2361](/architecture/decisions/#adr-2361-single-sign-on-links-a-person-to-an-identity-provider-subject-never-by-email).
+[ADR-2361](/architecture/decisions/adr-2361/).
 Mapping a provider's groups to Omniglass groups is built: see
 [identity provider groups](/admin/access/#identity-provider-groups).
+
+## Limits today
+
+- **Bundled Postgres is for previews.** It is an `emptyDir` and loses its data on a pod restart, and the install notes do not warn about it; only the chart's `values.yaml` comments call it a disposable preview. Tracked in [#1291](https://github.com/hyperscaleav/omniglass/issues/1291).
+- **Readiness is process-level.** The server's readiness probe (`/api/v1/healthz`) checks that the process answers and the database responds, not the bus or its consumer, so a rollout does not wait on them. Tracked in [#1290](https://github.com/hyperscaleav/omniglass/issues/1290).
+- **No measured resource profiles.** The chart ships one fixed default `server.resources` (a 64Mi request, a 256Mi limit), not profiles sized from measurement, and the connection pool is capped only by `pool_max_conns` in your DSN (pgx's default otherwise). Size the database as above and watch the server's own memory. Tracked in [#1293](https://github.com/hyperscaleav/omniglass/issues/1293).
+- **No chart hardening or built-in TLS.** The chart has no optional network policy or restricted pod security, and the server does not terminate TLS or verify a client certificate itself; terminate TLS at your ingress or proxy. Tracked in [#1294](https://github.com/hyperscaleav/omniglass/issues/1294) and [#1295](https://github.com/hyperscaleav/omniglass/issues/1295).
+- **Broad trusted-proxy default.** `OMNIGLASS_TRUSTED_PROXIES` defaults to loopback and private ranges, and the chart does not declare its ingress range, so set it explicitly behind a proxy. Tracked in [#1231](https://github.com/hyperscaleav/omniglass/issues/1231).

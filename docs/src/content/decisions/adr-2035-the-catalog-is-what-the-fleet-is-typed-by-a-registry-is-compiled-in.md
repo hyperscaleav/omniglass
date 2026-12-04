@@ -15,7 +15,7 @@ refs: [2035, 2028, 2034, 2070]
   (`registry_shadow` becomes `catalog_shadow` in a new migration) and the Go names
   (`typeregistry.go`, `requireRegistryRow`, `registryTables` and the rest take catalog names).
   **Registry** survives only for a lookup compiled into the binary and resolved by name at
-  runtime: the transports ([ADR-0073](/architecture/decisions/#adr-0073-a-driver-consumes-transports-a-transport-is-code-not-a-row)),
+  runtime: the transports ([ADR-0073](/architecture/decisions/adr-0073/)),
   the expression engine's functions, the simulator's session tables. It is never an operator
   word: `GET /transports` describes "the built-in transports", not "the code registry". In
   console and docs prose, registry joins the denylist; ADR titles and anchors keep it as history.

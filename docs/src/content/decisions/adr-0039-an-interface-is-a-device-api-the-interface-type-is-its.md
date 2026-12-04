@@ -50,7 +50,7 @@ summary: "An interface is a device **API** named by its protocol (not a NIC); `i
   with a `web` (http) and a `qrc` (tcp) interface, the "two APIs on one device" story. The driver catalog,
   normalization, discovery, templates, versioning, and the shadow-resolved device pack are later slices of the
   [collection epic](https://github.com/hyperscaleav/omniglass/issues/113) (slices 2 to 4 realize this model).
-- **Refines:** [ADR-0038](#adr-0038-the-reachability-verdict-is-a-built-in-state) (the reachability verdict is the
+- **Refines:** [ADR-0038](/architecture/decisions/adr-0038/) (the reachability verdict is the
   first rung of the gate ladder this ADR names).
 - **Status note (2026-07-08):** the `interface = API` / `interface_type = transport` half is **built and stable**
   (this slice). The **driver / collect layer** (the separate `driver` entity, the normalized menu, and the

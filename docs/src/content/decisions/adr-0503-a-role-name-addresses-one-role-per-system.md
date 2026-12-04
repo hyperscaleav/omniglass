@@ -1,12 +1,12 @@
 ---
 title: "A role name addresses one role per system"
 date: 2026-10-26
-status: Accepted
+status: "Folded into [Core entities](/architecture/core-entities/)"
 summary: "A system's roles are its standard's plus its own, and every staffing route addresses a role by name, so a name must mean one role in a system. A write that would give a system two roles of one name is refused with a 409 naming the role, the standard and the system: a system declaring a name its standard declares, a standard declaring a name a conforming system declares itself, and a system moving onto a standard that declares a name it declares itself. Shadowing is not an override, after #443's ruling for the registries: a name in both is a collision, and picking a winner is the bug. The boot seed defers to the operator (a shipped role a conforming system already declares itself is not installed), and a staffing write that meets a collision written before this rule is refused naming both roles rather than binding one arbitrarily. Every write that can create a collision serializes on one advisory lock"
 refs: [503, 504, 443]
 ---
 
-- **Date:** 2026-10-26 | **Status:** Accepted | **Pages:** [core entities](/architecture/core-entities/),
+- **Date:** 2026-10-26 | **Status:** Folded into [Core entities](/architecture/core-entities/) | **Pages:** [core entities](/architecture/core-entities/),
   [api](/architecture/api/)
 - **Decision:** (#503, the architect's ruling in session for the 0.1.0 release, #825.)
   1. **A name means one role per system.** A system's effective roles are the ones its standard
@@ -42,6 +42,6 @@ refs: [503, 504, 443]
   one was accepted; staffing it landed on the standard's role; a component that exactly matched the
   ad-hoc role was refused naming requirements it never had; and the shadowed slot, unstaffable,
   held the system's health at its worst impact for good. The rule also makes
-  [ADR-0506](#adr-0506-changing-a-systems-standard-carries-its-staffing-onto-the-roles-that-still-exist)'s
+  [ADR-0506](/architecture/decisions/adr-0506/)'s
   match by name sound: a name that means one role on each side of a standard change cannot restaff
   onto the wrong one.

@@ -12,7 +12,7 @@ name: agent-open-pr
 # agent-review and the required checks start on it as on any other PR.
 #
 # Off until the repo variable AGENT_CI_ENABLED is "true". The guide is
-# docs/contributing/agents-in-ci.md.
+# .claude/skills/contribute/references/agents-in-ci.md.
 
 on:
   workflow_dispatch:

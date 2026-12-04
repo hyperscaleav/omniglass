@@ -1,0 +1,102 @@
+---
+// The decision log's index (#3118): one row per ADR file under
+// src/content/decisions/, in number order (a suffix after its issue), the ID
+// linking to the ADR's own page. Generated, so a decision can never be missing
+// from it; internal/docslint refuses a row written into the page by hand.
+//
+// The log was once one page with an anchor per ADR, so a link like
+// /architecture/decisions/adr-0050/> may still arrive here: the script
+// sends a hash naming an ADR on to its page.
+import { getCollection } from 'astro:content';
+import { adrPath } from '../lib/adr-paths.mjs';
+
+const all = (await getCollection('decisions')).sort(
+  (a, b) => a.data.value - b.data.value || a.data.suffix - b.data.suffix,
+);
+// A behavior rule folded into the page that owns it (#3118) keeps its page as
+// history, listed apart so the table above reads as the decisions themselves.
+const isFolded = (status: string) => /^folded\b/i.test(status);
+const decisions = all.filter(({ data }) => !isFolded(data.status));
+const folded = all.filter(({ data }) => isFolded(data.status));
+---
+
+<table class="decision-index">
+  <thead>
+    <tr><th>ID</th><th>Date</th><th>Status</th><th>Decision</th></tr>
+  </thead>
+  <tbody>
+    {
+      decisions.map(({ data: d }) => (
+        <tr data-adr={d.number}>
+          <td>
+            <a href={adrPath(d.number)}>ADR-{d.number}</a>
+          </td>
+          <td>{d.date}</td>
+          <td set:html={d.statusHtml} />
+          <td set:html={d.summaryHtml} />
+        </tr>
+      ))
+    }
+  </tbody>
+</table>
+
+{
+  folded.length > 0 && (
+    <details class="decision-folded">
+      <summary>
+        Rules folded into their pages ({folded.length}): each states how a behavior works, and the page it names
+        now says so
+      </summary>
+      <table class="decision-index">
+        <thead>
+          <tr><th>ID</th><th>Date</th><th>Status</th><th>Decision</th></tr>
+        </thead>
+        <tbody>
+          {
+            folded.map(({ data: d }) => (
+        <tr data-adr={d.number}>
+          <td>
+            <a href={adrPath(d.number)}>ADR-{d.number}</a>
+          </td>
+          <td>{d.date}</td>
+          <td set:html={d.statusHtml} />
+          <td set:html={d.summaryHtml} />
+        </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </details>
+  )
+}
+
+<script>
+  import { adrPath, oldAnchorTarget } from '../lib/adr-paths.mjs';
+
+  const numbers = [...document.querySelectorAll<HTMLElement>('[data-adr]')].map((el) => el.dataset.adr ?? '');
+  const follow = () => {
+    let hash: string;
+    try {
+      hash = decodeURIComponent(location.hash);
+    } catch {
+      return;
+    }
+    const n = oldAnchorTarget(hash, numbers);
+    if (n) location.replace(adrPath(n));
+  };
+  follow();
+  addEventListener('hashchange', follow);
+</script>
+
+<style>
+  .decision-index td:first-child {
+    white-space: nowrap;
+  }
+  .decision-folded {
+    margin-top: 1.5rem;
+  }
+  .decision-folded summary {
+    cursor: pointer;
+    font-weight: 600;
+  }
+</style>

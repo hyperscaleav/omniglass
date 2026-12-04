@@ -46,7 +46,7 @@ refs: [1275, 420, 1265, 1080, 1274, 417, 1417]
   6. **Retention.** A month wholly past the metric window and every type's own window is detached
      `CONCURRENTLY` and dropped; the chunked prune keeps the window exact inside the months that
      remain, by TID, a month at a time. The metric floor becomes **the latest row within retention**
-     (amending [ADR-0080](#adr-0080-retention-is-provenance-aware-never-declared-never-the-latest-row-per-series)):
+     (amending [ADR-0080](/architecture/decisions/adr-0080/)):
      a quantity stores every observation, so a series still measured always has a recent row, and
      one with none inside its window reads as no reading within retention; the task's liveness
      (#1264) will say when it was last measured. A calc rule writes an unchanged metric output
@@ -55,7 +55,7 @@ refs: [1275, 420, 1265, 1080, 1274, 417, 1417]
      for longer than the window (every input transition-only and unchanged) reads as no reading.
   7. **Property is not partitioned** (#1265 open decision 2): its rows are transitions, sparse by
      construction, and its floor is unchanged. Recorded here for the architect's veto.
-  **Amended by [ADR-1527](#adr-1527-the-metric-lane-is-partitioned-by-utc-day) (#1527):** points 2,
+  **Amended by [ADR-1527](/architecture/decisions/adr-1527/) (#1527):** points 2,
   5 and 6 now read by the UTC day: `metric` is partitioned by day, the server keeps today and the
   next three days and refuses to start ingest until they are covered, and a day is dropped once it
   is past the lane's window and the trend's compacted mark and holds no sample of a type kept

@@ -1,11 +1,11 @@
 ---
 title: "a tag key may constrain its values to an enum"
 date: 2026-07-13
-status: "Accepted"
+status: "Folded into [Tags](/architecture/tags/)"
 summary: "A tag key may declare an `allowed_values` enum (empty = free text), enforced on the binding write; a free key autocompletes its distinct in-use values"
 ---
 
-- **Date:** 2026-07-13 | **Status:** Accepted | **Pages:** [tags](/architecture/tags/)
+- **Date:** 2026-07-13 | **Status:** Folded into [Tags](/architecture/tags/) | **Pages:** [tags](/architecture/tags/)
 - **Decision:** A tag key gains an **`allowed_values`** set (a new `text[]` column, empty by default). Empty leaves
   the key **free-text**, unchanged; a non-empty set is the **enum** a bound value must belong to, so `environment`
   can be declared as one of `prod`, `staging`, `dev`. The **binding write enforces it**: `SetTagBinding` rejects a

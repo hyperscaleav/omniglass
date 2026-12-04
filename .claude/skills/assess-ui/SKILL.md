@@ -10,7 +10,7 @@ with its siblings, invisible on the dark theme, or silent about its empty state.
 skill makes "looks right" a checked claim. Two halves: a **plan pass** before code (most
 visual defects are decided in the first hour, not painted at the end) and a **proof
 pass** at PR-ready. The authority on every rule cited here is the
-[design system](../../../docs/src/content/docs/contributing/design-system.md); `solidjs`
+[design system](references/design-system.md); `solidjs`
 and `kobalte` cover the reactivity and primitive mechanics.
 
 ## The plan pass (before writing the component)
@@ -157,7 +157,7 @@ architect reviews there.
 2. **The docs-shots ripple.** If the change moves pixels on any page the docs
    photograph, do **not** re-render the existing shots: main recaptures both renders
    after the merge and opens the recapture PR (#2561), and a guard fails a PR that
-   edits an existing shot. A new docs screenshot is a `screenshots:` frontmatter entry plus a
+   edits an existing shot. A new docs screenshot is a `screenshots:` entry in the page's sidecar (`docs/src/content/shots/`) plus a
    `::screenshot{#id}` directive, never a hand-added image.
 3. Paste the verdict block into the ship-review's Visual line:
 

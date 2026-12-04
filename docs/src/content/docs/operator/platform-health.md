@@ -4,128 +4,6 @@ description: "Platform health: whether Omniglass itself is well, from the build 
 sidebar:
   label: Platform health
   order: 9
-  badge:
-    text: Partial
-    variant: note
-screenshots:
-  # The docs lab runs no outpost process: its one outpost, edge-hq, is enrolled and
-  # silent (a lab with --no-outpost holds it), so it reads never and
-  # its only figure is the check-in age the server writes for it. That age, the
-  # build and the uptime change with every capture, so they are masked: the
-  # header cards whole (a build id and an age, whose width moves with them) and
-  # the check-in cell. The server's panels fill at its first report window, a
-  # minute after the lab boots, so each shot waits for the Requests panel's
-  # ranked routes; their figures, and how many routes the window saw, move with
-  # every capture, so the panel grid is masked whole in the baseline.
-  - id: platform-health
-    path: /web/platform
-    alt: "Platform health with every section folded to one line: the platform system's health linking to its system, the build the server runs and how long it has been up, then Where work is lost with its end to end loss, the server with its health and open alarms, and the outposts with how many are up, each its health and the one number that matters; a simulator section joins them while a simulator is connected."
-    steps:
-      - action: wait
-        selector: "[data-testid=section-server-server] [data-testid=section-summary]"
-    mask:
-      - "[data-testid=platform-version] >> xpath=ancestor::div[3]"
-      - "[data-testid=platform-uptime] >> xpath=ancestor::div[3]"
-      # The end to end loss reads the server's own delivery windows, which land
-      # once a report window passes, so its figure moves with when the capture
-      # reaches the page.
-      - "[data-testid=section-pipeline] [data-testid=section-summary]"
-  - id: platform-health-server
-    path: /web/platform?open=server-server
-    alt: "Platform health with the server's section open on its Requests, Ingest, Queues and Retention panels, each row a key's last hour as a sparkline beside its current figure, the Requests panel ranking the slowest routes of the newest window."
-    steps:
-      - action: wait
-        selector: "[data-testid=server-panel-requests] tr[data-testid=panel-row-http-request-duration-max]:has(button[aria-expanded])"
-        timeout: 150000
-    mask:
-      - "[data-testid=platform-version] >> xpath=ancestor::div[3]"
-      - "[data-testid=platform-uptime] >> xpath=ancestor::div[3]"
-      - "[data-testid=section-pipeline] [data-testid=section-summary]"
-      - "[data-testid=server-panels-server] .grid"
-  # The Requests panel's database rows sit below its ranked routes, past the
-  # viewport, so this shot hovers the last row's figure: the hover scrolls the
-  # rows into view and, the figure not being a tooltip trigger, covers none of
-  # them. The figures move with every capture, so the panel grid is masked.
-  - id: platform-health-connections
-    path: /web/platform?open=server-server
-    alt: "The Requests panel scrolled to its database rows: Pool In Use against the pool's size, Pool Waits against Pool Acquires with Pool Wait Time beside them, then Database Connections Held against the database's limit, Idle In Transaction against those held, and the Oldest Transaction age under them."
-    steps:
-      - action: wait
-        selector: "[data-testid=server-panel-requests] tr[data-testid=panel-row-http-request-duration-max]:has(button[aria-expanded])"
-        timeout: 150000
-      - action: hover
-        selector: "[data-testid=panel-row-db-transaction-oldest-age] td:last-child"
-    mask:
-      - "[data-testid=platform-version] >> xpath=ancestor::div[3]"
-      - "[data-testid=platform-uptime] >> xpath=ancestor::div[3]"
-      - "[data-testid=section-pipeline] [data-testid=section-summary]"
-      - "[data-testid=server-panels-server] .grid"
-  # The outposts section opens under the folded ones, so the table sits at a
-  # fixed position under the header.
-  - id: platform-health-outposts
-    path: /web/platform?open=outposts
-    alt: "Platform health with the outposts section open under the folded ones: one row per outpost, its liveness pill and health, and every group of platform keys (Checkin, Schedule, Commands, Worklist and Loss) in view, headed in two or three lines so the table fits the page."
-    steps:
-      # The lab's outpost never checks in, and the outpost-silent alarm raises
-      # partway through a capture: the liveness pill reads healthy before and
-      # outage after, so the shot holds until the alarm has landed (#2168).
-      - action: wait
-        selector: "table >> text=outage"
-        timeout: 60000
-        message: "the outpost-silent alarm never raised, so the liveness pill never read outage"
-    mask:
-      - "[data-testid=platform-version] >> xpath=ancestor::div[3]"
-      - "[data-testid=platform-uptime] >> xpath=ancestor::div[3]"
-      - "[data-figure=checkin-age]"
-      - "[data-testid=section-pipeline] [data-testid=section-summary]"
-  # This shot hovers the Worklist Pull Loss header and opens the key's
-  # description. The lab's outpost never checks in, so its figures read not
-  # reported.
-  - id: platform-health-outpost-worklist
-    path: /web/platform?open=outposts
-    alt: "The outpost table with the Worklist Pull Loss header hovered: its tooltip says the figure is the share of the outpost's worklist pulls the bus refused or the outpost could not read, 0 healthy and 1 an outpost running a stale worklist. The lab's outpost has never checked in, so its figure reads not reported."
-    steps:
-      # Same table as platform-health-outposts: hold until the outpost-silent
-      # alarm has raised, so the row's tone and pill read the same every run (#2291).
-      - action: wait
-        selector: "table >> text=outage"
-        timeout: 60000
-        message: "the outpost-silent alarm never raised, so the liveness pill never read outage"
-      - action: hover
-        selector: "[data-testid=platform-outposts] button[aria-label='Worklist Pull Loss']"
-      - action: wait
-        selector: "[role=tooltip]"
-    mask:
-      - "[data-testid=platform-version] >> xpath=ancestor::div[3]"
-      - "[data-testid=platform-uptime] >> xpath=ancestor::div[3]"
-      - "[data-figure=checkin-age]"
-      - "[data-testid=section-pipeline] [data-testid=section-summary]"
-  # The ingest hop's explainer: what it does, what counts as lost there and
-  # the keys it is read from are the hop's own text; its components column
-  # holds the server's figures once a window lands, so it is masked with the
-  # rows above. It waits for the server's panels, as the shots above do, so the
-  # panel set under the explainer is filled and masked the same way.
-  - id: platform-health-hop
-    path: /web/platform?open=pipeline,server-server
-    steps:
-      - action: wait
-        selector: "[data-testid=server-panel-requests] tr[data-testid=panel-row-http-request-duration-max]:has(button[aria-expanded])"
-        timeout: 150000
-      - action: click
-        selector: "[data-testid=pipeline-hop-ingest]"
-    alt: "Where work is lost on Platform health with the Ingest hop open: what the server's ingest takes in and hands on, what counts as lost there, the three delivery keys it is read from with their descriptions, and its components with their share."
-    mask:
-      - "[data-testid=platform-version] >> xpath=ancestor::div[3]"
-      - "[data-testid=platform-uptime] >> xpath=ancestor::div[3]"
-      - "[data-testid=pipeline] [role=group] >> xpath=.."
-      - "[data-testid=pipeline] ol >> xpath=.."
-      - "[data-testid=pipeline-hop-detail] > div:nth-child(2)"
-      - "[data-testid=section-pipeline] [data-testid=section-summary]"
-      - "[data-testid=server-panels-server] .grid"
-walkthroughs:
-  - id: read-platform-health
-  - id: find-where-work-is-lost
-  - id: watch-an-impaired-device
 ---
 
 Omniglass monitors a fleet, and it is a fleet of its own: a server, a database and the outposts that
@@ -220,13 +98,9 @@ reads 0 while a broken device answers nothing. A hop's loss is work the platform
 
 The path starts at the outpost's spool. The outpost hop's loss by cause (a spool cap, a bus refusal,
 a dropped self-log line, an encode failure) is not drawn here: each batch's ledger carries it, and a
-lab run reads it per kind ([reading the delivery table](/developer/lab/#reading-the-delivery-table)).
+lab run reads it per kind ([reading the delivery table](/developer/lab-measuring/#reading-the-delivery-table)).
 
-:::design[Target design, tracked in #1739]
-The path starts one hop earlier, at the **schedule** hop: whether each run the worklist asks for is
-run. Outposts already write its figures, at the instance `schedule/{kind}` on their own component,
-where its series read; the page draws them as the path's first hop.
-:::
+Outposts write the figures of the **schedule** hop, whether each run the worklist asks for is run, at the instance `schedule/{kind}` on their own component, where its series read. The page does not draw it as a hop.
 
 ## The server panels
 
@@ -318,7 +192,7 @@ one publish turn, and a wait past 5 seconds is refused with `503`, so **Push Lan
 a share of **Push Lane Publishes**, 0 when healthy, and **Push Lane Turn Wait** at the 99th
 percentile and at worst says how close the lane runs to refusing. A refused push minted nothing, so
 it is not on the Ingest hop's figures: this pair is where it shows. The lab reads the same figures as
-the [publish row](/developer/lab/#reading-the-push-lanes-turn) of its delivery table.
+the [publish row](/developer/lab-measuring/#reading-the-push-lanes-turn) of its delivery table.
 
 ### Queues
 
@@ -452,10 +326,6 @@ the locations from the root down that sit beside it. The **State** column is nev
 target due over the window that saw no request); the ones that need a look sort first. A device's name
 opens its drawer on the Simulation page.
 
-:::design[Target design, tracked in #1721]
-The device table also shows what each device answered.
-:::
-
 ### The sliding window
 
 The simulator's and the outpost's counters only grow from the moment each starts, so a total since start
@@ -508,18 +378,12 @@ opens. Tcp retransmits what it loses, and a connect that never completes sent no
 device slows it but opens no gap. The walkthrough below drops an snmp device's packets and watches the
 gap open and clear.
 
-:::design[Target design, tracked in #1722, #1662 and #1723]
-Each outpost reports its own cadence, so the server stops being told it (#1722). An impairment's
-attribution narrows from the outpost to the protocol it touched (#1662). An outpost tallies each dial,
-so a dropped tcp connect opens a gap too (#1723).
-:::
-
 ## From the CLI
 
 `omniglass platform health` reads this page for a terminal or a script: the health values, the open alarms,
 each hop's loss and the end to end, the outposts with loss, and every failure above zero, as one table or
 `--json`, exiting nonzero when the platform is not healthy or a part of it is not visible to the token.
-The [CLI reference](/reference/cli/#omniglass-platform-health) lists its sampling flags.
+The [CLI reference](/reference/cli/platform/#omniglass-platform-health) lists its sampling flags.
 
 The page is one read of the platform view, so `omniglass view platform list` returns the same
 answer: the system health, each server's build and start time with its panel groups (each key's
@@ -553,3 +417,11 @@ open on Platform health read as impaired, then repair it and watch the gap retur
 slides past.
 
 ::walkthrough{#watch-an-impaired-device}
+
+## Limits today
+
+- **The schedule hop is not drawn.** The path starts at the next hop; the schedule hop's figures are written but not shown here. Tracked in [#1739](https://github.com/hyperscaleav/omniglass/issues/1739).
+- **The device table omits answers.** It does not show what each device answered. Tracked in [#1721](https://github.com/hyperscaleav/omniglass/issues/1721).
+- **Cadence is told to the server.** Each outpost does not report its own cadence; the server is told it. Tracked in [#1722](https://github.com/hyperscaleav/omniglass/issues/1722).
+- **Impairment attribution is per outpost.** A gap reads impaired when any device on the outpost is impaired, not by the protocol the impairment touched. Tracked in [#1662](https://github.com/hyperscaleav/omniglass/issues/1662).
+- **A dropped tcp connect opens no gap.** The outpost does not tally each dial, so loss on a tcp connect slows a device without opening a gap. Tracked in [#1723](https://github.com/hyperscaleav/omniglass/issues/1723).

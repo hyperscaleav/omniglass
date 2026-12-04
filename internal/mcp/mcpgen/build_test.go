@@ -200,7 +200,7 @@ func TestRenderGoAndDoc(t *testing.T) {
 			t.Errorf("Go catalog lacks %q:\n%s", want, src)
 		}
 	}
-	doc := string(mcpgen.RenderDoc(defs))
+	doc := renderedDocs(defs)
 	for _, want := range []string{"title: MCP tools", "Do not edit by hand", "## `list-widgets`", "`GET /api/v1/widgets`", "`widget:update`", "| `label` | string | yes | The display label |", "read-only", "destructive"} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("docs page lacks %q:\n%s", want, doc)
@@ -214,8 +214,18 @@ func TestRenderGoAndDoc(t *testing.T) {
 // A description carrying a pipe would split a table row; the page escapes it.
 func TestRenderDocEscapesTableCells(t *testing.T) {
 	doc := strings.Replace(specDoc, `"description": "The display label"`, `"description": "on | off"`, 1)
-	page := string(mcpgen.RenderDoc(build(t, doc)))
+	page := renderedDocs(build(t, doc))
 	if !strings.Contains(page, `on \| off`) {
 		t.Errorf("pipe not escaped:\n%s", page)
 	}
+}
+
+// renderedDocs is every generated docs page, joined, for assertions that do not
+// care which page a fact lands on.
+func renderedDocs(defs []tooldef.Def) string {
+	var b strings.Builder
+	for _, p := range mcpgen.RenderDocs(defs) {
+		b.Write(p.Body)
+	}
+	return b.String()
 }

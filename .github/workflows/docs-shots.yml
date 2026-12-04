@@ -1,7 +1,7 @@
 name: docs-shots
 
 # The docs screenshots are a generated resource declared in each page's
-# `screenshots` frontmatter. Main owns their refresh (#2561); a PR never
+# `screenshots` sidecar (docs/src/content/shots/). Main owns their refresh (#2561); a PR never
 # re-renders an existing shot, because git cannot merge binaries and every merge
 # used to make the other open PRs conflict.
 #
@@ -19,7 +19,7 @@ name: docs-shots
 #   coalesces merges that land close together, and a run whose commit is no
 #   longer the branch head stands down, so the latest main wins.
 #   Nondeterministic regions (v7-uuid text, seed-time stamps) are masked in each
-#   page's frontmatter, so the pinned browser's rasters are byte-stable and the
+#   page's sidecar, so the pinned browser's rasters are byte-stable and the
 #   tolerance is zero (#398, #623); DOCS_SHOTS_MAX_RATIO remains an escape hatch
 #   for unpinned local browsers only.
 
@@ -39,7 +39,7 @@ on:
       - Dockerfile*
       - .github/workflows/docs-shots.yml
   # The recapture runs on main, so its trigger is every input to a capture (#860):
-  # the console (web/**), the pages and their frontmatter (docs/**), the dev seed
+  # the console (web/**), the pages and their sidecars (docs/**), the dev seed
   # fleet the captured console renders, the boot seed and the migrations behind it
   # (a new catalog row moves a count), and what builds the lab image the capture
   # drives (the Makefile, the Dockerfile) and this workflow. The rest of internal/**

@@ -1,12 +1,12 @@
 ---
 title: "Every parent a write names takes the three-way split"
 date: 2026-12-02
-status: "Accepted"
+status: "Folded into [Identity and access](/architecture/identity-access/)"
 summary: "ADR-1343's ruling reaches every same-tier parent reference: a component or system create, the three :renderLabel drafts, and the three :move routes resolve the parent under the write scope first and, on refusal, under the tier's own read scope to pick the refusal. A parent outside read and a parent that does not exist are one 404 on each of those routes; a readable parent outside the write scope is a 403 that names the scope, and a root create no grant admits is a 403 that names what would admit it."
 refs: [1964, 1499, 1343, 627, 3022]
 ---
 
-- **Date:** 2026-12-02 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/#the-three-way-status-split), [API](/architecture/api/)
+- **Date:** 2026-12-02 | **Status:** Folded into [Identity and access](/architecture/identity-access/) | **Pages:** [identity and access](/architecture/identity-access/#the-three-way-status-split), [API](/architecture/api/)
 - **Decision:** (#1964, #1499)
   1. **One resolver for every same-tier parent.** `resolveCreateParentRef`
      (`internal/storage/scopedcrud.go`) is ADR-1343's `resolveCreateParent` made generic: under the
@@ -45,7 +45,7 @@ refs: [1964, 1499, 1343, 627, 3022]
 - **Amended (#3008):** the `:checkName` advisories now resolve their parent, and a component's or
   system's location, within read, so an unreadable reference answers as a missing one; their
   availability stays bucket-wide
-  ([ADR-3008](/architecture/decisions/#adr-3008-a-checkname-advisory-resolves-its-reference-within-read)).
+  ([ADR-3008](/architecture/decisions/adr-3008/)).
 - **Amended (#3040):** the split reaches every write that resolves a reference on another tier: a
   member or occupant a removal, re-default, unassign or swap reaches, and a secret's or variable's
-  owner on create ([ADR-3040](#adr-3040-a-refusal-answers-a-row-outside-read-as-it-answers-no-row)).
+  owner on create ([ADR-3040](/architecture/decisions/adr-3040/)).

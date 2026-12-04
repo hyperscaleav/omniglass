@@ -49,9 +49,7 @@ var uuidAllowed = map[string]string{}
 
 // uuidGenerated are the docs pages a generator writes, excused because their
 // text is the code's own.
-var uuidGenerated = map[string]bool{
-	filepath.Join("reference", "cli", "index.md"): true,
-}
+var uuidGenerated = map[string]bool{}
 
 // DemoRoot is where the committed demo scripts live, relative to this package.
 var DemoRoot = filepath.Join("..", "..", "scripts", "demo")
@@ -74,7 +72,7 @@ func scanUUIDs(line string) []string {
 func ScanHardCodedUUIDs() ([]Finding, error) {
 	var findings []Finding
 	err := walkDocs(func(rel, content string) error {
-		if uuidGenerated[rel] || isFragmentFile(rel) {
+		if uuidGenerated[rel] || isGeneratedCLIPage(rel) || isFragmentFile(rel) {
 			return nil
 		}
 		if _, ok := uuidAllowed[rel]; ok {

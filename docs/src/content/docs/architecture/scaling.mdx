@@ -3,9 +3,6 @@ title: Scaling and deployment
 description: "How Omniglass scales: one binary in two run modes, an embedded bus, ingest lanes that land a batch per tick, the figures that say when to scale up or out, what a driver costs an outpost, and per-deployment tenancy."
 sidebar:
   order: 63
-  badge:
-    text: Partial
-    variant: note
 ---
 
 import DriverCost from '../../../components/DriverCost.astro';
@@ -33,14 +30,9 @@ database, outposts talk to the server only over the bus). It runs two ways:
 `omniglass migrate` applies the schema, and the server's boot refuses a schema newer than it knows.
 A release ships as binaries for each platform, a multi-arch container image and a Helm chart.
 
-Until embedded Postgres lands, the one-command way to run everything on a laptop is the
+The one-command way to run everything on a laptop is the
 [lab](/developer/lab/): Postgres, the server and an outpost with a simulated fleet, as containers. It
 is a place to learn, not a deployment: its data is disposable and its sign-in well known.
-
-:::design[Embedded Postgres, tracked in #19]
-The server brings Postgres up in process as a managed subprocess, a real Postgres rather than SQLite,
-so one container with no external setup is a complete install.
-:::
 
 ## Coordination: the bus moves, Postgres remembers
 
@@ -51,15 +43,9 @@ commands are queued to it. Postgres is never used as a message bus.
 The ingest stream is consumed in **lanes**: each outpost's batches are filed under a partition of its
 name, and each partition is a durable consumer with one batch in flight, so an outpost's batches land
 in the order it sent them while the partitions land side by side
-([ADR-1896](/architecture/decisions/#adr-1896-ingest-lands-on-a-lane-per-partition-of-the-nodes-name-in-order-per-node)).
+([ADR-1896](/architecture/decisions/adr-1896/)).
 There are four by default, `OMNIGLASS_INGEST_PARTITIONS` sets from 1 to 64, and each lane confines
 and persists inline.
-
-:::design[The two-lane data plane, tracked in #2611]
-Samples move on a data lane to a persistence consumer and a rule engine consumer, and every row born
-in a Postgres transaction is fanned onto the bus by a leader-elected CDC publisher reading the WAL
-([messaging](/architecture/messaging/#two-lanes-one-bus)).
-:::
 
 ## Ingest: one batch per tick
 
@@ -67,7 +53,7 @@ What an outpost costs the server is set by how many transactions its telemetry m
 sample count. An outpost publishes **one batch a tick**, a group per task
 ([outposts](/architecture/outposts/#delivery-a-batch-lands-once)), and the batch lands in one
 transaction under its receipt
-([ADR-0311](/architecture/decisions/#adr-0311-a-telemetry-batch-lands-once-in-one-transaction-under-its-receipt)).
+([ADR-0311](/architecture/decisions/adr-0311/)).
 That transaction costs a fixed dozen or so statements, plus a term for each series the batch carries
 twice, each judged sample that fires a rule, each settled targeted property, and each conduit group
 carrying identified samples; with none of those, a batch of one group and a batch of fifty cost the
@@ -78,21 +64,21 @@ same ([storage](/architecture/storage/#ingest-lands-a-batch-in-one-transaction))
 | Samples per batch | 40 or more |
 | Statements per sample | about 0.5 |
 | Batches a second, all outposts | 18 or fewer (one flush a second per outpost) |
-| Receipts a day | under 1.2 GiB ([ADR-1699](/architecture/decisions/#adr-1699-the-receipt-packs-its-accounting-and-its-target-is-12-gib-a-day)) |
+| Receipts a day | under 1.2 GiB ([ADR-1699](/architecture/decisions/adr-1699/)) |
 | Ingest lag p99 | under 5 s |
 
 These are targets. `omniglass lab measure` prints the measured figures for a scale lab (batches,
 samples per batch, receipts a day, WAL bytes a sample, the ingest lag percentiles, redeliveries, and
-each lane's busy fraction) ([measuring a scale lab](/developer/lab/#measuring-a-scale-lab)). A figure
+each lane's busy fraction) ([measuring a scale lab](/developer/lab-measuring/#measuring-a-scale-lab)). A figure
 is always quoted with the scenario and size it was read at and compares only with the same: every
 measured lab level runs the `corporate` scenario, at 20, 300, 1,000 or 3,000 systems
-([which fleet each level measures](/developer/lab/#which-fleet-each-level-measures)).
+([which fleet each level measures](/developer/lab-scale/#which-fleet-each-level-measures)).
 
 A faster lane is a win only if it still lands everything, so the same run reads every telemetry
 kind's **loss ratio** across the outpost hop and the ingest hop, `(in - out) / in` with 0 healthy,
 from the accounting each batch carries on its receipt
 ([messaging](/architecture/messaging/#accounting-every-item-the-loss-ratio)). The
-[perf gate](/developer/lab/#checking-against-the-baseline) fails a run with any loss above 0, naming
+[perf gate](/developer/lab-measuring/#checking-against-the-baseline) fails a run with any loss above 0, naming
 the kind, the hop and the cause. The accounting packs into integer arrays on the receipt rather than
 new rows, and receipts are pruned at a day, so their size is a standing table of about 1 GiB a day at
 the rate above, about 1% of the metric table the same fleet writes.
@@ -118,7 +104,7 @@ Read them together:
 - **The lag is not the server's.** `ingest-lag` high while the lanes are idle and the backlog near 0:
   samples arrive late (a spool replaying after an outage, a slow WAN) or the outpost's clock is
   behind. The lag is commit time minus the sample's timestamp, two clocks subtracted
-  ([ADR-1628](/architecture/decisions/#adr-1628-ingest-lag-is-the-commit-time-minus-the-sample-ts-read-on-the-server)).
+  ([ADR-1628](/architecture/decisions/adr-1628/)).
 - **A tick is the ceiling.** `calc-pending-depth` growing while `calc-pass-duration` nears its
   interval, or `outbox-due-age` growing: that tick, not ingest, has fallen behind.
 
@@ -129,9 +115,9 @@ The seeded `ingest-lag-high` rule opens a warning alarm on the server's componen
 
 An outpost's size is the sum of what its tasks cost it, and that differs by driver: parsing a large
 JSON answer, walking an SNMP table and asking a held session a short question are different work. The
-lab's [driver cost sweep](/developer/lab/#measuring-each-drivers-cost) measures each shipped driver
+lab's [driver cost sweep](/developer/lab-measuring/#measuring-each-drivers-cost) measures each shipped driver
 on an outpost with no simulator in its process, and `make gen` renders the result below
-([ADR-1871](/architecture/decisions/#adr-1871-a-drivers-cost-is-a-slope-on-a-node-of-its-own-committed-and-rendered)).
+([ADR-1871](/architecture/decisions/adr-1871/)).
 
 - **By kind and interval.** The first table rolls drivers up by the transport they speak at a poll
   interval. A run costs what its kind costs whatever its interval, so **millicores per task** at an
@@ -179,17 +165,10 @@ Configuration comes in two tiers:
 
 ## Horizontal scale and high availability
 
-Today one server process owns the bus and the background loops: the Helm chart runs it with the
+One server process owns the bus and the background loops: the Helm chart runs it with the
 `Recreate` strategy so two never share the JetStream store. The outposts scale out freely, one or
 many per site, and the edge rides out a WAN outage on its own spool. Postgres high availability is the
 database's concern (a managed cluster, an operator).
-
-:::design[More than one server, tracked in #2617]
-Several servers run against one database and one bus: the API is stateless behind a load balancer,
-the bus is a JetStream cluster, and each singleton (the background loops, the worklist and heartbeat
-consumers) runs on one replica at a time and moves on failure, so the server tier has no single point
-of failure. The clock's lease is #419.
-:::
 
 ## Multi-tenancy: per database, per account, per deployment
 
@@ -197,7 +176,7 @@ Tenant isolation is physical, not a row predicate: a tenant is **one database an
 There is no `tenant_id` column anywhere and nothing shared to reach across, so the data model stays
 single-tenant in shape and multi-tenancy lives in orchestration.
 
-:::design[A NATS account per tenant, tracked in #529]
-Where tenants share a NATS cluster, each is one NATS account, so per-database isolation (storage) and
-per-account isolation (the bus) are the same boundary.
-:::
+## Limits today
+
+- **Embedded Postgres.** The server does not bring Postgres up itself: every install points at an external Postgres, and the lab runs one as a container. Tracked in [#19](https://github.com/hyperscaleav/omniglass/issues/19).
+- **One server.** A single server process owns the bus and the background loops, so the server tier has a single point of failure and the API is not load balanced across replicas. Tracked in [#2617](https://github.com/hyperscaleav/omniglass/issues/2617) and [#419](https://github.com/hyperscaleav/omniglass/issues/419).

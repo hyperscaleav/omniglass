@@ -16,10 +16,10 @@ refs: [1273, 1265, 822]
   **Amended (#1634):** a probe runs on the dispatcher's own timer, not a heartbeat tick, so item 2's
   half-heartbeat tolerance retires; `--probe-every` defaults to 30s and `0` is refused, so no probe
   runs on every check-in, and the walkthrough lab of item 4 probes every 2s by its own flag
-  ([ADR-1634](/architecture/decisions/#adr-1634-each-poll-and-probe-runs-on-its-own-interval-from-a-dispatcher-of-its-own)).
+  ([ADR-1634](/architecture/decisions/adr-1634/)).
 - **Context:** #1273 began as named cadence profiles. Measuring the lab found that `--poll` is only the simulator's re-pull and that driver polls already honor their own `schedule.every`; the lab's row rate came from reachability probes, which ran on every heartbeat tick. Decoupling the probe from the heartbeat answers the profiles' question with one number, and a learner's lab writes about a fifth of its former probe rows (the probe metrics: `icmp-reachable`, `tcp-*`, `snmp-response-time`, `http-response-time`, `tls-*`).
 - **Not chosen:**
   - **Named profiles** (`lab`, `default`, `hosted`). Sugar over two numbers no deployment yet needs; a later need can add them over the flags.
   - **A slower heartbeat for the lab.** It would slow every change reaching the node, the lab's reason for 2s.
   - **Probing every 10s in the recorder's lab too.** It would put the alarm walkthrough at risk of its budget on every recording.
-- **Amended (#1637):** the probe interval rounded to the heartbeat was a step, not the target: a probe runs on its own interval at a stable phase, with no heartbeat rounding and no half-heartbeat tolerance, and its verdict feeds the endpoint gate every lane consults (#1634, [ADR-1637](/architecture/decisions/#adr-1637-a-node-runs-each-kind-of-work-on-its-own-timer-and-pool-one-request-per-endpoint-at-a-time)).
+- **Amended (#1637):** the probe interval rounded to the heartbeat was a step, not the target: a probe runs on its own interval at a stable phase, with no heartbeat rounding and no half-heartbeat tolerance, and its verdict feeds the endpoint gate every lane consults (#1634, [ADR-1637](/architecture/decisions/adr-1637/)).

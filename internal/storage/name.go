@@ -29,7 +29,7 @@ import (
 // escaping (a DNS label and an email localpart too, for a segment that also fits
 // the 63-octet ceiling and does not end in the hyphen this rule alone permits), is
 // recorded in
-// [ADR-0089](https://docs.omniglass.hyperscaleav.com/architecture/decisions/#adr-0089-a-uuid-is-the-address-a-dotted-path-is-a-positional-lookup),
+// [ADR-0089](https://docs.omniglass.hyperscaleav.com/architecture/decisions/adr-0089/),
 // not restated here.
 
 // ErrInvalidEntityName is returned when a proposed name does not match the entity

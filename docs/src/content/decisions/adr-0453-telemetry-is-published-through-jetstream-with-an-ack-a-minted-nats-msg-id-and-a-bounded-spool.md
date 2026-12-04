@@ -24,7 +24,7 @@ refs: [453, 454, 430, 426]
   3. **The stream remembers an id for five minutes** (`Duplicates` on `OG_TELEMETRY`): a retry inside
      it (the next tick, the route's retry) is answered with the first copy's ack and stored once. A
      retry past it is stored again and held by the receipt
-     ([ADR-0311](#adr-0311-a-telemetry-batch-lands-once-in-one-transaction-under-its-receipt)), so the
+     ([ADR-0311](/architecture/decisions/adr-0311/)), so the
      window saves work and the receipt is the guarantee. The consumer double-acks, and a lost ack
      costs only a redelivery the receipt turns into a no-op.
   4. **The node spools what the stream has not acked.** Every node telemetry publish goes through a
@@ -48,7 +48,7 @@ refs: [453, 454, 430, 426]
      later batch never lands ahead of an earlier one that failed. That order is what the property
      lane's transition guard, which compares a value with its series' latest, relies on, with the
      consumer keeping one batch in flight on the other side
-     ([ADR-0311](#adr-0311-a-telemetry-batch-lands-once-in-one-transaction-under-its-receipt) point
+     ([ADR-0311](/architecture/decisions/adr-0311/) point
      3). One residual is stated: a stream that refuses one batch and takes the next (at the server's
      JetStream storage limit, should the consumer free space inside a window) could store them out
      of order; `OG_TELEMETRY` sets no limits of its own. The

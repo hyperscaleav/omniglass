@@ -12,12 +12,12 @@ refs: [555, 825, 827, 1188]
      `/drivers/{namespace}/{id}:rename`, `/products/{namespace}/{id}:rename`, `/standards/{namespace}/{id}:rename`, and
      `/location-types/{namespace}/{id}:rename` take `{"name": "<new>"}` and answer the row as its `GET` reads it.
      The issue proposed a name field on each registry's patch struct, which
-     [ADR-0076](#adr-0076-a-renameable-human-typed-identifier-stays-in-the-url-and-the-write-returns-the-uuid)
+     [ADR-0076](/architecture/decisions/adr-0076/)
      had already ruled out for every renameable name (a rename is a custom method gated by
      `<resource>:rename`, not a field write), and which a component, system, location and principal
      group follow; the registries now follow it too, because a rename is a different act from an
      edit. Nothing inside the platform moves, since every foreign key holds the uuid
-     ([ADR-0062](#adr-0062-a-registry-takes-a-uuid-primary-key-and-a-renameable-handle)), but
+     ([ADR-0062](/architecture/decisions/adr-0062/)), but
      everything typed outside it (a script, a bookmark, an integration's config) stops resolving.
   2. **Its own permission.** Each is gated by `<registry>:rename`, which the admin role carries beside
      the registry's create, update and delete, so a role can be given edits without the act that

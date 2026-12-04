@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"os"
+	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"testing"
 
@@ -24,7 +26,7 @@ func TestTheReferenceIgnoresTheCallersEnvironment(t *testing.T) {
 	for _, v := range config.Registry {
 		t.Setenv(v.Key, "")
 	}
-	clean := reference(cli.Root("(version)"))
+	clean := joined(reference(cli.Root("(version)")))
 
 	sentinels := map[string]string{}
 	for _, v := range config.Registry {
@@ -32,7 +34,7 @@ func TestTheReferenceIgnoresTheCallersEnvironment(t *testing.T) {
 		sentinels[v.Key] = val
 		t.Setenv(v.Key, val)
 	}
-	dirty := reference(cli.Root("(version)"))
+	dirty := joined(reference(cli.Root("(version)")))
 
 	for k, v := range sentinels {
 		if bytes.Contains(dirty, []byte(v)) {
@@ -57,12 +59,18 @@ var bearerShape = regexp.MustCompile(`ogp_[0-9a-f]{8}_[A-Za-z0-9_-]{32}`)
 // TestTheCommittedReferenceCarriesNoToken checks the page as committed, the
 // one the docs site publishes, for anything shaped like a bearer token.
 func TestTheCommittedReferenceCarriesNoToken(t *testing.T) {
-	page, err := os.ReadFile("../../" + dst)
-	if err != nil {
-		t.Fatalf("read the committed reference: %v", err)
+	files, err := filepath.Glob("../../" + dir + "/*.md")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no committed reference pages under %s: %v", dir, err)
 	}
-	if m := bearerShape.Find(page); m != nil {
-		t.Errorf("%s carries a bearer token (%s...); regenerate it with no token exported", dst, m[:12])
+	for _, f := range files {
+		page, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatalf("read the committed reference: %v", err)
+		}
+		if m := bearerShape.Find(page); m != nil {
+			t.Errorf("%s carries a bearer token (%s...); regenerate it with no token exported", f, m[:12])
+		}
 	}
 }
 
@@ -76,11 +84,50 @@ func TestARunnableGroupKeepsItsArguments(t *testing.T) {
 	get.AddCommand(&cobra.Command{Use: "observation", RunE: func(*cobra.Command, []string) error { return nil }})
 	root.AddCommand(get)
 
-	page := string(reference(root))
+	page := string(joined(reference(root)))
 	if !strings.Contains(page, "```\nomniglass simulation <name>") {
 		t.Errorf("the runnable group's usage line lost its argument:\n%s", page)
 	}
 	if strings.Contains(page, "[command]") {
 		t.Errorf("a usage line names [command]:\n%s", page)
+	}
+}
+
+// joined is every page in name order, for assertions that do not care which
+// page a fact lands on.
+func joined(pages map[string][]byte) []byte {
+	var names []string
+	for n := range pages {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	var b bytes.Buffer
+	for _, n := range names {
+		b.Write(pages[n])
+	}
+	return b.Bytes()
+}
+
+// Every top-level command gets its own page, the index lists them, and the
+// old-anchor script knows each group.
+func TestEachTopLevelCommandHasAPage(t *testing.T) {
+	root := &cobra.Command{Use: "omniglass"}
+	for _, n := range []string{"alpha", "beta-gamma"} {
+		g := &cobra.Command{Use: n, Short: "the " + n + " group"}
+		g.AddCommand(&cobra.Command{Use: "list", Short: "List it", RunE: func(*cobra.Command, []string) error { return nil }})
+		root.AddCommand(g)
+	}
+	pages := reference(root)
+	for _, n := range []string{"alpha", "beta-gamma"} {
+		p := string(pages[n+".md"])
+		if !strings.Contains(p, "## `omniglass "+n+"`") || !strings.Contains(p, "### `omniglass "+n+" list`") {
+			t.Errorf("%s page lacks its command tree:\n%s", n, p)
+		}
+		if !strings.Contains(string(pages["index.md"]), "(/reference/cli/"+n+"/)") || !strings.Contains(string(pages["index.md"]), `"`+n+`"`) {
+			t.Errorf("the index does not list or redirect %s", n)
+		}
+	}
+	if strings.Contains(string(pages["alpha.md"]), "beta-gamma") {
+		t.Error("a page carries another group's commands")
 	}
 }
