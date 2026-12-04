@@ -354,11 +354,13 @@ func TestTheStateReadSumsTheSpansWholeCompactedHours(t *testing.T) {
 
 // TestThePropertyPruneWaitsForTheStateRollup: once the rollup has a mark, the
 // property lane's prune never removes a transition of an hour it has not
-// closed, so a short window cannot cost an hour its fold.
+// closed, so a short window cannot cost an hour its fold: it prunes as if its
+// cutoff were the mark, keeping the newest transition at or before it.
 func TestThePropertyPruneWaitsForTheStateRollup(t *testing.T) {
 	t.Parallel()
 	f := newPruneFixtureAt(t, stateClock)
 	f.compactStates()
+	f.state(stateTarget.Add(-3*time.Hour), "observed", "standby")
 	f.state(stateTarget.Add(-2*time.Hour), "observed", "on")
 	f.state(stateTarget.Add(2*time.Hour), "observed", "off")
 	f.state(stateTarget.Add(3*time.Hour), "observed", "on")
@@ -366,7 +368,7 @@ func TestThePropertyPruneWaitsForTheStateRollup(t *testing.T) {
 	if _, err := f.gw.PruneSamples(f.ctx, "property", stateClock, 1000); err != nil {
 		t.Fatal(err)
 	}
-	if got := scalar(t, f.conn, `select string_agg(value #>> '{}', ',' order by ts) from property`); got != "off,on,off" {
-		t.Errorf("after the prune the transitions are %s, want only the closed hour's gone", got)
+	if got := scalar(t, f.conn, `select string_agg(value #>> '{}', ',' order by ts) from property`); got != "on,off,on,off" {
+		t.Errorf("after the prune the transitions are %s, want only the closed hours' older than the newest before the mark gone", got)
 	}
 }
