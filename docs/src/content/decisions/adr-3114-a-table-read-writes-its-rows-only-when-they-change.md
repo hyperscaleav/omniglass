@@ -24,8 +24,8 @@ refs: [3114, 2877, 2886, 2887, 2888, 2891, 2865]
   2. **Kept the column, derived on read, over a nullable column.** Nulling a live row's stamp would
      need a backfill of every live row and a dropped constraint for no reader's gain: both shapes
      need the table's `read_at` beside the row. The cost is that a live row's raw column is the time
-     it last became live, so a reader must never take it as last seen; the expression is the one
-     way in.
+     it last became live (left as it was, never restamped), so a reader must never take it as last
+     seen; the expression is the one way in.
   3. **One batch, three statements.** A landing batch records its table reads in at most three
      statements whatever it carries: one for its complete reads (the `table_read` upserts, the rows
      new to their tables, the rows back, and the live rows a read lacks marked missing, all one
@@ -34,7 +34,11 @@ refs: [3114, 2877, 2886, 2887, 2888, 2891, 2865]
      table already stale is not rewritten), and one for the alarm hold lines of the components
      read, judged on the batch's final state. A live row a read saw is not written or locked.
      Of two complete reads of one table in a batch the later stands, as before.
-  4. **Identified tables are untouched.** An identified table
+  4. **Why batching the restamp alone is not enough.** One `UPDATE` over every observed row would
+     cut the statements but not the writes: Postgres writes a new row version (and leaves a dead
+     one) for every row an update changes, so the cost is the rows changed, not the statements
+     issued. Only not changing the row removes it, which is why last seen moves to the table.
+  5. **Identified tables are untouched.** An identified table
      ([ADR-2865](#adr-2865-the-ucc-platform-answers-the-real-room-and-device-shapes) point 3)
      accounts for no complete read, so it has no `table_read` or `table_instance` rows for this to
      change; its follow-up is #3076.
