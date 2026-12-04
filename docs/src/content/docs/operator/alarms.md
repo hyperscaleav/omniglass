@@ -131,6 +131,12 @@ omniglass component alarm snooze display-1 <alarm-id> --duration 1h
 omniglass component alarm unsnooze display-1 <alarm-id>
 ```
 
+Over the CLI or the API a snooze takes any duration from `1m` to `7d`, run from now; longer is refused
+(a 422), since that is a maintenance window or a paused rule. It may be set from any row of the alarm,
+a cleared one included (silencing one that has just cleared is the usual case for a flapping alarm), and
+is not ended by a clear. Snoozing again replaces the deadline; unsnoozing an alarm that is not snoozed
+changes nothing and is not an error.
+
 ### Reading an alarm's timeline
 
 The **clock** button on an alarm row (in the **Why** strip at the top of a component's or a system's
@@ -205,6 +211,8 @@ reading **consequence of switch-1** (a link to the switch). Nothing is lost: eac
 alarm with its own timeline, acknowledgement and snooze. What the dependency changes is who is told: a
 consequence's raise is never sent on its own, so the switch pages once, and its timeline shows its
 notification as **held back** (suppression by design: written, never sent, because it is a consequential alarm).
+A consequence whose root is not on the page (filtered out, or past the rows loaded) lists after every
+root, naming its root as far as you may see it.
 
 Deal with the parent first. When the switch's alarm clears, a consequence whose device came back with it
 closes quietly. One still failing once its rule's own sustain has run since the switch came back is

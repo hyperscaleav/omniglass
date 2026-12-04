@@ -99,6 +99,7 @@ omniglass auth me action-rule test my-boardroom --when 'severity_rank >= 50'
 component you can read at the moment it is raised or cleared, so it can never tell you about
 something your grants do not show you, even with a `when` of `true`. Subscribing takes
 `notification:subscribe`, which every viewer has unless an admin's custom role withholds it.
+A person owns at most 50 subscriptions.
 
 ## Opt out of a group page
 
@@ -111,4 +112,5 @@ omniglass action-rule optIn weekly-digest
 ```
 
 A rule that does not allow it refuses (an on-call page usually should not be opted out of), and a
-rule that names you directly still tells you.
+rule that names you directly still tells you. A rule allows it only when an admin says so (it is off by default), and
+an admin turning it off again withdraws every opt-out from that rule.

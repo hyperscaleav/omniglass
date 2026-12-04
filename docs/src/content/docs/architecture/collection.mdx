@@ -225,18 +225,8 @@ room, one post naming two. A poll or a listener may declare two fields for it
   declared `instance` field or its index ([the driver spec](/developer/driver-spec/), #2886).
 - **`identity`**: a match `key` (a registered property type such as `ucc-room-id`) and the extract
   that reads its value off each record. The value is trimmed and bounded (non-empty, at most 256
-  bytes, no control character), or it is a fault.
-
-```yaml
-polls:
-  - name: rooms
-    schedule: { every: 30s }
-    request: { path: /rooms }                       # {"rooms":[{"id":"r1","state":"in-call"}, ...]}
-    records: rooms
-    identity: { key: ucc-room-id, extract: { jsonpath: id } }
-    emits:
-      - { name: call-state, extract: { jsonpath: state } }   # one per room, each naming its room
-```
+  bytes, no control character), or it is a fault. The authoring view, with an example, is on
+[records and identity](/admin/drivers/#records-and-identity-one-answer-about-many-owners).
 
 Every sample a record yields carries its identity on the wire. A record whose identity misses lands
 nothing, and record faults collapse to one per kind per run, so a renamed id field is one fault rather
@@ -246,18 +236,16 @@ is a claim, never an owner: only the conduit's bindings turn it into one
 
 ### An snmp poll walks a table
 
-An snmp poll reads a table by declaring **`walk`** on its request: the column OIDs of one table, which
-the outpost walks by GETBULK (v2c) from each column to the end of its subtree, a declared
-`max_repetitions` per request ([the driver spec](/developer/driver-spec/), #2853). Each row the walk
-finds is an instance of every emit reading a column, named by the poll's `instance: { oid: <column> }`
-(ifName) else by its OID index, by the same rules a JSON table's rows take. Three bounds hold a walk:
-the end of its subtree, its row cap (`max_rows`, 10,000 by default and 100,000 at most) and the
-poll's timeout, which covers the whole walk. A walk past its cap lands the rows read before it and
-faults naming the cap; a walk past its timeout is a fault naming the column, never an empty table; and
-only a walk that reached the end of every column says which rows exist. Every request counts on the
-outpost's request tally, and a walk never runs beside a still-running walk of the same endpoint: it
-waits for it, or ends with its own poll. A `get` beside the `walk` is a second read in the same task,
-each landing or faulting on its own.
+An snmp poll reads a table by declaring **`walk`** on its request; how a driver author declares one,
+with its row cap and what a walk past it or past its timeout lands, is on
+[tables over SNMP](/admin/drivers/#tables-over-snmp-walk), and the field list on
+[the driver spec](/developer/driver-spec/) (#2853). The outpost walks each column by GETBULK (v2c)
+from the column to the end of its subtree, a declared `max_repetitions` per request, under one
+timeout that covers the whole walk. Each row it finds is an instance of every emit reading a column,
+by the same rules a JSON table's rows take, and only a walk that reached the end of every column says
+which rows exist, which is what lets a row go missing. Every request counts on the outpost's request
+tally, and a walk never runs beside a still-running walk of the same endpoint: it waits for it, or
+ends with its own poll.
 
 ## Sessions
 
@@ -354,16 +342,15 @@ driver's login, a pin), an operator retries it (`POST /endpoints/{endpoint}:retr
 five minutes). An unrelated edit, such as a label, moves nothing. Each transition also lands
 `session-reason`, so an event rule can alarm on it.
 
-**In the console**, the component's reachability read carries each endpoint's latest `session-state`
-and reason, aged by the endpoint's `last_seen`, and a rejected endpoint offers **Retry**. A refused
-changed key names both the pinned and the offered key and offers **Trust this key**, a `:retry` the
-server refuses (409) unless the refusal on record still names that key
-([ADR-0159](/architecture/decisions/#adr-0159-a-refused-keys-evidence-rides-its-gate-and-trusting-a-key-is-checked-against-the-one-offered)).
-An endpoint holding no session shows the same notice from its gate's reason
+What the console shows of all this (the session pill and its reason, **Retry**, **Trust this key**,
+and why an endpoint has no reachability yet) is taught on
+[held sessions](/operator/collection/#held-sessions). **Trust this key** is a `:retry` carrying the
+offered key, which the server refuses (409) unless the refusal on record still names that key
+([ADR-0159](/architecture/decisions/#adr-0159-a-refused-keys-evidence-rides-its-gate-and-trusting-a-key-is-checked-against-the-one-offered)),
+and an endpoint holding no session reads the same notice from its gate's reason
 ([ADR-1110](/architecture/decisions/#adr-1110-a-gate-says-why-it-holds-and-the-console-shows-it-whatever-met-the-refusal)).
-An endpoint with no reachability yet says why in a derived `pending` field: `no-outpost` (nothing will
-probe it until one is assigned) or `awaiting-probe`. The
-[collection guide](/operator/collection/#held-sessions) teaches all of it.
+Why an endpoint has no reachability yet is a derived `pending` field, never stored: `no-outpost` or
+`awaiting-probe`.
 
 ## The connection fingerprint and the layered gate
 
@@ -483,17 +470,16 @@ Three routes let an author, human or agent, build a driver against the real devi
 a schedule
 ([ADR-1163](/architecture/decisions/#adr-1163-a-poll-runs-once-on-demand-through-its-node-as-a-preview-that-stores-nothing-or-a-run-now-that-lands)):
 
-- **Validate** (`POST /drivers:validate`, `driver:read`) checks a spec by the rules a save applies,
-  names every fault it can on the function it is in, and writes nothing.
+- **Validate** (`POST /drivers:validate`, `driver:read`) checks a spec by the rules a save applies
+  and writes nothing.
 - **Preview** (`POST /drivers:preview`, `driver:preview`) runs a stored or unsaved spec's polls
-  **once** through a named outpost and answers with each sample (and its identity), each emit that did
-  not locate, and a masked excerpt of the raw answer. **Nothing is stored.** A secret input must be one
-  the caller may bind (`secret:bind`), and each secret used is audited. A poll that rides a held
-  session or a udp socket needs an endpoint, so it is attached and run now instead.
+  **once** through a named outpost and **stores nothing**; each secret it uses is audited.
 - **Run now** (`POST /endpoints/{endpoint}/polls/{poll}:run`, `endpoint:run`) runs one of an attached
-  endpoint's polls outside its schedule and **lands** what it reads. A gated endpoint refuses with the
-  gate's reason, and nothing is sent.
+  endpoint's polls outside its schedule and **lands** what it reads.
 
+What each answers, and when each is refused, is on
+[check, preview, and run a poll now](/admin/drivers/#check-preview-and-run-a-poll-now) and
+[test a poll now](/operator/collection/#test-a-poll-now).
 Preview and run now share one primitive, the on-demand outpost run
 ([outposts](/architecture/outposts/#on-demand-runs-asked-answered-once)). A poll's request may be a
 `POST` or any line, so a preview reaches the device as a command does. Both hold a request open while
