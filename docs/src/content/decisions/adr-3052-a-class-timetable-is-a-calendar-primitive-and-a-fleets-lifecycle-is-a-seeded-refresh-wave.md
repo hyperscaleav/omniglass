@@ -33,9 +33,14 @@ refs: [3052, 2314, 2757, 2863, 2934]
      carry them. A kept lab keeps its components' dates, so its fleet ages with the calendar, and a
      component with no install date (a seed stopped part way) is dated on the next run. A scenario
      without the block seeds no dates.
-  3. **A building is a role.** A scene names a building as `<archetype>@<building>`, the place a grant
+  3. **Every size holds the breadth.** The university's fewest sites are three, so the learner's 20
+     systems are the main campus (most of the rooms), a satellite campus and a research station, each
+     growing with the size (the architect's ruling on #3052); its standards are the catalog's
+     templates as they stand, so a classroom is the template's display, wireless microphone and touch
+     panel.
+  4. **A building is a role.** A scene names a building as `<archetype>@<building>`, the place a grant
      scoped to one college's subtree is given on; it names a place, so nothing follows it.
-  4. **A learner's lab carries its scenario's own scene**: `training` on `corporate`, `campus` on
+  5. **A learner's lab carries its scenario's own scene**: `training` on `corporate`, `campus` on
      `university`, one map (`lab.SceneFor`), so `lab run --scenario university` needs no `--scene`.
 - **Context:** The university needed teaching spaces that book by period and go quiet between terms,
   which 15, 30 and 60-minute slots every day cannot show, and refresh planning needed dates on every

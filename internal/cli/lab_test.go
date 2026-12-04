@@ -127,14 +127,15 @@ func TestLabRunScenarioPlan(t *testing.T) {
 }
 
 // The university's --plan (#3052) resolves at the learner's size with no
-// --systems (the main campus alone, with its own campus scene) and at 1,000,
+// --systems (the main campus, a satellite and a station, with its own campus
+// scene) and at 1,000,
 // printing its refresh wave; another scenario's scene is refused.
 func TestLabRunUniversityPlan(t *testing.T) {
 	for _, tc := range []struct {
 		args []string
 		want []string
 	}{
-		{[]string{"--scenario", "university", "--plan"}, []string{"scenario university (University): 20 systems", "across 1 sites", "REFRESH WAVE", "main "}},
+		{[]string{"--scenario", "university", "--plan"}, []string{"scenario university (University): 20 systems", "across 3 sites", "REFRESH WAVE", "main ", "satellite-01", "station-01"}},
 		{[]string{"--scenario", "university", "--systems", "1000", "--plan"}, []string{"1000 systems", "across 9 sites", "satellite-04", "station-04", "REFRESH WAVE"}},
 	} {
 		var out strings.Builder

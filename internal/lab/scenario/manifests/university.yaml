@@ -1,6 +1,6 @@
 # The university vertical (#3052, epic #2314): one main campus whose
 # buildings are its colleges and shared facilities, plus satellite campuses and
-# research and extension stations as the size calls for them (1 to 9 sites).
+# research and extension stations as the size calls for them (3 to 9 sites).
 # Teaching spaces are the bulk of every size and book by a class timetable;
 # study rooms take walk-ins into the evening; the event spaces follow the
 # corporate conference room's knobs; lobby signage stands in the halls. Every
@@ -22,12 +22,13 @@ description: >-
   rooms booked by a class timetable, library study rooms, event spaces and
   lobby signage.
 
-# 20 systems (and up to 312) is the main campus alone; the first satellite
-# campus appears from 313 systems and the first station from 338; from 488
-# systems the university is at its 9 sites and the sites grow instead, the
-# main campus holding about three in every five systems.
+# Every size holds the breadth: the main campus, a satellite campus and a
+# research station (the fewest sites), the main campus holding most of the
+# rooms (16 of 20 at the learner's size), each growing with the size; more
+# satellites and stations join past the main campus's typical 300 systems, up
+# to 9 sites, and from there the sites grow instead.
 sites:
-  min: 1
+  min: 3
   max: 9
 
 standards:
@@ -136,11 +137,11 @@ archetypes:
     headquarters: true
     typical_systems: 300
     buildings:
-      - { name: engineering, floors: 4 }
-      - { name: arts-and-sciences, floors: 4 }
-      - { name: business, floors: 3 }
+      - { name: engineering, floors: 3 }
+      - { name: arts-and-sciences, floors: 3 }
+      - { name: business, floors: 2 }
       - { name: law, floors: 2 }
-      - { name: library, floors: 3 }
+      - { name: library, floors: 2 }
       - { name: student-union, floors: 2 }
       - { name: administration, floors: 2 }
     systems:

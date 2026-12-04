@@ -68,7 +68,7 @@ func TestUniversityResolvesTheSamePlanEveryRun(t *testing.T) {
 // Teaching spaces are the bulk of every size, across the fleet and at every
 // site big enough to hold a handful of rooms.
 func TestUniversityTeachingSpacesAreTheMajorityAtEverySize(t *testing.T) {
-	for _, size := range []int{1, 5, 20, 100, 313, 338, 500, 1000, 3000} {
+	for _, size := range []int{3, 5, 20, 100, 300, 500, 1000, 3000} {
 		p := resolveUniversity(t, size)
 		taught := func(ss []SystemPlan) int {
 			n := 0
@@ -90,16 +90,25 @@ func TestUniversityTeachingSpacesAreTheMajorityAtEverySize(t *testing.T) {
 	}
 }
 
-// 20 systems is the main campus alone, holding a room of every standard and a
-// room in every building; the satellites and stations appear as it grows.
-func TestUniversityIsTheMainCampusAloneAt20AndGrowsSatellites(t *testing.T) {
+// Every size holds the breadth (#3052, the architect's ruling): at 20 systems
+// the main campus (most of the rooms, a room of every standard and one in
+// every building), one satellite campus and one research station; and every
+// one of them grows with the size, the main campus keeping the most, until the
+// manifest's most sites.
+func TestUniversityHasEveryKindOfCampusAtEverySizeAndEachGrows(t *testing.T) {
 	m, _ := university(t)
 	p := resolveUniversity(t, 20)
-	if len(p.Sites) != 1 || p.Sites[0].Name != "main" {
-		t.Fatalf("at 20 systems the plan has sites %v, want the main campus alone", siteNames(p))
+	if got := siteNames(p); !reflect.DeepEqual(got, []string{"main", "satellite-01", "station-01"}) {
+		t.Fatalf("at 20 systems the sites are %v, want the main campus, a satellite and a station", got)
 	}
 	for _, s := range m.Standards {
-		if countOf(p.Totals.Standards, s.Name.Name) == 0 {
+		have := 0
+		for _, sys := range p.Sites[0].Systems {
+			if sys.Standard == s.Name.Name {
+				have++
+			}
+		}
+		if have == 0 {
 			t.Errorf("at 20 systems the main campus holds no %s", s.Name.Name)
 		}
 	}
@@ -112,14 +121,29 @@ func TestUniversityIsTheMainCampusAloneAt20AndGrowsSatellites(t *testing.T) {
 			t.Errorf("at 20 systems building %s holds no room", b.Name)
 		}
 	}
-	for size, want := range map[int][]string{
-		312: {"main"},
-		313: {"main", "satellite-01"},
-		338: {"main", "satellite-01", "station-01"},
-	} {
-		if got := siteNames(resolveUniversity(t, size)); !reflect.DeepEqual(got, want) {
-			t.Errorf("at %d systems the sites are %v, want %v", size, got, want)
+	sizeOf := func(p *Plan, site string) int {
+		for _, s := range p.Sites {
+			if s.Name == site {
+				return len(s.Systems)
+			}
 		}
+		return 0
+	}
+	prev := p
+	for _, size := range []int{100, 300, 1000} {
+		q := resolveUniversity(t, size)
+		for _, site := range []string{"main", "satellite-01", "station-01"} {
+			if sizeOf(q, site) <= sizeOf(prev, site) {
+				t.Errorf("site %s holds %d systems at %d, no more than its %d at %d", site, sizeOf(q, site), size, sizeOf(prev, site), prev.Size)
+			}
+		}
+		if 2*sizeOf(q, "main") <= size && len(q.Sites) <= 3 {
+			t.Errorf("at %d systems the main campus holds %d, not most of them", size, sizeOf(q, "main"))
+		}
+		prev = q
+	}
+	if 2*sizeOf(p, "main") <= 20 {
+		t.Errorf("at 20 systems the main campus holds %d, not most of them", sizeOf(p, "main"))
 	}
 	if got := len(resolveUniversity(t, 1000).Sites); got != m.Sites.Max {
 		t.Errorf("at 1000 systems the plan has %d sites, want the %d the manifest allows", got, m.Sites.Max)
