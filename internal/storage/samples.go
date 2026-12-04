@@ -774,7 +774,7 @@ func (p *PG) ListMetricSeriesRange(ctx context.Context, ownerKind, ownerRef, key
 	}
 	if r.After != nil {
 		ends = append(ends, arg(r.After.TS)+"::timestamptz")
-		skip = arg(r.After.Skip) + "::int"
+		skip = arg(r.After.Skip) + "::bigint"
 	}
 	switch len(ends) {
 	case 1:
