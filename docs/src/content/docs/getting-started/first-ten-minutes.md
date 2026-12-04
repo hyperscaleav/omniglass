@@ -10,7 +10,7 @@ The quickest way to see what Omniglass does is to break something and watch. A *
 ## Before you start
 
 - **Docker.** The lab runs everything in containers: Docker Desktop on macOS or Windows, or Docker Engine on Linux.
-- **The `omniglass` program.** Download it for your computer from the [latest release](https://github.com/hyperscaleav/omniglass/releases/latest): Linux (Intel or ARM), macOS (Intel or Apple silicon) or Windows (Intel). [Install](/deployment/install/#download-a-binary) shows how to check the download and put it on your path, including the extra step macOS needs the first time.
+- **The `omniglass` program.** Download it for your computer from the [latest release](https://github.com/hyperscaleav/omniglass/releases/latest): Linux (x86-64 or ARM), macOS (Intel or Apple silicon) or Windows (x86-64). [Install](/deployment/install/#download-a-binary) shows how to check the download and put it on your path, including the extra step macOS needs the first time.
 - **A web browser,** to open the console. The lab serves it on port 8080, so that port must be free (or choose another with `--port`).
 - **Enough free memory.** The lab checks your machine has room before it creates anything, and tells you if it does not.
 
