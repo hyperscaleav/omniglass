@@ -181,6 +181,50 @@ peak, and `count(rtt, .value > 50)` how many samples crossed 50.
 
 A windowed rule is written from the CLI or the API: the console has no window field. A window is set by hand, with no cap derived from the key's declared cadence, and a windowed rule has no backtest. A sample's outcome (a lost probe) and `rate` are not windowed inputs, and a system rule has no windows.
 
+### Windows and folds
+
+An input can instead **fold** its key over a **standard window** on the server (#3168, epic #3103), and
+its alias binds **one number**, never a list. Three fields go together on the input:
+
+- `window`: a standard window from the fixed vocabulary, `last_<N><m|h|d>` (rolling), or `day`, `week`,
+  `week(<weekday>)`, `month`, `quarter`, `year` (a calendar period), optionally inside `over(...)` (the
+  period itself) or `previous(...)` (the one before). It is stored in its canonical form, `over(...)`
+  dropped.
+- `zone`: the IANA zone a calendar window's boundaries fall in (`America/Denver`); absent is `UTC`. A
+  rolling window has none.
+- `fold`: what the key is folded into. Today that is `time_in_state("<value>")` on a property: the share
+  of the span (0 to 1) the property held the value.
+
+So availability over the month is an input
+`{"alias": "avail", "key": "link-status", "window": "month", "zone": "America/Denver", "fold": "time_in_state(\"healthy\")"}`
+and a reduce of `avail * 100`.
+
+- **Exact.** `time_in_state` is one aggregate statement over the owner's own series of the key (observed
+  and calculated, as a current-value read takes them; the input's instance, else the aggregate instance),
+  never samples loaded into the expression. Each transition holds its value until the next one, and the
+  value **carried into the span** (the newest at or before its start) counts from the start. The share is
+  the seconds the value held over the seconds covered.
+- **The span.** The window resolves at the database clock's now, and the read covers the span up to now
+  (a calendar period still running is read so far). The rule's state records the resolved span
+  (`window_start`, `window_end`) and the part recorded data covers (`covered_from`, `covered_through`):
+  coverage starts at the span's start when a value was carried in, else at the key's first transition in
+  it, so an owner created mid-window covers less and its share is over what it covers. No value in or
+  carried into the span is a missing input.
+- **Rollover.** A fold moves with no new sample: as its covered part grows, and when a calendar window
+  rolls over. Each computation sets `window_due_at` to the sooner of the window's next boundary and a
+  minute on, and the tick re-marks the owner then, as it does for an aging window.
+- **Tiers.** A fold reads one tier of history, and a rule is refused at write (a 422 on
+  `inputs[i].window`) only when its window reaches further back than that tier keeps, naming the fold and
+  the limit: `time_in_state over previous(quarter) reaches 185 days; property transitions are kept 90 days
+  (retention.property_days)`. A window's reach is its longest span, twice that for `previous(...)`; a
+  property's transitions are kept `retention.property_days`, or its type's own `retention_days`.
+- **Refusals.** A window and a fold go together, and an input is a fold or a `window_seconds` read, not
+  both. `time_in_state` on a metric key is refused (a metric is a number sampled over time, not a state
+  held), as is a fold on a system rule's input, and `window: default` (the owner's default window is not
+  bound yet). One key folded two ways, or over two windows, is two inputs.
+
+A fold is written from the CLI or the API: the console has no fold field.
+
 ### System rules
 
 A **system rule** derives on each system it selects from the system's **slot-bound members**: the
@@ -242,6 +286,9 @@ pins a rule version is a later additive widening.
     lane: 'Which catalog the key is in; the matching type id column holds it by id',
     window_seconds: 'NULL reads current values; 1 to 3600 reads the key over that window',
     instance: 'The one instance of the key the input reads; empty reads every instance',
+    window: 'A fold input\'s standard window, canonical; NULL for any other input',
+    window_zone: 'The IANA zone of a fold\'s calendar window; NULL for a rolling one',
+    fold: 'The fold, canonical (time_in_state("healthy")); set exactly when window is',
   }}
 />
 
@@ -258,7 +305,11 @@ pins a rule version is a later additive widening.
     missing: 'The inputs with no value on this owner at the last computation',
     skipped: 'A system rule\'s members with no value of an input',
     no_members_since: 'Since when a system has had no slot-bound members',
-    window_due_at: 'When the oldest kept sample of a windowed input leaves its window',
+    window_due_at: 'When the oldest kept sample of a windowed input leaves its window, or a fold is next due',
+    window_start: 'The span the first fold input resolved its window to, from',
+    window_end: 'The span the first fold input resolved its window to, until',
+    covered_from: 'Where recorded data began covering that span',
+    covered_through: 'Where the covered part ends: the span\'s end or now, the sooner',
   }}
 />
 
@@ -266,4 +317,5 @@ pins a rule version is a later additive widening.
 
 - **Windowed inputs are partial.** A window cannot read a sample's outcome (a lost probe) or `rate`, cannot sit on a system rule, has no console field, and has no cap derived from the key's cadence or a backtest. Tracked in [#1143](https://github.com/hyperscaleav/omniglass/issues/1143).
 - **A system rule cannot alarm.** Event rules judge component samples only, so a system rule's calculated value cannot raise an alarm. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002).
-- **Few calc expressions.** A calc rule has no per-input filters, no `worst` fold and no windowed `time_in_state`. Tracked in [#1023](https://github.com/hyperscaleav/omniglass/issues/1023).
+- **Few calc expressions.** A calc rule has no per-input filters and no `worst` fold. Tracked in [#1023](https://github.com/hyperscaleav/omniglass/issues/1023).
+- **Folds are partial.** The one fold is `time_in_state` on a property, over its transitions (so its reach is bounded by property retention, with no hourly rollup yet); there are no metric folds, no fold on a system rule or over a system's own key, no default window, and the state records the first fold input's span only. Tracked under [#3103](https://github.com/hyperscaleav/omniglass/issues/3103).
