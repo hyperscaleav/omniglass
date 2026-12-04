@@ -142,6 +142,7 @@ on close), and never set Priority or the iteration: those are the architect's al
 ## House style
 
 - No em dashes in written artifacts; use commas, colons, periods, or parentheses.
+- Docs prose follows [the docs prose style](.claude/skills/contribute/references/docs-prose-style.md): write like a teacher (start with why), from the reader's experience, in plain words a person would say, within each page type's word budget.
 - Head-noun-last naming (`<qualifier>_<genus>`); match the [glossary](docs/src/content/docs/reference/glossary.md).
 - Docs labels (#3145): a section is a directory and a group a subdirectory, labelled by its name in
   Title Case (`health-and-alarms` is Health and Alarms). A page's `title` is its sidebar label, a
