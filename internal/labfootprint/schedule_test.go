@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
 	"github.com/hyperscaleav/omniglass/internal/delivery"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
@@ -58,13 +59,13 @@ func TestScheduleRowsLeadTheirKind(t *testing.T) {
 	}
 }
 
-// The per-outpost read (#3130) sums each outpost's schedule hop counts over the
-// window, one `outpost|due|made` a line, so one overloaded outpost stands out
+// The per-outpost read (#3130) sums each outpost's endpoint poll dues and skipped
+// dues over the window, one `outpost|due|skipped` a line, so one overloaded outpost stands out
 // from the fleet's sum.
 func TestScheduleByOutpostQuery(t *testing.T) {
 	q := ScheduleByOutpostQuery(at(0), at(600))
-	for _, want := range []string{"'" + writerclass.DeliveryInCount + "'", "'" + writerclass.DeliveryOutCount + "'",
-		"like 'schedule/%'", "o.platform_component_id", "group by o.name", "to_timestamp(" + epoch(at(0)) + ")"} {
+	for _, want := range []string{"'" + probekeys.PollDueCount + "'", "'" + probekeys.PollSkippedCount + "'",
+		"o.user_id = s.collector_outpost_id", "group by o.name", "to_timestamp(" + epoch(at(0)) + ")"} {
 		if !strings.Contains(q, want) {
 			t.Errorf("the per-outpost schedule query has no %q:\n%s", want, q)
 		}
@@ -74,7 +75,7 @@ func TestScheduleByOutpostQuery(t *testing.T) {
 // The parse keeps each outpost's dues and runs made, the skipped dues the
 // difference, worst first; a count that is no number is an error.
 func TestParseScheduleByOutpost(t *testing.T) {
-	got, err := ParseScheduleByOutpost("edge-branch-01|100|100\nedge-hq|1000|660\nedge-regional-01|200|190\n\n")
+	got, err := ParseScheduleByOutpost("edge-branch-01|100|0\nedge-hq|1000|340\nedge-regional-01|200|10\n\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,8 +88,8 @@ func TestParseScheduleByOutpost(t *testing.T) {
 	if _, err := ParseScheduleByOutpost("edge-hq|many|3\n"); err == nil {
 		t.Error("a count that is no number parsed")
 	}
-	// Runs made past the dues (a window's edge) are no negative skip.
-	if got, _ := ParseScheduleByOutpost("edge-a|5|6\n"); got[0].Skipped != 0 {
+	// Skips past the dues (a window's edge) are no negative made.
+	if got, _ := ParseScheduleByOutpost("edge-a|5|6\n"); got[0].Made != 0 || got[0].Skipped != 5 {
 		t.Errorf("skipped %d for more made than due", got[0].Skipped)
 	}
 }

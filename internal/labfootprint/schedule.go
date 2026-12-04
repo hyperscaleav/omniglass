@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
 	"github.com/hyperscaleav/omniglass/internal/delivery"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
@@ -118,9 +119,10 @@ func WithSchedule(schedule, rows []DeliveryRow) []DeliveryRow {
 	return out
 }
 
-// OutpostSkips is one outpost's schedule hop over the window (#3130): the runs
-// that fell due, the runs it made, and the due runs it skipped. One outpost
-// past its CPU skips while the fleet's sum stays small.
+// OutpostSkips is one outpost's schedule over the window (#3130): the polls that
+// fell due on its endpoints, how many it skipped because the poll's last run was
+// still in flight (#1634), and the rest, made. One outpost past its CPU skips
+// while the fleet's sum stays small.
 type OutpostSkips struct {
 	Outpost string `json:"outpost"`
 	Due     uint64 `json:"due"`
@@ -128,21 +130,24 @@ type OutpostSkips struct {
 	Skipped uint64 `json:"skipped"`
 }
 
-// ScheduleByOutpostQuery sums each outpost's schedule hop counts reported in
-// (from, to], every kind together, one `outpost|due|made` a line.
+// ScheduleByOutpostQuery sums each outpost's endpoint poll counts reported in
+// (from, to], the dues and the skipped dues, one `outpost|due|skipped` a line.
+// The dispatcher's schedule hop above counts the runs it made per kind and
+// cannot see a poll skipped for a run still in flight; the endpoints' own due
+// and skipped counts can.
 func ScheduleByOutpostQuery(from, to time.Time) string {
 	return fmt.Sprintf(`select concat_ws('|', o.name,
-			sum(m.value) filter (where mt.name = '%[1]s'), sum(m.value) filter (where mt.name = '%[2]s'))
+			coalesce(sum(m.value) filter (where mt.name = '%[1]s'), 0), coalesce(sum(m.value) filter (where mt.name = '%[2]s'), 0))
 		from metric m
 		join metric_series s on s.id = m.series_id join metric_type mt on mt.id = s.metric_type_id
-		join outpost o on o.platform_component_id = s.component_id
-		where mt.name in ('%[1]s', '%[2]s') and s.instance like 'schedule/%%'
+		join outpost o on o.user_id = s.collector_outpost_id
+		where mt.name in ('%[1]s', '%[2]s')
 			and m.ts > to_timestamp(%[3]s) and m.ts <= to_timestamp(%[4]s)
 		group by o.name order by o.name`,
-		writerclass.DeliveryInCount, writerclass.DeliveryOutCount, epoch(from), epoch(to))
+		probekeys.PollDueCount, probekeys.PollSkippedCount, epoch(from), epoch(to))
 }
 
-// ParseScheduleByOutpost reads what ScheduleByOutpostQuery writes, the outposts
+// ParseScheduleByOutpost reads what ScheduleByOutpostQuery writes (dues, then skipped), the outposts
 // that skipped most first, then by name.
 func ParseScheduleByOutpost(out string) ([]OutpostSkips, error) {
 	var rows []OutpostSkips
@@ -159,8 +164,8 @@ func ParseScheduleByOutpost(out string) ([]OutpostSkips, error) {
 			}
 			n[i] = uint64(math.Round(f))
 		}
-		r := OutpostSkips{Outpost: parts[0], Due: n[0], Made: min(n[1], n[0])}
-		r.Skipped = r.Due - r.Made
+		r := OutpostSkips{Outpost: parts[0], Due: n[0], Skipped: min(n[1], n[0])}
+		r.Made = r.Due - r.Skipped
 		rows = append(rows, r)
 	}
 	slices.SortFunc(rows, func(a, b OutpostSkips) int {
