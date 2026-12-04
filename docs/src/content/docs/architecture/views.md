@@ -66,6 +66,33 @@ stream that comes back inside the window resumes with no gap, and one that was a
 reads history again. The 64 MiB counts what the ring holds, each commit's slice at its capacity. It is the server's own ingest landing: a value a rule or a calc derives is not on it,
 and a second server does not see the first's commits.
 
+## A value, period over period
+
+`GET /views/windowed-value` reads one key on one owner this period against the last, from the samples
+already recorded: the owner (`kind` component or system, and `ref`), the `key` (a name or id, a property
+looked for first and then a metric, as a [calc rule](/architecture/calculations/) names an input), a
+`window` and an optional IANA `zone`. The window is one of the standard windows (`last_30d`, `month`,
+`previous(week)`, ...) and a calendar one resolves in the zone (UTC when none is given).
+
+The answer carries the window as it was read (its canonical form and zone), `now` from the database
+clock, the `current_span` and `previous_span` (each `start` inclusive, `end` exclusive, the second ending
+where the first begins), and:
+
+- `current`: the key's value on the owner's aggregate instance as of the earlier of the current span's
+  end and now: the newest observed or calculated sample at or before it, with the instant it was recorded;
+- `previous`: its value as of the previous span's end, the newest sample before it;
+- `change`: `current` minus `previous`, present only for a number with both.
+
+A value is the newest sample before the instant whatever its age, because a steady value is recorded only
+when it changes: a value last written before the previous span began still held at its end. When nothing
+was recorded before the previous span's end there is no `previous` and no `change`, never an invented one.
+A text or bool key has `current` and `previous` and no `change`. Nothing is stored for the read and no rule
+computes twice; a metric's samples come through the series read, so `previous` reaches back as far as
+the metric's raw retention (a longer reach needs a longer `metric_days`).
+
+The read needs `view:read` and the owner kind's read, and the owner resolves inside that read's scope, an
+owner outside it the same 404 as one that does not exist.
+
 ## Scope
 
 Both routes need `view:read`, and each binding (and each topic) also needs its kind's read (`component:read` or
