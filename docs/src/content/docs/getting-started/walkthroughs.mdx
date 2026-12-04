@@ -1,23 +1,23 @@
 ---
 title: Walkthroughs
-description: "Recordings of real console flows on the lab, each one replayable step by step in your own."
+description: "Recorded console flows on the lab, each one you can replay step by step on your own lab."
 sidebar:
   order: 3
 ---
 
 import LabWalkthroughs from '../../../components/LabWalkthroughs.astro';
 
-Each guided walkthrough is a recording of a real console flow on this same lab, banner and all, so
-you can replay it step by step in yours and see the same screens. A walkthrough whose scene needs
-one thing the lab's world does not hold (set up monitoring starts from a display nothing collects from
-yet) lists the command that makes it, which its recording ran off camera. The CLI signs in with an
-API token: create one on your profile page in the console (**Create token**), then point the CLI at
-your lab:
+Each walkthrough is a recording of a real console flow on the lab. Start a lab first with the [Quick start](/getting-started/first-ten-minutes/), then follow along on the same screens.
+
+Some scenes need something the lab's world lacks. Those walkthroughs list the CLI command that sets the scene. To run it, point the CLI at your lab:
+
+1. In the console, open your profile and click **Create token**.
+2. Export the server and the token:
 
 ```bash
 export OMNIGLASS_SERVER=http://127.0.0.1:8080 OMNIGLASS_TOKEN=ogp_...
 ```
 
-Start with one that matches what you came to learn:
-
 <LabWalkthroughs />
+
+More about the lab is in [Lab usage](/developer/contributing/lab/running/).

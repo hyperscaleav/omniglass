@@ -1,16 +1,12 @@
 ---
 title: Roadmap
-description: "Where to read the direction: the GitHub epics, the release notes, and the decision log."
+description: "Where to read Omniglass's direction: the GitHub epics, the release notes and the decision log."
 sidebar:
   order: 4
 ---
 
-The pages describe only what is built
-([ADR-3115](/developer/architecture/decisions/adr-3115/)), so direction lives
-where it is argued and approved, not here.
+These docs describe only what is built. The direction lives in three sources:
 
-- **[Epics](https://github.com/hyperscaleav/omniglass/issues?q=is%3Aissue+is%3Aopen+type%3AEpic)** are the
-  source of truth for scope and sequencing. An epic is where a body of work is defined and approved
-  before any branch.
-- **[Release notes](https://github.com/hyperscaleav/omniglass/releases)** carry what shipped.
-- **[Decision log](/developer/architecture/decisions/)** is the dated history of calls, reversals, and divergences.
+- **Planned work:** the [open epics](https://github.com/hyperscaleav/omniglass/issues?q=is%3Aissue+is%3Aopen+type%3AEpic) on GitHub. Each epic holds its scope and sequencing, and is approved before any work starts.
+- **What shipped:** the [release notes](https://github.com/hyperscaleav/omniglass/releases) for each version.
+- **Why it is shaped this way:** the [decision log](/developer/architecture/decisions/), with each call, reversal and divergence dated.
