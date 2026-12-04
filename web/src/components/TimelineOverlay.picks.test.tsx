@@ -7,10 +7,11 @@ import { CursorProvider, createCursor } from "../lib/cursor";
 import type { TimeRange } from "../lib/time_range";
 
 // The Properties and Metrics lanes' defaults and picks (#3061): a lane starts
-// on the keys the driver stars (none until #3069), Pick offers what changed in
+// on the keys the running drivers star (#3161), Pick offers what changed in
 // range as one-click quick-adds, and the picks live in the page's address.
-const starred = vi.hoisted(() => ({ properties: [] as string[], metrics: [] as string[] }));
-vi.mock("../lib/lane_picks", async (orig) => ({ ...(await orig<typeof import("../lib/lane_picks")>()), starredKeys: () => starred }));
+const starred = { properties: [] as string[], metrics: [] as string[] };
+// The owner's starred keys, as the page hands them to the overlay (#3161).
+const starredProp = () => [...starred.properties.map((key) => ({ key, lane: "property" as const })), ...starred.metrics.map((key) => ({ key, lane: "metric" as const }))];
 
 beforeEach(() => {
   starred.properties = [];
@@ -72,7 +73,7 @@ function mount(host: "page" | "blade" = "page") {
         <QueryClientProvider client={qc}>
           <CursorProvider cursor={cursor}>
             <Where />
-            <TimelineOverlay kind="components" id="disp" range={hour} host={host} />
+            <TimelineOverlay starred={starredProp()} kind="components" id="disp" range={hour} host={host} />
           </CursorProvider>
         </QueryClientProvider>
       )}
@@ -100,7 +101,21 @@ describe("the Properties lane's default", () => {
     expect(screen.getByRole("button", { name: "Pick properties" })).toBeTruthy();
   });
 
-  it("shows the starred keys when the starred-keys function returns some", async () => {
+  it("lets a pick in the address win over the starred keys, and - empty the lane", async () => {
+    starred.properties = ["power"];
+    stub();
+    window.history.replaceState(null, "", "/?properties=input");
+    mount();
+    await waitFor(() => expect(screen.getAllByTestId("timeline-property-row")).toHaveLength(1));
+    expect(screen.getByTestId("timeline-property-row").textContent).toContain("Input Source");
+    cleanup();
+    window.history.replaceState(null, "", "/?properties=-");
+    mount();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Pick properties" })).toBeTruthy());
+    expect(screen.queryAllByTestId("timeline-property-row")).toHaveLength(0);
+  });
+
+  it("shows the starred keys the owner holds, before any pick", async () => {
     starred.properties = ["power"];
     stub();
     mount();

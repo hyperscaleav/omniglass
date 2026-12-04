@@ -51,6 +51,7 @@ import { PRODUCTS_KEY, listProducts } from "../lib/products";
 import { ENDPOINTS_KEY, listEndpoints } from "../lib/endpoints";
 import { PROPERTIES_KEY, listProperties } from "../lib/properties";
 import { LEAF_OUTPOST_POLL_MS, LEAF_POLL_MS, collectionState, dotHealth, identityRows, runningDriverIds, runningDrivers, leafAlarmSince, membershipRows, probeRows } from "../lib/component_leaf";
+import { createStarredKeys } from "../lib/driver_stars";
 import { entityLabel } from "../lib/entities";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { systemSlots, systemSlotsKey, SYSTEM_SLOTS_PREFIX } from "../lib/system_slots";
@@ -156,6 +157,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   const endpointsQ = useQuery(() => ({ queryKey: ENDPOINTS_KEY, queryFn: listEndpoints, enabled: !!component() }));
   const drivers = createMemo(() => runningDrivers(endpointsQ.data ?? [], component()?.id ?? id()));
   const driverIds = createMemo(() => runningDriverIds(endpointsQ.data ?? [], component()?.id ?? id()));
+  const starred = createStarredKeys(driverIds);
 
   const memberships = useQuery(() => ({
     queryKey: componentSystemsKey(id()),
@@ -373,7 +375,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
               <CursorProvider>
                 <div data-testid="timeline-tab" class="flex min-w-0 flex-col gap-5 p-4">
                   {/* Keyed on the id: another component is another timeline, its picks and its open detail left behind. */}
-                  <Show when={id()} keyed>{(oid) => <TimelineOverlay kind="components" host={props.host} id={oid} range={range()} openCommand={openCommand()} commands={commandTarget()} />}</Show>
+                  <Show when={id()} keyed>{(oid) => <TimelineOverlay kind="components" host={props.host} id={oid} range={range()} openCommand={openCommand()} commands={commandTarget()} starred={starred()} />}</Show>
                 </div>
               </CursorProvider>
             </Show>

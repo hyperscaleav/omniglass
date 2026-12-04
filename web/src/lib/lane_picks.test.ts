@@ -3,7 +3,7 @@ import { addAll, ownedPicks, laneDefault, parsePicks, serializePicks, starredKey
 
 describe("lane defaults", () => {
   it("starts empty while no driver stars a key", () => {
-    expect(starredKeys()).toEqual({ properties: [], metrics: [] });
+    expect(starredKeys([])).toEqual({ properties: [], metrics: [] });
     expect(laneDefault([], ["power", "input"])).toEqual([]);
   });
 
