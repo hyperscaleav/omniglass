@@ -2,6 +2,7 @@ package devseed
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -48,6 +49,9 @@ type PlanOptions struct {
 	// fault is the simulator's impairment, without them the reading an outpost
 	// would have landed. Empty is none.
 	Scene string
+	// AsOf is the day the refresh wave's dates count back from (#3052): a
+	// component's install date is its room's age before it. Zero is now.
+	AsOf time.Time
 }
 
 // PlanPhase is the time one stage of a seed took.
@@ -104,6 +108,9 @@ type componentRow struct {
 	// Member is a component of System's room filling no slot (scenario
 	// SlotFill.Member, #2932): the seed makes it a member of the system.
 	Member bool
+	// Lifecycle is its room's place in the refresh wave (#3052), nil for a
+	// scenario that declares none and for a sender or a service.
+	Lifecycle *scenario.SystemLifecycle
 }
 
 // label is the label the seed creates the component with, "" to let the
@@ -216,7 +223,7 @@ func rowsOf(p *scenario.Plan) planRows {
 					r.Components = append(r.Components, componentRow{Ordinal: ordinal,
 						Key: fmt.Sprintf("%s/%s/%d", s.Name, fill.Slot, n), Name: scenario.ComponentName(s.Name, fill.Slot, n), Product: fill.Product,
 						Site: site.Name, Room: s.Room, System: s.Name, Slot: fill.Slot, Control: fill.Control, Platform: fill.Platform,
-						Member: fill.Member,
+						Member: fill.Member, Lifecycle: s.Lifecycle,
 					})
 					if n == 1 {
 						first[fill.Slot] = len(r.Components) - 1
@@ -281,10 +288,18 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 	if err != nil {
 		return res, err
 	}
-	locIDs, sysIDs, compIDs, err := seedRows(ctx, gw, actorID, rows, run) // compIDs by creation order, parallel to rows.Components
+	locIDs, sysIDs, compIDs, created, err := seedRows(ctx, gw, actorID, rows, run) // compIDs by creation order, parallel to rows.Components
 	if err != nil {
 		return res, err
 	}
+	asOf := opts.AsOf
+	if asOf.IsZero() {
+		asOf = time.Now()
+	}
+	if err := seedLifecycle(ctx, gw, actorID, rows, compIDs, created, asOf); err != nil {
+		return res, err
+	}
+	run.done("lifecycle")
 	res.Locations, res.Systems, res.Components, res.Slots = len(rows.Locations), len(rows.Systems), len(rows.Components), len(rows.Components)-rows.pusherComponents()-rows.members()
 	n, err := seedPlanPushers(ctx, gw, actorID, p, sysIDs)
 	if err != nil {
@@ -408,10 +423,31 @@ func seedPlanPushers(ctx context.Context, gw storage.Gateway, actorID string, p 
 	return n, nil
 }
 
+// seedLifecycle dates each component this seed created from its room's place
+// in the refresh wave (#3052): its install-date, warranty-end and end-of-life,
+// counted back from asOf. A component an earlier seed made keeps the dates it
+// was given, so a kept lab's fleet ages as the days pass rather than being
+// re-dated on every run, and an operator's correction stands.
+func seedLifecycle(ctx context.Context, gw storage.Gateway, actorID string, rows planRows, compIDs []string, created []bool, asOf time.Time) error {
+	all := scope.Set{All: true}
+	for i, c := range rows.Components {
+		if c.Lifecycle == nil || !created[i] {
+			continue
+		}
+		in, warranty, eol := c.Lifecycle.Dates(asOf)
+		for _, pv := range [...]struct{ name, date string }{{"install-date", in}, {"warranty-end", warranty}, {"end-of-life", eol}} {
+			if _, err := gw.SetProperty(ctx, actorID, "component", compIDs[i], pv.name, "", json.RawMessage(`"`+pv.date+`"`), all, all); err != nil {
+				return fmt.Errorf("devseed: date %s's %s: %w", c.Key, pv.name, err)
+			}
+		}
+	}
+	return nil
+}
+
 // seedRows creates the plan's rows through the Gateway's Create methods, one
-// transaction each, and returns the system ids by key and the component ids
-// in creation order.
-func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows planRows, run *planRun) (map[string]string, map[string]string, []string, error) {
+// transaction each, and returns the system ids by key, the component ids in
+// creation order and which of those components this seed created.
+func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows planRows, run *planRun) (map[string]string, map[string]string, []string, []bool, error) {
 	all := scope.Set{All: true}
 	locIDs := make(map[string]string, len(rows.Locations))
 	// Every row is looked up by its plan name before it is created (#2932):
@@ -423,7 +459,7 @@ func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows plan
 			locIDs[l.Key] = have.ID
 			continue
 		} else if !errors.Is(err, storage.ErrLocationNotFound) {
-			return nil, nil, nil, fmt.Errorf("devseed: look up location %q: %w", l.Key, err)
+			return nil, nil, nil, nil, fmt.Errorf("devseed: look up location %q: %w", l.Key, err)
 		}
 		spec := storage.LocationSpec{Name: l.Name, Label: l.Label, LocationType: l.Type}
 		if l.Parent != "" {
@@ -432,7 +468,7 @@ func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows plan
 		}
 		created, err := gw.CreateLocation(ctx, actorID, spec, all, all)
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("devseed: create location %q: %w", l.Key, err)
+			return nil, nil, nil, nil, fmt.Errorf("devseed: create location %q: %w", l.Key, err)
 		}
 		locIDs[l.Key] = created.ID
 	}
@@ -443,33 +479,36 @@ func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows plan
 			sysIDs[s.Key] = have.ID
 			continue
 		} else if !errors.Is(err, storage.ErrSystemNotFound) {
-			return nil, nil, nil, fmt.Errorf("devseed: look up system %q: %w", s.Key, err)
+			return nil, nil, nil, nil, fmt.Errorf("devseed: look up system %q: %w", s.Key, err)
 		}
 		std, st, loc := s.Standard, s.SystemType, locIDs[s.Room]
 		created, err := gw.CreateSystem(ctx, actorID, storage.SystemSpec{
 			Name: s.Name, Label: s.Label, StandardID: &std, SystemTypeID: &st, LocationName: &loc,
 		}, all, all, all)
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("devseed: create system %q: %w", s.Key, err)
+			return nil, nil, nil, nil, fmt.Errorf("devseed: create system %q: %w", s.Key, err)
 		}
 		sysIDs[s.Key] = created.ID
 	}
 	run.done("systems")
 	compIDs := make([]string, 0, len(rows.Components))
+	created := make([]bool, 0, len(rows.Components))
 	typeLabels := componentTypeLabelsByProduct()
 	for _, c := range rows.Components {
 		if have, err := gw.GetComponent(ctx, c.Name, all); err == nil {
 			compIDs = append(compIDs, have.ID)
+			created = append(created, false)
 			continue
 		} else if !errors.Is(err, storage.ErrComponentNotFound) {
-			return nil, nil, nil, fmt.Errorf("devseed: look up component %q: %w", c.Key, err)
+			return nil, nil, nil, nil, fmt.Errorf("devseed: look up component %q: %w", c.Key, err)
 		}
 		prod, loc := c.Product, locIDs[c.Room]
-		created, err := gw.CreateComponent(ctx, actorID, storage.ComponentSpec{Name: c.Name, Label: c.label(typeLabels), ProductName: &prod, LocationName: &loc}, all, all, all, all, all)
+		made, err := gw.CreateComponent(ctx, actorID, storage.ComponentSpec{Name: c.Name, Label: c.label(typeLabels), ProductName: &prod, LocationName: &loc}, all, all, all, all, all)
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("devseed: create component %q: %w", c.Key, err)
+			return nil, nil, nil, nil, fmt.Errorf("devseed: create component %q: %w", c.Key, err)
 		}
-		compIDs = append(compIDs, created.ID)
+		compIDs = append(compIDs, made.ID)
+		created = append(created, true)
 	}
 	run.done("components")
 	// What an earlier seed staffed is left alone (#2932): staffing makes the
@@ -483,7 +522,7 @@ func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows plan
 		if members[sys] == nil {
 			ms, err := gw.ListMembers(ctx, sys, all, all)
 			if err != nil {
-				return nil, nil, nil, fmt.Errorf("devseed: read the members of %q: %w", c.System, err)
+				return nil, nil, nil, nil, fmt.Errorf("devseed: read the members of %q: %w", c.System, err)
 			}
 			members[sys] = map[string]bool{}
 			for _, m := range ms {
@@ -496,27 +535,27 @@ func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows plan
 		if c.Member {
 			// A member fills no slot (#2932); AddMember is idempotent.
 			if err := gw.AddMember(ctx, actorID, sysIDs[c.System], compIDs[i], all, all, all, all); err != nil {
-				return nil, nil, nil, fmt.Errorf("devseed: make %s a member of %q: %w", c.Key, c.System, err)
+				return nil, nil, nil, nil, fmt.Errorf("devseed: make %s a member of %q: %w", c.Key, c.System, err)
 			}
 			continue
 		}
 		if err := gw.AssignSlot(ctx, actorID, sysIDs[c.System], c.Slot, compIDs[i], all, all, all, all); err != nil {
-			return nil, nil, nil, fmt.Errorf("devseed: staff %s of %q: %w", c.Slot, c.System, err)
+			return nil, nil, nil, nil, fmt.Errorf("devseed: staff %s of %q: %w", c.Slot, c.System, err)
 		}
 	}
 	run.done("slots")
 	for _, d := range rows.Dependencies {
 		spec := storage.ComponentDependencySpec{Upstream: compIDs[d.Upstream], Kind: "power", Outlet: d.Outlet}
 		if _, err := gw.CreateComponentDependency(ctx, actorID, compIDs[d.Comp], spec, all, all); err != nil && !errors.Is(err, storage.ErrDependencyExists) {
-			return nil, nil, nil, fmt.Errorf("devseed: power %s from outlet %s of %s: %w", rows.Components[d.Comp].Key, d.Outlet, rows.Components[d.Upstream].Key, err)
+			return nil, nil, nil, nil, fmt.Errorf("devseed: power %s from outlet %s of %s: %w", rows.Components[d.Comp].Key, d.Outlet, rows.Components[d.Upstream].Key, err)
 		}
 	}
 	run.done("dependencies")
 	if err := seedRoomRules(ctx, gw, actorID); err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	run.done("rules")
-	return locIDs, sysIDs, compIDs, nil
+	return locIDs, sysIDs, compIDs, created, nil
 }
 
 // roomRules are the calc rules that carry a member's reading up to its room

@@ -116,7 +116,7 @@ func newLabRunCmd(version, imageDigest string) *cobra.Command {
 	cmd.Flags().BoolVar(&keep, "keep", false, "a scale lab: keep its data when it stops, so the next run with the same scenario, size and --keep picks up where it left off (--fresh starts over)")
 	// The one world's scene (#2932, ADR-2863): a learner's lab carries it, a
 	// lab that measures does not.
-	cmd.Flags().StringVar(&scene, "scene", "", "layer this scene onto the scenario's world ("+strings.Join(labscenario.SceneNames(), ", ")+"); the learner's lab (no --systems) carries "+lab.DefaultScene+": the people, rules, faults to find, every collection method and worked telemetry")
+	cmd.Flags().StringVar(&scene, "scene", "", "layer this scene onto the scenario's world ("+strings.Join(labscenario.SceneNames(), ", ")+"); the learner's lab (no --systems) carries its scenario's own ("+lab.SceneDefaults()+"): the people, rules, faults to find and, on the default world, every collection method and worked telemetry")
 	cmd.Flags().BoolVar(&plan, "plan", false, "print the scale lab scenario's resolved plan (sites, systems per standard, components per product) and exit, starting nothing")
 	cmd.Flags().StringVar(&image, "image", "", "run this omniglass image instead of the one this binary was built with (env OMNIGLASS_LAB_IMAGE); one that is not this binary's own build is warned about")
 	// A live omnibot (#2109): the key stays in the host's env, named here,
@@ -174,7 +174,7 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 	if learner {
 		f.systems = lab.DefaultSystems
 		if f.scene == "" {
-			f.scene = lab.DefaultScene
+			f.scene = lab.SceneFor(m.Name)
 		}
 	}
 	cat, err := labscenario.ShippedCatalog()

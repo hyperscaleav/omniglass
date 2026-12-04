@@ -469,6 +469,8 @@ func BuildSceneFacts(name string) (SceneFacts, error) {
 			return got.Component
 		case got.System != "":
 			return got.System + " (" + got.Room + ")"
+		case got.Building != "":
+			return got.Building
 		}
 		return got.Site
 	}

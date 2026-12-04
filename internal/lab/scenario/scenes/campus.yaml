@@ -1,0 +1,71 @@
+# The campus scene (#3052, #2314's model): content layered onto the
+# university scenario's world. It carries the distributed administration a
+# university runs: a central operator over every campus, an AV tech for one
+# college who is scoped to that college's building and cannot see the next
+# college's, and a fleet viewer; and one fault worth finding, a lecture hall's
+# projector that stopped answering before the first class of the day. Every
+# place it names is a ROLE (internal/lab/scenario/role.go), never a name
+# somebody typed: "main@engineering" is the main campus's engineering
+# building, "main/auditorium/projection" the projector of the main campus's
+# first lecture hall, which the scenario places on the engineering building's
+# first floor and pins past its end of life in the refresh wave. The learner's
+# 20 systems hold all of it. A lab layers it on with --scene campus.
+
+scenario: university
+label: Campus
+description: >-
+  A university's distributed AV support: a central operator, a college tech
+  scoped to one college's building, a fleet viewer, and a lecture hall's
+  projector unreachable before the first class.
+
+# The campus's people: all share the password dev.
+users:
+  # Central AV and network operations, over every campus.
+  - username: operator
+    password: dev
+    label: Central AV Operator
+    grants:
+      - { role: operator, scope_kind: all }
+  # The engineering college's own AV tech: the engineering building and
+  # everything in it, and nothing of the arts and sciences building next door.
+  - username: tech-engineering
+    password: dev
+    label: Engineering College Tech
+    grants:
+      - { role: operator, scope_kind: location, scope_ref: main@engineering, scope_op: subtree }
+  # Reads the whole fleet and may change nothing: the planning office's view.
+  - username: viewer
+    password: dev
+    label: Fleet Viewer
+    grants:
+      - { role: viewer, scope_kind: all }
+
+# What is really wrong (#2434): the seed sets the cause and the official
+# reachability rule judges it. Beside the simulator the cause is the
+# impairment, lifted from the Simulation page; with no outpost (--no-outpost),
+# the reading an outpost would have landed.
+faults:
+  - component: main/auditorium/projection
+    why: the lecture hall's projector stopped answering before the first class of the day, its network link down
+    impairment: { unplugged: true }
+    reading: { key: endpoint-reachable, instance: snmp, value: down, source: reachability }
+
+# A refresh conversation's rule: a projector whose light source has run past
+# its rated hours is due a service, whatever its install date says.
+event_rules:
+  - name: light-source-worn
+    label: Light source worn
+    description: A projector's light source has run past 20,000 hours, its rated life, so it is due a service or a refresh.
+    sample_key: light-source-hours
+    component_types: [projector]
+    fire: 'value > 20000'
+    clear: 'value <= 20000'
+    severity: warning
+    fire_event_type: rule-fired
+    clear_event_type: rule-cleared
+
+# Each person's alarms reach their inbox: the college tech's only from the
+# rooms they can see.
+subscriptions:
+  - { user: operator, name: campus-alarms, label: Campus alarms, on: [raised, cleared], when: "true", channels: [inbox] }
+  - { user: tech-engineering, name: college-alarms, label: College alarms, on: [raised, cleared], when: "true", channels: [inbox] }

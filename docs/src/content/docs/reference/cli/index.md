@@ -3583,11 +3583,11 @@ Docker is the only requirement. Only the console is published, on 127.0.0.1 (--l
 | `--keep` | bool | `false` | a scale lab: keep its data when it stops, so the next run with the same scenario, size and --keep picks up where it left off (--fresh starts over) |
 | `--listen` | string | `127.0.0.1` | the address the console is published on; anything but loopback exposes the lab, and its well-known login, to your network |
 | `--omnibot-key-env` | string | (none) | run omnibot on a live model (OpenRouter by default) with the key in this environment variable, e.g. OPENROUTER_API_KEY, handed to the server as its env secret lab-omnibot-key; without it, or the shell's own OMNIGLASS_SETTING__ASSISTANT__ and OMNIGLASS_SECRET__ variables, omnibot plays the recording --omnibot-replay names |
-| `--omnibot-replay` | string | (none) | the recording omnibot plays when no live model is configured, by name (corporate-outage, default, training); default: the one written for the lab's world (training for a lab with the training scene, the learner's; corporate-outage for the bare corporate world; default, which calls nothing, for the empty install) |
+| `--omnibot-replay` | string | (none) | the recording omnibot plays when no live model is configured, by name (campus, corporate-outage, default, training); default: the one written for the lab's world (training for a lab with the training scene, the learner's; corporate-outage for the bare corporate world; default, which calls nothing, for the empty install) |
 | `--plan` | bool | `false` | print the scale lab scenario's resolved plan (sites, systems per standard, components per product) and exit, starting nothing |
 | `--port` | int | `8080` | the console's port on this machine; 0 lets Docker pick a free one, printed when the lab is ready |
-| `--scenario` | string | `corporate` | the world the lab seeds on its first run: corporate, empty (empty is a fresh install with no world) |
-| `--scene` | string | (none) | layer this scene onto the scenario's world (training); the learner's lab (no --systems) carries training: the people, rules, faults to find, every collection method and worked telemetry |
+| `--scenario` | string | `corporate` | the world the lab seeds on its first run: corporate, university, empty (empty is a fresh install with no world) |
+| `--scene` | string | (none) | layer this scene onto the scenario's world (campus, training); the learner's lab (no --systems) carries its scenario's own (training on corporate, campus on university): the people, rules, faults to find and, on the default world, every collection method and worked telemetry |
 | `--systems` | int | `0` | how many systems a scale lab scenario resolves to; with none, the learner's lab at 20 systems with the training scene, kept between runs. A size makes a scale lab: no scene unless --scene, throwaway unless --keep |
 
 ### `omniglass lab soak`
@@ -5796,12 +5796,12 @@ omniglass seed-dev [flags]
 
 Populate a fresh dev database with the simulated world so a dev stack comes up with locations, sign-in-able users, and their grants instead of empty. The same trusted direct-DB lane as bootstrap, and idempotent, so a re-run changes nothing. Not for production: these are operator rows, not ship-with reference data.
 
-By default it seeds the lab's one world (ADR-2863): the corporate scenario at 20 systems with the training scene, its simulated endpoints on an outpost per site. --scenario picks another scale lab scenario (corporate, sized by --systems), or empty for nothing beyond the boot seed: a fresh install's first run.
+By default it seeds the lab's one world (ADR-2863): the corporate scenario at 20 systems with the training scene, its simulated endpoints on an outpost per site. --scenario picks another scale lab scenario (corporate, university, sized by --systems), or empty for nothing beyond the boot seed: a fresh install's first run.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--scenario` | string | `corporate` | the scenario to seed: a scale lab scenario, or empty |
-| `--scene` | string | `training` | the scene to layer onto a scale lab scenario's world (training); empty for none |
+| `--scene` | string | (none) | the scene to layer onto a scale lab scenario's world (campus, training); empty for none; unset, the scenario's own (training on corporate, campus on university) |
 | `--sim-fleet` | bool | `true` | wire the simulated fleet: addresses and endpoints for every component the simulator serves, on the outpost that collects it (a lab's outpost collects from them) |
 | `--sim-port-offset` | int | `0` | the lift the simulator applies to ports below 1024, which the simulated fleet's endpoints target: 0 for one that binds the real ports (in a container, as the lab's does), or the --port-offset of a simulator run unprivileged on a host |
 | `--systems` | int | `0` | the size a scale lab scenario resolves to; 0 is 20 |

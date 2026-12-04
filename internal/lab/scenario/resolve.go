@@ -112,17 +112,21 @@ type BuildingPlan struct {
 	Floors int
 }
 
-// placeLabel is a manifest name in words, each hyphenated word capitalized:
-// "tower" reads "Tower", "north-wing" "North Wing".
+// placeLabel is a manifest name in words, each hyphenated word capitalized
+// but a joining word after the first (#3052): "tower" reads "Tower",
+// "north-wing" "North Wing", "arts-and-sciences" "Arts and Sciences".
 func placeLabel(name string) string {
 	words := strings.Split(name, "-")
 	for i, w := range words {
-		if w != "" {
+		if w != "" && (i == 0 || !joiningWords[w]) {
 			words[i] = strings.ToUpper(w[:1]) + w[1:]
 		}
 	}
 	return strings.Join(words, " ")
 }
+
+// joiningWords stay lower case inside a place's label.
+var joiningWords = map[string]bool{"and": true, "of": true, "the": true, "for": true, "at": true}
 
 // FloorLabel is what a site calls its n-th floor (#2934): "Floor 12", the
 // building it sits in being the place above it.
@@ -174,6 +178,9 @@ type SystemPlan struct {
 	Room       string
 	Components []Count
 	Slots      []SlotFill
+	// Lifecycle is where the room sits in the scenario's refresh wave
+	// (#3052): nil when the scenario declares none.
+	Lifecycle *SystemLifecycle
 }
 
 // SiteOutpost is the name of the edge outpost a site's components are placed on:
@@ -239,6 +246,10 @@ func Resolve(m *Manifest, cat Catalog, size int) (*Plan, error) {
 	byArchetype := map[string][]SystemPlan{}
 	for i, s := range sites {
 		sp := resolveSite(m.Name, s.name, s.label, s.arch, s.ordinal, perSite[i]+1, c)
+		for j := range sp.Systems {
+			sys := &sp.Systems[j]
+			sys.Lifecycle = m.Lifecycle.systemLifecycle(m.Name, sys.Name, sys.Standard)
+		}
 		sp.Totals = count(m, sp.Systems)
 		sp.Pushers = placePushers(m.Pushers, sp.Name, sp.Systems, cat)
 		plan.Sites = append(plan.Sites, sp)

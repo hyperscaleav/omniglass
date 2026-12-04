@@ -291,11 +291,12 @@ command itself; here is when you would reach for each:
   your network. It exposes the well-known login with it, and the lab says so.
 - `--fresh` starts over from the seed, removing the lab's data first.
 - `--scenario` picks another world for the lab's first run: a scale lab scenario
-  (`corporate`, the default) or `empty`, a fresh install with nothing beyond the boot seed (the
+  (`corporate`, the default, or [`university`](#the-university-scenario-and-the-campus-scene)) or `empty`, a fresh install with nothing beyond the boot seed (the
   [seed-dev reference](/reference/cli/#omniglass-seed-dev) lists them). **Breaking:** the names the
   hand-seeded dev fleet carried, `dev`, `large`, `degraded` and `storm`, were removed (#2935): each is
   refused, naming the scenarios that exist. On a lab that already has data, pair it with `--fresh`.
-- `--scene` layers another scene onto the world (the learner's lab layers `training`).
+- `--scene` layers another scene onto the world (the learner's lab layers its scenario's own:
+  `training` on `corporate`, `campus` on `university`).
 - `--image` runs an omniglass image of your choosing (env `OMNIGLASS_LAB_IMAGE`), with a warning: a lab
   whose server and binary disagree is yours to debug. A build-keyed `make` image needs no flag; reach
   for it for an image that is not the one this binary's `make` built, such as a private build.
@@ -310,10 +311,11 @@ command itself; here is when you would reach for each:
   corporate-size fleet.
 - `--omnibot-replay <name>` picks the recording omnibot plays when no live model is configured, on a
   lab: `training` (reads and tags the world's Hubble room video bar,
-  `hq-mr86-1-video-bar-1`), `default` (the empty install's: it calls no tool, since there is nothing to read) or `corporate-outage` (triages the
+  `hq-mr86-1-video-bar-1`), `campus` (triages the university world's faulted lecture hall projector, `main-auditorium-1-projection-1`),
+  `default` (the empty install's: it calls no tool, since there is nothing to read) or `corporate-outage` (triages the
   corporate world's `hq-mr86-1` room after its main display is unplugged, the scene the marketing
   captures stage). Without the flag a lab plays the one written for its world, so its calls resolve:
-  a lab with a scene plays the scene's own (`training` on the learner's), the bare corporate world
+  a lab with a scene plays the scene's own (`training` on the learner's, `campus` on the university's), the bare corporate world
   `corporate-outage`, and the empty install `default`. A recording scripts only omnibot's words; its tool calls run for real
   against the lab, so a demo shows real data and costs no model.
 - Every `OMNIGLASS_SETTING__<NAMESPACE>__<KEY>` and `OMNIGLASS_SECRET__<NAME>` variable in your shell
@@ -387,9 +389,11 @@ and 3,000 systems, so it describes an environment once and sizes it with a knob:
 manifest** names its kinds of site (one headquarters and the offices repeated around it), the
 buildings each kind's rooms sit in, the standards placed at each kind as ratios, and the product
 filling each slot of each standard. The size picks how many sites there are as well as how many
-systems, so a bigger plan is more outposts rather than bigger ones. One manifest ships today, `corporate`
+systems, so a bigger plan is more outposts rather than bigger ones. Two manifests ship, `corporate`
 (a headquarters with regional and branch offices of huddle rooms, meeting rooms, divisible conference
-rooms and lobby signage), in
+rooms and lobby signage) and [`university`](#the-university-scenario-and-the-campus-scene) (a main
+campus of colleges and shared facilities, with satellite campuses and research stations, its teaching
+spaces booked by a class timetable), in
 [`internal/lab/scenario/manifests/`](https://github.com/hyperscaleav/omniglass/tree/main/internal/lab/scenario/manifests).
 
 Run a scenario at a size, and the lab brings it up as a distributed deployment: Postgres, the
@@ -448,8 +452,8 @@ before the record existed is judged by where its systems sit, as it was. Add `--
 print what a size would build without starting anything: three tables (each archetype's sites,
 floors per site, systems of each standard and totals; each site's systems and components; the
 components of each product) and the [preflight](#how-big-a-lab-your-machine-can-run). Without
-`--systems`, a scenario runs at the learner's 20 systems with the training scene, as the learner's
-lab (above); a size runs from one system per site at the fewest sites up to 10,000.
+`--systems`, a scenario runs at the learner's 20 systems with its own scene (`training` on `corporate`,
+`campus` on `university`), as the learner's lab (above); a size runs from one system per site at the fewest sites up to 10,000.
 
 A scale lab's server serves the calendar its simulators act out: `omniglass lab calendar list --start <rfc3339> --end <rfc3339>`
 (`GET /lab/calendar`, at most 31 days, `--system`, `--room`, `--building` and `--site` narrow it) lists every
@@ -492,6 +496,57 @@ and telemetry it holds are found, not created again.
 ```sh
 omniglass lab run                                                   # the learner's lab: this, kept in omniglass-lab
 omniglass lab run --scenario corporate --systems 20 --scene training --keep   # the same world as a kept scale lab
+```
+
+### The university scenario and the campus scene
+
+`university` mirrors **a higher-education fleet**: one main campus whose buildings are its colleges
+and shared facilities (engineering, arts and sciences, business, law, the library, the student union
+and administration), satellite campuses of a few teaching buildings, and research and extension
+stations of a handful of rooms, with central monitoring over all of it and AV support distributed to
+each college's own tech. Teaching spaces are the bulk of every size: classrooms, lecture halls with
+lecture capture (`auditorium`), active-learning rooms with pod displays (the training room's chain,
+system type `collaboration`) and hybrid seminar rooms with a video bar (`mr75`), beside library study
+rooms (`huddle-room`), divisible event spaces and lobby signage. Every standard is an existing
+template and every product one the simulator serves. 20 systems is the main campus alone, a room on
+every floor of every building; the satellites and stations appear once the size passes the main
+campus's typical 300 systems, up to nine sites. It runs the same booking pusher and the same
+scheduling, meeting and recording services as `corporate`.
+
+The teaching spaces book by a **class timetable**, not by slot: 50-minute periods Monday, Wednesday and
+Friday on the hour from 08:00, 75-minute periods Tuesday and Thursday every hour and a half, a fall and
+a spring term from the first to the last day of classes, and a recess in each. A period on a day of
+classes is booked at the standard's `booking_rate`; a weekend, a recess or the stretch between terms
+holds nothing, so the teaching spaces go quiet. The lecture halls record most sessions (`recording_rate`
+0.85), which the recording service reports; the study rooms book by the hour and take walk-ins into the
+evening; the event spaces follow corporate's conference room knobs. The timetable is a calendar
+primitive the manifest declares once by name, [below](#the-manifest-format), and any standard of any
+scenario may book by it.
+
+Every room also sits in the fleet's **refresh wave**: the seed writes each component's `install-date`,
+`warranty-end` and `end-of-life` from its room's band, so a fleet-wide refresh view has data. A room's
+band is a seeded draw over the wave's shares (about a fifth new, two thirds mid-life, the rest past end
+of life) and an age inside its band, from its standard's warranty and service life in years; its
+components were installed together and share its dates, counted back from the day the lab was seeded.
+`--plan` prints how many rooms each band holds. A kept lab keeps the dates its first seed wrote, so its
+fleet ages as the days pass. The scene's showcase rooms are pinned: the faulted lecture hall is past
+its end of life.
+
+The **campus scene** layers the university's people and one fault onto that world. A building is a
+role of its own, `<archetype>@<building>`, so `main@engineering` is the main campus's engineering
+building, where the college tech's grant is scoped:
+
+<SceneItems name="campus" />
+
+The engineering tech signs in to the engineering building and every room and system in it, the faulted
+lecture hall among them, and the arts and sciences building next door is as absent as a name that does
+not exist; the central operator and the fleet viewer see the whole campus. The lecture hall's projector
+is unplugged as the lab comes up, so **Reachability lost** raises on it and the lecture hall reads
+degraded; lifting the impairment on the Simulation page clears the alarm and restores the room.
+
+```sh
+omniglass lab run --scenario university                     # the learner's university lab, with the campus scene
+omniglass lab run --scenario university --systems 1000 --plan   # the plan at 1,000 systems, its refresh wave included
 ```
 
 To place every product the dev fleet placed, the headquarters holds **one room of each** of the
@@ -1455,7 +1510,22 @@ services:                       # polled cloud services: one account for the who
     profile: ucc-platform       # a profile with a webhook face is a signed-webhook sender as well (#2790)
   - name: recording             # <hq>-recording-1, the one recording service for every room (#2757)
     profile: recording-service  # its list is paged, one record per room; no standard carries a recorder slot
+lifecycle:                      # optional: the refresh wave every room sits in (#3052)
+  wave: { new: 20, mid: 65, past: 15 }   # percent of rooms in each band, adding to 100
+  standards:                    # every standard of the scenario, its warranty and service life in years
+    mr65: { warranty_years: 3, life_years: 6 }
+  pinned:                       # optional: a named room placed in a band on purpose
+    - { system: hq-mr65-1, band: past }
 calendar:                       # what every room acts out on the simulator's clock (#2757)
+  timetables:                   # optional: class timetables a standard books by, by name (#3052)
+    semester:
+      blocks:                   # a run of equal periods on its weekdays, each weekday in one block
+        - { days: [monday, wednesday, friday], first: "08:00", minutes: 50, passing: 10, periods: 9 }
+        - { days: [tuesday, thursday], first: "08:00", minutes: 75, passing: 15, periods: 6 }
+      terms:                    # the stretches classes run, first to last day of classes, MM-DD every year
+        - { name: fall, first: "08-24", last: "12-11" }
+      breaks:                   # optional: days inside a term with no classes
+        - { name: fall-recess, from: "11-23", to: "11-27" }
   meetings:
     mr65:                       # a standard of this scenario; knobs per standard
       booking_rate: 0.40        # the chance a free slot boundary starts a booking
@@ -1473,6 +1543,11 @@ calendar:                       # what every room acts out on the simulator's cl
       cooldown_seconds: 300     # and stays in use this long after a meeting that took place
       recording_tail_seconds: 600   # a recorded meeting's recording is processed this long after
       sharing: { min_minutes: 30, parts: 3, from_part: 1, to_part: 2 }   # a meeting this long shares from part 1 to part 2 of 3
+    classroom:
+      timetable: semester       # books by period instead of slot_mix; quiet on a day out of session
+      booking_rate: 0.70        # the chance a period is booked
+      attendance: { min: 12, max: 40 }
+      hours: { start: 8, end: 18 }   # every period must fall inside these
   problems:                     # what goes wrong on a schedule (#2769), scripted and not drawn
     - name: tuesday-display-dark
       cadence: weekly           # daily; weekly (with weekday); monthly (with day, or nth and weekday)
@@ -1535,8 +1610,15 @@ command's hold stands, and each one's own up reading ends it
 ([ADR-2927](/architecture/decisions/#adr-2927-a-planned-disruption-holds-the-reachability-fire-not-the-probe)). The `calendar` block is optional: each of its
 `meetings` names a standard of the scenario, with its knobs checked at load (a rate between 0 and 1, a
 slot mix of 15, 30 and 60 minutes, an attendance range from at least one, hours inside the day); a
-refusal names the field, as `calendar.meetings.mr65.booking_rate`. What the knobs produce is the
-[lab calendar](/architecture/simulation/#the-lab-calendar). Each of its `problems` is a name, a
+refusal names the field, as `calendar.meetings.mr65.booking_rate`. A standard's `timetable` names one
+declared under `timetables`, never written inline, and replaces `slot_mix` (giving both is refused);
+each block's weekdays (spelled as a problem's `weekday`) belong to it alone, its periods must fall
+inside the standard's `hours`, and every date is a month and day the same each year, a term running
+within one year, so a lab teaches whatever year it runs in. What the knobs produce is the
+[lab calendar](/architecture/simulation/#the-lab-calendar). The `lifecycle` block is optional too: its
+wave's shares add to 100, every standard of the scenario has a warranty of a year or more and a
+service life of two years or more (so mid-life is a span), none it does not declare, and a pinned room
+is a band and a system name the plan can give; a scenario without it seeds no lifecycle dates. Each of its `problems` is a name, a
 cadence (`daily`; `weekly` on a `weekday`; `monthly` on a `day` of 1 to 28 or on the `nth` weekday), a UTC `at`
 and a `for` of up to a day, and a scope: any of a `standard`, a `site` (a site's name or its archetype's) and
 `rooms` (system names), which must all match, plus the `role`, the slot of the room the problem lands on
