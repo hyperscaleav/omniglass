@@ -12059,7 +12059,7 @@ func generatedCommands() []*cobra.Command {
 					_ = cmd.MarkFlagRequired("ref")
 					cmd.Flags().StringVar(&qKey, "key", "", "The metric or property read, by name or id (a property is looked for first, then a metric), as a calc rule's input names a key")
 					_ = cmd.MarkFlagRequired("key")
-					cmd.Flags().StringVar(&qWindow, "window", "", "A standard window: last_<N><m|h|d>, day, week, week(<weekday>), month, quarter or year, optionally inside over(...) or previous(...)")
+					cmd.Flags().StringVar(&qWindow, "window", "", "A standard window: last_<N><m|h|d>, day, week, week(<weekday>), month, quarter or year, optionally inside over(...) or previous(...). default is refused: it is a rule owner's default window, resolved per owner, not here")
 					_ = cmd.MarkFlagRequired("window")
 					cmd.Flags().StringVar(&qZone, "zone", "", "The IANA zone a calendar window is resolved in; UTC when unset, ignored by a rolling window")
 					return cmd

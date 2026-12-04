@@ -22,7 +22,7 @@ type windowedValueInput struct {
 	Kind   string `query:"kind" enum:"component,system" doc:"The owner's kind. The read needs <kind>:read on top of view:read, and resolves the owner only inside that read's scope"`
 	Ref    string `query:"ref" required:"true" maxLength:"200" example:"codec-a" doc:"The owner, by name, uuid or dotted address; one outside the caller's scope is the same 404 as one that does not exist"`
 	Key    string `query:"key" required:"true" maxLength:"200" example:"room-temperature" doc:"The metric or property read, by name or id (a property is looked for first, then a metric), as a calc rule's input names a key"`
-	Window string `query:"window" required:"true" maxLength:"100" example:"month" doc:"A standard window: last_<N><m|h|d>, day, week, week(<weekday>), month, quarter or year, optionally inside over(...) or previous(...)"`
+	Window string `query:"window" required:"true" maxLength:"100" example:"month" doc:"A standard window: last_<N><m|h|d>, day, week, week(<weekday>), month, quarter or year, optionally inside over(...) or previous(...). default is refused: it is a rule owner's default window, resolved per owner, not here"`
 	Zone   string `query:"zone" maxLength:"100" example:"America/Denver" doc:"The IANA zone a calendar window is resolved in; UTC when unset, ignored by a rolling window"`
 }
 

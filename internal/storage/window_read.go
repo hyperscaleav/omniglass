@@ -74,7 +74,8 @@ type WindowedValue struct {
 }
 
 // ReadWindowedValue computes a key's period over period from its recorded
-// series at read time (ADR on #3103, decision 3): nothing is stored, no rule
+// series at read time (the ruling on issue #3103, ruling 3; views.md, a value
+// period over period): nothing is stored, no rule
 // computes twice. The value as of an instant is the newest sample before it,
 // of any age: a steady output writes a row only on change, so a value
 // recorded before a span began is still the one in force at its end. A span
@@ -83,6 +84,11 @@ type WindowedValue struct {
 // the next span) and inclusive at now. Metric samples come through the series
 // read, bounded by the type's raw retention.
 func (p *PG) ReadWindowedValue(ctx context.Context, in WindowedRead) (*WindowedValue, error) {
+	if window.IsDefault(in.Window) {
+		// default is a rule owner's window, resolved through the variable
+		// cascade per owner (#3172); a read names the window it means.
+		return nil, fmt.Errorf("%w: the windowed read takes a standard window; default is resolved per rule owner, not here", ErrWindowInvalid)
+	}
 	w, err := window.Parse(in.Window, in.Zone)
 	if err != nil {
 		if _, utc := window.Parse(in.Window, "UTC"); utc == nil {

@@ -73,7 +73,9 @@ and a second server does not see the first's commits.
 already recorded: the owner (`kind` component or system, and `ref`), the `key` (a name or id, a property
 looked for first and then a metric, as a [calc rule](/concepts/rules/calculations/) names an input), a
 `window` and an optional IANA `zone`. The window is one of the standard windows (`last_30d`, `month`,
-`previous(week)`, ...) and a calendar one resolves in the zone (UTC when none is given).
+`previous(week)`, ...) and a calendar one resolves in the zone (UTC when none is given). `default` is
+refused with a 422 at `window`: it names a rule owner's default window, which a calc rule resolves per
+owner through the variable cascade, so a read names the window it means.
 
 The answer carries the window as it was read (its canonical form and zone), `now` from the database
 clock, the `current_span` and `previous_span` (each `start` inclusive, `end` exclusive, the second ending

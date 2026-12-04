@@ -32,7 +32,7 @@ Reads one metric or property on one component or system as of the end of a stand
 | `key` | string | yes | The metric or property read, by name or id (a property is looked for first, then a metric), as a calc rule's input names a key |
 | `kind` | string | no | The owner's kind. The read needs <kind>:read on top of view:read, and resolves the owner only inside that read's scope |
 | `ref` | string | yes | The owner, by name, uuid or dotted address; one outside the caller's scope is the same 404 as one that does not exist |
-| `window` | string | yes | A standard window: last_<N><m\|h\|d>, day, week, week(<weekday>), month, quarter or year, optionally inside over(...) or previous(...) |
+| `window` | string | yes | A standard window: last_<N><m\|h\|d>, day, week, week(<weekday>), month, quarter or year, optionally inside over(...) or previous(...). default is refused: it is a rule owner's default window, resolved per owner, not here |
 | `zone` | string | no | The IANA zone a calendar window is resolved in; UTC when unset, ignored by a rolling window |
 
 ## `run-views`

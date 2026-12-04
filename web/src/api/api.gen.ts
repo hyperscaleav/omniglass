@@ -11224,7 +11224,7 @@ export type GetWindowedValueViewParams = {
    */
   key: string;
   /**
-   * A standard window: last_<N><m|h|d>, day, week, week(<weekday>), month, quarter or year, optionally inside over(...) or previous(...)
+   * A standard window: last_<N><m|h|d>, day, week, week(<weekday>), month, quarter or year, optionally inside over(...) or previous(...). default is refused: it is a rule owner's default window, resolved per owner, not here
    * @maxLength 100
    */
   window: string;
