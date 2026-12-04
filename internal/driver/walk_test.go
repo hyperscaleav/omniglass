@@ -29,6 +29,7 @@ func walkSpec() *driver.Spec {
 	s := snmpSpec()
 	s.Polls[0].Request = driver.Request{Get: []string{sysUpTime}, Walk: &driver.Walk{Columns: []string{ifName, ifOperStatus}}}
 	s.Polls[0].Instance = &driver.Extract{OID: ifName}
+	s.Polls[0].Row = "interface"
 	s.Polls[0].Emits = []driver.Emit{
 		{Name: "uptime", Extract: driver.Extract{OID: sysUpTime}},
 		{Name: "video-input", Extract: driver.Extract{OID: ifOperStatus}},

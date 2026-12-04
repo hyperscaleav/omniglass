@@ -1,16 +1,8 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { api } from "../api/client";
-import { removeInstance, expiryWords, instanceTableKeys, instanceValueText, levelsOf, missingWords, sparkLimit, sparkLines, staleTables } from "./component_instances";
+import { removeInstance, instanceTableKeys, levelsOf, missingWords, sparkLimit, sparkLines } from "./component_instances";
 
 describe("component instances", () => {
-  it("says a table's expiry in the largest whole unit", () => {
-    expect(expiryWords(7 * 86400)).toBe("7 days");
-    expect(expiryWords(86400)).toBe("1 day");
-    expect(expiryWords(36 * 3600)).toBe("36 hours");
-    expect(expiryWords(5400)).toBe("90 minutes");
-    expect(expiryWords(60)).toBe("1 minute");
-  });
-
   // The architect's ruling of 2026-11-30 on #2910: the row leaves the list
   // at its end, said once; the table's footer already says the expiry.
   it("words a missing row with since when and when it leaves the list, and a live row not at all", () => {
@@ -20,13 +12,6 @@ describe("component instances", () => {
     expect(missingWords(missing, now)).not.toContain("Ends");
     expect(missingWords({ ...missing, ends_at: undefined }, now)).toMatch(/^Missing since [^.]+\.$/);
     expect(missingWords({ presence: "live" }, now)).toBe("");
-  });
-
-  it("reads a value as its row shows it", () => {
-    expect(instanceValueText("off")).toBe("off");
-    expect(instanceValueText(0.1527895)).toBe("0.15");
-    expect(instanceValueText(true)).toBe("true");
-    expect(instanceValueText(null)).toBe("");
   });
 
   it("draws a property's states as steps on their levels, and a metric as its numbers", () => {
@@ -58,9 +43,8 @@ describe("component instances", () => {
     expect(sparkLimit(48, "metric")).toBe(2000);
   });
 
-  it("names the keys drawn as tables and the stale tables", () => {
+  it("names the keys drawn as tables", () => {
     expect([...instanceTableKeys([{ key: "outlet-state", table: true } as never, { key: "fan-speed", static: true } as never, { key: "icmp-rtt-avg" } as never])]).toEqual(["outlet-state", "fan-speed"]);
-    expect(staleTables({ tables: [{ endpoint: "snmp", poll: "outlets", expiry_seconds: 60, read_at: "x", stale_since: "y" }, { endpoint: "snmp", poll: "b", expiry_seconds: 60, read_at: "x" }] }).map((t) => t.poll)).toEqual(["outlets"]);
   });
 });
 

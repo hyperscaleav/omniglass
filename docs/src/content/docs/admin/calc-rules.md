@@ -10,7 +10,7 @@ a component's slowest round trip from its endpoints, whether a component is busy
 occupancy, a system's average temperature from its members. A **calc rule** reads **inputs** on each
 owner it selects, each by an **alias**, reduces them to one value with an **expression**, and writes
 that as a **calculated** sample of its **output key**, naming the rule. The value then reads like any
-other: it shows among a component's vitals and properties and a system's data, linked back to the rule
+other: it shows on a component's Telemetry and a system's data, linked back to the rule
 ("by calc rule rtt-worst"), and event rules judge it on a component like an observed sample. How it runs is on [calculations](/architecture/calculations/).
 
 Calc rules read like a catalog, as [event rules](/admin/rules/) do: any grant carrying
@@ -95,7 +95,7 @@ and the next tick writes its values.
 The walkthrough below authors a component rule in one drawer: it picks the input key, registers the
 metric the rule writes inline, writes the expression `max(tcp_connect_time)` (each component's slowest
 TCP connect time), previews and saves it, then opens one of its components, where the derived value
-shows among the vitals, linked to the rule.
+is listed on its Telemetry, its menu leading to the rule.
 
 ::walkthrough{#derive-a-value-with-a-calc-rule}
 

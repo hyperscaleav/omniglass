@@ -48,7 +48,7 @@ type tableFixture struct {
 var portTableSpec = []byte(`{"version": 1, "transport": "http",
 		"inputs": [{"name": "host", "kind": "string", "required": true}],
 		"polls": [{"name": "ports", "schedule": {"every": "30s"}, "request": {"path": "/ports"},
-			"records": "ports", "instance": {"jsonpath": "id"},
+			"records": "ports", "row": "port", "instance": {"jsonpath": "id"},
 			"emits": [{"name": "fan-speed", "extract": {"jsonpath": "rpm"}}]}]}`)
 
 func newTableFixture(t *testing.T) *tableFixture {

@@ -23,7 +23,7 @@ List a system's members' alarms
 omniglass system alarm list <name> [flags]
 ```
 
-Every member's alarms in one read, newest first, each naming its component: the active ones whatever their age, and those cleared in the last 30 days, capped at 500. With since (and optionally until) it is instead every alarm raised during that range, active or cleared, the same cap applying. It is what a system's Activity reads to explain its alarms, one request however many members the system has. It names only the alarms on members the caller's component:read admits. since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+Every member's alarms in one read, newest first, each naming its component: the active ones whatever their age, and those cleared in the last 30 days, capped at 500. With since (and optionally until) it is instead every alarm raised during that range, active or cleared, the same cap applying. It is what a system's Timeline reads to lay its alarms on the axis, one request however many members the system has. It names only the alarms on members the caller's component:read admits. since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
 
 Arguments:
   <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -165,7 +165,7 @@ List a system's recent events, members included
 omniglass system event list <name> [flags]
 ```
 
-Returns the system's own events and its members' (only those members the caller's component:read admits), newest first, bounded to the last 24 hours, each row labeled by the owner that raised it, narrowed by an optional event type (key), source and message text (q). A component shared with another system appears in both systems' lists. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+Returns the system's own events and its members' (only those members the caller's component:read admits), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), each row labeled by the owner that raised it, narrowed by an optional event type (key), source and message text (q). A component shared with another system appears in both systems' lists. Gated by system:read; an out-of-scope system is a non-disclosing 404.
 
 Arguments:
   <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -174,7 +174,9 @@ Arguments:
 |---|---|---|---|
 | `--key` | string | (none) | Only occurrences of this event type, by name |
 | `--q` | string | (none) | Only occurrences whose message contains this text, case-insensitively |
+| `--since` | string | (none) | Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent |
 | `--source` | string | (none) | Only occurrences from this transport |
+| `--until` | string | (none) | Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since |
 
 Example:
 
@@ -297,7 +299,7 @@ List a system's members' recent log lines
 omniglass system log list <name> [flags]
 ```
 
-Returns the raw log lines of the members the caller's component:read admits, merged newest first, bounded to the last 24 hours and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources the window carries. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+Returns the raw log lines of the members the caller's component:read admits, merged newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400) and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources those members' lines carry in the window. Gated by system:read; an out-of-scope system is a non-disclosing 404.
 
 Arguments:
   <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -306,7 +308,9 @@ Arguments:
 |---|---|---|---|
 | `--q` | string | (none) | Only lines whose message contains this text, case-insensitively |
 | `--severity` | string | (none) | Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out |
+| `--since` | string | (none) | Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent |
 | `--source` | string | (none) | Only lines that arrived on this channel |
+| `--until` | string | (none) | Only the lines at or before this RFC 3339 time. Defaults to now; must not be earlier than since |
 
 Example:
 

@@ -150,7 +150,7 @@ List an outpost's recent self-logs
 omniglass outpost log list <name>
 ```
 
-Returns the outpost's own recent operational log lines (the raw ingest lane of ADR-0066, owner-bound to the outpost), newest first, bounded to the last 24 hours. Gated by outpost:read; an out-of-scope outpost is a non-disclosing 404.
+Returns the outpost's own recent operational log lines (the raw ingest lane of ADR-0066, owner-bound to the outpost), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400). Gated by outpost:read; an out-of-scope outpost is a non-disclosing 404.
 
 Example:
 

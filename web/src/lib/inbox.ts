@@ -90,8 +90,8 @@ export function badgeText(unread: number | undefined): string {
   return unread > 99 ? "99+" : String(unread);
 }
 
-// inboxEntryHref is where an entry leads: its component's Activity tab, where
-// the alarm it is about sits with its timeline.
+// inboxEntryHref is where an entry leads: its component's Timeline, where
+// the alarm it is about sits with what happened (Activity's until #3093).
 export function inboxEntryHref(e: Pick<InboxEntry, "component_id">): string {
-  return `/components/${e.component_id}?tab=activity`;
+  return `/components/${e.component_id}?tab=timeline`;
 }

@@ -46,14 +46,21 @@ export default function SegmentedControl(props: SegmentedControlProps) {
       <Label classList={{ "sr-only": !props.showLabel, "text-xs text-muted": !!props.showLabel }}>{props.label}</Label>
       {/* role=presentation on the wrapper between the root and its items: a
           Chromium screen-reader bug otherwise drops the radios (Kobalte docs). */}
-      <div role="presentation" class={`tabs tabs-box ${SIZE[props.size ?? "sm"]} w-fit`}>
+      {/* The track and the raised chip mix the ink into the fill (the
+          badge-ghost recipe): the theme's base ramp is three near-blacks, so a
+          base-100 chip on a base-200 track sat darker than its track and read
+          as nothing (#3061). */}
+      <div role="presentation" class={`tabs tabs-box ${SIZE[props.size ?? "sm"]} w-fit border border-[color-mix(in_oklch,var(--color-base-content)_14%,transparent)] !bg-base-200 !shadow-none`}>
         <For each={props.options}>
           {(o) => (
             <Item
               value={o.value}
               disabled={o.disabled}
               class="tab relative has-[input:focus-visible]:ring-1 has-[input:focus-visible]:ring-primary/60"
-              classList={{ "tab-active": props.value === o.value }}
+              classList={{
+                "tab-active !bg-[color-mix(in_oklch,var(--color-base-content)_16%,transparent)] !text-base-content !shadow-sm ring-1 ring-[color-mix(in_oklch,var(--color-base-content)_24%,transparent)]": props.value === o.value,
+                "text-muted [&:not([data-disabled])]:hover:!text-base-content": props.value !== o.value,
+              }}
             >
               {/* The radio covers its segment, transparent, instead of being
                   visually hidden: a click (a person's or a test driver's)

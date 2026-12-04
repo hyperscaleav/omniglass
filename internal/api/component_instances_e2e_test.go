@@ -23,7 +23,7 @@ var outletTableSpec = []byte(`{"version": 1, "transport": "http",
 	"inputs": [{"name": "host", "kind": "string", "required": true}],
 	"polls": [
 		{"name": "ports", "schedule": {"every": "30s"}, "request": {"path": "/outlets"},
-			"records": "outlets", "instance": {"jsonpath": "id"}, "expiry": "48h",
+			"records": "outlets", "row": "outlet", "instance": {"jsonpath": "id"}, "expiry": "48h",
 			"emits": [{"name": "outlet-state", "extract": {"jsonpath": "state"}}, {"name": "fan-speed", "extract": {"jsonpath": "rpm"}}]},
 		{"name": "identity", "schedule": {"every": "5m"}, "request": {"path": "/about"},
 			"emits": [{"name": "firmware-version", "extract": {"jsonpath": "fw"}}]}]}`)
@@ -218,10 +218,10 @@ var twoTablesSpec = []byte(`{"version": 1, "transport": "http",
 	"inputs": [{"name": "host", "kind": "string", "required": true}],
 	"polls": [
 		{"name": "ports", "schedule": {"every": "30s"}, "request": {"path": "/outlets"},
-			"records": "outlets", "instance": {"jsonpath": "id"},
+			"records": "outlets", "row": "outlet", "instance": {"jsonpath": "id"},
 			"emits": [{"name": "outlet-state", "extract": {"jsonpath": "state"}}]},
 		{"name": "sensors", "schedule": {"every": "30s"}, "request": {"path": "/sensors"},
-			"records": "sensors", "instance": {"jsonpath": "id"},
+			"records": "sensors", "row": "sensor", "instance": {"jsonpath": "id"},
 			"emits": [{"name": "fan-speed", "extract": {"jsonpath": "rpm"}}]}]}`)
 
 // A missing row of one table is missing even when another table of the same
@@ -302,8 +302,7 @@ func TestAStaticKeyIsReadAsAnInstanceTable(t *testing.T) {
 // come in the order their poll emits them (the table's columns), not by name.
 func TestTheInstanceReadNamesEachKeysPollAndItsRowNoun(t *testing.T) {
 	t.Parallel()
-	spec := bytes.Replace(outletTableSpec, []byte(`"expiry": "48h",`), []byte(`"expiry": "48h", "row": "outlet",`), 1)
-	f := newTableFixtureSpec(t, spec)
+	f := newTableFixtureSpec(t, outletTableSpec)
 	f.readOutlets(t, map[string]string{"1": "on", "2": "off"}, "1", "2")
 	keys := f.instanceKeys(t, f.viewer, "")
 	var order []string
@@ -316,11 +315,18 @@ func TestTheInstanceReadNamesEachKeysPollAndItsRowNoun(t *testing.T) {
 	if fmt.Sprint(order) != "[outlet-state fan-speed]" {
 		t.Fatalf("the keys %v, want the ports poll's emit order [outlet-state fan-speed]", order)
 	}
-	// A poll that declares no noun names its row by none: the console says
-	// Instance.
-	g := newTableFixtureSpec(t, outletTableSpec)
-	g.readOutlets(t, map[string]string{"1": "on"}, "1")
-	if k := g.instances(t, g.viewer, "")["outlet-state"]; fmt.Sprint(k.Polls) != "[{http ports }]" {
+	// A poll that names no rows (static instances) may declare no noun: the
+	// console says Instance. A table read always declares one (#3092).
+	g := newTableFixtureSpec(t, staticSpec)
+	gts := time.Now().UTC()
+	gw := storage.OutpostWriter(g.compID, "http")
+	gw.Outpost = g.outpost
+	ggrp := storage.IngestGroup{TaskID: g.task, Writer: gw, Metrics: []storage.MetricSampleWrite{
+		{OwnerKind: "component", OwnerID: g.compID, Key: "fan-speed", Instance: "intake", Source: "http", Value: 1200, TS: gts}}}
+	if res, err := g.gw.LandBatch(g.ctx, storage.IngestBatch{BatchID: "fans-0", Groups: []storage.IngestGroup{ggrp}}); err != nil || !res.Landed {
+		t.Fatalf("land: %+v %v", res, err)
+	}
+	if k := g.instances(t, g.viewer, "")["fan-speed"]; fmt.Sprint(k.Polls) != "[{http ports }]" {
 		t.Fatalf("no row declared: polls %+v, want the ports poll with no noun", k.Polls)
 	}
 	// A static key names the poll that emits it, and that poll's noun.

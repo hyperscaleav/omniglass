@@ -18,7 +18,7 @@ import (
 
 // eventHistoryWindow bounds the occurrences returned; eventReadLimit caps the count.
 const (
-	eventHistoryWindow = 24 * time.Hour
+	eventHistoryWindow = 24 * time.Hour // the default range, when neither since nor until is given
 	eventReadLimit     = 200
 )
 
@@ -42,10 +42,12 @@ type eventBody struct {
 // capped window holds only what matches. Spelled out per route rather than
 // embedded: Huma does not flatten an embedded input struct's parameters.
 type componentEventsInput struct {
-	Name   string `path:"name" doc:"The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)"`
-	Key    string `query:"key" maxLength:"100" doc:"Only occurrences of this event type, by name"`
-	Source string `query:"source" maxLength:"100" doc:"Only occurrences from this transport"`
-	Q      string `query:"q" maxLength:"200" doc:"Only occurrences whose message contains this text, case-insensitively"`
+	Name   string    `path:"name" doc:"The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)"`
+	Key    string    `query:"key" maxLength:"100" doc:"Only occurrences of this event type, by name"`
+	Source string    `query:"source" maxLength:"100" doc:"Only occurrences from this transport"`
+	Q      string    `query:"q" maxLength:"200" doc:"Only occurrences whose message contains this text, case-insensitively"`
+	Since  time.Time `query:"since" doc:"Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent" example:"2026-11-23T00:00:00Z"`
+	Until  time.Time `query:"until" doc:"Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since" example:"2026-11-24T00:00:00Z"`
 }
 
 func (in *componentEventsInput) filter() storage.EventFilter {
@@ -53,10 +55,12 @@ func (in *componentEventsInput) filter() storage.EventFilter {
 }
 
 type systemEventsInput struct {
-	Name   string `path:"name" doc:"The system's name, or a dotted address (e.g. boi.17c.$sys.av)"`
-	Key    string `query:"key" maxLength:"100" doc:"Only occurrences of this event type, by name"`
-	Source string `query:"source" maxLength:"100" doc:"Only occurrences from this transport"`
-	Q      string `query:"q" maxLength:"200" doc:"Only occurrences whose message contains this text, case-insensitively"`
+	Name   string    `path:"name" doc:"The system's name, or a dotted address (e.g. boi.17c.$sys.av)"`
+	Key    string    `query:"key" maxLength:"100" doc:"Only occurrences of this event type, by name"`
+	Source string    `query:"source" maxLength:"100" doc:"Only occurrences from this transport"`
+	Q      string    `query:"q" maxLength:"200" doc:"Only occurrences whose message contains this text, case-insensitively"`
+	Since  time.Time `query:"since" doc:"Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent" example:"2026-11-23T00:00:00Z"`
+	Until  time.Time `query:"until" doc:"Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since" example:"2026-11-24T00:00:00Z"`
 }
 
 func (in *systemEventsInput) filter() storage.EventFilter {
@@ -79,13 +83,17 @@ func registerEventRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/components/{name}/events",
 		Summary:     "List a component's recent events",
-		Description: "Returns the component's recent log occurrences (the log-kind sink), newest first, bounded to the last 24 hours, narrowed by an optional event type (key), source and message text (q). Gated by component:read; an out-of-scope component is a non-disclosing 404.",
+		Description: "Returns the component's recent log occurrences (the log-kind sink), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional event type (key), source and message text (q). Gated by component:read; an out-of-scope component is a non-disclosing 404.",
 	}, "component", "read"), func(ctx context.Context, in *componentEventsInput) (*eventsOutput, error) {
+		rng, err := historyRange(in.Since, in.Until, eventHistoryWindow)
+		if err != nil {
+			return nil, err
+		}
 		comp, err := gw.GetComponent(ctx, in.Name, a.scopeFor(ctx, "component", "read"))
 		if err != nil {
 			return nil, mapComponentErr(err)
 		}
-		rows, err := gw.ListComponentEvents(ctx, comp.ID, eventHistoryWindow, eventReadLimit, in.filter())
+		rows, err := gw.ListComponentEvents(ctx, comp.ID, rng, eventReadLimit, in.filter())
 		if err != nil {
 			return nil, huma.Error500InternalServerError("read events")
 		}
@@ -151,13 +159,17 @@ func registerSystemEventRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 		Method:      http.MethodGet,
 		Path:        "/systems/{name}/events",
 		Summary:     "List a system's recent events, members included",
-		Description: "Returns the system's own events and its members' (only those members the caller's component:read admits), newest first, bounded to the last 24 hours, each row labeled by the owner that raised it, narrowed by an optional event type (key), source and message text (q). A component shared with another system appears in both systems' lists. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+		Description: "Returns the system's own events and its members' (only those members the caller's component:read admits), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), each row labeled by the owner that raised it, narrowed by an optional event type (key), source and message text (q). A component shared with another system appears in both systems' lists. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
 	}, "system", "read"), func(ctx context.Context, in *systemEventsInput) (*systemEventsOutput, error) {
+		rng, err := historyRange(in.Since, in.Until, eventHistoryWindow)
+		if err != nil {
+			return nil, err
+		}
 		sys, err := gw.GetSystem(ctx, in.Name, a.scopeFor(ctx, "system", "read"))
 		if err != nil {
 			return nil, mapSystemErr(err)
 		}
-		rows, err := gw.ListSystemEvents(ctx, sys.ID, eventHistoryWindow, eventReadLimit, in.filter(), a.scopeFor(ctx, "component", "read"))
+		rows, err := gw.ListSystemEvents(ctx, sys.ID, rng, eventReadLimit, in.filter(), a.scopeFor(ctx, "component", "read"))
 		if err != nil {
 			return nil, huma.Error500InternalServerError("read system events")
 		}

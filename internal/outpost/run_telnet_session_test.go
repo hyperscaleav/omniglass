@@ -126,7 +126,7 @@ func TestOutpostTelnetSessionRejectsThenRecoversOnTheFix(t *testing.T) {
 		t.Fatalf("%s on %s[%s] = %q, want %q", key, comp, ep.Name, latest(key), want)
 	}
 	countLogs := func(message string) int {
-		logs, err := gw.ListOutpostLogs(ctx, "edge-t", time.Hour, 500)
+		logs, err := gw.ListOutpostLogs(ctx, "edge-t", storage.Trailing(time.Hour), 500)
 		if err != nil {
 			t.Fatalf("outpost logs: %v", err)
 		}

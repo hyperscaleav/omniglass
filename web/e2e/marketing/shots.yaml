@@ -47,7 +47,7 @@ lab:
   omnibot_replay: corporate-outage
   # The corporate scenario's health storyline (lab --health-history, #2729): 30
   # days of health behind every room, the showcase rooms with the past outages
-  # the alarms explained, so a capture of a room's Activity reads a fleet that
+  # the alarms explained, so a capture of a room's Timeline reads a fleet that
   # has been running rather than one born minutes ago.
   health_history: true
 
@@ -135,7 +135,7 @@ shots:
     # 60: every beat holds long enough to read, and the story runs before and
     # after the fix (the architect's ruling, #2752).
     max_seconds: 60
-    alt: "Omniglass from the fleet to a fix: the fleet and the rooms that need attention, filtered to them; a headquarters boardroom, down, opened in the drawer to its Activity, the outage ongoing beside its uptime; the outage expanded to the alarm that explains it, hq-mr86-1-main-display-1 on the wrong input; the display itself, what it is, Video Input hdmi2, its alarm and its quick actions; Send command, Set input hdmi1, sent and settled; the display's alarm clearing, sped up under a clock; the room healthy again, and three minutes later its Activity with the outage closed and the last hour's timeline: healthy, then down, then healthy again."
+    alt: "Omniglass from the fleet to a fix: the fleet and the rooms that need attention, filtered to them; a headquarters boardroom, down, opened in the drawer to its Timeline, the outage ongoing as an alarm bar; the alarm opened to its history, hq-mr86-1-main-display-1 on the wrong input; the display itself, what it is, Video Input hdmi2, its alarm and its quick actions; Send command, Set input hdmi1, sent and settled; the display's alarm clearing, sped up under a clock; the room healthy again, and three minutes later its Overview with Uptime and the last hour's timeline: healthy, then down, then healthy again."
     # The fault is a display switched to the wrong input, which the console
     # fixes itself (#2649): the boardroom displays carry their web admin beside
     # their SNMP agent, so they take Set input. The rule that names the fault
@@ -160,7 +160,7 @@ shots:
       # the timeline at the end reads healthy, down for that stretch, healthy.
       - wait: { seconds: 600 }
     # The last hour in the address: the room's drawer opens on it, so its
-    # Activity, before the fix and after, draws the outage across that hour
+    # Timeline, before the fix and after, draws the outage across that hour
     # (#2741) rather than as a sliver of 30 days.
     start: /explore?range=1h
     ready: { selector: '[role=treeitem]:has-text("Headquarters")' }
@@ -194,25 +194,31 @@ shots:
         hold: 1000
       - click: 'ul[role=list][aria-label=Matches] li:has(:text-is("Sagan")) :text-is("Sagan")'
         hold: 400
-      # 5. The drawer opens; its Activity tab, clicked close: Uptime and the
-      # last hour's bar with the outage still running.
-      - click: 'aside[data-blade] [data-testid=system-detail] [role=tab]:text-is("Activity")'
+      # 5. The drawer opens; its Timeline tab, clicked close: the outage still
+      # running as an alarm bar over the last hour.
+      - click: 'aside[data-blade] [data-testid=system-detail] [role=tab]:text-is("Timeline")'
         hold: 300
-      - wait: { selector: 'aside[data-blade] [data-testid=stretch-list]:has-text("ongoing")' }
-        focus: 'aside[data-blade] [data-testid=history-tab] > div >> nth=0'
-        expect: ["Uptime", "outage"]
+      - wait: { selector: 'aside[data-blade] [data-testid=timeline-alarm-row]:has-text("hq-mr86-1-main-display-1")' }
+        focus: 'aside[data-blade] [data-testid=timeline-alarm-row] >> nth=0'
+        expect: ["hq-mr86-1-main-display-1"]
         zoom: 1.8
         hold: 1800
-      # 6. The ongoing outage opened: the alarm that explains it and the device.
-      - click: 'aside[data-blade] [data-testid=stretch-0] > button'
+      # 6. The ongoing outage opened: the alarm that explains it. The Properties
+      # lane is folded first (a room holds sixteen values), so the alarm's
+      # detail, which opens under the lanes, sits in the frame.
+      - click: 'aside[data-blade] [data-testid=timeline-lane-properties]'
         hold: 300
-      - wait: { selector: 'aside[data-blade] [data-testid=stretch-0] li:has-text("Display on the wrong input")' }
-        focus: 'aside[data-blade] [data-testid=stretch-0]'
-        expect: ["Display on the wrong input", "hq-mr86-1-main-display-1"]
+      - click: 'aside[data-blade] [data-testid=timeline-alarm-span] >> nth=0'
+        hold: 300
+      - wait: { selector: 'aside[data-blade] [data-testid=timeline-detail]:has-text("Display on the wrong input")' }
+        focus: 'aside[data-blade] [data-testid=timeline-detail]'
+        expect: ["Display on the wrong input"]
         zoom: 2.2
         hold: 2200
-      # 7. Follow to the device: hq-mr86-1-main-display-1, clicked close.
-      - click: 'aside[data-blade] [data-testid=stretch-0] button:text-is("hq-mr86-1-main-display-1")'
+      # 7. Follow to the device: back on Overview, the Why strip names it.
+      - click: 'aside[data-blade] [data-testid=system-detail] [role=tab]:text-is("Overview")'
+        hold: 300
+      - click: 'aside[data-blade] [data-testid=alarm-strip] button:text-is("hq-mr86-1-main-display-1")'
         hold: 300
       # 8. Widen to the display's full drawer.
       - wait: { selector: 'aside[data-blade] [data-testid=leaf-identity]' }
@@ -280,13 +286,13 @@ shots:
         expect: ["healthy"]
         zoom: 2.4
         hold: 1500
-      # 16. Three minutes on (sped up under the clock), its Activity: the
-      # outage closed, its length, beside Uptime.
+      # 16. Three minutes on (sped up under the clock), its Overview: the
+      # outage behind it, in Uptime beside the strip of recorded edges.
       - wait: { seconds: 180 }
         lapse: 0.6
-      - wait: { selector: 'aside[data-blade] [data-testid=stretch-0]:has-text("Outage"):not(:has-text("ongoing"))' }
-        focus: 'aside[data-blade] [data-testid=history-tab] > div >> nth=0'
-        expect: ["Uptime", "Outage"]
+      - wait: { selector: 'aside[data-blade] [data-testid=uptime-kpi]' }
+        focus: 'aside[data-blade] [data-testid=uptime-section]'
+        expect: ["Uptime"]
         zoom: 1.8
         hold: 2000
       # 17. Its timeline over that hour, closing in on the outage: healthy, down
@@ -465,7 +471,7 @@ shots:
 
   # Collection: everything one device says (the architect's storyboard, its
   # first half). The conference room's video bar, in a call since lab start:
-  # who it is (its identity), what it measures (its vitals, moving), how it is
+  # who it is (its identity), what it measures (its Telemetry, moving), how it is
   # read (two endpoints, https and its websocket, each authenticated). Its
   # timeline beats (lanes from both protocols, metrics picked in, its own
   # events and logs, one event opened) return once the simulator plays a
@@ -475,7 +481,7 @@ shots:
     kind: loop
     # 20: five beats, each closed in on (#2752).
     max_seconds: 20
-    alt: "Everything one device says in Omniglass: a conference room's video bar in a call, its identity (firmware, hardware revision, serial, MAC, IP, hostname, resolution), its vitals moving (packet loss, jitter, bitrate, frame rate, levels, CPU, temperature, fan), and its two endpoints over https and websocket, each reachable, responsive and authenticated."
+    alt: "Everything one device says in Omniglass: a conference room's video bar in a call, its identity (firmware, hardware revision, serial, MAC, IP, hostname, resolution), its values moving (packet loss, jitter, bitrate, frame rate, levels, CPU, temperature, fan), and its two endpoints over https and websocket, each reachable, responsive and authenticated."
     start: '/components/{@hq-divisible-conference-1/hq-divisible-conference-1-video-bar-1}'
     ready: { selector: '[data-testid=leaf-identity]' }
     steps:
@@ -496,14 +502,20 @@ shots:
         expect: ["MAC address", "Serial number"]
         zoom: 1.9
         hold: 1600
-      # 3. What it measures: its vitals, moving. The pointer goes to a row low in
-      # the list, so the whole card scrolls into view.
-      - hover: '[data-testid=leaf-vitals] dt:text-is("Temperature")'
-        focus: '[data-testid=leaf-vitals]'
-        expect: ["Bitrate", "Temperature"]
-        zoom: 1.5
+      # 3. What it measures: its Telemetry, moving (#3093). The pointer goes to
+      # a row low in the list, so the whole list scrolls into view.
+      - click: '[role=tab]:text-is("Telemetry")'
+        hold: 300
+      - click: 'input[type=radio][value=metric]'
+        hold: 300
+      - hover: '[data-testid=telemetry-tab] tr:has-text("Temperature")'
+        focus: '[data-testid=telemetry-tab] table'
+        expect: ["Fan Speed", "Temperature"]
+        zoom: 1.2
         hold: 2200
-      # 4. How it is read: two endpoints, each up its ladder.
+      # 4. How it is read: two endpoints, each up its ladder, on Overview.
+      - click: '[role=tab]:text-is("Overview")'
+        hold: 300
       - hover: '[data-testid=leaf-collection] :text-is("https") >> nth=0'
         focus: '[data-testid=leaf-collection]'
         expect: ["authenticated", "wss"]

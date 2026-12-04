@@ -451,7 +451,7 @@ func waitEvent(t *testing.T, ctx context.Context, gw storage.Gateway, comp strin
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		evs, err := gw.ListComponentEvents(ctx, comp, time.Hour, 50, storage.EventFilter{})
+		evs, err := gw.ListComponentEvents(ctx, comp, storage.Trailing(time.Hour), 50, storage.EventFilter{})
 		if err != nil {
 			t.Fatalf("list events %s: %v", comp, err)
 		}
@@ -473,7 +473,7 @@ func waitOutpostLog(t *testing.T, ctx context.Context, gw storage.Gateway, outpo
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		logs, err := gw.ListOutpostLogs(ctx, outpost, time.Hour, 50)
+		logs, err := gw.ListOutpostLogs(ctx, outpost, storage.Trailing(time.Hour), 50)
 		if err != nil {
 			t.Fatalf("list outpost logs %s: %v", outpost, err)
 		}

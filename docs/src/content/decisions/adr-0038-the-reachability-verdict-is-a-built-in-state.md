@@ -16,7 +16,10 @@ summary: "The per-interface reachability verdict `interface.reachable` is a buil
   `state_datapoint`) after the same owner-confinement and reject-not-project, so a foreign or unregistered state
   is dropped identically to a metric. The series is **transition-only**: the node remembers the last verdict per
   interface and emits only on a flip or first observation, and the ingest side re-guards by skipping a write whose
-  value equals the latest stored value (the net for a node restart). Availability is `time_in_state` over this
+  value equals the latest stored value (the net for a node restart). **Amended (#3091):** the outpost now sends
+  the verdict on every probe run, not only on a flip, so a value's last-observed time stays true
+  ([ADR-3091](/architecture/decisions/adr-3091/)); the ingest guard
+  still keeps a repeat out of the stored series, which stays change-only, and only the stamp moves. Availability is `time_in_state` over this
   state (health's primitive one tier down), a later slice; the raw probe metrics (`tcp.open`, `icmp.reachable`,
   the rtts) keep emitting unchanged. Readiness config (an ssh command + regex, an snmp OID) is an
   **interface-type default, interface-overridable** concern executed **on the node**, not a server-side

@@ -90,7 +90,7 @@
     {
       "n": 15,
       "kind": "click",
-      "caption": "Done. The new display opens on its Overview.",
+      "caption": "Done. The new display opens on its Telemetry, every value it holds.",
       "still": "step-15.png"
     },
     {
@@ -103,8 +103,8 @@
   "poster": "step-16.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 58.1,
-    "bytes": 881466,
-    "previewBytes": 714060
+    "seconds": 58.2,
+    "bytes": 816755,
+    "previewBytes": 676770
   }
 }

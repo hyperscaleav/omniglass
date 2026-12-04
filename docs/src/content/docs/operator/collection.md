@@ -8,8 +8,8 @@ sidebar:
 
 Collection is how the fleet learns whether a device is reachable and what it reports. An **edge
 outpost** runs the probes, a component's **endpoint** is the API the outpost reaches for, the component's
-**Reachability** panel shows the reachability, and its **Events** and **Logs** panels show recent occurrences
-the outpost ships back. This page walks the console surfaces; the model behind them is
+**Reachability** panel shows the reachability, and the **Events** and **Logs** lanes of its Timeline mark the
+occurrences the outpost ships back. This page walks the console surfaces; the model behind them is
 [data collection](/architecture/collection/), and every action here has the same
 [scope](/operator/#what-you-see-is-your-scope) and permission checks as the rest of the console.
 
@@ -428,23 +428,25 @@ refused, class `auth`; pointing its `community` input at `sim-community` lifts t
 
 ## Events
 
-Alongside sampled readings, a component carries two occurrence panels on its **Activity** tab, both
-read-only and gated by `component:read`. The **Events** panel shows the most recent typed **events**,
-newest first, over the last 24 hours (capped at 200): discrete things that *happened* (a
-`call-started`) that a component published natively, its driver mapped from what it read, or a rule
-derived, each row showing its **time**, the **event type** it is typed by, the **message**, and any
-structured **attributes**. Below it, the **Logs** panel shows the component's raw **log lines** (the
+Alongside sampled readings, a component carries two occurrence lanes on its **Timeline** tab, both
+read-only, gated by `component:read`, and read through the views binding (`view:read`; without it
+the lane says so). Both read the page's one time range, the last 24 hours until another is picked,
+and draw each occurrence as a marker on the same axis as health, alarms and commands; a crowd of
+them is one marker with its count, and the lane says when the range holds more than the newest 3,000.
+The **Events** lane marks the typed **events**: discrete things that *happened* (a `call-started`)
+that a component published natively, its driver mapped from what it read, or a rule derived.
+Clicking a marker lists the events it stands for, each with its **time**, the **event type** it is
+typed by, and its **message**. The **Logs** lane marks the component's raw **log lines** (the
 ingest lane, [ADR-0066](/architecture/decisions/adr-0066/)):
 untyped text a rule may later derive events from, what its driver read as a log line and what its
 listeners left unclaimed ([an emit lands on any lane](/architecture/collection/#an-emit-lands-on-any-lane)),
-each row showing its **time**, a **severity** badge (one of RFC 5424's eight levels), the **source**
-and the endpoint that collected it, the **message**, and its structured **attributes** on demand;
-where the time the line states differs from when it arrived, the row says when it arrived, and the
-panel orders and windows the lines by their arrival, so a component whose clock reset still shows
-what it logged today. Two
-filters narrow the read: **At least** a severity (that level and every more severe one) and
-**From** a source, its choices the sources the window carries. The system detail view's Logs section
-takes the same filters. Most log lines never become events.
+each marker coloured by its worst **severity** (one of RFC 5424's eight levels). The lane reads the
+lines at or above the severity picked beside it (**warning and worse** to start), and a line is
+placed by when it arrived, so a component whose clock reset still shows what it logged today; its
+marker's list gives each line's **time**, **severity** and **message**. A system's Timeline carries
+the same two lanes over its members, naming only the members your `component:read` admits. The
+log reads in the API and CLI also narrow by **source**, their choices the sources the range
+carries. Most log lines never become events.
 
 Where a reachability is a sampled state, an event or a log line is a past occurrence, so the
 panels are read differently: the reachability answers "is it reachable *now*", the logs and events answer

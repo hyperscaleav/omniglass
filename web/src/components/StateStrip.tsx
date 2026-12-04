@@ -39,6 +39,9 @@ export default function StateStrip(props: {
   endLabel?: string;
   // The trailing hint beside the bar (an uptime percentage, a change count).
   children?: JSX.Element;
+  // The bar's track, in place of the rounded grey one: a trend in the
+  // Telemetry list (#3094) draws on no track, a hairline between segments.
+  track?: string;
 }) {
   return (
     // og-statestrip is a capture hook, not styling: the segment weights (and
@@ -47,7 +50,7 @@ export default function StateStrip(props: {
     // strip breathing between two honest captures).
     <div class="og-statestrip flex flex-col gap-0.5">
       <div class="flex items-center gap-2">
-        <Tooltip as="div" class={`flex ${props.height ?? "h-2"} flex-1 overflow-hidden rounded-full bg-base-300`} content={props.title}>
+        <Tooltip as="div" class={`flex ${props.height ?? "h-2"} flex-1 overflow-hidden ${props.track ?? "rounded-full bg-base-300"}`} content={props.title}>
           <For each={props.segments}>
             {(s) => (
               <Show

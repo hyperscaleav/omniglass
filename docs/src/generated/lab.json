@@ -121,7 +121,7 @@
     {
       "id": "alarm-on-what-you-are-looking-at",
       "title": "Alarm on what you are looking at",
-      "description": "From a component's vitals, start a rule on one metric, see the form name what is missing, preview it in plain words, and save it.",
+      "description": "From a component's Telemetry, start a rule on one metric, see the form name what is missing, preview it in plain words, and save it.",
       "lab": [],
       "setup": []
     },
@@ -240,7 +240,7 @@
     {
       "id": "issue-a-command",
       "title": "Issue a command and follow it",
-      "description": "Tell a video bar its volume from its Activity tab, watch the toast follow the command until the bar's reply settles it, and open the command to read its reply and timing.",
+      "description": "Tell a video bar its volume from its Timeline tab, watch the toast follow the command until the bar's reply settles it, and open the command to read its reply and timing.",
       "lab": [],
       "setup": []
     },
@@ -328,15 +328,15 @@
     },
     {
       "id": "read-a-multi-endpoint-vital",
-      "title": "Read a vital several endpoints collect",
-      "description": "Open the conference room's touch panel, read which endpoint its TCP connect time comes from and of how many, and open the row for each endpoint's latest value.",
+      "title": "Read a value several endpoints collect",
+      "description": "Open the conference room's touch panel on Telemetry, read how many endpoints measure its TCP connect time, and point at the row for each endpoint's latest value.",
       "lab": [],
       "setup": []
     },
     {
       "id": "read-a-rooms-history-over-an-hour",
       "title": "Read a room's history over the last hour",
-      "description": "Open the headquarters Huddle 1 room's Activity on its 30-day window, pick the last hour on the tab rail, and read the history redrawn over that hour while Uptime keeps its 30 days.",
+      "description": "Open the headquarters Huddle 1 room's Timeline on its 24-hour window, pick the last hour on the tab rail, and read the lanes redrawn over that hour.",
       "lab": [],
       "setup": []
     },
@@ -352,7 +352,7 @@
     {
       "id": "read-every-metric-at-one-instant",
       "title": "Read every metric at one instant",
-      "description": "Open a conference room's system over the last hour, rest the pointer on one metric's chart, and read the crosshair and value every other chart draws at the same instant.",
+      "description": "Open a conference room's system Timeline over the last hour, pick two of its metrics, rest the pointer on one, and read the crosshair every lane draws at the same instant.",
       "lab": [],
       "setup": []
     },

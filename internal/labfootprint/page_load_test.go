@@ -85,12 +85,6 @@ func pageServer(t *testing.T, fail string) (*httptest.Server, func() []string) {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
-		if r.URL.Path == "/api/v1/systems/sys-1/metrics" {
-			_, _ = w.Write([]byte(`{"metrics":[{"metric_type_name":"cpu-load","is_sampled":true,"from_contract":false,"instance":"core 0"},` +
-				`{"metric_type_name":"uptime","is_sampled":false,"from_contract":true,"instance":""},` +
-				`{"metric_type_name":"noise","is_sampled":false,"from_contract":false,"instance":""}]}`))
-			return
-		}
 		_, _ = w.Write([]byte(`{}`))
 	}))
 	t.Cleanup(srv.Close)
@@ -101,9 +95,8 @@ func pageServer(t *testing.T, fail string) (*httptest.Server, func() []string) {
 	}
 }
 
-// One load makes the page's reads, the metrics read's series among them for
-// the metrics the page charts (from the contract, or sampled with its
-// instance), and sums the bytes it read.
+// One load makes exactly the page's reads (Overview draws no charts since
+// #3097, so no series read follows the metrics) and sums the bytes it read.
 func TestLoadSystemPage(t *testing.T) {
 	srv, asked := pageServer(t, "")
 	h := &harness{http: srv.Client(), env: map[string]string{"LAB_TOKEN": "tok"}}
@@ -113,14 +106,8 @@ func TestLoadSystemPage(t *testing.T) {
 	}
 	var want []string
 	for _, r := range SystemPageReads {
-		if strings.Contains(r, "{metric}") {
-			continue
-		}
 		want = append(want, "/api/v1"+strings.ReplaceAll(r, "{system}", "sys-1"))
 	}
-	want = append(want,
-		"/api/v1/systems/sys-1/metrics/cpu-load/samples?hours=24&resolution=300&instance=core+0",
-		"/api/v1/systems/sys-1/metrics/uptime/samples?hours=24&resolution=300")
 	slices.Sort(want)
 	if g := asked(); !slices.Equal(g, want) {
 		t.Errorf("a load read\n  %s\nwant\n  %s", strings.Join(g, "\n  "), strings.Join(want, "\n  "))

@@ -496,7 +496,6 @@ var operatorStrings = []string{
 	filepath.Join("..", "..", "web", "src", "components", "OccurrenceRow.tsx"),
 	filepath.Join("..", "..", "web", "src", "components", "NotificationStatusPill.tsx"),
 	filepath.Join("..", "..", "web", "src", "lib", "alarms.ts"),
-	filepath.Join("..", "..", "web", "src", "lib", "system_history.ts"),
 	// The identity admin surfaces: user directory, user-group directory, and their
 	// blade bodies. These pages carry the IAM vocabulary the console teaches
 	// (user, person, machine, user group), so a drift back to "principal" appears

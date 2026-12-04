@@ -39,6 +39,7 @@ type effectiveMetricBody struct {
 	ValueOrigin    *valueOriginBody     `json:"value_origin,omitempty" required:"false" doc:"Where the shown value came from (#2864): the calc rule that derived it, the driver, poll and endpoint that read it, the conduit it was fanned out through, or the contract default standing in; absent when the metric has no value"`
 	Instances      []metricInstanceBody `json:"instances,omitempty" required:"false" doc:"Each instance's latest sample with its presence: the live ones newest first, then the missing, then the ended; present when there is more than one or any is not live, so a metric with one live instance carries none"`
 	Observers      []observerBody       `json:"observers,omitempty" required:"false" doc:"Each live observer's latest sample of each live instance, newest first (ADR-2877: two endpoints reading one value are two observers of one instance, and the shown sample is the newest of them); present only when some instance has more than one live observer"`
+	ObservedAt     *time.Time           `json:"observed_at,omitempty" required:"false" doc:"When the shown value was last observed: the time of the shown sample, since a metric stores every reading. Absent when nothing is sampled, so a contract default standing in carries none"`
 }
 
 // observerBody is one live observer's latest reading of one instance of a
@@ -98,6 +99,7 @@ func toEffectiveMetricBody(e *storage.EffectiveMetric) effectiveMetricBody {
 		Instances:      toMetricInstanceBodies(e.Instances),
 		Observers:      toObserverBodies(e.Observers),
 		ValueOrigin:    toValueOriginBody(e.ValueOrigin),
+		ObservedAt:     e.ObservedAt,
 	}
 }
 

@@ -53,7 +53,7 @@ steps:
     hold: 1000
   - click: { role: link, name: Open its series on }
     caption: Follow it.
-  - wait: { selector: '[data-testid=vital-http-request-duration-max]' }
+  - wait: { selector: '[data-testid=key-row-http-request-duration-max]' }
     caption: The server's platform component, the same detail as any device. Its request timing is a series like any other metric.
     poster: true
     hold: 1000

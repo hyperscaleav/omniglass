@@ -67,6 +67,11 @@ type EffectiveProperty struct {
 	// default, or, on a key only observed, the observer's driver poll or
 	// listener and conduit; the zero Origin when nothing gives it a value.
 	ValueOrigin valueorigin.Origin
+	// ObservedAt is when the observed value (Reconciliation.Is) was last
+	// observed (#3091): the latest batch that delivered it, changed or not,
+	// whatever observer delivered it (a poll, a probe, a listener, a push).
+	// Nil when the property is not observed and before a batch stamps it.
+	ObservedAt *time.Time
 }
 
 // Property-value sentinels. Clearing a value the owner never set is the explicit

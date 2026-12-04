@@ -237,26 +237,16 @@ the CI recapture rather than loosening the comparison or masking the element.
 
 ### A shot that follows the lab's timing is pinned in its capture
 
-`fleet-history` (the auditorium's Activity tab) read the lab's timing in two places, which no mask on a value could
-hold, and two captures of the same tree differed by 14.98% of their pixels:
-
-- **The row count of the health history.** The lab opens with the room commissioning for about a second before it
-  reads healthy (the first two recorded edges), and `stretchesOf` keeps a stretch only if it lasted half a second. A
-  fast host drops it and lists one row (the ongoing stretch); a slow host keeps it and lists two, and the events and
-  logs below move down by a row. A mask paints over a box and cannot stop what follows it from moving.
-- **The alarm marker's x.** The marker sits at the raise's share of a window that runs from the lab's first record to
-  now, so it moves with the lab's age at capture: the same alarm sits further left the older the lab is.
-
-The capture setup pins both, in the shot's sidecar and not in the console. A `hide` step takes every row but the
-ongoing stretch out of both renders (`[data-testid=stretch-list] > li:not([data-testid=stretch-0])`), so the list
-holds one row at any lab age; an `expect-count` step after it fails the capture by name if the list shows other than
-one, so a page whose row count still varies is refused instead of written. The marker row
-(`[aria-label='Alarm raises on this timeline']`) is masked whole: it is full width and a fixed height, and only the
-markers inside it move. Both steps are `web/e2e/shotsteps.mjs`'s, shared by the capture and by
-`web/e2e/shotsteps.spec.ts`, which runs the page's declared steps and masks against markup shaped like the tab, with
-and without the commissioning row and with the marker at different x, and requires the same baseline bytes (and that
-the baseline moves without the step or the mask, so the test would fail if either were dropped). A shot whose
-region renders a variable number of rows takes the same two steps.
+A region whose rows or marks follow the lab's timing, not the console, cannot be held by a mask on a value:
+two captures of the same tree differ by whole rows. The `fleet-history` shot (a system's Timeline) is the
+case in point: every lane's marks sit at their share of a range that runs to the capture's own now, so the
+shot masks the Timeline whole (`[data-testid=timeline-tab]`), a full-width box of fixed height, and only
+what moves inside it is hidden. An earlier version of the shot read a health-history list,
+whose row count followed the host's speed (a fast host dropped a one-second commissioning stretch, a slow
+one kept it) and which two captures of one tree disagreed on by 14.98% of their pixels; it was pinned with
+a `hide` step that took every row but the ongoing stretch out of both renders and an `expect-count` step
+that fails the capture by name if the list shows other than one row (`web/e2e/shotsteps.mjs`, shared by the
+capture). A shot whose region renders a variable number of rows takes the same two steps.
 
 ### A mask covers a box that holds still, and says that it is there
 

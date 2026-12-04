@@ -4,7 +4,6 @@
 // row ("outlet", "port"), else "instance". A static key groups by the poll
 // that emits it. Pure: the page owns the read, this shapes it.
 import type { ComponentInstance, ComponentKeyInstances } from "./component_instances";
-import { entityLabel } from "./entities";
 
 export type InstanceRow = {
   instance: string;
@@ -125,13 +124,6 @@ export function nounWords(noun: string): NounWords {
   return { one, many, title: cap(one), titleMany: cap(many) };
 }
 
-// countWords is a table's summary: "3 outlets live, 1 missing".
-export function countWords(live: number, missing: number, noun: string): string {
-  const w = nounWords(noun);
-  const head = `${live} ${live === 1 ? w.one : w.many} live`;
-  return missing > 0 ? `${head}, ${missing} missing` : head;
-}
-
 // removeWords is the remove action's words: the button's label and its
 // confirm. Removing takes the row out of this list (the API's soft DELETE,
 // scoped to the list's table reads); its history stays, and a read that
@@ -144,11 +136,4 @@ export function removeWords(noun: string, instance: string, reporter: string) {
     body: `Its history stays, and it returns if ${reporter} reports it again. Any alarm held on it clears.`,
     confirm: "Remove",
   };
-}
-
-// tableLabel is a table's label (its eyebrow): its one key's label, or its rows' plural
-// noun ("Ports") when it has several columns.
-export function tableLabel(g: Pick<InstanceGroup, "keys" | "noun">): string {
-  if (g.keys.length === 1) return entityLabel({ name: g.keys[0].key, label: g.keys[0].label });
-  return nounWords(g.noun).titleMany;
 }

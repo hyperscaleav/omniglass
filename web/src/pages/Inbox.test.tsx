@@ -66,7 +66,7 @@ describe("Inbox", () => {
     expect(within(rows[0]).getByText("Outage: hq-boardroom-dsp")).toBeTruthy();
     expect(within(rows[0]).getByText("raised")).toBeTruthy();
     expect(within(rows[0]).getByText("2m ago")).toBeTruthy();
-    expect(within(rows[0]).getByText("hq-boardroom-dsp").closest("a")!.getAttribute("href")).toBe("/components/c-dsp?tab=activity");
+    expect(within(rows[0]).getByText("hq-boardroom-dsp").closest("a")!.getAttribute("href")).toBe("/components/c-dsp?tab=timeline");
     // Only the unread entry offers Mark read.
     expect(within(rows[0]).getByRole("button", { name: /Mark read/ })).toBeTruthy();
     expect(within(rows[1]).queryByRole("button", { name: /Mark read/ })).toBeNull();

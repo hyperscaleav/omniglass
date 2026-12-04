@@ -132,15 +132,18 @@ The view reads top-down:
 - **The system card**: the health and **since when** (the last recorded change and its
   age), the standard it is built to, how many components it holds, and slot arithmetic only
   while hardware is missing. Each fact is said once; there is no counts line above it.
-- **Three tabs.** **Overview** is the system itself. **Activity** is what happened to it.
-  **Configure** is the [form](/operator/entities/) that edits it in place.
+- **Four tabs**, the same four a component has. **Overview** is the system itself, with its **Uptime**.
+  **Telemetry** lists the values the system holds itself. **Timeline** is what happened to it, in order.
+  **Configure** is the [form](/operator/entities/) that edits it in place. An old link to the retired
+  **Activity** tab (or to its history, events or logs) opens the Timeline, and one to the old data tab opens
+  Telemetry.
 
 A location holding a system and locations beneath it lists those locations under the system, as the
 outline rooted there.
 
 The system's view refreshes on its own while it is open, every 5 seconds: its health, **Why**,
-the slots and who is staffing them, each component's health light, and the metrics grid's latest
-values (a preset range's charts every 30), and on **Activity** the health history, events and logs. A component going down shows up as the system's new
+the slots and who is staffing them, each component's health light and its Uptime, and on **Telemetry**
+and **Timeline** what they list. A component going down shows up as the system's new
 health and the alarm in Why without a reload, and every age on the page (since when, how long an
 alarm has been raised) keeps counting. It reads only this system and its members, never the whole
 fleet, and stops while the browser tab is hidden.
@@ -215,31 +218,24 @@ and health as any other marker.
 
 ::screenshot{#fleet-map}
 
-Below the map, when the standard declares metrics, the **metrics** grid charts every one of
-them over the page's time range (the picker on the tab rail; the last 24 hours unless it names another), one card
-per metric: its name, unit and latest value above its chart, newest at the right. Each chart is
-drawn in buckets sized to the range (a minute for an hour, five minutes for a day, hours for a week or a month), so however busy
-the metric the whole range is there: the line is each bucket's average and the shaded band behind it
-runs from its lowest to its highest reading, so a one-sample spike shows at any zoom. A metric with no
-sample in the range keeps its card, marked **No data in range**; a series still on its contract
-default says so beside its value. The grid answers its own width: one column in a drawer, two or
-three on a wide page.
+## Telemetry: the values the system holds
 
-Every chart in the grid shares one cursor. Hover a chart and a crosshair stands at that instant on
-every chart at once, each reading its own bucket there (average, range and sample count), so the
-system's numbers compare at a moment without lining them up by eye. A chart with no bucket at that
-instant draws the line and no value: a gap is a gap. The keyboard does the same: Tab to a chart,
-and the arrow keys step its buckets (Home and End jump to the ends, Escape clears).
+**Telemetry** lists every value the system holds itself, in the same list a component's Telemetry
+uses: a property (a state it is in) or a metric (a measurement, such as a room's temperature a rule
+computes from its members), each with its unit, its current value and when it was last observed.
+Group it by key, by instance or by kind, filter it by kind or by name, and open a row's menu for its
+**Source** (where the value came from) or its **History**, which opens the
+[value's drawer](#a-values-drawer), as clicking the row does. A system's menu
+offers no **Alarm on this**: an alarm is raised on a component. A system's Telemetry holds only its own values; its members'
+values are on each member's page.
 
 ::screenshot{#fleet-data}
 
-The **time range** at the end of the tab rail sets that window for every chart on the page; on
-Activity it sits above the history instead, beside the label "History range", because it sets only
-that history (the events and logs there read a fixed last 24 hours, and say so): the last 1 hour, 6 hours, 24 hours, 7 days or 30 days, each
-sliding to now, or a custom range with a fixed start and end in your local time. With no range
-picked, Overview and the Timeline open on the last 24 hours and Activity on the last 30 days, the
-window a status page leads with; the picker on each tab shows the window that tab reads. Pick a
-range on any tab and it holds on every tab, the last 24 hours included. The range is part of the
+The **time range** at the end of the tab rail sets one window for every section of every tab
+except Configure and Overview's Uptime: the last 1 hour, 6 hours, 24 hours, 7 days or
+30 days, each sliding to now, or a custom range with a fixed start and end in your local time. With
+no range picked, every tab opens on the last 24 hours, so switching tabs never changes the window;
+the picker shows the window the tab reads. Pick a range on any tab and it holds on every tab. The range is part of the
 address (`?range=7d`, or `?from=` and `?to=` for a custom range), so a link you copy opens on
 the same window for whoever follows it, and an address with a range it cannot read opens on the
 default rather than failing. A custom range is read through the [views](/architecture/views/)
@@ -248,36 +244,14 @@ system's own read. A link carrying a custom range, opened by someone without `vi
 tab's default and says why. A system's panel over another page keeps a range of its own: it opens on
 the page's, and a pick in the panel leaves the page's address alone.
 
-## Activity: the history, the events, the logs
+## Uptime
 
-**Activity** reads the way a status page reads: the 30-day **uptime** up top (the
-availability KPI), the timeline beside it with one marker per alarm raise, then
-the **health history**: one entry per contiguous stretch away from healthy, ongoing first, each
-expanding to the health changes inside it and the alarms that explain them. An entry reads
-ongoing only while the system is still away from healthy; the moment it recovers, the entry
-closes at the recovery. An alarm the
-system absorbed without going unhealthy lists under **other alarms**. A system that flaps
-weekly and a system that failed once look different here, which is the point.
-
-Activity's history follows the page's time range: the timeline, the health history and the
-alarms all read over it, the last 30 days until you pick another. Narrow it to the last hour and a
-ten-minute outage is a wide red block, not a sliver at the end of a month.
-
-**Uptime does not follow the range.** It is the availability KPI, the number a status page leads
-with, so it keeps its own fixed window: the healthy share of the last 30 days, never of time the
-system did not exist for. A system younger than that reads over its own life and the card says so
+**Uptime** sits at the end of Overview: the availability KPI, the number a status page leads with,
+beside the strip of recorded health changes it is measured from. It keeps its own fixed window, the
+healthy share of the last 30 days, never of time the system did not exist for, so it does **not**
+follow the page's time range. A system younger than that reads over its own life and the card says so
 ("since Nov 23, 01:56 PM"); with no health recorded yet it says so instead of showing a percentage.
-The timeline opens at the range's start, drawn in the health the system held as the range opened
-until its first change inside it. It is labelled at both ends and each segment's hover gives its health, from, to
-and duration; the red and amber triangles under it are alarm raises on that same axis.
-
-::screenshot{#fleet-history}
-
-Under the health history, the **events** are the system's story on the event lane: the system's
-own events and its members', newest first, each row labeled by the owner that raised it;
-and the **logs** are the members' raw lines merged, each naming the component that wrote
-it. Both cover the last 24 hours, capped; both scope to what you can read. A component's
-Activity tab carries its own events the same way.
+The same record, over the page's range, is the Timeline's **Health** lane below.
 
 ## Timeline: what happened, in order
 
@@ -287,24 +261,28 @@ alarm, health degrades, someone sends a command, the alarm clears. Lanes stack t
 collapsible:
 
 - **Health**: the health in force across the range, one span per recorded change, so a range in
-  which nothing changed is one span of the health that held. A system adds one row per member
-  component.
+  which nothing changed is one span of the health that held. A system adds a **Members** group, folded
+  by default, with one row per member component by its label.
 - **Alarms**: every alarm raised during the range on its own row, from raise to clear (or to now
   while still raised), in its severity's color, the bar labeled with how long it was raised. An
   alarm raised before the range and still open in it starts at the range's left edge but keeps its
   whole duration. Hover one for when it was raised, when it cleared, how long, the rule that raised
   it and whether anyone acknowledged it; click it to open its own history below.
-- **Properties** and **Metrics**: the properties and metrics you pick (**Pick** on the lane). Until
-  you pick, the timeline shows what the alarming rules watch and every property that changed in
-  range, so the signal that crossed the threshold sits right above the span it raised.
+- **Properties** and **Metrics**: the properties and metrics you pick (**Pick** on the lane). A lane
+  starts on the keys the driver stars, and shows only its header and a count of 0 until there are
+  some. **Pick** offers what changed in the range ("12 changed in this range"): one click adds each,
+  and **Add all changed** adds them all. A change is a value that differs from the one before it, so a
+  value's first reading in the range is never a change. Your picks are kept in the page's address, so
+  a shared link opens on the same lanes (a blade keeps its own). A property's
+  bands draw in the same colours as its Telemetry trend and value drawer, so a value is one colour in all three
+  (the Timeline draws a steady value in its colour too; only the Telemetry list greys it).
 - **Events**, **Logs** and **Commands**: a marker each at its time. Markers too close to tell
-  apart become one counted marker; click any marker to list its rows, and a command's row opens its
-  arc on the Activity tab. Logs show lines at the severity you choose and worse.
+  apart become one counted marker; click any marker to list its rows, and a command's row opens in place to its arc, with a link to it.
+  A lane with nothing in range folds to its header and a count; its chevron opens it. Logs show lines at the severity you choose and worse.
 
 Hover anywhere on the lanes (or focus them and use the arrow keys) and the cursor crosses every
-lane; the line above the lanes reads them at that instant (the health, how many alarms were
-raised, each property's value and each metric's reading), and the metrics grid under the timeline
-draws its crosshair at the same instant. The time range on the tab rail governs every lane, and
+lane; the line on the Health header reads them at that instant (the health, how many alarms were
+raised, each property's value and each metric's reading). The time range on the tab rail governs every lane, and
 changing it reads them all again. A read that stops at its cap says so on its lane rather than
 dropping rows silently.
 
@@ -338,29 +316,133 @@ whether the location is the component's own (**set here**) or its system's stand
 it does not have (**from its system**). A component placed somewhere you cannot read shows no
 location card at all, rather than its system's in its place. Then the component card: the health and since when
 (a component has no recorded edges, so since-when is what took it down: the worst active
-alarm and its age), its product, and its tabs.
+alarm and its age), its product, and its four tabs: **Overview**, **Telemetry**, **Timeline** and
+**Configure**.
 
 Overview reads **why** (severity, message, age, and whether anyone has acknowledged it; a
 cleared alarm is history, not a state), **what it is** (product, vendor, driver, and every
-property the contract resolved to a value: model, serial, firmware, the RMA facts), and the
+property the contract resolved to a value: model, serial, firmware, the RMA facts), the
 **systems it serves**, each with the slot it fills there and the primary marked when there
-is more than one. **Vitals** lists the effective metrics that carry a value, a dot marking
-the component speaking rather than a contract default standing in. Each value carries its
-metric's unit (an uptime reads `306 s`, a poll duration `0.15 ms`); a decimal is rounded for reading,
-and hovering it shows the exact value. A metric collected through more
-than one endpoint (a connect time both the http and the tcp endpoint measure) shows the newest
-sample and says so, **latest of 2 endpoints (tcp)**: click it for each endpoint's latest value and
-its age. An endpoint you deleted is left out, so its last reading never stands in for the
-component. A reachability probe's result is a state, not a measurement, so Vitals also lists it
-beside the timings it explains: **ICMP Reachable** (`up` or `down`) and **TCP Port Open** (`open` or
-`closed`) for each endpoint that is probed, with a dot and the age of the last result. Each section's explainer is
-on its label's tooltip.
+is more than one, and how it is collected (below). Each section's explainer is on its label's
+tooltip. Overview shows no value twice: every value the component holds is on Telemetry, and
+its charts are metric lines on the Timeline.
 
 ::screenshot{#fleet-component}
 
-Below Vitals, the **metrics** grid charts the same metrics over the page's time range (the picker on the tab rail, as on a system), a card per
-metric, every chart on one shared cursor: it is the system view's grid, described there, for one
-component.
+### Telemetry: every value, in one list
+
+**Telemetry** lists every value the component holds now, one quiet row each: a kind icon (a
+**property** is a state it is in, a **metric** a measurement), the name with its unit, the
+current value, **Last observed**, when collection last saw it, and its **Trend** over the page's time
+range. Each value carries its unit (an
+uptime reads `306 s`, a poll duration `0.15 ms`, a ratio as a percent: `4%`); a decimal is rounded
+for reading, and pointing at it shows the exact value. A reachability probe's result is a state,
+not a measurement, so it is listed as a property beside the timings it explains: **ICMP
+Reachable** (`up` or `down`) and **TCP Port Open** (`open` or `closed`) for each endpoint that is
+probed.
+
+Freshness shows only by exception, and every marker follows its value. A fresh value carries
+nothing. A value collection has not seen for three of its poll's intervals (the interval its
+driver declares; ten minutes where none is known) shows its age in the warning colour with a
+clock after it, and pointing at it says how long and how often its poll runs. A value the
+component never reported, where its contract's **default** stands in, carries a muted default tag.
+Last observed is when collection last delivered the value, not when it last changed: a property
+is stored only when it changes, so a firmware unchanged for days still reads as seen seconds ago
+while its poll keeps reading it, and a probe's result as of its last run. Where a read says only when
+a value was stored (a table row's property that no complete read has stamped yet), the age is muted,
+says so on hover and never reads stale; a value nothing observes (one a calc rule writes, a default
+standing in) shows a dash.
+
+**Group by** sets how the list is laid out, and it is part of the address (`?group=`), as are the
+**kind** filter (all, properties or metrics: `?kind=`) and the text filter (`?q=`), so a link
+opens on the same list:
+
+- **Key** (the default): a row per key. A key read from a table (a switch's ports, a PDU's
+  outlets) shows its instances as one line of chips fading off at the column's edge; point at them,
+  or press Enter on them, for a panel listing every instance and its value, and the arrow keys move
+  between them. The chevron opens a row per instance under the key. A metric more than one endpoint
+  measures (a connect time both the http and the tcp endpoint measure) is listed the same way, by
+  endpoint, so each endpoint's latest reads side by side; an endpoint you deleted is left out.
+- **Instance**: the component's own values, then each kind of instance its driver declares
+  (**Ports**, then **Port ge1** and its keys). Instances are named by the row noun their poll
+  declares and its id, so the same port read by two polls is one instance and a port is never
+  merged with an outlet. An instance holding only one key folds into one row (**Outlet 1**, Outlet
+  State, `on`).
+- **Kind**: properties, then metrics, each row naming its instance.
+- **None**: one flat list, with an **Instance** column.
+
+An instance a complete read of its table no longer sees is **missing**: its value dims, and a
+missing tag after its age says since when and when it leaves the list unless it returns.
+
+**Trend** takes the row's spare width and draws how the value moved over the page's time range (the
+picker at the end of the tab rail), every kind in the same 16px box so the column reads evenly:
+
+- A **metric** draws its sparkline, each point a bucket's average at the range's step.
+- A **property** draws a state strip: a segment per stretch of one value, a hairline at each change,
+  nothing before its first observation. A value keeps one colour everywhere, its position in the
+  catalog's declared values (a video input's hdmi1, hdmi2, hdmi3, dp1, usbc), so hdmi2 is the same
+  colour in every row, view and range. The colours carry no health meaning: up and down are two
+  states, not green and red. A property that held one value the whole range draws quiet grey, and
+  one that changed more often than the width can show draws one patterned band.
+- A **metric key with instances**, collapsed, draws its envelope: a faint band from the lowest to the
+  highest instance at each moment, its median the strong line over it.
+- A **property key with instances** draws its share over time: at each moment, how many instances
+  held each value (three outlets on and one off), stacked in the same colours.
+
+Point at any trend and a hairline stands at the same instant in every row, with a dot where a line
+crosses it; the row under the pointer reads that instant in a tooltip (`20% at 06:00:14 PM`, or a
+key's median and range, or its count per value, across every instance), and the Trend header names
+the time. The Value column stays current. A trend is reachable by keyboard: focus it, and the left
+and right arrows move the instant a hundredth of the range, Home and End jump to its ends, and Escape
+clears it. Trends read through the [views](/architecture/views/) read, so a viewer without
+`view:read` sees the list without the Trend column.
+
+Each row ends in a **⋯** menu, quiet until you point at or focus the row, offering only what you
+may do with that value. **Source** says in one sentence where the value came from (which driver,
+poll and endpoint read it, or which rule computed it), and a computed value leads on to its
+**calc rule** or **event rule**. **History** opens the value's drawer, below. **Alarm on this** opens a new
+rule already reading that key on this component, for a viewer who may create rules. On a missing
+instance, a viewer who may update the component finds **Remove**, which takes it out of the list
+now (after a confirm) rather than at its table's expiry: its history stays, and it returns if a
+read reports it again. Choose an instance in the chips' panel and the row's menu acts on that
+instance, its heading naming it, until the menu closes. A probe's result is a property like any
+other: its **Source** says the outpost probed it over that endpoint, and it has its **History** and
+**Alarm on this**.
+
+### A value's drawer
+
+Click a row (anywhere but its own controls), or choose its menu's **History**, and the value opens in
+a drawer beside the list. The drawer is in the page's address, `?value=cpu-utilization` for a key or
+`?value=outlet-state:4` for one of its instances (a probe's result by its endpoint,
+`?value=icmp-reachable:snmp`), so a link lands on it. Escape or the close button closes it and
+returns you to the row you came from.
+
+- **Its header** reads the value now with its kind icon and unit in the drawer's title, when it was
+  last observed (with the same stale and default marks as the list), where it came from (the
+  **Source** sentence), **Alarm on this** for a viewer who may create rules, and **Show on
+  Timeline**. The drawer has its own time range, the page's to start; changing it leaves the page's
+  alone.
+- **Its chart** has a time axis, and a metric a value axis on round steps (0%, 10%, 20%). Point at
+  or drag across it and the cursor snaps to the nearest sample of a metric, or to the nearest change
+  of a property, and its label on the time axis says the exact time and names the change
+  (`05:59:42 PM · Outlet 4: off → on`). Every chart in the drawer shares the cursor. Focus the chart
+  and the left and right arrows step sample by sample or change by change, Home and End jump to
+  the range's ends, and Escape clears it.
+- **A property with instances** draws a swimlane per instance under an **All** row of how many held
+  each value, the instances down the side; its legend says how long each value held in all.
+  **A metric with instances** draws its **Range** (the median over the lowest to the highest
+  instance) or **Each** instance's line. Pointing at an instance's line, lane or row highlights it
+  in the chart and both tables and dims the rest.
+- **Its tables**: a key with instances lists them first (choose one to focus the drawer on it, and
+  **All** to go back), then its **History**, newest first, fifty rows at a time. A metric's history
+  reads each sample's time, value and change from the sample before; a property's reads each
+  change's time, what it changed from and to, and how long it held. A stretch carried in from
+  before the range reads **range start**.
+
+A metric's samples are its raw readings, the newest 2,000 in the range; past that the history says
+so and a shorter range reads every one. A property's changes read through the
+[views](/architecture/views/) read, so a viewer without `view:read` is told so in place of its chart
+and history.
 
 **Collection** shows each endpoint with its reachability ladder (the ping answers the path, the
 transport answers the service, the login answers the credential; each rung teaches itself on
@@ -445,7 +527,7 @@ names takes that proposal off the list at once. Nothing is recorded until someon
 page lists every proposal on its ports; a component's page lists its own. The CLI does the same with
 `omniglass dependency-proposal` (`list`, `accept`, `dismiss`).
 
-The component's view refreshes on its own while it is open: its Collection, Vitals, and its alarms
+The component's view refreshes on its own while it is open: its Collection, its values, and its alarms
 with the health they make every 5 seconds, the outpost behind Collection every 10, so an endpoint you
 just added, or a component going down, shows up without a reload. It reads only this component and
 its outpost, never the whole fleet, and stops while the browser tab is hidden.

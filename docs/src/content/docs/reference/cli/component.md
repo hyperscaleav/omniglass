@@ -510,7 +510,7 @@ List a component's recent events
 omniglass component event list <name> [flags]
 ```
 
-Returns the component's recent log occurrences (the log-kind sink), newest first, bounded to the last 24 hours, narrowed by an optional event type (key), source and message text (q). Gated by component:read; an out-of-scope component is a non-disclosing 404.
+Returns the component's recent log occurrences (the log-kind sink), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional event type (key), source and message text (q). Gated by component:read; an out-of-scope component is a non-disclosing 404.
 
 Arguments:
   <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -519,7 +519,9 @@ Arguments:
 |---|---|---|---|
 | `--key` | string | (none) | Only occurrences of this event type, by name |
 | `--q` | string | (none) | Only occurrences whose message contains this text, case-insensitively |
+| `--since` | string | (none) | Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent |
 | `--source` | string | (none) | Only occurrences from this transport |
+| `--until` | string | (none) | Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since |
 
 Example:
 
@@ -796,7 +798,7 @@ List a component's recent log lines
 omniglass component log list <name> [flags]
 ```
 
-Returns the component's recent raw log lines (the ingest lane of ADR-0066, distinct from typed events), newest first, bounded to the last 24 hours, narrowed by an optional severity threshold and source, with the sources the window carries. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+Returns the component's recent raw log lines (the ingest lane of ADR-0066, distinct from typed events), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and source, with the sources the window carries. Gated by component:read; an out-of-scope component is a non-disclosing 404.
 
 Arguments:
   <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
@@ -805,7 +807,9 @@ Arguments:
 |---|---|---|---|
 | `--q` | string | (none) | Only lines whose message contains this text, case-insensitively |
 | `--severity` | string | (none) | Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out |
+| `--since` | string | (none) | Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent |
 | `--source` | string | (none) | Only lines that arrived on this channel |
+| `--until` | string | (none) | Only the lines at or before this RFC 3339 time. Defaults to now; must not be earlier than since |
 
 Example:
 

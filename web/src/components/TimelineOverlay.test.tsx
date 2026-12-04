@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { uuidFor } from "../lib/testids";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
@@ -12,6 +12,14 @@ import type { TimeRange } from "../lib/time_range";
 // The overlay timeline (#2425): one component's or system's history on one
 // axis, read over the page's range. Tested on its own against the real reads,
 // fetch stubbed at the wire.
+// Driver stars do not exist yet (#3069), so lanes start empty; these tests star
+// the keys whose lanes they read.
+const starred = vi.hoisted(() => ({ properties: [] as string[], metrics: [] as string[] }));
+vi.mock("../lib/lane_picks", async (orig) => ({ ...(await orig<typeof import("../lib/lane_picks")>()), starredKeys: () => starred }));
+beforeEach(() => {
+  starred.properties = ["endpoint-reachable", "power"];
+  starred.metrics = [];
+});
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -49,6 +57,7 @@ function stub(reads: Read[], permissions: string[] = ["*:*"]) {
       if (path === "/auth/me") return json({ username: "dev", permissions });
       if (path === "/event-rules") return json({ event_rules: [{ id: uuidFor("tl-rule-1"), name: "reachability-lost", sample_lane: "property", sample_key: "endpoint-reachable" }] });
       if (path === "/components/disp/properties") return json({ properties: [{ property_type_name: "power", property_type_id: "p", data_type: "string", from_contract: true, is_set: false, required: false }] });
+      if (path === "/property-types") return json({ properties: [{ name: "power", data_type: "string", validation: { enum: ["off", "on"] } }] });
       if (path === "/components/disp/metrics") return json({ metrics: [] });
       if (path === "/severity-levels") return json({ severity_levels: [{ name: "high", label: "High", color: "red", rank: 4, outage: true }] });
       if (path === "/views:run") {
@@ -130,12 +139,28 @@ describe("TimelineOverlay", () => {
     expect([...power.querySelectorAll("title")].map((t) => t.textContent?.split(" ")[0])).toEqual(["on", "off", "on"]);
   });
 
+  // #3098: a value has one colour everywhere. The Properties lane draws a band
+  // in lib/state_palette: a declared value at its place in the catalog's values,
+  // an undeclared key's values alphabetically, never the old alternating grey.
+  it("draws the Properties lane's bands in the state palette, a value one colour in every row", async () => {
+    stub([]);
+    mount(() => hour);
+    await waitFor(() => expect(screen.getAllByTestId("timeline-property-row")).toHaveLength(2));
+    const fills = (row: HTMLElement) => [...row.querySelectorAll("rect")].map((r) => (r as unknown as SVGElement).style.fill).filter(Boolean);
+    const [reach, power] = screen.getAllByTestId("timeline-property-row");
+    await waitFor(() => expect(fills(power)).toEqual(["rgb(198, 117, 68)", "rgb(54, 144, 227)", "rgb(198, 117, 68)"]));
+    // power declares off then on: off is the first hue (blue), on the second (copper).
+    // endpoint-reachable declares nothing: down sorts before up.
+    expect(fills(reach)).toEqual(["rgb(198, 117, 68)", "rgb(54, 144, 227)", "rgb(198, 117, 68)"]);
+  });
+
   it("opens a command's arc and an alarm's history from their marks", async () => {
     stub([]);
     mount(() => hour);
     await waitFor(() => expect(screen.getByTestId("timeline-commands-row").querySelector("[role=button]")).toBeTruthy());
     fireEvent.click(screen.getByTestId("timeline-commands-row").querySelector("[role=button]")!);
-    expect(screen.getByText("Open its arc").getAttribute("href")).toBe("/components/disp?tab=activity&command=7");
+    fireEvent.click(screen.getByRole("button", { name: /^Details of .* command 7$/ }));
+    expect(screen.getByRole("link", { name: "Link to this command" }).getAttribute("href")).toBe("/components/disp?tab=timeline&command=7");
     fireEvent.click(screen.getByTestId("timeline-alarm-span"));
     await waitFor(() => expect(screen.getByTestId("timeline-detail").textContent).toContain("raised"));
   });

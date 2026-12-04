@@ -395,6 +395,12 @@
       "labelled": false
     },
     {
+      "table": "property_observed",
+      "shape": "id only",
+      "reason": "when a property series last observed its value (#3091), keyed by owner, type, instance, provenance and observer as the transition guard's series is; nothing addresses it by name",
+      "labelled": false
+    },
+    {
       "table": "property_type",
       "shape": "keyspace",
       "reason": "serial-number, a signal name referenced from drivers and templates",

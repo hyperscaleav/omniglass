@@ -19,13 +19,15 @@ import (
 // took; before, the metric and property lanes each read the rule rows and
 // marked calc rules again, and the property lane took its series locks a
 // second time. The endpoints' seen stamp is one statement of the batch's
-// own transaction, not a transaction of its own after it.
+// own transaction, not a transaction of its own after it. #3091 adds one,
+// the properties' observed stamp, written for every series the tick
+// delivers.
 const (
 	// maxSteadyBatchStatements is a tick whose properties are unchanged.
-	maxSteadyBatchStatements = 15
+	maxSteadyBatchStatements = 16
 	// maxJudgedBatchStatements is a tick whose endpoint-reachable flips on
 	// every group, so the seeded rules reading it judge eight properties.
-	maxJudgedBatchStatements = 80
+	maxJudgedBatchStatements = 81
 )
 
 func TestLandBatchTakesEachLockAndRuleReadOnce(t *testing.T) {

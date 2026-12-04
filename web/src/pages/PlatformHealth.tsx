@@ -368,7 +368,7 @@ function ServerPanels(props: { server: PlatformServer; view: PlatformView; open:
         onOpenChange={props.onOpenChange}
       >
         <div class="mb-3 text-xs">
-          <A href={`/components/${props.server.component}`} class="inline-flex items-center gap-1 hover:underline">
+          <A href={`/components/${props.server.component}?tab=telemetry`} class="inline-flex items-center gap-1 hover:underline">
             Open {props.server.name}'s component <ArrowUpRight size={12} />
           </A>
         </div>
@@ -432,7 +432,7 @@ function KeyTip(props: { k: PlatformPanelKey; server: PlatformServer }) {
       <InfoTip
         text={props.k.description!}
         label={props.k.label}
-        href={`/components/${props.server.component}`}
+        href={`/components/${props.server.component}?tab=telemetry`}
         hrefText={`Open its series on ${props.server.name}`}
         sameTab
         class="cursor-help underline decoration-base-content/30 decoration-dotted underline-offset-4 focus-visible:outline-none focus-visible:text-primary"
@@ -514,7 +514,7 @@ function Row(props: { row: PanelRow; server: PlatformServer; view: PlatformView;
       resolutionMs={PANEL_SERIES_RESOLUTION_S * 1000}
       now={now()}
       windowMs={PANEL_SERIES_HOURS * 3600_000}
-      unit={props.row.unit ? ` ${props.row.unit}` : ""}
+      unit={props.row.unit}
     />
   );
   return (

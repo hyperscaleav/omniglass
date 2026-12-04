@@ -4,13 +4,14 @@
 import { api } from "../api/client";
 import type { SystemEventBody, SystemLogBody } from "../api/api.gen";
 import { logQuery, type LogFilter } from "./logs";
+import { rangeKey } from "./time_range";
 import { eventQuery, type EventFilter } from "./events";
 
 export type SystemEvent = SystemEventBody;
 export type SystemLog = SystemLogBody;
 
-export const systemEventsKey = (system: string, f: EventFilter = {}) => ["system-events", system, f.key ?? "", f.source ?? "", f.q ?? ""] as const;
-export const systemLogsKey = (system: string, f: LogFilter = {}) => ["system-logs", system, f.severity ?? "", f.source ?? "", f.q ?? ""] as const;
+export const systemEventsKey = (system: string, f: EventFilter = {}) => ["system-events", system, f.key ?? "", f.source ?? "", f.q ?? "", rangeKey(f.range)] as const;
+export const systemLogsKey = (system: string, f: LogFilter = {}) => ["system-logs", system, f.severity ?? "", f.source ?? "", f.q ?? "", rangeKey(f.range)] as const;
 
 // SystemLogs is the members' lines under the filter, with the sources the
 // window carries whatever the filter (#1145).

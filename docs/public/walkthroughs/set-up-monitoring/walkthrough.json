@@ -90,21 +90,21 @@
     {
       "n": 15,
       "kind": "click",
-      "caption": "Overview reads the display as it is collected, and refreshes on its own as samples land.",
+      "caption": "Telemetry lists every value the display holds, and refreshes on its own as samples land.",
       "still": "step-15.png"
     },
     {
       "n": 16,
       "kind": "wait",
-      "caption": "Samples arrived. Vitals reads the ping and the uptime the display reports, and both endpoints read collecting.",
+      "caption": "Samples arrived. It lists the ping and the uptime the display reports.",
       "still": "step-16.png"
     }
   ],
   "poster": "step-16.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 52.6,
-    "bytes": 900989,
-    "previewBytes": 666132
+    "seconds": 56.2,
+    "bytes": 979883,
+    "previewBytes": 704330
   }
 }

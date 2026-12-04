@@ -333,7 +333,7 @@ var exampleLogs = []struct {
 // already carrying lines (ListComponentLogs unwindowed, limit 1) and skip
 // when present. componentID is the row the fixture key resolved to.
 func seedLogs(ctx context.Context, gw storage.Gateway, componentID string) error {
-	existing, err := gw.ListComponentLogs(ctx, componentID, 0, 1, storage.LogFilter{})
+	existing, err := gw.ListComponentLogs(ctx, componentID, storage.HistoryRange{}, 1, storage.LogFilter{})
 	if err != nil {
 		return fmt.Errorf("devseed: check logs: %w", err)
 	}
@@ -385,7 +385,7 @@ var exampleOutpostLogs = []struct {
 // the outpost already carrying lines (ListOutpostLogs from the epoch, limit 1) the same
 // way seedLogs guards, since outpost_log has an auto id and no natural unique key.
 func seedOutpostLogs(ctx context.Context, gw storage.Gateway, outpost string) error {
-	existing, err := gw.ListOutpostLogs(ctx, outpost, 0, 1)
+	existing, err := gw.ListOutpostLogs(ctx, outpost, storage.HistoryRange{}, 1)
 	if err != nil {
 		return fmt.Errorf("devseed: check outpost logs: %w", err)
 	}
@@ -435,7 +435,7 @@ var exampleEvents = []struct {
 // componentID is the row the fixture key resolved to.
 func seedEvents(ctx context.Context, gw storage.Gateway, componentID string) error {
 	// Sentinel: any existing event on the component means this block already ran.
-	existing, err := gw.ListComponentEvents(ctx, componentID, 0, 1, storage.EventFilter{})
+	existing, err := gw.ListComponentEvents(ctx, componentID, storage.HistoryRange{}, 1, storage.EventFilter{})
 	if err != nil {
 		return fmt.Errorf("devseed: check events: %w", err)
 	}
@@ -524,7 +524,7 @@ func seedTelemetryBreadth(ctx context.Context, gw storage.Gateway, actorID strin
 	if !ok {
 		return fmt.Errorf("devseed: the breadth fixture component %q is not in the fleet", b.Calls[0])
 	}
-	existing, err := gw.ListComponentEvents(ctx, first, 0, 200, storage.EventFilter{})
+	existing, err := gw.ListComponentEvents(ctx, first, storage.HistoryRange{}, 200, storage.EventFilter{})
 	if err != nil {
 		return fmt.Errorf("devseed: check breadth events: %w", err)
 	}

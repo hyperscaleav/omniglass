@@ -91,9 +91,10 @@ writers:
   it fires and its clear event when it clears, once per edge, naming the rule and carrying the alarm
   it opened or resolved.
 
-A component's detail carries an **Events** panel reading its recent occurrences, newest first
-over the last 24 hours; the same read is `GET /components/{name}/events`, gated by
-`component:read`, and a component outside your read scope is a non-disclosing 404.
+A component's Timeline carries an **Events** lane marking its occurrences over the page's time range
+(the last 24 hours until another is picked); the same read is `GET /components/{name}/events`
+(`since` and `until` bound it, 24 hours by default), gated by `component:read`, and a component
+outside your read scope is a non-disclosing 404.
 
 From the CLI, the catalog is `omniglass event-type list|get|create|update|delete`, and the
 occurrence read is `omniglass component event list` (see the [CLI reference](/reference/cli/)).

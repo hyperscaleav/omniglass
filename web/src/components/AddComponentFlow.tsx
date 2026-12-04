@@ -287,7 +287,8 @@ export default function AddComponentFlow(): JSX.Element {
     if (!made) return;
     setFinished(true);
     await Promise.all([qc.invalidateQueries({ queryKey: [...COMPONENTS_KEY] }), qc.invalidateQueries({ queryKey: [...FLEET_VIEW_KEY] })]);
-    navigate(`/components/${encodeURIComponent(made.component)}`);
+    // Its values are on Telemetry (#3093): the flow lands there.
+    navigate(`/components/${encodeURIComponent(made.component)}?tab=telemetry`);
   }
 
   const simServing = () =>

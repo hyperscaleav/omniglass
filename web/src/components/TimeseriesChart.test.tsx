@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { render, cleanup, fireEvent } from "@solidjs/testing-library";
 import TimeseriesChart from "./TimeseriesChart";
-import { CursorProvider } from "../lib/cursor";
+import { CursorProvider, useCursor } from "../lib/cursor";
 
 // The chart's chrome contract (#795 review): a time axis so the plot says
 // WHEN, and a crosshair that appears only under a pointer. The crosshair's
@@ -180,5 +180,80 @@ describe("TimeseriesChart y axis (#2454)", () => {
     const labels = yLabels(getByTestId("timeseries-chart"));
     expect(labels).toHaveLength(3);
     expect(new Set(labels).size).toBe(3);
+  });
+});
+
+describe("TimeseriesChart over a ratio unit (#3089)", () => {
+  const ratioSamples = [
+    { ts: "2026-08-20T05:00:00Z", value: 0.02 },
+    { ts: "2026-08-20T16:00:00Z", value: 0.04 },
+  ];
+
+  it("reads the end label and the axis as percents", () => {
+    const { getByTestId } = render(() => <TimeseriesChart samples={ratioSamples} unit="ratio" now={now} windowMs={24 * 3600_000} />);
+    const text = getByTestId("timeseries-chart").textContent ?? "";
+    expect(text).toContain("4%");
+    expect(text).not.toContain("0.04");
+  });
+
+  it("a non-ratio unit keeps its own spacing and values", () => {
+    const { getByTestId } = render(() => <TimeseriesChart samples={samples} unit="ms" now={now} windowMs={24 * 3600_000} />);
+    expect(getByTestId("timeseries-chart").textContent).toContain("23.5 ms");
+  });
+});
+
+describe("TimeseriesChart as a synced sparkline (#3094)", () => {
+  const buckets = [
+    { ts: "2026-08-20T14:00:00Z", count: 4, min: 20, max: 30, avg: 25, last: 26 },
+    { ts: "2026-08-20T16:00:00Z", count: 2, min: 22, max: 24, avg: 23, last: 24 },
+  ];
+  const T = Date.parse("2026-08-20T14:30:00Z");
+  const Set = (p: { t?: number }) => {
+    const c = useCursor();
+    c.set(p.t);
+    return null;
+  };
+
+  it("draws in one 16px row edge to edge, with no band, so one instant sits at one x in every row", () => {
+    const { getByTestId, queryByTestId } = render(() => <TimeseriesChart spark sync fluid buckets={buckets} resolutionMs={3600_000} now={now} windowMs={6 * 3600_000} />);
+    const svg = getByTestId("sparkline");
+    expect(svg.getAttribute("viewBox")).toBe("0 0 160 16");
+    expect(svg.getAttribute("class")).toContain("h-4");
+    expect(queryByTestId("chart-band")).toBeNull();
+  });
+
+  it("draws a dot where the shared cursor crosses its line, and no crosshair readout of its own", () => {
+    const { getByTestId, queryByTestId } = render(() => (
+      <CursorProvider>
+        <Set t={T} />
+        <TimeseriesChart spark sync fluid buckets={buckets} resolutionMs={3600_000} now={now} windowMs={6 * 3600_000} />
+      </CursorProvider>
+    ));
+    expect(getByTestId("spark-cursor-dot")).toBeTruthy();
+    expect(queryByTestId("chart-crosshair")).toBeNull();
+  });
+
+  it("finds the point in force within reachMs, so a sparse poll in fine buckets still has its dot", () => {
+    const T2 = Date.parse("2026-08-20T15:30:00Z");
+    const dot = (reachMs?: number) =>
+      render(() => (
+        <CursorProvider>
+          <Set t={T2} />
+          <TimeseriesChart spark sync fluid buckets={buckets} resolutionMs={600_000} reachMs={reachMs} now={now} windowMs={6 * 3600_000} />
+        </CursorProvider>
+      ));
+    expect(dot().queryByTestId("spark-cursor-dot")).toBeNull();
+    cleanup();
+    expect(dot(3 * 3600_000).getByTestId("spark-cursor-dot")).toBeTruthy();
+  });
+
+  it("an unsynced sparkline ignores the cursor", () => {
+    const { queryByTestId } = render(() => (
+      <CursorProvider>
+        <Set t={T} />
+        <TimeseriesChart spark buckets={buckets} resolutionMs={3600_000} now={now} windowMs={6 * 3600_000} />
+      </CursorProvider>
+    ));
+    expect(queryByTestId("spark-cursor-dot")).toBeNull();
   });
 });

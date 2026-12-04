@@ -17,7 +17,7 @@ func TestAPollsMinIntervalIsAPositiveDurationNoSlowerThanItsSchedule(t *testing.
 		var sp driver.Spec
 		raw := `{"version": 1, "transport": "snmp", "inputs": [{"name": "host", "kind": "string", "required": true},
 			{"name": "community", "kind": "secret", "secret_type": "snmp-community", "required": true}],
-			"polls": [{"name": "outlets", "schedule": {"every": "30s"}, "min_interval": "` + min + `",
+			"polls": [{"name": "outlets", "schedule": {"every": "30s"}, "row": "outlet", "min_interval": "` + min + `",
 				"request": {"walk": {"columns": ["1.3.6.1.4.1.55560.2.1.2"]}},
 				"emits": [{"name": "outlet-state", "extract": {"oid": "1.3.6.1.4.1.55560.2.1.2"}}]}]}`
 		if err := json.Unmarshal([]byte(raw), &sp); err != nil {

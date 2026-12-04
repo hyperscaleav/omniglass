@@ -92,7 +92,7 @@ raises a new alarm.
 The walkthrough below unplugs a simulated touch panel, opens the system it serves, and watches it
 live: the system reads healthy while the rule waits out the sustain, then the rule's alarm lands in
 **Why** and the system goes degraded, with no reload. The rule's own blade shows the same story from
-its side (the streak pending, then the open alarm), and an alarm's event on the system's **Activity**
+its side (the streak pending, then the open alarm), and an alarm's event on the system's **Timeline**
 names the rule that wrote it and opens it. Plugging the panel back in is left out: the wait for the
 alarm fills most of the recording's minute, and the replug (three clicks on the panel's page) and the
 clear measured 13 to 17 seconds more, past the minute.
@@ -235,12 +235,12 @@ the expression itself, an unfinished line pointed at, the fix, a preview of the 
 
 ### Alarm on this
 
-A component's page has an **Alarm on this** link beside each metric in its **Vitals** (with `rule:create`).
+Each value on a component's **Telemetry** tab offers **Alarm on this** in its row's menu (with `rule:create`).
 It opens **New rule** with **Reads** and **Watches components** already filled in, so only the
 condition is left to write. The same form opens from any address of the shape
 `/event-rules?new=1&reads=<key>&component=<id>`; the intent is read once and then removed from the
-address, so a reload does not reopen it. A key drawn as an [instance table](/operator/entities/#a-keys-instances)
-carries the link in its heading too. Properties and the other places a component lists its keys do not have the link yet.
+address, so a reload does not reopen it. A key with [instances](/operator/entities/#a-keys-instances)
+offers it on the key's row, and on each instance's. A probe's result does not offer it.
 
 ::walkthrough{#alarm-on-what-you-are-looking-at}
 
@@ -298,7 +298,7 @@ A rule acts on **edges**, never on every sample. It fires on a
 component and endpoint once the fire criteria have held for the sustain, and clears there once the
 clear criteria have; while it is firing, the rule's blade lists that firing under **Firing** with when
 it fired. At each edge the rule writes one event, which shows on the component's and its system's
-**Activity**, naming the rule (a link to its blade) and, when the rule raised or resolved an alarm in
+**Timeline**, naming the rule (a link to its blade) and, when the rule raised or resolved an alarm in
 the same moment, carrying that alarm (its timeline opens in place). An event outlives its rule: once a
 rule is deleted, its events keep the name it had, shown as plain text marked **(deleted)** rather than
 a link to a blade that is gone. A firing that lasts across many

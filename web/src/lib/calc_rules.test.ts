@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   type CalcRule,
+  calcOwnerHref,
   aliasError,
   boundInputs,
   calcStarters,
@@ -181,5 +182,14 @@ describe("calc rules", () => {
     expect(count.text).toBe("count(members, )");
     expect(count.text.slice(0, count.cursor)).toBe("count(members, ");
     for (const t of [...comp, ...sys]) expect(t.label).toBe(t.text.slice(0, t.cursor) + "▮" + t.text.slice(t.cursor));
+  });
+});
+
+// #3093: a component owner's value is on its Telemetry tab, so its State row
+// lands there; a system's page has no Telemetry yet.
+describe("calcOwnerHref", () => {
+  it("lands a component on Telemetry and a system on its page", () => {
+    expect(calcOwnerHref("component", "c-1")).toBe("/components/c-1?tab=telemetry");
+    expect(calcOwnerHref("system", "s-1")).toBe("/systems/s-1");
   });
 });

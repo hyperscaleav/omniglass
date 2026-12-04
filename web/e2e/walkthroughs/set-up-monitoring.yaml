@@ -49,8 +49,8 @@ steps:
     caption: Create it. The probe is placed on edge-hq, aimed at that address.
   - press: Escape
     caption: Close it. Nothing has been collected yet.
-  - click: { role: tab, name: Overview }
-    caption: Overview reads the display as it is collected, and refreshes on its own as samples land.
-  - wait: { selector: '[data-testid="leaf-vitals"]:has-text("ICMP RTT"):has-text("Uptime")', timeout: 20000 }
-    caption: Samples arrived. Vitals reads the ping and the uptime the display reports, and both endpoints read collecting.
+  - click: { role: tab, name: Telemetry }
+    caption: Telemetry lists every value the display holds, and refreshes on its own as samples land.
+  - wait: { selector: '[data-testid="key-row-icmp-rtt-avg"] ~ [data-testid="key-row-uptime"], [data-testid="key-row-uptime"] ~ [data-testid="key-row-icmp-rtt-avg"]', timeout: 20000 }
+    caption: Samples arrived. It lists the ping and the uptime the display reports.
     poster: true

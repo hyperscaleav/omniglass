@@ -468,7 +468,7 @@ describe("PlatformHealth page", () => {
     trigger.focus();
     expect(await screen.findByText("The slowest request in the window, per route.")).toBeInTheDocument();
     const link = screen.getByRole("link", { name: /series on lab-server/ });
-    expect(link).toHaveAttribute("href", `/web/components/${uuidFor("server")}`);
+    expect(link).toHaveAttribute("href", `/web/components/${uuidFor("server")}?tab=telemetry`);
     fireEvent.click(link);
     await waitFor(() => expect(window.location.pathname).toBe(`/web/components/${uuidFor("server")}`));
   });

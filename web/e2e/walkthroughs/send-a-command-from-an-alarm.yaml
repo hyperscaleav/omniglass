@@ -1,7 +1,7 @@
 # Send a command from the alarm it concerns (#2466): the headquarters conference
 # room's first display (hq-divisible-conference-1-main-display-1) has an alarm,
 # raised off camera. The alarm's row offers Send command, the same form as
-# the component's Activity tab with the component filled in; its value is a
+# the component's Timeline tab with the component filled in; its value is a
 # select of what set-power accepts, never free text. Sending the command settles
 # from the display's reply and its toast follows it.
 #
@@ -20,7 +20,7 @@ steps:
   - wait: { text: Display left on after hours }
     caption: The alarm is listed with the controls that act on it.
   - click: { role: button, name: Send command }
-    caption: Send command is on the alarm's own row, offered because a driver on this display's endpoints binds a command. It opens the Activity tab's form with this display filled in.
+    caption: Send command is on the alarm's own row, offered because a driver on this display's endpoints binds a command. It opens the Timeline's command form with this display filled in.
   - select: { target: { role: combobox, name: Command }, value: set-power }
     caption: The display has more than one command, so pick the one to send. Set power takes a value from a list.
   - select: { target: { role: combobox, name: Value }, value: 'off' }

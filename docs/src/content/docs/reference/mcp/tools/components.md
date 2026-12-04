@@ -331,7 +331,7 @@ Resolves the tags that cascade onto a component (platform -> location -> system 
 
 List a component's recent events
 
-Returns the component's recent log occurrences (the log-kind sink), newest first, bounded to the last 24 hours, narrowed by an optional event type (key), source and message text (q). Gated by component:read; an out-of-scope component is a non-disclosing 404.
+Returns the component's recent log occurrences (the log-kind sink), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional event type (key), source and message text (q). Gated by component:read; an out-of-scope component is a non-disclosing 404.
 
 - Route: `GET /api/v1/components/{name}/events`
 - Gate: `component:read`
@@ -343,7 +343,9 @@ Returns the component's recent log occurrences (the log-kind sink), newest first
 | `key` | string | no | Only occurrences of this event type, by name |
 | `name` | string | yes | The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
 | `q` | string | no | Only occurrences whose message contains this text, case-insensitively |
+| `since` | string | no | Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent |
 | `source` | string | no | Only occurrences from this transport |
+| `until` | string | no | Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since |
 
 ## `get-component-health`
 
@@ -417,7 +419,7 @@ Removes the binding of this value, reported by the conduit component under this 
 
 List a component's recent log lines
 
-Returns the component's recent raw log lines (the ingest lane of ADR-0066, distinct from typed events), newest first, bounded to the last 24 hours, narrowed by an optional severity threshold and source, with the sources the window carries. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+Returns the component's recent raw log lines (the ingest lane of ADR-0066, distinct from typed events), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and source, with the sources the window carries. Gated by component:read; an out-of-scope component is a non-disclosing 404.
 
 - Route: `GET /api/v1/components/{name}/logs`
 - Gate: `component:read`
@@ -429,7 +431,9 @@ Returns the component's recent raw log lines (the ingest lane of ADR-0066, disti
 | `name` | string | yes | The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
 | `q` | string | no | Only lines whose message contains this text, case-insensitively |
 | `severity` | string | no | Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out |
+| `since` | string | no | Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent |
 | `source` | string | no | Only lines that arrived on this channel |
+| `until` | string | no | Only the lines at or before this RFC 3339 time. Defaults to now; must not be earlier than since |
 
 ## `list-component-metrics`
 

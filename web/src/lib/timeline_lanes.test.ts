@@ -221,6 +221,25 @@ describe("lane defaults", () => {
     expect(changedPropertyKeys(series, range)).toEqual(["power"]);
   });
 
+  it("never counts a first observation as a change", () => {
+    const series = [
+      { key: "firmware", instance: "", points: [{ ts: at(15), value: "1.2" }] },
+      { key: "power", instance: "", carried_in: "on", points: [{ ts: at(15), value: "on" }] },
+    ];
+    expect(changedPropertyKeys(series, range)).toEqual([]);
+  });
+
+  it("counts a value that differs from the one before it, even with none carried in", () => {
+    const series = [{ key: "input", instance: "", points: [{ ts: at(10), value: "hdmi1" }, { ts: at(20), value: "hdmi2" }] }];
+    expect(changedPropertyKeys(series, range)).toEqual(["input"]);
+  });
+
+  it("agrees with the bands every view draws: changed means more than one band", () => {
+    const points = [{ ts: at(10), value: "hdmi1" }, { ts: at(20), value: "hdmi1" }];
+    expect(propertyBands(points, undefined, range, now)).toHaveLength(1);
+    expect(changedPropertyKeys([{ key: "input", instance: "", points }], range)).toEqual([]);
+  });
+
   it("steps the cursor a hundredth of the range, starting from the end", () => {
     expect(cursorStep(undefined, range, -1)).toBe(range.to);
     expect(cursorStep(range.to, range, -1)).toBe(range.to - 36_000);
