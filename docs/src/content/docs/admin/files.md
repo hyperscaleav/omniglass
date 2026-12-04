@@ -3,26 +3,6 @@ title: Files
 description: "The Files directory under Values: upload, find, download, and delete the opaque bytes kept with a fleet, deduplicated and content-addressed, with a sensitive tier for confidential ones."
 sidebar:
   order: 6
-screenshots:
-  - id: files
-    path: /web/files
-    alt: "The Files directory: a flat list of uploaded files with type, size, and a sensitive badge, plus a New file action. Each row's id and Added cell are flat panels because the seed-time values are masked at capture."
-    # Mask each row's id subtext and the Added column: both regenerate every
-    # seed (a v7 uuid embeds the seed time; Added IS the seed time), so masking
-    # keeps the image byte-stable for the zero-tolerance gate (#398, #623).
-    #
-    # The Added mask names the CELL (`xpath=ancestor::td[1]`), not the text
-    # inside it, so the painted box is the 170px the column descriptor pins
-    # rather than the width of the value: a relative age ("4m ago") changes
-    # width as it counts, so a mask sized to the text moves with the clock (#773).
-    #
-    # The id mask stays on the text. A uuid is a fixed 36 characters in a
-    # monospace face, so its box does not move, and its enclosing cell is the
-    # NAME cell (the id renders as a subtext under the file name), which a cell
-    # mask would blank out along with the name the shot exists to show.
-    mask:
-      - "text=/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}/"
-      - "text=/\\d+[smhd] ago/ >> xpath=ancestor::td[1]"
 ---
 
 **Files** (under Values) is where you keep the **opaque bytes** that go with a fleet, a firmware

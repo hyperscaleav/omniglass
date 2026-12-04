@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test, expect, type Page } from "@playwright/test";
-import matter from "gray-matter";
+import { load } from "js-yaml";
 import { normalizeStep, runStep, type ShotStep } from "./shotsteps.mjs";
 import { planMasks, planStandingMasks, shootBaseline, type MaskEntry } from "./shotmasklib.mjs";
 
@@ -17,14 +17,14 @@ import { planMasks, planStandingMasks, shootBaseline, type MaskEntry } from "./s
 //     first record to now, so it moves with the lab's age.
 //
 // These tests run the steps and masks the page DECLARES (read from its
-// frontmatter, never copied here) against markup shaped like the Activity tab,
+// sidecar, never copied here) against markup shaped like the Activity tab,
 // once per variation, and require the same baseline bytes. No server needed.
 
-const PAGE = fileURLToPath(new URL("../../docs/src/content/docs/operator/fleet.md", import.meta.url));
-const shot = ((matter(readFileSync(PAGE, "utf8")).data.screenshots ?? []) as { id: string; steps?: ShotStep[]; mask?: MaskEntry[] }[]).find(
+const PAGE = fileURLToPath(new URL("../../docs/src/content/shots/operator/fleet.yaml", import.meta.url));
+const shot = (((load(readFileSync(PAGE, "utf8")) as { screenshots?: unknown[] }).screenshots ?? []) as { id: string; steps?: ShotStep[]; mask?: MaskEntry[] }[]).find(
   (s) => s.id === "fleet-history",
 );
-if (!shot) throw new Error("fleet.md declares no screenshot fleet-history");
+if (!shot) throw new Error("the fleet page sidecar declares no screenshot fleet-history");
 const steps = shot.steps ?? [];
 const masks = shot.mask ?? [];
 

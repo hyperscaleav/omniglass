@@ -1,0 +1,7 @@
+walkthroughs:
+  - id: set-up-monitoring
+  - id: fix-an-endpoint-in-place
+  - id: fix-a-rejected-session
+  - id: trust-a-changed-host-key
+  - id: fix-a-refused-probe
+  - id: test-an-endpoints-poll

@@ -4,8 +4,6 @@ description: "Running the simulator beside an outpost, watching the collector re
 sidebar:
   label: Simulate a fleet
   order: 10
-walkthroughs:
-  - id: sample-simulation
 ---
 
 Omniglass can simulate the components it monitors. The simulator ships in the same binary: beside a

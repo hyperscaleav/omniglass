@@ -3,10 +3,6 @@ title: Manage users
 description: "The user directory: create a person, edit and rename, the disable-archive-purge lifecycle, admin password reset, single sign-on identity links, and profile pictures."
 sidebar:
   order: 1
-screenshots:
-  - id: users
-    path: /web/users
-    alt: "The Users directory: each user with its avatar, kind badge, and grant count, plus New user and Show archived."
 ---
 
 **Admin > Users** is the admin directory of every user, persons and machine users,

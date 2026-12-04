@@ -145,27 +145,32 @@ anti-pattern catalog follows the same pattern, one file per entry under the skil
 
 Screenshots embedded on a docs page are a **generated resource**, treated like the OpenAPI
 spec or the CLI reference, never a static image dropped in by hand. A page declares what it
-needs in `screenshots` frontmatter (the shot's `id`, the console `path`, its `alt`, and any
-interaction `steps`), and embeds it in the prose with a directive:
+needs in a **sidecar**, `docs/src/content/shots/<the page's path under docs/>.yaml` (the page's
+extension made `.yaml`; its `screenshots:` list holds the shot's `id`, the console `path`, its `alt`,
+and any interaction `steps`), and embeds it in the prose with a directive. The recipe stays out of
+the page's frontmatter because its selectors and step lists would bury the prose; a page whose
+frontmatter carries `screenshots:` or `walkthroughs:` fails the docs lint, which names the sidecar.
+The sidecar for `admin/secrets.mdx` is `docs/src/content/shots/admin/secrets.yaml`:
 
-```markdown
----
-title: Secrets
+```yaml
 screenshots:
   - id: secrets
     path: /web/secrets
     alt: "The Secrets directory: type badges, owner scope, and masked field previews."
----
+```
 
+and the page carries only the directive:
+
+```markdown
 ::screenshot{#secrets}
 ```
 
-That frontmatter is the **single source**: `make docs-shots` reads it from every page, drives
+That sidecar is the **single source**: `make docs-shots` reads it for every page, drives
 the real console (the same binary an operator runs, never a mock, served by a throwaway lab with
 no outpost collecting, so the pages hold still; the capture hides the lab's banner), and writes
 `public/screenshots/<id>.png`; the directive renders the figure from the same entry. So the
-capture list and the embed cannot drift, a `#id` with no frontmatter entry (or no captured
-image) **fails the build**, and adding a screenshot is a frontmatter edit, not a code change.
+capture list and the embed cannot drift, a `#id` with no sidecar entry (or no captured
+image) **fails the build**, and adding a screenshot is a sidecar edit, not a code change.
 
 Because the images track the live UI, they are refreshed like any generated artifact: a change
 to an operator surface is followed by **main re-running `make docs-shots`** after the merge (below); a PR itself commits only a new shot for a new `id`. Each capture
@@ -242,7 +247,7 @@ hold, and two captures of the same tree differed by 14.98% of their pixels:
 - **The alarm marker's x.** The marker sits at the raise's share of a window that runs from the lab's first record to
   now, so it moves with the lab's age at capture: the same alarm sits further left the older the lab is.
 
-The capture setup pins both, in the shot's frontmatter and not in the console. A `hide` step takes every row but the
+The capture setup pins both, in the shot's sidecar and not in the console. A `hide` step takes every row but the
 ongoing stretch out of both renders (`[data-testid=stretch-list] > li:not([data-testid=stretch-0])`), so the list
 holds one row at any lab age; an `expect-count` step after it fails the capture by name if the list shows other than
 one, so a page whose row count still varies is refused instead of written. The marker row
@@ -283,7 +288,7 @@ text whose width can change paints a **box the text cannot move**, one of two wa
   wide, whatever the value reads; it suits a value whose left edge stays put (not right-aligned
   or centered, which moves the left edge with the text) and which ends its line. Size it from
   the widest value a capture can render, measured in the console's own face, with some
-  headroom, and say the measurement in the frontmatter comment. A value wider than its box
+  headroom, and say the measurement in the sidecar comment. A value wider than its box
   fails the capture by name rather than leaving its tail live.
 
 - **Pin the value** with `pin: true` on a declared box (`{ selector, width, pin: true }`) when
@@ -304,7 +309,7 @@ A mask over text of fixed width (a uuid in a monospace face) stays on the text, 
 the only correct answer when the enclosing cell holds something the shot exists to show.
 
 **Standing masks** cover console chrome that shows a count of the seed's rows, and need no
-frontmatter entry: the capture applies them to every shot wherever the element renders
+sidecar entry: the capture applies them to every shot wherever the element renders
 (`STANDING_MASKS` in `web/e2e/shotmasklib.mjs`). Today that is the Catalog subrail's per-catalog
 counts (`data-testid="catalog-entry-count"`). A count is the seed's, not the page's, so a release
 that adds a driver or a type moves a digit on every page under the Catalog shell; without the
@@ -335,7 +340,7 @@ DOCS_SHOTS_TZ=Asia/Kolkata make docs-shots-check       # the proof: the clock mo
 
 The contract (the page's declared mask paints a box the value cannot move, leaves what the shot
 shows live, and the raster survives the value changing) is pinned at the browser tier by
-`web/e2e/shotmask.spec.ts`. It reads each mask from the page's own frontmatter and drives the
+`web/e2e/shotmask.spec.ts`. It reads each mask from the page's own sidecar and drives the
 capture's own mask code (`web/e2e/shotmasklib.mjs`) against synthetic markup, changing the value
 on demand, so it also covers the single-digit day a timezone shift cannot reach. A new mask over
 a varying value adds its case there. Every capture logs what each mask resolved to
@@ -367,7 +372,7 @@ holds a UI PR to its screenshots. Writing, recording and reviewing either kind i
 ## Walkthroughs embed the same way
 
 A page that teaches an operator flow can embed its **walkthrough** (the recorded, captioned flow a
-PR carries as evidence) exactly as it embeds a screenshot: the id in `walkthroughs` frontmatter and
+PR carries as evidence) exactly as it embeds a screenshot: the id in the page's sidecar (its `walkthroughs:` list) and
 `::walkthrough{#id}` where it belongs. The page declares only the id; the title, captions, video
 and stills come from the recording, copied into `docs/public/walkthroughs/<id>/` by
 `make docs-walkthroughs`, so a re-recorded flow updates the docs by a copy, never by an edit, and

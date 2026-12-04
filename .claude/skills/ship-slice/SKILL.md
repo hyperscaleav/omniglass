@@ -110,14 +110,14 @@ that commits the agents' own config. Then work through the list for what it cann
    reviewable where uploaded attachments are neither.
 
    **Docs screenshots are a generated resource, in two renders.** The images embedded *on
-   the docs pages* are declared in each page's `screenshots` frontmatter and captured by
+   the docs pages* are declared in each page's `screenshots` sidecar (`docs/src/content/shots/`) and captured by
    `make docs-shots` from the real console, never hand-added; each capture writes the CLEAN
    shot (`docs/public/screenshots/`, every region live) and its masked BASELINE twin
    (`docs/screenshots/baseline/`), and `make docs-shots-check` recaptures and diffs the
    baselines at zero tolerance, the visual sibling of the `make gen` drift check. **Main runs it,
    not the PR (#2561):** after a merge the `recapture` job recaptures both sets and opens one
    "docs: recapture the docs screenshots" PR, so a slice does **not** re-run `make docs-shots`
-   or touch an existing shot. Adding a new shot is a frontmatter entry plus a
+   or touch an existing shot. Adding a new shot is a sidecar entry plus a
    `::screenshot{#id}` directive in the prose, not a code change. **PR bodies, comments, and
    issues embed the clean renders, never the baselines** (a masked strip teaches nothing);
    the baselines exist only for the gate.

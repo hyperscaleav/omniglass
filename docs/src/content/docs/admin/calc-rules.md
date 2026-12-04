@@ -3,9 +3,6 @@ title: Calc rules
 description: "Writing a calc rule: the value it derives on each component or system, the inputs it reads and the aliases its expression uses for them, the expression that folds them into one value, what it writes, previewing it before saving, and reading what it last computed on each owner, from the console, the CLI, or the API."
 sidebar:
   order: 21
-walkthroughs:
-  - id: derive-a-value-with-a-calc-rule
-  - id: fix-an-expression-with-a-quick-fix
 ---
 
 **Catalog, under Actions: Calc rules** (with `rule:read`) is where a value is **derived from others**:

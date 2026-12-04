@@ -8,7 +8,7 @@
 // forces the build only when they differ, so a restored cache (a Cloudflare
 // Pages build, a local re-copy) can never ship a stale embed.
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** @typedef {{ name: string, bytes: string | Uint8Array }} RenderInput */
@@ -17,11 +17,30 @@ import { join } from 'node:path';
 export const PLUGIN_SOURCES = [
   'docs/src/plugins/remark-walkthroughs.mjs',
   'docs/src/plugins/frontmatter-directive.mjs',
+  'docs/src/plugins/shot-recipes.mjs',
   'docs/src/plugins/walkthrough-embed.mjs',
   'web/e2e/walkthroughcore.mjs',
 ];
 
 const WALKTHROUGHS = 'docs/public/walkthroughs';
+const SHOTS = 'docs/src/content/shots';
+
+// Every sidecar recipe file under dir, repo-relative: Astro keys a cached page
+// render on the page's own text, and a recipe edit (a walkthrough id added) is
+// not that text.
+/**
+ * @param {string} repo
+ * @param {string} [dir]
+ * @returns {Generator<string>}
+ */
+function* sidecars(repo, dir = SHOTS) {
+  if (!existsSync(join(repo, dir))) return;
+  for (const name of readdirSync(join(repo, dir)).sort()) {
+    const rel = `${dir}/${name}`;
+    if (statSync(join(repo, rel)).isDirectory()) yield* sidecars(repo, rel);
+    else yield rel;
+  }
+}
 
 /**
  * One digest over the inputs, independent of their order. Each input is framed
@@ -56,13 +75,13 @@ export function astroBuildArgs(digest, stamp) {
 /**
  * The inputs under `repo`: every copied walkthrough.json, each walkthrough
  * directory's file listing (a file added or removed beside the manifest),
- * and the plugin sources. Names are repo-relative.
+ * the plugin sources and every sidecar recipe file. Names are repo-relative.
  * @param {string} repo the repository root
  * @returns {RenderInput[]}
  */
 export function collectRenderInputs(repo) {
   /** @type {RenderInput[]} */
-  const inputs = PLUGIN_SOURCES.map((name) => ({ name, bytes: readFileSync(join(repo, name)) }));
+  const inputs = [...PLUGIN_SOURCES, ...sidecars(repo)].map((name) => ({ name, bytes: readFileSync(join(repo, name)) }));
   const root = join(repo, WALKTHROUGHS);
   if (!existsSync(root)) return inputs;
   for (const id of readdirSync(root, { withFileTypes: true })) {

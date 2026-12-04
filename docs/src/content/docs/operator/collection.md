@@ -4,13 +4,6 @@ description: "Enrolling a collection outpost, adding a transport-named endpoint 
 sidebar:
   label: Outposts and reachability
   order: 8
-walkthroughs:
-  - id: set-up-monitoring
-  - id: fix-an-endpoint-in-place
-  - id: fix-a-rejected-session
-  - id: trust-a-changed-host-key
-  - id: fix-a-refused-probe
-  - id: test-an-endpoints-poll
 ---
 
 Collection is how the fleet learns whether a device is reachable and what it reports. An **edge
