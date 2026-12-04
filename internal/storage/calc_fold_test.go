@@ -315,3 +315,35 @@ func TestCalcFoldRefusedAtWrite(t *testing.T) {
 		}
 	}
 }
+
+// TestCalcFoldSurvivesAPrune proves a retention pass keeps the value a fold
+// carries into its span (#3168 review): healthy since 200 days ago, down 3
+// days ago, a prune at 90 days keeps the healthy row (the newest at or before
+// the cutoff in its series), so time_in_state("healthy") over last_7d is 4 of
+// 7 days, covered from the span's start.
+func TestCalcFoldSurvivesAPrune(t *testing.T) {
+	t.Parallel()
+	r := newFoldRig(t)
+	now := time.Now().UTC()
+	day := 24 * time.Hour
+	r.statusAt(r.comp, "healthy", now.Add(-200*day))
+	r.statusAt(r.comp, "down", now.Add(-3*day))
+	if _, err := r.gw.PruneSamples(r.ctx, "property", now.Add(-90*day), 1000); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, r.conn, `select count(*) from property where component_id = '`+r.comp+`'
+		and property_type_id = (select id from property_type where name = 'link-status')`); n != 2 {
+		t.Fatalf("%d link-status rows after the prune, want both: the healthy row is the newest at the cutoff", n)
+	}
+	if _, err := r.create(foldSpec("avail-7d", "last_7d", "avail")); err != nil {
+		t.Fatal(err)
+	}
+	r.drain()
+	s := r.foldState("avail-7d", r.comp)
+	if !s.hasValue || math.Abs(s.value-4.0/7) > 1e-6 {
+		t.Fatalf("share %v, want 4/7: healthy carried in from before the cutoff", s.value)
+	}
+	if s.from == nil || !s.from.Equal(*s.start) {
+		t.Fatalf("covered from %v, want the span's start %v", s.from, s.start)
+	}
+}

@@ -244,8 +244,9 @@ The pass runs at server start and hourly after, or a minute later while a lane i
 
 Every sample prune goes through **`PruneSamples`**, which carries the floor:
 it never deletes a declared or intended row (an operator's assertion is the whole truth however old),
-and on the property lane never the latest row of a series, since a transition-only series still
-measured may hold one row for months. On the metric lane the floor is the latest row within the
+and on the property lane never the newest row of a series at or before the cutoff (the value the
+series held as the window opens), since a transition-only series still measured may hold one row for
+months and a fold carries that value into its span. On the metric lane the floor is the latest row within the
 window. A log line has no floor; an event that named one as its source keeps itself and drops the
 link.
 
