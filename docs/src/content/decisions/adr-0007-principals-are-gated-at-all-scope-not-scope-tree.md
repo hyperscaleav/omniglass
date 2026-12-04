@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "A principal is not a scope-tree entity; the `principal` capability confers access only at all-scope"
 ---
 
-- **Date:** 2026-07-01 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/)
+- **Date:** 2026-07-01 | **Status:** Accepted | **Pages:** [identity and access](/concepts/access/identity-access/)
 - **Decision:** A `principal` is not a scope-tree entity: it is not "under" a location, system, or component,
   so the `principal:<action>` capability confers access **only at all-scope**. A grant scoped to a location
   or system carries no principal access, and the Storage Gateway refuses a non-all scope on the principal

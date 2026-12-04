@@ -11,7 +11,7 @@ sidebar:
 Every `omniglass` command, generated from the binary's own command tree, one page per command group. The data commands
 are generated from the [API](/reference/api/) (`make gen`), so this reference is a faithful mirror of
 what the server exposes. For the narrative, connecting, authenticating, and the generated-versus-
-hand-written split, see [the CLI guide](/developer/cli/).
+hand-written split, see [the CLI guide](/developer/integration/cli/).
 
 ## Global flags
 

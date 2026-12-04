@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "Disable revokes live sessions via the per-request `active` re-read; no token-version column (nothing consumes it)"
 ---
 
-- **Date:** 2026-07-06 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/)
+- **Date:** 2026-07-06 | **Status:** Accepted | **Pages:** [identity and access](/concepts/access/identity-access/)
 - **Decision:** Disabling a principal revokes its live sessions immediately, achieved by the authn path
   re-reading `principal.active` on **every** request, not by a session-version / epoch column.
   `AuthenticateBearer` and `AuthenticatePassword` both filter `and pr.active` in the credential lookup on

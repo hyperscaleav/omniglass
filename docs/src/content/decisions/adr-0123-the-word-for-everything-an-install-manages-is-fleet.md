@@ -6,7 +6,7 @@ summary: "The totality-of-managed-things noun becomes **fleet**, everywhere at o
 ---
 
 - **Date:** 2026-08-14 | **Status:** Accepted | **Pages:** [glossary](/reference/glossary/),
-  [ui](/architecture/ui/), [health](/architecture/health/), [identity and access](/architecture/identity-access/)
+  [ui](/developer/architecture/ui/), [health](/concepts/health-and-alarms/health/), [identity and access](/concepts/access/identity-access/)
 - **Decision:** the totality an install manages is a **fleet**: the systems are the fleet's
   units, the components staff them, and the location tree is the geography they are stationed
   across. The rename is all-in, in one sweep: Go identifiers (`FleetProjection`, `FleetView`),

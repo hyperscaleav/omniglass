@@ -5,8 +5,8 @@ status: "Accepted"
 summary: "A nested, universally seeded **`system_type`** registry lands beside `standard` (not inside it): the coarse taxonomy of what kind of space a system is (`av / room / {board, class, ...}`, `av / sign / {...}`), with `stem`, `abbrev`, and `icon` inherited down `parent_id` and overridable at any node, and `system.system_type_id` nullable for now. The identifier is reused deliberately (it was ADR-0048's retired column name for `standard_id`), so its docs-lint denylist entry is removed on ADR-0085's precedent"
 ---
 
-- **Date:** 2026-08-09 | **Status:** Accepted | **Pages:** [core entities](/architecture/core-entities/),
-  [storage](/architecture/storage/), [API](/architecture/api/), [glossary](/reference/glossary/)
+- **Date:** 2026-08-09 | **Status:** Accepted | **Pages:** [core entities](/concepts/fleet/core-entities/),
+  [storage](/developer/architecture/storage/), [API](/developer/architecture/api/), [glossary](/reference/glossary/)
 - **Decision:** A new **`system_type`** table lands: a nested, universally seeded registry saying what
   **kind of space** a system is (`av / room / {board, class, meeting, training, conference, huddle}`,
   `av / sign / {video-wall, interactive-sign}`), exactly parallel to the way `component_type`
@@ -25,12 +25,12 @@ summary: "A nested, universally seeded **`system_type`** registry lands beside `
   `standard` is untouched. The two answer different questions and both stay: the **type** is what a
   system **is**, the **standard** is the blueprint it is **built to**.
 - **Decision (the identifier reuse):** `system_type` was the **old column name** for what
-  [ADR-0048](/architecture/decisions/adr-0048/) promoted to
+  [ADR-0048](/developer/architecture/decisions/adr-0048/) promoted to
   `system.standard_id`, and it sat on the docs-lint denylist. A **table** by that name, with a
   `system.system_type_id` pointing at it, is a different object from the retired column, so the reuse
   is safe at the schema level; the collision is in prose, where a reader who greps finds both. The
   denylist entry is therefore **removed**, not exempted, on exactly the precedent
-  [ADR-0085](/architecture/decisions/adr-0085/) set for
+  [ADR-0085](/developer/architecture/decisions/adr-0085/) set for
   `component_type`: an entry cannot express "banned, except in its own reintroduced meaning", and
   every sentence teaching the new registry would otherwise need an escape. The retired sense survives
   in ADR-0048's own prose under the standing retirement-marker exemption. One fossil is left in place

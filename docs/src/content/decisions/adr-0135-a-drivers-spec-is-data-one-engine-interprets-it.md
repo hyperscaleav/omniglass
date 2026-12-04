@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "A driver's body is a versioned declarative spec (jsonb on the driver row, validated against the catalogs at every write): one transport, typed inputs with secret references, and three function families (polls, listeners, command bindings). Attach derives the endpoint and its tasks from the spec, emit lanes baked at attach; a listener's arm conversation is session plumbing, never recorded command rows"
 ---
 
-- **Date:** 2026-08-28 | **Status:** Accepted | **Pages:** [collection](/architecture/collection/),
+- **Date:** 2026-08-28 | **Status:** Accepted | **Pages:** [collection](/concepts/collection/),
   [glossary](/reference/glossary/)
 - **Decision:** A driver's body is a **versioned declarative spec** (`jsonb` on the driver row,
   `version: 1`, parsed strictly so an unknown field refuses rather than projects) interpreted by

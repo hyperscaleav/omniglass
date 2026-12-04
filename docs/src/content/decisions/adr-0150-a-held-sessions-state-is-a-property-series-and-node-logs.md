@@ -1,11 +1,11 @@
 ---
 title: "A held session's state is a property series and node logs, not a session table"
 date: 2026-10-23
-status: "Folded into [Data collection](/architecture/collection/)"
+status: "Folded into [Data collection](/concepts/collection/)"
 summary: "A held session (#816) surfaces as the `session-state` property per endpoint (establishing, up, recovering, down; transitions only, under the endpoint's standing listen task) plus the node's self-logs carrying the reasons; no `session_log` table and no `session` view. The session is held for an endpoint whose worklist carries a standing listen task over a transport with a session dialer (the line protocol over `tcp` today), polls on that endpoint borrow it, and recovery is a jittered exponential backoff with an attempt budget before down"
 ---
 
-- **Date:** 2026-10-23 | **Status:** Folded into [Data collection](/architecture/collection/) | **Pages:** [collection](/architecture/collection/), [nodes](/architecture/nodes/), [datapoints](/architecture/properties/), [glossary](/reference/glossary/), [storage](/architecture/storage/)
+- **Date:** 2026-10-23 | **Status:** Folded into [Data collection](/concepts/collection/) | **Pages:** [collection](/concepts/collection/), [nodes](/architecture/nodes/), [datapoints](/concepts/telemetry/properties/), [glossary](/reference/glossary/), [storage](/developer/architecture/storage/)
 - **Decision:** A stateful transport holds its connection (#816, epic #603's thin cut "no session
   table"), and its lifecycle is surfaced without a new store:
   1. **The state is a property.** `session-state` (seeded, `establishing`, `up`, `recovering`,
@@ -54,7 +54,7 @@ summary: "A held session (#816) surfaces as the `session-state` property per end
      across segments. An ask whose answer does not come in time recycles the connection, since its
      late reply would otherwise answer the next ask. One window remains: a line the device sends
      after the drain and before it has read the request (a push landing in that instant) is taken
-     as the answer, since nothing on the wire tells the two apart. [ADR-0151](/architecture/decisions/adr-0151/)
+     as the answer, since nothing on the wire tells the two apart. [ADR-0151](/developer/architecture/decisions/adr-0151/)
      (#817) closes it for every request that declares a reply shape, and a line a listener claims is
      never an answer at all. A listen task whose spec
      changes (its content-addressed id re-hashes) keeps the healthy connection; only what the

@@ -6,7 +6,7 @@ summary: "A throwaway lab started with --health-history lands 30 days of health 
 refs: [2726, 2727, 1796, 1790]
 ---
 
-- **Date:** 2026-11-26 | **Status:** Accepted | **Pages:** [health](/architecture/health/#health-is-recorded-as-a-transition), [alarms and actions](/architecture/alarms-actions/#storage), [the lab](/developer/lab/)
+- **Date:** 2026-11-26 | **Status:** Accepted | **Pages:** [health](/concepts/health-and-alarms/health/#health-is-recorded-as-a-transition), [alarms and actions](/concepts/health-and-alarms/alarms-actions/#storage), [the lab](/developer/contributing/lab/)
 - **Decision:** (#2726, approved by the architect.) A throwaway lab's seed may land past derived state
   directly. `LandSeededHealth` writes a system's (or a component's or location's) health edges as the
   calculated `health` rows the health read serves, at the given past times; `LandSeededAlarms` writes
@@ -19,7 +19,7 @@ refs: [2726, 2727, 1796, 1790]
 - **Context:** A fresh lab's health began minutes before a capture, so a one-minute outage swung a
   room's Uptime from 82% to 69% (the marketing teaser, #2722), and nothing read like a fleet that had
   been running. Health and alarms are otherwise only ever the platform's own writes, stamped now
-  ([health is recorded as a transition](/architecture/health/#health-is-recorded-as-a-transition)), and
+  ([health is recorded as a transition](/concepts/health-and-alarms/health/#health-is-recorded-as-a-transition)), and
   that stays true of every instance that is not a throwaway lab. Generating the history through the real
   rules on a virtual clock is epic #1796, several slices larger; this hand-shaped cut is labelled so
   #1796 can retire it. A seeded alarm's own timeline is empty (no events, no audit rows), and it counts
