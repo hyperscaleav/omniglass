@@ -887,7 +887,7 @@ function KeyPicker(props: {
       aria-label={`Pick ${props.label.toLowerCase()}`}
       disabled={props.all.length === 0}
       contentLabel={`${props.label} on the timeline`}
-      contentClass="z-50 flex max-h-80 w-64 max-w-[calc(100vw-1rem)] flex-col gap-0.5 overflow-auto rounded-box border border-base-300 bg-base-100 p-2 text-sm shadow-2xl focus:outline-none"
+      contentClass="z-50 flex max-h-80 w-80 max-w-[calc(100vw-1rem)] flex-col gap-0.5 overflow-auto rounded-box border border-base-300 bg-base-100 p-2 text-sm shadow-2xl focus:outline-none"
       content={
         <>
           <Show when={props.suggest && props.suggest.keys.length > 0}>
