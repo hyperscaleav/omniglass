@@ -5,7 +5,7 @@ status: "Accepted, amended (#1018)"
 summary: "`calc_rule` is a sibling of `event_rule` with typed columns (inputs `{as, key}`, a named reducer or an expression, the output key by id); every write compiles the reduce against a calc expression site of its own and refuses a cycle in the key graph, a second enabled writer of a key, `health` as an input or output, and an output a collection declares (a native probe key or a driver's emits); a reduce that stops compiling reads back as `calc_error`; **Amended (#1018):** the reduce is always an expression, its named reducers now list functions, and inputs are held by uuid in `calc_rule_input`, each bound by an alias as the list of its values"
 ---
 
-- **Date:** 2026-10-21 | **Status:** Accepted | **Pages:** [calculations](/architecture/calculations/), [expressions](/architecture/expressions/), [API](/architecture/api/)
+- **Date:** 2026-10-21 | **Status:** Accepted | **Pages:** [calculations](/concepts/rules/calculations/), [expressions](/concepts/rules/expressions/), [API](/developer/architecture/api/)
 - **Decision:** The calc rule registry (#995, the first slice of epic #525) is built on four choices:
   1. **A sibling table with typed columns**, as ADR-0144 ruling 1 set for rule kinds: `owner_kind`
      (component or system), the event rule's `selector` shape, `inputs` as `[{as, key}]` (keys by name,

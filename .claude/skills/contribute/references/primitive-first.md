@@ -20,14 +20,14 @@ already exists.
 
 | Primitive | One model for | Doc |
 |---|---|---|
-| **Expression engine** | list `filter`, rule `scope`, dynamic-group membership, `fire_criteria`, calc `reduce` | [expressions](https://docs.omniglass.hyperscaleav.com/architecture/expressions/) |
-| **view binding** | reads no typed route was written for (typed series or rows per primitive, `POST /views:run`) | [views](https://docs.omniglass.hyperscaleav.com/architecture/views/), [UI](https://docs.omniglass.hyperscaleav.com/architecture/ui/) |
-| **Storage Gateway** | the only DB door: scope and in-transaction audit by construction | [storage](https://docs.omniglass.hyperscaleav.com/architecture/storage/), [identity and access](https://docs.omniglass.hyperscaleav.com/architecture/identity-access/) |
-| **Cascade** | resolving config, credentials, and variables down one tree | [cascade](https://docs.omniglass.hyperscaleav.com/architecture/cascade/) |
-| **Admission consumer and the two lanes** | the one owner fence and the one data / record split on the bus | [messaging](https://docs.omniglass.hyperscaleav.com/architecture/messaging/) |
-| **Timer and clock** | schedule, watchdog, for-duration, and runbook-wait, all one durable model | [time](https://docs.omniglass.hyperscaleav.com/architecture/time/) |
-| **The `action` row** | every long-running operation's handle, rule-fired or API-called | [API](https://docs.omniglass.hyperscaleav.com/architecture/api/), [alarms and actions](https://docs.omniglass.hyperscaleav.com/architecture/alarms-actions/) |
-| **`property_type` catalog** | one catalog across metric, state, and log | [properties](https://docs.omniglass.hyperscaleav.com/architecture/properties/) |
+| **Expression engine** | list `filter`, rule `scope`, dynamic-group membership, `fire_criteria`, calc `reduce` | [expressions](https://docs.omniglass.hyperscaleav.com/concepts/rules/expressions/) |
+| **view binding** | reads no typed route was written for (typed series or rows per primitive, `POST /views:run`) | [views](https://docs.omniglass.hyperscaleav.com/developer/architecture/views/), [UI](https://docs.omniglass.hyperscaleav.com/developer/architecture/ui/) |
+| **Storage Gateway** | the only DB door: scope and in-transaction audit by construction | [storage](https://docs.omniglass.hyperscaleav.com/developer/architecture/storage/), [identity and access](https://docs.omniglass.hyperscaleav.com/concepts/access/identity-access/) |
+| **Cascade** | resolving config, credentials, and variables down one tree | [cascade](https://docs.omniglass.hyperscaleav.com/concepts/values/cascade/) |
+| **Admission consumer and the two lanes** | the one owner fence and the one data / record split on the bus | [messaging](https://docs.omniglass.hyperscaleav.com/developer/architecture/messaging/) |
+| **Timer and clock** | schedule, watchdog, for-duration, and runbook-wait, all one durable model | [time](https://docs.omniglass.hyperscaleav.com/developer/architecture/time/) |
+| **The `action` row** | every long-running operation's handle, rule-fired or API-called | [API](https://docs.omniglass.hyperscaleav.com/developer/architecture/api/), [alarms and actions](https://docs.omniglass.hyperscaleav.com/concepts/health-and-alarms/alarms-actions/) |
+| **`property_type` catalog** | one catalog across metric, state, and log | [properties](https://docs.omniglass.hyperscaleav.com/concepts/telemetry/properties/) |
 
 ## How to apply
 

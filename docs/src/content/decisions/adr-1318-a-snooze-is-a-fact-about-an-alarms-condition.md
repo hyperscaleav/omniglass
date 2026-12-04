@@ -1,15 +1,15 @@
 ---
 title: "A snooze is a fact about an alarm's condition: its notifications are written suppressed, and its end tells people again"
 date: 2026-10-29
-status: "Folded into [Alarms and actions](/architecture/alarms-actions/)"
+status: "Folded into [Alarms and actions](/concepts/health-and-alarms/alarms-actions/)"
 summary: "A snooze is one `alarm_snooze` row per condition (`component`, `dedup_key`) with a deadline (1m to 7d), set and ended from any alarm of that condition by `:snooze` and `:unsnooze` under `alarm:snooze` (component tier, on `operator`). While it holds, every row a firing rule would write is written `suppressed` with the reason, on every channel, a raise and a clear alike, and a row already waiting out a retry is marked `suppressed` by the tick. When it ends with an alarm of the condition still raised, that alarm is announced again as `raised` against the rules as they stand: the one operator act that queues notifications. The deadline sweep runs on the notifier tick until #419. Refines ADR-0109's refusal of snooze and the rule that operator transitions do not notify"
 refs: [1318, 109, 618, 1341, 419, 1345]
 ---
 
-- **Date:** 2026-10-29 | **Status:** Folded into [Alarms and actions](/architecture/alarms-actions/) | **Pages:** [alarms and actions](/architecture/alarms-actions/), [identity and access](/architecture/identity-access/), [API](/architecture/api/), [UI](/architecture/ui/)
+- **Date:** 2026-10-29 | **Status:** Folded into [Alarms and actions](/concepts/health-and-alarms/alarms-actions/) | **Pages:** [alarms and actions](/concepts/health-and-alarms/alarms-actions/), [identity and access](/concepts/access/identity-access/), [API](/developer/architecture/api/), [UI](/developer/architecture/ui/)
 - **Decision:** Snooze is built (#1318, its open decisions approved as recommended):
   1. **It attaches to the condition.** One `alarm_snooze` row per `(component_id, dedup_key)`, the
-     condition identity of [ADR-0075](/architecture/decisions/adr-0075/),
+     condition identity of [ADR-0075](/developer/architecture/decisions/adr-0075/),
      with `snoozed_until` and `snoozed_by`. It is set from any alarm of the condition, cleared ones
      included, for a duration from now of 1 minute to 7 days; snoozing again replaces the deadline.
      `alarm:snooze` gates both verbs, its scope resolved on the component tier from that permission as
@@ -17,13 +17,13 @@ refs: [1318, 109, 618, 1341, 419, 1345]
      a location-scoped grant reaches no component) or `viewer`. Both verbs are audited on the alarm
      they were called on.
   2. **Suppression is a delivery status.** `notification.status` gains a fourth, terminal value,
-     `suppressed`, the reason in `last_error`. At the queue seam ([ADR-0618](/architecture/decisions/adr-0618/)
+     `suppressed`, the reason in `last_error`. At the queue seam ([ADR-0618](/developer/architecture/decisions/adr-0618/)
      point 1) one indexed lookup of the alarm's condition runs once some rule fires, and while the
      condition is snoozed every row the firing rules would write (webhook, email, inbox, a group's
      people, a personal rule's owner) is written `suppressed` instead of `queued` or `sent`. A raise
      and a clear are both suppressed. A rule whose `when` fails still writes `failed`, so a broken
      rule stays visible. The tick never drains a suppressed row, the inbox never shows one, and
-     `:retry` refuses one. Where a row waits (the pattern of [ADR-1341](/architecture/decisions/adr-1341/)
+     `:retry` refuses one. Where a row waits (the pattern of [ADR-1341](/developer/architecture/decisions/adr-1341/)
      point 3), the tick marks a queued row of a snoozed condition `suppressed` instead of sending it,
      so a snooze also stops a retry already on its way. This is the primitive #1345's dependency
      suppression and dedupe consume.
@@ -45,7 +45,7 @@ refs: [1318, 109, 618, 1341, 419, 1345]
      so a snooze waits for a transition already judged; the sweep only tries the lock and skips a
      held condition for the rest of its pass. It moves to the time
      primitive when #419 lands, as ADR-0618 records for the drain.
-- **Refines** [ADR-0109](/architecture/decisions/adr-0109/):
+- **Refines** [ADR-0109](/developer/architecture/decisions/adr-0109/):
   its refusal of snooze rested on there being nothing to suppress, and #618 built the notification
   lane. Un-acknowledge, resolve and bulk acknowledge stay refused. It also refines the alarms page's
   cycle-safety rule 2 (operator transitions do not match action rules): snoozing queues nothing, and

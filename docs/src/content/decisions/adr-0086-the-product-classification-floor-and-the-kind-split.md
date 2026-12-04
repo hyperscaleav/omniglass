@@ -5,8 +5,8 @@ status: "Accepted"
 summary: "Every component is required to name a product (the three seeded generics cover anything unmodeled); product.kind narrows to device / app / service, no default, required at create; vm retires, folded into app"
 ---
 
-- **Date:** 2026-08-07 | **Status:** Accepted | **Pages:** [core entities](/architecture/core-entities/),
-  [storage](/architecture/storage/), [Products guide](/admin/products/)
+- **Date:** 2026-08-07 | **Status:** Accepted | **Pages:** [core entities](/concepts/fleet/core-entities/),
+  [storage](/developer/architecture/storage/), [Products guide](/admin-guide/catalog/products/)
 - **Decision:** Every **component** is required to name a **product**: `component.product_id` is
   `NOT NULL`. Three seeded generics (`generic-device`, `generic-app`, `generic-service`, each pointed
   at the matching generic `component_type`) cover anything not yet modeled as a real SKU, so the floor
@@ -22,7 +22,7 @@ summary: "Every component is required to name a product (the three seeded generi
   capability-gated staffing's resolved-capability layering: a role could not check a product's
   capabilities directly because a component might not have one. Making product required closes that
   gap at the root rather than compensating for it one layer up, and does the same for the naming
-  epic ([ADR-0085](/architecture/decisions/adr-0085/)): a
+  epic ([ADR-0085](/developer/architecture/decisions/adr-0085/)): a
   generated component name needs a `component_type`, which needs a product, so "product required" is
   what makes the naming generator total rather than a fallback-to-hand-authoring special case. The
   `vm` retirement follows the same audit that found the kind default silently absorbing a mistake: a

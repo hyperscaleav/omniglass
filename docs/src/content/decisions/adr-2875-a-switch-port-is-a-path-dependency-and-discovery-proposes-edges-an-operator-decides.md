@@ -6,7 +6,7 @@ summary: "A path edge may name the upstream's port (as a power edge names its ou
 refs: [2875, 1648, 2877, 2895, 2861]
 ---
 
-- **Date:** 2026-12-03 | **Status:** Accepted | **Pages:** [core entities](/architecture/core-entities/#proposed-dependencies-discovery-proposes-an-operator-decides), [fleet](/operator/fleet/), [drivers](/admin/drivers/), [simulation](/architecture/simulation/)
+- **Date:** 2026-12-03 | **Status:** Accepted | **Pages:** [core entities](/concepts/fleet/core-entities/#proposed-dependencies-discovery-proposes-an-operator-decides), [fleet](/user-guide/basics/fleet/), [drivers](/admin-guide/catalog/drivers/), [simulation](/concepts/collection/simulation/)
 - **Decision:**
   1. **A port is a column of the path edge, not a new kind.** `component_dependency` gains `port`,
      optional on a `path` edge and refused on every other kind, as `outlet` is on `power`. A switch

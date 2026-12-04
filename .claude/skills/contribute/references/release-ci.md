@@ -56,7 +56,7 @@ on GitHub-hosted runners and have a page of their own, [Agents in CI](https://gi
 
 Three more PR workflows: **`image.yml`** publishes the multi-arch container image on `main`
 pushes (see [Container image](https://docs.omniglass.hyperscaleav.com/deployment/container-image/) and [Fast iteration](#fast-iteration-on-a-pr) below), **`preview-comment.yml`** reacts to the
-`run:preview` label (see [PR previews](https://docs.omniglass.hyperscaleav.com/developer/pr-previews/)), and **`demo.yml`**
+`run:preview` label (see [PR previews](https://docs.omniglass.hyperscaleav.com/developer/contributing/pr-previews/)), and **`demo.yml`**
 reacts to the `run:demo` label, recording the [demos](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/ship-slice/references/demos.md) the PR body tags
 (each on a runner of its own) to the PR's evidence ref, keeping one comment listing every demo and
 writing each demo's clip into the PR body (see [Labels](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/labels.md)); nightly, the same
@@ -233,7 +233,7 @@ belong on a runner, and its scheduling is not automated. The steps, between a ca
 final release:
 
 1. Start the soak on the test host with the build under test, as the
-   [soak run](https://docs.omniglass.hyperscaleav.com/developer/lab-measuring/#a-soak-run) describes, and note the time it starts. Before `1.0`,
+   [soak run](https://docs.omniglass.hyperscaleav.com/developer/contributing/lab/measuring/#a-soak-run) describes, and note the time it starts. Before `1.0`,
    that is any released `0.x` build; how a `1.0` candidate is cut from `main` is decided before
    `1.0` (ADR-2652).
 2. Leave it for 7 days.
@@ -290,7 +290,7 @@ release-please cuts the tag and the Release; `release.yml` then builds and pushe
 multi-platform release image to GHCR, and [GoReleaser](https://goreleaser.com/) fills the
 Release with the cross-platform binaries, each stamped with that image's digest so a release
 binary's `omniglass lab run` pulls exactly the image it was released with
-([ADR-1257](https://docs.omniglass.hyperscaleav.com/architecture/decisions/adr-1257/)).
+([ADR-1257](https://docs.omniglass.hyperscaleav.com/developer/architecture/decisions/adr-1257/)).
 release-please owns the version and the notes, GoReleaser only builds artifacts and attaches
 them (its `release.mode: keep-existing` leaves the notes untouched). The matrix is `linux/amd64`,
 `linux/arm64`, `darwin/amd64`, `darwin/arm64`, and `windows/amd64`, plus a `checksums.txt`

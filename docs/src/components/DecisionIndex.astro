@@ -4,9 +4,10 @@
 // linking to the ADR's own page. Generated, so a decision can never be missing
 // from it; internal/docslint refuses a row written into the page by hand.
 //
-// The log was once one page with an anchor per ADR, so a link like
-// /architecture/decisions/adr-0050/> may still arrive here: the script
-// sends a hash naming an ADR on to its page.
+// The log was once one page with an anchor per ADR, so a link to one of its
+// anchors (#adr-0050-<slug>) may still arrive here, through the log's old URL
+// (src/pages/architecture/decisions/index.astro, #3145): the script sends a hash
+// naming an ADR on to its page.
 import { getCollection } from 'astro:content';
 import { adrPath } from '../lib/adr-paths.mjs';
 

@@ -6,7 +6,7 @@ summary: "An ingest batch resolves each owner and reads the transaction's clock 
 refs: [1274, 1265, 1272, 1279]
 ---
 
-- **Date:** 2026-10-28 | **Status:** Accepted | **Pages:** [samples](/architecture/properties/)
+- **Date:** 2026-10-28 | **Status:** Accepted | **Pages:** [samples](/concepts/telemetry/properties/)
 - **Decision:** (#1274.)
   1. **One resolution and one clock per batch.** `LandBatch` wraps each attempt's transaction in a `batchTx`. `ownerArcValue` answers an owner's primary key from it after the first lookup, and `dbNow` answers the transaction's `now()` from it after the first read. Every lane and the lock pass share both. The answers are the ones the database would give: `now()` is the transaction's start time, the same for every statement in it, and an owner's key does not change inside the batch's transaction. A deadlock retry opens a fresh `batchTx`, so nothing carries across attempts.
   2. **The metric lane lands in one statement.** Every sample whose series (owner, key, instance) the batch carries once goes into one `insert ... select ... from unnest(...) with ordinality ... order by ord`, so those rows take ids in the order the batch carried them. A series carried more than once lands after them, so across series ids no longer follow the batch's order. Nothing reads them that way: within a series (ADR-0061's order) the order holds, and no reader orders by id across series. The type joins by name with a left join, so an unknown name fails the insert on `metric_type_id`'s `NOT NULL`, as the per-sample subselect did, rather than dropping the row.

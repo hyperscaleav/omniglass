@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "The `datapoint_type` catalog is generalized into a primitive-agnostic **`property`** catalog (the typed set of signals a datapoint observes and a field declares): the unused scope ladder becomes an `official` boolean, `value_type` becomes `data_type` (text to string, add bool), `kind` is nullable (a declared-only property has none), and `validation` is a **JSON Schema** validated by Huma's own validator (zero new dependencies). Value/source tables key by **name** (no FK), so the rename is behavior-preserving; the type-schema (`field_definition.key`) is the only binding and lands in PR-B"
 ---
 
-- **Date:** 2026-07-19 | **Status:** Accepted | **Pages:** [config, secrets, and variables](/architecture/variables/)
+- **Date:** 2026-07-19 | **Status:** Accepted | **Pages:** [config, secrets, and variables](/concepts/values/variables/)
 - **Decision:** The `datapoint_type` catalog is generalized into a primitive-agnostic **`property`**
   catalog: one typed catalog whose entry (a **property**) is a canonical, typed name that a datapoint
   **observes** and a field **declares**, identified by a **`key`** (its canonical name). The physical

@@ -26,7 +26,15 @@ type capturedLog struct {
 // stretch between ticks (or a publish that stops draining) would otherwise grow
 // without bound on a long-lived edge process. At the cap the oldest records are
 // dropped (the newest are the ones worth shipping) and the count is reported.
-const maxBufferedLogs = 1000
+const maxBufferedLogs = 2000
+
+// flushAtLogs is the buffered depth at which the sink asks the run loop for an
+// early drain (#3131). Housekeeping drains once per report window, and a busy
+// outpost writes more than the cap in that time, so waiting for the timer lost
+// about a quarter of its lines at corporate 3,000. Asking at an eighth of the cap
+// keeps the buffer short, so the cap is a backstop for a stalled drain, not the
+// steady state.
+const flushAtLogs = maxBufferedLogs / 8
 
 // logSink is an slog.Handler that both forwards records to an inner handler (the
 // outpost console) and buffers them for shipment as outpost self-logs. It is the outpost
@@ -41,12 +49,19 @@ type logSink struct {
 	mu      *sync.Mutex
 	buf     *[]capturedLog
 	dropped *int
+	// flush is signalled (never blocked on) when the buffer reaches flushAtLogs;
+	// the run loop answers by publishing the lines now. Shared by pointer with
+	// every derived logger.
+	flush chan struct{}
 }
 
 // newLogSink wraps an inner handler with the self-log capture buffer.
 func newLogSink(inner slog.Handler) *logSink {
-	return &logSink{inner: inner, mu: &sync.Mutex{}, buf: &[]capturedLog{}, dropped: new(int)}
+	return &logSink{inner: inner, mu: &sync.Mutex{}, buf: &[]capturedLog{}, dropped: new(int), flush: make(chan struct{}, 1)}
 }
+
+// flushRequests is signalled when the buffer is deep enough to drain early.
+func (h *logSink) flushRequests() <-chan struct{} { return h.flush }
 
 func (h *logSink) Enabled(ctx context.Context, l slog.Level) bool { return h.inner.Enabled(ctx, l) }
 
@@ -69,7 +84,14 @@ func (h *logSink) Handle(ctx context.Context, r slog.Record) error {
 		*h.dropped++
 	}
 	*h.buf = append(*h.buf, capturedLog{ts: r.Time, severity: severityOf(r.Level), message: r.Message, attrs: attrs})
+	full := len(*h.buf) >= flushAtLogs
 	h.mu.Unlock()
+	if full {
+		select {
+		case h.flush <- struct{}{}:
+		default: // a drain is already requested
+		}
+	}
 	return h.inner.Handle(ctx, r)
 }
 
@@ -77,11 +99,11 @@ func (h *logSink) Handle(ctx context.Context, r slog.Record) error {
 // base (self-logs). WithGroup shares the buffer but does not prefix captured keys:
 // the outpost does not group its self-logs, so the simple path is the correct one.
 func (h *logSink) WithAttrs(as []slog.Attr) slog.Handler {
-	return &logSink{inner: h.inner.WithAttrs(as), base: append(append([]slog.Attr{}, h.base...), as...), mu: h.mu, buf: h.buf, dropped: h.dropped}
+	return &logSink{inner: h.inner.WithAttrs(as), base: append(append([]slog.Attr{}, h.base...), as...), mu: h.mu, buf: h.buf, dropped: h.dropped, flush: h.flush}
 }
 
 func (h *logSink) WithGroup(name string) slog.Handler {
-	return &logSink{inner: h.inner.WithGroup(name), base: h.base, mu: h.mu, buf: h.buf, dropped: h.dropped}
+	return &logSink{inner: h.inner.WithGroup(name), base: h.base, mu: h.mu, buf: h.buf, dropped: h.dropped, flush: h.flush}
 }
 
 // drain returns the buffered records and clears the buffer. When records were

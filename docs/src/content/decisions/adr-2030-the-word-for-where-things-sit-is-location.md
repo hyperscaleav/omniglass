@@ -7,7 +7,7 @@ refs: [2030, 2028, 2039]
 ---
 
 - **Date:** 2026-11-16 | **Status:** Accepted | **Pages:** [glossary](/reference/glossary/),
-  [core entities](/architecture/core-entities/)
+  [core entities](/concepts/fleet/core-entities/)
 - **Decision:** (#2030.) The physical grouping is a **location**, classified by a **location
   type**, on every surface: API, schema, permissions, CLI, console and docs. **Place** retires as a
   noun: the console's "Parent place", "Configure place" and "Start places" become location, the
@@ -17,8 +17,8 @@ refs: [2030, 2028, 2039]
   and no other word does that job. Place as a noun joins the docs denylist. The renames are #2039.
 - **Context:** the contract layer already says location everywhere (25 API paths, 24 schemas, the
   `location:*` permissions, the `location` and `location-type` CLI groups, the schema), while
-  [ADR-0137](/architecture/decisions/adr-0137/) and
-  [ADR-0139](/architecture/decisions/adr-0139/) brought place
+  [ADR-0137](/developer/architecture/decisions/adr-0137/) and
+  [ADR-0139](/developer/architecture/decisions/adr-0139/) brought place
   into the console and docs, so operator-facing text now splits almost evenly (the guides: 220
   location, 173 place) and one console form says both. A reader meeting both has to be told they are
   the same thing, and a word that needs that is the defect the vocabulary epic (#2028) exists to

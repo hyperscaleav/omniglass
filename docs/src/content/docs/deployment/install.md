@@ -1,5 +1,5 @@
 ---
-title: "Install"
+title: Installation
 description: "Download a prebuilt Omniglass binary for your OS and architecture, or run the container image."
 sidebar:
   order: 1
@@ -53,11 +53,11 @@ The binary is the server, the collection outpost, and the CLI in one. To stand u
 console you need Postgres and the same environment the image uses; see
 [Container image](/deployment/container-image/#running-it) for the `OMNIGLASS_DSN` and
 `migrate`/`server`/`bootstrap`/`token` flow, which is identical for the binary. To drive a
-running server from the command line, see [the CLI](/developer/cli/).
+running server from the command line, see [the CLI](/developer/integration/cli/).
 
 To try it first, with nothing to set up but Docker, run `omniglass lab run`: it brings up a working
 omniglass, its own Postgres and an edge outpost per site collecting from a simulated fleet, prints the console's
-address and the login, and removes it all on Ctrl-C. [Your first ten minutes](/start/first-ten-minutes/) walks through it.
+address and the login, and removes it all on Ctrl-C. [Your first ten minutes](/getting-started/first-ten-minutes/) walks through it.
 
 To run a simulated fleet beside an outpost, see [running a simulator](/deployment/simulator/).
 

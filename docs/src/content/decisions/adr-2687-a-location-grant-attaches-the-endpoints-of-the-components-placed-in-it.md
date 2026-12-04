@@ -6,7 +6,7 @@ summary: "The seeded deploy role carries endpoint:create,update, and a subtree l
 refs: [2687, 1498, 10, 961]
 ---
 
-- **Date:** 2026-12-02 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/#scopes-and-scope-operators), [Access](/admin/access/)
+- **Date:** 2026-12-02 | **Status:** Accepted | **Pages:** [identity and access](/concepts/access/identity-access/#scopes-and-scope-operators), [Access](/admin-guide/access/roles/)
 - **Decision:**
   1. **The role.** `deploy` (integrator or field tech) carries `endpoint:create,update`, beside its create, update, rename and move on the three tree tiers. Not `retry` or `run` (operating a running endpoint is the operator's), and not `delete` (the role deletes nothing). Seeded roles are boot-seed data (`internal/seed/roles.yaml`, upserted on every start), so an install picks the grant up on its next start with no migration.
   2. **The reach.** `crossTierLocation` admits `endpoint` beside `system` and `component` for `read` and `create`: a subtree location grant's root lands in `Set.LocationIDs` for an endpoint scope, and the gateway matches it against the endpoint's owning component's placement through the component tier's read filter, as it matches the component. The endpoint list now reads through that filter (`newReadFilter`), so it admits what the component list admits.

@@ -45,7 +45,7 @@ component is read from a file or rendered from a template (a guard test in `inte
 YAML profile or a behavior template comes back). `make gen` registers the package and renders it into the
 simulation page's family table (`docs/src/generated/simulation.json`, by `cmd/simgen`). The worked example is
 `sim/component/borealedge`, the Boreal Edge display, with `borealbeam` and `borealcast` beside it, and the
-[simulation page](../docs/src/content/docs/architecture/simulation.mdx) walks a new component from table to test.
+[simulation page](../docs/src/content/docs/concepts/collection/simulation.mdx) walks a new component from table to test.
 
 1. **Know what it answers.** Read the real device's manual, or a capture of it, and write down the
    routes, statuses, headers and bytes it answers before writing the family. A capture can be held to the
@@ -137,6 +137,6 @@ that an altered expectation is reported.
 
 ## Where the docs live
 
-The architecture page is [Simulation](../docs/src/content/docs/architecture/simulation.mdx), the
+The architecture page is [Simulation](../docs/src/content/docs/concepts/collection/simulation.mdx), the
 operator walk-through is the simulation guide under `docs/src/content/docs/operator/`, and the
 lab is described under `docs/src/content/docs/developer/`.

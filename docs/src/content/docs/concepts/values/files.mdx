@@ -1,0 +1,71 @@
+---
+title: Files
+description: "How files are built: a searchable file handle over a content-addressed blob store, behind the Storage Gateway."
+sidebar:
+  order: 504
+---
+
+import SchemaTable from '../../../../components/SchemaTable.astro';
+
+Files keep the opaque bytes that go with a fleet (a firmware image, a config dump, a runbook, a
+capture) searchable and deduplicated: a **file** handle over a content-addressed **blob** store,
+behind the same [Storage Gateway](/developer/architecture/storage/#the-storage-gateway-and-tiering), the one layer every database read and write passes through,
+as everything else
+([ADR-0029](/developer/architecture/decisions/adr-0029/)).
+To use them, see [the admin Files page](/admin-guide/values/files/).
+
+## Two layers: the handle and the blob
+
+- **`file`** is indexable metadata: filename, content type, size and `sha256`. It owns no bytes. The
+  filename is a human label with an extension, not a name, so it has no name rule and no uniqueness.
+  A route takes the handle by uuid or by filename, and a filename shared by several files is refused
+  with each candidate's uuid.
+- **the blob store** holds the bytes, keyed by `sha256`, so identical bytes are one blob.
+
+Search and listing never touch bytes, and one blob can back many handles.
+
+## Access: a permission and a sensitive tier
+
+A file has no fleet placement: it relates to many things (one firmware image documents many device
+types) or to none, so it is install-wide, gated by two layers:
+
+- the `file:<action>` permission on every route (download rides `file:read`);
+- a per-file `sensitive` flag reusing the secret sensitivity tier
+  ([ADR-0025](/developer/architecture/decisions/adr-0025/)):
+  a flagged file needs `file:read:admin`, is hidden from a lister, and is a non-disclosing 404 to a
+  reader without it.
+
+Unlike a secret the flag defaults false, so the viewer floor reads ordinary files.
+
+## Content addressing
+
+A blob is keyed by the hash of its bytes, which gives dedup, integrity (the hash verifies the bytes on
+read), immutability, and stability for anything that references a hash. The key is the bare
+`sha256` with no tenant id: isolation is per database, so dedup is global within one install and
+never visible across installs. The default backend is `pgblobs`, a dedicated Postgres table, which
+keeps the single-binary story. A file delete frees its blob synchronously when nothing else
+references it.
+
+## Storage
+
+<SchemaTable
+  table="file"
+  notes={{
+    sha256: 'The content address of the bytes this handle names',
+    sensitive: 'Lifts the row to the :admin tier',
+  }}
+/>
+
+<SchemaTable
+  table="blob"
+  notes={{
+    sha256: 'The content address; dedup key across every referencing file',
+  }}
+/>
+
+## Limits today
+
+- **One blob backend.** Blobs live in the `pgblobs` Postgres table only; there is no S3-compatible or disk backend, and very large blobs are not chunked or streamed. Tracked in [#248](https://github.com/hyperscaleav/omniglass/issues/248).
+- **No attachments or hash-references.** A file cannot be attached to components or device types, and a large `log_line` body or `collection.failed` raw payload is stored inline rather than as a hash reference. There is no async garbage collection; a file delete frees its blob synchronously when nothing else references it. Tracked in [#242](https://github.com/hyperscaleav/omniglass/issues/242).
+- **No tags on files.** A file cannot bind tags. Tracked in [#191](https://github.com/hyperscaleav/omniglass/issues/191).
+- **Binary sensitivity only.** A file is either `sensitive` or not; there is no classification lattice or external-user class to keep an outside integrator from internal files. Tracked in [#243](https://github.com/hyperscaleav/omniglass/issues/243).

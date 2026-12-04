@@ -5,9 +5,9 @@ status: "Accepted"
 summary: "The entity formerly named `interface` renames to `endpoint` end to end (table, routes, `endpoint:*` permission nouns, console, docs, the `endpoint-reachable` datapoint renamed in place), executing #603's naming ruling as ADR-0073's transports-become-code lands: `service` was disqualified by the existing service-principal table, `api` by the platform's own API vocabulary, and `endpoint` is the word the design already used for this thing's address, which becomes `address` so the schema never reads `endpoint.endpoint`"
 ---
 
-- **Date:** 2026-08-28 | **Status:** Accepted | **Pages:** [collection](/architecture/collection/),
-  [nodes](/architecture/nodes/), [glossary](/reference/glossary/), [API](/architecture/api/),
-  [identity and access](/architecture/identity-access/)
+- **Date:** 2026-08-28 | **Status:** Accepted | **Pages:** [collection](/concepts/collection/),
+  [nodes](/architecture/nodes/), [glossary](/reference/glossary/), [API](/developer/architecture/api/),
+  [identity and access](/concepts/access/identity-access/)
 - **Decision:** The entity formerly named `interface` is an **endpoint**, renamed end to end in one
   slice (#811, the naming ruling on #603): the table (with the task arc's column and every
   constraint code names), the routes (`/endpoints`, plus `GET /transports` serving the code

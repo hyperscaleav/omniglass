@@ -61,7 +61,7 @@ summary: "Performance has two instruments: round-trip counting gates in `make te
     required, a baseline that is generated per host class and carries its host's fingerprint, and times
     compared only as medians against the runs' and the baseline's spread, only on that host. Still no
     timing assertion in a test or a benchmark
-    ([ADR-1640](/architecture/decisions/adr-1640/)).
+    ([ADR-1640](/developer/architecture/decisions/adr-1640/)).
 - **What the first run measured, because a benchmark set is only as honest as its floor.** One pool
   acquire and one empty statement costs about 265us on the dev box, and every other number contains
   one copy of that per statement the call issues. The reads land between 0.7ms and 5.7ms with a

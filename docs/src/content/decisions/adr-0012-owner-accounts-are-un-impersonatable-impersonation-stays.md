@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "Owner accounts are un-impersonatable by anyone; impersonate stays swept by `principal:*`; drop act-as scope intersection (#101)"
 ---
 
-- **Date:** 2026-07-07 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/)
+- **Date:** 2026-07-07 | **Status:** Accepted | **Pages:** [identity and access](/concepts/access/identity-access/)
 - **Decision:** Harden the impersonation authorization model on tiers, not scope. (1) A principal holding
   `owner @ all` cannot be impersonated by **anyone**, including another owner, in either mode (issue
   [#106](https://github.com/hyperscaleav/omniglass/issues/106)): a target-side check in the `:impersonate`
@@ -18,11 +18,11 @@ summary: "Owner accounts are un-impersonatable by anyone; impersonate stays swep
   `owner.Covers(owner)` is true, so owner-impersonates-owner was possible. An owner is the highest-trust
   account and impersonating one is a full-takeover vector, so the explicit owner-protection rule removes it
   entirely and reads more clearly than relying on cover arithmetic. Owner detection reuses the same
-  `role='owner' and scope_kind='all'` lane as the [owner invariant](/architecture/identity-access/#the-owner-invariant), so it is not new
+  `role='owner' and scope_kind='all'` lane as the [owner invariant](/concepts/access/identity-access/#the-owner-invariant), so it is not new
   role-name branching. Scope intersection (a scoped admin acting-as within its own subtree by intersecting two
   scope Sets per row) was dropped as complexity for a narrow case; the tier model plus all-scope-only act-as is
   simpler and safe. The impersonated-vs-direct distinction an operator needs in the audit trail is already
-  recorded by `audit_log.real_actor_principal_id` ([ADR-0010](/architecture/decisions/adr-0010/));
+  recorded by `audit_log.real_actor_principal_id` ([ADR-0010](/developer/architecture/decisions/adr-0010/));
   surfacing it is a later auth-event audit slice.
-- **Refines:** [ADR-0010](/architecture/decisions/adr-0010/).
+- **Refines:** [ADR-0010](/developer/architecture/decisions/adr-0010/).
 - **Closes the gap:** issue [#106](https://github.com/hyperscaleav/omniglass/issues/106); closes [#101](https://github.com/hyperscaleav/omniglass/issues/101) as dropped.
