@@ -1,12 +1,12 @@
 ---
 title: "A refusal answers a row outside read as it answers no row"
 date: 2026-12-03
-status: "Folded into [Identity and access](/architecture/identity-access/)"
+status: Accepted
 summary: "Every write that names a row on another tier, or reaches one through a relation it already holds, answers a row outside the caller's read scope on that row's tier exactly as it answers a row that does not exist, status and body. Removing, re-defaulting or unassigning a member or occupant the caller cannot read is a 404 `component not found`, a swap reaching a position held outside read is the empty position's 404, a secret or variable create naming an owner outside read is the missing owner's 422, and `?system=` on the effective tags resolves within `system:read`. A row the caller can read keeps the truthful 403."
 refs: [3040, 510, 1964, 3032]
 ---
 
-- **Date:** 2026-12-03 | **Status:** Folded into [Identity and access](/architecture/identity-access/) | **Pages:** [identity and access](/architecture/identity-access/#the-three-way-status-split), [tags](/architecture/tags/)
+- **Date:** 2026-12-03 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/#the-three-way-status-split), [tags](/architecture/tags/)
 - **Decision:** (#3040) The three-way split of
   [ADR-1964](/architecture/decisions/adr-1964/) reaches every write that
   resolves a reference on another tier, not only the parent a write names. The read set is the
