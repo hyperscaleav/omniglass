@@ -406,3 +406,50 @@ func TestCalcFoldTierCheckedAtCompute(t *testing.T) {
 		t.Fatalf("availability rows %v, want still one: a refused fold writes nothing", got)
 	}
 }
+
+// TestCalcFoldRefusalStaysDue proves a fold refused where it computes keeps a
+// due time (#3168, rollup review): with retention lowered under its reach the
+// state is an error, and once retention is raised again the tick re-marks the
+// owner a minute on, with no new sample and no rule write, and the figure
+// comes back.
+func TestCalcFoldRefusalStaysDue(t *testing.T) {
+	t.Parallel()
+	r := newFoldRig(t)
+	r.statusAt(r.comp, "healthy", time.Now().Add(-time.Hour))
+	if _, err := r.create(foldSpec("avail-month", "month", "avail")); err != nil {
+		t.Fatal(err)
+	}
+	r.drain()
+	low, high := 20, 400
+	if _, err := r.gw.SetPropertyTypeRetention(r.ctx, "", "link-status", &low); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.gw.UpsertSettingBinding(r.ctx, "", "platform", "retention", map[string]any{"trend_days": 20}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.conn.Exec(r.ctx, `update calc_rule_state set window_due_at = now() - interval '1 second', computed_at = now() - interval '2 seconds'`); err != nil {
+		t.Fatal(err)
+	}
+	r.drain()
+	if got := scalar(t, r.conn, `select (error <> '')::text || ' ' || (window_due_at is not null)::text from calc_rule_state`); got != "true true" {
+		t.Fatalf("refused state error and due %q, want an error and a due time", got)
+	}
+	if _, err := r.gw.SetPropertyTypeRetention(r.ctx, "", "link-status", &high); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.gw.UpsertSettingBinding(r.ctx, "", "platform", "retention", map[string]any{"trend_days": 730}, nil); err != nil {
+		t.Fatal(err)
+	}
+	// The minute passes: the recorded times move back, a null due time stays
+	// null, so only a recorded due time re-marks the owner.
+	if _, err := r.conn.Exec(r.ctx, `update calc_rule_state set window_due_at = window_due_at - interval '2 minutes',
+		computed_at = computed_at - interval '2 minutes'`); err != nil {
+		t.Fatal(err)
+	}
+	if n := r.drain(); n != 1 {
+		t.Fatalf("served %d once due, want the refused owner re-marked", n)
+	}
+	if got := scalar(t, r.conn, `select error || ' | ' || coalesce(value::text, 'null') from calc_rule_state`); got != " | 1" {
+		t.Fatalf("state %q after retention was raised, want no error and the share 1", got)
+	}
+}

@@ -618,10 +618,19 @@ func (p *PG) reduceWith(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 			fold, err := p.readOwnerFold(ctx, tx, owner, in, plan)
 			if err != nil {
 				var bad *calcValueError
-				if errors.As(err, &bad) {
-					return calcOutcome{err: err.Error()}, nil
+				if !errors.As(err, &bad) {
+					return calcOutcome{}, err
 				}
-				return calcOutcome{}, err
+				// A refused fold (its window past its tier, a default that
+				// resolves past it) stays due on the refresh: what lifts the
+				// refusal (retention raised, the owner moved under another
+				// default) marks no rule, so the tick must come back to it.
+				var due time.Time
+				if err := tx.QueryRow(ctx, `select now()`).Scan(&due); err != nil {
+					return calcOutcome{}, fmt.Errorf("storage: calc fold clock: %w", err)
+				}
+				due = due.Add(calcFoldRefresh)
+				return calcOutcome{err: err.Error(), windowDue: &due}, nil
 			}
 			if out.span == nil {
 				out.span = &fold.span
