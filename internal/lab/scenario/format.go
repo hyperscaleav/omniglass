@@ -53,7 +53,10 @@ func WritePlan(w io.Writer, p *Plan) error {
 	for _, c := range p.Totals.Products {
 		fmt.Fprintf(tw, "%s\t%d\n", c.Name, c.Count)
 	}
-	if err := tw.Flush(); err != nil || len(p.Pushers) == 0 {
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	if err := writeRefreshWave(w, p); err != nil || len(p.Pushers) == 0 {
 		return err
 	}
 
@@ -74,4 +77,25 @@ func row(name, sites, floors string, t Totals) string {
 	}
 	cells = append(cells, fmt.Sprint(t.Systems), fmt.Sprint(t.Components))
 	return strings.Join(cells, "\t")
+}
+
+// writeRefreshWave prints how many systems sit in each band of the refresh
+// wave (#3052), when the plan carries one.
+func writeRefreshWave(w io.Writer, p *Plan) error {
+	bands := map[string]int{}
+	for _, s := range p.allSystems() {
+		if s.Lifecycle != nil {
+			bands[s.Lifecycle.Band]++
+		}
+	}
+	if len(bands) == 0 {
+		return nil
+	}
+	fmt.Fprintln(w)
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "REFRESH WAVE\tSYSTEMS")
+	for _, b := range []string{BandNew, BandMid, BandPast} {
+		fmt.Fprintf(tw, "%s\t%d\n", b, bands[b])
+	}
+	return tw.Flush()
 }

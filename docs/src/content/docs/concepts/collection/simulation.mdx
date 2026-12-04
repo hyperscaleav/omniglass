@@ -586,6 +586,15 @@ runs and across engines:
 - a meeting that took place (never a no-show) is recorded with `recording_rate`, a draw of its own
   from the seed, the room and the slot, so it moves no other draw.
 
+A standard may book by a **timetable** instead of by slot (#3052,
+[ADR-3052](/developer/architecture/decisions/adr-3052/)):
+a class-hour grid the scenario declares once by name (`calendar.timetables`), blocks of equal periods on
+their weekdays with passing time between them, the terms classes run and the breaks inside them, each a
+month and day the same every year. On a day of classes each period is booked with `booking_rate` and the
+meeting runs as any booked one does (its jitter, outcome and recording); on any other day (a weekend, a
+break, between terms) the room holds nothing, walk-ins included. A room with no timetable books exactly
+as above, every day, so a scenario that names none reads the calendar it always did.
+
 The engine holds the calendar (`Engine.SetCalendar`) and reads time only through each component's clock,
 the seam a test pins; that clock is the engine's own, real time plus an **offset** (`Engine.SetClock`,
 `sim.Clock`, [ADR-2800](/developer/architecture/decisions/adr-2800/)).

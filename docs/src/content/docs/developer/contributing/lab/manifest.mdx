@@ -60,7 +60,24 @@ services:                       # polled cloud services: one account for the who
     profile: ucc-platform       # a profile with a webhook face is a signed-webhook sender as well (#2790)
   - name: recording             # <hq>-recording-1, the one recording service for every room (#2757)
     profile: recording-service  # its list is paged, one record per room; no standard carries a recorder slot
+lifecycle:                      # optional: the refresh wave every room sits in (#3052)
+  wave: { new: 20, mid: 65, past: 15 }   # percent of rooms in each band, adding to 100
+  standards:                    # every standard of the scenario, its rooms' refresh cycle in years
+    mr65: { refresh_years: 6 }
+  products:                     # every product the standards name: the manufacturer's lifecycle
+    kestrel-vroom: { warranty_years: 2, end_of_support: "2028-03-31", end_of_life: "2029-03-31" }   # dates optional, set on the product
+  pinned:                       # optional: a named room placed in a band on purpose
+    - { system: hq-mr65-1, band: past }
 calendar:                       # what every room acts out on the simulator's clock (#2757)
+  timetables:                   # optional: class timetables a standard books by, by name (#3052)
+    semester:
+      blocks:                   # a run of equal periods on its weekdays, each weekday in one block
+        - { days: [monday, wednesday, friday], first: "08:00", minutes: 50, passing: 10, periods: 9 }
+        - { days: [tuesday, thursday], first: "08:00", minutes: 75, passing: 15, periods: 6 }
+      terms:                    # the stretches classes run, first to last day of classes, MM-DD every year
+        - { name: fall, first: "08-24", last: "12-11" }
+      breaks:                   # optional: days inside a term with no classes
+        - { name: fall-recess, from: "11-23", to: "11-27" }
   meetings:
     mr65:                       # a standard of this scenario; knobs per standard
       booking_rate: 0.40        # the chance a free slot boundary starts a booking
@@ -78,6 +95,11 @@ calendar:                       # what every room acts out on the simulator's cl
       cooldown_seconds: 300     # and stays in use this long after a meeting that took place
       recording_tail_seconds: 600   # a recorded meeting's recording is processed this long after
       sharing: { min_minutes: 30, parts: 3, from_part: 1, to_part: 2 }   # a meeting this long shares from part 1 to part 2 of 3
+    classroom:
+      timetable: semester       # books by period instead of slot_mix; quiet on a day out of session
+      booking_rate: 0.70        # the chance a period is booked
+      attendance: { min: 12, max: 40 }
+      hours: { start: 8, end: 18 }   # every period must fall inside these
   problems:                     # what goes wrong on a schedule (#2769), scripted and not drawn
     - name: tuesday-display-dark
       cadence: weekly           # daily; weekly (with weekday); monthly (with day, or nth and weekday)
@@ -139,8 +161,18 @@ dark past `set-outlet`'s 15 s quiet, are read down once it ends, but the rule do
 command's hold stands, and each one's own up reading ends it. The `calendar` block is optional: each of its
 `meetings` names a standard of the scenario, with its knobs checked at load (a rate between 0 and 1, a
 slot mix of 15, 30 and 60 minutes, an attendance range from at least one, hours inside the day); a
-refusal names the field, as `calendar.meetings.mr65.booking_rate`. What the knobs produce is the
-[lab calendar](/concepts/collection/simulation/#the-lab-calendar). Each of its `problems` is a name, a
+refusal names the field, as `calendar.meetings.mr65.booking_rate`. A standard's `timetable` names one
+declared under `timetables`, never written inline, and replaces `slot_mix` (giving both is refused);
+each block's weekdays (spelled as a problem's `weekday`) belong to it alone, its periods must fall
+inside the standard's `hours`, and every date is a month and day the same each year, a term running
+within one year, so a lab teaches whatever year it runs in. What the knobs produce is the
+[lab calendar](/concepts/collection/simulation/#the-lab-calendar). The `lifecycle` block is optional too: its
+wave's shares add to 100, every standard of the scenario has a refresh cycle of two years or more (so
+mid-life is a span) and none it does not declare, every product its standards name has a warranty term
+of a year or more and none they do not name, each date is a calendar date with the end of support no later
+than the end of life, and a pinned room is a band and a system name the plan can give; a scenario
+without it seeds no lifecycle dates. The products' terms and dates live in the manifest rather than the
+shipped catalog: they are the lab world's made-up manufacturer facts, which no install should carry. Each of its `problems` is a name, a
 cadence (`daily`; `weekly` on a `weekday`; `monthly` on a `day` of 1 to 28 or on the `nth` weekday), a UTC `at`
 and a `for` of up to a day, and a scope: any of a `standard`, a `site` (a site's name or its archetype's) and
 `rooms` (system names), which must all match, plus the `role`, the slot of the room the problem lands on
