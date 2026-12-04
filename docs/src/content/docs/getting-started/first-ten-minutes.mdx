@@ -123,45 +123,41 @@ Your omniglass lab is ready (it took 14s).
 
 ## Break a device
 
-1. Open the console and sign in as `dev` / `dev`. Every screen carries a **Lab instance** banner.
+1. Open the console and sign in as `dev` / `dev`. Home opens. The **Lab instance** banner across the top marks a lab, and the **Need attention** card counts the systems and components in outage, degraded or incomplete. The lab plants a few faults, so it may not read zero.
 
    ::walkthrough-still{#quick-start-break step=1}
 
-2. On Home, the **Need attention** card counts the systems and components in outage, degraded or incomplete. The lab plants a few faults, so it may not read zero.
-
-   ::walkthrough-still{#quick-start-break step=1}
-
-3. Open **Simulation** in the sidebar. It lists every simulated component.
+2. Open **Simulation** in the sidebar. It lists every simulated component.
 
    ::walkthrough-still{#quick-start-break step=2}
 
-4. Type `hq-mr86-1-touch-control-1` in the filter. This is the touch panel of Hubble, one of the AV systems at the lab's headquarters.
+3. Type `hq-mr86-1-touch` in the filter. The match is the touch panel of Hubble, one of the AV systems at the lab's headquarters.
 
    ::walkthrough-still{#quick-start-break step=3}
 
-5. Open the row's **Break** menu and choose **Unplug**. The device goes dark on every protocol, and the row shows an `unplugged` fault chip with how long it has held.
+4. Open the row's **Break** menu and choose **Unplug**. The device goes dark on every protocol, and the row shows an `unplugged` fault chip with how long it has held.
 
    ::walkthrough-still{#quick-start-break step=6}
 
-6. Press Ctrl-K (Cmd-K on a Mac) and jump to `hq-mr86-1-touch-control-1`.
+5. Click **Search** in the top bar, type `hq-mr86-1-touch` and press Enter to open the panel's page.
 
    ::walkthrough-still{#quick-start-break step=8}
 
-7. Wait. The reachability rule that ships with Omniglass opens a **High** alarm once the panel has stopped answering for 15 seconds. The page shows it within about a minute.
+6. Wait. The reachability rule that ships with Omniglass opens a **High** alarm once the panel has stopped answering for 15 seconds. The page shows it within about a minute, in the **Why** strip beside the fault chip.
 
    ::walkthrough-still{#quick-start-break step=10}
 
-8. Open the **Hubble** system. Its **Why** strip names the alarm.
+7. Under **Systems it serves**, click **Hubble**. The system opens beside the panel, **degraded** because its touch panel slot is empty, and its **Why** strip names the same alarm.
 
    ::walkthrough-still{#quick-start-recover step=3}
 
-9. Back on the panel's page, click the **x** on the fault chip. The panel is plugged back in.
+8. Close Hubble. Back on the panel's page, click the **x** on the fault chip. The panel is plugged back in.
 
    ::walkthrough-still{#quick-start-recover step=5}
 
-10. The alarm clears on the next reading.
+9. The alarm clears on the next reading, and the panel reads **healthy** again.
 
-    ::walkthrough-still{#quick-start-recover step=6}
+   ::walkthrough-still{#quick-start-recover step=6}
 
 Press Ctrl-C to stop; the data stays for next time. To learn more about the lab, such as the faults it plants and how to start over, see [Lab usage](/developer/contributing/lab/running/).
 
