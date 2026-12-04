@@ -6,7 +6,7 @@ summary: "Delivery is measured as one loss ratio per telemetry kind per hop, `(i
 refs: [1641, 1623, 453, 1595, 1639, 1640, 1625, 1628, 1691, 1692, 1696, 1698, 1699]
 ---
 
-- **Date:** 2026-11-09 | **Status:** Accepted | **Pages:** [messaging](/architecture/messaging/#accounting-every-item-the-loss-ratio), [nodes](/architecture/nodes/#delivery-a-batch-lands-once), [scaling](/architecture/scaling/#ingest-one-batch-per-tick), [lab](/developer/lab/#reading-the-delivery-table)
+- **Date:** 2026-11-09 | **Status:** Accepted | **Pages:** [messaging](/developer/architecture/messaging/#accounting-every-item-the-loss-ratio), [nodes](/architecture/nodes/#delivery-a-batch-lands-once), [scaling](/developer/architecture/scaling/#ingest-one-batch-per-tick), [lab](/developer/contributing/lab/measuring/#reading-the-delivery-table)
 - **Decision:** (#1641, the first slice under #1623.)
   1. **One measurement, one shape.** Every kind (metric, property, event, log) at every hop reads
      `loss = (in - out) / in`, the kind a value and never part of a key. Out is the items accounted
@@ -25,12 +25,12 @@ refs: [1641, 1623, 453, 1595, 1639, 1640, 1625, 1628, 1691, 1692, 1696, 1698, 16
      an `on conflict do update` reports one affected row either way. **Amended (#1691):** a Term
      receipt is not a landing, so the first delivery is told by `deliveries = 1` after the upsert,
      which a landing that replaces a Term receipt also leaves
-     ([ADR-1691](#adr-1691-a-batch-the-server-terms-whole-reads-under-its-own-cause-on-a-term-receipt)).
+     ([ADR-1691](/developer/architecture/decisions/adr-1691/)).
   4. **Refusal is loss.** Every refusal (`refused-unregistered`, `-writer`, `-instance`, `-invalid`,
      `-empty`, `-write`), `orphaned` and `unidentified` count as loss, and the read names the
      largest outcome behind a loss as its cause. Each item takes exactly one outcome. **Amended
      (#1659):** `unbound` counts as out, not loss
-     ([ADR-1659](#adr-1659-a-hop-writes-its-delivery-in-out-and-loss-ratio-per-kind-every-window)).
+     ([ADR-1659](/developer/architecture/decisions/adr-1659/)).
   5. **Deduplicated sits beside the ratio.** In and out count distinct items; a redelivery's items
      read as `deduplicated` next to the ratio and never move it.
   6. **A gap belongs to its lower neighbor.** A window counts the receipts minted in it and the gaps
@@ -47,13 +47,13 @@ refs: [1641, 1623, 453, 1595, 1639, 1640, 1625, 1628, 1691, 1692, 1696, 1698, 16
     refused groups and the consumer's own tally), not from per-group written and coalesced counts on
     `LandResult` as the issue proposed; the coalesced count comes from the property write directly.
   - The push lane recorded no ledger and read no row (**closed by #1696**,
-    [ADR-1696](#adr-1696-the-push-lanes-batches-carry-a-ledger-minted-by-the-server-and-read-as-their-own-ingest-row));
+    [ADR-1696](/developer/architecture/decisions/adr-1696/));
     a whole-batch Term leaves no receipt
     and reads as `missing` (#1691); a node's spool drops and a killed boot's tail read as ingest
     `missing` or not at all until the node hop (#1692).
     **Amended (#1691):** a whole-batch Term now records a Term receipt and reads under its own cause;
     only an undecodable batch still reads as `missing`
-    ([ADR-1691](#adr-1691-a-batch-the-server-terms-whole-reads-under-its-own-cause-on-a-term-receipt)).
+    ([ADR-1691](/developer/architecture/decisions/adr-1691/)).
   - The read finds a boot's lower neighbor by seq, however long before the window it was minted, while
     its receipt is kept (a day): a neighbor pruned before a long outage ends reads the gap below the
     window as `missing`. The window is capped at 23 hours by the receipts' day.

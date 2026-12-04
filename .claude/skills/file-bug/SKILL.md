@@ -37,7 +37,7 @@ issue ("harden input handling on X") if tracking is needed.
    nouns) before creating. A hit means a comment adding your new evidence on the
    existing issue, not a duplicate.
 2. **File it** with the shape below, the five-section ticket contract the dispatcher
-   launches on ([labels](../../../docs/src/content/docs/contributing/labels.md#the-ticket-contract)).
+   launches on ([labels](../contribute/references/labels.md#the-ticket-contract)).
    In a remote session this is the GitHub MCP `issue_write` (Type via its `type` field,
    labels in its `labels` list); on the bridge worker it is `gh api
    repos/hyperscaleav/omniglass/issues -f type=Bug -f title=... -F body=@body.md -f
@@ -47,7 +47,7 @@ issue ("harden input handling on X") if tracking is needed.
    headings and the checkbox list, by eye.
 3. **Put it on the board** in Backlog: `scripts/board.sh add <n>`. Where the script cannot
    run (no `gh`, or a token without the `project` scope; it says which), name the missed
-   move in your report ([the board](../../../docs/src/content/docs/contributing/labels.md#the-board)).
+   move in your report ([the board](../contribute/references/labels.md#the-board)).
 4. **Return to the slice.** The finding is captured; fixing it is a different day's
    scope decision.
 

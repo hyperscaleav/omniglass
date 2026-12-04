@@ -1,54 +1,41 @@
 // Structural gate for the docs screenshots. Deterministic (no browser, no build):
-// asserts the `screenshots` frontmatter and the committed PNGs are in sync, so a
+// asserts the `screenshots` sidecar recipes and the committed PNGs are in sync, so a
 // declared shot without an image, an orphan image with no declaration, or a
 // duplicate id fails fast. It does NOT check the pixels are current (that is the
 // job of `make docs-shots-check`, which re-captures and diffs).
 //
 // Run via `make docs-shots-verify`.
-import matter from 'gray-matter';
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { collectScreenshots } from './shotrecipes.mjs';
 import { normalizeMask } from './shotmasklib.mjs';
 import { normalizeStep } from './shotsteps.mjs';
 
-const CONTENT = 'docs/src/content/docs';
 const SHOTS = 'docs/public/screenshots';
 const BASELINE = 'docs/screenshots/baseline';
-
-async function walk(dir) {
-  const files = [];
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    const p = join(dir, entry.name);
-    if (entry.isDirectory()) files.push(...(await walk(p)));
-    else if (entry.name.endsWith('.md') || entry.name.endsWith('.mdx')) files.push(p);
-  }
-  return files;
-}
 
 const declared = new Map(); // id -> page
 const errors = [];
 
-for (const file of await walk(CONTENT)) {
-  const { data } = matter(await readFile(file, 'utf8'));
-  for (const s of data.screenshots ?? []) {
-    if (declared.has(s.id)) {
-      errors.push(`duplicate screenshot id "${s.id}" (in ${file} and ${declared.get(s.id)})`);
+for (const s of await collectScreenshots()) {
+  const file = s.file;
+  if (declared.has(s.id)) {
+    errors.push(`duplicate screenshot id "${s.id}" (in ${file} and ${declared.get(s.id)})`);
+  }
+  declared.set(s.id, file);
+  // A malformed step or mask entry would only surface mid-capture; name it here.
+  for (const st of s.steps ?? []) {
+    try {
+      normalizeStep(st);
+    } catch (e) {
+      errors.push(`screenshot "${s.id}" (${file}): ${e.message}`);
     }
-    declared.set(s.id, file);
-    // A malformed step or mask entry would only surface mid-capture; name it here.
-    for (const st of s.steps ?? []) {
-      try {
-        normalizeStep(st);
-      } catch (e) {
-        errors.push(`screenshot "${s.id}" (${file}): ${e.message}`);
-      }
-    }
-    for (const m of s.mask ?? []) {
-      try {
-        normalizeMask(m);
-      } catch (e) {
-        errors.push(`screenshot "${s.id}" (${file}): ${e.message}`);
-      }
+  }
+  for (const m of s.mask ?? []) {
+    try {
+      normalizeMask(m);
+    } catch (e) {
+      errors.push(`screenshot "${s.id}" (${file}): ${e.message}`);
     }
   }
 }
@@ -66,7 +53,7 @@ for (const [id, page] of declared) {
 }
 for (const id of onDisk) {
   if (!declared.has(id)) {
-    errors.push(`orphan image ${SHOTS}/${id}.png has no screenshots frontmatter entry; remove it or declare it`);
+    errors.push(`orphan image ${SHOTS}/${id}.png has no screenshots sidecar entry; remove it or declare it`);
   }
 }
 

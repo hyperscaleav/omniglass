@@ -1,12 +1,12 @@
 ---
 title: "A window across a change to the sim's served fleet reads restarted"
 date: 2026-11-15
-status: "Accepted"
+status: "Folded into [Simulation](/concepts/collection/simulation/)"
 summary: "Each simulator observation carries its fleet generation (zero before the first sync, advanced by each sync that starts or stops a device) and whether such a sync is running. The closed-loop reconcile reads a window whose sim reads hold a zero generation, a changing fleet, or two generations as restarted, the state a counter reset already reads, rather than as loss or a state of its own"
 refs: [1895, 1639, 1874]
 ---
 
-- **Date:** 2026-11-15 | **Status:** Accepted | **Pages:** [simulation](/architecture/simulation/), [platform health](/operator/platform-health/), [lab](/developer/lab/)
+- **Date:** 2026-11-15 | **Status:** Folded into [Simulation](/concepts/collection/simulation/) | **Pages:** [simulation](/concepts/collection/simulation/), [platform health](/user-guide/platform/platform-health/), [lab](/developer/contributing/lab/)
 - **Decision:** (#1895.) The simulator's engine keeps a fleet generation and a changing flag, and
   each endpoint observation carries both (`fleet_generation`, `fleet_changing`). The reconcile reads
   a bracket as restarted when any sim read in it (its four ends and the reads between) has generation

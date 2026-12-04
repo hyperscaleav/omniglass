@@ -1,0 +1,29 @@
+---
+// A group overview's list of the group's pages (#3145), read from the docs
+// collection, so a page added to the group appears here with no edit: each by its
+// title (its sidebar label) and description, in sidebar order. A subgroup is
+// listed by its label (src/lib/sidebar-groups.mjs) and its overview's description.
+import { getCollection } from 'astro:content';
+import { groupLabel } from '../lib/sidebar-groups.mjs';
+
+const here = Astro.url.pathname.replace(/^\/|\/$/g, '');
+const children = (await getCollection('docs'))
+  .filter((e) => e.id.startsWith(here + '/') && !e.id.slice(here.length + 1).includes('/'))
+  .filter((e) => !e.data.sidebar.hidden)
+  .sort((a, b) => (a.data.sidebar.order ?? Infinity) - (b.data.sidebar.order ?? Infinity) || a.id.localeCompare(b.id));
+if (!children.length) throw new Error(`GroupPages: no pages under ${here}/`);
+---
+
+<ul>
+  {
+    children.map((e) => {
+      const index = /\/index\.mdx?$/.test(e.filePath ?? '');
+      const label = index ? groupLabel(e.id.split('/').pop()!) : e.data.title;
+      return (
+        <li>
+          <a href={`/${e.id}/`}>{label}</a>: {e.data.description}
+        </li>
+      );
+    })
+  }
+</ul>

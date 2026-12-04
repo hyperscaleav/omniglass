@@ -6,10 +6,10 @@ summary: "`POST /telemetry:push` keeps its scope fence and refuses synchronously
 refs: [752, 427, 1200]
 ---
 
-- **Date:** 2026-10-26 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/), [api](/architecture/api/)
+- **Date:** 2026-10-26 | **Status:** Accepted | **Pages:** [identity and access](/concepts/access/identity-access/), [api](/developer/architecture/api/)
 - **Decision:** (#752, the architect's ruling, superseding the 2026-08-27 one recorded on the issue.)
   1. **A fence, not a capability.** `owner.ref` names an estate target, the same shape as the routes
-     [ADR-0116](#adr-0116-a-refusal-picks-its-status-from-the-difference-between-two-scopes) covers,
+     [ADR-0116](/developer/architecture/decisions/adr-0116/) covers,
      so the route resolves it through `ResolveActionTarget`: the action half is
      `visible_set(P, telemetry, push)`. Push is the stronger grant, so the push scope is also
      enough to see the target: the route first resolves with the push scope as both halves, and a
@@ -20,18 +20,18 @@ refs: [752, 427, 1200]
      could read that row anyway can meet it.
   2. **Component tier alone.** `telemetry` leaves the exclusive-arc family in
      `scope.applicableKinds` and resolves on the component tier, for
-     [ADR-0117](#adr-0117-an-actuation-is-fenced-by-the-permission-that-authorizes-it)'s reason: the
+     [ADR-0117](/developer/architecture/decisions/adr-0117/)'s reason: the
      route's only owner kind is a component, and a location- or system-tier root can never match a
      component's ancestor chain, so it reached nothing while telling `scope.Covers` otherwise. The
      day a push may name a system or a location owner (#422), that tier joins, with a test.
   3. **Once per batch.** A batch has one owner, so the fence is one resolve per accepted request (a
-     refusal costs a second, to pick its status), never per sample, and the instance check ([ADR-0456](#adr-0456-an-instance-names-which-value-of-one-key-on-one-owner-a-row-is-and-an-owner-level-read-reduces-across-every-instance))
+     refusal costs a second, to pick its status), never per sample, and the instance check ([ADR-0456](/developer/architecture/decisions/adr-0456/))
      is one read of the owner's endpoint names, made only when a sample names an instance. A
      query-count test pins both: a batch of forty-five observations issues exactly the statements a
      batch of three does.
   4. **The node lane is unchanged and no longer silent.** A node is never this route's caller: it
      ships on its own subject and stays confined at `ResolveTaskOwner`
-     ([ADR-0037](#adr-0037-telemetry-is-a-protobuf-event-over-jetstream-with-an-inline-owner-confining-consumer)). A batch
+     ([ADR-0037](/developer/architecture/decisions/adr-0037/)). A batch
      that confinement orphans is now recorded (#1200): a warning per node per window naming the node,
      the task and the samples dropped, the rest of the window counted rather than logged, and a
      running count on the node itself (`orphaned_batches` and `last_orphaned_at` on `GET /nodes/{name}`), so the fence cannot be told apart from a broken pipeline

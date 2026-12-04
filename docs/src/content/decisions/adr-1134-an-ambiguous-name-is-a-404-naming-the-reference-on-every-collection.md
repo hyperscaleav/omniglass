@@ -1,14 +1,14 @@
 ---
 title: "An ambiguous name is a 404 naming the reference, on every collection"
 date: 2026-11-13
-status: "Superseded in part by [ADR-2334](#adr-2334-an-ambiguous-name-is-a-409-listing-the-matches-a-missing-one-stays-a-404)"
+status: "Superseded in part by [ADR-2334](/developer/architecture/decisions/adr-2334/)"
 summary: "A name that more than one visible row answers to now gets the same refusal on every collection (#1134): a 404 naming what was looked up and listing each candidate in a spelling that resolves on the same route. A component, system or location, which answered 409, moves to that shape: each candidate is its dotted address with its uuid beside it. A candidate the caller cannot read is neither listed nor counted, and scope still decides before ambiguity does"
 refs: [1134, 1133]
 ---
 
 - **Date:** 2026-11-13 | **Status:** Superseded in part by
-  [ADR-2334](#adr-2334-an-ambiguous-name-is-a-409-listing-the-matches-a-missing-one-stays-a-404): an ambiguous name is a 409, not a 404. Its candidate spelling and redaction stand. | **Pages:** [api](/architecture/api/),
-  [core entities](/architecture/core-entities/), [CLI](/developer/cli/)
+  [ADR-2334](/developer/architecture/decisions/adr-2334/): an ambiguous name is a 409, not a 404. Its candidate spelling and redaction stand. | **Pages:** [api](/developer/architecture/api/),
+  [core entities](/concepts/fleet/core-entities/), [CLI](/developer/integration/cli/)
 - **Decision:** (#1134, the follow-up ADR-1133 named.)
   1. **One status for a repeated name.** The tree entities (component, system, location) answered an
      ambiguous bare name with a 409, while an endpoint, secret, variable, file, group or principal
@@ -25,7 +25,7 @@ refs: [1134, 1133]
      with no caller scope to filter by (the three `*NameTaken` advisories) still names no candidate and
      says only that more than one row answers to the name. **Amended (#3008):** the advisories now
      resolve their reference within read, so they list readable candidates like any other read
-     ([ADR-3008](/architecture/decisions/#adr-3008-a-checkname-advisory-resolves-its-reference-within-read)).
+     ([ADR-3008](/developer/architecture/decisions/adr-3008/)).
   4. **No compatibility path.** The 409 is removed, not kept beside the 404, per the pre-deployment
      stance. A create that collides on a name it is about to write (a `:move`, a rename) stays a 409,
      since that is a true conflict with a stored row.

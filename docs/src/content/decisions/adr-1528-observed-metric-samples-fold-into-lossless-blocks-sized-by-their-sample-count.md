@@ -1,12 +1,12 @@
 ---
 title: "Observed metric samples fold into lossless blocks sized by their sample count"
 date: 2026-11-07
-status: "Accepted; amended (#1529): decision 9's dirtied-day rebuild is replaced by the late merge into the covering block ([ADR-1529](#adr-1529-a-late-metric-sample-merges-into-the-block-that-covers-it)); amended (#1534): decision 1's observed-only block gains calculated series, each block carrying its rule lineage in its key ([ADR-1534](#adr-1534-calculated-metric-series-fold-into-blocks-that-carry-their-rule-lineage))"
+status: "Accepted; amended (#1529): decision 9's dirtied-day rebuild is replaced by the late merge into the covering block ([ADR-1529](/developer/architecture/decisions/adr-1529/)); amended (#1534): decision 1's observed-only block gains calculated series, each block carrying its rule lineage in its key ([ADR-1534](/developer/architecture/decisions/adr-1534/))"
 summary: "Each closed UTC day of an observed metric series folds into lossless metric_block rows of int4 millisecond offsets and float8 values in landing order: hour blocks at 4,080 samples in the day or more, one day block at 170 or more, and otherwise a share of its ISO week's block, which has no minimum. Blocks carry no hourly summaries (metric_trend holds them, ADR-1276), and timestamps are whole milliseconds. History stays retention.metric_days, whose default rises to 30; trends become a per-type setting. This slice writes blocks beside the raw rows; the late merge, the pending table, block reads and the early raw drop follow. Measured at 7.2 to 8.6 bytes a sample from 10 s to 1 h (#1525). TimescaleDB, pg_deltax, fixed hour blocks and month blocks are rejected on measurement (#1516, #1518)."
 refs: [1528, 1265, 1516, 1518, 1522, 1525, 1276, 1275, 1527, 1532, 1529, 1530, 1531, 1534, 61, 79, 311, 417]
 ---
 
-- **Date:** 2026-11-07 | **Status:** Accepted; decision 9 amended by ADR-1529 (#1529), decision 1 by ADR-1534 (#1534) | **Pages:** [storage](/architecture/storage/)
+- **Date:** 2026-11-07 | **Status:** Accepted; decision 9 amended by ADR-1529 (#1529), decision 1 by ADR-1534 (#1534) | **Pages:** [storage](/developer/architecture/storage/)
 - **Decision:** (#1528, under the approved #1265: the compacted tier the architect ruled required on
   2026-11-05, its draft ADR Accepted with the 2026-11-05 amendments, recorded on #1265.)
   1. **A block is lossless and plain SQL.** `metric_block (series_id, span_start, span, n, offset_ms int4[], value float8[])`,
@@ -15,12 +15,12 @@ refs: [1528, 1265, 1516, 1518, 1522, 1525, 1276, 1275, 1527, 1532, 1529, 1530, 1
      equal to both arrays' lengths by a check; `offset_ms[i]` is sample i's milliseconds after
      `span_start`. A week is 604.8M ms, so `int4` never overflows, and no span is longer than a week.
      Samples keep their landing order (`ts`, then `id`) inside a block, so duplicate instants
-     ([ADR-0061](#adr-0061-a-calculated-series-is-current-at-its-highest-id-not-its-newest-timestamp)) round-trip. Observed
+     ([ADR-0061](/developer/architecture/decisions/adr-0061/)) round-trip. Observed
      rows carry no lineage (the narrow lane keeps `event_id` and `command_id` on `metric_declared`,
-     [ADR-1275](#adr-1275-the-metric-lane-is-narrow-rows-on-a-series-dimension-partitioned-by-month)),
+     [ADR-1275](/developer/architecture/decisions/adr-1275/)),
      so a block drops nothing. Only observed metric series block: calculated series (as in ADR-1276),
      properties and declared rows do not. *Amended by
-     [ADR-1534](#adr-1534-calculated-metric-series-fold-into-blocks-that-carry-their-rule-lineage)
+     [ADR-1534](/developer/architecture/decisions/adr-1534/)
      (#1534): calculated series block too, each block carrying its one rule lineage, and the key is
      `metric_block_key`, unique with `NULLS NOT DISTINCT` over series, span start, span and the
      lineage.*
@@ -42,7 +42,7 @@ refs: [1528, 1265, 1516, 1518, 1522, 1525, 1276, 1275, 1527, 1532, 1529, 1530, 1
      little. It costs three things: the raw rows wait longer for it, every late sample rewrites all of
      it, and a short read decompresses all of it (#1518).
   4. **Blocks carry no hourly summaries.** `metric_trend`
-     ([ADR-1276](#adr-1276-hourly-trends-close-an-hour-a-day-after-it-ends-and-hold-back-the-prune))
+     ([ADR-1276](/developer/architecture/decisions/adr-1276/))
      already holds count, minimum, maximum, sum, first and last per series per hour. The 24 h raw
      cutoff #1518 measured on summary-carrying day blocks is withdrawn: a daily poll in week blocks costs
      35.41 bytes a sample against raw's 103.48 (#1525).

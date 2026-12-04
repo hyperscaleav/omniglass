@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "`display_name` becomes **`label`** on all twenty-three tables that carry it, and `display_name_generated` becomes **`label_generated`** on the three that carry a pen. The rename **finishes a word rather than introducing one**: `internal/label/` is the rule engine, `label_rule` is a column on five tables plus a table of its own, and the API already says `:renderLabel` / `:previewLabels` / `:recomputeLabels`, so until now a route called `:recomputeLabels` wrote a column called `display_name`. The column is **nullable** and unset is **SQL NULL and nothing else**, normalized in **Go at the gateway write path** (`labelOrNull` / `labelPatch`) rather than by a constraint. This slice first shipped the opposite, `NOT NULL DEFAULT ''`, and **reversed it before merge on the strength of its own diff**: the floor forced all seven registry orderings to be spelled `order by nullif(label, '') nulls last`, and a read that has to convert the stored representation back is the schema saying which value it should have stored. The argument for the floor had a hole worth recording: it claimed collapsing unset on a nullable column needs a `CHECK`, but this repo puts that class of rule in Go (ADR-0110 had just moved `principal_label` out of the database), and a Go rule maps empty to NULL as cheaply as to `''`. The migration is the smaller half; what makes NULL the ONLY spelling is the Go normalization, proved by a sweep that drives every write path with a WHITESPACE label and reads the raw column, complete by construction (it caught `CreateStandard` still binding raw). A PATCH carries a **set flag beside the value**, since clear and leave-alone both arrive as NULL. Reads coalesce, so the wire keeps a plain string and no generated artifact moves but the schema facts. Orderings are `order by label nulls last, name`; the two shadow-resolved registries resolve on jsonb **key presence**, so a fork that cleared its label sorts at the end rather than under the official one. `stem` and `abbrev` are NOT swept (their NULL means inherit-from-ancestor). `registry_shadow.image` is the one place the old word survived as DATA; `audit_log`'s images are left as the record they are"
 ---
 
-- **Date:** 2026-08-14 | **Status:** Accepted | **Pages:** [core entities](/architecture/core-entities/), [storage](/architecture/storage/), [the API](/architecture/api/), [identity and access](/architecture/identity-access/), [glossary](/reference/glossary/), [design system](/contributing/design-system/)
+- **Date:** 2026-08-14 | **Status:** Accepted | **Pages:** [core entities](/concepts/fleet/core-entities/), [storage](/developer/architecture/storage/), [the API](/developer/architecture/api/), [identity and access](/concepts/access/identity-access/), [glossary](/reference/glossary/), [design system](/contributing/design-system/)
 - **Decision:** `display_name` becomes **`label`** on all twenty-three tables that carry it, and the
   pen beside it becomes **`label_generated`** on the three that carry one. The column is
   **nullable**, and unset is **SQL NULL and nothing else**, enforced in Go at the gateway write
@@ -14,7 +14,7 @@ summary: "`display_name` becomes **`label`** on all twenty-three tables that car
   keeps a plain string, because every read projection coalesces.
 - **The rename finishes a word rather than introducing one.** When it was first proposed, "label"
   was a candidate. It is now the system's vocabulary everywhere except the column it named:
-  `internal/label/` is the rule engine ([ADR-0098](#adr-0098-a-label-rule-reads-what-an-entity-is-never-where-it-sits)),
+  `internal/label/` is the rule engine ([ADR-0098](/developer/architecture/decisions/adr-0098/)),
   `label_rule` is a column on five tables plus a table of its own, the API says `:renderLabel`,
   `:previewLabels` and `:recomputeLabels`, and forty console files say `entityLabel`, `labelPen` or
   `labelGenerated`. Until this decision a route called `:recomputeLabels` wrote a column called
@@ -38,7 +38,7 @@ summary: "`display_name` becomes **`label`** on all twenty-three tables that car
   recurs.** It ran: collapsing "unset" on a nullable column needs a `CHECK`, and
   [#570](https://github.com/hyperscaleav/omniglass/issues/570) is already filed against that
   pattern, therefore the empty string. But this repository puts that class of rule **in Go at the
-  gateway write path**, which is exactly where [ADR-0110](#adr-0110-a-principals-identifier-is-the-gateways-answer-not-a-stored-functions)
+  gateway write path**, which is exactly where [ADR-0110](/developer/architecture/decisions/adr-0110/)
   had just moved `principal_label` out of the database. Once the normalization is in Go it can map
   empty to NULL as cheaply as to `''`, so the choice was never "a CHECK or the empty string": the
   premise smuggled in the assumption that the rule had to live in the schema.
@@ -57,7 +57,7 @@ summary: "`display_name` becomes **`label`** on all twenty-three tables that car
   `coalesce($n, label)` cannot express them. Each statement now carries a **set flag beside the
   value**, appended to the parameter list so no existing placeholder is renumbered. The empty string
   keeps its wire meaning ("clear it", the house convention
-  [ADR-0114](#adr-0114-an-inherited-registry-fact-clears-with-the-empty-string-and-the-pattern-is-what-admits-it)
+  [ADR-0114](/developer/architecture/decisions/adr-0114/)
   settled for every other nullable string); what changed is that it is translated in Go rather than
   stored.
 - **The read side keeps a plain Go string.** Every read struct's `Label` is a `string` and every
@@ -77,7 +77,7 @@ summary: "`display_name` becomes **`label`** on all twenty-three tables that car
   of under the official row's label. The console re-sorts every registry list client-side, so the
   rule is written twice and both halves are pinned: `byLabel` in `web/src/lib/entities.ts`.
 - **`stem` and `abbrev` are deliberately NOT swept.** Their `NULL` means *inherit from the nearest
-  ancestor that sets one* ([ADR-0114](#adr-0114-an-inherited-registry-fact-clears-with-the-empty-string-and-the-pattern-is-what-admits-it)),
+  ancestor that sets one* ([ADR-0114](/developer/architecture/decisions/adr-0114/)),
   a third state with real content, and it is a different question from whether a row has a label.
 - **One place the old word survived as DATA rather than as an identifier.** `registry_shadow.image`
   is an operator's forked copy of a shipped registry row, stored as jsonb keyed by column name, and

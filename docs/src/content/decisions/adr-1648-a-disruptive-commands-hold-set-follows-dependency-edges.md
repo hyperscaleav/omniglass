@@ -1,12 +1,12 @@
 ---
 title: "A disruptive command's hold set follows dependency edges"
 date: 2026-11-09
-status: Accepted
+status: "Folded into [Core entities](/concepts/fleet/core-entities/)"
 summary: "Accepted: a component declares what it depends on apart from where it sits, as power (fed from an outlet), host (hosted by) or path (reached through) edges in one component_dependency table. One pure resolver turns a disruptive delivery's target and those edges into its hold set: a reboot holds the target's in-band endpoints and what it hosts; a power command (its type names a power_outlet_param) holds every endpoint of what the outlet feeds and what those host, never the PDU's own. Out-of-band endpoints ride through a reboot. Containment holds nothing; path is recorded and left to the upstream gate reason."
 refs: [1648, 1651, 1652, 1653, 1654, 1655, 1656]
 ---
 
-- **Date:** 2026-11-09 | **Status:** Accepted | **Pages:** [core entities](/architecture/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits), [commands](/architecture/commands/#the-hold-set-follows-dependency-edges), [collection](/architecture/collection/#endpoints-the-devices-apis-declared-once), [nodes](/architecture/nodes/#implicit-reachability)
+- **Date:** 2026-11-09 | **Status:** Folded into [Core entities](/concepts/fleet/core-entities/) | **Pages:** [core entities](/concepts/fleet/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits), [commands](/concepts/telemetry/commands/#the-hold-set-follows-dependency-edges), [collection](/concepts/collection/#endpoints-the-devices-apis-declared-once), [nodes](/architecture/nodes/#implicit-reachability)
 - **Decision:**
   1. **Containment is not dependency.** A component's `parent_id` says where it sits (a line card
      in its chassis, a display in its rack); it says nothing about what goes down with what. A

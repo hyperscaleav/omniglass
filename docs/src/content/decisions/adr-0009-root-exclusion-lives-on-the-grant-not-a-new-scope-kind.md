@@ -1,11 +1,11 @@
 ---
 title: "Root exclusion lives on the grant, not a new scope kind"
 date: 2026-07-06
-status: "Superseded by [ADR-0011](#adr-0011-grant-scope-is-an-operator-not-a-boolean-modifier)"
+status: "Superseded by [ADR-0011](/developer/architecture/decisions/adr-0011/)"
 summary: "The deploy \"act on the subtree but not the root\" capability is an `exclude_root` grant modifier, not a new scope kind"
 ---
 
-- **Date:** 2026-07-06 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/)
+- **Date:** 2026-07-06 | **Status:** Accepted | **Pages:** [identity and access](/concepts/access/identity-access/)
 - **Decision:** The "act on the subtree but not the root" capability (the deploy / integrator case, issue
   [#87](https://github.com/hyperscaleav/omniglass/issues/87)) is a boolean `exclude_root` modifier on
   `principal_grant`, not a new `scope_kind` (e.g. `location_descendants`) and not a role-level flag. It narrows

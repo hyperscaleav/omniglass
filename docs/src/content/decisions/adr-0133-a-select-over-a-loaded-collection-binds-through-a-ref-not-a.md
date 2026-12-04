@@ -6,7 +6,7 @@ summary: "A `<select>` whose options come from a collection the server answers f
 ---
 
 - **Date:** 2026-08-27 | **Status:** Accepted | **Pages:** [design system](/contributing/design-system/),
-  [UI](/architecture/ui/)
+  [UI](/developer/architecture/ui/)
 - **Decision:** A `<select>` whose options come from a collection the server answers for carries no
   `value=` prop. It takes its value from **`bindSelectValue(value, ...options)`**
   (`web/src/lib/selectvalue.ts`), used as the element's `ref`: the returned callback creates an
@@ -45,5 +45,5 @@ summary: "A `<select>` whose options come from a collection the server answers f
   repeated at each of the thirteen sites, which is the per-page patch this decision exists to avoid.
   It survived until a screenshot gate with no tolerance made it reproducible: the
   `entity-edit-face` shot flipped between two location types across captures
-  ([ADR-0121](#adr-0121-the-console-ships-its-own-typefaces) landed the gate that caught it)
+  ([ADR-0121](/developer/architecture/decisions/adr-0121/) landed the gate that caught it)
   (#398, #772, #782).

@@ -7,7 +7,7 @@ refs: [1180, 1132, 939]
 ---
 
 - **Date:** 2026-10-25 | **Status:** Accepted | **Pages:** [demos](/contributing/demos/), [labels](/contributing/labels/), [slice workflow](/contributing/slice-workflow/), [release and CI](/contributing/release-ci/)
-- **Decision:** (#1180, amending [ADR-1132](#adr-1132-a-demo-is-one-concept-with-two-recorders-and-every-pr-demos-its-feature).)
+- **Decision:** (#1180, amending [ADR-1132](/developer/architecture/decisions/adr-1132/).)
   1. **Selection is explicit.** A PR names the demos it is about with a tag of its own line in its
      body's Demo section, `demo: <id> [<id>...]`, or says `demo: none (<reason>)`. `run:demo`
      records exactly the tagged demos plus any tape or walkthrough script the PR adds or changes

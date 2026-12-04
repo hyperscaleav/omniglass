@@ -77,6 +77,12 @@ import { entityLabel } from "../lib/entities";
 // it runs anyway. The lab's outpost pulls every few seconds.
 const SIM_WAIT_MS = 20_000;
 
+// How long the test waits for a new endpoint's probe to read it up. The probe
+// reads a device down until the device answers, and a gate it closed reopens on
+// its next up verdict, which a learner's lab gives every 10s; a test run in the
+// gap would report the stale gate as the device's answer (#3144).
+const PROBE_WAIT = { within: 15_000, every: 1_000 };
+
 const IO: FlowIO = {
   createComponent: (b) => createComponent(b),
   assignSlot,
@@ -518,7 +524,7 @@ export default function AddComponentFlow(): JSX.Element {
                     Waiting for the simulator to answer at <span class="font-data">{d.inputs.host}</span>: it takes on a new device at its next pull.
                   </p>
                 </Show>
-                <PollTest endpoint={made().endpoint!} autoRun={!simWait()} onResult={(poll, o) => setOutcomes(poll, o)} />
+                <PollTest endpoint={made().endpoint!} autoRun={!simWait()} retryUnreachable={PROBE_WAIT} onResult={(poll, o) => setOutcomes(poll, o)} />
                 <Show when={!anyRead() && firstFailure()}>
                   {(f) => (
                     <div role="alert" class="alert alert-warning alert-soft flex flex-wrap items-center gap-2 text-sm" data-testid="flow-fix">

@@ -7,7 +7,7 @@ refs: [1583, 1577, 1872, 1623]
 ---
 
 - **Date:** 2026-11-13 | **Status:** Accepted | **Pages:** [nodes](/architecture/nodes/#pulling-the-worklist)
-- **Decision:** (#1583; amends [ADR-1577](#adr-1577-a-nodes-worklist-is-compressed-served-by-a-bounded-responder-and-retried-without-exiting), item 4.)
+- **Decision:** (#1583; amends [ADR-1577](/developer/architecture/decisions/adr-1577/), item 4.)
   1. **The reply is grouped by endpoint.** Its `endpoints` list carries each endpoint's fields (its
      name, transport, params, ladder, learned pin, last rejection, fingerprint, component and path
      upstreams) once, and under each the tasks that run over it: an id, a mode, and an index into

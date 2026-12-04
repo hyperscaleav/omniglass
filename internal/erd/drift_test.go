@@ -13,7 +13,7 @@ import (
 )
 
 // erdPage is the docs page whose generated D2 region cmd/erdgen writes.
-const erdPage = "../../docs/src/content/docs/architecture/data-model.md"
+const erdPage = "../../docs/src/content/docs/developer/architecture/data-model.md"
 
 // TestERDMatchesSchema regenerates the ERD from the live schema and asserts it
 // equals the D2 committed on the data-model page. It is the drift gate for the

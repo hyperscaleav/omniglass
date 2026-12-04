@@ -7,7 +7,7 @@ body:
     attributes:
       value: >-
         The five sections below are the ticket contract the dispatcher launches on
-        (docs/contributing/labels.md#the-ticket-contract). Write for a fresh session that
+        (.claude/skills/contribute/references/labels.md#the-ticket-contract). Write for a fresh session that
         has only this body.
   - type: input
     id: epic
@@ -40,11 +40,11 @@ body:
       label: Acceptance criteria
       description: >-
         A checkbox list, one testable criterion per line: the failing test that proves it (its
-        tier: unit / integration / e2e), the docs that ship with it (which page, which status
-        badge moves, the build-log fragment), and the learning surface if it teaches a concept.
+        tier: unit / integration / e2e), the docs that ship with it (which page, any
+        Limits today bullet it adds or removes), and the learning surface if it teaches a concept.
       value: |
         - [ ] a test fails before the change and passes after
-        - [ ] the docs page that teaches it ships in the same PR, its status badge advanced
+        - [ ] the docs page that teaches it ships in the same PR, describing only what is built
         - [ ]
     validations:
       required: true

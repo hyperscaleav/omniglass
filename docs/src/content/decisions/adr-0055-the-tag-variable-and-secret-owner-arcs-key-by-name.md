@@ -1,15 +1,15 @@
 ---
 title: "The tag, variable, and secret owner arcs key by name"
 date: 2026-07-21
-status: "Superseded by [ADR-0056](#adr-0056-every-foreign-key-stores-a-primary-key)"
+status: "Superseded by [ADR-0056](/developer/architecture/decisions/adr-0056/)"
 summary: "The tag, variable, and secret owner arcs key by name"
 ---
 
-- **Date:** 2026-07-21 | **Status:** Superseded by [ADR-0056](#adr-0056-every-foreign-key-stores-a-primary-key), which
+- **Date:** 2026-07-21 | **Status:** Superseded by [ADR-0056](/developer/architecture/decisions/adr-0056/), which
   converts these nine columns back to uuids along with every other name-keyed foreign key. Kept in
   full because the reasoning below is a worked example of the mistake: it is internally consistent,
   it shipped green, and it is wrong at the premise.
-- **Context:** [ADR-0053](#adr-0053-a-name-is-the-address-a-uuid-is-identity) fixed what operators saw
+- **Context:** [ADR-0053](/developer/architecture/decisions/adr-0053/) fixed what operators saw
   and deliberately left the schema alone. Three tables still keyed their owner arcs by uuid while every
   table from the collection era onward keyed by name, so the two conventions met inside single queries:
   the cascade resolvers walked chains of **uuids** purely to match these three, and a component's name

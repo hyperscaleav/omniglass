@@ -166,3 +166,45 @@ func TestSeverityOf(t *testing.T) {
 		}
 	}
 }
+
+// TestLogSinkAsksForEarlyDrain is the #3131 regression: a busy outpost writes
+// more than the cap between housekeeping drains, so the sink must ask the run
+// loop to drain before the cap, and a consumer that answers loses nothing.
+func TestLogSinkAsksForEarlyDrain(t *testing.T) {
+	t.Parallel()
+	sink := newLogSink(slog.NewTextHandler(io.Discard, nil))
+	logger := slog.New(sink)
+	total := 5 * maxBufferedLogs
+	shipped, dropped := 0, 0
+	for i := 0; i < total; i++ {
+		logger.Info("chatty", "i", i)
+		select {
+		case <-sink.flushRequests():
+			recs, d := sink.drainCounted()
+			shipped += len(recs)
+			dropped += d
+		default:
+		}
+	}
+	recs, d := sink.drainCounted()
+	shipped += len(recs)
+	dropped += d
+	if dropped != 0 || shipped != total {
+		t.Fatalf("shipped %d dropped %d of %d, want every line shipped", shipped, dropped, total)
+	}
+}
+
+// TestLogSinkNoDrainStillCounts keeps the backstop honest: with no consumer the
+// cap still bounds memory and the loss is counted.
+func TestLogSinkNoDrainStillCounts(t *testing.T) {
+	t.Parallel()
+	sink := newLogSink(slog.NewTextHandler(io.Discard, nil))
+	logger := slog.New(sink)
+	for i := 0; i < 3*maxBufferedLogs; i++ {
+		logger.Info("chatty")
+	}
+	recs, d := sink.drainCounted()
+	if d != 2*maxBufferedLogs || len(recs) != maxBufferedLogs+1 {
+		t.Fatalf("dropped %d kept %d, want %d dropped and the cap plus a notice kept", d, len(recs), 2*maxBufferedLogs)
+	}
+}

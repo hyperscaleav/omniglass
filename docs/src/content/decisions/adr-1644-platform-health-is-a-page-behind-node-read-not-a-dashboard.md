@@ -6,7 +6,7 @@ summary: "Accepted: #1644 ships Platform health as a hand-written page over a co
 refs: [1644, 1643, 523, 1625, 1627, 1646]
 ---
 
-- **Date:** 2026-11-09 | **Status:** Accepted | **Pages:** [views](/architecture/views/), [ui](/architecture/ui/), [api](/architecture/api/)
+- **Date:** 2026-11-09 | **Status:** Accepted | **Pages:** [views](/developer/architecture/views/), [ui](/developer/architecture/ui/), [api](/developer/architecture/api/)
 - **Decision:**
   1. **A page, not a dashboard.** Platform health is `PlatformHealth.tsx` over `GET /views/platform`,
      a composed read like `GET /views/fleet`, not a `ViewResult` the dashboard engine renders. The
@@ -46,7 +46,7 @@ refs: [1644, 1643, 523, 1625, 1627, 1646]
      `storage.PlatformWindowKeys` names the window keys, held to the catalog's "reported only when
      nonzero" by test.
      Since the 2026-11-10 ruling every windowed platform count is written every window, zero when
-     quiet ([ADR-1625](/architecture/decisions/#adr-1625-a-node-reports-itself-on-its-platform-component-and-platform-keys-take-no-prefix)),
+     quiet ([ADR-1625](/developer/architecture/decisions/adr-1625/)),
      so no grouped key ages out any more: the window key set is empty and stays as the guard for a
      count written only when nonzero. The instance sum still holds.
   8. **A node opens two ways.** A row opens the node's platform component, the ordinary component

@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "Impersonation ships view-as + act-as as an `impersonation_session` (not a credential), guarded by capability-cover, with a real-actor audit column"
 ---
 
-- **Date:** 2026-07-06 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/)
+- **Date:** 2026-07-06 | **Status:** Accepted | **Pages:** [identity and access](/concepts/access/identity-access/)
 - **Decision:** Admin/owner impersonation ships with **both** modes (view-as read-only, act-as full) in one
   slice. An impersonation token is an `impersonation_session` row (its own table: target, real actor, mode,
   expiry, revoke), **not** a `credential` (which authenticates a principal as itself). Authorization to
@@ -27,7 +27,7 @@ summary: "Impersonation ships view-as + act-as as an `impersonation_session` (no
   claim; act-as threads the real actor through the audit writer via a request-scoped context value
   (`storage.WithRealActor`), so no mutating gateway signature changes. `authn` tries the impersonation session
   on a bearer-hash miss, so the same `Authorization: Bearer` path serves both. Disabling either party kills
-  the session via the per-request `active` re-read ([ADR-0008](#adr-0008-disable-is-hard-revocation-no-token-version-column)).
+  the session via the per-request `active` re-read ([ADR-0008](/developer/architecture/decisions/adr-0008/)).
   The console ships an Impersonate action (view-as / act-as) and an acting-as banner. Deferred: re-checking
   the escalation guard on every request (bounded instead by a short TTL plus revoke), and act-as within a
   scoped admin's own scope by intersecting the target's scope with the caller's ([#101](https://github.com/hyperscaleav/omniglass/issues/101)),

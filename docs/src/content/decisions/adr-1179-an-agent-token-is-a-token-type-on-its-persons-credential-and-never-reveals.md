@@ -1,12 +1,12 @@
 ---
 title: "An agent token is a token type on its person's credential and never reveals"
 date: 2026-11-16
-status: "Accepted"
+status: "Folded into [Identity and access](/concepts/access/identity-access/)"
 summary: "An agent token is a credential minted by a person, named for its agent, required to expire, optionally narrowed to roles and channels. Its authority is its roles intersected with its person's current grants, checked on every request; reveal and use are stripped by construction for it and for any token on the MCP channel; it cannot mint, change the password or impersonate; audit_log.agent names it"
 refs: [1179, 1162, 1175, 1166]
 ---
 
-- **Date:** 2026-11-16 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/#agent-tokens), [audit](/architecture/audit/), [agents](/developer/agents/)
+- **Date:** 2026-11-16 | **Status:** Folded into [Identity and access](/concepts/access/identity-access/) | **Pages:** [identity and access](/concepts/access/identity-access/#agent-tokens), [audit](/concepts/access/audit/), [agents](/developer/integration/agents/)
 - **Decision:** (#1179.) An agent token is a `credential` row on the minting person, marked with an
   agent name, its own roles and a channel allowlist, minted through `POST /auth/me/tokens`; it is not
   a principal (the `agent` kind stays reserved, ADR-0001). `ttl_days` is required for it.
@@ -25,7 +25,7 @@ refs: [1179, 1162, 1175, 1166]
      fleet device) resolves its references under `secretBind`, which is the empty scope under the
      ceiling: until `secret:use` splits from `reveal` (#2047), a ceilinged caller binds, repoints
      and re-places no credential, and never holds `node:enroll`, while an unconstrained one binds what it may read, as before.
-     **Amended by [ADR-2047](#adr-2047-an-agent-may-do-what-its-person-may-except-take-a-credential-out-in-plaintext) (#2047):** binding is its own action, `secret:bind`, which the ceiling no longer strips; the ceiling is `reveal` and `enroll`, the operations whose output is a credential in plaintext.
+     **Amended by [ADR-2047](/developer/architecture/decisions/adr-2047/) (#2047):** binding is its own action, `secret:bind`, which the ceiling no longer strips; the ceiling is `reveal` and `enroll`, the operations whose output is a credential in plaintext.
   3. **Refused routes.** An agent-token caller gets a 403 from `authn`, before its body is read, on
      `create-auth-me-token`, `change-auth-me-password` and `impersonate-principal`, on every channel.
      This **amends** the ticket's "impersonation semantics unchanged": an impersonation token is not

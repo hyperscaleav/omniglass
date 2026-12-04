@@ -6,13 +6,13 @@ summary: "Amends ADR-1896's drain rule. A live node whose latest worklist-task-c
 refs: [2008, 1896, 1882]
 ---
 
-- **Date:** 2026-11-16 | **Status:** Accepted | **Pages:** [lab](/developer/lab/)
+- **Date:** 2026-11-16 | **Status:** Accepted | **Pages:** [lab](/developer/contributing/lab/)
 - **Decision:** (#2008, amending point 5 of
-  [ADR-1896](#adr-1896-ingest-lands-on-a-lane-per-partition-of-the-nodes-name-in-order-per-node).)
+  [ADR-1896](/developer/architecture/decisions/adr-1896/).)
   A node counts as live for the drain only while its latest `worklist-task-count`, on its platform
   component, is not 0. A node with no count at all (no platform component, or no report yet) is
   still waited for, as before.
-- **Context:** Since [ADR-1882](#adr-1882-a-node-heartbeats-and-counts-its-pulls-before-its-first-worklist)
+- **Context:** Since [ADR-1882](/developer/architecture/decisions/adr-1882/)
   a node refused its first worklist heartbeats while it waits and reports a task count of 0. A node
   that collected in an earlier run and restarts into that state met both of the drain's live tests
   (a recent heartbeat, a series it once collected) but runs no task, and its node-self samples land

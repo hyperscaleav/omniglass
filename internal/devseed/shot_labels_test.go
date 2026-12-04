@@ -182,19 +182,32 @@ func repoFiles(t *testing.T, glob string) map[string]string {
 	return out
 }
 
-// frontmatter is a docs page's leading yaml block, where its shots are
-// declared; the page's prose may name a component any way it likes.
-func frontmatter(text string) string {
-	rest, ok := strings.CutPrefix(text, "---\n")
-	if !ok {
-		return ""
+// sidecarFiles reads every screenshot sidecar under docs/src/content/shots, at
+// any depth: a sidecar mirrors its page's path, and pages sit in section and
+// group directories (#3145).
+func sidecarFiles(t *testing.T) map[string]string {
+	t.Helper()
+	root := filepath.Join(repoRoot, "docs", "src", "content", "shots")
+	out := map[string]string{}
+	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || filepath.Ext(p) != ".yaml" {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		out[filepath.ToSlash(strings.TrimPrefix(p, repoRoot+"/"))] = string(b)
+		return nil
+	})
+	if err != nil || len(out) == 0 {
+		t.Fatalf("no sidecars under %s: %v", root, err)
 	}
-	fm, _, _ := strings.Cut(rest, "\n---")
-	return fm
+	return out
 }
 
 // The docs shots ride the default world (#2934, ADR-2863), as the
-// walkthroughs do: each page's shots, declared in its frontmatter, held to the
+// walkthroughs do: each page's shots, declared in its sidecar (docs/src/content/shots), held to the
 // labels of the rooms, systems and components they name in the corporate
 // scenario's plan at the default size.
 func TestDocsShotsNameOnlyLabelsTheDefaultWorldShows(t *testing.T) {
@@ -202,10 +215,9 @@ func TestDocsShotsNameOnlyLabelsTheDefaultWorldShows(t *testing.T) {
 	f, systems := defaultWorldLabels(t)
 	re := componentLabelPattern()
 	checked := 0
-	for p, text := range repoFiles(t, "docs/src/content/docs/*/*.md*") {
-		fm := frontmatter(text)
-		checked += checkScript(t, re, lab.DefaultScenario, f, p, fm)
-		for label, line := range namedSystems(fm) {
+	for p, text := range sidecarFiles(t) {
+		checked += checkScript(t, re, lab.DefaultScenario, f, p, text)
+		for label, line := range namedSystems(text) {
 			checked++
 			if !systems[label] {
 				t.Errorf("%s:%d names the system %q, which the default world does not show", p, line, label)

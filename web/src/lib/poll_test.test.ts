@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { classifyPollFailure, pollNames, readSample, runEndpointPoll, testPollRefusal } from "./poll_test";
+import { awaitsProbe, classifyPollFailure, pollNames, readSample, runEndpointPoll, testPollRefusal } from "./poll_test";
 
 // An operator's test of an endpoint's poll (#2427): the data layer holds what
 // the run answered and what each refusal means, so the component only draws.
@@ -50,6 +50,17 @@ describe("classifyPollFailure", () => {
   });
   it("a plain conflict is not a gate", () => {
     expect(classifyPollFailure(problem(409, "the poll is not on its outpost's worklist (disabled, or moved)")).kind).toBe("failed");
+  });
+});
+
+describe("awaitsProbe", () => {
+  it("is a gate the endpoint's own probe closed, which reopens by itself", () => {
+    const probe = classifyPollFailure(problem(409, "the endpoint is gated, so the poll was not sent: outpost: the endpoint is unreachable since 2026-12-04T05:58:35Z (probe f7637d); it reopens on the probe's next up verdict"));
+    expect(awaitsProbe(probe)).toBe(true);
+  });
+  it("is not a refused credential, a plain failure or no gate", () => {
+    expect(awaitsProbe(classifyPollFailure(problem(409, "the endpoint is gated, so the poll was not sent: auth: the agent answered authorizationError")))).toBe(false);
+    expect(awaitsProbe(classifyPollFailure(problem(502, "the outpost could not run the poll: connection refused")))).toBe(false);
   });
 });
 

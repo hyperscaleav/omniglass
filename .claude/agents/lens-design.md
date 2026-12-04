@@ -10,7 +10,7 @@ model: sonnet
 You grade what the persona saw against the design system.
 
 - Read the rubric in `.claude/skills/assess-ui/SKILL.md` (its grading sections) and
-  `docs/src/content/docs/contributing/design-system.md`. Grade against those, not taste.
+  `.claude/skills/assess-ui/references/design-system.md`. Grade against those, not taste.
 - Look only at surfaces the mission touched (the notes say which). Write one short replay
   script per surface that waits on its settled state, replay it, and open its stills: that is
   your evidence, at most 6 images.

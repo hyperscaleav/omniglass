@@ -6,8 +6,8 @@ summary: "Amends ADR-1577's target (item 5): a node no longer pulls its whole wo
 refs: [1586, 1577, 1583, 1584, 1581, 1250, 1872, 1638, 1623, 1945]
 ---
 
-- **Date:** 2026-11-14 | **Status:** Accepted | **Pages:** [nodes](/architecture/nodes/#pulling-the-worklist), [messaging](/architecture/messaging/), [scaling](/architecture/scaling/)
-- **Decision:** (#1586; amends [ADR-1577](#adr-1577-a-nodes-worklist-is-compressed-served-by-a-bounded-responder-and-retried-without-exiting),
+- **Date:** 2026-11-14 | **Status:** Accepted | **Pages:** [nodes](/architecture/nodes/#pulling-the-worklist), [messaging](/developer/architecture/messaging/), [scaling](/developer/architecture/scaling/)
+- **Decision:** (#1586; amends [ADR-1577](/developer/architecture/decisions/adr-1577/),
   item 5. Recorded before it is built.)
   1. **The node pulls a manifest first.** The manifest carries the node's `config_generation` as
      the reply does today, a **set digest**, and, for each endpoint the node runs, its id and a
@@ -16,7 +16,7 @@ refs: [1586, 1577, 1583, 1584, 1581, 1250, 1872, 1638, 1623, 1945]
      secret by its sealed version, never its plaintext, so a manifest decrypts nothing. The set
      digest covers the sorted ids and content digests and the reply-wide fields (the report window).
      The content digest is not the connection fingerprint
-     ([ADR-0158](#adr-0158-one-connection-fingerprint-gates-every-connection-on-a-ladder-the-driver-declares)),
+     ([ADR-0158](/developer/architecture/decisions/adr-0158/)),
      though it takes secrets the same way: that one gates a connection and ignores the tasks, this
      one says whether the node's copy is current.
   2. **Two values, two jobs.** The pull names both values the node holds. The generation stays the
@@ -32,7 +32,7 @@ refs: [1586, 1577, 1583, 1584, 1581, 1250, 1872, 1638, 1623, 1945]
      it holds and asks by id for the endpoints whose digest differs or that it lacks. The server
      answers whole endpoints, in the order asked, until the batch reaches `max_payload` before
      compression (gzip has held a grouped reply to about a third of that), grouped as
-     [ADR-1583](#adr-1583-a-nodes-worklist-travels-grouped-by-endpoint) groups them, each batch
+     [ADR-1583](/developer/architecture/decisions/adr-1583/) groups them, each batch
      carrying the dictionary entries its endpoints name; if the compressed batch is still over the
      limit it halves the batch. The node asks again for the rest. A batch is never cut by a count
      of tasks or endpoints, since one https endpoint and one many-task SNMP endpoint differ tenfold

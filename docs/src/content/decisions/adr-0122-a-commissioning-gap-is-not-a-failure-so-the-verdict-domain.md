@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "The verdict domain gains a fourth value: a role short because its hardware was never installed reads `incomplete` (ranked between healthy and degraded) rather than its declared `impact`, which now describes failure only; `impact: none` stays healthy when empty and a losing alternate's roles contribute nothing. No migration. Amends ADR-0050"
 ---
 
-- **Date:** 2026-08-09 | **Status:** Accepted | **Pages:** [health](/architecture/health/),
+- **Date:** 2026-08-09 | **Status:** Accepted | **Pages:** [health](/concepts/health-and-alarms/health/),
   [glossary](/reference/glossary/)
 - **Decision:** the verdict domain becomes **`healthy` < `incomplete` < `degraded` < `outage`**.
   A role short of quorum because its assigned hardware is **failing** contributes its declared
@@ -16,7 +16,7 @@ summary: "The verdict domain gains a fourth value: a role short because its hard
   choice whose alternate did not win contributes nothing at all, `incomplete` included. No
   migration: the enum lives in `internal/health` and the value persists as a string, so the only
   storage-side change is the `health` property type's seeded `validation.enum`, which is boot-seed
-  reference data. Amends [ADR-0050](#adr-0050-health-is-a-recorded-transition-computed-from-the-alarm-capability-role-chain)'s
+  reference data. Amends [ADR-0050](/developer/architecture/decisions/adr-0050/)'s
   three-value domain; its transition-only recording, pure-package judgement, and worst-wins rollup
   stand unrevised.
 - **Context:** the estate canvas ([#630](https://github.com/hyperscaleav/omniglass/issues/630))

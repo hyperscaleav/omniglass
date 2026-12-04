@@ -1,12 +1,12 @@
 ---
 title: "The control-plane wire is one subject grammar, node-anchored and batch-granular"
 date: 2026-08-06
-status: "Accepted"
+status: "Folded into [Messaging](/developer/architecture/messaging/)"
 summary: "the control-plane wire is one subject grammar, og.v1.verb.node with the node name exactly one token: the api.telemetry lane sits in its own segment, per-record subjects are rejected, and the core-NATS consumers (worklist, heartbeat) are singletons by construction with their HA fork named and deferred"
 ---
 
-- **Date:** 2026-08-06 | **Status:** Accepted | **Pages:** [messaging](/architecture/messaging/),
-  [scaling](/architecture/scaling/)
+- **Date:** 2026-08-06 | **Status:** Folded into [Messaging](/developer/architecture/messaging/) | **Pages:** [messaging](/developer/architecture/messaging/),
+  [scaling](/developer/architecture/scaling/)
 - **Decision:** every control-plane subject is `og.v1.<verb>.<node>`, the node name the last token
   and **exactly one token**, so the server subscribes per-verb single-token wildcards and a node's
   credential is an explicit allow-list of its own subjects plus its private `_INBOX.<node>` reply
@@ -28,4 +28,4 @@ summary: "the control-plane wire is one subject grammar, og.v1.verb.node with th
   internal bus follows KISS (NATS subjects carrying batches between the node and the server), and
   any future user-facing subscription surface is its own design with its own grammar, reachable
   over an MQTT bridge if wanted. Wire constants live in `internal/collection/wire.go`; the grammar
-  section on [messaging](/architecture/messaging/) is the page-of-record.
+  section on [messaging](/developer/architecture/messaging/) is the page-of-record.

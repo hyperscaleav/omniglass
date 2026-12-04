@@ -40,4 +40,4 @@ summary: "A PR's walkthrough evidence (mp4, preview, poster, stills) is committe
 - **Amended (#1132):** the job is now `run:demo` (`demo.yml`, with `demo-prune.yml` the cleanup),
   which records terminal demos beside walkthroughs and commits both to the same per-PR ref under the
   same prune, listing every demo in one comment; `run:walkthrough` still triggers it. The hosting
-  above is unchanged. See [ADR-1132](#adr-1132-a-demo-is-one-concept-with-two-recorders-and-every-pr-demos-its-feature).
+  above is unchanged. See [ADR-1132](/developer/architecture/decisions/adr-1132/).

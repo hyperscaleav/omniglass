@@ -1,14 +1,14 @@
 ---
 title: "A poll runs once on demand through its node, as a preview that stores nothing or a run now that lands"
 date: 2026-10-25
-status: "Accepted"
+status: "Folded into [Data collection](/concepts/collection/)"
 summary: "One primitive, the on-demand node run: the server asks a node on its own run subject and waits for its one answer, a request-reply rather than the command wire's pull, because a run is wanted now or not at all (a node that is not there is a 503, one that does not answer a 504, never a queued run). A preview (driver:preview) runs a spec's polls once against a target and stores nothing, answering with samples, faults and a masked excerpt of the raw answer; a run now (endpoint:run) runs an attached endpoint's poll on the run loop, borrowing its session, honoring its gate and landing its samples. Validate (driver:read) answers every finding a spec has, pinned per function. A preview's secrets must be ones the caller may reveal; its MCP tool is destructive and open-world, since a poll's request is whatever its spec says. Runs are bounded by a stricter in-flight class than the API's own, and each asking is audited. Closes #1160's API and CLI"
 refs: [1163, 1161, 1160, 1147]
 ---
 
-- **Date:** 2026-10-25 | **Status:** Accepted | **Pages:** [collection](/architecture/collection/),
+- **Date:** 2026-10-25 | **Status:** Folded into [Data collection](/concepts/collection/) | **Pages:** [collection](/concepts/collection/),
   [nodes](/architecture/nodes/), [glossary](/reference/glossary/),
-  [drivers](/admin/drivers/), [CLI](/developer/cli/), [MCP tools](/reference/mcp/)
+  [drivers](/admin-guide/catalog/drivers/), [CLI](/developer/integration/cli/), [MCP tools](/reference/mcp/)
 - **Decision:** (#1163, slice 2 of epic #1161, whose decisions 10 and 12 the architect ruled as
   recommended.)
   1. **One primitive, two outcomes.** The on-demand node run carries a node a task as its worklist

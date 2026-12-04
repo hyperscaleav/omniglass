@@ -7,7 +7,7 @@ refs: [2038, 2028, 606, 2082]
 ---
 
 - **Date:** 2026-11-16 | **Status:** Accepted | **Pages:** [glossary](/reference/glossary/),
-  [alarms and actions](/architecture/alarms-actions/), [health](/architecture/health/)
+  [alarms and actions](/concepts/health-and-alarms/alarms-actions/), [health](/concepts/health-and-alarms/health/)
 - **Decision:** (#2038.) One word per link, each verb owned by one noun.
   - **Event**, **alarm** and **notification** keep their meanings: an event is a point-in-time
     occurrence on the event lane; an alarm is the stateful, severity-bearing row from raise to
@@ -21,7 +21,7 @@ refs: [2038, 2028, 606, 2082]
     `condition-started` and `condition-ended` become `rule-fired` and `rule-cleared`, and the rule
     page's "Conditions in force" becomes "Firing".
   - An operator **snoozes an alarm**. The snooze is stored on the alarm's dedup key
-    ([ADR-0075](/architecture/decisions/#adr-0075-an-alarms-condition-identity-is-a-raiser-supplied-dedup-key))
+    ([ADR-0075](/developer/architecture/decisions/adr-0075/))
     so it still holds when the same alarm raises again before it ends; that is storage, not a
     second noun.
   - **Incident** is left to the operator's ITSM: it is the record an action opens downstream of
@@ -47,9 +47,9 @@ refs: [2038, 2028, 606, 2082]
   one can hold none (a commissioning gap), and alarms that never moved the system list apart, so
   the section names what it shows, the system's health over time. Condition also carried two
   meanings, the rule's in-force row
-  ([ADR-0145](/architecture/decisions/#adr-0145-a-rule-records-its-conditions-as-typed-events-and-its-alarm-is-optional))
+  ([ADR-0145](/developer/architecture/decisions/adr-0145/))
   and the alarm's dedup identity that snooze keys on
-  ([ADR-1318](/architecture/decisions/#adr-1318-a-snooze-is-a-fact-about-an-alarms-condition-its-notifications-are-written-suppressed-and-its-end-tells-people-again)),
+  ([ADR-1318](/developer/architecture/decisions/adr-1318/)),
   and an operator meets neither as a thing: they see a rule that is firing and an alarm they
   snooze. Considered and rejected: incident kept for the Activity stretch (the ITSM collision),
   outage for it (degraded and commissioning stretches would read as outages, and outage is a

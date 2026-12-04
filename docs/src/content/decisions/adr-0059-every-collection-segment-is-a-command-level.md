@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "Every collection segment is a command level"
 ---
 
-- **Date:** 2026-07-22 | **Status:** Accepted | **Pages:** [api-first](/contributing/api-first/), [CLI guide](/developer/cli/)
+- **Date:** 2026-07-22 | **Status:** Accepted | **Pages:** [api-first](/contributing/api-first/), [CLI guide](/developer/integration/cli/)
 - **Decision:** the CLI command path is derived from the **whole route**: every collection segment
   contributes a level and the verb is last, so a subresource is always addressed under the resource
   that owns it. `/components/{name}/properties` is `component property list`;
@@ -37,6 +37,6 @@ summary: "Every collection segment is a command level"
   that does not resolve; it immediately found `omniglass secret-type list`, which had never existed in
   any build, and two commands with no API route behind them
   ([#359](https://github.com/hyperscaleav/omniglass/issues/359)).
-- **Supersedes** the naming half of [ADR-0058](#adr-0058-a-run-mode-is-a-verb-under-its-noun-and-no-command-may-be-shadowed),
+- **Supersedes** the naming half of [ADR-0058](/developer/architecture/decisions/adr-0058/),
   whose guard this keeps and whose exception list this empties.
 - **Tracked as** [#357](https://github.com/hyperscaleav/omniglass/issues/357).

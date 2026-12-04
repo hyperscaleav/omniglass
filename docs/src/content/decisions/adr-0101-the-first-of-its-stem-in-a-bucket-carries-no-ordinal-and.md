@@ -5,13 +5,13 @@ status: "Accepted"
 summary: "A generated **system** name suppresses the ordinal on the first of its stem in a placement bucket (`boardroom`, then `boardroom-2`), and the order dependence is accepted: deleting the bare one while the second survives frees the bare name again, and `boardroom-1` never exists. Suppression is a field on the MINT rather than a change to the shape (a component still reads `display-1`), and the ALLOCATOR takes that same mint, so a suppressing mint and a non-suppressing allocator cannot disagree on ordinal 1 and turn the second create into a `23505`. A placement bucket becomes a value per entity kind, so a location's two buckets cannot be written as a system's three, and the allocation lock loses the stem from its key, since two stems can now mint one name. The pen and both verbs spread to system and location; only a system generates, and a location's `:resetName` refuses with the missing fact named. No backfill: the default false is the right value for a row an operator already named. **Amended (#696, #691):** the component tier's two guards close too, its `:move` with the identical bucket comparison and its reclassify on the RESOLVED STEM rather than the classification id, because a component reaches its stem through a product and two products of one `component_type` mint the same name. **Amended (#706):** the system tier's matching residual closes the same way (two `system_type` rows inheriting one stem from a shared ancestor mint one name), so both tiers compare the resolved stem and the divergence between them is gone"
 ---
 
-- **Date:** 2026-08-10 | **Status:** Accepted | **Pages:** [core entities](/architecture/core-entities/),
-  [storage](/architecture/storage/), [glossary](/reference/glossary/)
+- **Date:** 2026-08-10 | **Status:** Accepted | **Pages:** [core entities](/concepts/fleet/core-entities/),
+  [storage](/developer/architecture/storage/), [glossary](/reference/glossary/)
 - **Decision (epic D3, ordinal suppression):** A generated **system** name suppresses the ordinal on
   the first of its stem in a placement bucket: a room's only boardroom is `boardroom` and the second
   is `boardroom-2`. The order dependence this buys is accepted rather than mitigated, and it is
   worth stating in full rather than in the abstract. Allocation is lowest-free
-  ([ADR-0097](#adr-0097-allocation-tests-the-name-it-would-mint-rather-than-reading-the-ordinal-it-stored)
+  ([ADR-0097](/developer/architecture/decisions/adr-0097/)
   preserved it), so **deleting `boardroom` while `boardroom-2` survives lets the next create take
   `boardroom` again**, and `boardroom-1` never exists at any point in that sequence. The same rule
   therefore yields different names for the same estate depending on the order it was built in. The
@@ -74,7 +74,7 @@ summary: "A generated **system** name suppresses the ordinal on the first of its
   may safely claim, while a row always has a name and somebody typed it.
 - **Decision (the system bare render stays unwired, and this is not an oversight):** Both halves of
   the compact render's substitution now exist for a system (`system_type.abbrev` from
-  [ADR-0096](#adr-0096-the-system_type-name-returns-as-the-coarse-space-taxonomy), and a stored
+  [ADR-0096](/developer/architecture/decisions/adr-0096/), and a stored
   ordinal from this slice), and `attachSystemPaths` still passes neither. `RenderBare` substitutes
   whenever it is given both, with no shape check, which is what makes
   [#654](https://github.com/hyperscaleav/omniglass/issues/654)'s guarantee structural for a
@@ -91,7 +91,7 @@ summary: "A generated **system** name suppresses the ordinal on the first of its
   REFUSED there rather than silently keeping the name and handing back the pen. And a `stem` edited
   on a shared `system_type` row is bounded by the estate rather than by a placement, so it does not
   cascade, which is
-  [ADR-0100](#adr-0100-a-label-cascades-where-the-blast-radius-is-a-placement-and-waits-for-the-verb-where-it-is-the-estate)'s
+  [ADR-0100](/developer/architecture/decisions/adr-0100/)'s
   line applied to the name side. The database agrees: `system.location_id` and `system.parent_id`
   are both `ON DELETE RESTRICT`, so no placement changes without one of these acts running.
 
@@ -144,7 +144,7 @@ summary: "A generated **system** name suppresses the ordinal on the first of its
   and the label only), but the API takes it and the generated CLI exposes it, so both defects were
   reachable by the paths the issues named.
 - **Consequence:** `Ordinal` joins the system label data map, widening
-  [ADR-0098](#adr-0098-a-label-rule-reads-what-an-entity-is-never-where-it-sits)'s closed map by one
+  [ADR-0098](/developer/architecture/decisions/adr-0098/)'s closed map by one
   key, and the shipped global system rule deliberately does not use it: for a suppressed first name
   the number and the name disagree, so whether a label says "Boardroom" or "Boardroom 1" is an
   authoring choice an operator makes, not a platform default.

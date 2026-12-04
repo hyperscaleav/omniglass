@@ -18,7 +18,7 @@ refs: [1132, 939, 1131]
   2. **One pipeline.** `run:demo` records the PR's demos of both kinds in the one record job (the
      PR's code, a read-only token), and the one publish job commits them to the PR's existing
      evidence ref, `refs/walkthroughs/pr-<n>`, under the existing 30-day prune
-     ([ADR-0149](#adr-0149-walkthrough-evidence-lives-on-per-pr-refs-its-pr-video-plays-through-jsdelivr-and-the-docs-commit-the-mp4)).
+     ([ADR-0149](/developer/architecture/decisions/adr-0149/)).
      It upserts **one comment** listing every demo: a terminal demo's GIF from the raw host,
      playing inline, with its MP4 linked through jsDelivr to scrub; a walkthrough as before. The
      workflow keeps honoring `run:walkthrough`, and the upsert finds the walkthrough comment's
@@ -54,7 +54,7 @@ refs: [1132, 939, 1131]
   `web/` or stack change, and recording every demo when a PR names none, are retired, and a nightly
   run on main re-records every demo instead. Each demo records on a runner of its own, and the
   publish job also writes each demo's clip into the PR body. See
-  [ADR-1180](#adr-1180-a-pr-records-only-the-demos-it-tags-carries-its-clip-in-its-body-and-main-re-records-every-demo-nightly).
+  [ADR-1180](/developer/architecture/decisions/adr-1180/).
 - **Amended (#1247):** a terminal demo's length budget is 180s, not two minutes, and one pacing
   rule holds each line a tape shows before its prompt returns (a tape writes no `Sleep`). See
-  [ADR-1247](#adr-1247-terminal-demos-are-paced-by-one-rule-and-a-terminal-demos-budget-is-180-seconds).
+  [ADR-1247](/developer/architecture/decisions/adr-1247/).

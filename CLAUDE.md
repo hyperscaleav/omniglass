@@ -3,10 +3,10 @@
 Open observability and control plane for AV/IT fleets, and a learning tool for monitoring
 itself. Single Go binary (run modes: server, outpost, migrate), BYO PostgreSQL. The
 architecture of record is the docs site under [docs/](docs/) (published at
-docs.omniglass.hyperscaleav.com), laid out by audience (#2153): Start here, Operator, Admin,
-Developer, Deployment, Architecture (badged, the architecture of record) and Reference
-(generated). The old pages sit under **Being rebuilt** and stay the reference until their
-section lands. Read [the model in one pass](docs/src/content/docs/start/the-model.md)
+docs.omniglass.hyperscaleav.com), read top to bottom from fundamentals to advanced (#3145):
+Getting Started, Core Concepts (the architecture of record for each concept), User Guide, Admin
+Guide, Deployment Guide, Developer Guide (with Architecture, the internals and the decision log)
+and Reference (generated). Read [the model in one pass](docs/src/content/docs/getting-started/the-model.md)
 before non-trivial changes.
 
 This repo is **public from the first commit** and built **one vertical slice per PR**.
@@ -17,31 +17,34 @@ Treat every change as portfolio-quality and externally visible.
 1. **API first.** The Go API (Huma structs) is the source of truth; OpenAPI 3.1 is
    generated from it, and the typed SPA client, the cobra CLI, and the YAML JSONSchema are
    generated from that (`make gen`). Routes are AIP-style with `:verb` custom methods; the
-   read side is the **views** BFF. [docs/contributing/api-first.md](docs/src/content/docs/contributing/api-first.md).
+   read side is the **views** BFF. [.claude/skills/contribute/references/api-first.md](.claude/skills/contribute/references/api-first.md).
 2. **Test first.** Build the test before the feature. A behavior change is incomplete
    without a test that failed before it and passes after; a bug fix starts with a
-   failing regression test. Full loop: [docs/contributing/test-driven.md](docs/src/content/docs/contributing/test-driven.md).
+   failing regression test. Full loop: [.claude/skills/contribute/references/test-driven.md](.claude/skills/contribute/references/test-driven.md).
 3. **Docs with everything.** A feature is not done until the docs that teach it ship in
-   the same PR, and **status moves with the code**: advance the rebuilt page's status badge to its new floor
-   (`Design`/`Partial`/`Built`), add the build-log entry, and log any divergence from a page's design in
-   the [decision log](docs/src/content/docs/architecture/decisions.md). Each log entry (and each
+   the same PR, and **a page describes only what is built** (ADR-3115): no status badge, no design
+   fence, no plan written as if built; a current limit a reader would hit is a `Limits today` bullet
+   linking its issue, deleted by the slice that lifts it. Log any divergence from a page in the
+   [decision log](docs/src/content/docs/developer/architecture/decisions.mdx). Each ADR (and each
    adversarial-review anti-pattern) is **its own file** in a fragment directory
-   (`docs/src/content/build-log/`, `docs/src/content/decisions/`), never an append to a shared page, so
-   PRs never conflict on them; an ADR takes the number of the issue it was decided under. A built capability behind a `Design` badge is drift. [docs/contributing/docs-with-everything.md](docs/src/content/docs/contributing/docs-with-everything.md).
+   (`docs/src/content/decisions/`), never an append to a shared page, so PRs never conflict on
+   them; an ADR takes the number of the issue it was decided under, renders as its own page
+   (`/architecture/decisions/adr-NNNN/`), and is cited by that page. There is no build log: the
+   release notes carry what shipped. [.claude/skills/contribute/references/docs-with-everything.md](.claude/skills/contribute/references/docs-with-everything.md).
 4. **Functional and pedagogical.** Omniglass is both a tool and a learning tool. Operator
    surfaces should also teach the concept they operate on, interactively, against real or
-   simulated data. [docs/contributing/learning-tool.md](docs/src/content/docs/contributing/learning-tool.md).
+   simulated data. [.claude/skills/contribute/references/learning-tool.md](.claude/skills/contribute/references/learning-tool.md).
 5. **Primitive first.** Build the reusable primitive, then consume it. Do not inline a
    one-off where a primitive belongs (the expression engine, the `ViewResult` contract, the
-   Storage Gateway, the cascade, the timer). [docs/contributing/primitive-first.md](docs/src/content/docs/contributing/primitive-first.md).
+   Storage Gateway, the cascade, the timer). [.claude/skills/contribute/references/primitive-first.md](.claude/skills/contribute/references/primitive-first.md).
 
 The UI is SolidJS + daisyUI 5 on Tailwind (Kobalte for interactive primitives), a generated
 typed client over the `ViewResult` renderer contract; learning surfaces render the real engine,
 not static diagrams.
-[docs/contributing/design-system.md](docs/src/content/docs/contributing/design-system.md). Authorization is
+[.claude/skills/assess-ui/references/design-system.md](.claude/skills/assess-ui/references/design-system.md). Authorization is
 two layers, both in the app: a `<resource>:<action>` permission checked on **every** route,
 and ABAC **scope** injected by the Storage Gateway on **every** applicable query. These are
-invariants, not conventions; see [identity and access](docs/src/content/docs/architecture/identity-access.md) and [storage](docs/src/content/docs/architecture/storage.md).
+invariants, not conventions; see [identity and access](docs/src/content/docs/concepts/access/identity-access.mdx) and [storage](docs/src/content/docs/developer/architecture/storage.md).
 
 ## Generate first
 
@@ -82,9 +85,9 @@ any merge. The environment risk is the point of the primitive.
 PR-only. Branch from `origin/main`, do the work in a git worktree under
 `.claude/worktrees/` (gitignored), push, open a PR. Never commit to `main`. A body of
 work executed as a feature loop rolls its slices up into one PR per approved definition
-instead of one per slice ([docs/contributing/feature-loops.md](docs/src/content/docs/contributing/feature-loops.md), ADR-0074).
+instead of one per slice ([.claude/skills/run-feature-loop/references/feature-loops.md](.claude/skills/run-feature-loop/references/feature-loops.md), ADR-0074).
 A scheduled autopilot session ships one thin slice per day unattended, with PR review as
-its approval gate ([docs/contributing/autopilot.md](docs/src/content/docs/contributing/autopilot.md), ADR-0138).
+its approval gate ([.claude/skills/autopilot/references/autopilot.md](.claude/skills/autopilot/references/autopilot.md), ADR-0138).
 
 ```bash
 git fetch origin main
@@ -97,14 +100,14 @@ cd .claude/worktrees/<type>+<short-name>
   enforces it and the release notes list it.
 - Squash-merge, through the merge queue: the architect queues a green PR and the queue reruns
   the required checks on top of `main` before it merges
-  ([release CI](docs/src/content/docs/contributing/release-ci.md#merging-through-the-queue)).
+  ([release CI](.claude/skills/contribute/references/release-ci.md#merging-through-the-queue)).
   Releases are cut from `main` by merging release-please's release PR; the PR titles' types set
   the version. No release branches and no backports: a fix ships in the next release.
 - Validate locally: `make test-short` to iterate, `make test` before the PR.
 - No `--no-verify` without explicit approval.
 
 The full lifecycle (define, build test-first, document, validate, review, ship-review) and the
-approval contract are [docs/contributing/slice-workflow.md](docs/src/content/docs/contributing/slice-workflow.md).
+approval contract are [.claude/skills/ship-slice/references/slice-workflow.md](.claude/skills/ship-slice/references/slice-workflow.md).
 
 **Every slice runs `/ship-slice` before its PR is proposed for merge: a required gate, not
 optional.** Build to PR-ready, then run `/ship-slice`; its emitted ship-review becomes the PR
@@ -128,18 +131,23 @@ Any label that runs automation is `run:<task>`. A ticket's body is the five-sect
 the dispatcher launches on (`### Goal`, `### Spec`, `### Acceptance criteria` with checkboxes,
 `### Out of scope`, `### Files likely touched`); the issue forms emit it, and the labels page
 has the shape. The full taxonomy is
-[docs/contributing/labels.md](docs/src/content/docs/contributing/labels.md).
+[.claude/skills/contribute/references/labels.md](.claude/skills/contribute/references/labels.md).
 
 The Project board (org project #1, "Omniglass") is the live status of the work. Agents move
 its Status only through `scripts/board.sh`, at the skills' fixed points (`add` to Backlog on
 filing, `set` In Progress on starting, `set` In Review when the PR opens; Done is GitHub's,
 on close), and never set Priority or the iteration: those are the architect's alone. See
-[the board](docs/src/content/docs/contributing/labels.md#the-board).
+[the board](.claude/skills/contribute/references/labels.md#the-board).
 
 ## House style
 
 - No em dashes in written artifacts; use commas, colons, periods, or parentheses.
 - Head-noun-last naming (`<qualifier>_<genus>`); match the [glossary](docs/src/content/docs/reference/glossary.md).
+- Docs labels (#3145): a section is a directory and a group a subdirectory, labelled by its name in
+  Title Case (`health-and-alarms` is Health and Alarms). A page's `title` is its sidebar label, a
+  sentence-case noun phrase (no leading "The", "A" or "Your", no question, no `sidebar.label`); a
+  catalog page is "<X> types"; a title appears once in a section; every section and group opens
+  with a page titled "Overview". `TestLabels` enforces it.
 - Any change that alters an operator-facing (UI) surface ships **live screenshots** in the PR
   body (driven against `make lab`, not mocked), per the PR template's Visual confirmation
   section. Host them with the `gh image` extension (`gh image <path>` auto-extracts the browser
@@ -173,7 +181,7 @@ Three buckets, never conflated:
   embedded YAML, authoritative via `ON CONFLICT DO UPDATE`; operator rows untouched. Narrow
   carve-out: a table with no operator write path whose leftover rows are not inert may
   reconcile-and-delete instead (`choice_alternate`, ADR-0087, and `reserved_key`, #1447); see
-  [storage](docs/src/content/docs/architecture/storage.md) before extending it to another table.
+  [storage](docs/src/content/docs/developer/architecture/storage.md) before extending it to another table.
 - **One-time data backfills** (dbmate): transforming existing operator data, run once.
 
 ## Skills
@@ -190,7 +198,7 @@ Procedural workflows live under [.claude/skills/](.claude/skills/). Invoke with
 - **`/autopilot`** - the unattended daily run (ADR-0138): reconcile the standing autopilot PRs,
   pick one thin slice (an in-progress loop, an approved definition, a priority bug, else a
   self-scoped cut), build it through the full gates, ship the PR, file everything found, report.
-  PR review is the architect's gate; see [docs/contributing/autopilot.md](docs/src/content/docs/contributing/autopilot.md).
+  PR review is the architect's gate; see [.claude/skills/autopilot/references/autopilot.md](.claude/skills/autopilot/references/autopilot.md).
 - **`/assess-ui`** - the visual gate for any operator-surface change: plan against the design
   system and the sibling surfaces, capture the state matrix against the real console, grade the
   rubric on the actual captures, iterate to clean, land the evidence in the PR.

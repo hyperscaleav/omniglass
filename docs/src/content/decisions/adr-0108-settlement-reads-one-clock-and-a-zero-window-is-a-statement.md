@@ -1,11 +1,11 @@
 ---
 title: "Settlement reads one clock, and a zero window is a statement of intent"
 date: 2026-08-12
-status: "Accepted"
+status: "Folded into [Commands](/concepts/telemetry/commands/)"
 summary: "Settlement's two timestamps come from **one clock, the database's**: a sample's `ts` is `default now()`, so the `now` a settle-check judges against is read with `select now()` inside the same transaction rather than from `time.Now()` in the server process. Two clocks on one comparison made the verdict a function of skew, and at `settle_window_seconds: 0` there is no margin to absorb it, so a command that genuinely failed could be reported `pending` and never settle on any deployment whose database is on another host. Separately, a **zero window is terminal by construction**, checked before any arithmetic: it is the documented way to say \"settle immediately\", a claim about intent rather than elapsed time, so no timestamp may make it pending. Stamping samples from Go was refused as the larger ripple (every telemetry `ts` defaults to `now()` and other readers rely on database ordering), and a tolerance was refused outright as the move that stops a test failing without stopping the behavior depending on skew. `Settle` stays pure and still takes `now`; what changed is who supplies it, at the cost of one round trip on each of the two settle paths. **Amended (#718):** \"a check in a later transaction reads a strictly later timestamp\" over-claims, since READ COMMITTED admits a concurrent issue committing after a settle-check began, so the delta can be negative; the verdict is unaffected (a negative delta is `pending`, and the zero case reads no timestamp), and the claim rather than the behaviour is what was corrected. **Extended (#719):** the same principle reaches the six history reads by a different mechanism and no round trip, since a read needs a BOUND rather than a value: the window travels as a duration and the query filters `ts >= now() - make_interval(...)`, so the instant is never named in Go"
 ---
 
-- **Date:** 2026-08-12 | **Status:** Accepted | **Pages:** [commands](/architecture/commands/)
+- **Date:** 2026-08-12 | **Status:** Folded into [Commands](/concepts/telemetry/commands/) | **Pages:** [commands](/concepts/telemetry/commands/)
 - **Context:** `Settle` compares a sample's `ts` against a `now` its caller supplies. Every `ts` on
   the telemetry tables is `timestamp with time zone default now()`, so that end of the comparison is
   written by **Postgres**, while `now` was `time.Now()` in the **server** process. Two clocks, one

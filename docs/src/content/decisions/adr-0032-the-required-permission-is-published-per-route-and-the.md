@@ -1,11 +1,11 @@
 ---
 title: "the required permission is published per route, and the permission universe is route-derived"
 date: 2026-07-17
-status: "Accepted"
+status: "Folded into [API](/developer/architecture/api/)"
 summary: "Every gated route stamps its required permission into the OpenAPI (`x-omniglass-permission`), so the permission universe is derived from the routes rather than a hand-kept catalog"
 ---
 
-- **Date:** 2026-07-17 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/), [API](/architecture/api/), [Access guide](/admin/access/)
+- **Date:** 2026-07-17 | **Status:** Folded into [API](/developer/architecture/api/) | **Pages:** [identity and access](/concepts/access/identity-access/), [API](/developer/architecture/api/), [Access guide](/admin-guide/access/roles/)
 - **Decision:** Every capability-gated route registers through one helper, `gated(op, tokens...)`,
   which sets the `authn` + `require` middleware (unchanged enforcement), stamps the operation with
   an `x-omniglass-permission` OpenAPI extension, and records the permission in an in-process

@@ -1,12 +1,12 @@
 ---
 title: "The cascade resolves through membership, and secrets carry no system band"
 date: 2026-07-21
-status: "Accepted"
+status: "Folded into [Cascade](/concepts/values/cascade/)"
 summary: "The cascade resolves through membership, and secrets carry no system band"
 ---
 
-- **Date:** 2026-07-21 | **Status:** Accepted | **Pages:** [cascade](/architecture/cascade/)
-- **Context:** [ADR-0051](#adr-0051-membership-is-the-attachment-and-a-role-is-what-it-does) made
+- **Date:** 2026-07-21 | **Status:** Folded into [Cascade](/concepts/values/cascade/) | **Pages:** [cascade](/concepts/values/cascade/)
+- **Context:** [ADR-0051](/developer/architecture/decisions/adr-0051/) made
   membership explicit but deliberately left resolution alone: the tag, variable, and secret cascades
   still seeded their system band from `component.system_id`, the write-once pointer. That left the
   pointer alive for one reason only, and left the "config differs per system" case unanswerable.
@@ -31,7 +31,7 @@ summary: "The cascade resolves through membership, and secrets carry no system b
   SQL that returns fewer rows: a system-owned tag would simply stop reaching its components, with no
   error and no 500, and the resolution blade would show the location winner as though the system band
   never had a candidate.
-- **Supersedes** [cascade](/architecture/cascade/)'s "the primary-system pointer is the single system
+- **Supersedes** [cascade](/concepts/values/cascade/)'s "the primary-system pointer is the single system
   chain that feeds the cascade", which described the mechanism when a pointer was the only binding
   available.
 - **Tracked under** epic [#324](https://github.com/hyperscaleav/omniglass/issues/324), slice

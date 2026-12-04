@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "Authorization is role + scope grants, not a per-principal allow-list"
 ---
 
-- **Date:** 2026-06-27 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/)
+- **Date:** 2026-06-27 | **Status:** Accepted | **Pages:** [identity and access](/concepts/access/identity-access/)
 - **Decision:** Authorization is built from additive `(role x scope)` grants, where a role is a capability
   set of `<resource>:<action>` permissions. An earlier sketch attached a per-principal **allow-list** of
   permitted actions directly.

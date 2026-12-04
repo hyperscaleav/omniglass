@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "Auth is a layer that gates a held session (#1049, the architect's ruling): each attempt runs dial, then the auth step (a driver's login dialog or a transport's own auth), then the arm, then `up`, and nothing borrows the connection before the step passes; its verdict is the existing `endpoint-authenticated` rung. A terminal refusal moves the session to `rejected` (amending ADR-0150's state set), which dials no more and fails polls and commands fast with no throwaway fallback, until the endpoint's session identity changes, an operator's audited `:retry` (gated by `endpoint:retry`) moves the retry counter in the connection fingerprint (ADR-0158), or the driver's slow re-probe comes due; an unrelated edit does nothing. Three silent hang-ups after the final secret are an `auth` refusal (the login budget). `session-reason` carries the reason as a property. One login dialog serves raw tcp, telnet and ssh keyboard-interactive"
 ---
 
-- **Date:** 2026-10-23 | **Status:** Accepted | **Pages:** [collection](/architecture/collection/), [nodes](/architecture/nodes/), [glossary](/reference/glossary/), [drivers](/admin/drivers/)
+- **Date:** 2026-10-23 | **Status:** Accepted | **Pages:** [collection](/concepts/collection/), [nodes](/architecture/nodes/), [glossary](/reference/glossary/), [drivers](/admin-guide/catalog/drivers/)
 - **Decision:** The architect's ruling, made in session on 2026-10-23 (#1049), applies the ladder
   the stateless probes climb (dialed, responds, authenticated) to held sessions:
   1. **Auth gates the session.** Every attempt runs dial, then the **auth step**, then the
@@ -23,13 +23,13 @@ summary: "Auth is a layer that gates a held session (#1049, the architect's ruli
      is written only to the wire: render faults name the reference, never the value, and text the
      component sends is scrubbed of the sends before it reaches an error or a reason.
   3. **`rejected` joins the state set** (amending ADR-0150's establishing, up, recovering, down).
-     A terminal refusal ([ADR-0156](#adr-0156-a-driver-declares-its-terminal-replies-and-a-transport-classifies-its-own-refusals))
+     A terminal refusal ([ADR-0156](/developer/architecture/decisions/adr-0156/))
      moves the session there at once, without spending the budget; it closes the connection and
      dials no more. Polls and commands over it fail fast with the refusal, and neither falls back
      to a throwaway connection (a command delivery is `session_only` when its driver declares a
      session or its transport has no stateless line).
   4. **Leaving `rejected`** (amended in this PR by the #1056 ruling). A session leaves `rejected`
-     only when its connection fingerprint changes ([ADR-0158](#adr-0158-one-connection-fingerprint-gates-every-connection-on-a-ladder-the-driver-declares)): the attached
+     only when its connection fingerprint changes ([ADR-0158](/developer/architecture/decisions/adr-0158/)): the attached
      secret rotated in the store, the address, port or transport, the driver's login or terminal
      declaration, a pin, or an operator's `POST /endpoints/{id}:retry` (gated by a new
      `endpoint:retry` action the operator role holds, audited), which moves an explicit

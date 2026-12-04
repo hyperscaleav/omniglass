@@ -1,11 +1,8 @@
 ---
-title: "Install"
+title: Installation
 description: "Download a prebuilt Omniglass binary for your OS and architecture, or run the container image."
 sidebar:
   order: 1
-  badge:
-    text: Partial
-    variant: note
 ---
 
 Omniglass ships as a single self-contained binary with the operator console compiled in, so
@@ -50,20 +47,20 @@ Gatekeeper quarantines a freshly downloaded binary. Clear the quarantine attribu
 xattr -d com.apple.quarantine omniglass
 ```
 
-:::design[Target design, tracked in #58]
-The macOS binaries are codesigned and notarized, so no quarantine step is needed.
-:::
-
 ## Run it
 
 The binary is the server, the collection outpost, and the CLI in one. To stand up the API and
 console you need Postgres and the same environment the image uses; see
 [Container image](/deployment/container-image/#running-it) for the `OMNIGLASS_DSN` and
 `migrate`/`server`/`bootstrap`/`token` flow, which is identical for the binary. To drive a
-running server from the command line, see [the CLI](/developer/cli/).
+running server from the command line, see [the CLI](/developer/integration/cli/).
 
 To try it first, with nothing to set up but Docker, run `omniglass lab run`: it brings up a working
 omniglass, its own Postgres and an edge outpost per site collecting from a simulated fleet, prints the console's
-address and the login, and removes it all on Ctrl-C. [Your first ten minutes](/start/first-ten-minutes/) walks through it.
+address and the login, and removes it all on Ctrl-C. [Your first ten minutes](/getting-started/first-ten-minutes/) walks through it.
 
 To run a simulated fleet beside an outpost, see [running a simulator](/deployment/simulator/).
+
+## Limits today
+
+- **macOS binaries are not notarized.** They are not codesigned or notarized, so clear the quarantine attribute on first run as above. Tracked in [#58](https://github.com/hyperscaleav/omniglass/issues/58).

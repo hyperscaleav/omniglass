@@ -6,9 +6,9 @@ summary: "Omniglass is its own OAuth 2.1 authorization server for MCP clients: d
 refs: [2048, 1179, 2047, 2073, 2074]
 ---
 
-- **Date:** 2026-11-16 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/#mcp-clients-sign-in-with-oauth-21), [connect an agent](/developer/agents/#sign-in-from-the-client)
+- **Date:** 2026-11-16 | **Status:** Accepted | **Pages:** [identity and access](/concepts/access/identity-access/#mcp-clients-sign-in-with-oauth-21), [connect an agent](/developer/integration/agents/#sign-in-from-the-client)
 - **Decision:** (#2048, ruled 2026-11-16, completing the OAuth item of
-  [ADR-1179](#adr-1179-an-agent-token-is-a-token-type-on-its-persons-credential-and-never-reveals).)
+  [ADR-1179](/developer/architecture/decisions/adr-1179/).)
   1. **The server is its own authorization server.** `/mcp` answers a missing or bad token with a
      challenge naming its protected-resource metadata; that names the server's own issuer, whose
      metadata lists the register, authorize and token endpoints. No external identity provider.
@@ -33,7 +33,7 @@ refs: [2048, 1179, 2047, 2073, 2074]
   connect one from the client with a browser approval and never handle the token.
 - **Limits:**
   - No refresh token at first: after 30 days the client signed the person in again. Refresh shipped in
-    [ADR-2073](#adr-2073-an-oauth-client-refreshes-a-one-hour-token-with-a-rotating-refresh-token).
+    [ADR-2073](/developer/architecture/decisions/adr-2073/).
   - No client ID metadata documents; a client registers dynamically (#2074).
   - Registration is open, so anyone reaching the server can create a client row; it grants nothing
     until a signed-in person approves it, and the row is pruned if nobody does.

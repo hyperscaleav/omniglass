@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "A standard may declare a room map: one validated jsonb value (aspect + normalized 1-based role positions) on `standard`, display-only, rendered by every conforming system's Map tab; JSON null clears; the visual editor stays out of v1"
 ---
 
-- **Date:** 2026-08-20 | **Status:** Accepted | **Pages:** [storage](/architecture/storage/), [ui](/architecture/ui/)
+- **Date:** 2026-08-20 | **Status:** Accepted | **Pages:** [storage](/developer/architecture/storage/), [ui](/developer/architecture/ui/)
 - **Decision:** A standard may declare a room map: one jsonb value (`map` on `standard`)
   holding an aspect ratio and one normalized position per role position (`{role, position,
   x, y}`, coordinates in [0, 1], positions 1-based to match `position_labels`). Data, not

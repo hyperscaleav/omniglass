@@ -6,8 +6,8 @@ summary: "`POST /components` accepts a `system` and INSERTS that system's primar
 ---
 
 - **Date:** 2026-08-12 | **Status:** Accepted | **Pages:**
-  [identity and access](/architecture/identity-access/), [API](/architecture/api/),
-  [core entities](/architecture/core-entities/)
+  [identity and access](/concepts/access/identity-access/), [API](/developer/architecture/api/),
+  [core entities](/concepts/fleet/core-entities/)
 - **Context:** `POST /components` accepts a `system` reference, and what it does with it is insert the
   component's **primary membership** into `system_member`. That is the same row
   `PUT /systems/{name}/members/{component}` writes, and that route is gated on the `system:update`
@@ -71,7 +71,7 @@ summary: "`POST /components` accepts a `system` and INSERTS that system's primar
   nothing either, since that caller can read the row.
 - **What this does NOT change:** the LOCATION reference on the same create still resolves in
   `location:read`, because a location is read and rendered into the label rather than written
-  ([ADR-0100](#adr-0100-a-label-cascades-where-the-blast-radius-is-a-placement-and-waits-for-the-verb-where-it-is-the-estate),
+  ([ADR-0100](/developer/architecture/decisions/adr-0100/),
   #700). The two references are deliberately not symmetric: what decides the action a placement
   reference resolves for is what the write DOES with it.
 

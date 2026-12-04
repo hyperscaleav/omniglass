@@ -10,7 +10,7 @@ refs: [859, 857, 138]
 - **Decision:** (#859, the architect's ruling.) The autopilot never enables auto-merge and never
   merges. It opens the PR, watches CI and reviews, and reports; the architect's merge accepts the
   slice and a close vetoes it, as
-  [ADR-0138](#adr-0138-the-autopilot-ships-a-daily-slice-and-pr-review-is-its-approval-gate) set out.
+  [ADR-0138](/developer/architecture/decisions/adr-0138/) set out.
 - **Context:** The skill's step armed auto-merge on the theory that a required approving review
   would make the architect's approval the last click. On a `main` with no review requirement it
   merged #857 at once. Requiring one approval does not fix it here: the agents open PRs with the

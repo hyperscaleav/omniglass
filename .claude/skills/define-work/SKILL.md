@@ -18,7 +18,7 @@ architect's comment on it. Until that comment exists: no sub-issues, no branch, 
 
 Same shape either way; an epic is just the plural case. If the work is a single small
 slice with no sub-structure, skip this skill and file a normal feature issue per the
-[slice workflow](../../../docs/src/content/docs/contributing/slice-workflow.md).
+[slice workflow](../ship-slice/references/slice-workflow.md).
 
 ## The shape (every section, in this order)
 
@@ -62,6 +62,6 @@ Then state plainly that the issue awaits the architect's approval comment, and s
 approval lands, `/run-feature-loop` takes over.
 
 The board moves only through `scripts/board.sh`, never through a hand-typed field or option
-id ([the board](../../../docs/src/content/docs/contributing/labels.md#the-board)). Where the
+id ([the board](../contribute/references/labels.md#the-board)). Where the
 script cannot run (no `gh`, or a token without the `project` scope; it says which), name the
 missed move in your report rather than dropping it.

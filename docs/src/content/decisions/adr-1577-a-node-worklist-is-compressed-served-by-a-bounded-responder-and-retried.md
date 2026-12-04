@@ -1,12 +1,12 @@
 ---
 title: "A node's worklist is compressed, served by a bounded responder, and retried without exiting"
 date: 2026-11-08
-status: "Accepted; the first-pull heartbeat amended by [ADR-1882](#adr-1882-a-node-heartbeats-and-counts-its-pulls-before-its-first-worklist)"
+status: "Accepted; the first-pull heartbeat amended by [ADR-1882](/developer/architecture/decisions/adr-1882/)"
 summary: "Accepted, narrowed from the proposal: tunes, not a rebuild. The node pulls on its own jittered interval apart from the heartbeat, retries a missed pull with jittered backoff and never exits on one, and keeps its last worklist; the server gzips a reply past 64 KB and answers pulls from a pool of 8 workers held under the database pool, dropping a pull whose node's deadline has passed. Paging, the set-based reads and the materialized worklist are their own tickets; raising max_payload stays rejected."
 refs: [1577, 1571, 1556, 529, 1583, 1581, 1584, 1586, 1250]
 ---
 
-- **Date:** 2026-11-08 | **Status:** Accepted; the first-pull heartbeat amended by [ADR-1882](#adr-1882-a-node-heartbeats-and-counts-its-pulls-before-its-first-worklist) | **Pages:** [nodes](/architecture/nodes/), [messaging](/architecture/messaging/), [scaling](/architecture/scaling/)
+- **Date:** 2026-11-08 | **Status:** Accepted; the first-pull heartbeat amended by [ADR-1882](/developer/architecture/decisions/adr-1882/) | **Pages:** [nodes](/architecture/nodes/), [messaging](/developer/architecture/messaging/), [scaling](/developer/architecture/scaling/)
 - **Decision:** (the architect's option 1, narrowed: the 1,000-system lab is reached with tunes,
   so this is tunes, not a rebuild.)
   1. **The node never exits on a pull.** The first pull and every later one retry with jittered
@@ -56,7 +56,7 @@ refs: [1577, 1571, 1556, 529, 1583, 1581, 1584, 1586, 1250]
     and a queue group's members each run their callbacks serially, so a pull assigned behind
     HQ's waits out HQ's build while another member sits idle. One server holds the subscription,
     as before, so the control-plane consumers stay singletons by construction
-    ([scaling](/architecture/scaling/)).
+    ([scaling](/developer/architecture/scaling/)).
   - *A zero interval pulls at the heartbeat's.* `node.Config.WorklistEvery` left at zero pulls
     as often as the node heartbeats, the behavior before this decision, as a zero `ProbeEvery`
     probes on every tick. `node run` always sets it (default 30 s). The lab's cadence pulls every
@@ -171,7 +171,7 @@ refs: [1577, 1571, 1556, 529, 1583, 1581, 1584, 1586, 1250]
     *Node reconnect:* one bucket read, or "unchanged" when it names its current revision.
   - *Consistency:* each node is materialized in one snapshot, better than today. A write
     during materialization marks the node again, so another pass follows. With a second
-    server, marks drain as the calc marks do ([ADR-0148](#adr-0148-calc-rules-run-on-a-durable-pending-set-and-a-server-tick-not-a-jetstream-consumer)),
+    server, marks drain as the calc marks do ([ADR-0148](/developer/architecture/decisions/adr-0148/)),
     and the bucket write checks the revision it read.
   - *Operations:* no extra service: the bucket is in the embedded JetStream the server
     already runs, about 14 MB at 1,000 systems with one revision kept. A key-value value is a

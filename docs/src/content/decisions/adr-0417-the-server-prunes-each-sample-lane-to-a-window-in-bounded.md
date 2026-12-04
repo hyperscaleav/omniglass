@@ -1,12 +1,12 @@
 ---
 title: "The server prunes each sample lane to a window, in bounded chunks"
 date: 2026-10-28
-status: "Accepted"
+status: "Folded into [Storage](/developer/architecture/storage/)"
 summary: "The server prunes metric and property samples, and log lines by severity band, to a window each. The windows are install-wide settings in a platform-domain, client-visible retention namespace (metric 14 days, property 90, trend 730 for #1276; 1 to 36,500 days), not cascade-resolved. A pass runs at start in bus.Server beside the receipt prune, then hourly, or a minute later while a lane is behind. It deletes in chunks, each owner arc its own statement. Beyond ADR-0080's floor (never declared, never a series' latest) it keeps a command's lineage rows, and it treats a row as latest under both reader orders (ts then id, and id). The newer-row check is a limited scalar subquery, so it stays a per-row index search on every arc; that adds metric_arc_owner_idx. PruneSamples is rewritten from a whole-table ranking to cutoff-first. A metric or property type can keep its own window (retention_days), set by a setRetention custom method that works on official types"
 refs: [417, 1265, 591, 419, 420, 1276, 801]
 ---
 
-- **Date:** 2026-10-28 | **Status:** Accepted | **Pages:** [storage](/architecture/storage/), [settings](/architecture/settings/), [platform settings](/admin/settings/)
+- **Date:** 2026-10-28 | **Status:** Folded into [Storage](/developer/architecture/storage/) | **Pages:** [storage](/developer/architecture/storage/), [settings](/concepts/values/settings/), [platform settings](/admin-guide/values/settings/)
 - **Decision:** (#417, the first of its three PRs, ruled 2026-10-28.)
   1. **One window per sample lane, install-wide.**
      - A platform-domain `retention` settings namespace holds `metric_days` (14), `property_days` (90) and `trend_days` (730, read once hourly trends exist, #1276).

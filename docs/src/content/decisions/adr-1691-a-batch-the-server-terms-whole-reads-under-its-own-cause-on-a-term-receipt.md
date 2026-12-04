@@ -1,12 +1,12 @@
 ---
 title: "A batch the server Terms whole reads under its own cause on a Term receipt"
 date: 2026-11-10
-status: Accepted
+status: "Folded into [Messaging](/developer/architecture/messaging/)"
 summary: "Accepted: a batch the consumer Terms whole records a Term receipt, its ledger with every declared item under the cause (refused-owner, refused-task, refused-batch, refused-metadata, abandoned), each loss. The receipt is marked termed: a later copy of the batch that lands replaces it, a Term never overwrites a receipt, and the closed loop's receipt count skips it. An undecodable batch records nothing and stays missing, since its ledger cannot be read."
 refs: [1691, 1641, 1639, 1659]
 ---
 
-- **Date:** 2026-11-10 | **Status:** Accepted | **Pages:** [messaging](/architecture/messaging/), [storage](/architecture/storage/), [lab](/developer/lab/)
+- **Date:** 2026-11-10 | **Status:** Folded into [Messaging](/developer/architecture/messaging/) | **Pages:** [messaging](/developer/architecture/messaging/), [storage](/developer/architecture/storage/), [lab](/developer/contributing/lab/)
 - **Decision:**
   1. **One outcome per Term path, each loss.** An owner asserted on the node lane reads
      `refused-owner`, task rows outside the groups `refused-task`, a batch the gateway refused whole
