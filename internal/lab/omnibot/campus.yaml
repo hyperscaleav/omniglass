@@ -1,0 +1,36 @@
+# The campus scene's omnibot (#3052): a recorded model the server of a lab
+# carrying the campus scene plays in place of a live one, by position in each
+# run, so every run goes the same way. Its first prompt reads the main campus's
+# first lecture hall's projector (main-auditorium-1-projection-1, placed from
+# the learner's 20 systems up), the one the scene faults, and reports what it
+# found. The recording answers only the prompts it names (#2443).
+prompt: Why is the engineering lecture hall's projector down?
+turns:
+  - tool_calls:
+      - name: get-component
+        arguments: {name: main-auditorium-1-projection-1}
+  - tool_calls:
+      - name: list-component-alarms
+        arguments: {name: main-auditorium-1-projection-1}
+      - name: get-component-reachability
+        arguments: {name: main-auditorium-1-projection-1}
+  - text: &assessment >-
+      The lecture hall's projector raised a reachability alarm before the first
+      class and answers no poll, so the fault is the path to it, not the
+      projector's own state: check its network link at the lectern. It is past
+      its end of life, so this is a good moment to plan its refresh. I changed
+      nothing.
+conversations:
+  # The triage-alarm skill's run (#2163): read the component, its alarms and
+  # its reachability, then assess, changing nothing.
+  - match: "# Triage an alarm"
+    turns:
+      - tool_calls:
+          - name: get-component
+            arguments: {name: main-auditorium-1-projection-1}
+          - name: list-component-alarms
+            arguments: {name: main-auditorium-1-projection-1}
+      - tool_calls:
+          - name: get-component-reachability
+            arguments: {name: main-auditorium-1-projection-1}
+      - text: *assessment

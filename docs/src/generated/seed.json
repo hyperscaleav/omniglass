@@ -2827,15 +2827,88 @@
    "kind": "standard_template",
    "name": "classroom",
    "label": "Classroom",
-   "description": "The light teaching space: a display, an instructor microphone and touch control.",
+   "description": "The general-purpose teaching space, built either of two ways: a flat panel, or a projection chain (a projector, a lectern gooseneck microphone, ceiling speakers on an amplifier, a presentation switcher and a control processor). A choice, so only one alternate need be staffed; every classroom has an instructor microphone and touch control.",
    "standard": {
+    "choices": [
+     {
+      "name": "presentation",
+      "label": "Presentation",
+      "alternates": [
+       {
+        "name": "flat-panel",
+        "label": "Flat Panel"
+       },
+       {
+        "name": "projection",
+        "label": "Projection"
+       }
+      ]
+     }
+    ],
     "slots": [
      {
       "name": "class-display",
       "label": "Main Display",
       "accepted_types": [
        "display"
-      ]
+      ],
+      "choice": "presentation",
+      "alternate": "flat-panel"
+     },
+     {
+      "name": "projection",
+      "label": "Projector",
+      "accepted_types": [
+       "projector"
+      ],
+      "choice": "presentation",
+      "alternate": "projection"
+     },
+     {
+      "name": "podium-mic",
+      "label": "Lectern Microphone",
+      "accepted_types": [
+       "gooseneck-mic"
+      ],
+      "choice": "presentation",
+      "alternate": "projection"
+     },
+     {
+      "name": "speakers",
+      "label": "Ceiling Speakers",
+      "quorum": 2,
+      "accepted_types": [
+       "speaker"
+      ],
+      "choice": "presentation",
+      "alternate": "projection"
+     },
+     {
+      "name": "amplifier",
+      "label": "Amplifier",
+      "accepted_types": [
+       "amplifier"
+      ],
+      "choice": "presentation",
+      "alternate": "projection"
+     },
+     {
+      "name": "video-switcher",
+      "label": "Presentation Switcher",
+      "accepted_types": [
+       "presentation-switcher"
+      ],
+      "choice": "presentation",
+      "alternate": "projection"
+     },
+     {
+      "name": "control-system",
+      "label": "Control System",
+      "accepted_types": [
+       "control-processor"
+      ],
+      "choice": "presentation",
+      "alternate": "projection"
      },
      {
       "name": "instructor-mic",
@@ -2868,6 +2941,48 @@
        "position": 1,
        "x": 0.5,
        "y": 0.07
+      },
+      {
+       "slot": "projection",
+       "position": 1,
+       "x": 0.5,
+       "y": 0.45
+      },
+      {
+       "slot": "podium-mic",
+       "position": 1,
+       "x": 0.2,
+       "y": 0.2
+      },
+      {
+       "slot": "speakers",
+       "position": 1,
+       "x": 0.3,
+       "y": 0.55
+      },
+      {
+       "slot": "speakers",
+       "position": 2,
+       "x": 0.7,
+       "y": 0.55
+      },
+      {
+       "slot": "amplifier",
+       "position": 1,
+       "x": 0.86,
+       "y": 0.9
+      },
+      {
+       "slot": "video-switcher",
+       "position": 1,
+       "x": 0.74,
+       "y": 0.9
+      },
+      {
+       "slot": "control-system",
+       "position": 1,
+       "x": 0.62,
+       "y": 0.9
       },
       {
        "slot": "instructor-mic",
@@ -3266,6 +3381,141 @@
   },
   {
    "kind": "standard_template",
+   "name": "medium-classroom",
+   "label": "Medium Classroom",
+   "description": "The classroom's projection tier, about thirty to a hundred seats: a projector, a lectern gooseneck and a wireless lav for voice lift, ceiling speakers on an amplifier, a presentation switcher, a control processor and touch control. Create Classroom from its template first.",
+   "standard": {
+    "parent": "classroom",
+    "slots": [
+     {
+      "name": "projection",
+      "label": "Projector",
+      "accepted_types": [
+       "projector"
+      ]
+     },
+     {
+      "name": "podium-mic",
+      "label": "Lectern Microphone",
+      "accepted_types": [
+       "gooseneck-mic"
+      ]
+     },
+     {
+      "name": "instructor-mic",
+      "label": "Instructor Microphone",
+      "accepted_types": [
+       "wireless-mic"
+      ]
+     },
+     {
+      "name": "speakers",
+      "label": "Ceiling Speakers",
+      "quorum": 2,
+      "accepted_types": [
+       "speaker"
+      ]
+     },
+     {
+      "name": "amplifier",
+      "label": "Amplifier",
+      "accepted_types": [
+       "amplifier"
+      ]
+     },
+     {
+      "name": "video-switcher",
+      "label": "Presentation Switcher",
+      "accepted_types": [
+       "presentation-switcher"
+      ]
+     },
+     {
+      "name": "control-system",
+      "label": "Control System",
+      "accepted_types": [
+       "control-processor"
+      ]
+     },
+     {
+      "name": "touch-control",
+      "label": "Touch Control",
+      "accepted_types": [
+       "touch-panel"
+      ]
+     }
+    ],
+    "metrics": [
+     {
+      "name": "room-temperature"
+     },
+     {
+      "name": "occupancy-count"
+     }
+    ],
+    "map": {
+     "aspect": 1.5,
+     "positions": [
+      {
+       "slot": "projection",
+       "position": 1,
+       "x": 0.5,
+       "y": 0.45
+      },
+      {
+       "slot": "podium-mic",
+       "position": 1,
+       "x": 0.2,
+       "y": 0.2
+      },
+      {
+       "slot": "instructor-mic",
+       "position": 1,
+       "x": 0.5,
+       "y": 0.3
+      },
+      {
+       "slot": "speakers",
+       "position": 1,
+       "x": 0.3,
+       "y": 0.55
+      },
+      {
+       "slot": "speakers",
+       "position": 2,
+       "x": 0.7,
+       "y": 0.55
+      },
+      {
+       "slot": "amplifier",
+       "position": 1,
+       "x": 0.86,
+       "y": 0.9
+      },
+      {
+       "slot": "video-switcher",
+       "position": 1,
+       "x": 0.74,
+       "y": 0.9
+      },
+      {
+       "slot": "control-system",
+       "position": 1,
+       "x": 0.62,
+       "y": 0.9
+      },
+      {
+       "slot": "touch-control",
+       "position": 1,
+       "x": 0.14,
+       "y": 0.6
+      }
+     ]
+    }
+   }
+  },
+  {
+   "kind": "standard_template",
    "name": "meeting-room",
    "label": "Meeting Room",
    "description": "A meeting space's full chain: a video bar at the front, a main display, touch control and a scheduling panel. The parent of the sized variants, with no display pinned.",
@@ -3593,6 +3843,56 @@
       "name": "occupancy-count"
      }
     ]
+   }
+  },
+  {
+   "kind": "standard_template",
+   "name": "small-classroom",
+   "label": "Small Classroom",
+   "description": "The classroom's flat-panel tier, up to about thirty seats: a large flat panel and touch control, the panel's own audio, no voice lift. Create Classroom from its template first.",
+   "standard": {
+    "parent": "classroom",
+    "slots": [
+     {
+      "name": "class-display",
+      "label": "Main Display",
+      "accepted_types": [
+       "display"
+      ]
+     },
+     {
+      "name": "touch-control",
+      "label": "Touch Control",
+      "accepted_types": [
+       "touch-panel"
+      ]
+     }
+    ],
+    "metrics": [
+     {
+      "name": "room-temperature"
+     },
+     {
+      "name": "occupancy-count"
+     }
+    ],
+    "map": {
+     "aspect": 1.3,
+     "positions": [
+      {
+       "slot": "class-display",
+       "position": 1,
+       "x": 0.5,
+       "y": 0.07
+      },
+      {
+       "slot": "touch-control",
+       "position": 1,
+       "x": 0.14,
+       "y": 0.6
+      }
+     ]
+    }
    }
   },
   {

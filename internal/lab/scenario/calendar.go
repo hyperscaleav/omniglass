@@ -17,9 +17,78 @@ import (
 // from these and a seed (sim/calendar), never written out, so every process
 // computes the same one.
 type Calendar struct {
-	Meetings Meetings `yaml:"meetings"`
-	Problems Problems `yaml:"problems"`
-	Line     int      `yaml:"-"`
+	// Timetables are the class timetables the scenario declares (#3052), by
+	// name: a standard's meetings name one to book by period.
+	Timetables Timetables `yaml:"timetables"`
+	Meetings   Meetings   `yaml:"meetings"`
+	Problems   Problems   `yaml:"problems"`
+	Line       int        `yaml:"-"`
+}
+
+// Timetables are the declared timetables, in the order written.
+type Timetables []NamedTimetable
+
+// NamedTimetable is one declared timetable, its name and the line it was
+// written on.
+type NamedTimetable struct {
+	Name      Ref
+	Timetable calendar.Timetable
+	Line      int
+}
+
+var (
+	timetableKeys = []string{"blocks", "terms", "breaks"}
+	blockKeys     = []string{"days", "first", "minutes", "passing", "periods"}
+	termKeys      = []string{"name", "first", "last"}
+	breakKeys     = []string{"name", "from", "to"}
+)
+
+// UnmarshalYAML reads a mapping of timetable name to its blocks, terms and
+// breaks, in order, refusing a key it does not know at any depth.
+func (ts *Timetables) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind != yaml.MappingNode {
+		return fmt.Errorf("line %d: calendar.timetables wants a mapping of name to timetable, got a %s", n.Line, nodeKind(n))
+	}
+	out := make(Timetables, 0, len(n.Content)/2)
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		k, v := n.Content[i], n.Content[i+1]
+		nt := NamedTimetable{Name: Ref{Name: k.Value, Line: k.Line}, Line: k.Line}
+		field := "calendar.timetables." + k.Value
+		if err := decodeKnown(v, &nt.Timetable, timetableKeys...); err != nil {
+			return fmt.Errorf("%s: %w", field, err)
+		}
+		for _, nested := range []struct {
+			key  string
+			keys []string
+		}{{"blocks", blockKeys}, {"terms", termKeys}, {"breaks", breakKeys}} {
+			list := mapValue(v, nested.key)
+			if list == nil {
+				continue
+			}
+			for j, item := range list.Content {
+				if err := knownKeys(item, nested.keys); err != nil {
+					return fmt.Errorf("%s.%s[%d]: %w", field, nested.key, j, err)
+				}
+			}
+		}
+		out = append(out, nt)
+	}
+	*ts = out
+	return nil
+}
+
+// timetable is the declared timetable of that name.
+func (m *Manifest) timetable(name string) (*calendar.Timetable, bool) {
+	if m == nil || m.Calendar == nil {
+		return nil, false
+	}
+	for _, nt := range m.Calendar.Timetables {
+		if nt.Name.Name == name {
+			t := nt.Timetable
+			return &t, true
+		}
+	}
+	return nil, false
 }
 
 // Problems are the scripted problems, in the order written.
@@ -36,24 +105,26 @@ type ScriptedProblem struct {
 type Meetings []StandardMeetings
 
 // StandardMeetings is one standard's meeting knobs and the line they were
-// written on.
+// written on, and the timetable they book by, by name (#3052), when they
+// book by period.
 type StandardMeetings struct {
-	Standard Ref
-	Knobs    calendar.Knobs
-	Line     int
+	Standard  Ref
+	Knobs     calendar.Knobs
+	Timetable Ref
+	Line      int
 }
 
 // UnmarshalYAML decodes a calendar block, refusing a key it does not know.
 func (c *Calendar) UnmarshalYAML(n *yaml.Node) error {
 	type plain Calendar
-	if err := decodeKnown(n, (*plain)(c), "meetings", "problems"); err != nil {
+	if err := decodeKnown(n, (*plain)(c), "timetables", "meetings", "problems"); err != nil {
 		return err
 	}
 	c.Line = n.Line
 	return nil
 }
 
-var meetingKnobKeys = []string{"booking_rate", "slot_mix", "no_show_rate", "ended_early_rate", "ended_late_rate", "attendance", "walk_in_rate", "hours", "recording_rate", "wake_lead_seconds", "cooldown_seconds", "recording_tail_seconds", "sharing"}
+var meetingKnobKeys = []string{"booking_rate", "slot_mix", "no_show_rate", "ended_early_rate", "ended_late_rate", "attendance", "walk_in_rate", "hours", "recording_rate", "wake_lead_seconds", "cooldown_seconds", "recording_tail_seconds", "sharing", "timetable"}
 
 var sharingKeys = []string{"min_minutes", "parts", "from_part", "to_part"}
 
@@ -69,6 +140,14 @@ func (ms *Meetings) UnmarshalYAML(n *yaml.Node) error {
 		sm := StandardMeetings{Standard: Ref{Name: k.Value, Line: k.Line}, Line: k.Line}
 		if err := decodeKnown(v, &sm.Knobs, meetingKnobKeys...); err != nil {
 			return fmt.Errorf("calendar.meetings.%s: %w", k.Value, err)
+		}
+		if tt := mapValue(v, "timetable"); tt != nil {
+			// A timetable is declared once under calendar.timetables and named
+			// here, never written inline.
+			if tt.Kind != yaml.ScalarNode {
+				return fmt.Errorf("calendar.meetings.%s.timetable: line %d: name a timetable declared under calendar.timetables, not a %s", k.Value, tt.Line, nodeKind(tt))
+			}
+			sm.Timetable = Ref{Name: tt.Value, Line: tt.Line}
 		}
 		if sh := mapValue(v, "sharing"); sh != nil {
 			if err := knownKeys(sh, sharingKeys); err != nil {
@@ -161,17 +240,28 @@ func (m *Manifest) ScriptedProblems() []calendar.ProblemSpec {
 	return out
 }
 
-// MeetingKnobs is the meeting knobs the scenario declares for a standard.
+// MeetingKnobs is the meeting knobs the scenario declares for a standard,
+// carrying the timetable they name (#3052), the manifest's own copy of it.
 func (m *Manifest) MeetingKnobs(standard string) (calendar.Knobs, bool) {
 	if m == nil || m.Calendar == nil {
 		return calendar.Knobs{}, false
 	}
 	for _, sm := range m.Calendar.Meetings {
 		if sm.Standard.Name == standard {
-			return sm.Knobs, true
+			return m.knobsOf(sm), true
 		}
 	}
 	return calendar.Knobs{}, false
+}
+
+// knobsOf is a standard's knobs with the timetable they name, nil when they
+// name none (or one the manifest does not declare, which Validate refuses).
+func (m *Manifest) knobsOf(sm StandardMeetings) calendar.Knobs {
+	k := sm.Knobs
+	if sm.Timetable.Name != "" {
+		k.Timetable, _ = m.timetable(sm.Timetable.Name)
+	}
+	return k
 }
 
 func checkCalendar(m *Manifest) []Problem {
@@ -183,10 +273,26 @@ func checkCalendar(m *Manifest) []Problem {
 	for _, s := range m.Standards {
 		standards[s.Name.Name] = true
 	}
+	tables := map[string]int{}
+	for _, nt := range m.Calendar.Timetables {
+		field := "calendar.timetables." + nt.Name.Name
+		switch {
+		case !legalName(nt.Name.Name):
+			probs = append(probs, Problem{Line: nt.Line, Message: fmt.Sprintf("%s: %q is not a name (lowercase letters, digits and dashes)", field, nt.Name.Name)})
+		case tables[nt.Name.Name] != 0:
+			probs = append(probs, Problem{Line: nt.Line, Message: fmt.Sprintf("%s: the timetable is declared twice (first on line %d)", field, tables[nt.Name.Name])})
+		default:
+			tables[nt.Name.Name] = nt.Line
+		}
+	}
 	seen := map[string]int{}
 	for _, sm := range m.Calendar.Meetings {
 		name := sm.Standard.Name
 		field := "calendar.meetings." + name
+		if tt := sm.Timetable.Name; tt != "" && tables[tt] == 0 {
+			probs = append(probs, Problem{Line: sm.Timetable.Line, Message: fmt.Sprintf("%s.timetable: %q names no timetable under calendar.timetables", field, tt)})
+			continue
+		}
 		if !standards[name] {
 			probs = append(probs, Problem{Line: sm.Line, Message: fmt.Sprintf("%s: %q is no standard of this scenario", field, name)})
 			continue
@@ -196,7 +302,7 @@ func checkCalendar(m *Manifest) []Problem {
 			continue
 		}
 		seen[name] = sm.Line
-		if err := sm.Knobs.Validate(); err != nil {
+		if err := m.knobsOf(sm).Validate(); err != nil {
 			probs = append(probs, Problem{Line: sm.Line, Message: fmt.Sprintf("%s.%v", field, err)})
 		}
 	}

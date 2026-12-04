@@ -126,6 +126,41 @@ func TestLabRunScenarioPlan(t *testing.T) {
 	}
 }
 
+// The university's --plan (#3052) resolves at the learner's size with no
+// --systems (the main campus, a satellite and a station, with its own campus
+// scene) and at 1,000,
+// printing its refresh wave; another scenario's scene is refused.
+func TestLabRunUniversityPlan(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"--scenario", "university", "--plan"}, []string{"scenario university (University): 20 systems", "across 3 sites", "REFRESH WAVE", "main ", "satellite-01", "station-01"}},
+		{[]string{"--scenario", "university", "--systems", "1000", "--plan"}, []string{"1000 systems", "across 9 sites", "satellite-04", "station-04", "REFRESH WAVE"}},
+	} {
+		var out strings.Builder
+		root := newRoot("test", "")
+		root.SetOut(&out)
+		root.SetErr(&out)
+		root.SetArgs(append([]string{"lab", "run"}, tc.args...))
+		if err := root.Execute(); err != nil {
+			t.Fatalf("lab run %v: %v", tc.args, err)
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("lab run %v: the plan lacks %q:\n%s", tc.args, want, out.String())
+			}
+		}
+	}
+	root := newRoot("test", "")
+	root.SetOut(&strings.Builder{})
+	root.SetErr(&strings.Builder{})
+	root.SetArgs([]string{"lab", "run", "--scenario", "university", "--scene", "training", "--plan"})
+	if err := root.Execute(); err == nil || !strings.Contains(err.Error(), "layers onto the corporate scenario") {
+		t.Errorf("the training scene on the university: %v, want a refusal", err)
+	}
+}
+
 // The forced host memory a scale lab plans against reads as binary sizes.
 func TestParseByteSizeReadsBinarySuffixes(t *testing.T) {
 	for in, want := range map[string]int64{
@@ -167,14 +202,14 @@ func TestLabRunScenarioRefusals(t *testing.T) {
 		{[]string{"--scenario", "degraded"}, `unknown scenario "degraded"`},
 		{[]string{"--scenario", "storm"}, `unknown scenario "storm"`},
 		{[]string{"--scenario", "empty", "--scene", "training"}, "--scene layers a scene onto a scale lab scenario's world"},
-		{[]string{"--scenario", "corporate", "--systems", "20", "--scene", "nope"}, `no scene of that name: "nope" (known: training)`},
-		{[]string{"--scenario", "corporate", "--systems", "20", "--plan", "--scene", "nope"}, `no scene of that name: "nope" (known: training)`},
+		{[]string{"--scenario", "corporate", "--systems", "20", "--scene", "nope"}, `no scene of that name: "nope" (known: campus, training)`},
+		{[]string{"--scenario", "corporate", "--systems", "20", "--plan", "--scene", "nope"}, `no scene of that name: "nope" (known: campus, training)`},
 		{[]string{"--scenario", "empty", "--induce-unregistered"}, "--induce-unregistered is a scale lab's"},
 		{[]string{"--scenario", "empty", "--sim-clock-offset", "36h"}, "--sim-clock-offset moves a scale lab's calendar"},
 		{[]string{"--scenario", "empty", "--health-history"}, "--health-history seeds a scale scenario's storyline"},
 		{[]string{"--scenario", "empty", "--omnibot-key-env", "OMNIGLASS_TEST_NO_SUCH_KEY"}, "OMNIGLASS_TEST_NO_SUCH_KEY is not set"},
-		{[]string{"--scenario", "empty", "--omnibot-replay", "nope"}, "omnibot recordings: corporate-outage, default"},
-		{[]string{"--scenario", "corporate", "--systems", "20", "--omnibot-replay", "nope"}, "omnibot recordings: corporate-outage, default"},
+		{[]string{"--scenario", "empty", "--omnibot-replay", "nope"}, "omnibot recordings: campus, corporate-outage, default"},
+		{[]string{"--scenario", "corporate", "--systems", "20", "--omnibot-replay", "nope"}, "omnibot recordings: campus, corporate-outage, default"},
 		{[]string{"--scenario", "corporate", "--systems", "20", "--omnibot-key-env", "OMNIGLASS_TEST_NO_SUCH_KEY"}, "OMNIGLASS_TEST_NO_SUCH_KEY is not set"},
 	} {
 		root := newRoot("test", "")

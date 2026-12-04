@@ -54,6 +54,11 @@ func newSeedDevCmd() *cobra.Command {
 					return fmt.Errorf("--scene and --systems shape a scale lab scenario's world (%s); %q is an empty install", strings.Join(labscenario.Names(), ", "), f.scenario)
 				}
 			}
+			// The scene defaults to the one written for the scenario's world
+			// (lab.SceneFor), so another scenario does not take the default's.
+			if !cmd.Flags().Changed("scene") {
+				f.scene = lab.SceneFor(f.scenario)
+			}
 			return runSeedDev(cmd.Context(), cmd.OutOrStdout(), f)
 		},
 	}
@@ -61,7 +66,7 @@ func newSeedDevCmd() *cobra.Command {
 	cmd.Flags().IntVar(&f.simPortOffset, "sim-port-offset", 0, "the lift the simulator applies to ports below 1024, which the simulated fleet's endpoints target: 0 for one that binds the real ports (in a container, as the lab's does), or the --port-offset of a simulator run unprivileged on a host")
 	cmd.Flags().StringVar(&f.scenario, "scenario", lab.DefaultScenario, "the scenario to seed: a scale lab scenario, or empty")
 	cmd.Flags().IntVar(&f.systems, "systems", 0, fmt.Sprintf("the size a scale lab scenario resolves to; 0 is %d", lab.DefaultSystems))
-	cmd.Flags().StringVar(&f.scene, "scene", lab.DefaultScene, "the scene to layer onto a scale lab scenario's world ("+strings.Join(labscenario.SceneNames(), ", ")+"); empty for none")
+	cmd.Flags().StringVar(&f.scene, "scene", "", "the scene to layer onto a scale lab scenario's world ("+strings.Join(labscenario.SceneNames(), ", ")+"); empty for none; unset, the scenario's own ("+lab.SceneDefaults()+")")
 	return cmd
 }
 

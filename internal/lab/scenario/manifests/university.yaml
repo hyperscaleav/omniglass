@@ -1,0 +1,376 @@
+# The university vertical (#3052, epic #2314): one main campus whose
+# buildings are its colleges and shared facilities, plus satellite campuses and
+# research and extension stations as the size calls for them (3 to 9 sites).
+# Teaching spaces are the bulk of every size and book by a class timetable;
+# study rooms take walk-ins into the evening; the event spaces follow the
+# corporate conference room's knobs; lobby signage stands in the halls. Every
+# room carries a place in the fleet's refresh wave, and every product its
+# manufacturer's warranty term and announced end of support and end of life. `omniglass lab run
+# --scenario university --systems N --plan` resolves it at N systems; the
+# format is in the lab guide (docs/src/content/docs/developer/lab.mdx).
+#
+# Every standard is a standard template from the catalog, every system_type a
+# registered system type, and every product a catalog product a simulator
+# profile serves. No institution's name is used: the places are named for
+# what they are.
+name: university
+label: University
+description: >-
+  A university: a main campus of college buildings and shared facilities,
+  satellite campuses and research and extension stations, with classrooms,
+  lecture halls with lecture capture, active-learning rooms and hybrid seminar
+  rooms booked by a class timetable, library study rooms, event spaces and
+  lobby signage.
+
+# Every size holds the breadth: the main campus, a satellite campus and a
+# research station (the fewest sites), the main campus holding most of the
+# rooms (16 of 20 at the learner's size), each growing with the size; more
+# satellites and stations join past the main campus's typical 300 systems, up
+# to 9 sites, and from there the sites grow instead.
+sites:
+  min: 3
+  max: 9
+
+standards:
+  # The lecture hall: projection, voice lift and the cameras the recording
+  # service captures its lectures through.
+  - name: auditorium
+    system_type: auditorium
+    room_name: Lecture Hall
+    products:
+      projection: boreal-beam-340
+      confidence-display: boreal-edge-98
+      stage-mic: lyra-hx-1
+      podium-mic: lyra-gn-12
+      dsp: polaris-dsp-16
+      amplifier: polaris-amp-4100
+      speakers: polaris-sky-c6
+      video-switcher: meridian-mx-84
+      control-system: newtron-core-3
+      touch-control: newtron-panel-7
+      camera: kestrel-gaze-p2
+  # The classrooms, in tiers by seats as common published university AV
+  # standards band them, each tier adding to the one below: the small
+  # classroom (up to about thirty seats) a large flat panel and touch control,
+  # the panel's own audio and no voice lift; the medium classroom (about thirty
+  # to a hundred) a projector on a screen, a lectern gooseneck and the
+  # instructor's wireless lav for voice lift, two ceiling speakers on an
+  # amplifier, a presentation switcher, a control processor and the touch panel.
+  # The seminar room below is the under-twenty tier and the lecture hall above
+  # the largest. (A lectern PC, a document camera, wireless presentation and
+  # assistive listening are no catalog product yet, #3176.)
+  - name: small-classroom
+    system_type: class
+    room_name: Small Classroom
+    products:
+      class-display: boreal-edge-65
+      touch-control: newtron-panel-7
+  - name: medium-classroom
+    system_type: class
+    room_name: Classroom
+    products:
+      projection: boreal-beam-340
+      podium-mic: lyra-gn-12
+      instructor-mic: lyra-hx-1
+      speakers: polaris-sky-c6
+      amplifier: polaris-amp-4100
+      video-switcher: meridian-mx-84
+      control-system: newtron-core-3
+      touch-control: newtron-panel-7
+  # The active-learning room: the pod displays and the teaching chain of the
+  # training room, laid out for groups.
+  - name: training-room
+    system_type: collaboration
+    room_name: Active Learning Room
+    products:
+      front-display: boreal-edge-86
+      ceiling-mic: lyra-arc-a2
+      presenter-mic: lyra-hx-1
+      podium-mic: lyra-gn-12
+      dsp: polaris-dsp-16
+      amplifier: polaris-amp-4100
+      speakers: polaris-sky-c6
+      video-switcher: meridian-mx-84
+      display-endpoint: meridian-xl-1
+      control-system: newtron-core-3
+      touch-control: newtron-panel-7
+      scheduling-panel: newtron-slate-5
+      people-counter: tessellate-census-c1
+      camera: kestrel-gaze-p2
+  # The hybrid seminar room: a video bar for the students joining remotely.
+  - name: mr75
+    system_type: meeting
+    room_name: Seminar Room
+    products:
+      video-bar: kestrel-vroom
+      main-display: boreal-edge-75
+      touch-control: newtron-panel-7
+      scheduling-panel: newtron-slate-5
+  # The library study room.
+  - name: huddle-room
+    system_type: huddle
+    room_name: Study Room
+    products:
+      main-display: boreal-edge-55
+      conf-bar: kestrel-vroom
+  # The divisible event and conference space.
+  - name: divisible-conference
+    system_type: conference
+    room_name: Event Space
+    products:
+      video-bar: kestrel-vroom
+      camera: kestrel-gaze-p2
+      codec: kestrel-relay-c1
+      main-display: boreal-edge-86
+      room-mic: lyra-arc-a2
+      wireless-mic: lyra-hx-1
+      dsp: polaris-dsp-16
+      amplifier: polaris-amp-4100
+      control-system: newtron-core-3
+      video-switcher: meridian-mx-84
+      display-endpoint: meridian-xl-1
+      power: ferrite-pdu-4c
+      network-switch: gantry-poe-8
+      touch-control: newtron-panel-7
+      scheduling-panel: newtron-slate-5
+      people-counter: tessellate-census-c1
+      projection: boreal-beam-340
+    feeds:
+      - { from: power, outlet: 1, slots: [main-display, video-bar, codec] }
+      - { from: power, outlet: 2, slots: [dsp, control-system] }
+      - { from: power, outlet: 3, slots: [amplifier] }
+  # Lobby and wayfinding signage.
+  - name: ds55
+    system_type: sign
+    room_name: Lobby Sign
+    products:
+      panel: boreal-edge-55
+      player: boreal-cast-m1
+
+# The lecture halls are each site's first rooms, so the main campus's first
+# lecture hall is on the first floor of its first college building at every
+# size. A site's rooms are dealt across its floors in turn, so every building
+# of the main campus holds a room from 20 systems up.
+archetypes:
+  - name: main
+    label: Main Campus
+    headquarters: true
+    typical_systems: 300
+    buildings:
+      - { name: engineering, floors: 3 }
+      - { name: arts-and-sciences, floors: 3 }
+      - { name: business, floors: 2 }
+      - { name: law, floors: 2 }
+      - { name: library, floors: 2 }
+      - { name: student-union, floors: 2 }
+      - { name: administration, floors: 2 }
+    systems:
+      auditorium: 6
+      medium-classroom: 25
+      small-classroom: 15
+      training-room: 10
+      mr75: 12
+      huddle-room: 16
+      divisible-conference: 4
+      ds55: 12
+  - name: satellite
+    label: Satellite Campus
+    weight: 1
+    typical_systems: 40
+    buildings:
+      - { name: north-hall, floors: 3 }
+      - { name: south-hall, floors: 3 }
+      - { name: commons, floors: 2 }
+    systems:
+      auditorium: 5
+      medium-classroom: 28
+      small-classroom: 17
+      training-room: 8
+      mr75: 12
+      huddle-room: 15
+      divisible-conference: 3
+      ds55: 12
+  - name: station
+    label: Research Station
+    weight: 1
+    typical_systems: 10
+    buildings:
+      - { name: field-lab, floors: 1 }
+      - { name: extension-office, floors: 1 }
+    systems:
+      medium-classroom: 18
+      small-classroom: 12
+      mr75: 30
+      huddle-room: 25
+      ds55: 15
+
+# A booking service a site, as corporate has (#1743).
+pushers:
+  - name: booking
+    profile: booking-service
+    per_site: 1
+    systems: 4
+
+# The same polled cloud services as corporate (#2765, #2790, #2757): one
+# account for the whole fleet, covering every room it books, holds or records.
+services:
+  - name: scheduling
+    profile: scheduling-service
+    label: Scheduling Platform
+  - name: meeting
+    profile: ucc-platform
+    label: Meeting Platform
+  - name: recording
+    profile: recording-service
+    label: Recording Service
+
+# Where every room sits in the fleet's refresh wave (#3052, ADR-3052). A
+# university integrates its own rooms, so there is no room or integrator
+# warranty: a room's components went in together, some days before the lab was
+# seeded, a seeded draw per room in one of three bands, by the shares of the
+# wave: new (installed within the last year), mid-life (from a year old to its
+# standard's refresh cycle) and past its refresh (up to two years beyond it).
+# Each standard declares only its refresh cycle in years. Each product carries
+# its manufacturer's lifecycle: the warranty term a unit is under from its
+# install (the seed writes each component's install-date and warranty-end), and
+# the end of support and end of life its manufacturer announced, fixed dates
+# set once on the product, which every unit inherits. The campus scene's
+# showcase rooms are pinned to a band.
+lifecycle:
+  wave: { new: 20, mid: 65, past: 15 }
+  standards:
+    auditorium: { refresh_years: 10 }
+    small-classroom: { refresh_years: 6 }
+    medium-classroom: { refresh_years: 7 }
+    training-room: { refresh_years: 7 }
+    mr75: { refresh_years: 6 }
+    huddle-room: { refresh_years: 5 }
+    divisible-conference: { refresh_years: 8 }
+    ds55: { refresh_years: 6 }
+  products:
+    # The projector line the lecture halls and medium classrooms share is
+    # retired: past its end of support and its end of life, so the faulted
+    # hall's refresh has a date to point at, and every medium classroom's too.
+    boreal-beam-340: { warranty_years: 3, end_of_support: "2024-06-30", end_of_life: "2025-12-31" }
+    boreal-edge-98: { warranty_years: 3, end_of_support: "2029-12-31", end_of_life: "2031-12-31" }
+    boreal-edge-86: { warranty_years: 3, end_of_support: "2029-06-30", end_of_life: "2031-06-30" }
+    boreal-edge-75: { warranty_years: 3, end_of_support: "2028-12-31", end_of_life: "2030-12-31" }
+    boreal-edge-65: { warranty_years: 3, end_of_support: "2027-06-30", end_of_life: "2029-06-30" }
+    boreal-edge-55: { warranty_years: 3, end_of_support: "2026-06-30", end_of_life: "2028-06-30" }
+    boreal-cast-m1: { warranty_years: 2, end_of_support: "2026-03-31", end_of_life: "2027-03-31" }
+    lyra-hx-1: { warranty_years: 2 }
+    lyra-gn-12: { warranty_years: 2 }
+    lyra-arc-a2: { warranty_years: 3 }
+    polaris-dsp-16: { warranty_years: 5, end_of_support: "2032-12-31", end_of_life: "2034-12-31" }
+    polaris-amp-4100: { warranty_years: 5 }
+    polaris-sky-c6: { warranty_years: 5 }
+    meridian-mx-84: { warranty_years: 3, end_of_support: "2028-09-30", end_of_life: "2030-09-30" }
+    meridian-xl-1: { warranty_years: 3 }
+    newtron-core-3: { warranty_years: 3, end_of_support: "2030-12-31", end_of_life: "2032-12-31" }
+    newtron-panel-7: { warranty_years: 3, end_of_support: "2029-12-31", end_of_life: "2031-12-31" }
+    newtron-slate-5: { warranty_years: 3 }
+    kestrel-vroom: { warranty_years: 2, end_of_support: "2028-03-31", end_of_life: "2029-03-31" }
+    kestrel-gaze-p2: { warranty_years: 3 }
+    kestrel-relay-c1: { warranty_years: 3, end_of_support: "2027-12-31", end_of_life: "2029-12-31" }
+    tessellate-census-c1: { warranty_years: 2 }
+    ferrite-pdu-4c: { warranty_years: 2 }
+    gantry-poe-8: { warranty_years: 5 }
+  pinned:
+    # The lecture hall whose projector the campus scene faults is past its
+    # refresh: the refresh conversation starts there.
+    - { system: main-auditorium-1, band: past }
+    - { system: main-medium-classroom-1, band: new }
+    - { system: main-mr75-1, band: mid }
+
+# What every room acts out on the simulator's clock (#2757). Times are UTC.
+calendar:
+  # The class timetable (#3052): 50-minute periods Monday, Wednesday and
+  # Friday on the hour from 08:00, 75-minute periods Tuesday and Thursday every
+  # hour and a half from 08:00, a fall and a spring term from the first to the
+  # last day of classes, and a recess in each. A teaching space books by period
+  # on a day of classes and is quiet on every other day.
+  timetables:
+    semester:
+      blocks:
+        - { days: [monday, wednesday, friday], first: "08:00", minutes: 50, passing: 10, periods: 9 }
+        - { days: [tuesday, thursday], first: "08:00", minutes: 75, passing: 15, periods: 6 }
+      terms:
+        - { name: fall, first: "08-24", last: "12-11" }
+        - { name: spring, first: "01-19", last: "05-07" }
+      breaks:
+        - { name: fall-recess, from: "11-23", to: "11-27" }
+        - { name: spring-recess, from: "03-16", to: "03-20" }
+  meetings:
+    auditorium:
+      timetable: semester
+      booking_rate: 0.80
+      no_show_rate: 0.02
+      ended_early_rate: 0.10
+      ended_late_rate: 0.05
+      attendance: { min: 60, max: 240 }
+      walk_in_rate: 0.01
+      hours: { start: 8, end: 18 }
+      recording_rate: 0.85
+    medium-classroom:
+      timetable: semester
+      booking_rate: 0.70
+      no_show_rate: 0.02
+      ended_early_rate: 0.10
+      ended_late_rate: 0.05
+      attendance: { min: 30, max: 90 }
+      walk_in_rate: 0.02
+      hours: { start: 8, end: 18 }
+      recording_rate: 0.20
+    small-classroom:
+      timetable: semester
+      booking_rate: 0.70
+      no_show_rate: 0.02
+      ended_early_rate: 0.10
+      ended_late_rate: 0.05
+      attendance: { min: 8, max: 30 }
+      walk_in_rate: 0.02
+      hours: { start: 8, end: 18 }
+      recording_rate: 0.0
+    training-room:
+      timetable: semester
+      booking_rate: 0.65
+      no_show_rate: 0.02
+      ended_early_rate: 0.08
+      ended_late_rate: 0.06
+      attendance: { min: 18, max: 48 }
+      walk_in_rate: 0.02
+      hours: { start: 8, end: 18 }
+      recording_rate: 0.25
+    mr75:
+      timetable: semester
+      booking_rate: 0.60
+      no_show_rate: 0.03
+      ended_early_rate: 0.10
+      ended_late_rate: 0.08
+      attendance: { min: 6, max: 18 }
+      walk_in_rate: 0.03
+      hours: { start: 8, end: 18 }
+      recording_rate: 0.30
+    # A study room is booked by the hour and taken by walk-ins, into the
+    # evening.
+    huddle-room:
+      booking_rate: 0.25
+      slot_mix: { 30: 2, 60: 3 }
+      no_show_rate: 0.20
+      ended_early_rate: 0.20
+      ended_late_rate: 0.05
+      attendance: { min: 1, max: 6 }
+      walk_in_rate: 0.35
+      hours: { start: 8, end: 23 }
+      recording_rate: 0.0
+    # The event and conference space follows the corporate conference room.
+    divisible-conference:
+      booking_rate: 0.60
+      slot_mix: { 30: 2, 60: 6 }
+      no_show_rate: 0.06
+      ended_early_rate: 0.10
+      ended_late_rate: 0.18
+      attendance: { min: 8, max: 30 }
+      walk_in_rate: 0.02
+      hours: { start: 8, end: 18 }
+      recording_rate: 0.5

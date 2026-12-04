@@ -57,6 +57,28 @@ func CheckScenario(name string) error {
 	return errors.New(msg)
 }
 
+// scenarioScenes is the scene a learner's lab of a scenario carries when the
+// run names none (#3052): the one written for that world. A scenario not
+// listed carries none.
+var scenarioScenes = map[string]string{DefaultScenario: DefaultScene, "university": "campus"}
+
+// SceneFor is the scene a learner's lab of scenario carries unless --scene
+// names another: DefaultScene for the default world, campus for the
+// university, "" for a scenario with no scene of its own.
+func SceneFor(scenario string) string { return scenarioScenes[scenario] }
+
+// SceneDefaults says which scene each scenario's learner's lab carries, as
+// help text reads it: "training on corporate, campus on university".
+func SceneDefaults() string {
+	var out []string
+	for _, name := range scenario.Names() {
+		if sc := SceneFor(name); sc != "" {
+			out = append(out, sc+" on "+name)
+		}
+	}
+	return strings.Join(out, ", ")
+}
+
 // Defaults for the options a user does not set.
 const (
 	DefaultProject = "omniglass-lab"
@@ -859,8 +881,8 @@ func Plan(o Options) (Spec, error) {
 			Restart: "on-failure",
 			Labels:  svc(service, false),
 			Role:    role,
-			// An edge box's CPU, and memory for the site it serves.
-			CPUs:        OutpostCPUs,
+			// CPU and memory for the site it serves, an edge box's at least.
+			CPUs:        OutpostCPULimit(components),
 			MemoryBytes: memory,
 		}
 	}
@@ -1073,7 +1095,7 @@ func RestartCommand(o Options) string {
 		if o.Scenario != DefaultScenario {
 			cmd += " --scenario " + o.Scenario
 		}
-		if o.Scene != "" && o.Scene != DefaultScene {
+		if o.Scene != "" && o.Scene != SceneFor(o.Scenario) {
 			cmd += " --scene " + o.Scene
 		}
 		if o.Project != "" && o.Project != DefaultProject {

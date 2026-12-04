@@ -2,6 +2,7 @@ package scenario
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -74,13 +75,46 @@ func TestPlanPickFindsWhatARoleNames(t *testing.T) {
 // refused naming the scenes there are.
 func TestScenesAreOneRegistry(t *testing.T) {
 	names := SceneNames()
-	if len(names) == 0 || names[0] != "training" {
-		t.Fatalf("SceneNames() = %v, want training among them", names)
+	if !slices.Contains(names, "training") || !slices.Contains(names, "campus") {
+		t.Fatalf("SceneNames() = %v, want training and campus among them", names)
 	}
 	if _, err := ShippedScene("training"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ShippedScene("nope"); !errors.Is(err, ErrUnknownScene) || !strings.Contains(err.Error(), "training") {
 		t.Fatalf("ShippedScene(nope) = %v, want ErrUnknownScene naming training", err)
+	}
+}
+
+// A role names a building of a site as <archetype>@<building> (#3052): the
+// place a scoped grant is given on, read back as written; a building takes
+// no standard after it.
+func TestParseRoleReadsABuilding(t *testing.T) {
+	got, err := ParseRole("main@engineering")
+	if want := (Role{Archetype: "main", Building: "engineering", System: 1, N: 1}); err != nil || got != want {
+		t.Fatalf("ParseRole(main@engineering) = %+v, %v; want %+v", got, err, want)
+	}
+	if got.String() != "main@engineering" {
+		t.Errorf("main@engineering reads back as %q", got.String())
+	}
+	for _, bad := range []string{"main@", "@engineering", "main@engineering/classroom", "main@a@b"} {
+		if _, err := ParseRole(bad); err == nil {
+			t.Errorf("ParseRole(%q) accepted", bad)
+		}
+	}
+}
+
+// A building role picks the building's own name, which is its location; a
+// building the archetype has not picks nothing.
+func TestPlanPickFindsABuilding(t *testing.T) {
+	p := resolveUniversity(t, 20)
+	r, _ := ParseRole("main@arts-and-sciences")
+	got, ok := p.Pick(r)
+	if !ok || got.Site != "main" || got.Building != "main-arts-and-sciences" || got.Location() != "main-arts-and-sciences" {
+		t.Errorf("main@arts-and-sciences picks %+v %v", got, ok)
+	}
+	r, _ = ParseRole("main@observatory")
+	if got, ok := p.Pick(r); ok {
+		t.Errorf("main@observatory picks %+v, want nothing", got)
 	}
 }

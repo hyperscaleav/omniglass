@@ -53,6 +53,9 @@ type Manifest struct {
 	// Calendar is what every simulated room acts out on the simulator's
 	// clock (#2757); nil when the scenario declares none.
 	Calendar *Calendar `yaml:"calendar"`
+	// Lifecycle is the fleet's refresh wave (#3052): where every room sits
+	// in its equipment's life; nil when the scenario declares none.
+	Lifecycle *Lifecycle `yaml:"lifecycle"`
 }
 
 // Pusher is one outside actor a scenario places at every site, PerSite of
@@ -319,7 +322,7 @@ func Parse(file string, data []byte) (*Manifest, error) {
 	}
 	m := &Manifest{}
 	type plain Manifest
-	if err := decodeKnown(root.Content[0], (*plain)(m), "name", "label", "description", "sites", "standards", "archetypes", "pushers", "services", "health_history", "calendar"); err != nil {
+	if err := decodeKnown(root.Content[0], (*plain)(m), "name", "label", "description", "sites", "standards", "archetypes", "pushers", "services", "health_history", "calendar", "lifecycle"); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
 	m.File = file

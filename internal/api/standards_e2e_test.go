@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -229,6 +230,72 @@ func TestSeriesReadsOnTheWire(t *testing.T) {
 	}
 	if len(got.Samples) != 2 || got.Samples[0].Value != 6.1 {
 		t.Fatalf("series = %+v, want two samples newest first", got.Samples)
+	}
+}
+
+// The raw series read pages an explicit range on the wire (#3111): from and to
+// with a cursor walk newest to oldest and return every sample once, the hours
+// form is untouched, and a malformed range is a 422.
+func TestSeriesRangePagesOnTheWire(t *testing.T) {
+	t.Parallel()
+	dsn := seededDSN(t)
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatalf("open gateway: %v", err)
+	}
+	defer gw.Close()
+	ownerTok := bootstrapOwnerTok(t, ctx, gw)
+	srv := httptest.NewServer(api.NewHandler(gw))
+	defer srv.Close()
+	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
+
+	all := scope.Set{All: true}
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "range-probe"}, all, all, all, all, all); err != nil {
+		t.Fatalf("create component: %v", err)
+	}
+	base := time.Now().UTC().Truncate(time.Second).Add(-time.Hour)
+	var evs []storage.MetricSampleWrite
+	for i := 0; i < 25; i++ {
+		evs = append(evs, storage.MetricSampleWrite{OwnerKind: "component", OwnerID: "range-probe", Key: "icmp-rtt-avg", Instance: "icmp", Value: float64(i), Source: "t", TS: base.Add(-time.Duration(i) * time.Minute)})
+	}
+	if err := insertMetrics(ctx, gw, evs); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+
+	type page struct {
+		Samples []struct {
+			Value float64 `json:"value"`
+		} `json:"samples"`
+		NextCursor string `json:"next_cursor"`
+	}
+	from := base.Add(-time.Hour).Format(time.RFC3339)
+	var seen []float64
+	cursor := ""
+	for pages := 0; pages < 10; pages++ {
+		path := "/components/range-probe/metrics/icmp-rtt-avg/samples?limit=10&from=" + url.QueryEscape(from) + "&cursor=" + cursor
+		var got page
+		if err := json.Unmarshal(c.do(ownerTok, http.MethodGet, path, nil, http.StatusOK), &got); err != nil {
+			t.Fatalf("read page: %v", err)
+		}
+		for _, s := range got.Samples {
+			seen = append(seen, s.Value)
+		}
+		if cursor = got.NextCursor; cursor == "" {
+			break
+		}
+	}
+	if len(seen) != 25 {
+		t.Fatalf("paged %v, want all 25 samples", seen)
+	}
+	for i, v := range seen {
+		if v != float64(i) {
+			t.Fatalf("sample %d is %v, want newest first once each: %v", i, v, seen)
+		}
+	}
+
+	for _, q := range []string{"hours=2&from=" + url.QueryEscape(from), "to=" + url.QueryEscape(from), "cursor=abc"} {
+		c.do(ownerTok, http.MethodGet, "/components/range-probe/metrics/icmp-rtt-avg/samples?"+q, nil, http.StatusUnprocessableEntity)
 	}
 }
 

@@ -708,6 +708,57 @@ func (p *PG) LatestMetricInstance(ctx context.Context, componentRef, key, instan
 // caller resolves the owner in scope first (the same non-disclosing pattern
 // every lane read shares) and passes the resolved reference.
 func (p *PG) ListMetricSeries(ctx context.Context, ownerKind, ownerRef, key string, window time.Duration, limit int) ([]MetricSample, error) {
+	r := SeriesRange{Limit: limit}
+	if window > 0 {
+		r.Window = window
+	}
+	return p.ListMetricSeriesRange(ctx, ownerKind, ownerRef, key, r)
+}
+
+// SeriesRange bounds one raw series read (#3111). The window is Window back
+// from now, or the explicit [From, To] (both inclusive) when From is set;
+// unset, the whole retained series. After resumes a newest-first read where the
+// previous page ended: its rows at or before After.TS, past the After.Skip rows
+// already served at that very instant. Limit caps the page.
+type SeriesRange struct {
+	Window time.Duration
+	From   time.Time
+	To     time.Time
+	After  *SeriesAfter
+	Limit  int
+}
+
+// SeriesAfter is a newest-first read's resume point: the oldest instant the
+// last page reached and how many of that instant's rows it already served, so
+// samples sharing one instant (two instances, a lineage) page without a loss or
+// a repeat.
+type SeriesAfter struct {
+	TS   time.Time
+	Skip int
+}
+
+// NextAfter is where a page that came back full resumes: the oldest instant it
+// reached, and how many rows it served at that instant (counting any the page
+// before it served there). Nil when the page is short, the end of the range.
+func NextAfter(page []MetricSample, prev *SeriesAfter, limit int) *SeriesAfter {
+	if len(page) == 0 || len(page) < limit {
+		return nil
+	}
+	last := page[len(page)-1].TS
+	skip := 0
+	if prev != nil && prev.TS.Equal(last) {
+		skip = prev.Skip
+	}
+	for i := len(page) - 1; i >= 0 && page[i].TS.Equal(last); i-- {
+		skip++
+	}
+	return &SeriesAfter{TS: last, Skip: skip}
+}
+
+// ListMetricSeriesRange is ListMetricSeries over an explicit range with a
+// resume point (#3111): the raw samples of [From, To] newest first, a page at a
+// time, so a caller walks a range of any age within retention to its start.
+func (p *PG) ListMetricSeriesRange(ctx context.Context, ownerKind, ownerRef, key string, r SeriesRange) ([]MetricSample, error) {
 	if _, err := ownerColumn(ownerKind); err != nil {
 		return nil, err
 	}
@@ -723,21 +774,47 @@ func (p *PG) ListMetricSeries(ctx context.Context, ownerKind, ownerRef, key stri
 	// and calculated samples, through the series read, and the declared
 	// tier's intended rows. Newest first, an instant's samples of one series
 	// in reverse lineage and landing order.
-	from, args := "'-infinity'::timestamptz", []any{arc, key, limit, ownerKind, settings.Retention.MetricDays}
-	if window > 0 {
-		from, args = "now() - make_interval(secs => $6)", append(args, window.Seconds())
+	args := []any{arc, key, r.Limit, ownerKind, settings.Retention.MetricDays}
+	arg := func(v any) string {
+		args = append(args, v)
+		return fmt.Sprintf("$%d", len(args))
+	}
+	from, to := "'-infinity'::timestamptz", "'infinity'::timestamptz"
+	switch {
+	case !r.From.IsZero():
+		from = arg(r.From) + "::timestamptz"
+	case r.Window > 0:
+		from = "now() - make_interval(secs => " + arg(r.Window.Seconds()) + ")"
+	}
+	// to is exclusive in the read; the range's end is inclusive, a microsecond
+	// being the timestamp's resolution. A resume point narrows it to its own
+	// instant, past the rows already served there.
+	skip := "0"
+	var ends []string
+	if !r.To.IsZero() {
+		ends = append(ends, arg(r.To)+"::timestamptz")
+	}
+	if r.After != nil {
+		ends = append(ends, arg(r.After.TS)+"::timestamptz")
+		skip = arg(r.After.Skip) + "::bigint"
+	}
+	switch len(ends) {
+	case 1:
+		to = "(" + ends[0] + " + interval '1 microsecond')"
+	case 2:
+		to = "(least(" + ends[0] + ", " + ends[1] + ") + interval '1 microsecond')"
 	}
 	rows, err := p.pool.Query(ctx, `
 		select x.ts, s.owner_kind, mt.name, s.instance, x.value, s.provenance, `+sourceRendered("s")+`
 		from metric_series s
 		join metric_type_in_effect() mt on mt.id = s.metric_type_id
 		cross join lateral (
-			`+metricReadSQL("s.id", from, "'infinity'::timestamptz", "$5")+`
+			`+metricReadSQL("s.id", from, to, "$5")+`
 			union all
-			select d.ts, d.value, null, null, null, d.id, false from metric_declared d where d.series_id = s.id and d.ts >= `+from+`) x
+			select d.ts, d.value, null, null, null, d.id, false from metric_declared d where d.series_id = s.id and d.ts >= `+from+` and d.ts < `+to+`) x
 		where s.owner_id = $1::uuid and s.owner_kind = $4 and mt.name = $2
 		order by x.ts desc, s.id desc, `+metricLineageOrder("x", true)+`
-		limit $3`, args...)
+		limit $3 offset `+skip, args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: list metric series %s/%s: %w", ownerRef, key, err)
 	}

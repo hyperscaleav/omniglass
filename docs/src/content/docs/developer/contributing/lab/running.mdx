@@ -271,11 +271,12 @@ command itself; here is when you would reach for each:
   your network. It exposes the well-known login with it, and the lab says so.
 - `--fresh` starts over from the seed, removing the lab's data first.
 - `--scenario` picks another world for the lab's first run: a scale lab scenario
-  (`corporate`, the default) or `empty`, a fresh install with nothing beyond the boot seed (the
+  (`corporate`, the default, or [`university`](/developer/contributing/lab/scale/#the-university-scenario-and-the-campus-scene)) or `empty`, a fresh install with nothing beyond the boot seed (the
   [seed-dev reference](/reference/cli/seed-dev/#omniglass-seed-dev) lists them). **Breaking:** the names the
   hand-seeded dev fleet carried, `dev`, `large`, `degraded` and `storm`, were removed (#2935): each is
   refused, naming the scenarios that exist. On a lab that already has data, pair it with `--fresh`.
-- `--scene` layers another scene onto the world (the learner's lab layers `training`).
+- `--scene` layers another scene onto the world (the learner's lab layers its scenario's own:
+  `training` on `corporate`, `campus` on `university`).
 - `--image` runs an omniglass image of your choosing (env `OMNIGLASS_LAB_IMAGE`), with a warning: a lab
   whose server and binary disagree is yours to debug. A build-keyed `make` image needs no flag; reach
   for it for an image that is not the one this binary's `make` built, such as a private build.
@@ -290,10 +291,11 @@ command itself; here is when you would reach for each:
   corporate-size fleet.
 - `--omnibot-replay <name>` picks the recording omnibot plays when no live model is configured, on a
   lab: `training` (reads and tags the world's Hubble room video bar,
-  `hq-mr86-1-video-bar-1`), `default` (the empty install's: it calls no tool, since there is nothing to read) or `corporate-outage` (triages the
+  `hq-mr86-1-video-bar-1`), `campus` (triages the university world's faulted lecture hall projector, `main-auditorium-1-projection-1`),
+  `default` (the empty install's: it calls no tool, since there is nothing to read) or `corporate-outage` (triages the
   corporate world's `hq-mr86-1` room after its main display is unplugged, the scene the marketing
   captures stage). Without the flag a lab plays the one written for its world, so its calls resolve:
-  a lab with a scene plays the scene's own (`training` on the learner's), the bare corporate world
+  a lab with a scene plays the scene's own (`training` on the learner's, `campus` on the university's), the bare corporate world
   `corporate-outage`, and the empty install `default`. A recording scripts only omnibot's words; its tool calls run for real
   against the lab, so a demo shows real data and costs no model.
 - Every `OMNIGLASS_SETTING__<NAMESPACE>__<KEY>` and `OMNIGLASS_SECRET__<NAME>` variable in your shell
@@ -308,7 +310,8 @@ command itself; here is when you would reach for each:
 
 - `--systems` makes a [scale lab](/developer/contributing/lab/scale/#scale-lab-scenarios) of the scenario at that size: bare (no scene
   unless `--scene`), throwaway unless `--keep`, and its own project, so it runs beside your learning
-  lab. Without it the lab is the learner's: 20 systems with the training scene, kept between runs.
+  lab. Without it the lab is the learner's: 20 systems with its scenario's own scene (`training` on
+  `corporate`, `campus` on `university`), kept between runs.
   `--plan` previews either with its preflight.
 - `--keep` keeps a scale lab's data when it stops, for a run that lasts days ([a soak
   run](/developer/contributing/lab/measuring/#a-soak-run)). The learner's lab and the empty install's lab keep their data already.
