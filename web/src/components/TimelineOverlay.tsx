@@ -9,6 +9,7 @@ import IssueCommand, { NoReach, createCommandReach, type CommandTarget } from ".
 import AlarmTimeline from "./AlarmTimeline";
 import { ChevronDown, ChevronRight, Sliders } from "./icons";
 import { useCursor } from "../lib/cursor";
+import { addAll, createLanePicks, laneDefault, ownedPicks, starredKeys } from "../lib/lane_picks";
 import { createClock } from "../lib/clock";
 import { fmtClock, fmtDay, fmtTime } from "../lib/format";
 import { durationText } from "../lib/timeline";
@@ -72,8 +73,8 @@ import Tooltip from "./ui/Tooltip";
 // TimelineOverlay (#2425): one component's or one system's history on one time
 // axis. Lanes stack top down: health (a system adds a row per member), every
 // alarm raised in range as its own span, the properties and metrics the
-// operator picks (by default the ones the alarming rules watch, and the
-// properties that changed), then events, log lines and commands as markers. It
+// operator picks (by default the keys the driver stars, none until #3069; Pick
+// offers what changed in range, and the picks live in the page's address), then events, log lines and commands as markers. It
 // reads the page's range and shares the page's cursor (lib/cursor), so the
 // crosshair crosses every lane and any metrics grid under the same provider,
 // and the readout above the lanes says what each lane holds at that instant.
@@ -134,6 +135,9 @@ export default function TimelineOverlay(props: {
   // A command asked for by address (an issue's toast): its mark's detail opens
   // on it.
   openCommand?: number;
+  // Where the lane picks live: a page's address, or a blade's own state. A
+  // host that does not say keeps them in its own state.
+  host?: "page" | "blade";
 }): JSX.Element {
   // A minute's tick slides a preset, and every lane's key moves with it, so
   // each lane re-reads once a minute without a poll of its own; an absolute
@@ -286,12 +290,11 @@ export default function TimelineOverlay(props: {
   };
 
   const propertySeries = createMemo(() => propsQ.data ?? []);
-  const [pickedProps, setPickedProps] = createSignal<string[] | undefined>(undefined);
-  const shownProps = createMemo(() => {
-    const picked = pickedProps();
-    if (picked) return picked;
-    return [...new Set([...inputs().properties, ...changedPropertyKeys(propertySeries(), win())])].filter((k) => propertyKeys().includes(k));
-  });
+  const picks = createLanePicks(props.host ?? "blade");
+  const starred = starredKeys();
+  const shownProps = createMemo(() => ownedPicks(picks.properties(), propertyKeys()) ?? laneDefault(starred.properties, propertyKeys()), [], { equals: (a, b) => a.join() === b.join() });
+  // What changed in range (a first observation is no change), for Pick's quick-adds.
+  const changedProps = createMemo(() => changedPropertyKeys(propertySeries(), win(), now()).filter((k) => propertyKeys().includes(k)), [], { equals: (a, b) => a.join() === b.join() });
   const propertyRows = createMemo(() =>
     shownProps().flatMap((key) =>
       propertySeries()
@@ -306,10 +309,10 @@ export default function TimelineOverlay(props: {
   );
 
   const metricNames = createMemo(() => [...new Set([...(metricsListQ.data ?? []).filter((m) => m.from_contract || m.is_sampled).map((m) => m.metric_type_name), ...inputs().metrics])]);
-  const [pickedMetrics, setPickedMetrics] = createSignal<string[] | undefined>(undefined);
-  const shownMetrics = createMemo(() => pickedMetrics() ?? inputs().metrics.filter((k) => metricNames().includes(k)), [], {
+  const shownMetrics = createMemo(() => ownedPicks(picks.metrics(), metricNames()) ?? laneDefault(starred.metrics, metricNames()), [], {
     equals: (a, b) => a.join() === b.join(),
   });
+  const alarmedMetrics = createMemo(() => inputs().metrics.filter((k) => metricNames().includes(k)));
   // An absolute range reaching back past a day steps in whole hours, which the
   // hourly trends answer (#2304).
   const stepS = () => rangeStepSeconds(win().to - win().from, props.range.kind === "absolute" && win().from < Date.now() - 86400_000 ? true : undefined);
@@ -698,11 +701,11 @@ export default function TimelineOverlay(props: {
           group="properties"
           label="Properties"
           count={propertyRows().length}
-          hint="The value each picked property held over the range, a band per value. By default: the ones an alarming rule watches and the ones that changed."
-          right={<KeyPicker label="Properties" all={propertyKeys()} shown={shownProps()} onChange={setPickedProps} />}
+          hint="The value each picked property held over the range, a band per value. By default: the ones the driver stars. Pick offers the ones that changed in range."
+          right={<KeyPicker label="Properties" labelOf={labelOf} all={propertyKeys()} shown={shownProps()} onChange={picks.setProperties} suggest={{ keys: changedProps(), heading: (n) => `${n} changed in this range`, addAll: "Add all changed" }} />}
         />
         <Show when={isOpen("properties")}>
-          <For each={propertyRows()} fallback={<p class="pl-24 @lg:pl-36 text-[11px] text-faint">No property changed in this range; pick one to show it.</p>}>
+          <For each={propertyRows()} fallback={<p class="pl-24 @lg:pl-36 text-[11px] text-faint">No property picked; pick one to show it.</p>}>
             {(r) => (
               <Row label={<span class="truncate">{labelOf(r.key)}{r.instance ? ` [${r.instance}]` : ""}</span>} title={r.label} height={16} testid="timeline-property-row">
                 <Spans
@@ -728,8 +731,8 @@ export default function TimelineOverlay(props: {
           group="metrics"
           label="Metrics"
           count={metricLines().length}
-          hint="Each picked metric as its line over the range (the band is each bucket's low to high). By default: the metrics an alarming rule watches."
-          right={<KeyPicker label="Metrics" all={metricNames()} shown={shownMetrics()} onChange={setPickedMetrics} />}
+          hint="Each picked metric as its line over the range (the band is each bucket's low to high). By default: the ones the driver stars. Pick offers the ones an alarming rule watches."
+          right={<KeyPicker label="Metrics" labelOf={labelOf} all={metricNames()} shown={shownMetrics()} onChange={picks.setMetrics} suggest={{ keys: alarmedMetrics(), heading: (n) => `${n} behind an alarm in this range`, addAll: "Add all" }} />}
         />
         <Show when={isOpen("metrics")}>
           <For each={metricLines()} fallback={<p class="pl-24 @lg:pl-36 text-[11px] text-faint">No metric picked; pick one to lay it on the timeline.</p>}>
@@ -860,7 +863,17 @@ export default function TimelineOverlay(props: {
 
 
 // KeyPicker chooses which properties or metrics a lane shows.
-function KeyPicker(props: { label: string; all: string[]; shown: string[]; onChange: (keys: string[]) => void }): JSX.Element {
+// suggest lists keys worth adding with one click each, and one to add them all.
+function KeyPicker(props: {
+  label: string;
+  // A key as the catalog names it; the raw key stays the value kept in the address.
+  labelOf: (key: string) => string;
+  all: string[];
+  shown: string[];
+  onChange: (keys: string[]) => void;
+  suggest?: { keys: string[]; heading: (n: number) => string; addAll: string };
+}): JSX.Element {
+  const toAdd = () => (props.suggest?.keys ?? []).filter((k) => !props.shown.includes(k));
   const toggle = (k: string) => {
     const set = new Set(props.shown);
     if (set.has(k)) set.delete(k);
@@ -874,15 +887,32 @@ function KeyPicker(props: { label: string; all: string[]; shown: string[]; onCha
       aria-label={`Pick ${props.label.toLowerCase()}`}
       disabled={props.all.length === 0}
       contentLabel={`${props.label} on the timeline`}
-      contentClass="z-50 flex max-h-80 w-64 max-w-[calc(100vw-1rem)] flex-col gap-0.5 overflow-auto rounded-box border border-base-300 bg-base-100 p-2 text-sm shadow-2xl focus:outline-none"
+      contentClass="z-50 flex max-h-80 w-80 max-w-[calc(100vw-1rem)] flex-col gap-0.5 overflow-auto rounded-box border border-base-300 bg-base-100 p-2 text-sm shadow-2xl focus:outline-none"
       content={
         <>
+          <Show when={props.suggest && props.suggest.keys.length > 0}>
+            <div data-testid="pick-suggestions" class="mb-1 flex flex-col gap-0.5 border-b border-base-300 pb-1.5">
+              <p class="menu-title px-1 pt-0 pb-1 text-[10.5px]">{props.suggest!.heading(props.suggest!.keys.length)}</p>
+              <For each={toAdd()}>
+                {(k) => (
+                  <Button size="xs" label={`Add ${props.labelOf(k)}`} class="justify-start font-normal" onClick={() => props.onChange(addAll(props.shown, [k], props.all))}>
+                    + <span class="truncate">{props.labelOf(k)}</span>
+                    <span class="ml-auto truncate font-data text-[10px] text-faint">{k}</span>
+                  </Button>
+                )}
+              </For>
+              <Button size="xs" class="justify-start font-normal" disabled={toAdd().length === 0} onClick={() => props.onChange(addAll(props.shown, toAdd(), props.all))}>
+                {props.suggest!.addAll}
+              </Button>
+            </div>
+          </Show>
           <p class="menu-title px-1 pt-0 pb-1 text-[10.5px]">{props.label} on the timeline</p>
           <For each={props.all}>
             {(k) => (
               <label class="flex cursor-pointer items-center gap-2 rounded-field px-1 py-1 hover:bg-base-content/5">
                 <input type="checkbox" class="checkbox checkbox-xs" checked={props.shown.includes(k)} onChange={() => toggle(k)} />
-                <span class="truncate font-data text-xs">{k}</span>
+                <span class="truncate text-xs">{props.labelOf(k)}</span>
+                <span class="ml-auto truncate font-data text-[10px] text-faint">{k}</span>
               </label>
             )}
           </For>
