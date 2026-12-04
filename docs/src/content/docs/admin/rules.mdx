@@ -82,6 +82,11 @@ opens up to a tick after the sustain runs out. Opened from its system, the compo
 rule beside the alarm (**by rule** `reachability-lost`), so an alarm a rule raised is never mistaken
 for one a person raised. Plug it back in and the next `up` reading clears it.
 
+A planned disruption does not raise it: while a disruptive command (a reboot, an outlet cut) holds an
+endpoint, a `down` reading waits rather than firing, and the alarm opens only if the endpoint is still
+down once the hold ends ([commands](/operator/commands/);
+[how the hold works](/architecture/alarms-actions/#judged-as-samples-land)).
+
 A person can clear a rule's alarm by hand, and **the hand clear holds until the rule clears and
 fires again**: the rule acts on edges, not on every sample, so a component that keeps reporting `down`
 does not reopen it. The rule stays firing and the events it wrote are untouched; once the

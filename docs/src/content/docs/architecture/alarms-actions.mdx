@@ -6,7 +6,6 @@ sidebar:
 ---
 
 import SchemaTable from '../../../components/SchemaTable.astro';
-import SeededSet from '../../../components/SeededSet.astro';
 import NotificationFacts from '../../../components/NotificationFacts.astro';
 import NotificationEnvelope from '../../../components/NotificationEnvelope.astro';
 
@@ -48,45 +47,30 @@ today, and retention will, #1339) never touches `audit_log`
 
 ## The alarm's timeline
 
-An alarm's history is one read (#950): `GET /components/{name}/alarms/{id}:timeline`
-(`omniglass component alarm timeline <name> <id>`, gated `alarm:read`). It merges, oldest first:
-
-- the **events that carry the alarm** (`event.alarm_id`): the rule's fire event that opened it and its
-  clear event that resolved it;
-- its **audit rows**: the raise, each acknowledgement, snooze and unsnooze, the clear (with its reason
-  when the alarm's instance ended), a hold and a resume as its instance went missing and returned, and
-  a rule edit that turned a severity on or off, naming the editor;
-- the **notifications** it caused, each after the edge that queued it, with its delivery status as it
-  stands.
-
-Each entry says when, which kind, what, and who: the person who acted, or the rule the entry belongs to.
-At one instant an event sorts before the audit row it caused, since both share the transaction's clock.
-The read is two bounded statements over the component the route already resolved, never a read per
-entry; a component outside the caller's read scope is the same non-disclosing 404 an unknown one is. A
-hand-raised alarm writes no events, so its timeline is its audit rows. In the console every alarm row
-carries a clock button that opens its timeline under the row.
+An alarm's history is one read (#950), `GET /components/{name}/alarms/{id}:timeline`, gated
+`alarm:read`; how it reads is on [alarms](/operator/alarms/#reading-an-alarms-timeline). It merges,
+oldest first, the **events that carry the alarm** (`event.alarm_id`), its **audit rows** (beside the
+operator acts, the clear with its reason when the alarm's instance ended, a hold and a resume as its
+instance went missing and returned, and a rule edit that turned a severity on or off, naming the
+editor) and the **notifications** it caused, each after the edge that queued it. At one instant an
+event sorts before the audit row it caused, since both share the transaction's clock. The read is two
+bounded statements over the component the route already resolved, never a read per entry; a component
+outside the caller's read scope is the same non-disclosing 404 an unknown one is.
 
 ## Acknowledgement: a fact about a person
 
 An alarm's **raised** state is a fact about the **fault**, decided by whoever raised it. An
 **acknowledgement** is a fact about a **person**: somebody has seen this. They are orthogonal, stored as
-two nullable columns rather than one status, so an alarm sits in any of four states:
-
-| | unacknowledged | acknowledged |
-| --- | --- | --- |
-| **raised** | nobody has looked: the queue an operator works | somebody is on it, and it is still broken |
-| **cleared** | it came and went unattended | it was seen, then fixed |
+two nullable columns rather than one status, so raised and acknowledged, or cleared and never
+acknowledged, are ordinary states ([alarms](/operator/alarms/#acknowledging-saying-you-have-seen-it)
+says what each tells an operator).
 
 `POST /components/{name}/alarms/{id}:acknowledge` records it, gated `alarm:acknowledge` (held by
-`operator` and above, #728).
-
-- **It does not recompute health.** Acknowledging is not fixing, and the health history is edges only.
-- **It has its own permission and scope**, resolved on the component tier from `alarm:acknowledge`
-  itself, not from `component:update`: a responder may hold one without the other.
-- **It is idempotent.** The first sighting is the one that matters (time to acknowledge), so a second
-  keeps the first person and time and writes no second audit row.
-
-Un-acknowledging is not a verb; if it ever matters it is a second verb and a second decision.
+`operator` and above, #728) and resolved on the component tier from that permission itself, not from
+`component:update`: a responder may hold one without the other. It recomputes no health, since the
+health history is edges only. It is idempotent: the first sighting is the one that matters (time to
+acknowledge), so a second writes no second audit row. Un-acknowledging is not a verb; if it ever
+matters it is a second verb and a second decision.
 
 **Resolve is deliberately absent.** It is either clear under another name, or a concept nobody has
 specified: a person "resolving" an alarm whose raised state belongs to its rule is a contradiction until
@@ -101,28 +85,19 @@ already been sent, so a snooze on one row could only hold back its clear. An ala
 row on every re-raise, and one snooze covers each of them until its deadline
 ([ADR-1318](/architecture/decisions/#adr-1318-a-snooze-is-a-fact-about-an-alarms-condition-its-notifications-are-written-suppressed-and-its-end-tells-people-again)).
 
-```bash
-omniglass component alarm snooze display-1 <alarm-id> --duration 1h
-omniglass component alarm unsnooze display-1 <alarm-id>
-```
-
-`:snooze` takes a `duration` from `1m` to `7d`, run from now; outside that bound is a 422, since longer
-is a maintenance window or a paused rule. It may be set from any row of the alarm, cleared ones included
-(silencing one that has just cleared is the usual case for a flapping alarm). Snoozing again replaces the
-deadline; `:unsnooze` ends it early and is a 200 that writes nothing when nothing is snoozed. Both are
-gated `alarm:snooze` (held by `operator`, not by `viewer`), scoped like acknowledgement, and audited on
-the alarm they were called on, so they appear on its timeline. Every alarm read carries `snoozed_until`
-and `snoozed_by` while it holds.
+How an operator snoozes, and the bounds `:snooze` takes, are on
+[alarms](/operator/alarms/#snoozing-silencing-a-noisy-alarm-for-a-while). `:snooze` and `:unsnooze` are
+gated `alarm:snooze`, scoped like acknowledgement, and audited on the alarm they were called on, so they
+appear on its timeline. Every alarm read carries `snoozed_until` and `snoozed_by` while it holds.
 
 **What it holds back: every notification of the alarm.** While the alarm is snoozed, each row the action
 rules would write for a raise or a clear is written with the terminal status **`suppressed`**, the reason
-in `last_error`. Nothing is sent, nothing reaches an inbox, and the timeline keeps every suppressed row. A
-row already queued and waiting out a retry is suppressed when its turn comes, so "stop telling me" also
-stops the retry on its way. A suppressed row is never released or retried.
+in `last_error`. A row already queued and waiting out a retry is suppressed when its turn comes, so
+"stop telling me" also stops the retry on its way. A suppressed row is never released or retried.
 
 **When it ends, an alarm still raised is announced again**, as a plain `raised` transition judged against
-the rules and memberships as they stand then; one that cleared during the snooze gets nothing. The held
-rows are never replayed, so nobody gets a backlog of stale messages. The deadline sweep runs on the
+the rules and memberships as they stand then. The held rows are never replayed, so nobody gets a backlog
+of stale messages. The deadline sweep runs on the
 notification tick (every 2 s) and takes each expired snooze `FOR UPDATE SKIP LOCKED`, deleting it in the
 transaction that queues its announcement, so two replicas never announce one alarm twice.
 
@@ -152,8 +127,8 @@ event_rule:
 ```
 
 The **selector** picks components whose type falls within a listed component type (subtypes included)
-and components listed by id; empty, every component. A rule outlives what it points at: deleting a
-component or a key it reads leaves it editable, matching nothing.
+and components listed by id; empty, every component. Writing one, field by field, is on
+[rules](/admin/rules/#write-a-rule).
 
 ### Firings, alarms and events
 
@@ -173,8 +148,8 @@ recompute.
 - **The event is derived**: `origin = derived`, naming its rule in `derived_by_rule_id` and, in
   `source_rule`, the rule's name and version as they were when it was written. It carries the rule's
   message, the sample's key and value, and the alarm it opened or resolved in `event.alarm_id`.
-- **Turning a severity on or off** opens or resolves alarms for the current firings and writes no event,
-  since the firing did not move; the alarm's audit rows name the editor.
+- **Turning a severity on or off** moves alarms, not firings, so it writes no event
+  ([rules](/admin/rules/#firing-and-what-a-rule-writes)).
 
 **A rule's alarm is identified by the rule's uuid and the sample's instance**: its dedup key is
 `rule:<uuid>[:<instance>]`, so a per-instance input holds one alarm per instance (per endpoint for a
@@ -212,29 +187,25 @@ judged by its next sample as any is.
 operator's remove (`DELETE /components/{name}/instances/{instance}`), or its driver no longer reading the table ends the instance, and the sweep that
 ends rows each minute also ends the rule's firing there and clears the alarm, its clear's audit row
 carrying the reason (`expired`, `operator`, `table_gone`) and the timeline the sentence ("instance 7
-expired"). An operator's end releases its instance at once, the clear audited as the operator. A
-remove naming one table read (`?endpoint=&poll=`, what the console sends) ends that table's row alone
-and releases only the alarms on the keys that table emits; one naming none ends the row in every
-table of the component.
+expired"). An operator's end releases its instance at once, the clear audited as the operator, and
+only on the keys the table it names emits
+([removing a missing row](/operator/entities/#a-keys-instances)).
 **Deleting an endpoint** clears, in the same transaction, the alarms on the series it alone observed,
 with the reason `endpoint_gone` ("endpoint snmp deleted"): before, no path ended a firing whose
 observer went away, so a deleted endpoint's alarm stayed open. A series another observer still speaks
 for is judged by that observer instead, and an instance still missing on another endpoint keeps its
 hold. A static instance or a plain value is never missing, so only a table's rows are held.
 
-**A hand clear holds until the rule clears and fires again.** Firing is the firing row, not the alarm, so
-an operator clearing a rule's alarm leaves the firing alone, and a further sample that still meets the
-fire criteria does not reopen it. The next alarm opens on the next new edge, the same manual close a
-Zabbix trigger allows.
+**A hand clear leaves the firing.** Firing is the firing row, not the alarm, so the next alarm opens only
+on the next new edge, the same manual close a Zabbix trigger allows
+([rules](/admin/rules/#firing-and-what-a-rule-writes)).
 
 **A rule's name is renameable; everything refers to its uuid**
 ([ADR-0076](/architecture/decisions/#adr-0076-a-renameable-human-typed-identifier-stays-in-the-url-and-the-write-returns-the-uuid)).
 `POST /event-rules/{namespace}/{name}:rename` moves the name; alarms, firings, streaks, events and audit rows hold
-the uuid, so nothing else moves and no version bumps. An official rule keeps its name (a 409), since the
-boot seed matches it by name.
-
-Disabling or deleting a rule clears its firings, each with its clear event, resolving their alarms;
-narrowing its selector ends those on the components it no longer watches.
+the uuid, so nothing else moves and no version bumps ([rename a rule](/admin/rules/#rename-a-rule)).
+Disabling, deleting or narrowing a rule ends its firings through the same clear path
+([rules](/admin/rules/#edit-disable-delete)).
 
 ### Judged as samples land
 
@@ -243,8 +214,7 @@ row and health recompute a hand-raised alarm uses, acting as the system actor. A
 sample changes nothing.
 
 **Sustains** hold an edge until it has lasted: `fire_sustain` before firing, `clear_sustain` before
-clearing, both defaulting to `0s` and set independently (a long clear sustain holds an alarm through a
-noisy recovery without delaying the raise). A sample pointing at an action starts or continues a
+clearing, both defaulting to `0s` and set independently. A sample pointing at an action starts or continues a
 **streak**, stored per rule, component and instance in `event_rule_state` so it survives a restart; a
 sample pointing nowhere, at an action already taken, or that the rule cannot evaluate breaks it. Once a
 streak has held for its sustain, the action takes effect on a later sample or on the server's **sweep**
@@ -268,18 +238,18 @@ and refused), every other key, every other endpoint, and a clear
 Only a **material** edit (key, criteria, selector, sustains) restarts a rule's streaks. Creating,
 enabling or materially editing a rule **primes** it from each selected series' newest sample, so
 criteria that already hold start their sustain at once instead of waiting for a change the input may
-never send.
+never send ([rules](/admin/rules/#edit-disable-delete)).
 
 A component can also move into or out of a rule's selection without the rule changing, when it changes
-type. Two writes move it, and each re-judges in its own transaction (`reselectComponentRules`, #2475):
+type; what the admin sees is on [rules](/admin/rules/#write-a-rule). Two writes move it, and each
+re-judges in its own transaction (`reselectComponentRules`, #2475):
 
 - **A component's product edit** (#941) that lands it on a product of another type.
 - **A product's type edit** (#1920), for every component of that product.
 
-A rule the component came into judges its newest sample at once, so an endpoint already down opens the
-condition (and its alarm, after the sustain, through the sweep) with no new sample arriving. A rule it left
-ends its condition there and clears the alarm, as narrowing the selector does. A rule that selects it on
-both sides, and every rule across a swap between two products of one type, is left alone: no second
+A rule the component came into primes from its newest sample, so the alarm opens after the sustain
+through the sweep; a rule it left ends its condition as narrowing the selector does. A rule that selects
+it on both sides, and every rule across a swap between two products of one type, is left alone: no second
 condition, no second fire event. Only the rules naming a type in the old or new lineage are read, so a
 retype never re-judges every rule. A type's parent moves the components beneath it too, but no operator
 write moves it (a component type's patch has no parent, so #1921 closed with nothing to wire). Only the
@@ -308,8 +278,8 @@ rewrote a criterion naming an endpoint as the instance to name it as the source 
 does not compile is refused at write (a 422 naming the criteria, line and column). A rule with no clear
 criteria clears on `!(fire)`.
 
-The short form `{op, value}` is still accepted on input and lowered to its expression (`ge 80` is
-`value >= 80.0`); the API always answers with the expression. Criteria compile once per rule version. A
+The short form `{op, value}` is lowered to its expression on input (`ge 80` is `value >= 80.0`), so
+the API always answers with the expression. Criteria compile once per rule version. A
 stored rule whose criteria no longer compile (a key's data type changed under them) holds the rule and
 says so in `criteria_error`; a compile warning (`value == 21.5` on a measured number) rides in
 `criteria_warnings` and never holds it. A sample the criteria cannot read, or a run over the site's
@@ -317,75 +287,47 @@ budget, holds the rule for that sample, logged once per rule version; the sample
 ([ADR-0146](/architecture/decisions/#adr-0146-expressions-run-on-pinned-expr-with-an-allowlist-and-per-site-budgets-and-rule-criteria-are-expressions)).
 
 **Preview** (`POST /event-rules:preview`, gated `rule:read`, #959) judges a candidate over the last 24
-hours of its key's samples on the components the caller may read, with no sustains, and answers the
-edges it would have written and where it would be firing now. It writes nothing, and caps its reads,
-flagging `truncated` when it hits the cap. Criteria that read a window or an age are refused there,
-since a preview judges each sample alone.
+hours of its key's samples on the components the caller may read, with no sustains, and writes
+nothing. It caps its reads, flagging `truncated` when it hits the cap. What it answers, and why it
+refuses a trend's criteria, is on [rules](/admin/rules/#write-a-rule).
 
 ### Reading a rule
 
-Rules read like a catalog: any `rule:read` grant lists and gets every rule. Writing one takes `rule:*`
+Rules read like a catalog and are written fleet-wide ([rules](/admin/rules/)): a write takes `rule:*`
 on an all-scope grant, since a selector reaches every component. A version bumps on every change.
 
-A rule's **live state** is a read, not a column: `GET /event-rules/{namespace}/{name}/state` (`omniglass event-rule
-state list <rule>`) returns its firings, its open alarms and its streaks waiting out a sustain. The list
-carries the same as counts (`firing`, `open_alarms`, `pending_streaks`), aggregated in one query, and
-`last_judged_at`, which tells a quiet rule from one whose key has stopped arriving (#929): an ingest
-batch stamps it at most once every 5 s, in its own `event_rule_live` row, never on the rule row. The
-state names components, so it covers only those the caller's component read scope admits. The console's
-**Catalog > Actions > Event rules** page lists every rule with its criteria in words, its severity and
-those counts, and authors operator rules in a drawer; official rules are read-only.
+A rule's **live state** is a read, not a column: `GET /event-rules/{namespace}/{name}/state` returns its
+firings, its open alarms and its streaks waiting out a sustain, and the list carries the same as counts
+(`firing`, `open_alarms`, `pending_streaks`), aggregated in one query, with `last_judged_at` (#929). An
+ingest batch stamps that at most once every 5 s, in its own `event_rule_live` row, never on the rule
+row. The state names components, so it covers only those the caller's component read scope admits.
+How the console reads these is on [rules](/admin/rules/#read-the-list).
 
 ### The shipped rules
 
-The platform ships official rules, rendered here from the seed:
-
-<SeededSet kind="event_rules" />
-
-- `reachability-lost` closes the monitoring loop with no operator: an endpoint reading `down` for the
-  sustain opens a `high` alarm on its component, which goes to outage and stops filling its slots, and
-  reading `up` clears it. Whether that takes a system out is the slot's impact and quorum. An endpoint
-  a planned disruption holds does not raise it while it boots
-  ([above](#judged-as-samples-land)).
-- `outpost-silent` opens a `high` alarm on a claimed outpost's own component once its `checkin-age`,
-  which the server writes every 15 s, passes 90 s ([outposts](/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself)).
-- `ingest-lag-high`, `disk-nearly-full`, `retention-behind` and `rule-sweep-stalled` watch the server's
-  own component ([collection](/architecture/self-monitoring/#self-monitoring-the-servers-account-of-itself),
-  [storage](/architecture/storage/#what-a-retention-pass-reports)); `disk-nearly-full` fires over 0.9 and
-  clears only at 0.85, so a disk at the line does not flap.
-- The trend rules `process-heap-growing`, `process-goroutines-growing` and `db-size-growing` are
-  [below](#a-trend-rule-reads-a-window-not-a-sample).
+The official rules, what each watches and its thresholds are listed on
+[rules](/admin/rules/#the-rules-that-ship), rendered from the seed. `reachability-lost` is the one that
+closes the monitoring loop with no operator: an endpoint reading `down` for the sustain opens an alarm
+on its component at a level that takes it out of its slots, and whether that takes a system out is the
+slot's impact and quorum. `outpost-silent` reads the `checkin-age` the server writes every 15 s
+([self-monitoring](/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself)).
 
 ### A trend rule reads a window, not a sample
 
-A rule on a metric can judge where its series is heading (#1985). Its **`sample_window`** (up to a week)
-binds the series' points over that window as **`window`**, oldest first, each a record of `value` and
-`at` (unix seconds). The [trend functions](/architecture/expressions/#safety) fold it: `slope(window)`
-is the least-squares rise per second, `span(window)` the seconds covered, and `growth(window)` the fitted
-rise as a share of the series' mean. A leak reads:
-
-```yaml
-event_rule:
-  name: process-heap-growing
-  sample_key: process-heap-size
-  sample_window: 6h
-  fire_criteria: { expr: 'age >= 86400 && span(window) >= 18000 && growth(window) > 0.25' }
-  clear_criteria: { expr: 'growth(window) <= 0.1' }
-  fire_sustain: 1h
-```
-
-A fit, not the newest point less the oldest: noise on a flat series averages near zero, and one outlier
-at either end does not read as a rise. The gap between fire and clear keeps a series on the line from
-flapping.
+A rule on a metric can judge where its series is heading (#1985). Its **`sample_window`** binds the
+series' points over that window as **`window`**, each a record of `value` and `at` (unix seconds), and
+the [trend functions](/architecture/expressions/#safety) fold it; writing one, with the shipped heap
+rule as the example, is on [rules](/admin/rules/#write-a-trend-rule). `growth(window)` is a
+least-squares fit, not the newest point less the oldest: noise on a flat series averages near zero, and
+one outlier at either end does not read as a rise. The gap between fire and clear keeps a series on the
+line from flapping.
 
 Not every rise is a trend: a fresh database grows as its retention windows fill, and a restarted process
-refills its caches for hours. So a metric's criteria also bind **`age`**, how long the series has run.
-On a process's own runtime keys it is the process's uptime (a restart resets it); on any other key it is
-the time since the series' oldest kept sample, so it never passes the metric lane's retention. The
-process rules wait a day of uptime and `db-size-growing` a week. An age cannot tell bloat from a fleet
-that grew, though, so `db-size-growing` **ships disabled**; an operator who wants it authors their own
-rule from its criteria. The shipped-rule test walks each trend rule through the healthy growths it must
-not fire on, and a rule ships enabled only if none fires it.
+refills its caches for hours. So a metric's criteria also bind **`age`**, how long the series has run
+(on a process's own runtime keys its uptime, elsewhere the time since the series' oldest kept sample,
+so it never passes the metric lane's retention). An age cannot tell bloat from a fleet that grew,
+though, which is why `db-size-growing` ships disabled. The shipped-rule test walks each trend rule
+through the healthy growths it must not fire on, and a rule ships enabled only if none fires it.
 
 The store reads the window, not the expression, so the evaluator stays a pure function and a trend is
 unit-testable on a fixed series. The window arrives as at most 360 even buckets, each the mean of its
@@ -402,25 +344,17 @@ Severity is a catalog of named levels, not a bare integer. A level has the ordin
 an optional `label`, a uuid `id`), plus a `color`, a `rank` used only for comparison (higher is worse),
 and a **`health_effect`**: what an open alarm at that level does to its component, `none`, `degraded`
 or `outage` (#2558). Rules and alarms name a level by name; a rename carries its alarms, and a level an
-alarm names cannot be deleted. The shipped levels, rendered from the seed:
-
-<SeededSet kind="severity_levels" />
+alarm names cannot be deleted. The shipped levels, and authoring your own, are on
+[rules](/admin/rules/#severity-levels).
 
 The official levels ship **spaced**, so an operator inserts a level between two without renumbering.
-The set is operator-customizable (relabel to P1/P2/P3, recolor, insert, three levels or seven) at
-`/severity-levels` (`omniglass severity-level create`), gated `severity_level:*` on an all-scope grant:
+The set is operator-customizable at `/severity-levels`, gated `severity_level:*` on an all-scope grant:
 a level's health effect moves health fleet-wide, so a holder whose grant stops at one location reads
-the levels and writes none (#917, #930). A name or rank already taken is a 409; official levels are
-read-only. A custom level created without an effect takes the one its rank implies (below `warning`
-none, below `high` degraded, else outage). Changing a level's effect recomputes every component with an
-open alarm at it. The API's `outage` flag remains as a deprecated alias of `health_effect` being
-`outage`.
-
-The console reads the catalog wherever a severity shows: every alarm chip renders the level's label in
-its color and sorts by its rank, so an operator level renders like a shipped one. **Catalog > Actions >
-Severity levels** lists them worst first and authors operator levels in a drawer whose form shows where
-a rank sits among the levels. An alarm whose level declares `none` says on its component that it does
-not affect health.
+the levels and writes none (#917, #930). A name or rank already taken is a 409. A custom level created through the API without an effect takes
+the one its rank implies (below `warning` none, below `high` degraded, else outage). Changing a level's
+effect recomputes every component with an open alarm at it. The API's `outage` flag remains as a
+deprecated alias of `health_effect` being `outage`. The console reads the catalog wherever a severity
+shows, so an operator level renders and sorts like a shipped one.
 
 :::caution[Open question]
 Whether a severity level should carry more policy than its health effect, such as a default
@@ -443,9 +377,8 @@ a delivery row, each answering one question:
 
 A `notification_type` carries a `label`, a `description`, the `official` flag, and two rules: a
 one-line `subject` and a body `text`. The shipped types are authoritative on every boot and read-only;
-an operator writes their own beside them and renames one with `:rename`.
-
-<SeededSet kind="notification_types" />
+an operator writes their own beside them ([notifications](/admin/notifications/#4-say-what-optional))
+and renames one with `:rename`.
 
 Each rule is written in the [label rule](/architecture/decisions/#adr-2033-a-template-is-cloned-once-a-standard-is-built-to-and-the-label-string-is-a-rule) language and run by the same sandbox
 (`internal/sandbox`): a closed grammar (`if`, comparisons and the label rule's functions; `printf`,
@@ -459,9 +392,7 @@ secret is in it:
 `Link` is built on the `console_url` key of the `notification` [settings](/architecture/settings/)
 namespace, since the server cannot know the name a receiver reaches it by.
 `POST /notification-types/{namespace}/{name}:preview` renders a type, or a draft of either rule, against a real alarm
-the caller can read, exactly as a delivery would carry it, and writes nothing. The console's
-**Catalog > Actions > Notifications** page edits and previews through it; its neighbours **Action rules**
-and **Notification targets** (#1346) author the other two catalogs.
+the caller can read, through the same render a delivery uses, and writes nothing.
 
 ### Notification targets: where a message goes
 
@@ -479,13 +410,13 @@ with. The kinds are a code-declared enum:
 A target is **platform-owned and admin-only**: every route takes an all-scope `notification_target:*`
 grant, and nothing below admin holds one. A webhook URL is itself a credential, so every read masks it to
 its scheme and host, the audit log records it masked, and `:reveal` returns it whole under an audit row
-of its own. The bound credential is a **platform secret** of type `hmac-key` (the send signs each body)
-or `bearer-token` (the send presents it). Binding one takes `secret:bind` on it, and so does moving the
-URL of a target that keeps one, since every send hands the credential to whatever the URL names
+of its own ([making a target](/admin/notifications/#2-make-the-target)). The bound credential is a
+**platform secret** of type `hmac-key` (the send signs each body) or `bearer-token` (the send presents
+it). Binding one takes `secret:bind` on it, and so does moving the URL of a target that keeps one, since
+every send hands the credential to whatever the URL names
 ([ADR-2047](/architecture/decisions/#adr-2047-an-agent-may-do-what-its-person-may-except-take-a-credential-out-in-plaintext)).
 A bound secret cannot be deleted from under its target. `POST /notification-targets/{name}:test` sends
-one synthetic message (transition `test`, about no alarm), answers what the receiver said, and records
-only its audit row.
+one synthetic message (transition `test`, about no alarm) and records only its audit row.
 
 **The send is render, then sign, then send.** The body is a fixed, versioned JSON envelope: the rules
 render strings, never the JSON itself, so an operator's rule cannot produce an invalid body. The
@@ -497,22 +428,13 @@ receiver can prove the sender, and Omniglass can verify its own notifications.
 ### People: group and person targets, and the inbox
 
 A `user_group` or `user` target names people and the **channels** to reach them on: `inbox` (the
-console inbox) and `email` (each person's directory email) (#1341). It rides a rule's targets exactly as
-a webhook does:
+console inbox) and `email` (each person's directory email) (#1341), and rides a rule's targets exactly
+as a webhook does ([telling people](/admin/notifications/#tell-people-a-groups-inbox-and-email)).
 
-```bash
-omniglass notification-target create --name on-call-page --kind user_group \
-  --user-group on-call --channels '["inbox"]'
-omniglass action-rule create --name page-on-call --on '["raised"]' \
-  --when 'severity_rank >= 50' --targets '["on-call-page"]'
-```
-
-- **A group expands at the transition**, in the alarm's own transaction, so a member added later is
-  told on the next alarm and a removed one is not, with no rule edited.
-- **Only people are told**: active, unarchived persons among the members; a machine user or an outpost
-  in the group is skipped.
-- **One row per person per channel**, each with its own delivery state; a person one rule reaches twice
-  is told once.
+- **A group expands at the transition**, in the alarm's own transaction, so membership is read as it
+  stands at each alarm, with no rule edited.
+- **One row per person per channel**, each with its own delivery state; only active, unarchived persons
+  get one, and a person one rule reaches twice is told once.
 - **Nobody is told about an alarm they could not read.** Each candidate is kept only when their own
   component read scope admits the alarm's component. The check is set-based, so it costs the same for a
   group of two or two hundred, and it runs under the notification savepoint, so it can never fail the
@@ -520,10 +442,9 @@ omniglass action-rule create --name page-on-call --on '["raised"]' \
   ([ADR-1341](/architecture/decisions/#adr-1341-a-person-is-told-about-an-alarm-only-while-they-can-read-it-groups-expand-at-queue-time-scope-is-checked-there-and-again-at-delivery)).
 
 **The inbox** is a person's own `inbox` rows, delivered by their own commit (written `sent`) with a
-`read_at`. `GET /auth/me/notifications` lists the caller's entries newest first with the unread count;
-`:markRead` and `:markAllRead` mark them, audited, and only the caller's own. Every inbox read is
-scoped again by the caller's component read scope as it stands, so an entry about a component they
-have since lost is gone.
+`read_at`, read and marked under `/auth/me/notifications` ([your inbox](/operator/notifications/)).
+Every inbox read is scoped again by the caller's component read scope as it stands, and marking is
+audited and only ever the caller's own.
 
 A person-addressed row is visible wherever its alarm is, so the alarm's history stays whole, but its
 recipient is named only to that person and to holders of `user:read:admin`
@@ -534,32 +455,22 @@ or a person to a target takes `user_group:read:admin` or `user:read:admin` on to
 ### Role targets, and the shipped platform routing
 
 A `role` target (#1987) reaches every person **holding a role**, directly or through a grant to one of
-their groups, read from the grant table at the transition: grant someone `admin` and the next alarm
-tells them. A person reached twice is told once, and the per-person scope check still decides which
-alarms each holder hears about. Binding one takes `role:read:admin` and `user:read:admin`; a role a
-target names cannot be deleted from under it.
+their groups, read from the grant table at the transition. A person reached twice is told once, and the
+per-person scope check still decides which alarms each holder hears about. A role a target names cannot
+be deleted from under it.
 
-**Platform alarms reach the admins by default.** The boot seed ships two targets and one rule, so a fresh
-install tells somebody when Omniglass itself is unwell:
-
-- `platform-admins`, a `role` target naming `admin`, on `inbox`;
-- `platform-owners`, a `role` target naming `owner`, on `inbox` (owner does not inherit admin, and the
-  bootstrap user holds `owner`);
-- `platform-alarms-to-admins`, an action rule on `raised` and `cleared` with `when: platform`, sending to
-  both.
-
-`platform` is true when the alarm's component is one of Omniglass's own parts, a member of the reserved
-[`platform` system](/operator/platform-health/). The three rows are **official**: the seed puts back
-what it ships on every boot, and an edit or delete of those fields is a 409. What an operator owns
-survives: disabling the rule or a target, a target's label, and extra targets added to the rule. The
-shipped targets are inbox only; an email channel would fail a row per person on every install with no
-mail relay set (#2016), so an operator who wants mail adds an email-channel role target of their own.
+**Platform alarms reach the admins by default.** The boot seed ships two `role` targets,
+`platform-admins` and `platform-owners`, and the `platform-alarms-to-admins` action rule sending to both,
+so a fresh install tells somebody when Omniglass itself is unwell; what they are and what an operator
+may change is on [notifications](/admin/notifications/#tell-whoever-holds-a-role). `platform` is true
+when the alarm's component is a member of the reserved [`platform` system](/operator/platform-health/).
+The three rows are **official**: the seed puts back what it ships on every boot, and an edit or delete
+of those fields is a 409.
 
 ### Email: a shared mailbox, and a person's directory email
 
-Email goes through the install's **mail relay** (#1317), set in the `notification` settings namespace:
-`mail_relay` (host:port; empty turns email off), `mail_security` (`starttls`, the default; `tls`; or
-`none`), `mail_from`, and `mail_secret`, a platform `basic-auth` secret. The relay is judged by the same
+Email goes through the install's **mail relay** (#1317), set in the `notification` settings namespace
+([the mail relay](/admin/notifications/#the-mail-relay)); an empty `mail_relay` turns email off. The relay is judged by the same
 [egress contract](#durability-and-egress) a webhook is: an internal relay only when `egress_allow`
 names it, and a credential never crosses an unencrypted session to anything but loopback. A settings
 patch that binds or moves a `mail_secret` takes `secret:bind` on it.
@@ -571,28 +482,22 @@ not, the row fails at once with the plain reason rather than mailing somebody wh
 it waited out a retry. The message's `Message-ID` is the row's uuid, so every attempt carries the same
 bytes.
 
-**Opting out.** An admin may mark a platform rule `opt_out_allowed` (default false, so an on-call page
-cannot be opted out of unless an admin says so). A member of a group it targets may then opt out with
-`POST /action-rules/{namespace}/{name}:optOut` and back in with `:optIn` (`notification:subscribe`, #1354). A target
-naming them directly still tells them, and turning `opt_out_allowed` off withdraws every opt-out.
+**Opting out.** A platform rule marked `opt_out_allowed` lets a member of a group it targets opt out
+with `POST /action-rules/{namespace}/{name}:optOut` and back in with `:optIn`
+(`notification:subscribe`, #1354); the opt-outs are rows of `action_rule_opt_out`, read only while the
+flag holds ([opting out](/operator/notifications/#opt-out-of-a-group-page)).
 
 ### Personal action rules: subscribing yourself
 
 A **personal action rule** (#1353) is an action rule with an owner (`owner_user_id`) and the channels it
 tells its owner on, and no targets: its only recipient is its owner. It lives under
-`/auth/me/action-rules`, gated `notification:subscribe`, which `viewer` carries, so everyone who can see
-alarms can subscribe. Another user's rule is a 404 on every verb, and a person owns at most 50.
-
-```bash
-omniglass auth me action-rule create --name my-boardroom --on '["raised"]' \
-  --when 'location == "Boardroom" && severity_rank >= 40' --channels '["inbox","email"]'
-omniglass auth me action-rule test my-boardroom --when 'severity_rank >= 50'
-```
+`/auth/me/action-rules`, gated `notification:subscribe`, and another user's rule is a 404 on every verb
+([subscribing](/operator/notifications/#subscribe-yourself)).
 
 It never matches outside its owner's scope: an alarm on a component the owner cannot read is skipped
 before the rule's `when` runs, so neither a delivery nor the `when`'s own failure can tell them anything
 about it. `:test` (and `:testDraft` for an unsaved draft) judges the rule against the owner's recent
-alarms and says which it would have told them about, sending nothing.
+alarms and sends nothing.
 
 ### The `action_rule`: when a message is sent
 
@@ -600,12 +505,7 @@ An **action rule** wires an alarm transition to a notification: **on** one or bo
 (`raised`, `cleared`), **when** a predicate over the alarm facts holds, **send** a notification type
 (absent: the official one for the transition) **to** its targets. It is a rule, so it rides `rule:*`,
 read like a catalog and written all-scope. Its `enabled` flag pauses it: a disabled rule queues nothing,
-and what it queued before still delivers.
-
-```bash
-omniglass action-rule create --name page-ops --on '["raised","cleared"]' \
-  --when 'severity_rank >= 40 && location == "Boardroom"' --targets '["ops-chat"]'
-```
+and what it queued before still delivers ([say when](/admin/notifications/#3-say-when)).
 
 `when` is the **action** site of the [expression engine](/architecture/expressions/): its bindings are
 the alarm facts in snake_case (`component`, `location`, `severity`, `message`, `rule`, ...), plus
@@ -634,8 +534,9 @@ A transition never waits on this lane: the queue reads the rules, types and targ
 making the raise wait on a slow send (#1335).
 
 A failed row that was attempted is re-queued with `POST /notifications/{id}:retry`
-(`notification:retry`, an operator's), from the timeline or the CLI. `GET /notifications` lists rows by
-alarm, target or status, and every read is scoped by the alarm's component, as the alarm reads are.
+(`notification:retry`). `GET /notifications` lists rows by alarm, target or status, and every read is
+scoped by the alarm's component, as the alarm reads are
+([reading a delivery](/admin/notifications/#reading-a-delivery)).
 
 ## Durability and egress
 
@@ -663,13 +564,11 @@ the server, its database or its network at once: silence reads as health. `rule-
 the narrow case of a stalled sweep on a live server. For the rest there is a **dead-man's switch**: a
 signal whose absence is the alarm, watched from outside.
 
-Name a webhook [target](#notification-targets-where-a-message-goes) in the `heartbeat.target` setting
-and the server sends it a signed request every `heartbeat.interval_seconds` (60 by default, 10 to
-86400). It is built and signed by the notification pipeline (a target with no `hmac-key` bound is
-refused, never sent unsigned), sent through the egress contract, and audited. The body carries the
-server's name, its build and the count of open alarms on the platform's own components. It is off by
-default. Omniglass does not host the receiver: point it at any service that pages when a ping fails to
-arrive within a grace period of a few intervals.
+The server sends a signed request to a webhook [target](#notification-targets-where-a-message-goes)
+every interval, built and signed by the notification pipeline (a target with no `hmac-key` bound is
+refused, never sent unsigned), sent through the egress contract, and audited; setting it up is on
+[notifications](/admin/notifications/#a-heartbeat-for-the-server-itself). Omniglass does not host the
+receiver.
 
 ## Cycle safety in the action layer
 
@@ -747,13 +646,9 @@ its decoders' "no signal", though their polls are not held (a `signal` edge hold
 - **Alarm reads carry it.** Every alarm read (a component's, a system's, the fleet queue, the API, the
   CLI) carries `consequential` and `root_alarm` (its id, component, message and times). A reader who
   cannot open the root's component sees `consequential` and no root, never the component that caused it.
-
-- **The console reads one outage.** The fleet queue groups consequences under their root: the root's
-  row counts them and opens them in place, and a consequence whose root is not on the page lists after
-  every root, naming the root as far as the reader may see it. A Why strip names the cause on each
-  consequence ("upstream switch-1: Reachability lost since 14:02"), and an owner whose every pulling alarm is a
-  consequence reads **Outage · impacted by switch-1**
-  ([health carries its cause](/architecture/health/#health-carries-its-cause)).
+  The console groups consequences under their root
+  ([one outage, not a storm](/operator/alarms/#one-outage-not-a-storm);
+  [health carries its cause](/architecture/health/#health-carries-its-cause)).
 
 A planned disruption (a reboot, an outlet cycle) raises no alarm while its hold stands, the
 `port-link-down` alarm of the switch port its device is plugged into included
