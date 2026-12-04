@@ -229,8 +229,12 @@ func TestCalcDefaultWindowRefusals(t *testing.T) {
 		t.Errorf("zone beside default: %v, want a refusal on inputs[0].zone", err)
 	}
 
-	// The rule write checks the platform's window against the fold's tier
-	// (property transitions, kept 90 days).
+	// The rule write checks the platform's window against the fold's tier:
+	// with the time-in-state rollup kept 60 days, the longer tier is the
+	// property transitions, kept 90 days.
+	if _, err := r.gw.UpsertSettingBinding(r.ctx, "", "platform", "retention", map[string]any{"trend_days": 60}, nil); err != nil {
+		t.Fatal(err)
+	}
 	if err := r.rebindWindow(id, `{"window": "year"}`); err != nil {
 		t.Fatal(err)
 	}
@@ -322,6 +326,11 @@ func TestCalcDefaultWindowDeleteRefused(t *testing.T) {
 	r := newFoldRig(t)
 	days := 10
 	if _, err := r.gw.SetPropertyTypeRetention(r.ctx, "", "link-status", &days); err != nil {
+		t.Fatal(err)
+	}
+	// The rollup kept 5 days leaves the type's 10 days of transitions the
+	// fold's tier.
+	if _, err := r.gw.UpsertSettingBinding(r.ctx, "", "platform", "retention", map[string]any{"trend_days": 5}, nil); err != nil {
 		t.Fatal(err)
 	}
 	id := r.bindWindow("platform", nil, `{"window": "last_7d"}`)
