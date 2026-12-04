@@ -32,7 +32,9 @@ var codeSpan = regexp.MustCompile("`([A-Za-z][A-Za-z0-9]*)`")
 
 // wireCaseAllowed excuses a bare span that is a code identifier, not a wire
 // name, with the reason. Keyed by page (relative to the docs root) and name.
-var wireCaseAllowed = map[string]string{}
+var wireCaseAllowed = map[string]string{
+	filepath.Join("..", "..", "..", "..", ".claude", "skills", "assess-ui", "references", "design-system.md") + "|labelGenerated": "a retired console function, named to say it is gone",
+}
 
 // plannedNames are the snake_case names the API pages describe as its target
 // (architecture/api.md, the AIP list parameters, #522 and #1011) but that no

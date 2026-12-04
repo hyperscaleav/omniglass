@@ -186,8 +186,16 @@ func TestDocsOnlyNameRealCommands(t *testing.T) {
 
 	base := filepath.Join("..", "..", "docs", "src", "content", "docs")
 	var bad []string
+	trees := []string{}
 	for _, tree := range []string{"start", "operator", "admin", "developer", "deployment", "architecture"} {
-		err := filepath.Walk(filepath.Join(base, tree), func(path string, info os.FileInfo, err error) error {
+		trees = append(trees, filepath.Join(base, tree))
+	}
+	// The process pages live beside the skills that run them (#3120) and teach
+	// commands as the site does.
+	process, _ := filepath.Glob(filepath.Join("..", "..", ".claude", "skills", "*", "references"))
+	trees = append(trees, process...)
+	for _, tree := range trees {
+		err := filepath.Walk(tree, func(path string, info os.FileInfo, err error) error {
 			if err != nil || info.IsDir() {
 				return err
 			}

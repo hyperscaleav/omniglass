@@ -553,8 +553,21 @@ type Finding struct {
 // content), then every entry file of the log fragment directories beside it
 // (#1095), relative to DocsRoot (../decisions/<file>), so a lint that read the
 // decision log when its entries sat in the page still reads every entry.
+// processRoots are the process pages that left the site for the skills that run
+// them (#3120): each skill's references/ directory, found beside DocsRoot so a
+// test that points DocsRoot at a fixture walks none. They are hand-written prose
+// that names make targets, commands, routes and retired words like any page, so
+// the corpus lints read them too.
+func processRoots() []string {
+	// The adversarial-review catalog (its references/anti-patterns/) is left
+	// out: each entry is a dated record of a bug, quoting the code and the
+	// words of its day, as the decision log does.
+	roots, _ := filepath.Glob(filepath.Join(DocsRoot, "..", "..", "..", "..", ".claude", "skills", "*", "references"))
+	return roots
+}
+
 func walkDocs(fn func(rel string, content string) error) error {
-	for _, root := range append([]string{DocsRoot}, fragmentRoots()...) {
+	for _, root := range append(append([]string{DocsRoot}, fragmentRoots()...), processRoots()...) {
 		if root != DocsRoot {
 			if _, err := os.Stat(root); os.IsNotExist(err) {
 				continue
@@ -565,6 +578,9 @@ func walkDocs(fn func(rel string, content string) error) error {
 				return err
 			}
 			if ext := filepath.Ext(path); ext != ".md" && ext != ".mdx" {
+				return nil
+			}
+			if filepath.Base(filepath.Dir(path)) == "anti-patterns" {
 				return nil
 			}
 			rel, err := filepath.Rel(DocsRoot, path)

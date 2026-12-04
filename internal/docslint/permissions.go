@@ -195,7 +195,7 @@ func scanPermissionsIn(line string, stamps [][]string, resources, actions map[st
 				single += ":" + tok[3]
 			}
 			if !gatesAny(single, stamps) {
-				out = append(out, "permission "+single+" gates no route: the stamp universe has no match (design goes in a fence; a drifted mention names the real permission)")
+				out = append(out, "permission "+single+" gates no route: the stamp universe has no match (an unbuilt permission is not named on a page; a drifted mention names the real permission)")
 			}
 		}
 	}

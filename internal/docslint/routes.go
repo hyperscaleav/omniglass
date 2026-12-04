@@ -84,7 +84,7 @@ func checkRoute(method, path string, routes map[string]map[string]bool) []string
 		methods, ok = protocolRoutes[norm]
 	}
 	if !ok {
-		return []string{"route " + path + " is not in the OpenAPI document: the route is design (fence it) or the mention drifted"}
+		return []string{"route " + path + " is not in the OpenAPI document: the route is not built (its plan lives in an issue) or the mention drifted"}
 	}
 	if method != "" && !methods[strings.ToLower(method)] {
 		return []string{"route " + path + " exists but has no " + method + " operation"}
