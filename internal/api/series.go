@@ -2,9 +2,12 @@ package api
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -33,12 +36,15 @@ const (
 )
 
 type seriesInput struct {
-	Name       string `path:"name" doc:"The owner's name or uuid"`
-	Metric     string `path:"metric" doc:"The metric_type name of the series"`
-	Hours      int    `query:"hours" minimum:"1" maximum:"720" doc:"The window in hours, counted back from now; 24 when unset"`
-	Limit      int    `query:"limit" minimum:"1" maximum:"2000" doc:"The row cap, newest kept; 500 when unset. Ignored when a resolution is set"`
-	Resolution int    `query:"resolution" minimum:"1" maximum:"2592000" doc:"The bucket width in seconds, at most 30 days. Set, the read answers with every regular bucket of the window (buckets) instead of raw rows; unset, the raw samples. Over a window of more than 48 hours, or one past the series' retention, it is raised to whole hours, at least one, and resolution_seconds says the width applied. A window of more than 5000 buckets is refused"`
-	Instance   string `query:"instance" doc:"The instance a bucketed read aggregates. Unset, the one instance with measured samples in the window; when more than one has them the read is refused with a 422 listing them. Ignored without a resolution"`
+	Name       string    `path:"name" doc:"The owner's name or uuid"`
+	Metric     string    `path:"metric" doc:"The metric_type name of the series"`
+	Hours      int       `query:"hours" minimum:"1" maximum:"720" doc:"The window in hours, counted back from now; 24 when unset"`
+	Limit      int       `query:"limit" minimum:"1" maximum:"2000" doc:"The row cap, newest kept; 500 when unset. Ignored when a resolution is set"`
+	Resolution int       `query:"resolution" minimum:"1" maximum:"2592000" doc:"The bucket width in seconds, at most 30 days. Set, the read answers with every regular bucket of the window (buckets) instead of raw rows; unset, the raw samples. Over a window of more than 48 hours, or one past the series' retention, it is raised to whole hours, at least one, and resolution_seconds says the width applied. A window of more than 5000 buckets is refused"`
+	Instance   string    `query:"instance" doc:"The instance a bucketed read aggregates. Unset, the one instance with measured samples in the window; when more than one has them the read is refused with a 422 listing them. Ignored without a resolution"`
+	From       time.Time `query:"from" doc:"The start of an explicit range (RFC 3339), inclusive, of any age within the series' retention. Set, the raw read serves [from, to] newest first instead of the hours-back window, and pages by cursor; hours and from together are refused with a 422. Ignored with a resolution"`
+	To         time.Time `query:"to" doc:"The end of the explicit range (RFC 3339), inclusive; now when unset. Needs from"`
+	Cursor     string    `query:"cursor" doc:"Resumes a range read where the previous page ended: the next_cursor of that page, passed back with the same from and to. Needs from"`
 
 	instanceSet bool
 }
@@ -78,6 +84,8 @@ type metricSeriesOutput struct {
 		Owner   string             `json:"owner" doc:"The owner's name"`
 		Metric  string             `json:"metric" doc:"The series' metric_type name"`
 		Samples []metricSampleBody `json:"samples" doc:"Newest first; empty when a resolution was asked for"`
+		// The next page of a range read (#3111).
+		NextCursor string `json:"next_cursor,omitempty" required:"false" doc:"On a range read (from set) whose page came back full, the cursor of the next, older page; absent on the last page, so a caller pages until it is gone and has every sample of the range exactly once"`
 		// The bucketed answer (#1269), absent from a raw read.
 		ResolutionSeconds int                `json:"resolution_seconds,omitempty" required:"false" doc:"The bucket width applied: the one asked for, raised to whole hours over a window of more than 48 hours or past the series' retention (ADR-1566); present only on a bucketed read"`
 		Instance          *string            `json:"instance,omitempty" required:"false" doc:"The one instance the buckets aggregate, measured samples only (observed and calculated); present only on a bucketed read"`
@@ -157,6 +165,60 @@ func bucketReadErr(err error, what string) error {
 	return huma.Error500InternalServerError(what)
 }
 
+// seriesCursor encodes a resume point as an opaque token: the oldest instant a
+// page reached and the rows already served at it.
+func seriesCursor(a *storage.SeriesAfter) string {
+	if a == nil {
+		return ""
+	}
+	return base64.RawURLEncoding.EncodeToString([]byte(a.TS.UTC().Format(time.RFC3339Nano) + "|" + strconv.Itoa(a.Skip)))
+}
+
+// parseSeriesCursor reads a token seriesCursor made; an empty token is no
+// resume point.
+func parseSeriesCursor(c string) (*storage.SeriesAfter, error) {
+	if c == "" {
+		return nil, nil
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(c)
+	if err != nil {
+		return nil, errors.New("cursor is not one a read returned")
+	}
+	ts, skip, ok := strings.Cut(string(raw), "|")
+	t, terr := time.Parse(time.RFC3339Nano, ts)
+	n, nerr := strconv.Atoi(skip)
+	if !ok || terr != nil || nerr != nil || n < 0 {
+		return nil, errors.New("cursor is not one a read returned")
+	}
+	return &storage.SeriesAfter{TS: t, Skip: n}, nil
+}
+
+// seriesRange validates a raw metric read's range form: from with an optional
+// to and cursor, never beside hours. ok is false for the hours-back form.
+func seriesRange(in *seriesInput, limit int, now time.Time) (r storage.SeriesRange, ok bool, err error) {
+	if in.From.IsZero() {
+		if !in.To.IsZero() || in.Cursor != "" {
+			return r, false, errors.New("to and cursor page an explicit range; set from")
+		}
+		return r, false, nil
+	}
+	if in.Hours > 0 {
+		return r, false, errors.New("hours and from are two ways to give the window; use one")
+	}
+	to := in.To
+	if to.IsZero() {
+		to = now
+	}
+	if to.Before(in.From) {
+		return r, false, errors.New("to is before from")
+	}
+	after, err := parseSeriesCursor(in.Cursor)
+	if err != nil {
+		return r, false, err
+	}
+	return storage.SeriesRange{From: in.From, To: to, After: after, Limit: limit}, true, nil
+}
+
 func seriesWindow(hours int) time.Duration {
 	if hours <= 0 {
 		return seriesDefaultWindow
@@ -227,7 +289,7 @@ func registerSeriesRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 			Method:      http.MethodGet,
 			Path:        "/" + oc.kind + "s/{name}/metrics/{metric}/samples",
 			Summary:     "Read one metric series' samples",
-			Description: "The samples behind the effective read's latest value for one series, newest first, windowed (hours) and capped (limit, newest kept). With a resolution (seconds) it answers instead with every regular bucket of the window, oldest first, each with count, min, max, avg and last (null when empty), and covered_from, the earliest instant retention leaves data for. A bucket aggregates one instance's measured samples (observed and calculated, never declared or intended): instance names it, and unset it is the one instance with measured samples in the window, or a 422 listing them when there are several. Over more than 48 hours, or past the series' retention, the resolution is raised to whole hours, and resolution_seconds is the width applied. At whole hours a series with hourly trends (an observed one) takes every hour the trend fold has closed from its trend, so the read reaches back as far as the trends are kept, and its open hours from the samples; any other series, or a finer resolution, reads its samples, within their retention (ADR-1566). Gated by " + oc.resource + ":read; an out-of-scope owner is a non-disclosing 404.",
+			Description: "The samples behind the effective read's latest value for one series, newest first, windowed (hours) and capped (limit, newest kept), or, with from (and to), over an explicit range of any age within retention, paged by cursor: a full page carries next_cursor, and walking it to its absence returns every sample of the range exactly once. With a resolution (seconds) it answers instead with every regular bucket of the window, oldest first, each with count, min, max, avg and last (null when empty), and covered_from, the earliest instant retention leaves data for. A bucket aggregates one instance's measured samples (observed and calculated, never declared or intended): instance names it, and unset it is the one instance with measured samples in the window, or a 422 listing them when there are several. Over more than 48 hours, or past the series' retention, the resolution is raised to whole hours, and resolution_seconds is the width applied. At whole hours a series with hourly trends (an observed one) takes every hour the trend fold has closed from its trend, so the read reaches back as far as the trends are kept, and its open hours from the samples; any other series, or a finer resolution, reads its samples, within their retention (ADR-1566). Gated by " + oc.resource + ":read; an out-of-scope owner is a non-disclosing 404.",
 		}, oc.resource, "read"), func(ctx context.Context, in *seriesInput) (*metricSeriesOutput, error) {
 			id, display, err := oc.resolve(ctx, in.Name)
 			if err != nil {
@@ -255,7 +317,17 @@ func registerSeriesRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 				}
 				return out, nil
 			}
-			rows, err := gw.ListMetricSeries(ctx, oc.kind, id, in.Metric, seriesWindow(in.Hours), seriesLimit(in.Limit))
+			rng, ranged, err := seriesRange(in, seriesLimit(in.Limit), time.Now())
+			if err != nil {
+				return nil, huma.Error422UnprocessableEntity(err.Error())
+			}
+			var rows []storage.MetricSample
+			if ranged {
+				rows, err = gw.ListMetricSeriesRange(ctx, oc.kind, id, in.Metric, rng)
+				out.Body.NextCursor = seriesCursor(storage.NextAfter(rows, rng.After, rng.Limit))
+			} else {
+				rows, err = gw.ListMetricSeries(ctx, oc.kind, id, in.Metric, seriesWindow(in.Hours), seriesLimit(in.Limit))
+			}
 			if err != nil {
 				return nil, huma.Error500InternalServerError("read metric series")
 			}

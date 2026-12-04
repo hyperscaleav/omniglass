@@ -33,8 +33,8 @@ const cpu = item("cpu-utilization", "CPU Utilization", "metric", "", 0.2, { unit
 const outlets = [item("outlet-state", "Outlet State", "property", "1", "on", { group }), item("outlet-state", "Outlet State", "property", "4", "on", { group })];
 const errors = [item("port-errors", "Port Errors", "metric", "ge1", 2, { group: portGroup }), item("port-errors", "Port Errors", "metric", "ge3", 9, { group: portGroup })];
 
-function data(points: Record<string, Pt[]>, spans: Record<string, ValueSpan[]> = {}, capped = false): DrawerData {
-  return { from: FROM, to: NOW, points: new Map(Object.entries(points)), spans: new Map(Object.entries(spans)), capped };
+function data(points: Record<string, Pt[]>, spans: Record<string, ValueSpan[]> = {}): DrawerData {
+  return { from: FROM, to: NOW, points: new Map(Object.entries(points)), spans: new Map(Object.entries(spans)) };
 }
 
 function mount(items: TelemetryItem[], focusInstance: string | undefined, d: DrawerData, over: Partial<ValueDrawerProps> = {}) {
@@ -120,11 +120,6 @@ describe("a metric", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show 20 more of 120" }));
     expect(within(table).getAllByTestId("history-row")).toHaveLength(120);
     expect(screen.queryByRole("button", { name: /more of/ })).toBeNull();
-  });
-
-  it("says when the read reached its cap", async () => {
-    mount([cpu], undefined, data({ "": samples(3) }, {}, true));
-    expect((await screen.findByTestId("drawer-capped")).textContent).toContain("2,000");
   });
 
   it("says a range with no samples has none", async () => {
