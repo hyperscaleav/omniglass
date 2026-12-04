@@ -203,7 +203,11 @@ shots:
         expect: ["hq-mr86-1-main-display-1"]
         zoom: 1.8
         hold: 1800
-      # 6. The ongoing outage opened: the alarm that explains it.
+      # 6. The ongoing outage opened: the alarm that explains it. The Properties
+      # lane is folded first (a room holds sixteen values), so the alarm's
+      # detail, which opens under the lanes, sits in the frame.
+      - click: 'aside[data-blade] [data-testid=timeline-lane-properties]'
+        hold: 300
       - click: 'aside[data-blade] [data-testid=timeline-alarm-span] >> nth=0'
         hold: 300
       - wait: { selector: 'aside[data-blade] [data-testid=timeline-detail]:has-text("Display on the wrong input")' }
@@ -502,10 +506,12 @@ shots:
       # a row low in the list, so the whole list scrolls into view.
       - click: '[role=tab]:text-is("Telemetry")'
         hold: 300
+      - click: 'input[type=radio][value=metric]'
+        hold: 300
       - hover: '[data-testid=telemetry-tab] tr:has-text("Temperature")'
-        focus: '[data-testid=telemetry-tab]'
-        expect: ["Bitrate", "Temperature"]
-        zoom: 1.5
+        focus: '[data-testid=telemetry-tab] table'
+        expect: ["Fan Speed", "Temperature"]
+        zoom: 1.2
         hold: 2200
       # 4. How it is read: two endpoints, each up its ladder, on Overview.
       - click: '[role=tab]:text-is("Overview")'
