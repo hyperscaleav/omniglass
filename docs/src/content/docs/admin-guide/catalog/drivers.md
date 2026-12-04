@@ -47,8 +47,8 @@ and three of the shipped official products bind a driver this way. See
   upserted idempotently at boot so the
   shared set cannot drift install to install; add a custom driver for anything else. Every shipped
   driver **stars** the values worth seeing at a glance (a display's power and input, a codec's call
-  state), listed in that table's Stars column; a component's page opens on its running drivers'
-  stars. A custom driver stars its own in its spec ([stars](/developer/integration/driver-spec/#stars)).
+  state), listed in that table's Stars column; a page opens on the values its drivers read and
+  star, a meeting platform's on the rooms it reports for. A custom driver stars its own in its spec ([stars](/developer/integration/driver-spec/#stars)).
 - **Delete** refuses while an **endpoint is attached** through the driver (422): an attach
   derives real collection work from the spec, so the driver cannot vanish out from under it.
   The [product](/admin-guide/catalog/products/) link stays soft: `product.driver_id` is

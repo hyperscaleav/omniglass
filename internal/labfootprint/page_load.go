@@ -20,18 +20,15 @@ import (
 // SystemPageReads is every read a cold open of the console's system page
 // makes, as paths under /api/v1. {system} is the system's id. The cold open
 // is Overview, whose own values and series are the Telemetry tab's (#3097),
-// read when it opens. Overview's At a glance (#3163) reads the endpoint list
-// for what each member runs, for a reader with driver:read; the driver
-// catalog, each starring member's values and their trends follow only where a
-// member runs a driver that stars a key it holds, so they are the fleet's,
-// not the load's fixed list. The page's own test (web/src/pages/SystemZoom.test.tsx) records the reads a
+// read when it opens. Overview's At a glance is one view read for the system
+// and every member (#3069); the trends of its cards follow only where a value
+// is starred, so they are the fleet's, not the load's fixed list. The page's own test (web/src/pages/SystemZoom.test.tsx) records the reads a
 // render makes and compares them to the generated copy of this list, so a
 // read the page gains or drops fails there until this list follows.
 var SystemPageReads = []string{
 	"/auth/me",
 	"/component-types",
 	"/components",
-	"/endpoints",
 	"/location-types",
 	"/locations",
 	"/products",
@@ -42,6 +39,7 @@ var SystemPageReads = []string{
 	"/systems/{system}/members",
 	"/systems/{system}/slots",
 	"/views/fleet",
+	"/views/systems/{system}/glance",
 }
 
 // SystemPageReadsTS renders SystemPageReads for the console's test

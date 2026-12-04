@@ -176,15 +176,16 @@ Cause before arithmetic:
 
 - **Why** leads, worst first: severity, message, the down component (click it to open its
   panel), the slot it impairs, and how long it has been raised.
-- **At a glance** comes next: each member filling a slot gets a card of its starred values (the
-  keys the drivers it runs star, as on [a component's](#at-a-glance)), under the member's name,
-  in the order the components list below them; **Open** opens the member's panel, and on the page a
-  value's **Show on Timeline** opens the member's Timeline (in a panel, **Open** is the way there). A
-  card re-reads its values when the system's health is recomputed, not on each new value (see
-  [Limits today](#limits-today)). A member you
-  cannot read is never listed, a member that stars nothing it holds has no card, and the section is
-  absent when no card is left. A system's own keys are never starred, and nothing adds members'
-  values together here.
+- **At a glance** comes next, its values picked the way [a component's](#at-a-glance) are. The
+  system's own starred values lead, under the system's name: a meeting platform's driver that
+  stars a room's status and call state shows them on the room it fanned them out to. Then each
+  member with a starred value gets a card under the member's name, in the order the components
+  list below them; **Open** opens the member's panel, and on the page a value's **Show on
+  Timeline** opens the member's Timeline (in a panel, **Open** is the way there). The cards are one
+  read of the system, and re-read when the system's health is recomputed, not on each new value
+  (see [Limits today](#limits-today)). A member you cannot read is never listed, a member holding
+  no starred value has no card, and the section is absent when no card is left. Nothing adds
+  members' values together here.
 - **Components** follow, as rows in the outline's idiom: the component, the **slot** it
   fills, its product, the alarm behind a red light, and its health (healthy a muted green,
   trouble in its own colour). Click a row to open its panel.
@@ -276,11 +277,10 @@ collapsible:
   alarm raised before the range and still open in it starts at the range's left edge but keeps its
   whole duration. Hover one for when it was raised, when it cleared, how long, the rule that raised
   it and whether anyone acknowledged it; click it to open its own history below.
-- **Properties** and **Metrics**: the properties and metrics you pick (**Pick** on the lane). On a component, a lane
-  starts on the keys its running drivers star (the ones [At a glance](#at-a-glance) shows), the
-  ones the component holds; a pick replaces them, and picking none (`-` in the address) keeps the lane
-  empty. A lane with nothing to show (a role without `driver:read` or `endpoint:read`, a driver that stars nothing, a
-  system, whose own keys are never starred) shows only its header and a count of 0. **Pick** offers what changed in the range ("12 changed in this range"): one click adds each,
+- **Properties** and **Metrics**: the properties and metrics you pick (**Pick** on the lane). A lane
+  starts on the owner's starred keys (the ones [At a glance](#at-a-glance) shows: on a system, its
+  own, not its members'); a pick replaces them, and picking none (`-` in the address) keeps the lane
+  empty. A lane with nothing to show (nothing starred held) shows only its header and a count of 0. **Pick** offers what changed in the range ("12 changed in this range"): one click adds each,
   and **Add all changed** adds them all. A change is a value that differs from the one before it, so a
   value's first reading in the range is never a change. Your picks are kept in the page's address, so
   a shared link opens on the same lanes (a blade keeps its own). A property's
@@ -339,16 +339,18 @@ Timeline; Overview repeats only the starred ones.
 
 ### At a glance
 
-**At a glance** sits below Why and shows the values worth seeing first: the keys the drivers the
-component runs (the drivers its endpoints were attached with, not its product's suggestion)
-**star**, in the order they star them ([stars](/developer/integration/driver-spec/#stars)). A display's star
-might be its power and its input, a codec's its call state and participant count. Each is its
-Telemetry row, with the same value, last observed, stale and default markers, trend over the page's
-range and row menu (Source, History, Alarm on this), and a key with instances is one row with its
-instance chips. The driver decides the list, so a change to its stars changes every component it
-runs on, with nothing to set per component. A starred key the component does not hold, or one you
-cannot read, has no row, and the section is absent when no row is left (as it is for a role without
-`driver:read`, which reads the stars, or `endpoint:read`, which reads what the component runs). The same keys open the Timeline's Properties and Metrics lanes.
+**At a glance** sits below Why and shows the values worth seeing first: each value whose driver
+**stars** its key ([stars](/developer/integration/driver-spec/#stars)), the driver that read that
+value, as its value's source names it. A display's star might be its power and its input, a
+codec's its call state and participant count. The driver is the one that produced the value, so a
+value a platform fans out to the component counts the platform driver's stars. The values are
+ordered by that driver's name, then the order it stars them in. Each is its Telemetry row, with the
+same value, last observed, stale and default markers (a value reads as stale after three of the
+driver's polls), trend over the page's range and row menu (Source, History, Alarm on this), and a
+key with instances is one row with its instance chips. The driver decides the list, so a change to
+its stars changes every page it reads for, with nothing to set per component. The section is one
+read of the component that needs only your `component:read`, and it is absent when nothing it holds
+is starred. The same keys open the Timeline's Properties and Metrics lanes.
 
 ::screenshot{#fleet-component}
 
@@ -564,4 +566,4 @@ An out-of-scope root is absent.
 ## Limits today
 
 - **No dashboards.** The fleet page is the one view of your scope; there is no grid of draggable widgets you choose a part of the fleet for. Tracked in [#1833](https://github.com/hyperscaleav/omniglass/issues/1833).
-- **A system's member cards can trail their members.** A card in a system's At a glance re-reads its values when the system's health is recomputed (as a member's health is), not when a member's value changes, so on a system page left open a value can lag the member's own page and come to read as stale. Open the member for its current values. Tracked in [#2781](https://github.com/hyperscaleav/omniglass/issues/2781).
+- **A system's At a glance can trail its values.** The system's cards re-read when the system's health is recomputed (as a member's health is), not when a value changes, so on a system page left open a value can lag its owner's own page and come to read as stale. Open the member for its current values. Tracked in [#2781](https://github.com/hyperscaleav/omniglass/issues/2781).

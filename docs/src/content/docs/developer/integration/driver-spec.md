@@ -597,4 +597,13 @@ The driver read (`omniglass driver get`, `GET /drivers/{namespace}/{name}`, and 
 `stars`, each resolved along the search path to `{key, lane, namespace}`: an operator's local key
 of the same name shadows the builtin one ([ADR-0318](/developer/architecture/decisions/adr-0318/)). The read
 derives them from the spec on every read, so a star whose key has since left the catalog is left
-out. Stars change nothing about collection: they decide only what a component's page shows first.
+out. Stars change nothing about collection: they decide only what a page shows first.
+
+A value is starred when the driver that produced it stars its key, read off the value's own
+source: the endpoint that observed it, or the conduit's endpoint for a value a conduit fanned out.
+So a conduit's stars show on the systems and components its records land on (a room's call state
+from a meeting platform), never on the conduit component itself unless it holds the value too. The
+view reads `omniglass component glance <name>` (`GET /views/components/{name}/glance`) and
+`omniglass system glance <name>` (`GET /views/systems/{name}/glance`) answer an owner's starred
+keys, each with its lane and the producing driver's fastest poll that emits it, and the rows that
+hold them; the system read adds each member's. They need the owner's read alone, not `driver:read`.

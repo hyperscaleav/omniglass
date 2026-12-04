@@ -27,6 +27,7 @@ import { systemMetrics, systemMetricsKey } from "../lib/system_metrics";
 import { ownerProperties, ownerPropertiesKey } from "../lib/owner_properties";
 import { componentInstances, componentInstancesKey } from "../lib/component_instances";
 import { instanceName, type ProbeRow } from "../lib/component_leaf";
+import { glanceIntervals, type Glance } from "../lib/glance";
 import { DRIVERS_KEY, listDrivers } from "../lib/drivers";
 import { nounWords, removeWords, type InstanceGroup } from "../lib/instance_groups";
 import { alarmOnThisHref } from "../lib/rule_form";
@@ -78,7 +79,7 @@ const telemetryHint = (system: boolean) =>
   `Every value this ${system ? "system" : "component"} holds now: a property (a state it is in) or a metric (a measurement), with when collection last observed it and its trend over the page's range. Point at any trend to read every row at that instant. A key read from a table lists its instances inline, and its trend runs across all of them; open it for a row each, or point at the chips to see every one. A stale age means collection has not seen the value for three of its polls; a default tag means the contract's default stands in for a value the ${system ? "system" : "component"} never reported. Each row's menu says where the value came from, opens its history${system ? "" : ", or starts a rule on it"}.`;
 
 const glanceHint = (system: boolean) =>
-  `The values worth seeing first: the keys the drivers ${system ? "each member runs" : "this component runs"} star, in the order they star them, each as its Telemetry row (its value, when collection last observed it, and its trend over the page's range). The driver decides them, so a change to its stars changes every page it runs on.`;
+  `The values worth seeing first: each value whose driver stars its key, the driver that read it (a value a platform fans out to this ${system ? "system" : "component"} counts its platform driver's stars), each as its Telemetry row (its value, when collection last observed it, and its trend over the page's range). The driver decides them, so a change to its stars changes every page it reads for.`;
 
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
@@ -128,17 +129,18 @@ export type TelemetryTabProps = {
   onTimeline?: () => void;
   // The page's time range, which the trends draw over.
   range: TimeRange;
-  // At a glance (#3162): only these keys, in this order, as a card on
-  // Overview with no toolbar; its drawer keeps its own state, never the page's
-  // address, so several sections on one page never open each other's.
-  glance?: readonly string[];
+  // At a glance (#3162, #3069): the owner's glance view (its starred keys in
+  // order and the rows holding them), shown as a card on Overview with no
+  // toolbar and no reads of its own; its drawer keeps its own state, never the
+  // page's address, so several sections on one page never open each other's.
+  glance?: Glance;
   // The card's eyebrow (a system's member card names the member), and its
   // right end (where that card opens the member).
   glanceLabel?: string;
   glanceRight?: JSX.Element;
   // A card hosted off its own component's page (a system's member card)
-  // follows the host's topic instead of its own, so a page of many cards
-  // stays one topic on the stream, under the watch's topic cap.
+  // follows the host's topic for its trends instead of its own, so a page of
+  // many cards stays one topic on the stream, under the watch's topic cap.
   glanceFollow?: { topic: string };
 };
 
@@ -151,26 +153,27 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
   // a system's list keeps its reads fresh, so on a system they follow the
   // system's topic on the tab's stream, as its trends do (never a timer).
   const ofSystem = () => props.owner === "systems";
-  // At a glance may sit on a page that polls nothing of the component's (a
-  // system's Overview lists its members'), so it follows the component's own
-  // topic too.
-  const listTopics = () => (ofSystem() ? [`system:${props.id}`] : props.glanceFollow ? [props.glanceFollow.topic] : props.glance ? [`component:${props.id}`] : []);
+  // At a glance reads nothing itself: its host reads the glance view.
+  const listTopics = () => (ofSystem() ? [`system:${props.id}`] : []);
   const propsQ = liveQuery(() =>
     ofSystem()
-      ? { queryKey: ownerPropertiesKey("system", props.id) as readonly unknown[], queryFn: () => ownerProperties("system", props.id), topics: listTopics() }
-      : { queryKey: effectivePropertiesKey(props.id) as readonly unknown[], queryFn: () => effectiveProperties(props.id), topics: listTopics() },
+      ? { queryKey: ownerPropertiesKey("system", props.id) as readonly unknown[], queryFn: () => ownerProperties("system", props.id), topics: props.glance ? [] : listTopics(), enabled: !props.glance }
+      : { queryKey: effectivePropertiesKey(props.id) as readonly unknown[], queryFn: () => effectiveProperties(props.id), topics: listTopics(), enabled: !props.glance },
   );
   const metricsQ = liveQuery(() =>
     ofSystem()
-      ? { queryKey: systemMetricsKey(props.id) as readonly unknown[], queryFn: () => systemMetrics(props.id), topics: listTopics() }
-      : { queryKey: effectiveMetricsKey(props.id) as readonly unknown[], queryFn: () => effectiveMetrics(props.id), topics: listTopics() },
+      ? { queryKey: systemMetricsKey(props.id) as readonly unknown[], queryFn: () => systemMetrics(props.id), topics: props.glance ? [] : listTopics(), enabled: !props.glance }
+      : { queryKey: effectiveMetricsKey(props.id) as readonly unknown[], queryFn: () => effectiveMetrics(props.id), topics: listTopics(), enabled: !props.glance },
   );
-  const instancesQ = useQuery(() => ({ queryKey: componentInstancesKey(props.id), queryFn: () => componentInstances(props.id), enabled: !ofSystem() }));
-  const driversQ = useQuery(() => ({ queryKey: DRIVERS_KEY, queryFn: listDrivers, enabled: props.drivers.length > 0 && can(me.data, "driver", "read"), staleTime: 60_000 }));
-  const intervals = createMemo(() => driverIntervals(driversQ.data ?? [], props.drivers));
+  const instancesQ = useQuery(() => ({ queryKey: componentInstancesKey(props.id), queryFn: () => componentInstances(props.id), enabled: !ofSystem() && !props.glance }));
+  const driversQ = useQuery(() => ({ queryKey: DRIVERS_KEY, queryFn: listDrivers, enabled: !props.glance && props.drivers.length > 0 && can(me.data, "driver", "read"), staleTime: 60_000 }));
+  const intervals = createMemo(() => (props.glance ? glanceIntervals(props.glance) : driverIntervals(driversQ.data ?? [], props.drivers)));
   const items = createMemo(() =>
-    telemetryItems({ properties: propsQ.data ?? [], metrics: metricsQ.data ?? [], instances: instancesQ.data ?? [], probes: props.probes, intervals: intervals() }),
+    props.glance
+      ? telemetryItems({ properties: props.glance.properties, metrics: props.glance.metrics, instances: props.glance.instances, probes: [], intervals: intervals() })
+      : telemetryItems({ properties: propsQ.data ?? [], metrics: metricsQ.data ?? [], instances: instancesQ.data ?? [], probes: props.probes, intervals: intervals() }),
   );
+  const glanceKeys = createMemo(() => (props.glance?.keys ?? []).map((k) => k.key));
   const shown = createMemo(() => filterItems(items(), state.kind(), state.text()));
   const [expanded, setExpanded] = createSignal<ReadonlySet<string>>(new Set());
   const toggle = (key: string) =>
@@ -180,12 +183,12 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
       else n.add(key);
       return n;
     });
-  const entries = createMemo(() => (props.glance ? glanceEntries(items(), props.glance, expanded()) : listEntries(shown(), state.group(), expanded(), ofSystem() ? "This system" : "This component")));
+  const entries = createMemo(() => (props.glance ? glanceEntries(items(), glanceKeys(), expanded()) : listEntries(shown(), state.group(), expanded(), ofSystem() ? "This system" : "This component")));
   // A key row's active instance: the chip chosen in its popover, which the
   // row's ⋯ menu then acts on, until the menu closes.
   const [active, setActive] = createSignal<Record<string, TelemetryItem | undefined>>({});
   const setActiveFor = (key: string, x: TelemetryItem | undefined) => setActive((a) => ({ ...a, [key]: x }));
-  const pending = () => propsQ.isPending || metricsQ.isPending || (!ofSystem() && instancesQ.isPending);
+  const pending = () => !props.glance && (propsQ.isPending || metricsQ.isPending || (!ofSystem() && instancesQ.isPending));
 
   // The trends (#3094): every key the list holds over the page's range, in
   // one views run that follows the component's topic on the tab's stream
@@ -193,7 +196,7 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
   // without view:read sees no Trend column.
   const canTrend = () => can(me.data, "view", "read");
   // At a glance trends only the keys it lists.
-  const trended = createMemo(() => (props.glance ? items().filter((x) => !x.probe && props.glance!.includes(x.key)) : items()));
+  const trended = createMemo(() => (props.glance ? items().filter((x) => !x.probe && glanceKeys().includes(x.key)) : items()));
   const keys = createMemo(() => trendKeys(trended()), undefined, { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
   const trendsQ = liveQuery(() => ({
     queryKey: telemetryTrendsKey(props.id, keys().metrics, keys().properties, props.range, props.owner),

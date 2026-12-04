@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 import { useSearchParams } from "@solidjs/router";
-import type { StarredKey } from "./driver_stars";
+import type { StarredKey } from "./glance";
 
 // What the Timeline's Properties and Metrics lanes show before and after the
 // operator picks (#3061). By default a lane shows the keys the driver stars;

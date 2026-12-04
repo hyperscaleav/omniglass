@@ -14,8 +14,7 @@ import HealthReason from "./HealthReason";
 import OutsideSlotNotice from "./OutsideSlotNotice";
 import AddComponentLink from "./AddComponentLink";
 import AtAGlance from "./AtAGlance";
-import { ENDPOINTS_KEY, listEndpoints } from "../lib/endpoints";
-import { runningDriverIds } from "../lib/component_leaf";
+import { orderMembers, starredOf, systemGlance, systemGlanceKey } from "../lib/glance";
 import SystemEmpty from "./SystemEmpty";
 import OutlineWorkspace from "./OutlineWorkspace";
 import { FLEET_VIEW_KEY, fleetView, childrenIndex } from "../lib/fleet";
@@ -233,9 +232,12 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
     return v >= 99 ? "good" : v >= 95 ? "warn" : "bad";
   };
   const comps = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
-  // What each member runs, for its At a glance card (#3163): only a reader
-  // who may read the drivers' stars can have a card, so only they read it.
-  const endpointsQ = useQuery(() => ({ queryKey: ENDPOINTS_KEY, queryFn: listEndpoints, enabled: can(me.data, "driver", "read") }));
+  // At a glance (#3163, #3069): the system's own starred values and each
+  // member's, in one view read the server picks from each value's
+  // provenance. It follows the system's topic (a member's health recompute
+  // notices the system too), never a topic per member.
+  const glanceQ = liveQuery(() => ({ queryKey: systemGlanceKey(id()) as readonly unknown[], queryFn: () => systemGlance(id()), topics: [`system:${id()}`] }));
+  const starred = createMemo(() => starredOf(glanceQ.data), [], { equals: (a, b) => a.map((s) => s.key).join() === b.map((s) => s.key).join() });
   const prods = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts }));
   const ctypes = useQuery(() => ({ queryKey: COMPONENT_TYPES_KEY, queryFn: listComponentTypes }));
 
@@ -403,7 +405,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
           <CursorProvider>
             <div data-testid="timeline-tab" class="flex min-w-0 flex-col gap-5 p-4">
               {/* Keyed on the id: another system is another timeline, its picks and its open detail left behind. */}
-              <Show when={id()} keyed>{(oid) => <TimelineOverlay kind="systems" host={props.host} id={oid} range={range()} />}</Show>
+              <Show when={id()} keyed>{(oid) => <TimelineOverlay kind="systems" host={props.host} id={oid} range={range()} starred={starred()} />}</Show>
             </div>
           </CursorProvider>
         </Show>
@@ -488,41 +490,56 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                       </div>
                     </section>
                   </Show>
-                  {/* At a glance (#3163): each slot-bound member's starred
-                      values, under the member, in the Components section's
-                      order. The heading shows only while a member card does. */}
+                  {/* At a glance (#3163, #3069): the system's own starred
+                      values (a platform's fanned out to the room), then each
+                      member's, in the Components section's order. The heading
+                      shows only while a card does. */}
                   <section data-testid="system-at-a-glance" class="hidden flex-col gap-2 has-[[data-testid=at-a-glance]]:flex">
-                    <Eyebrow label="At a glance" hint="Each member's values worth seeing first: the keys the drivers it runs star, grouped under the member in the order the Components section lists them. A member you cannot read is never listed. Open a member for every value it holds." />
-                    {/* Keyed by id, not by the row objects memberModel
-                        rebuilds on every report, so a poll never remounts a
-                        card (its open drawer, its reads, its stream topic). */}
-                    <For each={glanceMembers(members()).map((r) => r.id)}>
+                    <Eyebrow label="At a glance" hint="The values worth seeing first: each value whose driver stars its key, the system's own (a value a platform fans out to the room) and then each member's, grouped under the member in the order the Components section lists them. A member you cannot read is never listed. Open a member for every value it holds." />
+                    <AtAGlance
+                      owner="systems"
+                      id={id()}
+                      componentId=""
+                      host={props.host}
+                      glance={glanceQ.data}
+                      reporter={system() ? entityLabel(system()!) : "the system"}
+                      canRemove={false}
+                      onRemove={async () => undefined}
+                      onTimeline={() => tabState.select("timeline")}
+                      range={range()}
+                      label={system() ? entityLabel(system()!) : "This system"}
+                      glanceFollow={{ topic: `system:${id()}` }}
+                    />
+                    {/* Keyed by id, not by the glance objects every read
+                        rebuilds, so a report never remounts a card (its open
+                        drawer, its trends). */}
+                    <For each={orderMembers(glanceQ.data?.members ?? [], glanceMembers(members()).map((r) => r.id)).map((g) => g.id)}>
                       {(mid) => {
-                        const m = () => glanceMembers(members()).find((r) => r.id === mid);
+                        const g = () => glanceQ.data?.members.find((x) => x.id === mid);
+                        const label = () => {
+                          const row = members().rows.find((r) => r.id === mid) ?? members().groups.flatMap((x) => x.members).find((r) => r.id === mid);
+                          if (row) return row.label;
+                          return entityLabel({ name: g()?.component ?? mid });
+                        };
                         return (
-                          <Show when={m()}>
-                            {(row) => (
-                              <AtAGlance
-                                id={mid}
-                                componentId={mid}
-                                host={props.host}
-                                probes={[]}
-                                drivers={runningDriverIds(endpointsQ.data ?? [], mid)}
-                                reporter={row().label}
-                                canRemove={false}
-                                onRemove={async () => undefined}
-                                onTimeline={props.host === "blade" ? undefined : () => navigate(`/components/${mid}?tab=timeline`)}
-                                glanceFollow={{ topic: `system:${id()}` }}
-                                range={range()}
-                                label={row().label}
-                                right={
-                                  <button type="button" data-testid="glance-open-member" aria-label={`Open ${row().label}`} class="cursor-pointer text-xs text-base-content/80 hover:underline" onClick={() => openComponent(mid)}>
-                                    Open
-                                  </button>
-                                }
-                              />
-                            )}
-                          </Show>
+                          <AtAGlance
+                            id={mid}
+                            componentId={mid}
+                            host={props.host}
+                            glance={g()}
+                            reporter={label()}
+                            canRemove={false}
+                            onRemove={async () => undefined}
+                            onTimeline={props.host === "blade" ? undefined : () => navigate(`/components/${mid}?tab=timeline`)}
+                            range={range()}
+                            label={label()}
+                            glanceFollow={{ topic: `system:${id()}` }}
+                            right={
+                              <button type="button" data-testid="glance-open-member" aria-label={`Open ${label()}`} class="cursor-pointer text-xs text-base-content/80 hover:underline" onClick={() => openComponent(mid)}>
+                                Open
+                              </button>
+                            }
+                          />
                         );
                       }}
                     </For>

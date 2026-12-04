@@ -10,7 +10,7 @@ import AlarmTimeline from "./AlarmTimeline";
 import { ChevronDown, ChevronRight, Sliders } from "./icons";
 import { useCursor } from "../lib/cursor";
 import { addAll, createLanePicks, laneDefault, ownedPicks, starredKeys } from "../lib/lane_picks";
-import type { StarredKey } from "../lib/driver_stars";
+import type { StarredKey } from "../lib/glance";
 import { createClock } from "../lib/clock";
 import { fmtClock, fmtDay, fmtTime } from "../lib/format";
 import { durationText } from "../lib/timeline";

@@ -33,3 +33,4 @@ refs: [3069, 3159, 3160, 3161, 3162, 3163, 3097, 3061]
 - **Amends:** ADR-3097 point 4 (Overview draws no chart): Overview's At a glance draws each starred
   value's Telemetry trend. ADR-3097 point 5: a cold open of the system page also reads the endpoint
   list, for what each member runs.
+- **Amended by [ADR-3069.2](/developer/architecture/decisions/adr-3069-2/):** a value is starred by the driver that produced it, read from its provenance on the server, and each owner's glance is one view read; points 3 and 5's empty system lanes no longer hold, and the client no longer joins the endpoint list and the driver catalog.
