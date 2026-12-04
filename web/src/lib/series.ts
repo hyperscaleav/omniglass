@@ -26,6 +26,41 @@ export async function metricSeries(kind: "components" | "systems", owner: string
   return ((res.data as { samples?: MetricPoint[] })?.samples ?? []) as MetricPoint[];
 }
 
+// SERIES_PAGE is the raw samples one page of a range read holds (the route's
+// most).
+export const SERIES_PAGE = 2000;
+
+// metricSeriesRange reads every raw sample of [from, to], newest first, by
+// walking the route's cursor page by page to the start of the range (#3111).
+// `fetchPage` is the read of one page, injectable for a test.
+export async function metricSeriesRange(
+  kind: "components" | "systems",
+  owner: string,
+  metric: string,
+  from: number,
+  to: number,
+  fetchPage: (q: { from: string; to: string; cursor?: string }) => Promise<{ samples: MetricPoint[]; next_cursor?: string }> = (q) => rangePage(kind, owner, metric, q),
+): Promise<MetricPoint[]> {
+  const out: MetricPoint[] = [];
+  const range = { from: new Date(from).toISOString(), to: new Date(to).toISOString() };
+  let cursor: string | undefined;
+  do {
+    const page = await fetchPage(cursor ? { ...range, cursor } : range);
+    out.push(...page.samples);
+    cursor = page.next_cursor || undefined;
+  } while (cursor);
+  return out;
+}
+
+async function rangePage(kind: "components" | "systems", owner: string, metric: string, q: { from: string; to: string; cursor?: string }) {
+  const res = await api.GET(`/${kind}/{name}/metrics/{metric}/samples`, {
+    params: { path: { name: owner, metric }, query: { ...q, limit: SERIES_PAGE } },
+  });
+  if (res.error) throw res.error;
+  const d = res.data as { samples?: MetricPoint[]; next_cursor?: string };
+  return { samples: d?.samples ?? [], next_cursor: d?.next_cursor };
+}
+
 export const propertySeriesKey = (kind: "components" | "systems", owner: string, property: string, hours: number) =>
   ["property-series", kind, owner, property, hours] as const;
 

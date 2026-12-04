@@ -99,10 +99,10 @@ function drawerReads(): [string, "metric" | "property", DrawerData][] {
   const spans = (m: Record<string, { value: string; from: number; to: number }[]>) => new Map(Object.entries(m));
   const none = new Map();
   return [
-    ["firmware", "property", { from: FROM, to: TO, points: none, spans: spans({ "": [span("2.4.1", 0, 24)] }), capped: false }],
-    ["link-state", "property", { from: FROM, to: TO, points: none, spans: spans({ ge1: [span("up", 0, 24)], ge2: [span("up", 0, 12), span("down", 12, 24)], ge3: [span("up", 0, 24)] }), capped: false }],
-    ["icmp-reachable", "property", { from: FROM, to: TO, points: none, spans: spans({ snmp: [span("up", 0, 24)] }), capped: false }],
-    ["cpu-utilization", "metric", { from: FROM, to: TO, points: new Map([["snmp", [{ t: FROM + 3600_000, v: 0.02 }, { t: FROM + 7200_000, v: 0.04 }]]]), spans: none, capped: false }],
+    ["firmware", "property", { from: FROM, to: TO, points: none, spans: spans({ "": [span("2.4.1", 0, 24)] }) }],
+    ["link-state", "property", { from: FROM, to: TO, points: none, spans: spans({ ge1: [span("up", 0, 24)], ge2: [span("up", 0, 12), span("down", 12, 24)], ge3: [span("up", 0, 24)] }) }],
+    ["icmp-reachable", "property", { from: FROM, to: TO, points: none, spans: spans({ snmp: [span("up", 0, 24)] }) }],
+    ["cpu-utilization", "metric", { from: FROM, to: TO, points: new Map([["snmp", [{ t: FROM + 3600_000, v: 0.02 }, { t: FROM + 7200_000, v: 0.04 }]]]), spans: none }],
   ];
 }
 

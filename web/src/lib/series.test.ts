@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { metricBuckets, metricBucketsKey, propertyBuckets } from "./series";
+import { metricBuckets, metricBucketsKey, metricSeriesRange, propertyBuckets } from "./series";
 
 // The bucketed reads' request shape (#1485): a bucket is one instance, so the
 // instance travels when the caller names one, the empty string included (the
@@ -59,5 +59,27 @@ describe("bucketed series reads", () => {
   it("keys two instances of one metric apart", () => {
     expect(metricBucketsKey("systems", "r", "m", 24, 300, "a")).not.toEqual(metricBucketsKey("systems", "r", "m", 24, 300, "b"));
     expect(metricBucketsKey("systems", "r", "m", 24, 300, "")).not.toEqual(metricBucketsKey("systems", "r", "m", 24, 300));
+  });
+});
+
+// A metric's range read walks the cursor to the start of the range (#3111):
+// every page's samples in order, the cursor handed back as served, the range
+// sent as ISO instants on every page.
+describe("metricSeriesRange", () => {
+  const pt = (n: number) => ({ ts: new Date(n * 1000).toISOString(), value: n, provenance: "observed" });
+  it("pages until the cursor is gone and returns every sample once, newest first", async () => {
+    const pages: Record<string, { samples: ReturnType<typeof pt>[]; next_cursor?: string }> = {
+      "": { samples: [pt(5), pt(4)], next_cursor: "c1" },
+      c1: { samples: [pt(3), pt(2)], next_cursor: "c2" },
+      c2: { samples: [pt(1)] },
+    };
+    const seen: Array<{ from: string; to: string; cursor?: string }> = [];
+    const got = await metricSeriesRange("components", "x", "m", 0, 10_000, async (q) => {
+      seen.push(q);
+      return pages[q.cursor ?? ""];
+    });
+    expect(got.map((s) => s.value)).toEqual([5, 4, 3, 2, 1]);
+    expect(seen.map((q) => q.cursor)).toEqual([undefined, "c1", "c2"]);
+    expect(seen.every((q) => q.from === new Date(0).toISOString() && q.to === new Date(10_000).toISOString())).toBe(true);
   });
 });
