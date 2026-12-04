@@ -54,6 +54,6 @@ Wait
 Type "# A month reaches past what its samples are kept, and says so"
 Enter
 Wait
-Type `omniglass view windowed-value list --kind system --ref hq-huddle-room-1 --key occupancy-count --window month 2>/dev/null | jq -r .detail || true`
+Type `omniglass view windowed-value list --kind system --ref hq-huddle-room-1 --key occupancy-count --window month 2>&1 | sed -n 's/.*"detail": "\(.*\)",/\1/p'`
 Enter
 Wait
