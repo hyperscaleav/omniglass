@@ -54,6 +54,7 @@ export default function PollTest(props: { endpoint: string; autoRun?: boolean; r
   onCleanup(() => (alive = false));
 
   async function test(poll: string) {
+    if (!alive) return;
     // An endpoint on no outpost is known from its row: nothing to send.
     if (!ep()?.outpost) {
       setResults(poll, { state: "no-outpost", failure: { kind: "no-outpost", title: "No outpost collects this endpoint", reason: "Place the endpoint on an outpost, and the outpost can run its polls." } });
@@ -65,11 +66,12 @@ export default function PollTest(props: { endpoint: string; autoRun?: boolean; r
     for (;;) {
       try {
         const run = await runEndpointPoll(props.endpoint, poll);
+        if (!alive) return;
         setResults(poll, { state: "ok", run });
         props.onResult?.(poll, { ok: true, run });
         return;
       } catch (e) {
-        if (patience && !alive) return;
+        if (!alive) return;
         const failure = classifyPollFailure(e);
         if (patience && alive && awaitsProbe(failure) && Date.now() < until) {
           await new Promise((r) => setTimeout(r, patience.every));
@@ -86,7 +88,10 @@ export default function PollTest(props: { endpoint: string; autoRun?: boolean; r
   // The outpost holds one lane per endpoint and a run waits for it, so the
   // polls go in turn rather than beside each other.
   async function testAll() {
-    for (const p of polls()) await test(p);
+    for (const p of polls()) {
+      if (!alive) return;
+      await test(p);
+    }
   }
 
   let ran = false;

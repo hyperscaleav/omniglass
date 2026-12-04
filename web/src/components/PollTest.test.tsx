@@ -144,6 +144,30 @@ describe("PollTest", () => {
     expect(heard).toEqual([]);
   });
 
+  it("runs no later poll once the card is gone (Test all, two polls)", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => probeGate.clone());
+    const heard: string[] = [];
+    const view = mount({ autoRun: true, polls: ["identity", "status"], retry: { within: 2000, every: 30 }, onResult: (p) => heard.push(p) });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    view.unmount();
+    await new Promise((r) => setTimeout(r, 150));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(heard).toEqual([]);
+  });
+
+  it("says nothing when a run settles ok after the card is gone", async () => {
+    let release!: (r: Response) => void;
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockReturnValue(new Promise((res) => (release = res)));
+    const heard: string[] = [];
+    const view = mount({ autoRun: true, polls: ["identity", "status"], onResult: (p) => heard.push(p) });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    view.unmount();
+    release(json(200, run("identity")));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(heard).toEqual([]);
+  });
+
   it("reports the gate once the wait runs out", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => probeGate.clone());
     const heard: boolean[] = [];
