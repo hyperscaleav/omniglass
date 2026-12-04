@@ -254,6 +254,39 @@ func TestAgentReviewSplitRoutesAnOversizedDiffToParts(t *testing.T) {
 	}
 }
 
+// The point of the split: each part's whole prompt (the fixed part and the PR
+// part the context subcommand lays out) stays under the token budget, where the
+// whole diff in one prompt would not.
+func TestAgentReviewEachPartsPromptFitsTheBudget(t *testing.T) {
+	dir, diff := bigPR(t, 12, 100_000)
+	tmp := t.TempDir()
+	shrunk, left := filepath.Join(tmp, "s.diff"), filepath.Join(tmp, "left.json")
+	reviewIn(t, dir, "", "shrink", diff, shrunk, left)
+	limit, _ := reviewIn(t, dir, "", "budget")
+	parts := filepath.Join(tmp, "parts")
+	out, code := reviewIn(t, dir, "", "split", shrunk, "", left, parts, limit)
+	if code != 0 {
+		t.Fatalf("split exit %d: %s", code, out)
+	}
+	var lenses []lens
+	json.Unmarshal([]byte(out), &lenses)
+	if len(lenses) < 2 {
+		t.Fatalf("fixture did not split: %s", out)
+	}
+	const maxBytes = 600_000 * 3
+	_, wholePR := buildContext(t, dir, shrunk)
+	whole := len(wholePR)
+	if whole <= maxBytes {
+		t.Fatalf("fixture's whole prompt is %d bytes, not over the %d budget; the split proves nothing", whole, maxBytes)
+	}
+	for _, l := range lenses {
+		static, pr := buildContext(t, dir, filepath.Join(parts, l.Name+".diff"), filepath.Join(parts, l.Name+".open.json"))
+		if n := len(static) + len(pr); n > maxBytes {
+			t.Errorf("%s: prompt is %d bytes, over the %d budget", l.Name, n, maxBytes)
+		}
+	}
+}
+
 func TestAgentReviewSplitKeepsASmallDiffWhole(t *testing.T) {
 	dir, diff := bigPR(t, 2, 2000)
 	tmp := t.TempDir()
@@ -431,4 +464,39 @@ func atoi(t *testing.T, s string) int {
 		t.Fatalf("%q is not a number", s)
 	}
 	return n
+}
+
+// A PR of thousands of files (the #3061 rollup was 386, a squash of a quarter
+// is more) must not overflow the command line the script builds its lists on.
+func TestAgentReviewSplitSurvivesThousandsOfFiles(t *testing.T) {
+	dir, _, _ := prRepo(t, map[string]string{"internal/x.go": "package x\n"})
+	var b strings.Builder
+	for i := 0; i < 5000; i++ {
+		p := fmt.Sprintf("internal/area%02d/a-rather-long-file-name-for-the-fixture-%05d.go", i%7, i)
+		fmt.Fprintf(&b, "diff --git a/%s b/%s\nnew file mode 100644\n--- /dev/null\n+++ b/%s\n@@ -0,0 +1,2 @@\n+package x\n+var V%d = %d\n", p, p, p, i, i)
+	}
+	tmp := t.TempDir()
+	diff := filepath.Join(tmp, "big.diff")
+	os.WriteFile(diff, []byte(b.String()), 0o644)
+	open := filepath.Join(tmp, "open.json")
+	os.WriteFile(open, []byte(`[{"comment_id":9,"path":"internal/area01/a-rather-long-file-name-for-the-fixture-00001.go","line":1}]`), 0o644)
+	left := filepath.Join(tmp, "left.json")
+	out, code := reviewIn(t, dir, "", "split", diff, open, left, filepath.Join(tmp, "parts"), "200000")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	var lenses []lens
+	json.Unmarshal([]byte(out), &lenses)
+	if len(lenses) < 2 {
+		t.Fatalf("expected several parts, got %d", len(lenses))
+	}
+	total := 0
+	for _, l := range lenses {
+		var paths []string
+		readJSON(t, filepath.Join(tmp, "parts", l.Name+".paths.json"), &paths)
+		total += len(paths)
+	}
+	if total != 5000 {
+		t.Fatalf("%d files across the parts, want 5000", total)
+	}
 }

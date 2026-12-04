@@ -906,12 +906,14 @@ BRIEF
     done
     # Each open thread goes to the part that holds its file; one whose file is in
     # no part goes to the first, which still reads the file's lines.
-    allpaths=$(printf '%s\n' "${paths[@]:-}" | jq -R -s -c 'split("\n") | map(select(length > 0))')
     for ((k = 0; k < count; k++)); do
       name=oneshot
       [ "$count" -eq 1 ] || name=oneshot-$((k + 1))
-      jq -c --slurpfile mine "$outdir/$name.paths.json" --argjson all "$allpaths" --argjson first "$([ "$k" -eq 0 ] && echo true || echo false)" \
-        '[.[] | .path as $p | select(($mine[0] | index($p)) != null or ($first and (($all | index($p)) == null)))]' <<<"$open" > "$outdir/$name.open.json"
+      # Files, not arguments: a PR of thousands of files overflows the command line.
+      jq -c --slurpfile mine "$outdir/$name.paths.json" \
+        --slurpfile all <(printf '%s\n' "${paths[@]:-}" | jq -R -s -c 'split("\n") | map(select(length > 0))') \
+        --argjson first "$([ "$k" -eq 0 ] && echo true || echo false)" \
+        '[.[] | .path as $p | select(($mine[0] | index($p)) != null or ($first and (($all[0] | index($p)) == null)))]' <<<"$open" > "$outdir/$name.open.json"
     done
     if [ -n "$leftfile" ]; then
       [ -s "$leftfile" ] || printf '{"generated":[],"partial":[]}\n' > "$leftfile"

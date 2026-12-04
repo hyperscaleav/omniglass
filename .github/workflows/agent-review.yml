@@ -40,6 +40,15 @@ name: agent-review
 # review in either mode. A manual run (workflow_dispatch) reviews one PR head in
 # shadow mode: it records the findings and the cost and posts nothing.
 #
+# A large PR is still reviewed (#3134). The one-shot diff is built here from the
+# checkout, since GitHub refuses the PR diff over 300 files. Generated files
+# (the .gitattributes linguist-generated lines), media and lockfiles are left
+# out of the reviewed text and named in the review. What is left is sized
+# against a token budget well under the model's limit; over it, the diff is
+# split by area and each part is its own oneshot job, their findings merged into
+# the one review. A part whose call returns nothing is named in the review as
+# not read, and the check stays red, so a silent "no review" cannot recur.
+#
 # A head commit that already has a completed review is not reviewed again
 # (#2277): a reopen, a relabel, a draft marked ready after a review, or a manual
 # run on it costs no model call, and a PR run re-reads the verdict instead. A
@@ -310,7 +319,7 @@ jobs:
           # This workflow's own checks, and agent-fix's; and docs-shots freshness,
           # which the reviewer does not wait on while main recaptures the docs
           # shots after merges (#2561), so a PR need not re-render them.
-          IGNORE: '^(plan|agent-review|oneshot|fix|agent-fix|lens \(.*\)|freshness)$'
+          IGNORE: '^(plan|agent-review|oneshot|oneshot \(.*\)|fix|agent-fix|lens \(.*\)|freshness)$'
           # The checks that must exist, and finish, before a review starts:
           # each one reports on every push (a skip passes), so none is waited
           # on forever.
@@ -465,10 +474,32 @@ jobs:
             echo "::warning::the default branch's agent-review.sh predates #2224; reviewing the whole PR"
             lenses=$(bash "$script" lenses "$catalog")
           fi
+          review=$RUNNER_TEMP/review
           if [ "$REVIEWER" = oneshot ]; then
             # One reviewer in place of the lenses: it reads the same diff and
             # open threads, and the text of the issue the PR closes.
-            lenses='[{"name":"oneshot","task":""}]'
+            #
+            # A diff past what one call takes is reviewed in parts (#3134):
+            # the diff is built here from the checkout (never the PR diff
+            # endpoint, which refuses a PR over 300 files), generated and media
+            # files are left out and named, and what is left is sized against a
+            # token budget well under the model's limit and split by area when
+            # it does not fit. Each part is one matrix job of the oneshot job.
+            mkdir -p "$review/parts"
+            if grep -q '^  split)' "$script" 2>/dev/null; then
+              (cd head && bash "$script" shrink "$diff" "$review/shrunk.diff" "$review/left-out.json")
+              limit=$(cd head && bash "$script" budget)
+              lenses=$(cd head && bash "$script" split "$review/shrunk.diff" "$open" "$review/left-out.json" "$review/parts" "$limit")
+              left=$(jq -c '(.generated | length) + (.partial | length)' "$review/left-out.json")
+              echo "$(jq length <<<"$lenses") review part(s) of at most $limit bytes of diff, $left file(s) left out"
+            else
+              # Only until #3134 lands: main's copy cannot split, so one part, as before.
+              echo "::warning::the default branch's agent-review.sh cannot split a large diff yet; reviewing in one call"
+              lenses='[{"name":"oneshot","task":""}]'
+              cp "$diff" "$review/parts/oneshot.diff"
+              cp "$open" "$review/parts/oneshot.open.json"
+              printf '{"generated":[],"partial":[]}\n' > "$review/left-out.json"
+            fi
             issue=$(gh pr view "$NUMBER" --repo "$REPO" --json closingIssuesReferences \
               --jq '.closingIssuesReferences[0].number // empty' 2>/dev/null || true)
             : > "$RUNNER_TEMP/review/issue.md"
@@ -510,9 +541,18 @@ jobs:
         with:
           name: agent-review-oneshot-input
           path: |
-            ${{ runner.temp }}/review/review.diff
-            ${{ runner.temp }}/review/open.json
+            ${{ runner.temp }}/review/parts
             ${{ runner.temp }}/review/issue.md
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+      # The files left out of the reviewed text, for the review to name.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.lenses.outcome == 'success' && steps.what.outputs.reviewer == 'oneshot' && steps.what.outputs.mode == 'review'
+        with:
+          name: agent-review-left-out
+          path: ${{ runner.temp }}/review/left-out.json
           if-no-files-found: error
           retention-days: 1
           overwrite: true
@@ -646,6 +686,7 @@ jobs:
   # unsure of. Its findings go to agent-review like a lens's, as one lens
   # named oneshot. In shadow mode it records findings and cost and posts nothing.
   oneshot:
+    name: oneshot (${{ matrix.part.name }})
     needs: plan
     # The verify session may build and test the PR's code next to the Claude
     # token, so a fork's code never runs here: plan skips forks and refuses a
@@ -660,7 +701,15 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    # One job per part of the diff (#3134): a diff that fits one call is one
+    # part named oneshot; a larger one is split by area, and each part is its
+    # own call, so one that fails costs only its own files.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.lenses) }}
     env:
+      PART: ${{ matrix.part.name }}
       # The Claude Code CLI the one call runs on, pinned.
       CLAUDE_CODE_VERSION: 2.1.329
       MODEL: claude-sonnet-5-5
@@ -699,7 +748,8 @@ jobs:
           fi
           cp "$script" "$RUNNER_TEMP/agent-review.sh"
           in=$RUNNER_TEMP/input
-          bash "$RUNNER_TEMP/agent-review.sh" context "$RUNNER_TEMP/oneshot" "$in/review.diff" "$in/open.json" "$in/issue.md" "$LAST"
+          # This part's diff and the open threads on its files.
+          bash "$RUNNER_TEMP/agent-review.sh" context "$RUNNER_TEMP/oneshot" "$in/parts/$PART.diff" "$in/parts/$PART.open.json" "$in/issue.md" "$LAST"
 
       - name: Install Claude Code
         run: npm install --global "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
@@ -710,6 +760,7 @@ jobs:
         id: review
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          MODE: ${{ needs.plan.outputs.mode }}
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/oneshot"
@@ -718,7 +769,18 @@ jobs:
             --system-prompt-file static.md \
             --output-format json --json-schema "$ONESHOT_SCHEMA" < pr.md > result.json || true
           if ! jq -e '.structured_output | type == "object"' result.json >/dev/null 2>&1; then
-            echo "::error::agent-review: the one-shot call returned no review: $(jq -c '{subtype, is_error, num_turns, result: (.result // "" | .[:500])}' result.json 2>/dev/null || head -c 500 result.json)"
+            why=$(jq -c '{subtype, is_error, num_turns, result: (.result // "" | .[:500])}' result.json 2>/dev/null || head -c 500 result.json)
+            echo "::error::agent-review: the one-shot call returned no review: $why"
+            # A shadow run has no review to post. A review run posts one that
+            # names the files this part held and was not able to read (#3134),
+            # and its check stays red, rather than failing with no review at all.
+            if [ "$MODE" = review ] && grep -q '^  unreviewed)' "$RUNNER_TEMP/agent-review.sh"; then
+              mkdir -p "$RUNNER_TEMP/lens"
+              bash "$RUNNER_TEMP/agent-review.sh" unreviewed "$RUNNER_TEMP/input/parts" "$PART" "the one-shot call returned no review: $why" > "$RUNNER_TEMP/lens/$PART.json"
+              echo "unreviewed=true" >> "$GITHUB_OUTPUT"
+              echo "to_verify=[]" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             exit 1
           fi
           jq -c .structured_output result.json > oneshot.json
@@ -780,6 +842,7 @@ jobs:
             ${{ steps.review.outputs.to_verify }}
 
       - name: Keep the findings
+        if: steps.review.outputs.unreviewed != 'true'
         env:
           VERIFIED: ${{ steps.verify.outputs.structured_output }}
         run: |
@@ -787,21 +850,21 @@ jobs:
           mkdir -p "$RUNNER_TEMP/lens"
           verify=${VERIFIED:-null}
           jq -c -n --slurpfile o "$RUNNER_TEMP/oneshot/oneshot.json" --argjson v "$verify" '{oneshot: $o[0], verify: $v}' \
-            | bash "$RUNNER_TEMP/agent-review.sh" oneshot-result > "$RUNNER_TEMP/lens/oneshot.json"
-          jq -r '"\(.findings | length) finding(s) kept: \(.summary)"' "$RUNNER_TEMP/lens/oneshot.json" | tee -a "$GITHUB_STEP_SUMMARY"
+            | bash "$RUNNER_TEMP/agent-review.sh" oneshot-result "$PART" > "$RUNNER_TEMP/lens/$PART.json"
+          jq -r '"\(.findings | length) finding(s) kept: \(.summary)"' "$RUNNER_TEMP/lens/$PART.json" | tee -a "$GITHUB_STEP_SUMMARY"
           {
             echo
             echo '| severity | where | rule | title |'
             echo '|---|---|---|---|'
-            jq -r '.findings[] | "| \(.severity) | `\(.path):\(.line)` | \(.rule) | \(.title | gsub("\\|"; "/")) |"' "$RUNNER_TEMP/lens/oneshot.json"
+            jq -r '.findings[] | "| \(.severity) | `\(.path):\(.line)` | \(.rule) | \(.title | gsub("\\|"; "/")) |"' "$RUNNER_TEMP/lens/$PART.json"
           } >> "$GITHUB_STEP_SUMMARY"
-          cp "$RUNNER_TEMP/oneshot/result.json" "$RUNNER_TEMP/lens/oneshot-call.json"
+          cp "$RUNNER_TEMP/oneshot/result.json" "$RUNNER_TEMP/lens/$PART-call.json"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: needs.plan.outputs.mode == 'review'
         with:
-          name: agent-review-lens-oneshot
-          path: ${{ runner.temp }}/lens/oneshot.json
+          name: agent-review-lens-${{ matrix.part.name }}
+          path: ${{ runner.temp }}/lens/${{ matrix.part.name }}.json
           if-no-files-found: error
           retention-days: 1
           overwrite: true
@@ -811,10 +874,10 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: needs.plan.outputs.mode == 'shadow'
         with:
-          name: agent-review-shadow-${{ needs.plan.outputs.number }}-${{ needs.plan.outputs.head_sha }}
+          name: agent-review-shadow-${{ needs.plan.outputs.number }}-${{ needs.plan.outputs.head_sha }}-${{ matrix.part.name }}
           path: |
-            ${{ runner.temp }}/lens/oneshot.json
-            ${{ runner.temp }}/lens/oneshot-call.json
+            ${{ runner.temp }}/lens/${{ matrix.part.name }}.json
+            ${{ runner.temp }}/lens/${{ matrix.part.name }}-call.json
           if-no-files-found: error
           retention-days: 30
 
@@ -897,6 +960,17 @@ jobs:
           path: ${{ runner.temp }}/lens
           merge-multiple: true
 
+      # The generated and media files the one-shot review left out (#3134), for
+      # the review to name. Absent for the lens review, which reads everything.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: >-
+          needs.plan.outputs.mode == 'review'
+          && needs.plan.outputs.reviewer == 'oneshot'
+          && needs.oneshot.result == 'success'
+        with:
+          name: agent-review-left-out
+          path: ${{ runner.temp }}/left-out
+
       - name: Post one review with every lens's findings
         id: post
         if: needs.plan.outputs.mode == 'review'
@@ -943,9 +1017,13 @@ jobs:
             echo "$(jq length <<<"$open") open finding(s) carried forward"
             resolved=$(bash "$script" resolved-advisories <<<"$all" 2>/dev/null) || resolved='[]'
           fi
+          left_out='{}'
+          if [ -f "$RUNNER_TEMP/left-out/left-out.json" ]; then
+            left_out=$(jq -c 'if type == "object" then . else {} end' "$RUNNER_TEMP/left-out/left-out.json" 2>/dev/null || echo '{}')
+          fi
           results=$(jq -s -c --arg sha "$HEAD_SHA" --argjson expected "$EXPECTED" \
-            --arg poster "$POSTER" --arg author "$AUTHOR" --argjson open "$open" --argjson resolved "$resolved" \
-            '{head_sha: $sha, expected: $expected, lenses: ., open_threads: $open, resolved_advisories: $resolved,
+            --arg poster "$POSTER" --arg author "$AUTHOR" --argjson open "$open" --argjson resolved "$resolved" --argjson left "$left_out" \
+            '{head_sha: $sha, expected: $expected, lenses: ., open_threads: $open, resolved_advisories: $resolved, left_out: $left,
               own_pr: (($poster | ascii_downcase) == ($author | ascii_downcase))}' "$RUNNER_TEMP"/lens/*.json)
           bash "$script" review <<<"$results" > "$RUNNER_TEMP/review.json"
           jq -r '"\(.event): \(.comments | length) inline, body \(.body | length) chars"' "$RUNNER_TEMP/review.json"
