@@ -54,7 +54,7 @@ Wait
 Type "# A fault the projector's family does not declare is refused"
 Enter
 Wait
-Type `omniglass component impairment set "$pj" --faults '[{"name":"fan-stuck"}]' 2>&1 | tail -1`
+Type `omniglass component impairment set "$pj" --faults '[{"name":"fan-stuck"}]' 2>&1 | tail -1 || true`
 Enter
 Wait
 Type "# Lift it: the projector reads healthy, and the alarm clears"
