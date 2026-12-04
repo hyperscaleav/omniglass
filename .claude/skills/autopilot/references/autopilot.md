@@ -1,15 +1,12 @@
----
-title: Autopilot
-description: "A scheduled session ships one thin slice per day unattended: how it chooses work, what it may decide alone, and why PR review is its approval gate (ADR-0138)."
----
+# Autopilot
 
 The **autopilot** is the repo shipping without its architect in the room: a scheduled
 Routine fires a fresh agent session each morning, the session runs the
 [`/autopilot` skill](https://github.com/hyperscaleav/omniglass/tree/main/.claude/skills/autopilot)
 end to end, and the day ends as one reviewable PR plus a set of filed issues. The
-[slice workflow](/contributing/slice-workflow/) is unchanged inside the day; what changes
+[slice workflow](../../ship-slice/references/slice-workflow.md) is unchanged inside the day; what changes
 is where its one human gate is paid
-([ADR-0138](/architecture/decisions/#adr-0138-the-autopilot-ships-a-daily-slice-and-pr-review-is-its-approval-gate)).
+([ADR-0138](https://docs.omniglass.hyperscaleav.com/architecture/decisions/#adr-0138-the-autopilot-ships-a-daily-slice-and-pr-review-is-its-approval-gate)).
 
 ## The contract
 
@@ -18,7 +15,7 @@ the architect has approved its scope. That gate assumed a present architect; una
 it deadlocks. ADR-0138 resolves it without weakening the boundary:
 
 - For a slice the autopilot **scopes itself**, it files the definition issue in the
-  [`/define-work`](/contributing/feature-loops/) shape, marks it
+  [`/define-work`](../../run-feature-loop/references/feature-loops.md) shape, marks it
   `Mode: autopilot (ADR-0138)`, and proceeds. The architect's approval moves to the PR:
   **approving and merging is the accept, closing is the veto, a review comment is the
   redirect** (the autopilot answers and pushes).
@@ -38,7 +35,7 @@ it deadlocks. ADR-0138 resolves it without weakening the boundary:
    Two or more autopilot PRs still open means today is a **maintenance day**: drive
    them, triage the issue list, file what the sweep finds, no new branch.
 2. **Choose.** The first rung that applies: an in-progress
-   [feature loop](/contributing/feature-loops/) resumes; an architect-approved
+   [feature loop](../../run-feature-loop/references/feature-loops.md) resumes; an architect-approved
    definition starts its loop; an open `Bug` by board priority gets its fix, regression
    test first; else the autopilot scopes the next thin cut itself and files the marked
    definition. Approved definitions always outrank self-scoping, which is the main
@@ -61,14 +58,14 @@ it deadlocks. ADR-0138 resolves it without weakening the boundary:
    [`/assess-ui`](https://github.com/hyperscaleav/omniglass/tree/main/.claude/skills/assess-ui)
    visual gate (the state matrix captured against the real console and graded, not
    glanced at). Anything found out of scope becomes an issue via `/file-bug`, never a
-   TODO or a drive-by fix. The slice goes In Progress on [the board](/contributing/labels/#the-board)
+   TODO or a drive-by fix. The slice goes In Progress on [the board](../../contribute/references/labels.md#the-board)
    as its worktree is cut.
 4. **Ship.** The full `/ship-slice` pass, then the PR: conventional title, the
    ship-review as the body, `closes #NNN`, and the marker line last. The session
    subscribes to the PR's activity and arms an hourly check-in until merge or close. It
    never enables auto-merge or queues its own PR: the architect's merge, made by putting the PR
-   in the [merge queue](/contributing/release-ci/#merging-through-the-queue), is the approval
-   ([ADR-0859](/architecture/decisions/#adr-0859-the-autopilot-never-arms-auto-merge-the-architects-merge-is-the-approval)).
+   in the [merge queue](../../contribute/references/release-ci.md#merging-through-the-queue), is the approval
+   ([ADR-0859](https://docs.omniglass.hyperscaleav.com/architecture/decisions/#adr-0859-the-autopilot-never-arms-auto-merge-the-architects-merge-is-the-approval)).
    The slice's issue goes In Review on the board as the PR opens.
 5. **Report.** A closing comment on the slice issue and a day report: what shipped,
    what needs a decision, every issue filed, the day's board moves, what tomorrow will

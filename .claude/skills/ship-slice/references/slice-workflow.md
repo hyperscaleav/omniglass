@@ -1,15 +1,12 @@
----
-title: Slice workflow
-description: "How a feature ships: one vertical slice per PR, through a fixed lifecycle of define, build test-first, document, validate, review, and a ship-review the architect approves."
----
+# Slice workflow
 
 A feature is **one vertical slice**: a thin cut through the whole stack (schema to API to docs)
 that delivers a user-observable outcome, not a horizontal layer. Each slice is one PR, built
 through a fixed lifecycle so quality is a process, not a hope. When several related slices ship
 as one approved body of work through an agent loop, the PR granularity changes (one rollup PR
 per approved definition) while this lifecycle holds inside each slice: see
-[feature loops](/contributing/feature-loops/) and
-[ADR-0074](/architecture/decisions/#adr-0074-an-approved-definition-rolls-up-to-one-pr-slices-cascade-on-an-integration-branch).
+[feature loops](../../run-feature-loop/references/feature-loops.md) and
+[ADR-0074](https://docs.omniglass.hyperscaleav.com/architecture/decisions/#adr-0074-an-approved-definition-rolls-up-to-one-pr-slices-cascade-on-an-integration-branch).
 
 ## The lifecycle
 
@@ -18,15 +15,15 @@ per approved definition) while this lifecycle holds inside each slice: see
 | **Define** | a [feature issue](https://github.com/hyperscaleav/omniglass/issues/new/choose) under an epic: the outcome, the thin cut, the deferrals, the test plan, and the permission and scope it touches | **hard gate**: issue filed and scope approved before any branch |
 | **Design** | read the capability's page, rebuilt or not yet (the docs are the spec); locate the seam; name the thin cut | the cut is explicit |
 | **Branch** | a git worktree off `origin/main` under `.claude/worktrees/`, never a commit on `main`; a `PreToolUse` hook in `.claude/settings.json` enforces this by blocking `git commit`, `merge`, `rebase`, and `push` while on `main`, and any force push to `main` from any branch | only after Define is approved |
-| **Build** | [test-first](/contributing/test-driven/): the failing test, then the feature, committing each increment. A slice cuts every entry point it touches, **API + CLI + UI**: the CLI command is generated from the OpenAPI (`make gen`); the UI view is built where the entity is live, or rendered as an honest stub where its backend does not exist yet | RED then GREEN; all three surfaces present (stub allowed) |
-| **Document** | the teaching [docs ship with it](/contributing/docs-with-everything/): the **architecture** page (the model) and, when the slice ships or changes an operator surface, its **operator guide** in `/guides/` (the how-to); each page describing only what is built (a lifted `Limits today` bullet deleted), and a [decision-log](/architecture/decisions/) entry for any divergence | docs in the same PR; limits current; divergence logged |
+| **Build** | [test-first](../../contribute/references/test-driven.md): the failing test, then the feature, committing each increment. A slice cuts every entry point it touches, **API + CLI + UI**: the CLI command is generated from the OpenAPI (`make gen`); the UI view is built where the entity is live, or rendered as an honest stub where its backend does not exist yet | RED then GREEN; all three surfaces present (stub allowed) |
+| **Document** | the teaching [docs ship with it](../../contribute/references/docs-with-everything.md): the **architecture** page (the model) and, when the slice ships or changes an operator surface, its **operator guide** under `/operator/` or `/admin/` (the how-to); each page describing only what is built (a lifted `Limits today` bullet deleted), and a [decision-log](https://docs.omniglass.hyperscaleav.com/architecture/decisions/) entry for any divergence | docs in the same PR; limits current; divergence logged |
 | **Validate** | `make test` green (run fresh), `make gen` clean, no drift | green, fresh |
-| **Demo** | the feature recorded working, on the PR: a [terminal demo](/contributing/demos/) for CLI and API behavior, a walkthrough for a console flow, tagged in the PR body (`demo: <id>`) and recorded by the `run:demo` label, which writes its clip into the body | the tag and the clip, or `demo: none (<reason>)` |
+| **Demo** | the feature recorded working, on the PR: a [terminal demo](demos.md) for CLI and API behavior, a walkthrough for a console flow, tagged in the PR body (`demo: <id>`) and recorded by the `run:demo` label, which writes its clip into the body | the tag and the clip, or `demo: none (<reason>)` |
 | **Review** | a reviewer pass over the diff, findings addressed; a security lens when it touches authz, secrets, the edge, or an invariant | findings cleared |
-| **Ship** | the ship-review (below), then squash-merge through the [merge queue](/contributing/release-ci/#merging-through-the-queue) | architect approves |
+| **Ship** | the ship-review (below), then squash-merge through the [merge queue](../../contribute/references/release-ci.md#merging-through-the-queue) | architect approves |
 | **Log** | record what shipped, the decisions, and the follow-ups | logged |
 
-The first eight stages (Define through Review) are the [five doctrines](/) in motion; the
+The first eight stages (Define through Review) are the [five doctrines](https://docs.omniglass.hyperscaleav.com/) in motion; the
 last two (Ship and Log) are how the work becomes externally visible and approvable.
 
 ## What "validated" means
@@ -39,8 +36,8 @@ Not a vibe at each gate, a check:
   architect has approved its scope,** so the boundary is agreed before any code, not discovered
   at review. The PreToolUse hook (`.claude/hooks/guard-main-branch.sh`) enforces the branch rule
   mechanically: `git commit`, `merge`, `rebase`, and `push` on `main`, and any force push
-  targeting `main`, are blocked with a redirect message. The one carve-out is the [autopilot](/contributing/autopilot/)
-  ([ADR-0138](/architecture/decisions/#adr-0138-the-autopilot-ships-a-daily-slice-and-pr-review-is-its-approval-gate)):
+  targeting `main`, are blocked with a redirect message. The one carve-out is the [autopilot](../../autopilot/references/autopilot.md)
+  ([ADR-0138](https://docs.omniglass.hyperscaleav.com/architecture/decisions/#adr-0138-the-autopilot-ships-a-daily-slice-and-pr-review-is-its-approval-gate)):
   a slice it scopes for itself files the marked definition and proceeds, and the architect's
   approval is paid at the PR instead; what it may self-scope is bounded on that page.
 - **Tests are tiered and fresh.** Unit (pure, fast), integration (real Postgres via
@@ -51,9 +48,9 @@ Not a vibe at each gate, a check:
   architecture-of-record stays consistent, and any divergence is stated, never silent.
 - **Pages describe what is built.** A slice writes what it ships into its page as fact, deletes any
   `Limits today` bullet it lifts, and records any divergence from what a page said in the
-  [decision log](/architecture/decisions/), the ADR numbered by the slice's issue (a decision on issue
+  [decision log](https://docs.omniglass.hyperscaleav.com/architecture/decisions/), the ADR numbered by the slice's issue (a decision on issue
   #NNNN is ADR-NNNN). Each ADR is a new file of its own, never an edit to the log page
-  ([the decision log is a fragment directory](/contributing/docs-with-everything/#the-decision-log-is-one-file-per-entry)).
+  ([the decision log is a fragment directory](../../contribute/references/docs-with-everything.md#the-decision-log-is-one-file-per-entry)).
   A plan written as fact is a drift bug.
 - **The API cannot drift.** `make gen` regenerates the OpenAPI and the clients (the cobra CLI and the
   typed SPA client) from the Go; a non-empty diff fails the slice until committed.
@@ -64,7 +61,7 @@ Not a vibe at each gate, a check:
   architect watches it rather than reading a transcript: a terminal demo (a VHS tape) for CLI and
   API behavior, a walkthrough for a console flow, both when it has both. `n/a` takes a reason (a
   test-only or docs-only change). A demo is a test too: a command that fails or a result that never
-  appears fails it. How to write and record either is [demos](/contributing/demos/).
+  appears fails it. How to write and record either is [demos](demos.md).
 - **A bug or flake fix ships its regression test.** The `regression-test` check fails a PR that closes a
   bug or flaky-test issue (label or Bug type) unless its diff adds or changes a test file (`*_test.go`, `*.test.ts(x)`,
   `*.spec.*`, or a file under `web/e2e/`), or its body carries a line of its own,
@@ -112,7 +109,7 @@ Approval means squash-merge (the conventional-commit PR title drives the release
 merge queue: the architect queues the green PR, the queue reruns the required checks on it on top
 of the current `main`, and merges it when they pass. Nobody rebases or re-runs CI by hand, and a PR
 that fails in the queue leaves it with `main` untouched
-([Release and CI](/contributing/release-ci/#merging-through-the-queue)). A redirect
+([Release and CI](../../contribute/references/release-ci.md#merging-through-the-queue)). A redirect
 adjusts the slice. The two lines that matter most are **Decisions I need from you** and **Risk**.
 
 ## Lessons held

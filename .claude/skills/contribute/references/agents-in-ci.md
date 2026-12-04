@@ -1,13 +1,10 @@
----
-title: "Agents in CI"
-description: "How Claude Code agents build, review and fix Omniglass work in GitHub Actions, who can start them, and what they can and cannot touch."
----
+# Agents in CI
 
 Three workflows run Claude Code agents (Anthropic's `claude-code-action`) on GitHub-hosted
-runners, the same runners the [test gate](/contributing/release-ci/) uses, so testcontainers work
+runners, the same runners the [test gate](release-ci.md) uses, so testcontainers work
 and no self-hosted runner ever runs code from a public repo. They are the only builder: the
 homelab harness dispatcher they replace is retired. None of them changes a required check or a
-ruleset, and none can merge ([ADR-2175](/architecture/decisions/#adr-2175-agent-work-runs-in-github-actions-picked-by-label)).
+ruleset, and none can merge ([ADR-2175](https://docs.omniglass.hyperscaleav.com/architecture/decisions/#adr-2175-agent-work-runs-in-github-actions-picked-by-label)).
 
 | Workflow | Starts on | Does |
 | --- | --- | --- |
@@ -35,12 +32,12 @@ merging it, and releasing it. Everything between the gates runs without a person
    agent-fix, whose push starts agent-review again. The loop ends when the reviewer says ship,
    which turns its check green, or after five fix rounds, when the PR parks with `needs-fred`.
 4. **Merge.** **Gate 2:** the architect approves a PR whose checks are all green, the reviewer's
-   ruling among them, and queues it; the [merge queue](/contributing/release-ci/#merging-through-the-queue)
+   ruling among them, and queues it; the [merge queue](release-ci.md#merging-through-the-queue)
    reruns the required checks on it on top of `main` and squash-merges it when they pass. There is
    no staging branch: `main` is the integration branch, a feature that is not ready ships dark
    behind a flag, and a bad merge is reverted on `main`.
 5. **Release.** release-please keeps one release PR open on `main` with the next version and
-   its notes ([release CI](/contributing/release-ci/)). There are no release branches and no
+   its notes ([release CI](release-ci.md)). There are no release branches and no
    backports: a fix ships in the next release. **Gate 3:** the architect merges the release PR,
    which tags the merge commit and publishes the release.
 

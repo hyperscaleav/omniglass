@@ -1,10 +1,7 @@
----
-title: Demos
-description: "A demo is a recording of a PR's feature working, made on the lab (omniglass lab run): a terminal demo (a VHS tape) for CLI and API work, a walkthrough (a Playwright script) for a console flow. When a PR needs one, how a PR tags it, how to write, record and review each, and how a docs page embeds a walkthrough."
----
+# Demos
 
 A **demo** is a short recording of a pull request's feature working, made on the
-[lab](/developer/lab/) (the server, and an outpost collecting from the simulator in its own process, all in
+[lab](https://docs.omniglass.hyperscaleav.com/developer/lab/) (the server, and an outpost collecting from the simulator in its own process, all in
 Docker: the same lab a learner runs, "lab instance" banner and all) and posted on the PR, so a reviewer watches the feature work rather than
 reading a transcript of it. A demo is one concept with two recorders, one for each way the product
 is driven:
@@ -33,7 +30,7 @@ over budget. A failing demo fails the run, naming the demo and the cause.
 - **An operator flow in the console** takes a walkthrough: a form, a multi-step path, a drawer
   action, a route, or the steps between them, anything an operator now does in a different order or
   with different input. A visual-only change (a restyle, a new column, a moved badge) keeps
-  [screenshots](/contributing/docs-with-everything/#screenshots-are-generated-not-pasted) alone.
+  [screenshots](../../contribute/references/docs-with-everything.md#screenshots-are-generated-not-pasted) alone.
 - A PR with both takes both.
 - **n/a only with a reason**, in one clause: a test-only change, a docs-only change, a refactor
   with no behavior an operator or a client can observe.
@@ -50,7 +47,7 @@ demo: none (docs-only change)
 The tag is what `run:demo` records (below), so it is required: `demo-tag.yml` fails a PR whose body
 has no tag, a malformed one, or one naming a demo its tree does not have, and `/ship-slice` holds
 the PR to a tag exactly as it holds a UI PR to its screenshots
-([the slice workflow](/contributing/slice-workflow/)). `none` takes its reason in parentheses. The
+([the slice workflow](slice-workflow.md)). `none` takes its reason in parentheses. The
 tag is read from the body's text only, so one quoted in a code block or an HTML comment (as the PR
 template's own instructions are) is not the PR's.
 
@@ -174,7 +171,7 @@ Write it the way an operator would work:
   replug), since the probe replays every walkthrough on one stack. The lab facts list only the
   creates; a learner trips the same fault on the Simulation page.
 - **Give your setup a component and alarms of its own.** The recorder plays each walkthrough on a lab
-  of its own, but [the probe](/contributing/synthetic-user/#the-probe-and-its-digest) replays all of
+  of its own, but [the probe](../../explore/references/synthetic-user.md#the-probe-and-its-digest) replays all of
   them, in alphabetical order, on one shared stack, where that "already exists counts as made" rule
   hands one walkthrough the state another left behind. Two walkthroughs whose setups create the same
   component, or raise the same alarm (the component and the dedup key), and whose steps click, type,
@@ -193,7 +190,7 @@ Write it the way an operator would work:
   runs Dex beside it, with single sign-on configured against it and a demo person, Avery Quinn,
   whose identity there is linked (the demo values are in `internal/lab/sso.go`). The provider's
   address is on the lab network, which the recorder's browser joins and yours does not, so only a
-  script's lab runs it, and the [lab guide](/developer/lab/) lists that walkthrough as recorded
+  script's lab runs it, and the [lab guide](https://docs.omniglass.hyperscaleav.com/developer/lab/) lists that walkthrough as recorded
   rather than followed. The probe runs it too, and plays such a walkthrough in a browser context of
   its own, so the walkthroughs after it still play as the owner.
 
@@ -358,10 +355,10 @@ as `video/mp4` with range requests, which is what lets a browser play and seek i
 host serves it as a download (GitHub plays no inline video a workflow can attach, so the GIF and the
 preview stay the inline glance). jsDelivr serves only public repositories, so this depends on the
 repository staying public. What the label runs is described with the rest of the automation labels
-in [labels](/contributing/labels/); why it is hosted this way is
-[ADR-0149](/architecture/decisions/#adr-0149-walkthrough-evidence-lives-on-per-pr-refs-its-pr-video-plays-through-jsdelivr-and-the-docs-commit-the-mp4),
+in [labels](../../contribute/references/labels.md); why it is hosted this way is
+[ADR-0149](https://docs.omniglass.hyperscaleav.com/architecture/decisions/#adr-0149-walkthrough-evidence-lives-on-per-pr-refs-its-pr-video-plays-through-jsdelivr-and-the-docs-commit-the-mp4),
 and why both recorders share it is
-[ADR-1132](/architecture/decisions/#adr-1132-a-demo-is-one-concept-with-two-recorders-and-every-pr-demos-its-feature).
+[ADR-1132](https://docs.omniglass.hyperscaleav.com/architecture/decisions/#adr-1132-a-demo-is-one-concept-with-two-recorders-and-every-pr-demos-its-feature).
 
 **The evidence refs have a cost, and are pruned.** A ref keeps its commits, so every run adds its
 files (a terminal demo's GIF and MP4 are a few MB together; a walkthrough is about 2 to 3.5 MB,
@@ -410,7 +407,7 @@ still, so nothing moves for a reader whose system asks for reduced motion until 
 and that still again inside it for a browser that plays no video. The docs carry no animated
 preview: a page that plays the video has no use for it, so the preview stays PR evidence. Below the
 video come the title,
-the description, a link to the mp4, and every step's caption over its still, folded under a disclosure. [Simulate a fleet](/operator/simulation/#see-it) carries the first one.
+the description, a link to the mp4, and every step's caption over its still, folded under a disclosure. [Simulate a fleet](https://docs.omniglass.hyperscaleav.com/operator/simulation/#see-it) carries the first one.
 
 The assets reach the site by a copy, committed like the screenshots:
 
@@ -598,7 +595,7 @@ proves each of those failures, and the shot list's parsing, budget and manifest 
 Each recorder runs on a lab of its own. `make demo ID=<id>` records one demo of either kind
 (`ID="<a> <b>"` several, no `ID` every demo), each recorder on a lab of its own (it runs `make` first,
 since the lab is the binary and the image `make` builds); when a PR needs
-which, and how to write and review each, are in [demos](/contributing/demos/).
+which, and how to write and review each, are in [demos](demos.md).
 
 **A terminal demo** is a [VHS](https://github.com/charmbracelet/vhs) tape, `scripts/demo/<id>.tape`.
 VHS runs from its own image, `ghcr.io/charmbracelet/vhs` at v0.12.1, pinned by digest in
@@ -649,4 +646,4 @@ for, and keeps the stills taken so far; so does a recording over the budget, who
 size and preview size are `MAX_SECONDS`, `MAX_BYTES` and `MAX_PREVIEW_BYTES` in
 [`web/e2e/walkthroughlib.mjs`](https://github.com/hyperscaleav/omniglass/blob/main/web/e2e/walkthroughlib.mjs). `make test-walkthroughs` proves both failures, an over-budget preview among them.
 When a PR needs a walkthrough, how to review its stills, and how a docs page embeds one are in
-[demos](/contributing/demos/).
+[demos](demos.md).

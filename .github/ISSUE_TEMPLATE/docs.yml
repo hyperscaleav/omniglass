@@ -7,7 +7,7 @@ body:
     attributes:
       value: >-
         The five sections below are the ticket contract the dispatcher launches on
-        (docs/contributing/labels.md#the-ticket-contract).
+        (.claude/skills/contribute/references/labels.md#the-ticket-contract).
   - type: input
     id: epic
     attributes:

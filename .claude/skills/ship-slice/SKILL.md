@@ -79,7 +79,7 @@ that commits the agents' own config. Then work through the list for what it cann
    findings addressed. Add a `security-review` lens if the slice touches authz, secrets, the
    edge, or an invariant. Verify behavior to the outcome line, not just call sites.
    Once the PR is ready, the `agent-review` check
-   ([agents in CI](../../../docs/src/content/docs/contributing/agents-in-ci.md#review-on-every-pr))
+   ([agents in CI](../contribute/references/agents-in-ci.md#review-on-every-pr))
    is its verdict; its findings are addressed like any other.
 8. **Scope honesty.** Every thin cut is documented; every deferral is a filed issue.
 9. **Evidence in the PR.** Paste the *actual* fresh test output (the tail of `make test`, plus
@@ -122,7 +122,7 @@ that commits the agents' own config. Then work through the list for what it cann
    issues embed the clean renders, never the baselines** (a masked strip teaches nothing);
    the baselines exist only for the gate.
 10. **Demo, for every PR.** Every PR demos its feature live, as a recording on the PR the
-   architect watches rather than a transcript (#1132, the [demos](/contributing/demos/) page). A
+   architect watches rather than a transcript (#1132, the [demos](references/demos.md) page). A
    demo is one concept with two recorders; decide which from the diff, not from intent:
    - **CLI or API behavior** (a new or changed route, command, flag or answer) takes a **terminal
      demo**: a VHS tape, `scripts/demo/<id>.tape`, that drives it through the CLI.
@@ -257,7 +257,7 @@ that is expected, not a failure. The board's own "Pull request linked to issue" 
 the same move as the PR opens; the call is the backstop, and writing a status the item already
 has changes nothing. Never set Done by hand: with "Auto-close issue" on, Done closes the issue,
 and merging closes it anyway, which moves it to Done. The script never touches Priority, which is the architect's
-([the board](../../../docs/src/content/docs/contributing/labels.md#the-board)). Where it cannot
+([the board](../contribute/references/labels.md#the-board)). Where it cannot
 run (no `gh`, or a token without the `project` scope; it says which), say so in the ship-review.
 
 ## After approval

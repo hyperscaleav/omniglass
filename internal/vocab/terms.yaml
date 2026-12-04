@@ -20,7 +20,7 @@
 #               prose; pattern is the regexp the denylist matches, replacement
 #               the denylist's hint when the term's word alone is not enough
 #
-# A new term goes here, never on a docs page: see contributing/docs-with-everything.
+# A new term goes here, never on a docs page: see the docs-with-everything page under .claude/skills/contribute/references/.
 
 terms:
   - word: fleet

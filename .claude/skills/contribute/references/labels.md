@@ -1,7 +1,4 @@
----
-title: "Labels and the board"
-description: "The fixed label taxonomy (what is a native Issue Type, what is a Project field, what stays a label) and the project board that tracks the work: its fields, who moves what, its views."
----
+# Labels and the board
 
 Labels are a small, fixed set. Two whole categories that would otherwise be labels
 are not labels here: they live in first-class GitHub fields instead, and labels are
@@ -29,7 +26,7 @@ the dispatcher), or does it **trigger** automation (`run:*`)?
 
 ### `area:<subsystem>` describes
 
-The subsystem a change touches, named to match the [glossary](/reference/glossary/). The set grows as
+The subsystem a change touches, named to match the [glossary](https://docs.omniglass.hyperscaleav.com/reference/glossary/). The set grows as
 subsystems land; today:
 
 `area:foundation` `area:api` `area:storage` `area:auth` `area:identity` `area:fleet`
@@ -41,7 +38,7 @@ one.
 
 ### `tier:<seniority>` and `risk:<level>` describe, for the dispatcher
 
-Two labels the [dispatcher](/contributing/autopilot/) reads before it launches a fresh agent
+Two labels the [dispatcher](../../autopilot/references/autopilot.md) reads before it launches a fresh agent
 session on a ticket. Each ticket carries **exactly one** of each; the dispatcher's lint refuses
 a ticket with none, two, or a value outside the set.
 
@@ -91,12 +88,12 @@ promise: if a label runs automation it is named `run:<task>`, and if a label is 
 
 | Label | Applying it | Wired |
 | --- | --- | --- |
-| `run:preview` | spins up a live [PR preview environment](/developer/pr-previews/); removing it tears the preview down | yes |
-| `run:demo` | records the [demos](/contributing/demos/) the PR body tags (`demo: <id>`) in CI, upserts one comment listing every demo, and writes each demo's clip into the PR body's Demo section | yes |
+| `run:preview` | spins up a live [PR preview environment](https://docs.omniglass.hyperscaleav.com/developer/pr-previews/); removing it tears the preview down | yes |
+| `run:demo` | records the [demos](../../ship-slice/references/demos.md) the PR body tags (`demo: <id>`) in CI, upserts one comment listing every demo, and writes each demo's clip into the PR body's Demo section | yes |
 | `run:test` | on a draft PR, runs the checks a draft skips (`docs-build`, `docs-shots` verify, `migrations`, the `goreleaser` snapshot) now instead of at `ready_for_review`; a ready PR runs them anyway | yes |
-| `run:dev-gha` | on an issue, has a Claude Code agent in GitHub Actions build the ticket into a PR ([agents in CI](/contributing/agents-in-ci/)); only a maintainer's label counts, and the label comes off as the build starts | yes |
+| `run:dev-gha` | on an issue, has a Claude Code agent in GitHub Actions build the ticket into a PR ([agents in CI](agents-in-ci.md)); only a maintainer's label counts, and the label comes off as the build starts | yes |
 
-`run:preview` is live today (the [PR previews guide](/developer/pr-previews/) covers it, and
+`run:preview` is live today (the [PR previews guide](https://docs.omniglass.hyperscaleav.com/developer/pr-previews/) covers it, and
 `preview-comment.yml` is the workflow behind it). So is `run:demo` (`demo.yml`). Applying it
 records the demos the PR is about, each on a runner and a lab of its own, in
 parallel: exactly the demos its body tags in its Demo section (`demo: <id>`, a tape or a
@@ -115,7 +112,7 @@ demo's partial output) and names any demo that failed (a demo is a test, so a fa
 job; a demo whose lab never came up is reported as that, not as a failure). The run also writes
 each demo's clip (its GIF or animated preview and its scrubbable link) into the PR body's Demo
 section, replacing only its own marked block. Why a ref rather than a branch is in
-[demos](/contributing/demos/#show-it-on-the-pr).
+[demos](../../ship-slice/references/demos.md#show-it-on-the-pr).
 
 `run:dev-gha` is `agent-build.yml`, and it is the architect's approval to build. A label from
 anyone outside the `maintainers` team is taken off with a comment saying why.
@@ -161,7 +158,7 @@ else belongs in a field.
 
 Two labels sit outside the taxonomy because a tool owns them: release-please marks its release
 PR `autorelease: pending` and, once tagged, `autorelease: tagged`, and reads them to find the PR
-to tag ([cutting a release](/contributing/release-ci/#cutting-a-release-manual)). Nobody applies
+to tag ([cutting a release](release-ci.md#cutting-a-release-manual)). Nobody applies
 them by hand.
 
 ## The board

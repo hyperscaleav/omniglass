@@ -5,7 +5,7 @@ description: "Use when an approved definition (an Epic or Feature issue in the /
 
 # Run a feature loop
 
-The executor procedure for the [feature loops contract](../../../docs/src/content/docs/contributing/feature-loops.md).
+The executor procedure for the [feature loops contract](references/feature-loops.md).
 The contract page is the authority on the lifecycle, decision authority, and limits; this
 skill is the run-book. The loop never merges to `main`; merge is the architect's call.
 
@@ -69,7 +69,7 @@ skill is the run-book. The loop never merges to `main`; merge is the architect's
    built-in workflow), so update nothing else.
 
 The board moves only through `scripts/board.sh` and never touches Priority
-([the board](../../../docs/src/content/docs/contributing/labels.md#the-board)). Where the
+([the board](../contribute/references/labels.md#the-board)). Where the
 script cannot run (no `gh`, or a token without the `project` scope; it says which), the
 missed moves go in the ship-review rather than being dropped.
 

@@ -1,7 +1,4 @@
----
-title: Docs with everything
-description: A feature is not done until the docs that teach it ship in the same PR.
----
+# Docs with everything
 
 Omniglass ships its documentation *as part of the product*. The docs are not an
 afterthought in a separate wiki; they are Astro Starlight content under `docs/`, compiled
@@ -21,7 +18,7 @@ Concretely, a user-facing PR must do one of:
 
 The docs-touched gate is enforced by the PR template checklist and the `/ship-slice`
 pre-ship pass, not by a label-driven CI check (the
-[label taxonomy](/contributing/labels/) is closed, and no workflow reads a docs label). The
+[label taxonomy](labels.md) is closed, and no workflow reads a docs label). The
 justification path exists so the gate never blocks a genuine internal change, not as a
 routine escape hatch.
 
@@ -56,27 +53,28 @@ one is a generator change that adds its entry in the same PR:
 - **Deployment** (`/deployment/`): installing Omniglass and running it in production.
 - **Architecture** (`/architecture/`): how it is built, one page per subsystem; the
   architecture of record, where each official term is defined once and not redefined, with the
-  [roadmap](/architecture/roadmap/) and the [decision log](/architecture/decisions/).
+  [roadmap](https://docs.omniglass.hyperscaleav.com/architecture/roadmap/) and the [decision log](https://docs.omniglass.hyperscaleav.com/architecture/decisions/).
 - **Reference** (`/reference/`): generated, never hand-written: the
-  [glossary](/reference/glossary/), the [CLI](/reference/cli/), the [MCP tools](/reference/mcp/)
+  [glossary](https://docs.omniglass.hyperscaleav.com/reference/glossary/), the [CLI](https://docs.omniglass.hyperscaleav.com/reference/cli/), the [MCP tools](https://docs.omniglass.hyperscaleav.com/reference/mcp/)
   and the API.
 
 **A slice that ships or changes a user-facing surface updates the page for whoever does the task in
 the same PR**, not just the architecture page: the architecture page says how the surface is built,
-the audience page says how to use it. Until a section is rebuilt, its old pages (under **Being
-rebuilt** in the sidebar: `/contributing/`) are where that update
-goes; the section's PR deletes them and their sidebar entries.
+the audience page says how to use it. The process pages (this one, the slice workflow, the labels)
+are not on the site: they live beside the skills that run them, under
+`.claude/skills/<skill>/references/`, and the site's [Contributing](https://docs.omniglass.hyperscaleav.com/developer/contributing/)
+guide links to them.
 
 A word an operator or an admin reads (an entity, a nav label, a health value) is a row in
 `internal/vocab/terms.yaml`: its word and plural, a one-sentence definition, its API collection,
 schema and permission noun, its nav entry, and any word it retired. `make gen` renders the
-[glossary](/reference/glossary/) and the entity descriptions in the OpenAPI spec from it, and the
+[glossary](https://docs.omniglass.hyperscaleav.com/reference/glossary/) and the entity descriptions in the OpenAPI spec from it, and the
 guards fail a new collection, nav entry or health value that names no row, or a retired word back in
 console strings or docs prose. A term only the code's internals use is defined on the Architecture
 page that owns it, in bold where the page first uses it.
 
 When a feature introduces a concept an operator must understand, the teaching surface ships with it
-([the learning-tool restriction](/contributing/learning-tool/)).
+([the learning-tool restriction](learning-tool.md)).
 
 So a feature that adds an operator surface usually touches two homes: the **Architecture**
 page (the model) and the audience section's page (the how-to). A purely internal change
@@ -85,9 +83,9 @@ touches neither and states its one-line justification in the PR body.
 ## Pages describe what is built
 
 A page states what Omniglass does today, in the present tense
-([ADR-3115](/architecture/decisions/#adr-3115-the-docs-describe-only-what-is-built)). A plan is not
+([ADR-3115](https://docs.omniglass.hyperscaleav.com/architecture/decisions/#adr-3115-the-docs-describe-only-what-is-built)). A plan is not
 written into a page, not even marked off as future: it lives in its GitHub epic or issue, and the
-[roadmap](/architecture/roadmap/) indexes the epics. The docs lint suite fails a page that carries a
+[roadmap](https://docs.omniglass.hyperscaleav.com/architecture/roadmap/) indexes the epics. The docs lint suite fails a page that carries a
 status badge or a `:::design` fence, the two devices the site used to keep target design beside
 built fact.
 
@@ -104,14 +102,14 @@ its end, one bullet per limit, each linking the issue that tracks lifting it:
 
 A slice that lifts a limit deletes its bullet in the same PR, and a slice that ships a capability
 writes it into the page as fact. If the shipped code **diverges** from what a page says, the page is
-corrected and a [decision-log](/architecture/decisions/) entry (an ADR) lands in the same PR. What
+corrected and a [decision-log](https://docs.omniglass.hyperscaleav.com/architecture/decisions/) entry (an ADR) lands in the same PR. What
 shipped, PR by PR, is the [release notes](https://github.com/hyperscaleav/omniglass/releases), not a
 page.
 
 ### The decision log is one file per entry
 
 Many PRs add an ADR, so while the decision log was one page that every PR appended to, any two open PRs
-conflicted at the same line. The [decision log](/architecture/decisions/) is instead a **fragment
+conflicted at the same line. The [decision log](https://docs.omniglass.hyperscaleav.com/architecture/decisions/) is instead a **fragment
 directory**: each entry is its own file, the page holds none, and the docs build splices the entries into
 the page where a directive sits (`::decision-index`, `::decision-log`), rendered by
 `docs/src/plugins/fragments.mjs`. Two PRs adding decisions add two files.
@@ -362,7 +360,7 @@ recording of the console) for an operator flow, both when it has both, and "n/a"
 reason in one clause (a test-only or docs-only change). The PR body's Demo section links the
 comment the `run:demo` label posts, and `/ship-slice` holds a PR that needs a demo to it, as it
 holds a UI PR to its screenshots. Writing, recording and reviewing either kind is
-[demos](/contributing/demos/).
+[demos](../../ship-slice/references/demos.md).
 
 ## Walkthroughs embed the same way
 
@@ -372,7 +370,7 @@ PR carries as evidence) exactly as it embeds a screenshot: the id in `walkthroug
 and stills come from the recording, copied into `docs/public/walkthroughs/<id>/` by
 `make docs-walkthroughs`, so a re-recorded flow updates the docs by a copy, never by an edit, and
 the embed plays the video with controls. Writing,
-recording, reviewing and embedding one is [demos](/contributing/demos/#embed-a-walkthrough-in-the-docs).
+recording, reviewing and embedding one is [demos](../../ship-slice/references/demos.md#embed-a-walkthrough-in-the-docs).
 
 ## Where committed images live
 

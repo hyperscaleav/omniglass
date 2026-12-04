@@ -38,7 +38,7 @@ config, so it sees every statement whichever method issued it. The server instal
 `storage.SlowQueryTracer`, which counts and logs any statement slower than `database.slow_query_ms`,
 and the test harness counts round trips through the same seam, which is how a list is held to a
 constant number of queries rather than one per row
-([counting round trips](/contributing/test-driven/#counting-round-trips-not-timing-them)).
+([counting round trips](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/test-driven.md#counting-round-trips-not-timing-them)).
 
 Opaque bytes (a firmware image, a configuration dump) live in the content-addressed
 [blob store](/architecture/files/), a `blob.Store` seam behind the same gateway. The built backend

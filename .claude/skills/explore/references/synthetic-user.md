@@ -1,7 +1,4 @@
----
-title: Synthetic user
-description: "A scheduled agent uses Omniglass every day toward a concrete operator goal on a freshly seeded fleet, and files what it finds; the harness does the clicking and the timing so the agent only spends tokens on judgment."
----
+# Synthetic user
 
 The **synthetic user** is a standing program that uses Omniglass the way an operator would and
 reports what got in its way ([#961](https://github.com/hyperscaleav/omniglass/issues/961)). It is
@@ -13,16 +10,16 @@ reads.
 
 Every run starts from a throwaway lab seeded with a **scenario**: a fresh install (`empty`) or the
 corporate world (`corporate`), at the mission's `systems` when it names one. Scenarios are
-`omniglass seed-dev --scenario <name>`; see [seed a different world](/deployment/simulator/#seed-a-different-world).
+`omniglass seed-dev --scenario <name>`; see [seed a different world](https://docs.omniglass.hyperscaleav.com/deployment/simulator/#seed-a-different-world).
 
 ## The probe and its digest
 
-`make probe` brings up a throwaway [lab](/developer/lab/) of its own (the fleet picked by
+`make probe` brings up a throwaway [lab](https://docs.omniglass.hyperscaleav.com/developer/lab/) of its own (the fleet picked by
 `STACK_SCENARIO`; a fresh install runs no outpost), visits every route in the console's route manifest, and replays
-every [walkthrough](/contributing/demos/) at machine speed, a beat after each action rather
+every [walkthrough](../../ship-slice/references/demos.md) at machine speed, a beat after each action rather
 than a person's pace, all on that one lab in alphabetical order: unlike the recorder, which gives each
 walkthrough a lab of its own, a walkthrough here meets whatever the ones before it left on the server
-(the [setup-isolation rule](/contributing/demos/) that keeps their setups apart is checked by `make test-web`).
+(the [setup-isolation rule](../../ship-slice/references/demos.md) that keeps their setups apart is checked by `make test-web`).
 What they leave in the browser it does not meet: each walkthrough plays in a browser context of its
 own, started from the owner's sign-in, as the recorder's is, and the pointer goes to a target before
 the click, as the recorder's cursor does, so a tooltip over the button just pressed closes instead of
@@ -135,7 +132,7 @@ ends the exploring; the run files what it has and its report names the cap.
 
 One scheduled Routine fires a fresh Sonnet session nightly at 02:52 Mountain time, so its issues
 are waiting in the morning. It runs on the same worker machine as the
-[autopilot](/contributing/autopilot/), which already has what the run needs: Docker for the
+[autopilot](../../autopilot/references/autopilot.md), which already has what the run needs: Docker for the
 lab, an authenticated `gh` and the Playwright Chromium. Each night works in a throwaway
 worktree, so the machine's standing clone is never touched. The prompt is thin, so the behavior
 lives in the versioned skill:

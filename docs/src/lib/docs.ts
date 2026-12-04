@@ -49,9 +49,7 @@ function parse(path: string, src: string): DocPage {
   const url = '/' + (slug ? slug + '/' : '');
   const section = slug.startsWith('architecture')
     ? 'Architecture'
-    : slug.startsWith('contributing')
-      ? 'Contributing'
-      : 'Overview';
+    : 'Overview';
   return {
     slug,
     url,
