@@ -1,12 +1,12 @@
 ---
 title: "Command queue expiry keys on the execution stamp, not the status"
 date: 2026-11-09
-status: "Folded into [Commands](/architecture/commands/)"
+status: "Folded into [Commands](/concepts/telemetry/commands/)"
 summary: "Accepted: #1626 measures every node's command queue on its platform component. A command keeps its first delivery and its delivery count beside the last delivery. The server reads the whole fleet's queues on a 15 s timer through the pull's own candidate fragment, and counts a command as expired when it ages past the delivery TTL with no execution report, whatever its recorded status, split into undelivered and unexecuted. The wire writes one dispatch and one execution latency sample per command in the stamp's transaction. Two partial indexes serve the read, and the pull's deliverable index does not replace the first (#1728). The loss ratios derive from the counts and the samples and take no key. An idle queue's pending age is written as zero, not left absent as the ticket had it, and the window's redelivery and expiry counts are written every window, zero when quiet."
 refs: [1626, 1625, 1630, 1631, 1641, 1094, 1728]
 ---
 
-- **Date:** 2026-11-09 | **Status:** Folded into [Commands](/architecture/commands/) | **Pages:** [commands](/architecture/commands/), [nodes](/architecture/nodes/), [collection](/architecture/collection/)
+- **Date:** 2026-11-09 | **Status:** Folded into [Commands](/concepts/telemetry/commands/) | **Pages:** [commands](/concepts/telemetry/commands/), [nodes](/architecture/nodes/), [collection](/concepts/collection/)
 - **Decision:**
   1. **Expiry keys on `executed_at` and age, not on status.** `command-expired-count` counts the
      candidates that crossed `deliveryTTL` in the window with `executed_at` null, as instance

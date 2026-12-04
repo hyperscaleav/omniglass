@@ -1,11 +1,11 @@
 ---
 title: "A simulated system is built to a standard, with platform-minted names"
 date: 2026-10-18
-status: "Folded into [Simulation](/architecture/simulation/)"
+status: "Folded into [Simulation](/concepts/collection/simulation/)"
 summary: "A simulated system is built to a standard: each role staffed with a simulated product that fits, short roles listed, names platform-minted, all in one transaction; the lab archetypes are not an operator concept"
 ---
 
-- **Date:** 2026-10-18 | **Status:** Folded into [Simulation](/architecture/simulation/) | **Pages:** [simulation](/architecture/simulation/), [API](/architecture/api/)
+- **Date:** 2026-10-18 | **Status:** Folded into [Simulation](/concepts/collection/simulation/) | **Pages:** [simulation](/concepts/collection/simulation/), [API](/developer/architecture/api/)
 - **Decision:** Adding a whole simulated system builds it to one of the platform's standards. Each of
   the standard's roles is staffed with the first simulated product that fits its accepted types and
   pins (quorum-many, at least one, capped at capacity; one alternate per choice, the first fully
@@ -20,4 +20,4 @@ summary: "A simulated system is built to a standard: each role staffed with a si
   vocabularies for one idea. The architect ruled the standard is the archetype and names follow the
   platform's own minting.
 - **Amended (#914):** the archetypes did not remain as the fleet compiler's input: they and the
-  compiler are retired ([ADR-0914](/architecture/decisions/adr-0914/)).
+  compiler are retired ([ADR-0914](/developer/architecture/decisions/adr-0914/)).

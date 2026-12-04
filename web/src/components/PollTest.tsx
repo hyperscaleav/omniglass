@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo } from "solid-js";
+import { For, Show, createEffect, createMemo, onCleanup } from "solid-js";
 import { createStore } from "solid-js/store";
 import { useQuery } from "@tanstack/solid-query";
 import Button from "./Button";
@@ -8,7 +8,7 @@ import { useMe } from "../lib/auth";
 import { ENDPOINTS_KEY, listEndpoints } from "../lib/endpoints";
 import { DRIVERS_KEY, listDrivers } from "../lib/drivers";
 import { METRICS_KEY, listMetricTypes, type MetricRow } from "../lib/metric_types";
-import { classifyPollFailure, pollNames, readSample, runEndpointPoll, testPollRefusal, type PollFailure, type PollRun } from "../lib/poll_test";
+import { awaitsProbe, classifyPollFailure, pollNames, readSample, runEndpointPoll, testPollRefusal, type PollFailure, type PollRun } from "../lib/poll_test";
 
 // PollTest (#2427): the operator's proof that collection works. One button per
 // poll the endpoint's driver declares, and Test all, run the poll now through
@@ -31,7 +31,14 @@ type Result =
 // can say which step a failure is fixed on.
 export type PollOutcome = { ok: true; run: PollRun } | { ok: false; failure: PollFailure };
 
-export default function PollTest(props: { endpoint: string; autoRun?: boolean; onResult?: (poll: string, outcome: PollOutcome) => void }) {
+// A host that tests an endpoint it has only just created (the add-a-component
+// flow, #3144) asks for retryUnreachable: a run refused because the endpoint's
+// own probe read it down is run again every `every` ms for `within` ms, since
+// the probe reopens the gate on its next up verdict, and only then does the
+// refusal stand as the answer. Any other refusal stands at once.
+export type RetryUnreachable = { within: number; every: number };
+
+export default function PollTest(props: { endpoint: string; autoRun?: boolean; retryUnreachable?: RetryUnreachable; onResult?: (poll: string, outcome: PollOutcome) => void }) {
   const me = useMe();
   const permitted = () => testPollRefusal(me.data) === null;
   const endpoints = useQuery(() => ({ queryKey: ENDPOINTS_KEY, queryFn: () => listEndpoints(), enabled: permitted() }));
@@ -42,28 +49,49 @@ export default function PollTest(props: { endpoint: string; autoRun?: boolean; o
   const [results, setResults] = createStore<Record<string, Result | undefined>>({});
   const busy = () => polls().some((p) => results[p]?.state === "pending");
 
+  // A retry waiting on the probe stops with the card: a host that took the endpoint back out is not asked again.
+  let alive = true;
+  onCleanup(() => (alive = false));
+
   async function test(poll: string) {
+    if (!alive) return;
     // An endpoint on no outpost is known from its row: nothing to send.
     if (!ep()?.outpost) {
       setResults(poll, { state: "no-outpost", failure: { kind: "no-outpost", title: "No outpost collects this endpoint", reason: "Place the endpoint on an outpost, and the outpost can run its polls." } });
       return;
     }
     setResults(poll, { state: "pending" });
-    try {
-      const run = await runEndpointPoll(props.endpoint, poll);
-      setResults(poll, { state: "ok", run });
-      props.onResult?.(poll, { ok: true, run });
-    } catch (e) {
-      const failure = classifyPollFailure(e);
-      setResults(poll, { state: failure.kind, failure });
-      props.onResult?.(poll, { ok: false, failure });
+    const patience = props.retryUnreachable;
+    const until = patience ? Date.now() + patience.within : 0;
+    for (;;) {
+      try {
+        const run = await runEndpointPoll(props.endpoint, poll);
+        if (!alive) return;
+        setResults(poll, { state: "ok", run });
+        props.onResult?.(poll, { ok: true, run });
+        return;
+      } catch (e) {
+        if (!alive) return;
+        const failure = classifyPollFailure(e);
+        if (patience && alive && awaitsProbe(failure) && Date.now() < until) {
+          await new Promise((r) => setTimeout(r, patience.every));
+          if (!alive) return;
+          continue;
+        }
+        setResults(poll, { state: failure.kind, failure });
+        props.onResult?.(poll, { ok: false, failure });
+        return;
+      }
     }
   }
 
   // The outpost holds one lane per endpoint and a run waits for it, so the
   // polls go in turn rather than beside each other.
   async function testAll() {
-    for (const p of polls()) await test(p);
+    for (const p of polls()) {
+      if (!alive) return;
+      await test(p);
+    }
   }
 
   let ran = false;

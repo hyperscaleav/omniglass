@@ -77,7 +77,7 @@ describe("collectRenderInputs", () => {
   });
 
   it("reads every sidecar recipe file, so a recipe edit forces a render", () => {
-    expect(names).toContain("docs/src/content/shots/operator/alarms.yaml");
+    expect(names).toContain("docs/src/content/shots/user-guide/daily-work/alarms.yaml");
     expect(names).toContain("docs/src/plugins/shot-recipes.mjs");
   });
 

@@ -1,13 +1,13 @@
 ---
 title: "A uuid is the address, a dotted path is a positional lookup"
 date: 2026-08-08
-status: "Folded into [Core entities](/architecture/core-entities/)"
+status: "Folded into [Core entities](/concepts/fleet/core-entities/)"
 summary: "A uuid is the address the platform generates; a dotted path (location segments, a `$comp`/`$sys`/`$role` accessor, plane-local segments) is a human-typed positional lookup, resolved by an allowlist name rule that renders as a CLI argument, a REST path, or a NATS subject with no escaping; dash and bare renders are display-only and never accepted back. Extends ADR-0062, amends ADR-0076 in justification"
 ---
 
-- **Date:** 2026-08-08 | **Status:** Folded into [Core entities](/architecture/core-entities/) | **Pages:** [core entities](/architecture/core-entities/),
-  [storage](/architecture/storage/), [identity and access](/architecture/identity-access/),
-  [API](/architecture/api/), [glossary](/reference/glossary/)
+- **Date:** 2026-08-08 | **Status:** Folded into [Core entities](/concepts/fleet/core-entities/) | **Pages:** [core entities](/concepts/fleet/core-entities/),
+  [storage](/developer/architecture/storage/), [identity and access](/concepts/access/identity-access/),
+  [API](/developer/architecture/api/), [glossary](/reference/glossary/)
 - **Decision:** An entity has two resolvable references, different guarantees, both legitimate and
   labelled as such. The **uuid is the address**: immutable, surviving rename and move, the only
   reference the platform itself ever generates or persists. The **dotted path is a positional
@@ -18,12 +18,12 @@ summary: "A uuid is the address the platform generates; a dotted path (location 
   addresses every read and write by `n().raw.id` (`web/src/pages/Components.tsx`, `Systems.tsx`,
   `Locations.tsx`), so a stale path can only ever exist where an operator typed one, into a CLI, a
   runbook, or a hand-built request. Because a platform-owned name recomputes at every `:move`
-  ([ADR-0090](/architecture/decisions/adr-0090/)), a path built
+  ([ADR-0090](/developer/architecture/decisions/adr-0090/)), a path built
   entirely from platform-owned segments cannot itself go stale between the read that produced it and
   the write that consumes it; only an operator-owned segment can drift, and only because an operator
   chose to rename it.
 
-  **This does not reopen [ADR-0079](/architecture/decisions/adr-0079/)'s
+  **This does not reopen [ADR-0079](/developer/architecture/decisions/adr-0079/)'s
   one-name-rule collapse (#586).** That decision killed a NAME that could itself contain a dot
   (`icmp.rtt-avg`, a keyspace catalog key); today every name, keyspace or entity, is exactly one kebab
   segment, no dots, at most 100 characters, on the one rule `storage.ValidateName` applies everywhere
@@ -85,13 +85,13 @@ summary: "A uuid is the address the platform generates; a dotted path (location 
      (`CreateComponent`, `CreateSystem`, `MoveComponent`, `MoveSystem`) resolved existence-only,
      because the caller's create scope is resolved for the entity being written and can never match
      the referenced tier's own ancestor chain. Once
-     [ADR-0100](/architecture/decisions/adr-0100/)
+     [ADR-0100](/developer/architecture/decisions/adr-0100/)
      put placement into the label data map, the label those writes stamp and hand back is rendered
      from the referenced row's label, so "writable here" stopped being the right question and
      "readable here" became it. They now go through `resolvePlacementRef`, which applies the READ
      path's policy (`scopedByNameInScope`, `refPolicyHide`) using the caller's scope on the
      REFERENCED tier, matching what `:renderLabel` already did for the identical references
-     ([ADR-0104](/architecture/decisions/adr-0104/))
+     ([ADR-0104](/developer/architecture/decisions/adr-0104/))
      so a preview and the create it previews cannot disagree. `resolveScopedRef` keeps every
      same-tier parent and owner reference, where this edge still reads as written. **Amended again
      ([#705](https://github.com/hyperscaleav/omniglass/issues/705)):** `CreateNode` and `UpdateNode`
@@ -124,10 +124,10 @@ summary: "A uuid is the address the platform generates; a dotted path (location 
      found later: the day a system-role read exists, it inherits a grammar it never has to renegotiate.
   5. **The boot-seed reconcile-and-delete carve-out is a separate pattern, cross-referenced, not
      restated.** `choice_alternate`'s every-boot reconciliation
-     ([ADR-0087](/architecture/decisions/adr-0087/),
-     [storage](/architecture/storage/#migrations-three-buckets-kept-separate)) is about which seeded
+     ([ADR-0087](/developer/architecture/decisions/adr-0087/),
+     [storage](/developer/architecture/storage/#migrations-three-buckets-kept-separate)) is about which seeded
      rows a reboot may remove, not about how a reference resolves or who holds the pen on a value; it
-     shares no mechanism with this decision or with [ADR-0090](/architecture/decisions/adr-0090/)
+     shares no mechanism with this decision or with [ADR-0090](/developer/architecture/decisions/adr-0090/)
      and is named here only so a reader does not conflate the two governance patterns.
   6. **The tier guard inside `resolveRef` is forward insurance, not proof.** `resolveRef` panics if the
      caller's scope was resolved for a resource that does not `Cover` the config being checked
@@ -142,14 +142,14 @@ summary: "A uuid is the address the platform generates; a dotted path (location 
      family, exactly the shape a real cross-tier regression took in this epic's own review before a
      scoped test, not this guard, caught it.
 
-- **Extends [ADR-0062](/architecture/decisions/adr-0062/):** that
+- **Extends [ADR-0062](/developer/architecture/decisions/adr-0062/):** that
   decision's dual-accept clause already said a reference "resolves whichever form it is given"; this
   decision makes the third form literal rather than aspirational. `loadByRef`
   (`internal/storage/scopedcrud.go:158-202`) tries a uuid, then a parsed dotted address, then a bare
   name, in that order, for every scoped tree entity.
-- **Amends [ADR-0076](/architecture/decisions/adr-0076/)**
+- **Amends [ADR-0076](/developer/architecture/decisions/adr-0076/)**
   in justification, not shape: `:rename` stays exactly the gated custom method ADR-0076 built, and it
-  earns a second job under [ADR-0090](/architecture/decisions/adr-0090/):
+  earns a second job under [ADR-0090](/developer/architecture/decisions/adr-0090/):
   it is now precisely the boundary where an operator takes the pen from the platform's name-tracking.
   What changes is why the ceremony still earns its keep. ADR-0076 accepted "an external reference held
   as a name breaks on rename, and nothing on the server can repair it" as the renameable identifier's
@@ -169,11 +169,11 @@ summary: "A uuid is the address the platform generates; a dotted path (location 
   (Task 11, `db/migrations/20260808090000_names_scope_to_placement.sql`), Task 12 built the parser and resolver
   (`internal/storage/path.go`, `resolvePath`), and Task 15 put the resolved path, its segments, and
   both renders on the wire and pointed the console at uuids exclusively. Task 13's `:move` verb
-  ([ADR-0088](/architecture/decisions/adr-0088/)) and
-  Task 14's name generation ([ADR-0090](/architecture/decisions/adr-0090/))
+  ([ADR-0088](/developer/architecture/decisions/adr-0088/)) and
+  Task 14's name generation ([ADR-0090](/developer/architecture/decisions/adr-0090/))
   are what make a platform-owned segment of a path trustworthy rather than merely typeable.
 - **Tracked under** epic [#627](https://github.com/hyperscaleav/omniglass/issues/627).
 - **Amended (#3040):** point 3 no longer holds as written: `?system=` now resolves within the
   caller's `system:read`, so an ambiguity is judged among systems it may read and names them, and a
   caller with no `system:read` learns nothing of systems it cannot read
-  ([ADR-3040](/architecture/decisions/adr-3040/)).
+  ([ADR-3040](/developer/architecture/decisions/adr-3040/)).

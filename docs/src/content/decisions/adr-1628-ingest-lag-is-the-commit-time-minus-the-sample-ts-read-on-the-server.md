@@ -6,7 +6,7 @@ summary: "Accepted: the server reports its pipeline on its own platform componen
 refs: [1628, 1094, 1625, 1627, 419, 1517, 1577, 1630, 1641, 1659]
 ---
 
-- **Date:** 2026-11-09 | **Status:** Accepted, amended by ADR-1659 | **Pages:** [messaging](/architecture/messaging/), [workers](/architecture/workers/), [scaling](/architecture/scaling/), [collection](/architecture/collection/), [alarms and actions](/architecture/alarms-actions/)
+- **Date:** 2026-11-09 | **Status:** Accepted, amended by ADR-1659 | **Pages:** [messaging](/developer/architecture/messaging/), [workers](/developer/architecture/workers/), [scaling](/developer/architecture/scaling/), [collection](/concepts/collection/), [alarms and actions](/concepts/health-and-alarms/alarms-actions/)
 - **Decision:**
   1. **Ingest lag is landing time at commit minus the sample's `ts`, server side.** The consumer reads
      the server's clock once a batch's transaction has committed and subtracts each sample's
@@ -32,7 +32,7 @@ refs: [1628, 1094, 1625, 1627, 419, 1517, 1577, 1630, 1641, 1659]
      `bus-request-failure-count`, and a new `sweep-count` per sweep for `sweep-failure-count`. The
      worklist outcomes are their own denominator (every outcome but `served` over the sum).
      Amended (#1659): `bus-telemetry-drop-count` is retired; the server hop's drops read as its
-     `delivery-loss-ratio` per item kind, items rather than batches, [ADR-1659](/architecture/decisions/adr-1659/).
+     `delivery-loss-ratio` per item kind, items rather than batches, [ADR-1659](/developer/architecture/decisions/adr-1659/).
   5. **A fourth drop reason, `malformed`.** The spec named `refused`, `metadata` and `max-deliver`. A
      batch that will never land as sent (undecodable, an API push with no usable owner, a node batch
      naming an owner or a top-level task) was terminated silently too, so it counts as `malformed`
@@ -65,5 +65,5 @@ refs: [1628, 1094, 1625, 1627, 419, 1517, 1577, 1630, 1641, 1659]
   its window recorder. The pipeline had no inside view: ingest lag existed only in the lab, the
   lane's busy time and redeliveries were parsed out of logs, the worklist counters had no reader, and
   the command pull and heartbeat failures were silent. These figures are the evidence for whether a
-  bigger box or a second consumer is the fix ([scaling](/architecture/scaling/#scale-up-or-scale-out-what-the-figures-say)).
+  bigger box or a second consumer is the fix ([scaling](/developer/architecture/scaling/#scale-up-or-scale-out-what-the-figures-say)).
   Folding the drops into the one delivery loss ratio is #1641.

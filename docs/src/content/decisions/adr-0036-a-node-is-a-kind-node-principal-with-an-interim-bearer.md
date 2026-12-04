@@ -5,9 +5,9 @@ status: "Accepted"
 summary: "A node is a `principal` of `kind=node` with a 1:1 detail table and a bearer `credential` row (interim shared secret), and per-node NATS isolation is static per-connection subject permissions via an in-process auth callback; nkey/JWT deferred"
 ---
 
-- **Date:** 2026-07-07 | **Status:** Accepted | **Pages:** [nodes](/architecture/nodes/), [identity and access](/architecture/identity-access/)
+- **Date:** 2026-07-07 | **Status:** Accepted | **Pages:** [nodes](/architecture/nodes/), [identity and access](/concepts/access/identity-access/)
 - **Decision:** A node is a first-class `principal` of `kind='node'` with a 1:1 `node` detail table (keyed by
-  `principal_id`, alongside `human` and `service`), exactly as [identity and access](/architecture/identity-access/)
+  `principal_id`, alongside `human` and `service`), exactly as [identity and access](/concepts/access/identity-access/)
   describes. Its `name` is `not null unique` on the detail table and stays the estate address the collection FKs
   (`interface.node_name`, `task.node_name`, `metric_datapoint.node_id`) reference. The node runtime ships with
   two deliberate calls that diverge from the present-tense design, both reversible in a later hardening slice.

@@ -5,13 +5,13 @@ status: "Accepted"
 summary: "The settings engine persists only the override level; the `code` and `file` base layers are recomputed in memory each boot, so restore is a delete (diverges from scaling.md's \"materialized in Postgres\")"
 ---
 
-- **Date:** 2026-07-17 | **Status:** Accepted | **Pages:** [settings](/architecture/settings/), [scaling and deployment](/architecture/scaling/)
+- **Date:** 2026-07-17 | **Status:** Accepted | **Pages:** [settings](/concepts/values/settings/), [scaling and deployment](/developer/architecture/scaling/)
 - **Decision:** The settings engine stores **only the override level** in Postgres (`setting_override`). The two
   base layers, the embedded `code` defaults and the operator `file`, are **recomputed into memory on every boot**
   and never written to the table, so the effective document is the in-memory base layers merged with the live DB
   override. Restore is therefore a `DELETE`: dropping a namespace's override row (or truncating the scope)
   re-exposes the base defaults, with no separate reset column and no re-seed of the file into the store.
-- **Context:** The [scaling](/architecture/scaling/) page sketched a single settings store "materialized in
+- **Context:** The [scaling](/developer/architecture/scaling/) page sketched a single settings store "materialized in
   Postgres ... seeded declaratively from a settings file reconciled on every boot" (an `ON CONFLICT DO UPDATE` of
   the file into the table). Building the engine showed that materializing the file into the DB is the wrong shape:
   it duplicates the GitOps source into a second authoritative copy that can drift, and it conflates ship-with
@@ -23,5 +23,5 @@ summary: "The settings engine persists only the override level; the `code` and `
 - **Closes:** issue [#271](https://github.com/hyperscaleav/omniglass/issues/271) (settings engine slice-0), under
   epic [#270](https://github.com/hyperscaleav/omniglass/issues/270). Design:
   `docs/superpowers/specs/2026-07-17-settings-engine-design.md`.
-- **Amended by [ADR-0057](/architecture/decisions/adr-0057/):** the model is unchanged, the level names are not: `code` is now `default` (off the axis, the setting's own declaration) and `global` is now `platform` (the install-wide rung).
-- **Amended by [ADR-2223](/architecture/decisions/adr-2223/):** an `env` level, read from `OMNIGLASS_SETTING__*` variables, is a base layer beside `file`, between it and `platform`, recomputed in memory on every boot as `file` is, so restore re-exposes it as well.
+- **Amended by [ADR-0057](/developer/architecture/decisions/adr-0057/):** the model is unchanged, the level names are not: `code` is now `default` (off the axis, the setting's own declaration) and `global` is now `platform` (the install-wide rung).
+- **Amended by [ADR-2223](/developer/architecture/decisions/adr-2223/):** an `env` level, read from `OMNIGLASS_SETTING__*` variables, is a base layer beside `file`, between it and `platform`, recomputed in memory on every boot as `file` is, so restore re-exposes it as well.

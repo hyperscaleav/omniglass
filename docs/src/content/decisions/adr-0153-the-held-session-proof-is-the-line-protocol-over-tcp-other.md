@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "The stateful arc proves the held session on the line protocol over `tcp` (sessions, listeners, the shared reader); SSH, which #816 named as the session-lifecycle carrier, and the other held transports are deferred, each to its own issue (#1032 ssh, #1033 telnet, #1034 websocket, #1035 tls, #1036 mqtt, #1037 udp, #1038 SSE over http, #1039 modbus/tcp, #1040 bacnet/ip, #1041 knxnet/ip, #1042 ONVIF as a driver on http, #1043 the file sample with #1044 to #1047 for file-moving protocols), with server-hosted ingress at #1024; there is no serial transport, serial being reached through an IP-to-serial gateway over tcp (or tls or telnet)"
 ---
 
-- **Date:** 2026-10-23 | **Status:** Accepted | **Pages:** [collection](/architecture/collection/), [nodes](/architecture/nodes/)
+- **Date:** 2026-10-23 | **Status:** Accepted | **Pages:** [collection](/concepts/collection/), [nodes](/architecture/nodes/)
 - **Decision:** The stateful arc of #603 proves the held session on one transport: the line protocol
   over `tcp` (sessions, #816; listeners and the shared reader, #817), against the simulator's NVP port
   and end to end. #816's scope named SSH as the session-lifecycle integration carrier; the architect
@@ -22,11 +22,11 @@ summary: "The stateful arc proves the held session on the line protocol over `tc
   A driver that needs something its carrier cannot do yet (a body format, an auth scheme, a stream
   mode, TLS) makes that **capability** on the existing transport, proven by the driver: SSE on http
   (#1038), tls (#1035), sftp on ssh (#1045), and http fetching a body as a file (#1044).
-  **Amended ([ADR-0159](/architecture/decisions/adr-0160/)):**
+  **Amended ([ADR-0159](/developer/architecture/decisions/adr-0160/)):**
   tls is its own transport over a shared primitive, since a secure variant that needs its own
   endpoint name and rung is its own registry entry; it stays a capability on websocket and mqtt.
   **Amended (#902):** https is its own entry too, by the same rule
-  ([ADR-0902](/architecture/decisions/adr-0902/)). A
+  ([ADR-0902](/developer/architecture/decisions/adr-0902/)). A
   protocol that moves whole files rather than values lands as a **file sample** (#1043, the
   primitive #1044 through #1047 depend on). A protocol with its own framing, addressing, or session handshake is a
   **new transport** plus a generic driver on it, the `snmp` and `snmp-generic` pattern: ssh (#1032),

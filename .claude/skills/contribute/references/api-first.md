@@ -14,7 +14,7 @@ Request/response types are Go structs (Huma). The OpenAPI 3.1 document is *gener
 them, server-less, and committed. Everything downstream is generated from that document.
 This is the rule: **you change a Go route or shape, you regenerate, you commit the derived
 artifacts.** Which method a route takes follows one vocabulary, with removal declared soft, hard or
-purge at registration ([ADR-2916](https://docs.omniglass.hyperscaleav.com/architecture/decisions/adr-2916/)). The `gen-drift` workflow (`.github/workflows/gen-drift.yml`) enforces it in CI,
+purge at registration ([ADR-2916](https://docs.omniglass.hyperscaleav.com/developer/architecture/decisions/adr-2916/)). The `gen-drift` workflow (`.github/workflows/gen-drift.yml`) enforces it in CI,
 failing the PR on any diff in the committed generated artifacts.
 
 ## The generation pipeline
@@ -24,9 +24,9 @@ failing the PR on any diff in the committed generated artifacts.
 | `cmd/openapigen` | Huma Go structs | `api/openapi.json` (+ `.yaml`) | everything below |
 | `cd web && pnpm run gen:api` | `openapi.json` | `web/src/api/api.gen.ts` (orval) and `web/src/api/paths.gen.ts` (its route index) | the typed SPA client in `web/src/api/client.ts` |
 | `cmd/cligen` | `openapi.json` | `internal/cli/api_gen.go` (cobra) | the CLI, patched via `api_hooks.go` |
-| `cmd/mcpgen` | `openapi.json` (the operations stamped `x-omniglass-mcp` in Go) | `internal/mcp/catalog_gen.go` and the [MCP tools reference](https://docs.omniglass.hyperscaleav.com/reference/mcp/) | the [MCP server](https://docs.omniglass.hyperscaleav.com/architecture/api/#also-an-mcp-surface) at `/mcp` and `omniglass mcp` |
+| `cmd/mcpgen` | `openapi.json` (the operations stamped `x-omniglass-mcp` in Go) | `internal/mcp/catalog_gen.go` and the [MCP tools reference](https://docs.omniglass.hyperscaleav.com/reference/mcp/) | the [MCP server](https://docs.omniglass.hyperscaleav.com/developer/architecture/api/#also-an-mcp-surface) at `/mcp` and `omniglass mcp` |
 | `cmd/docsgen` | the live cobra tree | `docs/src/content/docs/reference/cli/` (an index and one page per command group) | the published CLI reference |
-| `cmd/erdgen` | the embedded migrations, applied to a throwaway Postgres and introspected | the D2 region of `docs/src/content/docs/architecture/data-model.md` and the schema facts `docs/src/generated/schema.json` | the published ERD and every docs storage table |
+| `cmd/erdgen` | the embedded migrations, applied to a throwaway Postgres and introspected | the D2 region of `docs/src/content/docs/developer/architecture/data-model.md` and the schema facts `docs/src/generated/schema.json` | the published ERD and every docs storage table |
 | `cmd/seedgen` | the twelve embedded seed YAMLs, parsed in-process (no database) | `docs/src/generated/seed.json`, roles carrying effective permissions | the docs' shipped-set claims |
 | `cmd/configgen` | the declarative env registry in `internal/config` | `docs/src/generated/config.json` | the deployment guides' env tables |
 | `gen-proto` | `proto/og/v1/*.proto` | committed `*.pb.go` | the NATS `TelemetryBatch` telemetry message |
@@ -101,7 +101,7 @@ The last two carry a written reason, and the guard refuses an exception without 
 Which table is which is **not written down here**, because a hand-copied list is the drift class the
 generate-first rule exists for. `identity_shape_test.go` checks the declaration against the generated
 schema, so a new table is a failing test until somebody classifies it, and `cmd/identitygen` renders
-it into [core entities](https://docs.omniglass.hyperscaleav.com/architecture/core-entities/). An earlier version of that guard only inspected
+it into [core entities](https://docs.omniglass.hyperscaleav.com/concepts/fleet/core-entities/). An earlier version of that guard only inspected
 tables carrying a `name` column, which made it blind to 28 of the 51: absence of a `name` is not
 evidence of absence of an identifier, and a username and a content hash both escaped.
 
@@ -125,10 +125,10 @@ One exception, narrow: **an entity addressed by id**, because nobody names it (a
 value, an audit row, a grant). A name that is unique only inside something else is not an exception
 to addressing: it is addressed by that something and its name, `<component>/<endpoint name>` for an
 endpoint named after its transport, `<owner>/<name>` for a secret or a variable
-([ADR-1133](https://docs.omniglass.hyperscaleav.com/architecture/decisions/adr-1133/)). A **catalog**
+([ADR-1133](https://docs.omniglass.hyperscaleav.com/developer/architecture/decisions/adr-1133/)). A **catalog**
 used to be a second exception, a slug-keyed catalog whose id *was* its
 name (`product_id: "kestrel-vroom"`); that is gone. Every catalog now has a uuid primary key and
-a renameable `name` ([ADR-0062](https://docs.omniglass.hyperscaleav.com/architecture/decisions/adr-0062/)),
+a renameable `name` ([ADR-0062](https://docs.omniglass.hyperscaleav.com/developer/architecture/decisions/adr-0062/)),
 so it obeys the rule like any fleet entity.
 
 **Every foreign key stores the target's primary key**, a uuid, with no exception: a rename then
@@ -140,7 +140,7 @@ is now retired everywhere, including the last place it lived, the catalogs.
 `{"parent": "..."}` both take a uuid or a name; the uuid is tried first, so an id never
 collides with a name. That holds on every operator resource, not just the tree entities: a route
 that takes a uuid takes the name too, and the docs and demos type the name
-([API](https://docs.omniglass.hyperscaleav.com/architecture/api/#every-operator-resource-answers-to-its-name)). `TestDocsCarryNoHardCodedUUIDs`
+([API](https://docs.omniglass.hyperscaleav.com/developer/architecture/api/#every-operator-resource-answers-to-its-name)). `TestDocsCarryNoHardCodedUUIDs`
 (`internal/docslint`) enforces it on every page, excusing only an id field a response returns and the
 generated reference, and `TestDemoScriptsCarryNoHardCodedUUIDs` on every committed
 [demo](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/ship-slice/references/demos.md), where no uuid is excused at all.
@@ -154,7 +154,7 @@ name.
 ## Conventions (AIP-style)
 
 These are the conventions a route follows while you write it; the complete [API
-contract](https://docs.omniglass.hyperscaleav.com/architecture/api/) (the error envelope, idempotency, long-running operations,
+contract](https://docs.omniglass.hyperscaleav.com/developer/architecture/api/) (the error envelope, idempotency, long-running operations,
 versioning, and the authorization status mapping) is the architecture of record.
 
 Every operation lives under `/api/v1/*`. The path shape is derivable, not special-cased:
@@ -170,11 +170,11 @@ Every operation lives under `/api/v1/*`. The path shape is derivable, not specia
   bookmarks, runbooks, and integration config held outside the platform while nothing inside it
   breaks (every reference stores the uuid). That is why `name` is absent from the `PATCH` body of a
   component, a system, a location, and a user group
-  ([ADR-0076](https://docs.omniglass.hyperscaleav.com/architecture/decisions/adr-0076/)).
+  ([ADR-0076](https://docs.omniglass.hyperscaleav.com/developer/architecture/decisions/adr-0076/)).
 - **Singular kind sub-segments**: `/rules/calc`, `/property-types`,
   `/location-types`, `/types/event`.
 - **A derived CLI name must be unique.** The CLI command path is derived from the route
-  ([ADR-0059](https://docs.omniglass.hyperscaleav.com/architecture/decisions/adr-0059/)), and when two operations derive one path (an item
+  ([ADR-0059](https://docs.omniglass.hyperscaleav.com/developer/architecture/decisions/adr-0059/)), and when two operations derive one path (an item
   `:test` and a collection `:test` on one resource both give `<resource> test`) `make gen`
   fails naming both operations and the path; give one a distinct custom verb.
 - **official / private namespace** on every catalog and rule family (below).
@@ -187,10 +187,10 @@ Every operation lives under `/api/v1/*`. The path shape is derivable, not specia
   (`threadId`, `runId`, `forwardedProps`).
 - **List conventions** (AIP-132 target): `filter` / `order_by` / `page_size` + `page_token`
   (cursor, never offset) / `fields`. The `filter` runs through the one
-  [expression engine](https://docs.omniglass.hyperscaleav.com/architecture/expressions/) (Expr, one dialect, not pluggable), the same
+  [expression engine](https://docs.omniglass.hyperscaleav.com/concepts/rules/expressions/) (Expr, one dialect, not pluggable), the same
   language across rule scopes, dynamic groups, and list filters. Served today: `page_token`
   with `next_page_token` on the lists that page (alarms, components) and `limit` on the
-  bounded ones; the rest of the set is the target, tracked in [the API page](https://docs.omniglass.hyperscaleav.com/architecture/api/).
+  bounded ones; the rest of the set is the target, tracked in [the API page](https://docs.omniglass.hyperscaleav.com/developer/architecture/api/).
 
 The API is **self-describing**: the running server serves `GET /api/v1/openapi.json`,
 `/openapi.yaml`, and a human reference page.
@@ -199,7 +199,7 @@ The API is **self-describing**: the running server serves `GET /api/v1/openapi.j
 
 Writes go through resource CRUD (each emitting an `audit_log` row in the same transaction).
 
-Reads no typed route was written for go through the [views binding](https://docs.omniglass.hyperscaleav.com/architecture/views/) at
+Reads no typed route was written for go through the [views binding](https://docs.omniglass.hyperscaleav.com/developer/architecture/views/) at
 `POST /views:run`, which answers a binding's typed series or rows so one widget serves every view of
 a primitive. It executes through the **scoped Storage Gateway**, the safety boundary that lets the
 read side be a public BFF without handing operators raw SQL. Named, saved views are not built

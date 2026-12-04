@@ -1,11 +1,11 @@
 ---
 title: "The edit face is a URL fact"
 date: 2026-08-14
-status: "Folded into [UI](/architecture/ui/)"
+status: "Folded into [UI](/developer/architecture/ui/)"
 summary: "`?edit=1` beside a detail address (or a blade's id param, `?u=<id>&edit=1`) is how the console expresses edit mode: deep links, refresh, and the create/row-pencil handoffs all carry the mode in the URL, behind the same `<resource>:update` the footer Edit is behind, and leaving edit strips the param via history replace. The one-shot in-memory handoffs (`pendingedit`, `openPrincipalInEdit`) are retired for one hook (`web/src/lib/editurl.ts`); the param is a consume-once intent (deriving the mode would re-enter edit in the Cancel gap), a blade honors it only when the URL also names it, and the name-to-uuid redirect keeps its query string. The groups blade keeps its one-shot until it gains an id deep link"
 ---
 
-- **Date:** 2026-08-14 | **Status:** Folded into [UI](/architecture/ui/) | **Pages:** [ui](/architecture/ui/)
+- **Date:** 2026-08-14 | **Status:** Folded into [UI](/developer/architecture/ui/) | **Pages:** [ui](/developer/architecture/ui/)
 - **Decision:** `?edit=1` beside a detail address (or beside a blade's id param,
   `?u=<id>&edit=1`) is how the console expresses edit mode: a deep link or a refresh lands the
   edit face directly (behind the same `<resource>:update` the footer Edit is behind; without it

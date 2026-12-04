@@ -27,7 +27,7 @@ import (
 )
 
 const (
-	dst      = "docs/src/content/docs/architecture/data-model.md"
+	dst      = "docs/src/content/docs/developer/architecture/data-model.md"
 	factsDst = "docs/src/generated/schema.json"
 )
 

@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "An alarm's raised state belongs to its **condition** (ADR-0075) and an acknowledgement is a fact about a **person**, so the acknowledgement is two nullable columns orthogonal to `cleared_at`, never a `status` enum, and `AcknowledgeAlarm` is the one alarm write that does **not** recompute health: acknowledging is not fixing. **Snooze** and **resolve** were refused rather than deferred: snooze suppresses notification and the notification registry is unbuilt (#618), so it would be a column that lies, and resolve is either the existing clear under a second name or an unspecified concept. The permission is **`alarm:acknowledge`**, spelled out like every other seeded verb; the `alarm:ack,snooze,resolve` string that appeared in test fixtures and in the identity-access page was never a design and nothing ever seeded or enforced it. Its scope resolves on the component tier from `alarm:acknowledge` itself rather than from `component:update`, and it is granted to `operator` and **not** to `deploy`, because a location-scoped `deploy` grant reaches no component tier at all (#714) and would hold a capability that acknowledges nothing. A second acknowledgement is **idempotent**, keeping the first person and the first time and writing no second audit row"
 ---
 
-- **Date:** 2026-08-13 | **Status:** Accepted | **Pages:** [alarms and actions](/architecture/alarms-actions/), [identity and access](/architecture/identity-access/), [API](/architecture/api/)
+- **Date:** 2026-08-13 | **Status:** Accepted | **Pages:** [alarms and actions](/concepts/health-and-alarms/alarms-actions/), [identity and access](/concepts/access/identity-access/), [API](/developer/architecture/api/)
 - **Context:** `alarm:ack,snooze,resolve` had appeared for most of a year in
   `internal/seed/seed_shrink_test.go`, in `internal/rbac/rbac_test.go`, and in the permission-format
   fence and the worked example on the identity-access page. Nothing seeded it, no route registered
@@ -18,7 +18,7 @@ summary: "An alarm's raised state belongs to its **condition** (ADR-0075) and an
   grant on `operator`, an `unacknowledged` filter on the list read, and the console affordance.
 - **Decision (orthogonal, not a status):** an alarm's raised state belongs to its **condition**: the
   one-open invariant is per `(component, dedup_key)` and the raiser owns the key
-  ([ADR-0075](/architecture/decisions/adr-0075/)). An acknowledgement is a fact about
+  ([ADR-0075](/developer/architecture/decisions/adr-0075/)). An acknowledgement is a fact about
   a **person**. Two independent facts, therefore two nullable columns and not a `status` enum, which
   would force them into one column and make acknowledged and cleared mutually exclusive. All four
   combinations are real and each one is tested: raised and unacknowledged (the queue), raised and
@@ -85,5 +85,5 @@ summary: "An alarm's raised state belongs to its **condition** (ADR-0075) and an
 - **Amended (#1318):** the refusal of snooze is lifted now that #618 built something to suppress.
   Snooze is a fact about the alarm's condition, gated by `alarm:snooze` on the component tier and
   seeded on `operator` only, for this entry's reason
-  ([ADR-1318](/architecture/decisions/adr-1318/)).
+  ([ADR-1318](/developer/architecture/decisions/adr-1318/)).
   Resolve, un-acknowledge and bulk acknowledge stay refused.

@@ -7,7 +7,7 @@ description: "Use when recording an architecture decision (an ADR) in the decisi
 
 Every reversal, settled open question, divergence from a page's present-tense design, and
 vocabulary retirement gets one entry in the
-[decision log](../../../docs/src/content/docs/architecture/decisions.mdx), landed in the same PR
+[decision log](../../../docs/src/content/docs/developer/architecture/decisions.mdx), landed in the same PR
 as the change it records. The log is append-only: entries are never edited away or deleted.
 
 **Is it a decision?** Record an ADR for a reversal, a tradeoff a reader would question (name the
