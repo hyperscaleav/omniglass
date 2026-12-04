@@ -13,12 +13,13 @@ The quickest way to see what Omniglass does is to break something and watch. A *
 
 On any computer you need:
 
+- **Docker.** The lab runs everything in Docker containers. Follow [Docker's official install guide](https://docs.docker.com/get-started/get-docker/) for your computer; each tab below links the right one.
 - **A web browser,** to open the console. The lab serves it on port 8080, so that port must be free (or choose another with `--port`).
 - **Some free memory.** The lab itself needs well under 1 GB; its database also uses spare memory as a cache, so it takes more on a bigger machine. An ordinary laptop with 8 GB is plenty. The lab checks it has room before it creates anything, and tells you if it does not.
 
 ## Install and start the lab
 
-The `omniglass` program comes as a plain archive from the [latest release](https://github.com/hyperscaleav/omniglass/releases/latest), not an installer. Nothing adds it to your path for you, so these steps put it where your terminal can find it. Pick your computer:
+The `omniglass` application is a single program you download from the [latest release](https://github.com/hyperscaleav/omniglass/releases/latest). It has no installer, so nothing adds it to your path for you: these steps put it where your terminal can find it. Pick your computer:
 
 <Tabs syncKey="os">
 <TabItem label="Linux">

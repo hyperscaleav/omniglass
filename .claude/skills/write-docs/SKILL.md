@@ -37,6 +37,7 @@ say it that way, rewrite it. Telegraphic phrasing is out.
 | "The glossary defines each one in a line." | "If you forget what a term means later, the glossary has a short definition of each." |
 | "These are the terms, in the order data travels." | "This page walks through them in the order data moves: from the devices you manage, to the readings collected from them, to the alarms those readings can trigger." |
 | "The catalog ships seeded; an admin adds rows beside it." | "Omniglass ships the common entries. Admins add the vendors, products and drivers they actually run." |
+| "The program comes as a plain archive." | "The `omniglass` application is a single program you download." (Name what the reader gets, not the packaging.) |
 
 **Clarity, not cleverness.** Plain words a working AV or IT person uses. No metaphor, no slogans, no
 writing that reads like poetry or like AI. Headings are plain nouns a reader would search for
@@ -185,6 +186,7 @@ agents do it:
 The architect's rulings this skill encodes, newest first. Add each new one here and fold it into
 the sections above.
 
+- 2026-12-04: name what the reader gets (an application, a program), not its packaging (an archive); prerequisites name every requirement and link the official install guide; only name tools the code supports (Docker, not Podman, until it is tested) (sections 1, 6).
 - 2026-12-04: Limits today is outside the word budget; icon-only buttons are named by their tooltip; a
   system may be named by where it is, never as the room itself; limits never contradict a ruling
   (sections 1, 3, 4, 5).
