@@ -54,14 +54,12 @@ export async function metricSeriesRange(
 
 type PageFetch = (q: { from: string; to: string; cursor?: string }) => Promise<{ samples: MetricPoint[]; next_cursor?: string }>;
 
-const sampleId = (s: MetricPoint) => `${s.instance ?? ""}|${s.ts}`;
-
 // metricSeriesRefresh brings a held range read (newest first, from
 // metricSeriesRange) up to `to` with one request, not a walk of the whole
 // range again (#3111): it reads from REFRESH_OVERLAP_MS before the newest held
 // sample (clamped to the range start), so a sample that lands late inside the
-// margin is picked up, and merges the read in, time ordered, without repeating
-// a sample it already holds. What fell before `from` (a preset that
+// margin is picked up, and splices the read over that window (the fresh read is
+// authoritative there), time ordered. What fell before `from` (a preset that
 // slid) is dropped. With nothing held it is the full walk.
 // How far before the newest held sample a refresh reads again, so samples an
 // outpost replays late from its spool still appear. The spool drops items at
@@ -81,10 +79,13 @@ export async function metricSeriesRefresh(
 ): Promise<MetricPoint[]> {
   if (held.length === 0) return metricSeriesRange(kind, owner, metric, from, to, fetchPage);
   const newest = held.reduce((m, s) => Math.max(m, Date.parse(s.ts)), -Infinity);
-  const fresh = await metricSeriesRange(kind, owner, metric, Math.max(from, newest - REFRESH_OVERLAP_MS), to, fetchPage);
-  const seen = new Set(held.map(sampleId));
-  const added = fresh.filter((s) => !seen.has(sampleId(s)));
-  return [...added, ...held].filter((s) => Date.parse(s.ts) >= from).sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
+  const start = Math.max(from, newest - REFRESH_OVERLAP_MS);
+  const fresh = await metricSeriesRange(kind, owner, metric, start, to, fetchPage);
+  // The fresh read is authoritative for [start, to]: it replaces what was held
+  // there (a correction, a second sample at one instant) and the older held
+  // samples stay.
+  const kept = held.filter((s) => Date.parse(s.ts) < start);
+  return [...fresh, ...kept].filter((s) => Date.parse(s.ts) >= from).sort((x, y) => Date.parse(y.ts) - Date.parse(x.ts));
 }
 
 async function rangePage(kind: "components" | "systems", owner: string, metric: string, q: { from: string; to: string; cursor?: string }) {

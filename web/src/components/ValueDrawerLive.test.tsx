@@ -33,7 +33,7 @@ describe("the drawer's live metric read", () => {
       calls.push(u);
       const first = calls.length <= 2;
       const body = !first
-        ? { samples: [pt(0), pt(10)] }
+        ? { samples: [pt(0), pt(10), pt(11), pt(20)] }
         : u.searchParams.get("cursor")
           ? { samples: [pt(20), pt(30)] }
           : { samples: [pt(10), pt(11)], next_cursor: "c1" };
