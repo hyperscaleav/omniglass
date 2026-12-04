@@ -80,6 +80,33 @@
             "status.projector.temperature"
           ]
         }
+      ],
+      "faults": [
+        {
+          "name": "lamp-near-end",
+          "summary": "The light source has run 97% of its rated life, so its picture is dim and it is due a replacement",
+          "holds": [
+            "status.projector.light_source_hours = 19400"
+          ]
+        },
+        {
+          "name": "filter-due",
+          "summary": "The air filter has run past its clean interval, so the projector runs hot until it is cleaned",
+          "holds": [
+            "status.projector.filter_hours = 2140"
+          ]
+        },
+        {
+          "name": "no-sync",
+          "summary": "No picture on an input (the selected one unless named): the cable came out or the source sends nothing",
+          "inputs": [
+            "hdmi1",
+            "hdmi2"
+          ],
+          "holds": [
+            "status.projector.sync.{input} = absent"
+          ]
+        }
       ]
     },
     {
@@ -218,7 +245,23 @@
           ]
         }
       ],
-      "bootDelay": "20s"
+      "bootDelay": "20s",
+      "faults": [
+        {
+          "name": "no-sync",
+          "summary": "No picture on an input (the selected one unless named): the cable came out or the source sends nothing",
+          "inputs": [
+            "hdmi1",
+            "hdmi2",
+            "hdmi3",
+            "dp1",
+            "usbc"
+          ],
+          "holds": [
+            "status.display.sync.{input} = absent"
+          ]
+        }
+      ]
     },
     {
       "package": "ferritepdu",

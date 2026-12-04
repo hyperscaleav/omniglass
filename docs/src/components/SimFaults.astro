@@ -1,0 +1,26 @@
+---
+// The named faults inside a component each simulator family declares (#3175),
+// rendered from the generated facts (docs/src/generated/simulation.json, written
+// by make gen via cmd/simgen from the typed family specs). A fault added to a
+// family, or a path it holds changed, shows here with nothing kept by hand.
+//
+// Usage: <SimFaults /> for every declared fault, family by family.
+import facts from '../generated/simulation.json';
+
+type Fault = { name: string; summary: string; inputs?: string[]; holds: string[] };
+const rows = facts.families.flatMap((f) => ((f as { faults?: Fault[] }).faults ?? []).map((x) => ({ family: f.package, ...x })));
+---
+
+<table class="sim-faults">
+  <thead><tr><th>Fault</th><th>Family</th><th>What it is</th><th>Holds</th></tr></thead>
+  <tbody>
+    {rows.map((r) => (
+      <tr>
+        <td><code>{r.name}</code></td>
+        <td><code>{r.family}</code></td>
+        <td>{r.summary}{r.inputs?.length ? ` (inputs: ${r.inputs.join(', ')})` : ''}</td>
+        <td>{r.holds.map((h, i) => (<>{i > 0 && ', '}<code>{h}</code></>))}</td>
+      </tr>
+    ))}
+  </tbody>
+</table>

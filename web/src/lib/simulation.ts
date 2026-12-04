@@ -260,7 +260,7 @@ export function draftOf(i: Impairment): ImpairmentDraft {
     jitter_ms: text(i.jitter_ms),
     loss_pct: text(i.loss_pct),
     rate_kbit: text(i.rate_kbit),
-    faults: i.faults,
+    faults: i.faults ?? [],
   };
 }
 
@@ -300,7 +300,7 @@ export function parseImpairment(d: ImpairmentDraft): { value: Impairment | null;
 }
 
 export function sameImpairment(a: Impairment, b: Impairment): boolean {
-  const key = (i: Impairment) => i.faults.map(faultWords).sort().join("|");
+  const key = (i: Impairment) => (i.faults ?? []).map(faultWords).sort().join("|");
   return a.unplugged === b.unplugged && a.latency_ms === b.latency_ms && a.jitter_ms === b.jitter_ms && a.loss_pct === b.loss_pct && a.rate_kbit === b.rate_kbit && key(a) === key(b);
 }
 

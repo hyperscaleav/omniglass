@@ -205,6 +205,12 @@ breaks:
   collector's connect times.
 - **Loss**: a share of packets toward the component dropped.
 - **Rate**: a bandwidth limit on the component's link, both ways.
+- **Faults inside**: on a component whose family declares them (#3175), the problems an AV team
+  chases on a device that still answers: a projector's lamp near the end of its life
+  (`lamp-near-end`), its filter due a clean (`filter-due`), or no picture on an input (`no-sync`, on
+  the input picked, or the one the device has selected). The device reports each on its own faces,
+  so its page shows the reading (its signal, its light-source life, its filter) and a shipped rule
+  raises the alarm a real one would.
 
 **Save impairment** sets the whole impairment at once (a field left empty is zero), and **Repair**
 clears it.
@@ -220,7 +226,10 @@ address that no component answers on stops answering ping.
 omniglass component impairment set panel-1 --unplugged       # dark on every protocol
 omniglass component impairment set panel-1 --latency-ms 300  # slow (and plugged back in)
 omniglass component impairment set panel-1                   # repaired
+omniglass component impairment set projector-1 --faults '[{"name":"lamp-near-end"},{"name":"no-sync","input":"hdmi2"}]'
 ```
+
+A fault inside needs no `NET_ADMIN`: the simulator holds the device's state, not its network.
 
 Unplugging closes the monitoring loop with nobody in between. Once the component's endpoint has
 read `down` for the official reachability rule's fire sustain ([the shipped rules](/admin-guide/automation/rules/#the-rules-that-ship)),
@@ -231,9 +240,9 @@ lasts. Repair it and the next `up` reading clears the alarm and the health recov
 
 ### Three faults the lab starts with
 
-The learner's lab comes up with three of these already set (the training scene's faults), so its first alarms are true ones a presenter
+The learner's lab comes up with three of these already set, and a fourth inside a display (the training scene's faults), so its first alarms are true ones a presenter
 can lift live. The seed sets each impairment once, as it wires the device, and never again, so a
-fault you repair stays repaired across a lab restart (`omniglass lab run --fresh` puts all three back).
+fault you repair stays repaired across a lab restart (`omniglass lab run --fresh` puts them all back).
 
 - **The Hall's DSP is unplugged** (`hq-auditorium-1-dsp-1`, in the headquarters' auditorium). The
   official reachability rule opens a **High** alarm after its sustain: the DSP goes to outage and the
@@ -245,6 +254,10 @@ fault you repair stays repaired across a lab restart (`omniglass lab run --fresh
   reads degraded and keeps its slot.
 - **The Hall's amplifier answers 400 ms late too** (`hq-auditorium-1-amplifier-1`). The same rule opens
   a second **Warning**, so the Hall carries two open alarms at once, the DSP's and the amplifier's.
+- **The Hubble room's display shows no picture** (`hq-mr86-1-main-display-1`, a `no-sync` fault
+  inside it). It answers on every protocol and its **Signal State** reads `absent`; the official
+  `no-signal-in-use` rule opens an **Average** alarm only while a meeting has the room booked, and
+  clears it between meetings. Lift the fault in the drawer and the signal reads `present` again.
 
 The scene also carries a rule for a fault it does not start with: `display-powered-off` opens a
 **Warning** on a display whose own power report reads `off` (standby pages no one, and a projector is
