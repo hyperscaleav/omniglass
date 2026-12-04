@@ -10,6 +10,12 @@ vocabulary retirement gets one entry in the
 [decision log](../../../docs/src/content/docs/architecture/decisions.mdx), landed in the same PR
 as the change it records. The log is append-only: entries are never edited away or deleted.
 
+**Is it a decision?** Record an ADR for a reversal, a tradeoff a reader would question (name the
+alternatives you rejected), a divergence of the build from a page, a policy, or a vocabulary
+retirement. A rule that only states how a behavior works belongs on the page that owns the
+behavior, not here (#3118): write it there in the present tense and record no ADR. Earlier
+rule-only ADRs carry `status: "Folded into [<page>](/<path>/)"` and sit apart in the index.
+
 **Each decision is its own file** under `docs/src/content/decisions/`, and the docs build
 renders each as its own page, `/architecture/decisions/adr-NNNN/` (ADR-NNNN.2 at
 `adr-NNNN-2/`). The log page holds no decisions: its index table is generated from the files
