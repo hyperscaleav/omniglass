@@ -49,7 +49,8 @@ lists the first twelve; **and N more** shows the rest.
   a letter or underscore, then letters, digits or underscores, at most 64 characters, not a word the
   expression language or the rule keeps for itself (a keyword, a function's name, `members`, `value`,
   `has`, `component`, `system`), and not one another input uses; the form says why as you type. `health`
-  is never an input. The rule holds each key by its id, so renaming the key changes nothing here.
+  is never a plain input; a system rule may fold it over a window from the CLI or API
+  ([system rules](/concepts/rules/calculations/#system-rules), [ADR-3171](/developer/architecture/decisions/adr-3171/)). The rule holds each key by its id, so renaming the key changes nothing here.
   An input may also name an **Instance**: one value of a key that has several on an owner, such as
   outlet 3 of a PDU's `outlet-state` (instance `3`). The alias is then that one value alone, and one
   key may be read at two instances as two inputs (`video` at `1`, `amp` at `3`). Empty reads every

@@ -221,7 +221,8 @@ func TestCalcSystemFoldRollsOver(t *testing.T) {
 // TestCalcSystemOwnSampleMarksItsFold proves a system's own sample of a key
 // a system rule folds marks the rule on that system (#3171), while a rule
 // reading the key as a plain input (its members') is not marked by it: the
-// system's sample is not a member's.
+// system's sample is not a member's. A member's sample, the other way round,
+// marks the plain rule and not the fold.
 func TestCalcSystemOwnSampleMarksItsFold(t *testing.T) {
 	t.Parallel()
 	r := newSystemFoldRig(t)
@@ -241,6 +242,19 @@ func TestCalcSystemOwnSampleMarksItsFold(t *testing.T) {
 	if n := r.pending(); n != 0 {
 		t.Fatalf("%d marks after the drain, want none", n)
 	}
+	// A member's sample marks the plain rule (it reads members) and not the
+	// fold (it reads the system's own series).
+	if err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: r.ids["m1"],
+		Key: "mode", Value: "on", Source: "test", TS: time.Now()}}); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, r.conn, `select count(*) from calc_pending p join calc_rule c on c.id = p.rule_id where c.name = 'sys-mode-fold'`); n != 0 {
+		t.Fatalf("%d marks of the fold by a member's sample, want none: a fold reads the system's own series", n)
+	}
+	if n := count(t, r.conn, `select count(*) from calc_pending p join calc_rule c on c.id = p.rule_id where c.name = 'sys-mode-plain'`); n != 1 {
+		t.Fatalf("%d marks of the plain rule by a member's sample, want one", n)
+	}
+	r.drain()
 	if err := r.gw.InsertPropertySamples(r.ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "system", OwnerID: r.ids["sys-1"],
 		Key: "mode", Value: "on", Source: "test", TS: time.Now().Add(-time.Second)}}); err != nil {
 		t.Fatal(err)

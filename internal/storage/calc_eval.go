@@ -173,9 +173,6 @@ func (p *PG) markCalcPending(ctx context.Context, tx pgx.Tx, marks *calcMarks, e
 		if err := markSystemRulesBySamples(ctx, tx, systemRules, marks); err != nil {
 			return err
 		}
-		if err := markSystemFoldsByOwnSamples(ctx, tx, systemRules, marks); err != nil {
-			return err
-		}
 	}
 	if len(found) == 0 {
 		return nil
@@ -1207,8 +1204,13 @@ const calcProbeSQL = `with k(lane, name) as (select * from unnest($1::text[], $2
 
 // markSystemRulesBySamples marks, for the system rules a write's keys
 // reach, every selected system that a sampled component is a slot-bound
-// member of and whose rule reads a key that component's samples carried.
-// One statement, the marks in (rule, system) order.
+// member of and whose rule reads a key that component's samples carried as a
+// plain input (a fold reads the system's own series, never a member's), and
+// every selected system whose own sample carried a key the rule folds
+// (#3171). One statement over both hit sets, so the marks go in (rule,
+// system) order across them, as markCalcPending's component insert does.
+// health is not written through here (the rollup records it under its own
+// lock), so a fold of a system's health is moved by its due time.
 func markSystemRulesBySamples(ctx context.Context, tx pgx.Tx, ruleIDs []string, marks *calcMarks) error {
 	var comps, lanes, keys []string
 	for comp, ks := range marks.keys {
@@ -1217,14 +1219,22 @@ func markSystemRulesBySamples(ctx context.Context, tx pgx.Tx, ruleIDs []string, 
 			comps, lanes, keys = append(comps, comp), append(lanes, lane), append(keys, name)
 		}
 	}
-	if len(comps) == 0 {
+	var systems, sysLanes, sysKeys []string
+	for sys, ks := range marks.systems {
+		for k := range ks {
+			lane, name, _ := strings.Cut(k, ":")
+			systems, sysLanes, sysKeys = append(systems, sys), append(sysLanes, lane), append(sysKeys, name)
+		}
+	}
+	if len(comps) == 0 && len(systems) == 0 {
 		return nil
 	}
 	if _, err := tx.Exec(ctx, `with samples(component_id, lane, key) as (select * from unnest($2::uuid[], $3::text[], $4::text[])),
+		own(system_id, lane, key) as (select * from unnest($5::uuid[], $6::text[], $7::text[])),
 		hits as (
-			select distinct r.id as rule_id, s.id as system_id
+			select r.id as rule_id, s.id as system_id
 			from calc_rule r
-			join calc_rule_input i on i.rule_id = r.id
+			join calc_rule_input i on i.rule_id = r.id and i.fold is null
 			left join property_type ipt on ipt.id = i.property_type_id
 			left join metric_type imt on imt.id = i.metric_type_id
 			join samples x on x.lane = i.lane and x.key = coalesce(ipt.name, imt.name)
@@ -1232,48 +1242,21 @@ func markSystemRulesBySamples(ctx context.Context, tx pgx.Tx, ruleIDs []string, 
 			join system s on s.id = ra.system_id
 			join system_slot sr on sr.id = ra.slot_id and `+slotOfSystemSQL("sr", "s")+`
 			where r.id = any($1::uuid[]) and `+systemSelectedSQL("r", "s")+`
-		)
-		insert into calc_pending (rule_id, owner_kind, system_id)
-		select rule_id, 'system', system_id from hits order by rule_id, system_id
-		on conflict on constraint calc_pending_key do update set marked_at = calc_pending.marked_at`, ruleIDs, comps, lanes, keys); err != nil {
-		return fmt.Errorf("storage: mark system calc rules: %w", err)
-	}
-	return nil
-}
-
-// markSystemFoldsByOwnSamples marks, for the system rules a write's keys
-// reach, every selected system whose own sample carried a key the rule folds
-// (#3171): a fold reads the system's own series, so the system's sample is
-// what moves it. A plain input reads members, which a system's own sample is
-// not, so it marks nothing here. One statement, the marks in (rule, system)
-// order. health is not written through here (the rollup records it under its
-// own lock), so a fold of a system's health is moved by its due time.
-func markSystemFoldsByOwnSamples(ctx context.Context, tx pgx.Tx, ruleIDs []string, marks *calcMarks) error {
-	var systems, lanes, keys []string
-	for sys, ks := range marks.systems {
-		for k := range ks {
-			lane, name, _ := strings.Cut(k, ":")
-			systems, lanes, keys = append(systems, sys), append(lanes, lane), append(keys, name)
-		}
-	}
-	if len(systems) == 0 {
-		return nil
-	}
-	if _, err := tx.Exec(ctx, `with samples(system_id, lane, key) as (select * from unnest($2::uuid[], $3::text[], $4::text[])),
-		hits as (
-			select distinct r.id as rule_id, s.id as system_id
+			union
+			select r.id, s.id
 			from calc_rule r
 			join calc_rule_input i on i.rule_id = r.id and i.fold is not null
 			left join property_type ipt on ipt.id = i.property_type_id
 			left join metric_type imt on imt.id = i.metric_type_id
-			join samples x on x.lane = i.lane and x.key = coalesce(ipt.name, imt.name)
+			join own x on x.lane = i.lane and x.key = coalesce(ipt.name, imt.name)
 			join system s on s.id = x.system_id
 			where r.id = any($1::uuid[]) and r.owner_kind = 'system' and `+systemSelectedSQL("r", "s")+`
 		)
 		insert into calc_pending (rule_id, owner_kind, system_id)
 		select rule_id, 'system', system_id from hits order by rule_id, system_id
-		on conflict on constraint calc_pending_key do update set marked_at = calc_pending.marked_at`, ruleIDs, systems, lanes, keys); err != nil {
-		return fmt.Errorf("storage: mark system calc folds: %w", err)
+		on conflict on constraint calc_pending_key do update set marked_at = calc_pending.marked_at`,
+		ruleIDs, comps, lanes, keys, systems, sysLanes, sysKeys); err != nil {
+		return fmt.Errorf("storage: mark system calc rules: %w", err)
 	}
 	return nil
 }

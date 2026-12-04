@@ -174,10 +174,13 @@ availability** is the share it read `healthy` or was `impacted` (what the owner'
 **minutes lost by root** groups the non-healthy stretches by `root_alarm_id`, so one switch's outage is
 charged once across every room it took down. Rows recorded before causes existed read `own`.
 
-Experienced availability is computed today by a calc rule: a [system rule folding the system's own
-`health`](/concepts/rules/calculations/#system-rules) over a standard window,
+A system's experienced availability is computed today by a calc rule: a [system rule folding the
+system's own `health`](/concepts/rules/calculations/#system-rules) over a standard window,
 `time_in_state("healthy")` over `month`, writes the share as a calculated key on the system, recomputed
-as the window rolls over. Attributable availability and minutes lost by root are not folds yet.
+as the window rolls over. A component's is not computed (a component rule may not fold `health`,
+[ADR-3171](/developer/architecture/decisions/adr-3171/)), nor is a location's
+([#2607](https://github.com/hyperscaleav/omniglass/issues/2607)). Attributable availability and minutes
+lost by root are not folds yet.
 
 ### Recomputed at the write, in its transaction
 
