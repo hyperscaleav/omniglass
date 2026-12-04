@@ -78,7 +78,7 @@ func TestAnSNMPWalkLandsOneInstancePerRowAndFollowsTheTable(t *testing.T) {
 			{"name": "community", "kind": "secret", "secret_type": "snmp-community", "required": true}],
 		"polls": [{"name": "fans", "schedule": {"every": "30s"},
 			"request": {"walk": {"columns": ["` + nameCol + `", "` + speedCol + `"], "max_repetitions": 2}},
-			"instance": {"oid": "` + nameCol + `"},
+			"row": "fan", "instance": {"oid": "` + nameCol + `"},
 			"emits": [{"name": "fan-speed", "extract": {"oid": "` + speedCol + `"}}]}]}`)})
 	if err != nil {
 		t.Fatalf("create a driver walking its fan table: %v", err)
@@ -200,7 +200,7 @@ func TestAnSNMPWalkLandsOneInstancePerRowAndFollowsTheTable(t *testing.T) {
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		evs, err := gw.ListComponentEvents(ctx, "rack-c", 0, 20, storage.EventFilter{})
+		evs, err := gw.ListComponentEvents(ctx, "rack-c", storage.HistoryRange{}, 20, storage.EventFilter{})
 		if err != nil {
 			t.Fatal(err)
 		}

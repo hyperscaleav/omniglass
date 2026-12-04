@@ -8,7 +8,6 @@ import { rootSuffix } from "../lib/consequence";
 import HealthHistory from "./HealthHistory";
 import Eyebrow from "./Eyebrow";
 import DetailGate from "./DetailGate";
-import Button from "./Button";
 import LocationCard from "./LocationCard";
 import MemberRows from "./MemberRows";
 import HealthReason from "./HealthReason";
@@ -17,7 +16,7 @@ import AddComponentLink from "./AddComponentLink";
 import SystemEmpty from "./SystemEmpty";
 import OutlineWorkspace from "./OutlineWorkspace";
 import { FLEET_VIEW_KEY, fleetView, childrenIndex } from "../lib/fleet";
-import { systemHealth, systemHealthKey, systemHealthRangeKey, healthOf } from "../lib/health";
+import { systemHealth, systemHealthKey, healthOf } from "../lib/health";
 import { systemSlots, systemSlotsKey } from "../lib/system_slots";
 import { STANDARDS_KEY, listStandards } from "../lib/standards";
 import { mapMarkers, parseStandardMap } from "../lib/system_map";
@@ -36,21 +35,17 @@ import { entityLabel } from "../lib/entities";
 import { can, useMe } from "../lib/auth";
 import { describeError, fmtTime } from "../lib/format";
 import { durationText } from "../lib/timeline";
-import { systemAlarms, systemAlarmsRangeKey } from "../lib/alarms";
 import { useSeverity } from "../lib/severity";
 import AlarmTimeline, { createTimelineToggles } from "./AlarmTimeline";
 import SeverityBadge from "./SeverityBadge";
 import AlarmActions from "./AlarmActions";
 import { SnoozedBadge } from "./SnoozeButton";
 import { uptimeOver } from "../lib/uptime";
-import { stretchReasons, memberAlarmRows, stretchesOf, markerX, type MemberAlarms } from "../lib/system_history";
-import { spans as timelineSpans, withCarriedIn } from "../lib/timeline";
-import OccurrenceList from "./OccurrenceList";
+import TelemetryTab from "./TelemetryTab";
 import TimeRangePicker from "./TimeRangePicker";
-import MetricsGrid from "./MetricsGrid";
 import TimelineOverlay from "./TimelineOverlay";
 import { CursorProvider } from "../lib/cursor";
-import { DEFAULT_RANGE, HISTORY_DEFAULT_RANGE, rangePhrase, resolveRange, useHostTimeRange, type TimeRange } from "../lib/time_range";
+import { DEFAULT_RANGE, rangePhrase, useHostTimeRange, type TimeRange } from "../lib/time_range";
 import { memberModel, systemsAtLocation, type MemberContext } from "../lib/detail";
 import { systemMembers, systemMembersKey } from "../lib/members";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
@@ -62,16 +57,16 @@ import { deleteSystem } from "../lib/systems";
 import { LOCATIONS_KEY, deleteLocation, listLocations } from "../lib/locations";
 
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
-import Tooltip from "./ui/Tooltip";
 
 // The system's detail view (#636, reoriented in #872). Systems are the unit
 // Omniglass monitors; locations are folders and metadata; components are the
 // pieces of systems. So this one view is what an operator lands on from a
 // room: the location as a card of context, then the system itself (health,
 // since-when, standard, slots only while something is missing) with its
-// three tabs. Overview reads top-down: why (cause before arithmetic), the
-// components as rows, the standard's map, the data. Activity is the history,
-// the events and the logs; Configure is the one form.
+// four tabs (#3097), a component's: Overview reads top-down: why (cause
+// before arithmetic), the components as rows, the standard's map, Uptime.
+// Telemetry lists the system's own values; the Timeline is the history, the
+// events and the logs on one axis; Configure is the one form.
 //
 // A sole system's view is titled by its name with its location as the address, and its path ends at the
 // location's parent, so the room is named once. A location shared by several
@@ -91,14 +86,15 @@ import Tooltip from "./ui/Tooltip";
 // one poll. A thirty-day strip still moves too little in a second to redraw on
 // every tick.
 const HISTORY_TICK_MS = LEAF_POLL_MS;
+const UPTIME_WINDOW_MS = 30 * 24 * 3600_000;
 // SystemDetail (#636, reoriented in #872, one body for both hosts since
 // #2423): a system's whole detail body, rendered by its page
 // (`/systems/:id`, host "page") and by the fleet blade (host "blade") alike.
 // The host decides only where the tab lives, whether Edit answers the
 // address's ?edit=, and where a Delete leaves to; sections reflow by container
-// query. Seams for the work that lands here: the Overview's Data section
-// (#2424's metrics grid), the Activity tab's history and occurrence rows
-// (#2425, #2437), the Configure faces (#2439).
+// query. Seams for the work that lands here: the Telemetry list's members'
+// aggregation (#3070), the Timeline's occurrence rows (#2425, #2437), the
+// Configure faces (#2439).
 
 // The Why slot's fixed height (#2568), sized by layout rather than by a guessed
 // one-alarm row: room for three one-line alarm rows from the small breakpoint up,
@@ -107,6 +103,12 @@ const HISTORY_TICK_MS = LEAF_POLL_MS;
 // Components section and the map below it never move when an alarm opens. An
 // open alarm timeline releases it, since that is an operator's own action.
 const WHY_SLOT = "h-60 sm:h-36";
+
+// The retired tab addresses and the tab each now lands on (#3097): Activity
+// (and its old history, events and logs addresses) is the Timeline; the old
+// data address is the Telemetry list that holds its values; the map is
+// drawn inside Overview.
+export const SYSTEM_LEGACY_TABS = { map: "overview", data: "telemetry", activity: "timeline", history: "timeline", events: "timeline", logs: "timeline" };
 
 export default function SystemDetail(props: { id: string; host: DetailHost }) {
   const id = () => props.id;
@@ -121,25 +123,20 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
   const now = createClock(CLOCK_TICK_MS);
   const coarse = createClock(HISTORY_TICK_MS);
 
-  // The one time range (#2304), held in the address: the metrics grid, the
-  // timeline and the Activity tab's history read over it (#2741), and the
-  // picker on the tab rail writes it. With none given, Activity opens on the
-  // last 30 days a status page leads with and Overview and the Timeline on 24
-  // hours; a range once picked governs every tab, so every pick is written to
-  // the address, 24 hours included. A blade opens on its page's range and keeps
-  // its own.
-  const { given, setRange } = useHostTimeRange(props.host, { explicit: true });
+  // The one time range (#2304), held in the address: Telemetry and the
+  // Timeline's lanes read it (#2741, #2750, #3097), and the picker on the tab rail writes it. With none given every tab
+  // opens on the last 24 hours, so switching tabs never changes the window. A
+  // blade opens on its page's range and keeps its own.
+  const { given, setRange } = useHostTimeRange(props.host);
   // An absolute range reads through the views read, which needs view:read: a
-  // shared link opened by a caller without it reads each tab's default
-  // instead, and the host says why rather than drawing empty charts (#2304).
+  // shared link opened by a caller without it reads the default instead, and
+  // the host says why rather than drawing empty charts (#2304).
   const canViews = () => can(me.data, "view", "read");
   const rangeDenied = () => given()?.kind === "absolute" && !!me.data && !canViews();
-  const rangeOr = (fallback: TimeRange): TimeRange => {
+  const range = (): TimeRange => {
     const g = given();
-    return g && !rangeDenied() ? g : fallback;
+    return g && !rangeDenied() ? g : DEFAULT_RANGE;
   };
-  const range = (): TimeRange => rangeOr(DEFAULT_RANGE);
-  const activityRange = (): TimeRange => rangeOr(HISTORY_DEFAULT_RANGE);
 
   const view = useQuery(() => ({ queryKey: FLEET_VIEW_KEY, queryFn: fleetView }));
   // The system's health, slots and members follow its topic on the tab's one
@@ -192,88 +189,20 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
     return parseStandardMap(raw === undefined ? undefined : JSON.stringify(raw));
   });
 
-  // Three tabs (#826): Overview, Activity, Configure. The retired tab
-  // addresses map onto the tab that absorbed them, so an old link still
-  // lands on its content (lib/tabstate, one resolver for every kind).
+  // Four tabs, the component page's (#3097): Overview, Telemetry, Timeline,
+  // Configure. Activity is retired: its events and logs are lanes on the
+  // Timeline (#3096), its health history is the Timeline's Health lane, and
+  // Uptime moved to Overview. The retired tab addresses map onto the tab that
+  // absorbed them, so an old link still lands on its content (lib/tabstate,
+  // one resolver for every kind).
   const tabs = createMemo(() => [
     { key: "overview", label: "Overview" },
-    { key: "activity", label: "Activity" },
+    { key: "telemetry", label: "Telemetry" },
     { key: "timeline", label: "Timeline" },
     configureTab(me.data, "system"),
   ]);
-  const tabState = createTabState(props.host, tabs, { legacy: { map: "overview", data: "overview", history: "activity", events: "activity", logs: "activity" } });
+  const tabState = createTabState(props.host, tabs, { legacy: SYSTEM_LEGACY_TABS });
   const tab = tabState.active;
-  // Every member's alarm history, cleared ones included: the causes beside
-  // the health spans. One read for the whole system (#940), so the poll is
-  // one request however many members the room has.
-  const memberIds = createMemo(() => {
-    const b = bodyOf();
-    if (!b) return [] as { name: string; componentId: string }[];
-    const all = [...b.cards, ...b.groups.flatMap((g) => g.memberCards)];
-    return all.map((c) => ({ name: c.name, componentId: c.componentId }));
-  });
-  // The same report over Activity's range (#2741), read only on Activity: its
-  // transitions cover the range, and the health in force when it opened
-  // (carried_in) comes with it. A new range draws nothing until its own read
-  // lands, so no figure is the old range's report measured as the new one.
-  const history = liveQuery(() => {
-    const r = activityRange();
-    return {
-      topics: topics(),
-      queryKey: systemHealthRangeKey(id(), r),
-      queryFn: () => systemHealth(id(), r),
-      enabled: tab() === "activity",
-    };
-  });
-  const alarmHistory = liveQuery(() => {
-    const r = activityRange();
-    return {
-      topics: topics(),
-      queryKey: systemAlarmsRangeKey(id(), r),
-      queryFn: () => systemAlarms(id(), r),
-      enabled: tab() === "activity",
-    };
-  });
-  // The history's now: the coarse clock, but never behind the report's own
-  // last edge, which a poll can bring in between two ticks (a stretch that
-  // opened seconds ago would otherwise have a negative length and vanish).
-  const historyNow = createMemo(() => {
-    const t = history.data?.transitions ?? [];
-    return Math.max(coarse(), t.length ? Date.parse(t[t.length - 1].ts) : 0);
-  });
-  // Activity's window on the history's clock: a preset slides to now, a custom
-  // range that ended before now stops at its end, and then nothing in it is
-  // ongoing.
-  const historyWindow = createMemo(() => {
-    const { from, to } = resolveRange(activityRange(), historyNow());
-    const reachesNow = to >= historyNow();
-    return { from, end: reachesNow ? historyNow() : to, reachesNow };
-  });
-  // The current health stands for the window only when the window reaches
-  // now: a custom range that ended before it is drawn from its own record
-  // alone, so one from before the system existed is empty, not today's health.
-  const windowHealth = () => (historyWindow().reachesNow ? history.data?.health : undefined);
-  // The spans open at the window's start with the health carried in, so the
-  // bar, Uptime and the stretch list describe the same window.
-  const healthSpans = createMemo(() =>
-    timelineSpans(
-      withCarriedIn((history.data?.transitions ?? []).map((t) => ({ ts: t.ts, value: t.health })), history.data?.carried_in, historyWindow().from),
-      windowHealth() ?? null,
-      historyWindow().end,
-    ),
-  );
-  // What the range holds: measured only to tell an empty window from a
-  // healthy one; never shown as Uptime, which is the 30-day KPI below.
-  const rangeMeasure = createMemo(() =>
-    uptimeOver({
-      transitions: history.data?.transitions ?? [],
-      health: windowHealth(),
-      carriedIn: history.data?.carried_in,
-      firstRecordedAt: history.data?.first_recorded_at,
-      range: activityRange(),
-      now: historyNow(),
-    }),
-  );
   // Uptime is the availability KPI over a fixed rolling 30 days (#2607,
   // health.md's service levels), not a troubleshooting readout: it reads the
   // current report, whose default window is those 30 days, whatever range the
@@ -292,20 +221,6 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
     }),
   );
   const uptime = () => (health.data ? uptimeKpi().pct : null);
-  const stretches = createMemo(() => stretchesOf(healthSpans(), historyWindow().end, windowHealth()));
-  // What an empty stretch list says: still reading, nothing recorded in the
-  // window, or healthy all the way through it.
-  // A failed ranged read says why above the tab and offers Retry (the
-  // current read's failure is the page's, through DetailGate).
-  const historyError = () => (history.error && !history.data ? describeError(history.error) : null);
-  const quietWindow = () =>
-    historyError()
-      ? "The range could not be read."
-      : !history.data
-        ? "Reading the range."
-        : rangeMeasure().pct === null
-          ? "Nothing recorded in this window."
-          : "Nothing in this window. The system held healthy the whole way.";
   // A good uptime wears the muted healthy green (#1067); one that should
   // worry someone wears the trouble hue.
   const uptimeTone = () => {
@@ -314,22 +229,6 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
     const v = Number(u);
     return v >= 99 ? "good" : v >= 95 ? "warn" : "bad";
   };
-  const [openStretch, setOpenStretch] = createSignal<number | null>(null);
-  const windowAlarms = createMemo(() => {
-    const byComponent = new Map<string, NonNullable<typeof alarmHistory.data>>();
-    for (const a of alarmHistory.data ?? []) byComponent.set(a.component_id, [...(byComponent.get(a.component_id) ?? []), a]);
-    const members: MemberAlarms[] = memberIds().map((m) => ({
-      component: m.name,
-      componentId: m.componentId,
-      alarms: byComponent.get(m.componentId) ?? [],
-    }));
-    const w = historyWindow();
-    return memberAlarmRows(members, { from: w.from, to: w.reachesNow ? undefined : w.end }, scale().levels);
-  });
-  const otherAlarms = createMemo(() => {
-    const inStretch = new Set(stretches().flatMap((inc) => stretchReasons(inc, windowAlarms()).map((r) => r.id)));
-    return windowAlarms().filter((r) => !inStretch.has(r.id));
-  });
   const comps = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
   const prods = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts }));
   const ctypes = useQuery(() => ({ queryKey: COMPONENT_TYPES_KEY, queryFn: listComponentTypes }));
@@ -462,15 +361,13 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
               endRef={setRailEnd}
               state={tabState}
               guard={leave}
-              // The range governs every tab but Configure. On Activity it sets
-              // the health history only (events and logs read a fixed 24
-              // hours), so there the picker sits with the history, not on the
-              // rail where it reads as the whole tab's window (#2943).
-              end={tab() !== "configure" && tab() !== "activity" ? <TimeRangePicker range={range()} onChange={setRange} allowCustom={canViews()} /> : undefined}
+              // The range governs every tab but Configure; Overview's Uptime
+              // keeps its own fixed 30 days.
+              end={tab() !== "configure" ? <TimeRangePicker range={range()} onChange={setRange} allowCustom={canViews()} /> : undefined}
             />
             <Show when={rangeDenied()}>
               <p data-testid="range-denied" role="status" class="px-4 pt-2 text-xs text-warning">
-                This link's custom range is read through views, which needs view:read. Showing {rangePhrase(tab() === "activity" ? HISTORY_DEFAULT_RANGE : DEFAULT_RANGE)} instead.
+                This link's custom range is read through views, which needs view:read. Showing {rangePhrase(DEFAULT_RANGE)} instead.
               </p>
             </Show>
             <Show when={tab() === "configure"}>
@@ -495,192 +392,31 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                   face, so the edit slot and drafts never carry over (#854). */}
               <ConfigureFace mount={railEnd} kind="system" id={id()} guard={leave} host={props.host} destructive={destructive} />
             </Show>
-        {/* One axis of what happened (#2425), above the metrics on the same cursor. */}
+        {/* One axis of what happened (#2425): the overlay alone (#3096). */}
         <Show when={tab() === "timeline"}>
           <CursorProvider>
             <div data-testid="timeline-tab" class="flex min-w-0 flex-col gap-5 p-4">
               {/* Keyed on the id: another system is another timeline, its picks and its open detail left behind. */}
-              <Show when={id()} keyed>{(oid) => <TimelineOverlay kind="systems" id={oid} range={range()} />}</Show>
-              <MetricsGrid kind="systems" id={id()} range={range()} />
+              <Show when={id()} keyed>{(oid) => <TimelineOverlay kind="systems" host={props.host} id={oid} range={range()} />}</Show>
             </div>
           </CursorProvider>
         </Show>
-        <Show when={tab() === "activity"}>
-          <section data-testid="history-tab" class="flex flex-col gap-4 p-4">
-            <Show when={historyError()}>
-              {(msg) => (
-                <div role="alert" data-testid="history-error" class="alert alert-error alert-soft text-sm">
-                  <span class="flex-1">{msg()}</span>
-                  <Button size="xs" loading={history.isFetching} onClick={() => void history.refetch()}>Retry</Button>
-                </div>
-              )}
-            </Show>
-            <div data-testid="history-range" class="flex items-center justify-end gap-2">
-              <span class="eyebrow">History range</span>
-              <TimeRangePicker range={activityRange()} onChange={setRange} allowCustom={canViews()} />
-            </div>
-            <div class="flex flex-wrap items-stretch gap-3">
-              <div data-testid="uptime-kpi" class="flex min-w-36 flex-col justify-between gap-1 rounded-box border border-base-300 bg-base-100 p-3.5">
-                <Eyebrow label="Uptime" hint="The healthy share of the last 30 days (or of the system's life, if younger): the availability KPI a status page leads with. It keeps its own fixed window; the time range on the health history sets the history, not this number." />
-                <span
-                  class="font-mono text-3xl tabular-nums"
-                  classList={{
-                    "text-healthy": uptimeTone() === "good",
-                    "text-warning": uptimeTone() === "warn",
-                    "text-error": uptimeTone() === "bad",
-                  }}
-                >
-                  <Show when={uptime() !== null} fallback="–">
-                    {uptime()}<span class="text-lg">%</span>
-                  </Show>
-                </span>
-                <span class="text-[10px] text-faint">{health.data ? uptimeKpi().label : "reading"}</span>
-              </div>
-              <div class="flex min-w-60 flex-1 flex-col justify-center rounded-box border border-base-300 bg-base-100 p-3.5" data-testid="health-history-full">
-                <HealthHistory
-                  compact
-                  now={historyWindow().end}
-                  from={historyWindow().from}
-                  carriedIn={history.data?.carried_in}
-                  endLabel={historyWindow().reachesNow ? undefined : fmtTime(new Date(historyWindow().end).toISOString())}
-                  window={`the recorded edges over ${rangePhrase(activityRange())}`}
-                  transitions={history.data?.transitions ?? []}
-                  health={windowHealth()}
-                />
-                <div class="relative mt-1 h-3" aria-label="Alarm raises on this timeline">
-                  <Show when={windowAlarms().length > 0}>
-                    <span class="absolute right-3 top-0 text-[10px] leading-3 text-faint">▲ alarm raised</span>
-                  </Show>
-                  <For each={windowAlarms()}>
-                    {(inc) => (
-                      <Tooltip as="span" tabIndex={0}
-                        data-testid={`alarm-marker-${inc.id}`}
-                        class="absolute top-0 h-0 w-0 -translate-x-1/2 border-x-4 border-b-6 border-x-transparent"
-                        classList={{ "border-b-error": scale().outage(inc.severity), "border-b-warning": !scale().outage(inc.severity) }}
-                        style={{ left: `${markerX(inc.raisedAt, historyWindow().end, Math.max(historyWindow().end - (healthSpans()[0]?.from ?? historyWindow().from), 1)) * 100}%` }}
-                        content={`${inc.message} · ${inc.component}`}
-                      />
-                    )}
-                  </For>
-                </div>
-              </div>
-            </div>
-
-            <div>
-              <Eyebrow label="Health history" hint="One entry per contiguous stretch away from healthy, however many health changes it contained, ongoing first. Expand an entry for the transitions inside it and the alarms that explain them." />
-              <Show when={stretches().length > 0} fallback={<p class="mt-2 text-sm text-faint">{quietWindow()}</p>}>
-                <ul data-testid="stretch-list" class="mt-2 flex flex-col gap-2">
-                  <For each={stretches()}>
-                    {(inc, idx) => {
-                      const reasons = () => stretchReasons(inc, windowAlarms());
-                      const open = () => openStretch() === idx();
-                      return (
-                        <li
-                          data-testid={`stretch-${idx()}`}
-                          class="rounded-box border"
-                          classList={{
-                            "border-error/45 bg-error/5": inc.worst === "outage",
-                            "border-warning/45 bg-warning/5": inc.worst === "degraded",
-                            "border-incomplete/45": inc.worst === "incomplete",
-                            "border-base-300": inc.worst === "healthy",
-                          }}
-                        >
-                          <button type="button" class="flex w-full cursor-pointer flex-wrap items-baseline gap-x-3 gap-y-1 px-3 py-2 text-left text-sm" onClick={() => setOpenStretch(open() ? null : idx())}>
-                            <HealthBadge health={inc.worst} size="xs" />
-                            <span class="font-medium">
-                              {inc.worst === "incomplete" ? "Commissioning" : inc.worst === "outage" ? "Outage" : "Degraded"}
-                              {inc.ongoing ? " · ongoing" : ""}
-                            </span>
-                            <span class="text-xs tabular-nums text-muted">
-                              {fmtTime(new Date(inc.from).toISOString())}
-                              {" → "}
-                              {inc.ongoing ? "now" : fmtTime(new Date(inc.to).toISOString())}
-                              {" · "}
-                              {durationText((inc.ongoing ? now() : inc.to) - inc.from)}
-                            </span>
-                            <span class="ml-auto text-xs text-faint">{open() ? "collapse" : "expand"}</span>
-                          </button>
-                          <Show when={open()}>
-                            <div class="border-t border-base-300 px-3 py-2 text-sm">
-                              {/* One span is the header row said again: list the
-                                  inside only when the stretch actually changed. */}
-                              <Show when={inc.spans.length > 1}>
-                              <ul class="flex flex-col gap-1 text-xs text-base-content/70">
-                                <For each={[...inc.spans].reverse()}>
-                                  {(sp) => (
-                                    <li class="flex flex-wrap items-baseline gap-2">
-                                      <HealthBadge health={sp.value} size="xs" />
-                                      <span class="tabular-nums">{fmtTime(new Date(sp.from).toISOString())}</span>
-                                      <span class="text-faint">held {durationText(sp.to - sp.from)}</span>
-                                    </li>
-                                  )}
-                                </For>
-                              </ul>
-                              </Show>
-                              <Show
-                                when={reasons().length > 0}
-                                fallback={<p class="mt-2 text-xs text-faint">No alarm overlaps this stretch: a commissioning gap (a slot nobody staffed), not a failure.</p>}
-                              >
-                                <ul class="mt-2 flex flex-col gap-1">
-                                  <For each={reasons()}>
-                                    {(r) => (
-                                      <li class="flex flex-wrap items-baseline gap-x-2 text-xs">
-                                        <SeverityBadge name={r.severity} size="xs" />
-                                        <span>{r.message}<AlarmInstance instance={r.instance} /></span>
-                                        <button type="button" class="cursor-pointer font-mono text-base-content/70 hover:underline" onClick={(e) => { e.stopPropagation(); openComponent(r.componentId); }}>{r.component}</button>
-                                        <span class="text-faint tabular-nums">
-                                          {fmtTime(r.raisedAt)} → {r.clearedAt ? fmtTime(r.clearedAt) : "ongoing"}
-                                          {r.clearedAt ? ` · lasted ${durationText(Date.parse(r.clearedAt) - Date.parse(r.raisedAt))}` : ""}
-                                        </span>
-                                      </li>
-                                    )}
-                                  </For>
-                                </ul>
-                              </Show>
-                            </div>
-                          </Show>
-                        </li>
-                      );
-                    }}
-                  </For>
-                </ul>
-              </Show>
-            </div>
-
-            <Show when={otherAlarms().length > 0}>
-              <div>
-                <Eyebrow label="Other alarms" hint="Alarms in the window that never overlapped an unhealthy stretch: the component complained, and the system absorbed it." />
-                <ul class="mt-2 divide-y divide-base-300 rounded-box border border-base-300 text-sm">
-                  <For each={otherAlarms()}>
-                    {(r) => (
-                      <li class="flex flex-wrap items-baseline gap-x-2 px-3 py-1.5 text-xs">
-                        <SeverityBadge name={r.severity} size="xs" />
-                        <span>{r.message}<AlarmInstance instance={r.instance} /></span>
-                        <button type="button" class="cursor-pointer font-mono text-base-content/70 hover:underline" onClick={() => openComponent(r.componentId)}>{r.component}</button>
-                        <span class="ml-auto text-faint tabular-nums">{fmtTime(r.raisedAt)}{r.clearedAt ? ` · lasted ${durationText(Date.parse(r.clearedAt) - Date.parse(r.raisedAt))}` : ""}</span>
-                      </li>
-                    )}
-                  </For>
-                </ul>
-              </div>
-            </Show>
-          </section>
-        </Show>
-        <Show when={tab() === "activity"}>
-          <div class="flex min-w-0 flex-col gap-5 p-4">
-            <OccurrenceList
-              kind="events"
-              scope={{ type: "system", name: id() }}
-              refetchMs={LEAF_POLL_MS}
-              hint="The system's story on the event lane: the system's own events and its members', newest first, each row labeled by the owner that raised it. The last 24 hours, capped."
-            />
-            <OccurrenceList
-              kind="logs"
-              scope={{ type: "system", name: id() }}
-              refetchMs={LEAF_POLL_MS}
-              hint="The members' raw log lines merged newest first, each naming the component that wrote it. The last 24 hours, capped; an outpost's own logs live on the outpost."
-            />
-          </div>
+        {/* The system's own values (#3097), the component page's list on the
+            system's reads; its members' values are #3070. */}
+        <Show when={tab() === "telemetry"}>
+          <TelemetryTab
+            owner="systems"
+            id={id()}
+            componentId=""
+            host={props.host}
+            probes={[]}
+            drivers={[]}
+            reporter="the system"
+            canRemove={false}
+            onRemove={() => Promise.resolve()}
+            onTimeline={() => tabState.select("timeline")}
+            range={range()}
+          />
         </Show>
         <Show when={tab() === "overview" && vm()}>
               {(z) => (
@@ -771,7 +507,42 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                       </div>
                     )}
                   </Show>
-        <MetricsGrid kind="systems" id={id()} range={range()} />
+                  {/* Uptime stays the availability KPI over a fixed 30 days
+                      (#2607): not a troubleshooting readout, so it does not
+                      follow the range picker the Timeline reads. The strip
+                      beside it is the record behind the number, drawn from
+                      the same current report. */}
+                  <section data-testid="uptime-section" class="flex flex-col gap-2">
+                    <div class="flex flex-wrap items-stretch gap-3">
+                      <div data-testid="uptime-kpi" class="flex min-w-36 flex-col justify-between gap-1 rounded-box border border-base-300 bg-base-100 p-3.5">
+                        <Eyebrow label="Uptime" hint="The healthy share of the last 30 days (or of the system's life, if younger): the availability KPI a status page leads with. It keeps its own fixed window; the Timeline's Health lane draws the same record over the page's time range." />
+                        <span
+                          class="font-mono text-3xl tabular-nums"
+                          classList={{
+                            "text-healthy": uptimeTone() === "good",
+                            "text-warning": uptimeTone() === "warn",
+                            "text-error": uptimeTone() === "bad",
+                          }}
+                        >
+                          <Show when={uptime() !== null} fallback="–">
+                            {uptime()}<span class="text-lg">%</span>
+                          </Show>
+                        </span>
+                        <span class="text-[10px] text-faint">{health.data ? uptimeKpi().label : "reading"}</span>
+                      </div>
+                      <div class="flex min-w-60 flex-1 flex-col justify-center rounded-box border border-base-300 bg-base-100 p-3.5" data-testid="health-history-30d">
+                        <HealthHistory
+                          compact
+                          now={kpiNow()}
+                          from={kpiNow() - UPTIME_WINDOW_MS}
+                          carriedIn={health.data?.carried_in}
+                          window="the recorded edges over the last 30 days"
+                          transitions={health.data?.transitions ?? []}
+                          health={health.data?.health}
+                        />
+                      </div>
+                    </div>
+                  </section>
                 </div>
               )}
             </Show>

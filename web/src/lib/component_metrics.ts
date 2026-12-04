@@ -1,5 +1,5 @@
-// The metric mirror of component_properties: the effective read the leaf's
-// vitals card consumes (#786). Same route grammar, same resolution story
+// The metric mirror of component_properties: the effective read the component's
+// Telemetry list consumes (#786, #3093). Same route grammar, same resolution story
 // (contract default until a sample arrives, is_sampled marks the live
 // series); the server does the resolving, this file only fetches.
 import { api } from "../api/client";

@@ -2124,6 +2124,8 @@ export type EffectiveMetricBody = {
   metric_type_name: string;
   /** How many of the metric's table rows on this owner are missing: a complete read of their table no longer saw them, and they have not yet ended (ADR-2877). Not counted in instance_count, and never the shown sample */
   missing_count: number;
+  /** When the shown value was last observed: the time of the shown sample, since a metric stores every reading. Absent when nothing is sampled, so a contract default standing in carries none */
+  observed_at?: string;
   /**
      * Each live observer's latest sample of each live instance, newest first (ADR-2877: two endpoints reading one value are two observers of one instance, and the shown sample is the newest of them); present only when some instance has more than one live observer
      * @nullable
@@ -2188,6 +2190,8 @@ export type EffectivePropertyBody = {
   is_set: boolean;
   /** The property's human label; omitted when unset */
   label?: string;
+  /** When the observed value (reconciliation.is) was last observed: the latest batch that delivered it, from whatever observer delivered it (a poll, the reachability probe, a listener, a push). A property is stored only when it changes, so this advances while the value stands still; a poll that reads only part of what it reads advances it only for what it delivered, and a value a conduit stops reporting for its owner keeps its last time. Absent when nothing observes the property, for a value a calc rule writes, and until a batch delivers the value */
+  observed_at?: string;
   /** The catalog property's uuid, the stable form of property_type_name */
   property_type_id: string;
   /** The catalog property name */
@@ -8296,6 +8300,8 @@ export const ReachEndpointBodyPending = {
 } as const;
 
 export type ReachReadingBody = {
+  /** When the reading was last observed: the last probe run that delivered it, which advances while the reading stands still (ts is when it last changed). Absent until a probe run delivers it, and on the responsive reading while a refusal holds that rung, which the probe then no longer climbs */
+  observed_at?: string;
   /** Why the transport rung reads as it does (endpoint-responsive-reason), on a udp or snmp endpoint's responsive reading: refused (the port answered ICMP port-unreachable, so it is closed), timeout (silence, which proves nothing about the host), or responded. Absent on a reading stored before the outpost wrote a reason */
   reason?: string;
   /** When the reachability last changed: one is stored only on a transition, so an endpoint's freshness is last_seen, not this */
@@ -8327,6 +8333,8 @@ export type ReachLayerBody = {
   detail?: string;
   /** The probe layer word (ping, port, or request: a udp endpoint's request or an snmp endpoint's get answered) */
   layer: string;
+  /** When the signal was last observed: the last probe run that delivered it, which advances while the signal stands still (ts is when it last changed). Absent until a probe run delivers it */
+  observed_at?: string;
   /** When the signal last changed: one is stored only on a transition, so an endpoint's freshness is last_seen, not this */
   ts: string;
   /** The latest signal value in the property's own words: up or down for ping, open or closed for port, up or down for request */
@@ -10758,6 +10766,10 @@ export type ListComponentEventsParams = {
    * @maxLength 200
    */
   q?: string;
+  /** Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent */
+  since?: string;
+  /** Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since */
+  until?: string;
 };
 
 export type GetComponentHealthParams = {
@@ -10792,6 +10804,10 @@ export type ListComponentLogsParams = {
    * @maxLength 200
    */
   q?: string;
+  /** Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent */
+  since?: string;
+  /** Only the lines at or before this RFC 3339 time. Defaults to now; must not be earlier than since */
+  until?: string;
 };
 
 export type ListComponentLogsSeverity = typeof ListComponentLogsSeverity[keyof typeof ListComponentLogsSeverity];
@@ -10995,6 +11011,10 @@ export type ListSystemEventsParams = {
    * @maxLength 200
    */
   q?: string;
+  /** Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent */
+  since?: string;
+  /** Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since */
+  until?: string;
 };
 
 export type GetSystemHealthParams = {
@@ -11017,6 +11037,10 @@ export type ListSystemLogsParams = {
    * @maxLength 200
    */
   q?: string;
+  /** Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent */
+  since?: string;
+  /** Only the lines at or before this RFC 3339 time. Defaults to now; must not be earlier than since */
+  until?: string;
 };
 
 export type ListSystemLogsSeverity = typeof ListSystemLogsSeverity[keyof typeof ListSystemLogsSeverity];
@@ -15208,7 +15232,7 @@ export const getListComponentEventsUrl = (name: string,
 }
 
 /**
- * Returns the component's recent log occurrences (the log-kind sink), newest first, bounded to the last 24 hours, narrowed by an optional event type (key), source and message text (q). Gated by component:read; an out-of-scope component is a non-disclosing 404.
+ * Returns the component's recent log occurrences (the log-kind sink), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional event type (key), source and message text (q). Gated by component:read; an out-of-scope component is a non-disclosing 404.
  * @summary List a component's recent events
  */
 export const listComponentEvents = async (name: string,
@@ -15652,7 +15676,7 @@ export const getListComponentLogsUrl = (name: string,
 }
 
 /**
- * Returns the component's recent raw log lines (the ingest lane of ADR-0066, distinct from typed events), newest first, bounded to the last 24 hours, narrowed by an optional severity threshold and source, with the sources the window carries. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+ * Returns the component's recent raw log lines (the ingest lane of ADR-0066, distinct from typed events), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and source, with the sources the window carries. Gated by component:read; an out-of-scope component is a non-disclosing 404.
  * @summary List a component's recent log lines
  */
 export const listComponentLogs = async (name: string,
@@ -21438,7 +21462,7 @@ export const getListOutpostLogsUrl = (name: string,) => {
 }
 
 /**
- * Returns the outpost's own recent operational log lines (the raw ingest lane of ADR-0066, owner-bound to the outpost), newest first, bounded to the last 24 hours. Gated by outpost:read; an out-of-scope outpost is a non-disclosing 404.
+ * Returns the outpost's own recent operational log lines (the raw ingest lane of ADR-0066, owner-bound to the outpost), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400). Gated by outpost:read; an out-of-scope outpost is a non-disclosing 404.
  * @summary List an outpost's recent self-logs
  */
 export const listOutpostLogs = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listOutpostLogsResponse> => {
@@ -24955,7 +24979,7 @@ export const getListSystemAlarmsUrl = (name: string,
 }
 
 /**
- * Every member's alarms in one read, newest first, each naming its component: the active ones whatever their age, and those cleared in the last 30 days, capped at 500. With since (and optionally until) it is instead every alarm raised during that range, active or cleared, the same cap applying. It is what a system's Activity reads to explain its alarms, one request however many members the system has. It names only the alarms on members the caller's component:read admits. since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * Every member's alarms in one read, newest first, each naming its component: the active ones whatever their age, and those cleared in the last 30 days, capped at 500. With since (and optionally until) it is instead every alarm raised during that range, active or cleared, the same cap applying. It is what a system's Timeline reads to lay its alarms on the axis, one request however many members the system has. It names only the alarms on members the caller's component:read admits. since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary List a system's members' alarms
  */
 export const listSystemAlarms = async (name: string,
@@ -25008,7 +25032,7 @@ export const getListSystemEventsUrl = (name: string,
 }
 
 /**
- * Returns the system's own events and its members' (only those members the caller's component:read admits), newest first, bounded to the last 24 hours, each row labeled by the owner that raised it, narrowed by an optional event type (key), source and message text (q). A component shared with another system appears in both systems' lists. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * Returns the system's own events and its members' (only those members the caller's component:read admits), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), each row labeled by the owner that raised it, narrowed by an optional event type (key), source and message text (q). A component shared with another system appears in both systems' lists. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary List a system's recent events, members included
  */
 export const listSystemEvents = async (name: string,
@@ -25114,7 +25138,7 @@ export const getListSystemLogsUrl = (name: string,
 }
 
 /**
- * Returns the raw log lines of the members the caller's component:read admits, merged newest first, bounded to the last 24 hours and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources the window carries. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * Returns the raw log lines of the members the caller's component:read admits, merged newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400) and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources those members' lines carry in the window. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary List a system's members' recent log lines
  */
 export const listSystemLogs = async (name: string,

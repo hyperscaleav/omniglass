@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, waitFor, fireEvent, within } from "@solidjs/testing-library";
-import { Router, Route, useParams } from "@solidjs/router";
+import { Router, Route, useLocation, useParams } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import AddComponentFlow from "./AddComponentFlow";
 import { PRODUCTS_KEY, type Product } from "../lib/products";
@@ -139,7 +139,7 @@ function mount(path = "/components/add") {
     <QueryClientProvider client={qc}>
       <Router>
         <Route path="/components/add" component={AddComponentFlow} />
-        <Route path="/components/:id" component={() => <div data-testid="landed">{useParams().id}</div>} />
+        <Route path="/components/:id" component={() => <div data-testid="landed" data-search={useLocation().search}>{useParams().id}</div>} />
         <Route path="/explore" component={() => <div data-testid="explore" />} />
       </Router>
     </QueryClientProvider>
@@ -204,6 +204,8 @@ describe("AddComponentFlow", () => {
     expect(screen.queryByTestId("sim-wait")).toBeNull();
     await next("Open the component");
     await waitFor(() => expect(screen.getByTestId("landed").textContent).toBe(C_NEW));
+    // #3093: it lands on Telemetry, where the values the test read are listed.
+    expect(screen.getByTestId("landed").dataset.search).toBe("?tab=telemetry");
     expect(calls.some((c) => c.startsWith("DELETE"))).toBe(false);
   });
 

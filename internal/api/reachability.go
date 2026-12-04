@@ -72,7 +72,8 @@ type reachReadingBody struct {
 	Value string    `json:"value" doc:"The latest stored reachability value (up/down)"`
 	TS    time.Time `json:"ts" doc:"When the reachability last changed: one is stored only on a transition, so an endpoint's freshness is last_seen, not this"`
 	// Reason is set on the responsive reading of a udp or snmp endpoint.
-	Reason string `json:"reason,omitempty" doc:"Why the transport rung reads as it does (endpoint-responsive-reason), on a udp or snmp endpoint's responsive reading: refused (the port answered ICMP port-unreachable, so it is closed), timeout (silence, which proves nothing about the host), or responded. Absent on a reading stored before the outpost wrote a reason"`
+	Reason     string     `json:"reason,omitempty" doc:"Why the transport rung reads as it does (endpoint-responsive-reason), on a udp or snmp endpoint's responsive reading: refused (the port answered ICMP port-unreachable, so it is closed), timeout (silence, which proves nothing about the host), or responded. Absent on a reading stored before the outpost wrote a reason"`
+	ObservedAt *time.Time `json:"observed_at,omitempty" required:"false" doc:"When the reading was last observed: the last probe run that delivered it, which advances while the reading stands still (ts is when it last changed). Absent until a probe run delivers it, and on the responsive reading while a refusal holds that rung, which the probe then no longer climbs"`
 }
 
 type reachLayerBody struct {
@@ -81,6 +82,8 @@ type reachLayerBody struct {
 	Value  string    `json:"value" doc:"The latest signal value in the property's own words: up or down for ping, open or closed for port, up or down for request"`
 	Detail string    `json:"detail,omitempty" doc:"A human timing detail (rtt / connect time), when present"`
 	TS     time.Time `json:"ts" doc:"When the signal last changed: one is stored only on a transition, so an endpoint's freshness is last_seen, not this"`
+	// ObservedAt is when a probe run last delivered the signal (#3091).
+	ObservedAt *time.Time `json:"observed_at,omitempty" required:"false" doc:"When the signal was last observed: the last probe run that delivered it, which advances while the signal stands still (ts is when it last changed). Absent until a probe run delivers it"`
 }
 
 type reachHistoryBody struct {
@@ -246,7 +249,8 @@ func nameUpstreams(ctx context.Context, gw storage.Gateway, read scope.Set, rows
 
 // composeEndpoint assembles one endpoint's reachability row from the property and
 // metric sinks. All reads are keyed by the verified component name and the
-// endpoint name (the sample instance).
+// endpoint name (the sample instance). Each reading is timed by its own
+// series' observed stamp (#3091).
 func composeEndpoint(ctx context.Context, gw storage.Gateway, comp string, it storage.ComponentEndpoint, window time.Duration) (reachEndpointBody, error) {
 	row := reachEndpointBody{
 		ID:        it.ID,
@@ -276,7 +280,7 @@ func composeEndpoint(ctx context.Context, gw storage.Gateway, comp string, it st
 		return row, err
 	}
 	if verdict != nil {
-		row.Reachability = &reachReadingBody{Value: verdict.Value, TS: verdict.TS}
+		row.Reachability = &reachReadingBody{Value: verdict.Value, TS: verdict.TS, ObservedAt: verdict.ObservedAt}
 	}
 	row.Pending = pendingReason(row.Outpost, row.Reachability)
 	responsive, err := gw.LatestProperty(ctx, comp, responsiveKey, it.Name)
@@ -284,7 +288,7 @@ func composeEndpoint(ctx context.Context, gw storage.Gateway, comp string, it st
 		return row, err
 	}
 	if responsive != nil {
-		row.Responsive = &reachReadingBody{Value: responsive.Value, TS: responsive.TS}
+		row.Responsive = &reachReadingBody{Value: responsive.Value, TS: responsive.TS, ObservedAt: responsive.ObservedAt}
 		if datagramTransport(it.Transport) {
 			why, err := gw.LatestProperty(ctx, comp, responsiveReasonKey, it.Name)
 			if err != nil {
@@ -336,6 +340,12 @@ func composeEndpoint(ctx context.Context, gw storage.Gateway, comp string, it st
 	// Retry key on the gate. The reason is read only while a gate holds, so
 	// a lifted gate's last one is never served beside nothing.
 	if row.Rejection != nil {
+		// The refusal holds the responsive rung and every rung above it
+		// (ADR-0158), so the probe no longer climbs to it: its last reading
+		// freezes, and a probe run times nothing about it (#3091).
+		if row.Responsive != nil && row.Rejection.Rung == "responsive" {
+			row.Responsive.ObservedAt = nil
+		}
 		row.Rejection.TS = gate.TS
 		why, err := gw.LatestProperty(ctx, comp, rejectionReasonKey, it.Name)
 		if err != nil {
@@ -359,7 +369,7 @@ func composeEndpoint(ctx context.Context, gw storage.Gateway, comp string, it st
 		if signal == nil {
 			continue
 		}
-		lb := reachLayerBody{Layer: l.Layer, Check: l.SignalKey, Value: signal.Value, TS: signal.TS}
+		lb := reachLayerBody{Layer: l.Layer, Check: l.SignalKey, Value: signal.Value, TS: signal.TS, ObservedAt: signal.ObservedAt}
 		timing, err := gw.LatestMetricInstance(ctx, comp, l.TimingKey, it.Name)
 		if err != nil {
 			return row, err
@@ -420,7 +430,7 @@ var requestTimingKey = map[string]string{"udp": udpResponseKey, "snmp": snmpResp
 // lands no time, so the last one belongs to an earlier answer and is not
 // served as this probe's.
 func composeRequestLayer(ctx context.Context, gw storage.Gateway, comp, instance string, responsive *reachReadingBody, timingKey string) (reachLayerBody, error) {
-	lb := reachLayerBody{Layer: "request", Check: responsiveKey, TS: responsive.TS}
+	lb := reachLayerBody{Layer: "request", Check: responsiveKey, TS: responsive.TS, ObservedAt: responsive.ObservedAt}
 	lb.Value = collection.PingDown
 	if responsive.Value != collection.VerdictUp {
 		return lb, nil

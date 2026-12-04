@@ -169,7 +169,7 @@ func TestOutpostHoldsASessionThroughADeviceOutage(t *testing.T) {
 	// The reasons ride the outpost's own logs.
 	deadline := time.Now().Add(patience(5 * time.Second))
 	for {
-		logs, err := gw.ListOutpostLogs(ctx, "edge-s", time.Hour, 200)
+		logs, err := gw.ListOutpostLogs(ctx, "edge-s", storage.Trailing(time.Hour), 200)
 		if err != nil {
 			t.Fatalf("outpost logs: %v", err)
 		}
@@ -696,7 +696,7 @@ func waitOutpostLog(t *testing.T, gw *storage.PG, outpostName, message, reason s
 	t.Helper()
 	deadline := time.Now().Add(patience(5 * time.Second))
 	for {
-		logs, err := gw.ListOutpostLogs(context.Background(), outpostName, time.Hour, 500)
+		logs, err := gw.ListOutpostLogs(context.Background(), outpostName, storage.Trailing(time.Hour), 500)
 		if err != nil {
 			t.Fatalf("outpost logs: %v", err)
 		}

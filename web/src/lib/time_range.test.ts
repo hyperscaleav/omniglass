@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_RANGE,
-  HISTORY_DEFAULT_RANGE,
+  rangeKey,
   MAX_CUSTOM_MS,
   PRESETS,
   parseGivenRange,
@@ -168,13 +168,11 @@ describe("a range given or not (#2741)", () => {
     expect(parseGivenRange({ from: "2026-11-01T08:00:00Z", to: "2026-11-01T09:00:00Z" })?.kind).toBe("absolute");
   });
 
-  it("an explicit serialize writes the default too, so a pick of 24 hours is a pick", () => {
-    expect(serializeRange(DEFAULT_RANGE, { explicit: true })).toEqual({ range: "24h", from: undefined, to: undefined });
-    expect(serializeRange({ kind: "preset", preset: "7d" }, { explicit: true })).toEqual({ range: "7d", from: undefined, to: undefined });
-  });
-
-  it("the history's default is the last 30 days", () => {
-    expect(HISTORY_DEFAULT_RANGE).toEqual({ kind: "preset", preset: "30d" });
+  it("rangeKey is empty for the default, so a read with no range and one on the default share an entry", () => {
+    expect(rangeKey(undefined)).toBe("");
+    expect(rangeKey(DEFAULT_RANGE)).toBe("");
+    expect(rangeKey({ kind: "preset", preset: "1h" })).toBe("1h");
+    expect(rangeKey({ kind: "absolute", from: 1, to: 2 })).toBe("1-2");
   });
 
   it("rangePhrase names a preset's window in words, an absolute range by its dates", () => {

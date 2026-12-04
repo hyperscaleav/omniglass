@@ -5,7 +5,7 @@
 # conference room it shares (hq-tower-12-01) as its location from the system, and answers as a new simulated device at the free
 # address the server plans for it. Nothing is created until Create and test,
 # which creates the component and its endpoint and runs the driver's poll
-# through the outpost; Open the component lands on its Overview, where the
+# through the outpost; Open the component lands on its Telemetry, where the
 # sample the test read is already collected.
 title: Add a component
 description: Add a display to a system from the Simulation page, with a simulated device as its address, pick its credential, test it, and land on its collected values.
@@ -30,7 +30,7 @@ steps:
     caption: Next, how the outpost reaches it.
   - wait: { selector: '[data-testid=simulated-device]:has-text("in use")', timeout: 15000 }
     caption: The product's own driver is chosen, and a new simulated display fills in the outpost, its address and the driver's inputs.
-    hold: 1000
+    hold: 600
   - click: { role: button, name: Next }
     caption: Next, its credential.
   - wait: { selector: '[data-step=credentials] [role=combobox]' }
@@ -42,8 +42,8 @@ steps:
     caption: The outpost ran the driver's poll and shows what it read. A failure would name its cause and offer the step to fix.
     hold: 1500
   - click: { role: button, name: Open the component }
-    caption: Done. The new display opens on its Overview.
-  - wait: { selector: '[data-testid="leaf-vitals"]', timeout: 30000 }
+    caption: Done. The new display opens on its Telemetry, every value it holds.
+  - wait: { selector: '[data-testid=telemetry-tab] [data-testid^="key-row-"]', timeout: 30000 }
     caption: Its first values are already collected, with no detour to another page.
     hold: 1500
     poster: true

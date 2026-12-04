@@ -33,7 +33,7 @@ const driver: Driver = {
       { name: "port", kind: "number", default: "22" },
       { name: "login", kind: "secret", secret_type: "ssh-login", required: true },
     ],
-    polls: [{ name: "status", schedule: { every: "30s" }, request: {}, emits: [{ name: "cpu-load", extract: {} }] }],
+    polls: [{ name: "status", schedule: { every: "30s" }, request: {}, emits: [{ name: "cpu-load", extract: {} }, { name: "packet-loss", extract: {} }] }],
   },
 };
 const ep: Endpoint = {
@@ -57,6 +57,7 @@ const reach: Reachability = {
 };
 const metrics = [
   { data_type: "float", from_contract: true, instance: "ssh", instance_count: 1, is_sampled: true, metric_type_id: "m1", metric_type_name: "cpu-load", required: false, unit: "percent", value: 12.5, sample_value: 12.5 },
+  { data_type: "float", from_contract: true, instance: "ssh", instance_count: 1, is_sampled: true, metric_type_id: "m2", metric_type_name: "packet-loss", required: false, unit: "ratio", value: 0.04, sample_value: 0.04 },
 ];
 
 function client() {
@@ -152,8 +153,11 @@ describe("EndpointDetail", () => {
     const row = screen.getByTestId("poll-row");
     expect(row.textContent).toMatch(/status/);
     expect(row.textContent).toMatch(/every 30s/);
-    expect(row.textContent).toMatch(/read 1 of 1 values/);
+    expect(row.textContent).toMatch(/read 2 of 2 values/);
     expect(row.textContent).toMatch(/cpu-load 12\.5 percent/);
+    // A ratio reads as a percent, through the one formatter (#3089, #3096).
+    expect(row.textContent).toMatch(/packet-loss 4%/);
+    expect(row.textContent).not.toMatch(/0\.04/);
     expect(screen.getByTestId("poll-test")).toBeTruthy();
   });
 

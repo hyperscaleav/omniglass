@@ -329,8 +329,9 @@ func instancePresence(rows []string) string {
 // blocks go with its series (their cascade): an instance that ended is
 // history the raw and property windows have already outlived. It never
 // drops a row while another table of the same endpoint still holds the
-// instance unended. It drops the row's observed property rows, its metric
-// series, and the row, and returns the rows dropped.
+// instance unended. It drops the row's observed property rows and their
+// observed stamps (#3091), its metric series, and the row, and returns the
+// rows dropped.
 func (p *PG) PruneEndedInstances(ctx context.Context, before time.Time, limit int) (int64, error) {
 	if limit <= 0 {
 		return 0, fmt.Errorf("storage: prune ended instances: limit %d, want at least 1", limit)
@@ -355,6 +356,9 @@ func (p *PG) PruneEndedInstances(ctx context.Context, before time.Time, limit in
 		props as (
 			delete from property x using gone g
 			where x.component_id = g.component and x.instance = g.instance and x.source = g.source and x.provenance = 'observed'),
+		stamps as (
+			delete from property_observed o using gone g
+			where o.component_id = g.component and o.instance = g.instance and o.observer = g.source and o.provenance = 'observed'),
 		series as (
 			delete from metric_series s using gone g
 			where s.owner_id = g.component and s.instance = g.instance and s.source = g.source and s.provenance = 'observed')
@@ -420,6 +424,9 @@ func pruneDeletedEndpointInstances(ctx context.Context, tx pgx.Tx, before time.T
 		props as (
 			delete from property x using gone g
 			where x.component_id = g.component_id and x.instance = g.instance and x.source = g.source and x.provenance = 'observed'),
+		stamps as (
+			delete from property_observed o using gone g
+			where o.component_id = g.component_id and o.instance = g.instance and o.observer = g.source and o.provenance = 'observed'),
 		series as (
 			delete from metric_series s using gone g
 			where s.owner_id = g.component_id and s.instance = g.instance and s.source = g.source and s.provenance = 'observed')

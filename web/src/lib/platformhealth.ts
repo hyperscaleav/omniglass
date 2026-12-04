@@ -21,6 +21,7 @@ import { outpostStatus, type Outpost, type OutpostStatus } from "./outposts";
 import { durationText } from "./timeline";
 import { describeError } from "./format";
 import { humanSize } from "./files";
+import { valueWords } from "./value_format";
 import { foldMetricBuckets, type ViewBinding, type ViewResult, type ViewTail } from "./binding";
 import type { ChartBucket } from "./chart";
 
@@ -241,11 +242,10 @@ export function sortDevices(devices: PlatformSimDevice[] | null | undefined): Pl
 // The delivery model's kind order (delivery.Kinds on the server).
 export const PIPELINE_KINDS: PipelineKind[] = ["metric", "property", "event", "log"];
 
-// lossPercent is a ratio as a percent with two significant figures, so a
+// lossPercent is a ratio as a percent through the shared formatter, so a
 // small loss (0.0002) reads 0.02% and is never rounded to a healthy 0.
 export function lossPercent(r: number): string {
-  if (r === 0) return "0%";
-  return `${Number((r * 100).toPrecision(2))}%`;
+  return valueWords(r, "ratio");
 }
 
 // lossTinted is the one tint rule: a ratio above 0 draws the eye, 0 and an

@@ -1,5 +1,6 @@
 import { api } from "../api/client";
 import type { EventBody } from "../api/api.gen";
+import { rangeKey, rangeQuery, type TimeRange } from "./time_range";
 
 // The events data layer: a thin typed wrapper over the generated client for a
 // component's recent events. Where reachability samples a value on a cadence (a
@@ -14,14 +15,16 @@ export type ComponentEvent = EventBody;
 export type ComponentEvents = { component: string; events: ComponentEvent[] };
 
 // EventFilter is the read's narrowing (#2437): the event type's name, the
-// transport, and a substring of the message, each empty for all.
-export type EventFilter = { key?: string; source?: string; q?: string };
+// transport, and a substring of the message, each empty for all, and the page's time
+// range (#2750), the last 24 hours when absent.
+export type EventFilter = { key?: string; source?: string; q?: string; range?: TimeRange };
 
-export const EVENTS_KEY = (name: string, f: EventFilter = {}) => ["events", name, f.key ?? "", f.source ?? "", f.q ?? ""] as const;
+export const EVENTS_KEY = (name: string, f: EventFilter = {}) => ["events", name, f.key ?? "", f.source ?? "", f.q ?? "", rangeKey(f.range)] as const;
 
 // eventQuery renders a filter as the read's query parameters, leaving out what is empty.
-export function eventQuery(f: EventFilter = {}): EventFilter {
-  const q: EventFilter = {};
+export function eventQuery(f: EventFilter = {}, now: number = Date.now()): { key?: string; source?: string; q?: string; since?: string; until?: string } {
+  const q: { key?: string; source?: string; q?: string; since?: string; until?: string } = {};
+  if (f.range) Object.assign(q, rangeQuery(f.range, now));
   if (f.key) q.key = f.key;
   if (f.source) q.source = f.source;
   if (f.q) q.q = f.q;

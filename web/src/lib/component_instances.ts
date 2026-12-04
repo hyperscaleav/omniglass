@@ -1,5 +1,5 @@
-// A component's instances, key by key (#2889, ADR-2877): the read the
-// instance tables on its page draw. An instance is one value of a key on the
+// A component's instances, key by key (#2889, ADR-2877): the read its
+// Telemetry list draws a key's instances from (#3093). An instance is one value of a key on the
 // component (an outlet, a port, a channel: one row of a table its endpoint
 // reads); a row a complete read no longer sees is missing until it returns or
 // its table's expiry ends it. The server lists live and missing instances and
@@ -8,7 +8,6 @@ import { api } from "../api/client";
 import type { KeyInstanceBody, KeyInstancesBody } from "../api/api.gen";
 import type { ChartSample } from "./chart";
 import { fmtClock, fmtTime } from "./format";
-import { vitalValueText } from "./component_leaf";
 
 export type ComponentKeyInstances = KeyInstancesBody;
 export type ComponentInstance = KeyInstanceBody;
@@ -44,16 +43,6 @@ export async function removeInstance(component: string, instance: string, reads?
   if (other) throw other.error;
 }
 
-// expiryWords is a table's expiry as a reader says it: "7 days", "1 day",
-// "36 hours", "90 minutes". Whole days when it is whole days, else whole
-// hours, else minutes.
-export function expiryWords(seconds: number): string {
-  const unit = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-  if (seconds >= 86400 && seconds % 86400 === 0) return unit(seconds / 86400, "day");
-  if (seconds >= 3600 && seconds % 3600 === 0) return unit(seconds / 3600, "hour");
-  return unit(Math.max(1, Math.round(seconds / 60)), "minute");
-}
-
 // whenWords is an instant on the row: its time of day when it is today, else
 // its day and time, so "since 14:02" reads short and an older one says the day.
 export function whenWords(iso: string, now: number): string {
@@ -72,29 +61,16 @@ export function missingWords(i: Pick<ComponentInstance, "presence" | "missing_si
   return i.ends_at ? `${since} Leaves the list ${fmtTime(i.ends_at)} unless it returns.` : since;
 }
 
-// instanceValueText is how an instance's value reads in its row: a metric's
-// number as the vitals print it, a property's text as it is.
-export function instanceValueText(value: unknown): string {
-  if (value === null || value === undefined) return "";
-  return typeof value === "number" ? vitalValueText(value) : typeof value === "string" ? value : JSON.stringify(value);
-}
-
-// staleTables are a key's tables whose reads are failing: their rows are as
-// the last complete read left them, none made missing by the failure.
-export function staleTables(k: Pick<ComponentKeyInstances, "tables">) {
-  return (k.tables ?? []).filter((t) => !!t.stale_since);
-}
-
-// tableKeys are the keys a component's page draws as instance tables: those
+// tableKeys are the keys a component's page lists by a table's instances: those
 // read from a table or declared with static instances (the architect's
-// ruling of 2026-11-29 on #2889). A probe key's per-endpoint instances stay
-// in Vitals, spread by endpoint (#1020), whatever a read lists.
+// ruling of 2026-11-29 on #2889). A probe key's per-endpoint instances are
+// spread by endpoint from the metrics read (#1020), whatever this read lists.
 export function tableKeys(keys: ComponentKeyInstances[] | undefined): ComponentKeyInstances[] {
   return (keys ?? []).filter((k) => k.table || k.static);
 }
 
-// instanceTableKeys is every key the component's page draws as an instance
-// table, so its vitals and its facts do not show the key a second time.
+// instanceTableKeys is every key the component's page lists by a table's
+// instances, so its facts and its charts do not show the key a second time.
 export function instanceTableKeys(keys: ComponentKeyInstances[] | undefined): Set<string> {
   return new Set(tableKeys(keys).map((k) => k.key));
 }

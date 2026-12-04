@@ -11,7 +11,6 @@ import { REACHABILITY_KEY, type Reachability } from "../lib/reachability";
 import { componentAlarmsReadKey } from "../lib/alarms";
 import { effectivePropertiesKey } from "../lib/component_properties";
 import { effectiveMetricsKey } from "../lib/component_metrics";
-import { metricBucketsKey } from "../lib/series";
 import { outpostKey, type Outpost } from "../lib/outposts";
 import { PRODUCTS_KEY } from "../lib/products";
 import { LOCATIONS_KEY } from "../lib/locations";
@@ -24,7 +23,6 @@ import { EVENTS_KEY } from "../lib/events";
 import { ENDPOINTS_KEY } from "../lib/endpoints";
 import { DRIVERS_KEY } from "../lib/drivers";
 import { uuidFor } from "../lib/testids";
-import { LOGS_KEY } from "../lib/logs";
 import { seedSeverityLevels } from "../lib/testseverity";
 import { tipOf } from "../test-tip";
 import { pageHeader } from "../lib/handover";
@@ -129,10 +127,12 @@ function mount(path = `/web/components/${uuidFor("cf-c-bar")}`, memberships?: un
 
 afterEach(cleanup);
 
+const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+
 describe("the component leaf", () => {
-  // The Timeline view (#2425): the overlay and the metrics grid on one cursor,
-  // under the page's one time range.
-  it("offers a Timeline view with the time range, the overlay and the metrics on it", () => {
+  // The Timeline view (#2425, #3096): the overlay alone, under the page's one
+  // time range.
+  it("offers a Timeline view with the time range and the overlay", () => {
     mount(`/web/components/${uuidFor("cf-c-bar")}?tab=timeline`);
     expect(screen.getByRole("tab", { name: "Timeline" })).toBeTruthy();
     expect(screen.getByTestId("timeline-overlay")).toBeTruthy();
@@ -381,91 +381,106 @@ describe("the leaf's dispatch facts (#786)", () => {
     expect(within(card).queryByText(/mac-address/)).toBeNull();
   });
 
-  it("vitals list the effective metrics that carry a value, marking the live series", () => {
-    mount();
-    const card = screen.getByTestId("leaf-vitals");
-    expect(within(card).getByText("RTT avg")).toBeTruthy();
-    expect(within(card).getByText("6.1")).toBeTruthy();
+  // #3093: the values Vitals listed are on the Telemetry tab, one row each.
+  it("lists the effective metrics that carry a value on Telemetry", async () => {
+    mount(`/web/components/${uuidFor("cf-c-bar")}?tab=telemetry`);
+    const row = await screen.findByTestId("key-row-icmp-rtt-avg");
+    expect(within(row).getByText("RTT avg")).toBeTruthy();
+    expect(within(row).getByTestId("value").textContent).toBe("6.1");
+    expect(screen.queryByTestId("leaf-vitals")).toBeNull();
   });
 
-  // #2424: the component page charts what Vitals lists, over the page's
-  // range (the address's ?range), one card per effective metric.
-  it("charts every effective metric in the metrics grid over the page's range", async () => {
-    mount(`/web/components/${uuidFor("cf-c-bar")}?range=1h`);
-    const t = new Date(Date.now() - 10 * 60_000).toISOString();
-    leafClient!.setQueryData([...metricBucketsKey("components", uuidFor("cf-c-bar"), "icmp-rtt-avg", 1, 60)], {
-      coveredFrom: null,
-      buckets: [{ ts: t, count: 2, min: 5.9, max: 6.3, avg: 6.1, last: 6.1 }],
-    });
-    const grid = await screen.findByTestId("metrics-grid");
-    expect(within(grid).getByText("Last 1 hour")).toBeTruthy();
-    const card = within(grid).getByTestId("metric-card-icmp-rtt-avg");
-    expect(await within(card).findByTestId("timeseries-chart")).toBeTruthy();
-  });
-
-  it("the range picker on the tab rail re-reads the metrics grid over the picked range", async () => {
-    mount();
-    expect(await screen.findByTestId("metrics-grid")).toBeTruthy();
+  // #2424, moved by #3093, folded into the overlay by #3096: the Timeline lays
+  // the metrics on its own axis over the page's range (the address's ?range),
+  // with no grid of cards below it; Overview charts nothing.
+  it("draws no metrics grid under the Timeline overlay, and the picker moves the page's range", async () => {
+    mount(`/web/components/${uuidFor("cf-c-bar")}?tab=timeline&range=1h`);
+    expect(await screen.findByTestId("timeline-overlay")).toBeTruthy();
+    expect(screen.queryByTestId("metrics-grid")).toBeNull();
     fireEvent.click(screen.getByTestId("time-range-trigger"));
     fireEvent.click(await screen.findByTestId("time-range-preset-7d"));
     await waitFor(() => expect(window.location.search).toContain("range=7d"));
-    await waitFor(() => expect(within(screen.getByTestId("metrics-grid")).getByText("Last 7 days")).toBeTruthy());
-    await waitFor(() => expect(leafClient!.getQueryCache().find({ queryKey: [...metricBucketsKey("components", uuidFor("cf-c-bar"), "icmp-rtt-avg", 168, 3600)] })).toBeTruthy());
+    expect(screen.queryByTestId("metrics-grid")).toBeNull();
   });
 
-  // #2432: a vitals row offers "Alarm on this", which opens the new-rule form
-  // reading that metric on this component.
-  it("a vitals row links to a new rule reading that metric on this component", () => {
+  it("charts nothing on Overview", async () => {
+    mount();
+    await screen.findByTestId("leaf-identity");
+    expect(screen.queryByTestId("metrics-grid")).toBeNull();
+  });
+
+  // #2432: a value's ⋯ menu offers "Alarm on this", which opens the new-rule
+  // form reading that metric on this component.
+  it("a Telemetry row's Alarm on this opens a new rule reading that metric on this component", async () => {
     const admin: Me = { ...me, fleet_permissions: [">"], grants: [{ role: "owner", scope_kind: "all" }] };
-    mount(undefined, undefined, undefined, admin, undefined, {
+    mount(`/web/components/${uuidFor("cf-c-bar")}?tab=telemetry`, undefined, undefined, admin, undefined, {
       metrics: [{ metric_type_name: "uptime", label: "Uptime", data_type: "float", unit: "s", value: 306, is_sampled: true, from_contract: false, required: false }],
     });
-    const link = within(screen.getByTestId("vital-uptime")).getByRole("link", { name: "Alarm on Uptime" });
-    expect(link.getAttribute("href")).toBe(`/web/event-rules?new=1&reads=uptime&component=${uuidFor("cf-c-bar")}`);
+    fireEvent.keyDown(within(await screen.findByTestId("key-row-uptime")).getByTestId("row-menu"), { key: "Enter" });
+    const item = await screen.findByRole("menuitem", { name: "Alarm on this" });
+    item.focus();
+    fireEvent.keyDown(item, { key: "Enter" });
+    await waitFor(() => expect(`${window.location.pathname}${window.location.search}`).toBe(`/web/event-rules?new=1&reads=uptime&component=${uuidFor("cf-c-bar")}`));
   });
 
-  // #1550: a metric's unit rides after its value in the muted style, and a
-  // float is rounded to a sane precision with the raw value in the title.
-  it("a vitals value carries its unit, rounded, with the raw value in the title", async () => {
-    mount(undefined, undefined, undefined, undefined, undefined, {
+  // #1550: a metric's unit rides after its name and its value in the muted
+  // style, and a float is rounded to a sane precision with the raw value one
+  // hover or focus away.
+  it("a Telemetry value carries its unit, rounded, with the raw value in its tooltip", async () => {
+    mount(`/web/components/${uuidFor("cf-c-bar")}?tab=telemetry`, undefined, undefined, undefined, undefined, {
       metrics: [
         { metric_type_name: "uptime", label: "Uptime", data_type: "float", unit: "s", value: 306, is_sampled: true, from_contract: false, required: false },
         { metric_type_name: "poll-duration", label: "Poll Duration", data_type: "float", unit: "ms", value: 0.1527895, is_sampled: true, from_contract: false, required: false },
         { metric_type_name: "icmp-rtt-avg", label: "RTT avg", data_type: "float", value: 6.1, is_sampled: true, from_contract: false, required: false },
       ],
     });
-    expect(screen.getByTestId("vital-uptime").textContent).toContain("306 s");
-    const poll = screen.getByTestId("vital-poll-duration");
-    expect(poll.textContent).toContain("0.15 ms");
-    expect(poll.textContent).not.toContain("0.1527895");
-    expect(await tipOf(poll.querySelector("[tabindex]"))).toBe("0.1527895");
-    // A type with no unit reads as a bare number, as before.
-    expect(screen.getByTestId("vital-icmp-rtt-avg").textContent).toContain("6.1");
-    expect(screen.getByTestId("vital-icmp-rtt-avg").querySelector('[data-testid="vital-unit"]')).toBeNull();
+    expect(within(await screen.findByTestId("key-row-uptime")).getByTestId("value").textContent).toBe("306s");
+    const poll = within(screen.getByTestId("key-row-poll-duration")).getByTestId("value");
+    expect(poll.textContent).toBe("0.15ms");
+    expect(await tipOf(within(poll).getByTestId("value-raw"))).toBe("0.1527895");
+    // A type with no unit reads as a bare number, with no raw value to show.
+    const rtt = screen.getByTestId("key-row-icmp-rtt-avg");
+    expect(within(rtt).getByTestId("value").textContent).toBe("6.1");
+    expect(within(rtt).queryByTestId("name-unit")).toBeNull();
+    expect(within(rtt).queryByTestId("value-raw")).toBeNull();
   });
 
-  // #1379: a vitals row reads as one line. The label is the card's text and
-  // the value smaller monospace; a grid row stretches its cells and starts
-  // each at the top, which lifts the value above its label, so the grid
-  // aligns every row on its first baseline instead.
-  it("a vitals value shares its label's baseline", () => {
-    mount();
-    const list = screen.getByTestId("leaf-vitals").querySelector("dl");
-    expect(list?.classList.contains("items-baseline")).toBe(true);
+  // #3089: a ratio reads as a percent, as the metrics grid card does, with
+  // the raw value in its tooltip.
+  it("a ratio reads as a percent on Telemetry", async () => {
+    mount(`/web/components/${uuidFor("cf-c-bar")}?tab=telemetry`, undefined, undefined, undefined, undefined, {
+      metrics: [{ metric_type_name: "packet-loss-ratio", label: "Packet Loss", data_type: "float", unit: "ratio", value: 0.04, is_sampled: true, from_contract: false, required: false }],
+    });
+    const row = await screen.findByTestId("key-row-packet-loss-ratio");
+    expect(within(row).getByTestId("value").textContent).toBe("4%");
+    expect(within(row).getByTestId("name-unit").textContent).toBe("%");
+    expect(row.textContent).not.toContain("ratio");
+    expect(await tipOf(within(row).getByTestId("value-raw"))).toBe("0.04");
   });
 
-  // The same rows in the identity card above it: a monospace driver or
-  // model number beside the card's text label (#1379's review).
+  // #1379's alignment, in a table now: every value sits in the one Value
+  // column, whatever its row's name, kind or unit.
+  it("every Telemetry value sits in the one Value column", async () => {
+    mount(`/web/components/${uuidFor("cf-c-bar")}?tab=telemetry`);
+    await screen.findByTestId("key-row-icmp-rtt-avg");
+    const col = [...screen.getAllByRole("columnheader")].findIndex((h) => h.textContent === "Value");
+    for (const row of screen.getAllByTestId(/^key-row-/)) {
+      const cell = row.children[col];
+      expect(cell.querySelector("[data-testid=value], [data-testid=chip-strip]")).toBeTruthy();
+    }
+  });
+
+  // The same rows in the identity card: a monospace driver or model number
+  // beside the card's text label (#1379's review).
   it("an identity value shares its label's baseline", () => {
     mount();
     const list = screen.getByTestId("leaf-identity").querySelector("dl");
     expect(list?.classList.contains("items-baseline")).toBe(true);
   });
 
-  // #1020: a metric two endpoints collect shows the newest sample, and its
-  // row says which endpoint that is and of how many, with a tooltip saying
-  // why, and opens to each endpoint's latest. A single-instance metric reads
-  // as it always did.
+  // #1020: a metric two endpoints collect is listed by each endpoint's
+  // latest, the row naming how many and every one a hover away; a
+  // single-instance metric reads as one value.
   const spreadMetrics = (connect: number) => [
     {
       metric_type_name: "tcp-connect-time", label: "TCP Connect Time", data_type: "float", value: connect, is_sampled: true, from_contract: false, required: false,
@@ -475,43 +490,32 @@ describe("the leaf's dispatch facts (#786)", () => {
     { metric_type_name: "icmp-rtt-avg", label: "ICMP RTT (avg)", data_type: "float", value: 1, is_sampled: true, from_contract: false, required: false, instance: "icmp", instance_count: 1 },
   ];
 
-  it("a metric two endpoints collect names the endpoint it shows and the count, and opens to each", () => {
-    mount(undefined, undefined, bar, me, undefined, { metrics: spreadMetrics(4.8) });
-    const card = screen.getByTestId("leaf-vitals");
-    const toggle = within(card).getByRole("button", { name: /latest of 2 endpoints \(tcp\)/ });
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    // The single-instance metric carries no caption.
-    expect(within(screen.getByTestId("vital-spread-icmp-rtt-avg")).queryByText(/latest of/)).toBeNull();
-    expect(within(card).getAllByText(/latest of/)).toHaveLength(1);
-    expect(screen.queryByTestId("vital-instances-tcp-connect-time")).toBeNull();
-
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    const list = screen.getByTestId("vital-instances-tcp-connect-time");
-    expect(toggle.getAttribute("aria-controls")).toBe(list.id);
-    const lines = within(list).getAllByRole("listitem").map((li) => li.textContent ?? "");
-    expect(lines).toHaveLength(2);
-    expect(lines[0]).toContain("tcp");
-    expect(lines[0]).toContain("4.8");
-    expect(lines[1]).toContain("http");
-    expect(lines[1]).toContain("2.2");
+  it("a metric two endpoints collect lists each endpoint's latest", async () => {
+    mount(`/web/components/${uuidFor("cf-c-bar")}?tab=telemetry`, undefined, bar, me, undefined, { metrics: spreadMetrics(4.8) });
+    const row = await screen.findByTestId("key-row-tcp-connect-time");
+    expect(within(row).getByTestId("instance-tag").textContent).toBe("2 endpoints");
+    expect(within(row).getAllByTestId(/^chip-face-/).map((c) => c.textContent)).toEqual(["http2.2", "tcp4.8"]);
+    // The single-instance metric is one value.
+    expect(within(screen.getByTestId("key-row-icmp-rtt-avg")).queryByTestId("instance-tag")).toBeNull();
+    fireEvent.click(within(row).getByRole("button", { name: /^Expand TCP Connect Time/ }));
+    expect(screen.getAllByTestId(/^sub-row-tcp-connect-time-/).map((r) => r.textContent?.slice(0, 12))).toEqual(["Endpoint htt", "Endpoint tcp"]);
   });
 
-  it("the open row survives a poll that brings new values", async () => {
-    mount(undefined, undefined, bar, me, undefined, { metrics: spreadMetrics(4.8) });
-    fireEvent.click(within(screen.getByTestId("leaf-vitals")).getByRole("button", { name: /latest of 2 endpoints/ }));
+  it("the open endpoint list survives a poll that brings new values", async () => {
+    mount(`/web/components/${uuidFor("cf-c-bar")}?tab=telemetry`, undefined, bar, me, undefined, { metrics: spreadMetrics(4.8) });
+    const row = await screen.findByTestId("key-row-tcp-connect-time");
+    fireEvent.click(within(row).getByRole("button", { name: /^Expand TCP Connect Time/ }));
     leafClient!.setQueryData([...effectiveMetricsKey(uuidFor("cf-c-bar"))], spreadMetrics(5.1));
-    await waitFor(() => expect(screen.getByTestId("vital-tcp-connect-time").textContent).toContain("5.1"));
-    const list = screen.getByTestId("vital-instances-tcp-connect-time");
-    expect(list.textContent).toContain("5.1");
+    await waitFor(() => expect(within(screen.getByTestId("sub-row-tcp-connect-time-tcp")).getByTestId("value").textContent).toBe("5.1"));
+    expect(screen.getByTestId("key-row-tcp-connect-time")).toBe(row);
+    expect(within(row).getByTestId("key-expand").getAttribute("aria-expanded")).toBe("true");
   });
 
-  it("the caption's tooltip says why the row shows one endpoint's value", async () => {
-    mount(undefined, undefined, bar, me, undefined, { metrics: spreadMetrics(4.8) });
-    const tip = within(screen.getByTestId("vital-spread-tcp-connect-time")).getByRole("button", { name: /More about/ });
-    fireEvent.keyDown(document.body, { key: "Tab" });
-    tip.focus();
-    expect(await screen.findByText(/newest sample across them/)).toBeTruthy();
+  it("the chips' popover names each endpoint and its value", async () => {
+    mount(`/web/components/${uuidFor("cf-c-bar")}?tab=telemetry`, undefined, bar, me, undefined, { metrics: spreadMetrics(4.8) });
+    fireEvent.click(within(await screen.findByTestId("key-row-tcp-connect-time")).getByTestId("chip-strip"));
+    const pop = await screen.findByTestId("chip-popover");
+    expect(within(pop).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["TCP Connect Time, Endpoint http: 2.2", "TCP Connect Time, Endpoint tcp: 4.8"]);
   });
 
   it("the collection card shows each endpoint's ladder, bottom up", () => {
@@ -620,25 +624,36 @@ describe("endpoints live on the leaf configure (#800)", () => {
 });
 
 describe("the miss face (#800)", () => {
-  // What it was told (#1155): the Activity tab carries the commands above the
-  // events, for a caller who may read them, and opens the one an issue's
-  // toast asks for.
-  it("carries its commands on Activity, opening the one asked for", async () => {
-    const cmd = {
+  // What it was told (#1155): the Timeline's commands lane carries them, for
+  // a caller who may read them, and opens the one an issue's toast asks for,
+  // whose link still says activity (it lands on the Timeline).
+  const settled = () =>
+    ({
       id: 12, component: "videobar-1", component_id: uuidFor("cf-c-bar"), command_type: "set-volume", intended: 42,
       target_kind: "metric", target: "volume", status: "settled", phase: "settled", settle_mode: "reply", settled_by: "reply",
       reason: "the reply carried 42, the intended value", reply: '{"type":"result","value":42}', settle_window_seconds: 15,
       deadline: iso(0), issued_at: iso(15), settled_at: iso(14), issuer: "root", issuer_id: "u-root",
-    } as unknown as Command;
-    mount(`/web/components/${uuidFor("cf-c-bar")}?tab=activity&command=12`, undefined, bar, me, undefined, { commands: [cmd] });
-    const panel = await screen.findByTestId("commands-panel");
-    await waitFor(() => expect(within(panel).getByTestId("command-reply").textContent).toBe('{"type":"result","value":42}'));
-    expect(within(screen.getByTestId("activity-tab")).getByText("Events")).toBeTruthy();
+    }) as unknown as Command;
+  const stubCommands = (cmds: Command[]) =>
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = new URL((input instanceof Request ? input : new Request(String(input))).url);
+      return json(url.pathname.endsWith("/commands") ? { commands: cmds } : url.pathname.endsWith("/health") ? { health: "healthy", transitions: [] } : {});
+    });
+
+  it("carries its commands on the Timeline, opening the one an Activity address asks for", async () => {
+    stubCommands([settled()]);
+    mount(`/web/components/${uuidFor("cf-c-bar")}?tab=activity&command=12`, undefined, bar, me);
+    const item = await screen.findByTestId("command-12");
+    await waitFor(() => expect(within(item).getByTestId("command-reply").textContent).toBe('{"type":"result","value":42}'));
+    expect(within(screen.getByTestId("timeline-tab")).getByTestId("timeline-overlay")).toBeTruthy();
   });
 
-  it("carries no commands for a caller who may not read them", () => {
+  it("reads no commands for a caller who may not read them, and the lane says why", async () => {
+    const spy = stubCommands([settled()]);
     mount(`/web/components/${uuidFor("cf-c-bar")}?tab=activity`, undefined, bar, { ...me, permissions: ["component:read", "event:read", "location:read", "system:read", "product:read"] });
-    expect(screen.queryByTestId("commands-panel")).toBeNull();
+    expect((await screen.findByTestId("timeline-commands-row")).textContent).toContain("needs command:read");
+    expect(spy.mock.calls.some((c) => new URL((c[0] as Request).url).pathname.endsWith("/commands"))).toBe(false);
+    expect(screen.queryByRole("button", { name: "Issue a command" })).toBeNull();
   });
 
   it("an address matching no component renders the explicit miss, not a silent fallback", async () => {
@@ -732,7 +747,6 @@ describe("the component leaf refreshes (#934)", () => {
     vi.restoreAllMocks();
   });
 
-  const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
 
   it("polls its reachability, properties, vitals, alarms and health, one request per read", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
@@ -767,7 +781,6 @@ describe("the component leaf refreshes (#934)", () => {
     mount();
     // Before the poll: the stale sample, no Uptime, the old alarm.
     expect(screen.getByTestId("collection-ssh").textContent).toContain("check the component or the path");
-    expect(screen.getByTestId("leaf-vitals").textContent).not.toContain("Uptime");
     expect(screen.getByTestId("leaf-identity").textContent).toContain("2.1.4");
 
     await vi.advanceTimersByTimeAsync(10_000);
@@ -781,7 +794,6 @@ describe("the component leaf refreshes (#934)", () => {
     expect(input?.nextElementSibling?.textContent).toBe("hdmi1");
 
     expect(screen.getByTestId("collection-ssh").textContent).toBe("collecting");
-    expect(screen.getByTestId("leaf-vitals").textContent).toContain("Uptime");
     expect(screen.getByTestId("leaf-alarms").textContent).toContain("Reachability lost");
     // The health is the component's own, off its alarms read.
     expect(screen.getByTestId("leaf-header").textContent).toContain("degraded");
@@ -794,6 +806,10 @@ describe("the component leaf refreshes (#934)", () => {
     // Nothing the tab polls grows with the fleet: no fleet view, no outpost list.
     expect(count("/views/fleet")).toBe(0);
     expect(count("/outposts")).toBe(0);
+    // The polled metric lands on Telemetry, which reads the same cache.
+    fireEvent.click(screen.getByRole("tab", { name: "Telemetry" }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(within(screen.getByTestId("key-row-uptime")).getByTestId("value").textContent).toBe("77");
   });
 
   // #2006: a name address redirects to the uuid; the reads keyed on the
@@ -847,20 +863,31 @@ describe("the component leaf refreshes (#934)", () => {
   });
 });
 
-// The Activity tab carries the component's own words beside its occurrences
-// (#1145): its events, then its log lines, with the log filters.
+// The Timeline carries the component's own words beside its occurrences
+// (#1145; Activity's until #3093): its events and its log lines are lanes on
+// the overlay, each mark opening the rows it stands for (#3096).
 describe("the leaf's activity", () => {
-  it("shows the component's events and its log lines, filterable", async () => {
+  it("lays the component's events and its log lines on the Timeline, a mark opening each", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input instanceof Request ? input : new Request(String(input));
+      const url = new URL(req.url);
+      if (url.pathname.endsWith("/views:run")) {
+        const b = (await req.clone().json()).bindings[0];
+        const result: Record<string, unknown> = { covered_from: b.from, cursor: "b", entities: [], from: b.from, to: b.to };
+        if (b.primitive === "event") result.events = [{ ts: iso(30), key: "call-started", message: "Call started", provenance: "observed", origin: "caught", entity: "videobar-1" }];
+        if (b.primitive === "log") result.logs = [{ ts: iso(20), source: "https", severity: "warning", message: "uplink degraded", instance: "https", entity: "videobar-1" }];
+        return json({ cursor: "b", now: new Date().toISOString(), results: [result] });
+      }
+      return json(url.pathname.endsWith("/health") ? { health: "healthy", transitions: [] } : {});
+    });
     mount(`/web/components/${uuidFor("cf-c-bar")}?tab=activity`);
-    leafClient!.setQueryData([...EVENTS_KEY(uuidFor("cf-c-bar"))], { component: "videobar-1", events: [
-      { ts: iso(30), key: "call-started", message: "Call started", provenance: "observed", origin: "caught", attributes: { call_id: "c9001" } },
-    ] });
-    leafClient!.setQueryData([...LOGS_KEY(uuidFor("cf-c-bar"))], { component: "videobar-1", sources: ["https"], logs: [
-      { ts: iso(20), source: "https", severity: "warning", message: "uplink degraded", instance: "https" },
-    ] });
-    const tab = await screen.findByTestId("activity-tab");
-    expect(await within(tab).findByText("Call started")).toBeTruthy();
-    expect(await within(tab).findByText("uplink degraded")).toBeTruthy();
-    expect(within(tab).getByLabelText("Severity at least")).toBeTruthy();
+    const events = await screen.findByTestId("timeline-events-row");
+    await waitFor(() => expect(events.querySelector("[role=button]")).toBeTruthy());
+    fireEvent.click(events.querySelector("[role=button]")!);
+    expect(await within(await screen.findByTestId("timeline-detail")).findByText("Call started")).toBeTruthy();
+    const logs = screen.getByTestId("timeline-logs-row");
+    await waitFor(() => expect(logs.querySelector("[role=button]")).toBeTruthy());
+    fireEvent.click(logs.querySelector("[role=button]")!);
+    expect(await within(screen.getByTestId("timeline-detail")).findByText("uplink degraded")).toBeTruthy();
   });
 });

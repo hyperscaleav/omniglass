@@ -1,12 +1,12 @@
 # Issue a command and follow it to settlement (#1155): the Bardeen room's
 # Kestrel bar (hq-mr75-1-video-bar-1) is simulated and collected over https by the shipped
 # kestrel-api driver, whose set-volume binding settles from the bar's reply.
-# Issuing from the bar's Activity tab raises a toast that follows the command
+# Issuing from the bar's Timeline tab (its Commands lane) raises a toast that follows the command
 # live (queued, awaiting its reply, settled) and opens its row, where the arc,
 # the reply and what carried it read in place. The room (hq-tower-9-01) holds
 # one system, so its address lands on that system.
 title: Issue a command and follow it
-description: Tell a video bar its volume from its Activity tab, watch the toast follow the command until the bar's reply settles it, and open the command to read its reply and timing.
+description: Tell a video bar its volume from its Timeline tab, watch the toast follow the command until the bar's reply settles it, and open the command to read its reply and timing.
 steps:
   - goto: /locations/hq-tower-9-01
     caption: The Bardeen room's system. Its video bar is collected by an outpost over https.
@@ -14,8 +14,8 @@ steps:
     caption: Open the video bar.
   - click: 'aside[data-blade] button[aria-label=Expand]'
     caption: Expand it to the component's view.
-  - click: { role: tab, name: Activity }
-    caption: Activity carries what the bar was told, above what it has been saying.
+  - click: { role: tab, name: Timeline }
+    caption: The Timeline's Commands lane carries what the bar was told, on the same axis as what it has been saying.
   - click: { role: button, name: Issue a command }
     caption: Issue a command. Only the commands its driver binds are offered, since only those reach it.
   - select: { target: 'form select', value: set-volume }

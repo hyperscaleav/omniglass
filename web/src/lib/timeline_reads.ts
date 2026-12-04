@@ -50,6 +50,9 @@ export async function alarmsOver(kind: TimelineKind, id: string, from: number, t
 
 export const COMMAND_CAP = 500;
 export const commandsOverKey = (component: string, from: number, to: number) => ["timeline-commands", component, from, to] as const;
+// Every window of one component's commands lane: what an issue invalidates, so
+// the lane shows the command the moment its toast opens it.
+export const commandsOverPrefix = (component: string) => ["timeline-commands", component] as const;
 
 export async function commandsOver(component: string, from: number, to: number): Promise<{ commands: Command[]; more: boolean }> {
   const res = await api.GET("/components/{name}/commands", {

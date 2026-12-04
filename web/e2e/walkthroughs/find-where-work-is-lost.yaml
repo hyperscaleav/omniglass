@@ -51,6 +51,6 @@ steps:
     caption: Open the outpost hop. Each outpost's own share is a row, one per site.
   - click: '[data-testid=pipeline-hop-detail] [data-testid=pipeline-component-edge-hq] a'
     caption: Follow the headquarters outpost's row to its platform component.
-  - wait: { selector: '[data-testid=vital-delivery-loss-ratio]' }
+  - wait: { selector: '[data-testid=key-row-delivery-loss-ratio]' }
     caption: The outpost's delivery series live on its component, one per kind, like any other metric.
     hold: 500

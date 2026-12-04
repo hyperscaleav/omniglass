@@ -257,16 +257,19 @@ export function ruleInputs(
   return { metrics: [...metrics], properties: [...properties] };
 }
 
-// changedPropertyKeys names the properties with a change inside the range, in
-// key order: the Properties lane's default.
-export function changedPropertyKeys(series: readonly { key: string; points?: readonly { ts: string }[] | null }[], r: TimeWindow): string[] {
+// changedPropertyKeys names the properties that changed inside the range, in
+// key order. A change is a value that differs from the one before it, so a
+// series' first observation (nothing carried in, nothing earlier) is never one,
+// and neither is a repeat of the value held. It reads the same bands every view
+// draws (propertyBands), so the Timeline, the Telemetry trends and the drawer
+// agree: changed means more than one band.
+export function changedPropertyKeys(
+  series: readonly { key: string; instance?: string; carried_in?: string | null; points?: readonly { ts: string; value: string }[] | null }[],
+  r: TimeWindow,
+  now: number = r.to,
+): string[] {
   const keys = new Set<string>();
-  for (const s of series) {
-    if ((s.points ?? []).some((p) => {
-      const t = ms(p.ts);
-      return t !== undefined && t > r.from && t <= r.to;
-    })) keys.add(s.key);
-  }
+  for (const s of series) if (propertyBands(s.points ?? [], s.carried_in, r, now).length > 1) keys.add(s.key);
   return [...keys].sort();
 }
 

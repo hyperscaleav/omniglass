@@ -235,6 +235,7 @@ var IdentityShapes = map[string]TableIdentity{
 	"webhook_token":             {Shape: ShapeIDOnly, Reason: "a webhook endpoint's token binding, keyed by the endpoint's uuid and found by the token's digest; nothing addresses it by name"},
 	"unclaimed_source":          {Shape: ShapeIDOnly, Reason: "a sender no endpoint claims, one row per listener host, transport and source address; read as a list, never addressed by name"},
 	"identity_binding":          {Shape: ShapeIDOnly, Reason: "a conduit's identity tied to its owner, addressed by its conduit, match key and value; nothing names it"},
+	"property_observed":         {Shape: ShapeIDOnly, Reason: "when a property series last observed its value (#3091), keyed by owner, type, instance, provenance and observer as the transition guard's series is; nothing addresses it by name"},
 	"table_read":                {Shape: ShapeIDOnly, Reason: "when a table an endpoint's poll reads was last read whole (#2886), keyed by the endpoint's uuid and its poll's function; nothing addresses it by name"},
 	"table_instance":            {Shape: ShapeIDOnly, Reason: "a row a table read has seen (#2886), keyed by its table and the instance the read named it; read by liveness, never addressed on its own"},
 	"deleted_endpoint_instance": {Shape: ShapeIDOnly, Reason: "an instance a deleted endpoint read (#2903), keyed by its component, instance and source until retention drops its series; nothing addresses it by name"},

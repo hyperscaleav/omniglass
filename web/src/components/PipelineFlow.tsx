@@ -176,7 +176,7 @@ function HopDetail(props: { hop: PlatformPipelineHop; pipeline: PlatformPipeline
           <KeyedFor each={props.hop.by_component} by={(c) => c.component} fallback={<li class="text-xs text-faint">No component has recorded this hop yet.</li>}>
             {(c) => (
               <li data-testid={`pipeline-component-${c().name}`} class="flex flex-wrap items-baseline justify-between gap-2">
-                <Tooltip as={A} href={`/components/${c().component}`} class="font-medium hover:underline" content="Open the component, where each delivery series lives">{c().name}</Tooltip>
+                <Tooltip as={A} href={`/components/${c().component}?tab=telemetry`} class="font-medium hover:underline" content="Open the component, where each delivery series lives">{c().name}</Tooltip>
                 <Figures figure={componentFigure(c(), props.kind)} />
               </li>
             )}

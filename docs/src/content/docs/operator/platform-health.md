@@ -35,7 +35,7 @@ screenshots:
     alt: "Platform health with the server's section open on its Requests, Ingest, Queues and Retention panels, each row a key's last hour as a sparkline beside its current figure, the Requests panel ranking the slowest routes of the newest window."
     steps:
       - action: wait
-        selector: "[data-testid=server-panel-requests] tr[data-testid=panel-row-http-request-duration-max][aria-expanded]"
+        selector: "[data-testid=server-panel-requests] tr[data-testid=panel-row-http-request-duration-max]:has(button[aria-expanded])"
         timeout: 150000
     mask:
       - "[data-testid=platform-version] >> xpath=ancestor::div[3]"
@@ -51,7 +51,7 @@ screenshots:
     alt: "The Requests panel scrolled to its database rows: Pool In Use against the pool's size, Pool Waits against Pool Acquires with Pool Wait Time beside them, then Database Connections Held against the database's limit, Idle In Transaction against those held, and the Oldest Transaction age under them."
     steps:
       - action: wait
-        selector: "[data-testid=server-panel-requests] tr[data-testid=panel-row-http-request-duration-max][aria-expanded]"
+        selector: "[data-testid=server-panel-requests] tr[data-testid=panel-row-http-request-duration-max]:has(button[aria-expanded])"
         timeout: 150000
       - action: hover
         selector: "[data-testid=panel-row-db-transaction-oldest-age] td:last-child"
@@ -109,7 +109,7 @@ screenshots:
     path: /web/platform?open=pipeline,server-server
     steps:
       - action: wait
-        selector: "[data-testid=server-panel-requests] tr[data-testid=panel-row-http-request-duration-max][aria-expanded]"
+        selector: "[data-testid=server-panel-requests] tr[data-testid=panel-row-http-request-duration-max]:has(button[aria-expanded])"
         timeout: 150000
       - action: click
         selector: "[data-testid=pipeline-hop-ingest]"

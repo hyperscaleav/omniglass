@@ -31,7 +31,6 @@ import { clickDelete } from "./configure.testkit";
 import { answerConfirms, resetAnswers } from "../lib/confirm.testkit";
 import { api } from "../api/client";
 import { componentInstancesKey, type ComponentKeyInstances } from "../lib/component_instances";
-import { metricSeriesKey, propertySeriesKey } from "../lib/series";
 
 // ComponentDetail (#2423): the component page and the component blade render
 // ONE body, so a blade shows every section, tab and action its page shows.
@@ -122,7 +121,7 @@ const sections = (root: HTMLElement) => [...root.querySelectorAll("[data-testid]
 
 async function sectionsPerTab(root: () => HTMLElement) {
   const out: Record<string, string[]> = {};
-  for (const tab of ["Overview", "Activity", "Configure"]) {
+  for (const tab of ["Overview", "Telemetry", "Timeline", "Configure"]) {
     fireEvent.click(within(root()).getByRole("tab", { name: tab }));
     await waitFor(() => expect(within(root()).getByRole("tab", { name: tab }).getAttribute("aria-selected")).toBe("true"));
     if (tab === "Configure") await within(root()).findByTestId("entity-form");
@@ -170,8 +169,14 @@ describe("one body in two hosts", () => {
     await within(blade).findByTestId("component-detail");
     const inBlade = await sectionsPerTab(() => within(blade).getByTestId("component-detail"));
     expect(inBlade).toEqual(onPage);
-    expect(onPage.Overview).toEqual(expect.arrayContaining(["leaf-header", "tab-rail", "leaf-alarms", "leaf-identity", "leaf-memberships", "leaf-vitals", "leaf-collection"]));
-    expect(onPage.Activity).toContain("activity-tab");
+    expect(onPage.Overview).toEqual(expect.arrayContaining(["leaf-header", "tab-rail", "leaf-alarms", "leaf-identity", "leaf-memberships", "leaf-collection"]));
+    // #3093: no Vitals and no metrics grid on Overview; every value is on
+    // Telemetry, the charts and Activity's lists on the Timeline.
+    expect(onPage.Overview).not.toContain("leaf-vitals");
+    expect(onPage.Overview).not.toContain("metrics-grid");
+    expect(onPage.Telemetry).toContain("telemetry-tab");
+    expect(onPage.Timeline).toEqual(expect.arrayContaining(["timeline-tab", "timeline-overlay"]));
+    expect(onPage.Timeline).not.toContain("metrics-grid");
     expect(onPage.Configure).toEqual(expect.arrayContaining(["configure-face", "entity-form"]));
   });
 
@@ -206,8 +211,11 @@ describe("the tab is the host's", () => {
   it("switching tabs in a blade leaves the page's address untouched", async () => {
     mountBlade("/web/explore?node=x");
     const blade = await screen.findByRole("dialog");
-    fireEvent.click(await within(blade).findByRole("tab", { name: "Activity" }));
-    expect(within(blade).getByTestId("activity-tab")).toBeTruthy();
+    fireEvent.click(await within(blade).findByRole("tab", { name: "Telemetry" }));
+    expect(within(blade).getByTestId("telemetry-tab")).toBeTruthy();
+    // The list's grouping is the blade's own too.
+    fireEvent.click(within(within(blade).getByTestId("group-by")).getByText("Kind"));
+    await waitFor(() => expect(within(blade).getByTestId("telemetry-tab").dataset.group).toBe("kind"));
     expect(window.location.search).toBe("?node=x");
   });
 
@@ -219,9 +227,24 @@ describe("the tab is the host's", () => {
 
   it("on a page, a tab writes ?tab= and an old address still lands", async () => {
     mountPage(`/web/components/${CID}?tab=events`);
-    expect((await screen.findByRole("tab", { name: "Activity" })).getAttribute("aria-selected")).toBe("true");
+    expect((await screen.findByRole("tab", { name: "Timeline" })).getAttribute("aria-selected")).toBe("true");
     fireEvent.click(screen.getByRole("tab", { name: "Configure" }));
     await waitFor(() => expect(window.location.search).toBe("?tab=configure"));
+  });
+
+  // #3093: Activity retired into the Timeline, so its addresses land there.
+  for (const old of ["activity", "logs"]) {
+    it(`an old ?tab=${old} address opens the Timeline`, async () => {
+      mountPage(`/web/components/${CID}?tab=${old}`);
+      expect((await screen.findByRole("tab", { name: "Timeline" })).getAttribute("aria-selected")).toBe("true");
+      expect(screen.queryByRole("tab", { name: "Activity" })).toBeNull();
+    });
+  }
+
+  it("has four tabs: Overview, Telemetry, Timeline and Configure", async () => {
+    mountPage();
+    await screen.findByTestId("component-detail");
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Telemetry", "Timeline", "Configure"]);
   });
 });
 
@@ -390,9 +413,9 @@ describe("a nested open stacks on the ambient stack", () => {
   });
 });
 
-// A key read as a table (#2889, ADR-2877) is drawn as its instances, once:
-// its rows in the instance table, and not again as one value among the
-// component's facts.
+// A key read as a table (#2889, ADR-2877) is listed by its instances, once:
+// on Telemetry (#3093, where the instance table retired), and not again as
+// one value among the component's facts.
 describe("a key's instances", () => {
   const outlets: ComponentKeyInstances = {
     key: "outlet-state", lane: "property", label: "Outlet State", data_type: "string", table: true, static: false,
@@ -411,18 +434,23 @@ describe("a key's instances", () => {
       { property_type_name: "serial-number", label: "Serial Number", value: "SN-1183", is_set: true, from_contract: true },
       { property_type_name: "outlet-state", label: "Outlet State", value: null, is_set: false, from_contract: false, reconciliation: { is: "off", is_instance: "3", drift: false } },
     ]);
-    qc.setQueryData([...propertySeriesKey("components", CID, "outlet-state", 24), 500], []);
     return qc;
   };
+  const menuOf = async (row: HTMLElement) => {
+    fireEvent.keyDown(within(row).getByTestId("row-menu"), { key: "Enter" });
+    return screen.findByRole("menu");
+  };
 
-  it("draws the key as its instance table on Overview, and not among what it is", async () => {
+  it("lists the key by its instances on Telemetry, and not among what it is", async () => {
     mountPage(`/web/components/${CID}`, seeded([">"]));
-    const table = await screen.findByTestId("instances-outlet-state");
-    expect(within(table).getByTestId("instance-row-1").dataset.presence).toBe("live");
-    expect(within(table).getByTestId("instance-row-3").dataset.presence).toBe("missing");
-    expect(within(screen.getByTestId("leaf-identity")).queryByText("Outlet State")).toBeNull();
-    expect(within(screen.getByTestId("leaf-identity")).getByText("Serial Number")).toBeTruthy();
-    expect(within(table).getByRole("button", { name: "Remove outlet 3" })).toBeTruthy();
+    const identity = await screen.findByTestId("leaf-identity");
+    expect(within(identity).queryByText("Outlet State")).toBeNull();
+    expect(within(identity).getByText("Serial Number")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Telemetry" }));
+    const row = await screen.findByTestId("key-row-outlet-state");
+    expect(within(row).getAllByTestId(/^chip-face-/).map((c) => c.textContent)).toEqual(["1on", "3off"]);
+    // Listed once: by its instances, never again as the component's own value.
+    expect(screen.queryByTestId("item-row-outlet-state")).toBeNull();
   });
 
   // The remove names its table read (the architect's ruling of 2026-11-30
@@ -432,9 +460,11 @@ describe("a key's instances", () => {
     const asked = answerConfirms(true);
     const del = vi.spyOn(api, "DELETE").mockResolvedValue({ data: undefined, error: undefined } as never);
     try {
-      mountPage(`/web/components/${CID}`, seeded([">"]));
-      const table = await screen.findByTestId("instances-outlet-state");
-      fireEvent.click(within(table).getByRole("button", { name: "Remove outlet 3" }));
+      mountPage(`/web/components/${CID}?tab=telemetry&group=none`, seeded([">"]));
+      const menu = await menuOf(await screen.findByTestId("item-row-outlet-state-3"));
+      const item = within(menu).getByRole("menuitem", { name: "Remove outlet 3" });
+      item.focus();
+      fireEvent.keyDown(item, { key: "Enter" });
       await waitFor(() => expect(del).toHaveBeenCalledWith("/components/{name}/instances/{instance}", { params: { path: { name: CID, instance: "3" }, query: { endpoint: "snmp", poll: "outlets" } } }));
       expect(asked).toHaveBeenCalledWith(expect.not.stringMatching(/also names?/));
     } finally {
@@ -444,18 +474,18 @@ describe("a key's instances", () => {
   });
 
   it("offers a viewer the rows and no remove", async () => {
-    mountPage(`/web/components/${CID}`, seeded(["*:read"]));
-    const table = await screen.findByTestId("instances-outlet-state");
-    expect(within(table).getByTestId("instance-row-3")).toBeTruthy();
-    expect(within(table).queryByRole("button", { name: /^Remove/ })).toBeNull();
+    mountPage(`/web/components/${CID}?tab=telemetry&group=none`, seeded(["*:read"]));
+    const row = await screen.findByTestId("item-row-outlet-state-3");
+    const menu = await menuOf(row);
+    expect(within(menu).queryByRole("menuitem", { name: /^Remove/ })).toBeNull();
   });
 });
 
 // The architect's ruling of 2026-11-29 on #2889: only a key read as a table,
-// or one a driver declares static instances of, is drawn as an instance
-// table. A probe key's per-endpoint instances stay in Vitals, spread by
-// endpoint (#1020), even when a read lists them.
-describe("which keys are drawn as instance tables", () => {
+// or one a driver declares static instances of, is a table's instances. A
+// probe key's per-endpoint values are listed by endpoint (#1020), as the
+// metrics read spreads them, never as a table.
+describe("which keys are listed by their instances", () => {
   const probe: ComponentKeyInstances = {
     key: "icmp-rtt-avg", lane: "metric", label: "RTT avg", data_type: "float", table: false, static: false, tables: [], polls: [],
     instances: [
@@ -477,15 +507,15 @@ describe("which keys are drawn as instance tables", () => {
   };
 
   // #1729: since #1595 a probe's up/down is a property the metric lane never
-  // carries, so Vitals showed ICMP RTT and no word that the device is up or down.
-  it("reads each probe's up or down state with its age in Vitals", async () => {
+  // carries; Telemetry lists it beside the timings it explains.
+  it("lists each probe's up or down state on Telemetry, observed at its last probe run (#3091)", async () => {
     const qc = seed();
     qc.setQueryData([...REACHABILITY_KEY(CID)], {
       component: "videobar-1",
       endpoints: [{
         endpoint: "https", transport: "https", outpost: "edge-1", last_seen: iso(4), reachability: { value: "up", ts: iso(4) },
         layers: [
-          { layer: "ping", check: "icmp-reachable", value: "down", ts: iso(95) },
+          { layer: "ping", check: "icmp-reachable", value: "down", ts: iso(95), observed_at: iso(5) },
           { layer: "port", check: "tcp-open", value: "open", ts: iso(7), detail: "0.4 ms" },
         ],
         history: [],
@@ -496,38 +526,38 @@ describe("which keys are drawn as instance tables", () => {
       { name: "icmp-reachable", label: "Ping Answers", data_type: "string", official: true },
       { name: "tcp-open", label: "Port Accepts", data_type: "string", official: true },
     ]);
-    mountPage(`/web/components/${CID}`, qc);
-    const icmp = await screen.findByTestId("vital-icmp-reachable");
-    expect(icmp.textContent).toContain("down");
-    expect(screen.getByTestId("vital-probe-age-icmp-reachable").textContent).toBe("2 min ago");
-    expect(screen.getByTestId("vital-tcp-open").textContent).toContain("open");
-    expect(screen.getByTestId("vital-probe-age-tcp-open").textContent).toBe("7 s ago");
-    expect(screen.getByTestId("leaf-vitals").textContent).toContain("Ping Answers");
-    expect(screen.getByTestId("leaf-vitals").textContent).toContain("Port Accepts");
+    mountPage(`/web/components/${CID}?tab=telemetry`, qc);
+    const icmp = await screen.findByTestId("key-row-probe:https:icmp-reachable");
+    expect(icmp.textContent).toContain("Ping Answers");
+    expect(within(icmp).getByTestId("value").textContent).toBe("down");
+    // The last run that delivered the result, not when it last changed.
+    expect(icmp.textContent).toContain("5s ago");
+    expect(icmp.textContent).not.toContain("2m ago");
+    const tcp = screen.getByTestId("key-row-probe:https:tcp-open");
+    expect(tcp.textContent).toContain("Port Accepts");
+    expect(within(tcp).getByTestId("value").textContent).toBe("open");
   });
 
-  it("keeps a probe key in Vitals, and draws the table key and the static key as tables", async () => {
+  it("lists a probe key by its endpoints, and the table key and the static key by their instances", async () => {
     const qc = seed();
     qc.setQueryData([...componentInstancesKey(CID)], [probe, fans, outlets]);
     qc.setQueryData([...effectiveMetricsKey(CID)], [
       { metric_type_name: "icmp-rtt-avg", label: "RTT avg", data_type: "float", value: 6.1, is_sampled: true, from_contract: false, required: false,
         instance: "http", instance_count: 2, instances: [{ instance: "http", source: "http", value: 6.1, ts: iso(20), endpoint: true, presence: "live" }, { instance: "snmp", source: "snmp", value: 5.9, ts: iso(25), endpoint: true, presence: "live" }] },
     ]);
-    qc.setQueryData([...propertySeriesKey("components", CID, "outlet-state", 24), 500], []);
-    qc.setQueryData([...metricSeriesKey("components", CID, "fan-speed", 1), 500], []);
-    mountPage(`/web/components/${CID}`, qc);
-    await screen.findByTestId("instances-outlet-state");
-    expect(screen.getByTestId("instances-fan-speed")).toBeTruthy();
-    expect(screen.queryByTestId("instances-icmp-rtt-avg")).toBeNull();
-    expect(screen.getByTestId("vital-icmp-rtt-avg")).toBeTruthy();
-    expect(screen.getByTestId("vital-spread-icmp-rtt-avg").textContent).toContain("latest of 2 endpoints");
+    mountPage(`/web/components/${CID}?tab=telemetry`, qc);
+    const rtt = await screen.findByTestId("key-row-icmp-rtt-avg");
+    expect(within(rtt).getByTestId("instance-tag").textContent).toBe("2 endpoints");
+    expect(within(rtt).getAllByTestId(/^chip-face-/).map((c) => c.textContent)).toEqual(["http6.1", "snmp5.9"]);
+    expect(within(screen.getByTestId("key-row-fan-speed")).getByTestId("instance-tag").textContent).toBe("2 instances");
+    expect(within(screen.getByTestId("key-row-outlet-state")).getByTestId("instance-tag").textContent).toBe("1 instance");
   });
 
   // A table key's owner-level metric is one row of the table, not the
   // component's own value: the PoE switch drew "Link Speed 1000" under
-  // Metrics, one port's speed standing in for all eight. Its rows are the
-  // instance table's; the switch's own total PoE draw keeps its card.
-  it("leaves a table key out of the Metrics grid, on Overview and on Timeline", async () => {
+  // Metrics, one port's speed standing in for all eight. Its rows are on
+  // Telemetry; the switch's own total PoE draw keeps its card.
+  it("has no metrics grid on Overview, and none under the Timeline overlay", async () => {
     const power: ComponentKeyInstances = {
       key: "port-poe-power", lane: "metric", label: "Port PoE Power", data_type: "float", table: true, static: false,
       tables: [{ endpoint: "snmp", poll: "ports", expiry_seconds: 7 * 86400, read_at: iso(20) }], polls: [{ endpoint: "snmp", poll: "ports" }],
@@ -543,24 +573,20 @@ describe("which keys are drawn as instance tables", () => {
       { metric_type_name: "poe-power", label: "PoE Power", data_type: "float", value: 64.28, is_sampled: true, from_contract: true, required: false, instance: "" },
       { metric_type_name: "port-poe-power", label: "Port PoE Power", data_type: "float", value: 58.08, is_sampled: true, from_contract: true, required: false, instance: "ge2", instance_count: 2 },
     ]);
-    qc.setQueryData([...metricSeriesKey("components", CID, "port-poe-power", 1), 500], []);
     mountPage(`/web/components/${CID}`, qc);
-    await screen.findByTestId("instances-port-poe-power");
-    const grid = await screen.findByTestId("metrics-grid");
-    expect(within(grid).getByTestId("metric-card-icmp-rtt-avg")).toBeTruthy();
-    expect(within(grid).getByTestId("metric-card-poe-power")).toBeTruthy();
-    expect(within(grid).queryByTestId("metric-card-port-poe-power")).toBeNull();
+    await screen.findByTestId("leaf-identity");
+    expect(screen.queryByTestId("metrics-grid")).toBeNull();
     cleanup();
     mountPage(`/web/components/${CID}?tab=timeline`, qc);
     const timeline = await screen.findByTestId("timeline-tab");
-    const tgrid = await within(timeline).findByTestId("metrics-grid");
-    expect(within(tgrid).getByTestId("metric-card-icmp-rtt-avg")).toBeTruthy();
-    expect(within(tgrid).queryByTestId("metric-card-port-poe-power")).toBeNull();
+    // The Timeline is the overlay alone (#3096): no metrics grid below it.
+    expect(within(timeline).queryByTestId("metrics-grid")).toBeNull();
   });
-  // One table per table read (the architect's rulings of 2026-11-29 on
-  // #2910): the switch's ports poll emits link state and PoE power, so its
-  // ports are one table with a column for each, named Port.
-  it("draws the keys one poll reads as one table, named by its row noun", async () => {
+
+  // One noun per table read (the architect's rulings of 2026-11-29 on
+  // #2910): the switch's ports poll emits link state and PoE power, so
+  // grouped by instance its ports read "Ports", then each "Port ge1".
+  it("groups the keys one poll reads under its row noun", async () => {
     const ports = [{ endpoint: "snmp", poll: "ports", row: "port" }];
     const tables = [{ endpoint: "snmp", poll: "ports", expiry_seconds: 7 * 86400, read_at: iso(20) }];
     const at = (instance: string, value: unknown) => ({ instance, value, ts: iso(20), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live" as const, last_observed_at: iso(20) });
@@ -568,14 +594,10 @@ describe("which keys are drawn as instance tables", () => {
     const power: ComponentKeyInstances = { key: "port-poe-power", lane: "metric", label: "Port PoE Power", data_type: "float", unit: "W", table: true, static: false, tables, polls: ports, instances: [at("ge1", 6.2), at("ge2", 0)] };
     const qc = seed();
     qc.setQueryData([...componentInstancesKey(CID)], [state, power]);
-    qc.setQueryData([...propertySeriesKey("components", CID, "link-state", 24), 500], []);
-    qc.setQueryData([...metricSeriesKey("components", CID, "port-poe-power", 1), 500], []);
-    mountPage(`/web/components/${CID}`, qc);
-    const table = await screen.findByTestId("instances-link-state+port-poe-power");
-    expect(within(table).getByRole("columnheader", { name: /^Port$/ })).toBeTruthy();
-    expect(within(table).getByTestId("instances-count").textContent).toBe("2 ports live");
-    expect(within(within(table).getByTestId("instance-row-ge1")).getByTestId("cell-port-poe-power").textContent).toBe("6.2 W");
-    expect(screen.queryByTestId("instances-link-state")).toBeNull();
+    mountPage(`/web/components/${CID}?tab=telemetry&group=instance`, qc);
+    await screen.findByTestId("group-head-noun:port");
+    expect(screen.getAllByTestId(/^group-head-noun:port/).map((h) => h.textContent)).toEqual(["Ports · 2", "Port ge1", "Port ge2"]);
+    expect(within(screen.getByTestId("item-row-port-poe-power-ge1")).getByTestId("value").textContent).toBe("6.2W");
   });
 });
 
@@ -626,31 +648,61 @@ describe("the identity card's Driver row", () => {
   });
 });
 
-describe("Vitals origins (#2864)", () => {
-  it("says on each vital where its value came from, and on each endpoint's reading in the spread", async () => {
+describe("value origins (#2864)", () => {
+  it("names in each row's Source where its value came from", async () => {
     const qc = seed();
-    const poll = (ep: string) => ({ kind: "collected", label: ep, summary: `Collected by ${ep}.`, endpoint: ep });
     qc.setQueryData([...effectiveMetricsKey(CID)], [
       { metric_type_name: "icmp-rtt-avg", label: "RTT avg", data_type: "float", value: 6.1, is_sampled: true, from_contract: false, required: false,
-        instance: "", instance_count: 2, value_origin: { kind: "polled", label: "ping-driver, poll rtt", summary: "Read by ping-driver's rtt poll over http.", driver: "ping-driver", polls: ["rtt"], endpoint: "http" },
-        instances: [
-          { instance: "http", source: "http", value: 6.1, ts: iso(20), endpoint: true, presence: "live", value_origin: poll("http") },
-          { instance: "snmp", source: "snmp", value: 5.9, ts: iso(25), endpoint: true, presence: "live", value_origin: poll("snmp") },
-        ] },
+        instance: "", value_origin: { kind: "polled", label: "ping-driver, poll rtt", summary: "Read by ping-driver's rtt poll over http.", driver: "ping-driver", polls: ["rtt"], endpoint: "http" } },
       { metric_type_name: "uptime", label: "Uptime", data_type: "float", value: 120, is_sampled: true, from_contract: false, required: false, instance: "",
         value_origin: { kind: "calculated", label: "calc rule up", summary: "Calculated by calc rule up.", rule: "up", rule_id: "r-up" } },
     ]);
-    mountPage(`/web/components/${CID}`, qc);
-    const rtt = await screen.findByTestId("vital-icmp-rtt-avg");
-    const o = within(rtt).getByTestId("value-origin");
-    // Quiet by default: the mark carries the sentence as its name and draws no text.
-    expect(o.textContent).toBe("");
-    expect(rtt.textContent).not.toContain("ping-driver");
-    expect(o.getAttribute("aria-label")).toBe("Read by ping-driver's rtt poll over http.");
-    expect(within(screen.getByTestId("vital-uptime")).getByTestId("value-origin").getAttribute("aria-label")).toBe("Calculated by calc rule up.");
-    fireEvent.click(within(screen.getByTestId("vital-spread-icmp-rtt-avg")).getAllByRole("button")[0]);
-    const spread = screen.getByTestId("vital-instances-icmp-rtt-avg");
-    expect(within(spread).getAllByTestId("value-origin").map((e) => e.getAttribute("aria-label"))).toEqual(["Collected by http.", "Collected by snmp."]);
-    expect(spread.textContent).not.toContain("Collected by");
+    mountPage(`/web/components/${CID}?tab=telemetry`, qc);
+    const source = async (testid: string) => {
+      fireEvent.keyDown(within(await screen.findByTestId(testid)).getByTestId("row-menu"), { key: "Enter" });
+      const item = await screen.findByRole("menuitem", { name: /Source/ });
+      item.focus();
+      fireEvent.keyDown(item, { key: "Enter" });
+      const text = (await screen.findByTestId("menu-source-detail")).textContent;
+      fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      return text;
+    };
+    expect(await source("key-row-icmp-rtt-avg")).toBe("Read by ping-driver's rtt poll over http.");
+    expect(await source("key-row-uptime")).toBe("Calculated by calc rule up.");
+  });
+});
+
+// #2750: the Timeline offers the time picker, and its event and log lanes read the range.
+describe("the Timeline follows the page's range (#2750, #3096)", () => {
+  const stubReads = () => {
+    const reads: { primitive: string; from: string }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const req = input instanceof Request ? input : new Request(String(input));
+        const url = new URL(req.url);
+        if (url.pathname.endsWith("/views:run")) {
+          const b = (await req.clone().json()).bindings[0];
+          reads.push({ primitive: b.primitive, from: b.from });
+          return new Response(JSON.stringify({ cursor: "b", now: new Date().toISOString(), results: [{ covered_from: b.from, cursor: "b", entities: [], from: b.from, to: b.to, events: [], logs: [] }] }), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        return new Response(JSON.stringify(url.pathname.endsWith("/alarms") ? { alarms: [] } : []), { status: 200, headers: { "content-type": "application/json" } });
+      }),
+    );
+    return reads;
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("offers the picker, and its Events and Logs lanes read the picked range", async () => {
+    const reads = stubReads();
+    mountPage(`/web/components/${CID}?tab=activity&range=1h`, seed());
+    expect(screen.getByTestId("time-range-trigger").textContent).toContain("Last 1 hour");
+    expect((await screen.findByTestId("timeline-overlay")).isConnected).toBe(true);
+    for (const primitive of ["event", "log"]) {
+      await waitFor(() => expect(reads.some((r) => r.primitive === primitive)).toBe(true));
+      const since = Date.parse(reads.find((r) => r.primitive === primitive)!.from);
+      expect(Math.abs(Date.now() - 3600_000 - since)).toBeLessThan(120_000);
+    }
   });
 });

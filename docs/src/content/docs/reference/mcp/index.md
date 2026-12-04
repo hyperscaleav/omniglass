@@ -585,7 +585,7 @@ Resolves the tags that cascade onto a component (platform -> location -> system 
 
 List a component's recent events
 
-Returns the component's recent log occurrences (the log-kind sink), newest first, bounded to the last 24 hours, narrowed by an optional event type (key), source and message text (q). Gated by component:read; an out-of-scope component is a non-disclosing 404.
+Returns the component's recent log occurrences (the log-kind sink), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional event type (key), source and message text (q). Gated by component:read; an out-of-scope component is a non-disclosing 404.
 
 - Route: `GET /api/v1/components/{name}/events`
 - Gate: `component:read`
@@ -597,7 +597,9 @@ Returns the component's recent log occurrences (the log-kind sink), newest first
 | `key` | string | no | Only occurrences of this event type, by name |
 | `name` | string | yes | The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
 | `q` | string | no | Only occurrences whose message contains this text, case-insensitively |
+| `since` | string | no | Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent |
 | `source` | string | no | Only occurrences from this transport |
+| `until` | string | no | Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since |
 
 ## `get-component-health`
 
@@ -671,7 +673,7 @@ Removes the binding of this value, reported by the conduit component under this 
 
 List a component's recent log lines
 
-Returns the component's recent raw log lines (the ingest lane of ADR-0066, distinct from typed events), newest first, bounded to the last 24 hours, narrowed by an optional severity threshold and source, with the sources the window carries. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+Returns the component's recent raw log lines (the ingest lane of ADR-0066, distinct from typed events), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional severity threshold and source, with the sources the window carries. Gated by component:read; an out-of-scope component is a non-disclosing 404.
 
 - Route: `GET /api/v1/components/{name}/logs`
 - Gate: `component:read`
@@ -683,7 +685,9 @@ Returns the component's recent raw log lines (the ingest lane of ADR-0066, disti
 | `name` | string | yes | The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
 | `q` | string | no | Only lines whose message contains this text, case-insensitively |
 | `severity` | string | no | Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out |
+| `since` | string | no | Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent |
 | `source` | string | no | Only lines that arrived on this channel |
+| `until` | string | no | Only the lines at or before this RFC 3339 time. Defaults to now; must not be earlier than since |
 
 ## `list-component-metrics`
 
@@ -1459,7 +1463,7 @@ Fetches an outpost by name. Requires an all-scope read. Gated by outpost:read.
 
 List an outpost's recent self-logs
 
-Returns the outpost's own recent operational log lines (the raw ingest lane of ADR-0066, owner-bound to the outpost), newest first, bounded to the last 24 hours. Gated by outpost:read; an out-of-scope outpost is a non-disclosing 404.
+Returns the outpost's own recent operational log lines (the raw ingest lane of ADR-0066, owner-bound to the outpost), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400). Gated by outpost:read; an out-of-scope outpost is a non-disclosing 404.
 
 - Route: `GET /api/v1/outposts/{name}/logs`
 - Gate: `outpost:read`
@@ -1597,7 +1601,7 @@ Patches a system's label, standard, or system_type. The name is not patchable: r
 
 List a system's members' alarms
 
-Every member's alarms in one read, newest first, each naming its component: the active ones whatever their age, and those cleared in the last 30 days, capped at 500. With since (and optionally until) it is instead every alarm raised during that range, active or cleared, the same cap applying. It is what a system's Activity reads to explain its alarms, one request however many members the system has. It names only the alarms on members the caller's component:read admits. since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+Every member's alarms in one read, newest first, each naming its component: the active ones whatever their age, and those cleared in the last 30 days, capped at 500. With since (and optionally until) it is instead every alarm raised during that range, active or cleared, the same cap applying. It is what a system's Timeline reads to lay its alarms on the axis, one request however many members the system has. It names only the alarms on members the caller's component:read admits. since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
 
 - Route: `GET /api/v1/systems/{name}/alarms`
 - Gate: `system:read`
@@ -1614,7 +1618,7 @@ Every member's alarms in one read, newest first, each naming its component: the 
 
 List a system's recent events, members included
 
-Returns the system's own events and its members' (only those members the caller's component:read admits), newest first, bounded to the last 24 hours, each row labeled by the owner that raised it, narrowed by an optional event type (key), source and message text (q). A component shared with another system appears in both systems' lists. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+Returns the system's own events and its members' (only those members the caller's component:read admits), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), each row labeled by the owner that raised it, narrowed by an optional event type (key), source and message text (q). A component shared with another system appears in both systems' lists. Gated by system:read; an out-of-scope system is a non-disclosing 404.
 
 - Route: `GET /api/v1/systems/{name}/events`
 - Gate: `system:read`
@@ -1626,7 +1630,9 @@ Returns the system's own events and its members' (only those members the caller'
 | `key` | string | no | Only occurrences of this event type, by name |
 | `name` | string | yes | The system's name, or a dotted address (e.g. boi.17c.$sys.av) |
 | `q` | string | no | Only occurrences whose message contains this text, case-insensitively |
+| `since` | string | no | Only the occurrences at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent |
 | `source` | string | no | Only occurrences from this transport |
+| `until` | string | no | Only the occurrences at or before this RFC 3339 time. Defaults to now; must not be earlier than since |
 
 ## `get-system-health`
 
@@ -1649,7 +1655,7 @@ The system's current health and why: every slot it needs filled, whether it is i
 
 List a system's members' recent log lines
 
-Returns the raw log lines of the members the caller's component:read admits, merged newest first, bounded to the last 24 hours and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources the window carries. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+Returns the raw log lines of the members the caller's component:read admits, merged newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400) and capped, each naming the component that wrote it, narrowed by an optional severity threshold and source, with the sources those members' lines carry in the window. Gated by system:read; an out-of-scope system is a non-disclosing 404.
 
 - Route: `GET /api/v1/systems/{name}/logs`
 - Gate: `system:read`
@@ -1661,7 +1667,9 @@ Returns the raw log lines of the members the caller's component:read admits, mer
 | `name` | string | yes | The system's name, or a dotted address (e.g. boi.17c.$sys.av) |
 | `q` | string | no | Only lines whose message contains this text, case-insensitively |
 | `severity` | string | no | Only lines at this severity or more severe (RFC 5424's eight levels); a line with no severity is left out |
+| `since` | string | no | Only the lines at or after this RFC 3339 time. Defaults to 24 hours before until, or before now when until is absent |
 | `source` | string | no | Only lines that arrived on this channel |
+| `until` | string | no | Only the lines at or before this RFC 3339 time. Defaults to now; must not be earlier than since |
 
 ## `list-system-members`
 

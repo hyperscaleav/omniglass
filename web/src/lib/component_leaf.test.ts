@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collectionState, dotHealth, identityRows, instanceName, leafAlarmSince, runningDrivers, membershipRows, probeRows, spreadSummary, vitalRows, vitalValueText } from "./component_leaf";
+import { collectionState, dotHealth, identityRows, instanceName, leafAlarmSince, runningDriverIds, runningDrivers, membershipRows, probeRows, vitalValueText } from "./component_leaf";
 import type { FleetView } from "./fleet";
 import type { Outpost } from "./outposts";
 import type { ReachEndpoint } from "./reachability";
@@ -257,89 +257,6 @@ describe("the leaf's dispatch facts (#786)", () => {
     expect(rows).toEqual([{ name: "busy-flag", label: "Busy", value: true, sourceRule: "busy", sourceRuleId: "11111111-1111-7111-8111-111111111111" }]);
   });
 
-  it("vitalRows keeps only metrics carrying a value and marks the live series", () => {
-    const rows = vitalRows([
-      { metric_type_name: "icmp-rtt-avg", label: "RTT", data_type: "float", value: 6.1, is_sampled: true, from_contract: false, required: false },
-      { metric_type_name: "target-volume", data_type: "float", value: 0.8, is_sampled: false, from_contract: true, required: false },
-      { metric_type_name: "mic-gain", data_type: "float", is_sampled: false, from_contract: true, required: false },
-      // A calculated value names the calc rule that derived it (#999).
-      { metric_type_name: "temp-mean", data_type: "float", value: 21, is_sampled: true, from_contract: false, required: false, source_rule: "room-mean", source_rule_id: "11111111-1111-7111-8111-111111111111" },
-    ] as never);
-    expect(rows).toEqual([
-      { name: "icmp-rtt-avg", label: "RTT", value: 6.1, sampled: true },
-      { name: "target-volume", label: "target-volume", value: 0.8, sampled: false },
-      { name: "temp-mean", label: "temp-mean", value: 21, sampled: true, sourceRule: "room-mean", sourceRuleId: "11111111-1111-7111-8111-111111111111" },
-    ]);
-  });
-
-  // #1020: a metric two endpoints collect shows the newest and says which and
-  // of how many; a single-instance metric carries no spread and reads as it
-  // always did (the test above).
-  it("vitalRows carries a multi-instance metric's spread, and none for a single instance", () => {
-    const rows = vitalRows([
-      {
-        metric_type_name: "tcp-connect-time", data_type: "float", value: 4.8, is_sampled: true, from_contract: false, required: false,
-        instance: "tcp", instance_count: 2,
-        instances: [{ instance: "tcp", value: 4.8, ts: "2026-10-28T10:00:02Z", endpoint: true }, { instance: "http", value: 2.2, ts: "2026-10-28T10:00:01Z", endpoint: true }],
-      },
-      { metric_type_name: "tcp-connect-time", data_type: "float", value: 1, is_sampled: true, from_contract: false, required: false, instance: "tcp", instance_count: 1 },
-    ] as never);
-    expect(rows[0].spread).toEqual({
-      shown: "tcp", count: 2,
-      instances: [{ instance: "tcp", value: 4.8, ts: "2026-10-28T10:00:02Z", endpoint: true }, { instance: "http", value: 2.2, ts: "2026-10-28T10:00:01Z", endpoint: true }],
-    });
-    expect(rows[1]).toEqual({ name: "tcp-connect-time", label: "tcp-connect-time", value: 1, sampled: true });
-  });
-
-  // #2887: the read lists missing and ended table rows beside the live ones;
-  // the card's spread is the live series alone, until the instance table
-  // (#2889) shows the rest.
-  // Two endpoints observe one instance (ADR-2877): one instance, two
-  // observers. The row spreads over the observers, naming the one shown.
-  it("vitalRows spreads over the observers of a key's one instance", () => {
-    const rows = vitalRows([
-      {
-        metric_type_name: "volume", data_type: "float", from_contract: true, required: false, is_sampled: true, value: 0.5, metric_type_id: "m",
-        instance: "", source: "wss", instance_count: 1, missing_count: 0,
-        observers: [{ instance: "", source: "wss", value: 0.5, ts: "2026-10-28T10:00:02Z", endpoint: true }, { instance: "", source: "https", value: 0.4, ts: "2026-10-28T10:00:01Z", endpoint: true }],
-      },
-    ]);
-    expect(rows[0].spread).toEqual({
-      shown: "wss",
-      count: 2,
-      instances: [{ instance: "wss", value: 0.5, ts: "2026-10-28T10:00:02Z", endpoint: true }, { instance: "https", value: 0.4, ts: "2026-10-28T10:00:01Z", endpoint: true }],
-    });
-    expect(spreadSummary(rows[0].spread!)).toBe("latest of 2 endpoints (wss)");
-  });
-
-  it("vitalRows spreads over the live instances alone", () => {
-    const rows = vitalRows([
-      {
-        metric_type_name: "fan-speed", data_type: "float", value: 1210, is_sampled: true, from_contract: false, required: false,
-        instance: "p1", instance_count: 2, missing_count: 1,
-        instances: [
-          { instance: "p1", value: 1210, ts: "2026-11-29T10:00:02Z", endpoint: false, presence: "live" },
-          { instance: "p2", value: 1100, ts: "2026-11-29T10:00:01Z", endpoint: false, presence: "live" },
-          { instance: "p3", value: 1400, ts: "2026-11-29T09:00:00Z", endpoint: false, presence: "missing" },
-          { instance: "p4", value: 900, ts: "2026-11-20T09:00:00Z", endpoint: false, presence: "ended" },
-        ],
-      },
-    ] as never);
-    expect(rows[0].spread?.count).toBe(2);
-    expect(rows[0].spread?.instances.map((i) => i.instance)).toEqual(["p1", "p2"]);
-  });
-
-  // #1550: the read carries the metric type's unit and the row passes it on,
-  // so a bare number never reaches the card without it.
-  it("vitalRows carries a metric's unit, and none when the type names none", () => {
-    const rows = vitalRows([
-      { metric_type_name: "uptime", label: "Uptime", data_type: "float", unit: "s", value: 306, is_sampled: true, from_contract: false, required: false },
-      { metric_type_name: "poll-count", data_type: "int", value: 4, is_sampled: true, from_contract: false, required: false },
-    ] as never);
-    expect(rows[0].unit).toBe("s");
-    expect(rows[1]).toEqual({ name: "poll-count", label: "poll-count", value: 4, sampled: true });
-  });
-
   it("vitalValueText rounds a float to a sane precision, keeping a whole number whole", () => {
     expect(vitalValueText(0.1527895)).toBe("0.15");
     expect(vitalValueText(306)).toBe("306");
@@ -355,14 +272,7 @@ describe("the leaf's dispatch facts (#786)", () => {
     expect(vitalValueText(1e21)).toBe("1e+21");
   });
 
-  it("spreadSummary names the instance shown and counts endpoints, or instances when one is no endpoint", () => {
-    const two = [{ instance: "tcp", value: 4.8, ts: "", endpoint: true }, { instance: "http", value: 2.2, ts: "", endpoint: true }];
-    expect(spreadSummary({ shown: "tcp", count: 2, instances: two })).toBe("latest of 2 endpoints (tcp)");
-    const mixed = [{ instance: "", value: 9, ts: "", endpoint: false }, { instance: "tcp", value: 4.8, ts: "", endpoint: true }];
-    expect(spreadSummary({ shown: "", count: 2, instances: mixed })).toBe("latest of 2 instances (owner-level)");
-    // A push-named instance is live but no endpoint, so the row counts instances.
-    const pushed = [{ instance: "port-1", value: 1, ts: "", endpoint: false }, { instance: "port-2", value: 2, ts: "", endpoint: false }];
-    expect(spreadSummary({ shown: "port-1", count: 2, instances: pushed })).toBe("latest of 2 instances (port-1)");
+  it("instanceName names the owner's own value owner-level", () => {
     expect(instanceName("http")).toBe("http");
     expect(instanceName("")).toBe("owner-level");
   });
@@ -416,6 +326,18 @@ describe("probeRows (#1729)", () => {
   });
   it("leaves out the layers that are not probe properties, and an endpoint with none", () => {
     expect(probeRows([probed("ssh", [{ layer: "request", check: "udp-response", value: "up", ts: iso(1) }]), probed("x", [])])).toEqual([]);
+  });
+});
+
+describe("runningDriverIds", () => {
+  it("lists the component's endpoint drivers by id, so a local driver and the shipped one it shadows stay apart", () => {
+    const eps = [
+      { component_id: "a", driver: "sw", driver_id: "local-sw" },
+      { component_id: "a", driver: "sw", driver_id: "local-sw" },
+      { component_id: "a" },
+      { component_id: "b", driver: "sw", driver_id: "builtin-sw" },
+    ];
+    expect(runningDriverIds(eps, "a")).toEqual(["local-sw"]);
   });
 });
 

@@ -470,9 +470,14 @@ const MaxRowNoun = 20
 
 // validateRow holds a poll's row noun to its shape: a lowercase word of at
 // most MaxRowNoun letters, on a poll that names rows (a table read, or an
-// emit of a static instance). Pure.
+// emit of a static instance). A poll that reads a table (a walk, or records
+// with no identity) must declare it (#3092), so the console groups the
+// table's instances by a declared noun. Pure.
 func validateRow(p Poll) error {
 	if p.Row == "" {
+		if p.ReadsTable() {
+			return fmt.Errorf("driver: poll %q reads a table and declares no row: a row noun says what one row of the table is (outlet, port), so declare row on the poll", p.Name)
+		}
 		return nil
 	}
 	if len(p.Row) > MaxRowNoun {
@@ -874,9 +879,6 @@ func (s *Spec) Validate(cat Catalog) error {
 		if err := validateExpiry(p); err != nil {
 			return err
 		}
-		if err := validateRow(p); err != nil {
-			return err
-		}
 		if err := validateIdentity("poll", p.Name, p.Identity, p.Records, p.Emits, cat); err != nil {
 			return err
 		}
@@ -908,6 +910,11 @@ func (s *Spec) Validate(cat Catalog) error {
 			return err
 		}
 		if err := checkPollShape(s.Transport, p); err != nil {
+			return err
+		}
+		// Last, so a table read on a transport that cannot read one is told so
+		// before it is told to declare a row.
+		if err := validateRow(p); err != nil {
 			return err
 		}
 	}

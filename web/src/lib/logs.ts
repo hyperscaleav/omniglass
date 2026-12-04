@@ -1,5 +1,6 @@
 import { api } from "../api/client";
 import type { ListComponentLogsParams, LogBody } from "../api/api.gen";
+import { rangeKey, rangeQuery, type TimeRange } from "./time_range";
 
 // The logs data layer: a thin typed wrapper over the generated client for a
 // component's recent raw log lines (ADR-0066, the ingest lane, distinct from the
@@ -27,16 +28,18 @@ void everyLevelListed;
 
 // LogFilter is the read's narrowing: a severity threshold (that level and every
 // more severe one) and an exact source, either empty for all.
-export type LogFilter = { severity?: LogSeverity | ""; source?: string; q?: string };
+// The page's time range (#2750) rides with it, the last 24 hours when absent.
+export type LogFilter = { severity?: LogSeverity | ""; source?: string; q?: string; range?: TimeRange };
 
 const NO_FILTER: LogFilter = {};
 
-export const LOGS_KEY = (name: string, f: LogFilter = NO_FILTER) => ["logs", name, f.severity ?? "", f.source ?? "", f.q ?? ""] as const;
+export const LOGS_KEY = (name: string, f: LogFilter = NO_FILTER) => ["logs", name, f.severity ?? "", f.source ?? "", f.q ?? "", rangeKey(f.range)] as const;
 
 // logQuery renders a filter as the read's query parameters, leaving out what is
 // empty so an unfiltered read asks for nothing.
-export function logQuery(f: LogFilter = NO_FILTER): { severity?: LogSeverity; source?: string; q?: string } {
-  const q: { severity?: LogSeverity; source?: string; q?: string } = {};
+export function logQuery(f: LogFilter = NO_FILTER, now: number = Date.now()): { severity?: LogSeverity; source?: string; q?: string; since?: string; until?: string } {
+  const q: { severity?: LogSeverity; source?: string; q?: string; since?: string; until?: string } = {};
+  if (f.range) Object.assign(q, rangeQuery(f.range, now));
   if (f.severity) q.severity = f.severity;
   if (f.source) q.source = f.source;
   if (f.q) q.q = f.q;
