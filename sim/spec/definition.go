@@ -161,7 +161,9 @@ func (f *Family) nativeOIDs() map[string]string {
 	}
 	out := map[string]string{}
 	for _, o := range f.s.Surface(listingComponent{}).OIDs {
-		if o.Path != "" {
+		// A path several OIDs read (a reading and one derived from it, #3175)
+		// is listed at the first, the one that reads it as it is.
+		if _, listed := out[o.Path]; o.Path != "" && !listed {
 			out[o.Path] = o.OID
 		}
 	}

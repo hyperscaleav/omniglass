@@ -32,9 +32,9 @@ func (p *PG) GetSimImpairment(ctx context.Context, componentID string) (impair.I
 
 // faultsJSON is a component's planted faults as the column stores them: an
 // array, empty for none.
-func faultsJSON(fs []impair.DeviceFault) []impair.DeviceFault {
+func faultsJSON(fs []impair.ComponentFault) []impair.ComponentFault {
 	if fs == nil {
-		return []impair.DeviceFault{}
+		return []impair.ComponentFault{}
 	}
 	return fs
 }

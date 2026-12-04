@@ -34,15 +34,21 @@ refs: [3175, 3052, 2528, 909, 2799, 2895]
      Any is the reading that never misses a room in use; the cost is a false alarm in a free room whose
      shared device another room is using, which the device's own reading makes true anyway.
   5. **A booking change re-judges.** A system's booking or occupancy sample sends its members' series no
-     sample of their own, so the reconcile pass judges again, for every enabled rule whose criteria read
-     the room (`Judge.ReadsRoom`), each series of each member of a system that took such a sample in the
-     pass's window, inside its re-judge cap.
+     sample of their own, so the reconcile pass reads, in one statement a lane, every enabled rule's
+     series on each slot-bound member of a system that took such a sample in its window, and judges each
+     in memory as it does any touched series: the ones the room moved are worked, uncapped, since a
+     transition-only key a pass dropped would never be judged again. An ingest batch reads the room only
+     when a rule it judges reads it (`Judge.ReadsRoom`).
   6. **Three official rules.** `light-source-worn` reads the projector's `light-source-life` (the share of
      its rated life left, a new metric beside `light-source-rated-hours`) under a tenth, generalising the
      campus scene's operator rule on hours past a fixed 20,000; `filter-due` reads `filter-state` `due`;
      `no-signal-in-use` reads a display's or projector's `signal-state` `absent` while its room is booked
      and not read vacant, held 30 s. The official seed's rules gain a `component_types` selector, and
      seed after the component types it names.
+  7. **Known edges.** The two fields fold across a component's rooms each on its own, so shared gear in a
+     booked, vacant room and a free, occupied one reads booked and occupied; a component unassigned from
+     its room keeps a room alarm until its next sample or its rooms' next change; a rule preview judges
+     past samples against the room as it reads now. Each is a follow-up, not a ruling.
 - **Why:** The lab's faults were all reachability, and the problems an AV team chases in a room are
   inside devices that answer: a dim lamp, a clogged filter, no picture. Declaring each as a family's data
   keeps one mechanism (the arbiter's pins) and keeps a scene and an operator speaking intent, not paths.

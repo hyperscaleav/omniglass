@@ -88,7 +88,7 @@ func (p *PG) OutpostSimDevices(ctx context.Context, name string, read scope.Set)
 		var latency, jitter, rate *int
 		var loss *float64
 		var changed *time.Time
-		var faults []impair.DeviceFault
+		var faults []impair.ComponentFault
 		if err := rows.Scan(&d.ComponentID, &d.Name, &d.Product, &target, &unplugged, &latency, &jitter, &loss, &rate, &faults, &changed); err != nil {
 			return nil, fmt.Errorf("storage: scan sim device: %w", err)
 		}

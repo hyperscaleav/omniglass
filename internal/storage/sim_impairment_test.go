@@ -61,11 +61,11 @@ func TestSimImpairment(t *testing.T) {
 		t.Fatalf("a fresh device: %+v (%v), want healthy", got, err)
 	}
 	want := impair.Impairment{LatencyMs: 250, JitterMs: 50, LossPct: 2.5,
-		Faults: []impair.DeviceFault{{Name: "lamp-near-end"}, {Name: "no-sync", Input: "hdmi2"}}}
+		Faults: []impair.ComponentFault{{Name: "lamp-near-end"}, {Name: "no-sync", Input: "hdmi2"}}}
 	// Faults are stored by name, so what is set in another order reads back
 	// sorted (#3175).
 	set := want
-	set.Faults = []impair.DeviceFault{want.Faults[1], want.Faults[0]}
+	set.Faults = []impair.ComponentFault{want.Faults[1], want.Faults[0]}
 	if got, err := gw.SetSimImpairment(ctx, "", id, set); err != nil || !got.Equal(want) {
 		t.Fatalf("set returned %+v (%v), want %+v", got, err, want)
 	}

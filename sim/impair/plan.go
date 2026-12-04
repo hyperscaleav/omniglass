@@ -25,20 +25,20 @@ type Impairment struct {
 	// Faults are what is wrong inside the component, not on its link (#3175):
 	// named faults its family declares, which the simulator holds as pins.
 	// The network's plan never reads them.
-	Faults []DeviceFault `json:"faults,omitempty"`
+	Faults []ComponentFault `json:"faults,omitempty"`
 }
 
-// DeviceFault is one named fault planted inside a component (#3175): its name
+// ComponentFault is one named fault planted inside a component (#3175): its name
 // as the component's family declares it (lamp-near-end, no-sync), and for a
 // fault that takes one, the input it is on (empty: the selected one).
-type DeviceFault struct {
+type ComponentFault struct {
 	Name  string `json:"name"`
 	Input string `json:"input,omitempty"`
 }
 
-// MaxDeviceFaults bounds the faults planted on one component, past any a
+// MaxComponentFaults bounds the faults planted on one component, past any a
 // family declares.
-const MaxDeviceFaults = 8
+const MaxComponentFaults = 8
 
 // maxFaultText bounds a fault's name and its input.
 const maxFaultText = 64
@@ -85,8 +85,8 @@ func (i Impairment) Validate() error {
 		return fmt.Errorf("loss_pct %g is outside 0 to 100", i.LossPct)
 	case i.RateKbit < 0 || i.RateKbit > maxRateKbit:
 		return fmt.Errorf("rate_kbit %d is outside 0 to %d", i.RateKbit, maxRateKbit)
-	case len(i.Faults) > MaxDeviceFaults:
-		return fmt.Errorf("%d faults is more than %d", len(i.Faults), MaxDeviceFaults)
+	case len(i.Faults) > MaxComponentFaults:
+		return fmt.Errorf("%d faults is more than %d", len(i.Faults), MaxComponentFaults)
 	}
 	seen := map[string]bool{}
 	for _, f := range i.Faults {
@@ -111,7 +111,7 @@ func (i Impairment) Normalized() Impairment {
 		i.Faults = nil
 	} else {
 		i.Faults = slices.Clone(i.Faults)
-		slices.SortFunc(i.Faults, func(a, b DeviceFault) int { return strings.Compare(a.Name, b.Name) })
+		slices.SortFunc(i.Faults, func(a, b ComponentFault) int { return strings.Compare(a.Name, b.Name) })
 	}
 	return i
 }

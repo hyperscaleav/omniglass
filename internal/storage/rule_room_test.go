@@ -2,6 +2,7 @@ package storage_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -54,7 +55,7 @@ func newRoomRig(t *testing.T) *roomRig {
 			t.Fatal(err)
 		}
 	}
-	product := "boreal-beam-340"
+	product := storagetest.MintProduct(t, ctx, gw, "projector").Name
 	c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "projector-1", ProductName: &product}, r.all, r.all, r.all, r.all, r.all)
 	if err != nil {
 		t.Fatal(err)
@@ -206,5 +207,48 @@ func TestTheLampAndFilterRulesJudgeTheProjectorsOwnReadings(t *testing.T) {
 	r.land("component", "projector-1", "filter-state", "clean")
 	if count("filter-due") != 0 {
 		t.Fatal("a cleaned filter did not clear filter-due")
+	}
+}
+
+// A room's booking change judges every member's series it moves, past the
+// reconcile pass's cap on history readers (#3175 review): a signal-state holding
+// absent sends no further sample, so a series the pass dropped would never
+// raise for that class.
+func TestARoomChangeJudgesEveryMemberPastTheRejudgeCap(t *testing.T) {
+	t.Parallel()
+	r := newRoomRig(t)
+	const n = 210
+	product := storagetest.MintProduct(t, r.ctx, r.gw, "projector").Name
+	var writes []storage.PropertySampleWrite
+	for i := range n {
+		slot, name := fmt.Sprintf("display-%d", i), fmt.Sprintf("display-%d", i)
+		if _, err := r.gw.SetSystemSlot(r.ctx, "", "system", "sys-a", storage.SystemSlotSpec{Name: slot, Label: slot, Quorum: 1, Impact: "none"}); err != nil {
+			t.Fatal(err)
+		}
+		c, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: name, ProductName: &product}, r.all, r.all, r.all, r.all, r.all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.gw.AssignSlot(r.ctx, "", "sys-a", slot, name, r.all, r.all, r.all, r.all); err != nil {
+			t.Fatal(err)
+		}
+		writes = append(writes, storage.PropertySampleWrite{OwnerKind: "component", OwnerID: c.ID, Key: "signal-state", Value: "absent", TS: time.Now().UTC()})
+	}
+	if err := insertProperties(r.ctx, r.gw, writes); err != nil {
+		t.Fatal(err)
+	}
+	// Two passes, so the marks are past the signal samples: a pass rereads
+	// the one before it, and the booking must be what moves them.
+	r.settle()
+	r.settle()
+	r.land("system", "sys-a", "booking-state", "booked")
+	r.settle()
+	var open int
+	if err := r.conn.QueryRow(r.ctx, `select count(*) from alarm a join event_rule e on e.name = 'no-signal-in-use'
+		where a.cleared_at is null and a.raised_by_rule_id = e.id`).Scan(&open); err != nil {
+		t.Fatal(err)
+	}
+	if open != n {
+		t.Fatalf("class starting in a room of %d displays with no signal holds %d alarms, want %d", n, open, n)
 	}
 }

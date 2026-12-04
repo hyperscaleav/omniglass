@@ -90,11 +90,11 @@ func TestNormalizedRoundsLossToHundredths(t *testing.T) {
 	}
 }
 
-// A device fault (#3175) rides the impairment as a named intent: validated for
-// shape (a name, at most MaxDeviceFaults, each once), normalized sorted, and
+// A component fault (#3175) rides the impairment as a named intent: validated for
+// shape (a name, at most MaxComponentFaults, each once), normalized sorted, and
 // left out of the network's plan, which only the link's impairment moves.
-func TestDeviceFaultsRideTheImpairment(t *testing.T) {
-	ok := Impairment{Faults: []DeviceFault{{Name: "no-sync", Input: "hdmi1"}, {Name: "lamp-near-end"}}}
+func TestComponentFaultsRideTheImpairment(t *testing.T) {
+	ok := Impairment{Faults: []ComponentFault{{Name: "no-sync", Input: "hdmi1"}, {Name: "lamp-near-end"}}}
 	if err := ok.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -102,10 +102,10 @@ func TestDeviceFaultsRideTheImpairment(t *testing.T) {
 		t.Errorf("normalized faults = %+v, want sorted by name", got)
 	}
 	for name, imp := range map[string]Impairment{
-		"no name":    {Faults: []DeviceFault{{Input: "hdmi1"}}},
-		"twice":      {Faults: []DeviceFault{{Name: "filter-due"}, {Name: "filter-due"}}},
-		"too many":   {Faults: make([]DeviceFault, MaxDeviceFaults+1)},
-		"long input": {Faults: []DeviceFault{{Name: "no-sync", Input: strings.Repeat("x", 65)}}},
+		"no name":    {Faults: []ComponentFault{{Input: "hdmi1"}}},
+		"twice":      {Faults: []ComponentFault{{Name: "filter-due"}, {Name: "filter-due"}}},
+		"too many":   {Faults: make([]ComponentFault, MaxComponentFaults+1)},
+		"long input": {Faults: []ComponentFault{{Name: "no-sync", Input: strings.Repeat("x", 65)}}},
 	} {
 		if err := imp.Validate(); err == nil {
 			t.Errorf("%s: validated", name)
@@ -117,9 +117,9 @@ func TestDeviceFaultsRideTheImpairment(t *testing.T) {
 	a := netip.MustParseAddr("127.60.0.3")
 	p := PlanFor([]Component{{Addr: a, Impairment: ok}})
 	if len(p.Shaped) != 0 || len(p.Unplugged) != 0 {
-		t.Errorf("a device fault planned network state: %+v", p)
+		t.Errorf("a component fault planned network state: %+v", p)
 	}
 	if !p.Equal(PlanFor([]Component{{Addr: a}})) {
-		t.Error("a device fault changed the network's plan")
+		t.Error("a component fault changed the network's plan")
 	}
 }

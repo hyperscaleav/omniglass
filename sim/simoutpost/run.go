@@ -217,12 +217,12 @@ func Run(ctx context.Context, cfg Config) error {
 		impairedCount.Store(int64(len(impairs.status().Impaired)))
 	}
 	defer func() { arb.Shutdown(engine.Components()) }()
-	// A device fault that holds nothing is logged once until it changes.
+	// A component fault that holds nothing is logged once until it changes.
 	lastRefused := ""
 	faultLog := func(errs []error) {
 		msg := fmt.Sprint(errs)
 		if len(errs) > 0 && msg != lastRefused {
-			log.Warn("a device fault holds nothing", "errors", msg)
+			log.Warn("a component fault holds nothing", "errors", msg)
 		}
 		lastRefused = msg
 	}
@@ -426,17 +426,17 @@ func profileIDFor(cat *spec.Catalog) func(product string) (string, bool) {
 // standing impairment and never reads the component healthy once (#2469). Pins and
 // the derived wants settle after, on the live components.
 //
-// The operator's device faults (#3175) are pins, resolved on the live
+// The operator's component faults (#3175) are pins, resolved on the live
 // components (a fault on the selected input reads which one that is), so they
 // join the operator's wants once the engine serves them; refused is told each
 // fault that holds nothing and why.
 func serveFleet(engine *sim.Engine, arb *sim.Arbiter, snaps []sim.ComponentSnapshot, stored map[string]impair.Impairment, refused func([]error)) error {
-	network := make(map[string]sim.Want, len(stored))
-	for id, imp := range stored {
-		network[id] = sim.Want{Impairment: impair.Impairment{Unplugged: imp.Unplugged, LatencyMs: imp.LatencyMs, JitterMs: imp.JitterMs,
-			LossPct: imp.LossPct, RateKbit: imp.RateKbit}}
-	}
-	arb.Set(operatorSource, network)
+	// The components served already keep their fault pins through this first
+	// registration, so a pull never makes them newer than a pin another source
+	// took since (the arbiter's newest-pin-wins); a new component has its link
+	// alone until it is served.
+	before, _ := operatorWants(engine.Components(), stored)
+	arb.Set(operatorSource, before)
 	arb.Admit(snaps)
 	err := engine.Sync(snaps)
 	wants, errs := operatorWants(engine.Components(), stored)

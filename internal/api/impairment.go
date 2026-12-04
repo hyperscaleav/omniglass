@@ -14,15 +14,15 @@ import (
 )
 
 type impairmentFields struct {
-	Unplugged bool              `json:"unplugged" required:"false" doc:"Dark on every protocol: connects time out, datagrams and pings go unanswered"`
-	LatencyMs int               `json:"latency_ms" required:"false" minimum:"0" maximum:"10000" doc:"Delay added to traffic toward the device, in milliseconds"`
-	JitterMs  int               `json:"jitter_ms" required:"false" minimum:"0" doc:"Variation on the delay, in milliseconds; at most the latency"`
-	LossPct   float64           `json:"loss_pct" required:"false" minimum:"0" maximum:"100" doc:"Share of packets toward the device dropped, in percent, to hundredths"`
-	RateKbit  int               `json:"rate_kbit" required:"false" minimum:"0" maximum:"10000000" doc:"Bandwidth limit on the device's link, both ways, in kilobits per second; 0 is unlimited"`
-	Faults    []deviceFaultBody `json:"faults,omitempty" required:"false" maxItems:"8" doc:"Named faults planted inside the device, not on its link (a lamp near the end of its life, no signal on an input), each by a name its simulated family declares (the simulation view's fault_choices), at most once; the simulator holds the state each one sets until it is cleared"`
+	Unplugged bool                 `json:"unplugged" required:"false" doc:"Dark on every protocol: connects time out, datagrams and pings go unanswered"`
+	LatencyMs int                  `json:"latency_ms" required:"false" minimum:"0" maximum:"10000" doc:"Delay added to traffic toward the device, in milliseconds"`
+	JitterMs  int                  `json:"jitter_ms" required:"false" minimum:"0" doc:"Variation on the delay, in milliseconds; at most the latency"`
+	LossPct   float64              `json:"loss_pct" required:"false" minimum:"0" maximum:"100" doc:"Share of packets toward the device dropped, in percent, to hundredths"`
+	RateKbit  int                  `json:"rate_kbit" required:"false" minimum:"0" maximum:"10000000" doc:"Bandwidth limit on the device's link, both ways, in kilobits per second; 0 is unlimited"`
+	Faults    []componentFaultBody `json:"faults,omitempty" required:"false" maxItems:"8" doc:"Named faults planted inside the device, not on its link (a lamp near the end of its life, no signal on an input), each by a name its simulated family declares (the simulation view's fault_choices), at most once; the simulator holds the state each one sets until it is cleared"`
 }
 
-type deviceFaultBody struct {
+type componentFaultBody struct {
 	Name  string `json:"name" minLength:"1" maxLength:"64" doc:"The fault, by the name the device's simulated family declares it (lamp-near-end, filter-due, no-sync)"`
 	Input string `json:"input,omitempty" required:"false" maxLength:"64" doc:"For a fault that takes an input (no-sync), the input it is on; empty is the input the device has selected, followed as it changes"`
 }
@@ -31,7 +31,7 @@ type deviceFaultBody struct {
 func impairmentOf(f impairmentFields) impair.Impairment {
 	imp := impair.Impairment{Unplugged: f.Unplugged, LatencyMs: f.LatencyMs, JitterMs: f.JitterMs, LossPct: f.LossPct, RateKbit: f.RateKbit}
 	for _, x := range f.Faults {
-		imp.Faults = append(imp.Faults, impair.DeviceFault{Name: x.Name, Input: x.Input})
+		imp.Faults = append(imp.Faults, impair.ComponentFault{Name: x.Name, Input: x.Input})
 	}
 	return imp
 }
@@ -40,7 +40,7 @@ func impairmentOf(f impairmentFields) impair.Impairment {
 func fieldsOf(imp impair.Impairment) impairmentFields {
 	f := impairmentFields{Unplugged: imp.Unplugged, LatencyMs: imp.LatencyMs, JitterMs: imp.JitterMs, LossPct: imp.LossPct, RateKbit: imp.RateKbit}
 	for _, x := range imp.Faults {
-		f.Faults = append(f.Faults, deviceFaultBody{Name: x.Name, Input: x.Input})
+		f.Faults = append(f.Faults, componentFaultBody{Name: x.Name, Input: x.Input})
 	}
 	return f
 }
@@ -73,7 +73,7 @@ func faultChoices(product string) []faultChoiceBody {
 // checkFaults refuses a fault the product's simulated family does not
 // declare, an input a fault does not offer, and an input on a fault that takes
 // none (spec.CheckFault), naming what the family offers.
-func checkFaults(product string, faults []impair.DeviceFault) error {
+func checkFaults(product string, faults []impair.ComponentFault) error {
 	cat, err := simCatalog()
 	if err != nil {
 		return err

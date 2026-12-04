@@ -3166,6 +3166,26 @@
         ],
         "type": "object"
       },
+      "ComponentFaultBody": {
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "description": "For a fault that takes an input (no-sync), the input it is on; empty is the input the device has selected, followed as it changes",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "name": {
+            "description": "The fault, by the name the device's simulated family declares it (lamp-near-end, filter-due, no-sync)",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "ComponentMetricsOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -6256,26 +6276,6 @@
         ],
         "type": "object"
       },
-      "DeviceFaultBody": {
-        "additionalProperties": false,
-        "properties": {
-          "input": {
-            "description": "For a fault that takes an input (no-sync), the input it is on; empty is the input the device has selected, followed as it changes",
-            "maxLength": 64,
-            "type": "string"
-          },
-          "name": {
-            "description": "The fault, by the name the device's simulated family declares it (lamp-near-end, filter-due, no-sync)",
-            "maxLength": 64,
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "type": "object"
-      },
       "DisruptiveWhenBody": {
         "additionalProperties": false,
         "properties": {
@@ -8710,7 +8710,7 @@
           "faults": {
             "description": "Named faults planted inside the device, not on its link (a lamp near the end of its life, no signal on an input), each by a name its simulated family declares (the simulation view's fault_choices), at most once; the simulator holds the state each one sets until it is cleared",
             "items": {
-              "$ref": "#/components/schemas/DeviceFaultBody"
+              "$ref": "#/components/schemas/ComponentFaultBody"
             },
             "maxItems": 8,
             "type": [

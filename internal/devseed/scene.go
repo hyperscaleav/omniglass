@@ -386,7 +386,9 @@ func seedSceneTelemetry(ctx context.Context, gw storage.Gateway, actorID string,
 }
 
 // SceneFaulted names the components the scene impairs on purpose at
-// the plan's size: what a lab's readiness counts as up once listed.
+// the plan's size: what a lab's readiness counts as up once listed. A
+// component whose faults are all inside it (#3175) answers on every protocol,
+// so the lab waits on it like any other and it is not listed.
 func SceneFaulted(name string, p *scenario.Plan) ([]string, error) {
 	k, err := ShippedScene(name, p)
 	if err != nil {
@@ -394,6 +396,9 @@ func SceneFaulted(name string, p *scenario.Plan) ([]string, error) {
 	}
 	out := make([]string, 0, len(k.Doc.Faults))
 	for _, f := range k.Doc.Faults {
+		if f.Impairment.Impairment().Link() == (impair.Link{}) {
+			continue
+		}
 		out = append(out, f.Component)
 	}
 	return out, nil

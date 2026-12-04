@@ -87,7 +87,7 @@ func TestOutpostBorealBeamReadsItsProjectorState(t *testing.T) {
 	// the simulator holds their state through its arbiter, the shipped driver
 	// reads them off the SNMP face, and clearing them reads healthy again.
 	arb := s.engine.Arbiter()
-	pins, err := dev.FaultPins([]impair.DeviceFault{{Name: "lamp-near-end"}, {Name: "filter-due"}, {Name: "no-sync"}})
+	pins, err := dev.FaultPins([]impair.ComponentFault{{Name: "lamp-near-end"}, {Name: "filter-due"}, {Name: "no-sync"}})
 	if err != nil {
 		t.Fatal(err)
 	}

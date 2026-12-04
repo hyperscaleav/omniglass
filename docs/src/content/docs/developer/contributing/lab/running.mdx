@@ -101,7 +101,7 @@ Beside them:
 ## Planted faults
 
 The seed breaks a few things on purpose, so there is something real to diagnose the moment the lab
-is up: the readiness line counts them, with the four impaired devices below, as "broken on purpose". Each is marked as a planted fault in
+is up: the readiness line counts them, with the three impaired devices below, as "broken on purpose". Each is marked as a planted fault in
 the training scene, with a sentence saying what went wrong, and the lab reads them from
 there, so the count never drifts from the seed. They are the kind of thing that happens in the field:
 a credential rotated under an endpoint, a component reimaged so its key no longer matches the pin, an
@@ -111,9 +111,10 @@ changed host key and fix a refused probe each start from one; try finding them o
 Three devices are broken in the simulator itself, so the fleet's first alarms are true ones: the DSP
 in the Hall (the headquarters' auditorium, `hq-auditorium-1-dsp-1`) is unplugged, and the signage
 display's panel (`hq-ds55-1-panel-1`) and the Hall's amplifier (`hq-auditorium-1-amplifier-1`) answer slowly. A
-fourth fails inside while it answers: the Hubble room's display (`hq-mr86-1-main-display-1`) has no
-picture on its selected input, a [device fault](/concepts/collection/simulation/#faults-inside-a-component)
-whose alarm raises only while a meeting has the room booked. A rule raised each alarm, the
+fourth fails inside while it answers, so the readiness line waits on it like any other: the Hubble
+room's display (`hq-mr86-1-main-display-1`) has no picture on its selected input, a
+[device fault](/concepts/collection/simulation/#faults-inside-a-component) whose alarm raises only
+while a meeting has the room booked. A rule raised each alarm, the
 device's own page agrees with it, and repairing the device on the Simulation page clears it
 ([three faults the lab starts with](/user-guide/platform/simulation/#three-faults-the-lab-starts-with)). You and
 `operator` are subscribed to the fleet's alarms in the console inbox, so the bell in the top bar

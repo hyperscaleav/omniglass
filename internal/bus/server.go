@@ -595,7 +595,7 @@ func (s *Server) subscribeSim() error {
 				i := *d.Impairment
 				imp := collection.SimImpairment{Unplugged: i.Unplugged, LatencyMs: i.LatencyMs, JitterMs: i.JitterMs, LossPct: i.LossPct, RateKbit: i.RateKbit}
 				for _, f := range i.Faults {
-					imp.Faults = append(imp.Faults, collection.SimDeviceFault{Name: f.Name, Input: f.Input})
+					imp.Faults = append(imp.Faults, collection.SimComponentFault{Name: f.Name, Input: f.Input})
 				}
 				sd.Impairment = &imp
 			}

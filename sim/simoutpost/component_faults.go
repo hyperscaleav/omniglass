@@ -10,13 +10,13 @@ import (
 func impairmentOf(w collection.SimImpairment) impair.Impairment {
 	imp := impair.Impairment{Unplugged: w.Unplugged, LatencyMs: w.LatencyMs, JitterMs: w.JitterMs, LossPct: w.LossPct, RateKbit: w.RateKbit}
 	for _, f := range w.Faults {
-		imp.Faults = append(imp.Faults, impair.DeviceFault{Name: f.Name, Input: f.Input})
+		imp.Faults = append(imp.Faults, impair.ComponentFault{Name: f.Name, Input: f.Input})
 	}
 	return imp
 }
 
 // operatorWants is what the operator's stored impairments want of the served
-// components, by component id: each link's impairment, and each device fault
+// components, by component id: each link's impairment, and each component fault
 // (#3175) as the pins it holds on the live component. A fault that holds nothing
 // (one its family does not declare, an input it does not offer) is returned
 // as an error; the rest still hold. A stored impairment of a component the

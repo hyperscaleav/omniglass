@@ -366,7 +366,7 @@ func TestCampusProjectorFaultIsTheSimulatorsImpairment(t *testing.T) {
 // Beside the simulator the campus's faults inside a projector (#3175) are the
 // simulator's impairment too: each projector holds its named fault, one its
 // product's simulated family declares, and none of them is unplugged.
-func TestCampusDeviceFaultsAreTheSimulatorsImpairments(t *testing.T) {
+func TestCampusComponentFaultsAreTheSimulatorsImpairments(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("needs Postgres")
@@ -404,7 +404,7 @@ func TestCampusDeviceFaultsAreTheSimulatorsImpairments(t *testing.T) {
 // outpost would have (#3175), and the shipped rules judge them: the lamp near
 // its end and the filter due raise their alarms. The no-sync reading raises
 // nothing, since no booking says a class has the room.
-func TestCampusDeviceFaultReadingsRaiseTheShippedRules(t *testing.T) {
+func TestCampusComponentFaultReadingsRaiseTheShippedRules(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("needs Postgres")

@@ -220,6 +220,8 @@ export type SimStatus = {
     // Whether the simulator applied it (it may not: impairments unavailable on
     // the outpost, the change not yet reached it, or the component not served).
     applied: boolean;
+    // Only faults inside the component (#3175), nothing on its link.
+    inside?: boolean;
   };
 };
 
@@ -228,10 +230,16 @@ export type SimStatus = {
 // impairment set still reads offline.
 export function simStatus(d: Pick<SimComponent, "status" | "impairment" | "impaired">): SimStatus {
   if (!isImpaired(d.impairment)) return { state: d.status };
-  return {
+  const i = toImpairment(d.impairment);
+  // Faults inside a component are pins, which hold whenever it runs; the
+  // impairer that reports impaired lists only a link it shaped or cut (#3175).
+  const inside = !isImpaired({ ...i, faults: [] });
+  const status: SimStatus = {
     state: d.status,
-    impairment: { unplugged: toImpairment(d.impairment).unplugged, summary: impairmentSummary(d.impairment), applied: d.impaired },
+    impairment: { unplugged: i.unplugged, summary: impairmentSummary(i), applied: inside ? d.status === "running" : d.impaired },
   };
+  if (i.faults.length > 0) status.impairment!.inside = inside;
+  return status;
 }
 
 // The impairment's ranges, as the API states them. A draft field is the text

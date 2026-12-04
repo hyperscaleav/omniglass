@@ -40,6 +40,8 @@ type ruleEvaluator struct {
 	// days is the metric lane's days (metricLane), read once a batch, on
 	// the first metric sample it judges.
 	days string
+	// room caches readsRoom.
+	room *bool
 }
 
 // ruleLive is a rule's coalesced last-judged stamp (#929). A batch judges only
@@ -140,7 +142,11 @@ func (e *ruleEvaluator) ownerFacts(ctx context.Context, tx pgx.Tx, componentID s
 	}
 	o := &ruleOwner{comp: Component{ID: componentID}}
 	var typeID *string
-	if err := tx.QueryRow(ctx, `select c.name, p.component_type_id::text, coalesce(ct.name, ''), `+ruleContextSQL("c.id")+` from component c
+	context := ruleContextSQL("c.id")
+	if !e.readsRoom() {
+		context = ruleContextNoRoomSQL("c.id")
+	}
+	if err := tx.QueryRow(ctx, `select c.name, p.component_type_id::text, coalesce(ct.name, ''), `+context+` from component c
 		left join product p on p.id = c.product_id left join component_type ct on ct.id = p.component_type_id
 		where c.id = $1::uuid`, componentID).Scan(append([]any{&o.comp.Name, &typeID, &o.typeName}, o.ctx.scan()...)...); err != nil {
 		return nil, fmt.Errorf("storage: rule owner %s: %w", componentID, err)
@@ -152,6 +158,26 @@ func (e *ruleEvaluator) ownerFacts(ctx context.Context, tx pgx.Tx, componentID s
 	}
 	e.owner[componentID] = o
 	return o, nil
+}
+
+// readsRoom reports whether any rule the evaluator holds reads the room its
+// component serves (#3175), so ownerFacts reads the room only then. A matcher
+// with no rules of its own (a re-judge, a sweep) is handed its rule one at a
+// time, so it always reads it.
+func (e *ruleEvaluator) readsRoom() bool {
+	if e.room != nil {
+		return *e.room
+	}
+	reads := len(e.byKey) == 0
+	for _, rs := range e.byKey {
+		for _, r := range rs {
+			if j, err := e.p.judges.judge(r); err != nil || j.ReadsRoom() {
+				reads = true
+			}
+		}
+	}
+	e.room = &reads
+	return reads
 }
 
 func (e *ruleEvaluator) typeID(ctx context.Context, tx pgx.Tx, name string) (uuid.UUID, bool) {
@@ -1700,11 +1726,18 @@ func (p *PG) ReconcileEventRules(ctx context.Context, st *RuleReconcileState) er
 		}
 	}
 	if to.Property > from.Property {
-		room, err := p.roomTouched(ctx, from.Property, to.Property)
+		room, err := p.roomTouched(ctx, from.Property, to.Property, days)
 		if err != nil {
 			return err
 		}
-		rejudge = append(rejudge, room...)
+		for _, c := range room {
+			switch {
+			case p.readsHistory(c.rule):
+				rejudge = append(rejudge, c)
+			case p.drifted(c):
+				drifted = append(drifted, c)
+			}
+		}
 	}
 	drifted, err = p.watched(ctx, drifted)
 	if err != nil {
@@ -1735,63 +1768,44 @@ func (p *PG) ReconcileEventRules(ctx context.Context, st *RuleReconcileState) er
 // roomTouched is the series a pass judges again because their component's
 // room changed (#3175, ADR-3175): a system took a booking or an occupancy
 // sample with an id in (from, to], which sends its members' series no sample
-// of their own, so every enabled rule whose criteria read the room is judged
-// again on each instance of its key on each slot-bound member of the system.
-// A sync lost before class then raises when the booking arrives and clears
-// when it lifts.
-func (p *PG) roomTouched(ctx context.Context, from, to int64) ([]ruleCandidate, error) {
-	rows, err := p.pool.Query(ctx, `select `+eventRuleCols+` from event_rule where enabled order by id`)
-	if err != nil {
-		return nil, fmt.Errorf("storage: rule reconcile room rules: %w", err)
-	}
-	all, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (EventRule, error) { return scanEventRule(r) })
-	if err != nil {
-		return nil, fmt.Errorf("storage: rule reconcile room rules: %w", err)
-	}
-	var reading []EventRule
-	for _, r := range all {
-		if j, err := p.judges.judge(r); err == nil && j.ReadsRoom() {
-			reading = append(reading, r)
-		}
-	}
-	if len(reading) == 0 {
-		return nil, nil
-	}
-	rows, err = p.pool.Query(ctx, `select distinct ra.component_id::text
+// of their own (a signal-state holding absent is transition-only). It reads,
+// in one statement a lane, every enabled rule's series on each slot-bound
+// member of each such system, with its newest sample, its state and the room
+// as it reads now, so the pass judges each in memory (drifted) like any
+// touched series and works only those that disagree, uncapped: a rule that
+// does not read the room agrees and costs nothing more. A sync lost before
+// class then raises when the booking arrives and clears when it lifts.
+func (p *PG) roomTouched(ctx context.Context, from, to int64, days string) ([]ruleCandidate, error) {
+	rows, err := p.pool.Query(ctx, `select distinct ra.component_id
 		from (select distinct p.system_id from property p
 			where p.id > $1 and p.id <= $2 and p.system_id is not null
 			and p.property_type_id in (select id from property_type_in_effect() property_type where name = any($3))) sy
 		join system s on s.id = sy.system_id
 		join system_slot_assignment ra on ra.system_id = s.id
-		join system_slot r on r.id = ra.slot_id and `+slotOfSystemSQL("r", "s")+`
-		order by 1`, from, to, []string{RoomBookingKey, RoomOccupancyKey})
+		join system_slot r on r.id = ra.slot_id and `+slotOfSystemSQL("r", "s")+``, from, to, []string{RoomBookingKey, RoomOccupancyKey})
 	if err != nil {
 		return nil, fmt.Errorf("storage: rule reconcile room members: %w", err)
 	}
-	members, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	members, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 	if err != nil || len(members) == 0 {
 		return nil, err
 	}
-	tx, err := p.pool.Begin(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("storage: begin rule reconcile room series: %w", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
 	var out []ruleCandidate
-	for _, r := range reading {
-		for _, comp := range members {
-			series, err := p.newestSamplesOfComponent(ctx, tx, r.SampleLane, r.SampleKey, comp)
-			if err != nil {
-				return nil, err
-			}
-			seen := map[string]bool{}
-			for _, s := range series {
-				if !seen[s.instance] {
-					seen[s.instance] = true
-					out = append(out, ruleCandidate{rule: r, component: comp, instance: s.instance})
-				}
-			}
+	for _, lane := range []rules.Lane{rules.LaneProperty, rules.LaneMetric} {
+		touched := `select distinct s.component_id, s.property_type_id as type_id, s.instance from property s
+			where s.component_id = any($2::uuid[]) and s.property_type_id in (select t.id from property_type t
+				join event_rule r on r.sample_key = t.name where r.enabled and r.sample_lane = $1)`
+		if lane == rules.LaneMetric {
+			touched = `select s.owner_id as component_id, s.metric_type_id as type_id, s.instance from metric_series s
+				where s.owner_kind = 'component' and s.owner_id = any($2::uuid[]) and s.metric_type_id in (select t.id from metric_type t
+					join event_rule r on r.sample_key = t.name where r.enabled and r.sample_lane = $1)
+				group by 1, 2, 3`
 		}
+		cands, err := scanRuleCandidates(ctx, p.pool, ruleCandidatesOver(lane, touched, days), string(lane), members)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, cands...)
 	}
 	return out, nil
 }
@@ -1806,7 +1820,13 @@ const ruleMarksSQL = `select coalesce((select max(id) from property), 0),
 // series, whether the rule is firing there, and its
 // streak.
 func ruleCandidates(ctx context.Context, q querier, lane rules.Lane, from, to int64, days string) ([]ruleCandidate, error) {
-	rows, err := q.Query(ctx, ruleCandidatesSQL(lane, days), string(lane), from, to)
+	return scanRuleCandidates(ctx, q, ruleCandidatesSQL(lane, days), string(lane), from, to)
+}
+
+// scanRuleCandidates runs a candidate statement (ruleCandidatesOver's shape)
+// and reads its rows.
+func scanRuleCandidates(ctx context.Context, q querier, sql string, args ...any) ([]ruleCandidate, error) {
+	rows, err := q.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: rule reconcile scan: %w", err)
 	}
@@ -1852,6 +1872,14 @@ func ruleCandidatesSQL(lane rules.Lane, days string) string {
 			and s.metric_type_id in (select t.id from metric_type t join event_rule r on r.sample_key = t.name
 				where r.enabled and r.sample_lane = $1)`
 	}
+	return ruleCandidatesOver(lane, touched, days)
+}
+
+// ruleCandidatesOver is the candidate statement over a touched set: a
+// statement yielding (component_id, type_id, instance) rows of the lane's
+// series, reading $1 as the lane and any later parameters it names itself.
+func ruleCandidatesOver(lane rules.Lane, touched, days string) string {
+	table, typeTable, _ := laneTables(lane)
 	return fmt.Sprintf(`with touched as (
 			%[6]s
 		)

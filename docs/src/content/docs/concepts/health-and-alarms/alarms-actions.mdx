@@ -322,8 +322,15 @@ while its room is booked and not read vacant, and an empty room with nothing plu
 A booking changing sends the component's own series no sample, so the reconcile pass judges again,
 for every rule whose criteria read the room, each series of every member of a system that took a
 booking or an occupancy sample since its last pass: a sync lost before class raises (after the rule's
-sustain) when the booking arrives and clears when it lifts. That costs one read of the enabled rules
-and one of the touched systems' members a pass, and at most the pass's re-judge cap of series.
+sustain) when the booking arrives and clears when it lifts. The pass reads those members' series in
+one statement a lane and judges each in memory, so it works only the series whose decision the room
+moved, all of them, past the cap it puts on trend re-judges. An ingest batch reads the room only when
+one of the rules it judges reads it.
+
+The two fields each read across the component's rooms on their own, so gear shared by a room that is
+booked and vacant and one that is free and occupied reads booked and occupied. A component taken out
+of its room's slot keeps a room alarm until its next sample or its rooms' next booking. A
+[preview](/admin-guide/automation/rules/) judges past samples against the room as it reads now.
 
 ### A trend rule reads a window, not a sample
 

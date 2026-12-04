@@ -1995,6 +1995,20 @@ export type CommandTypeBody = {
   value_param?: string;
 };
 
+export type ComponentFaultBody = {
+  /**
+     * For a fault that takes an input (no-sync), the input it is on; empty is the input the device has selected, followed as it changes
+     * @maxLength 64
+     */
+  input?: string;
+  /**
+     * The fault, by the name the device's simulated family declares it (lamp-near-end, filter-due, no-sync)
+     * @minLength 1
+     * @maxLength 64
+     */
+  name: string;
+};
+
 /**
  * live while the latest complete read of its table saw it (and always for a value that is no table's row), missing once one did not, ended after its table's expiry, an operator's end, or its table no longer read
  */
@@ -2258,20 +2272,6 @@ export type SimFaultBody = {
   value: string;
 };
 
-export type DeviceFaultBody = {
-  /**
-     * For a fault that takes an input (no-sync), the input it is on; empty is the input the device has selected, followed as it changes
-     * @maxLength 64
-     */
-  input?: string;
-  /**
-     * The fault, by the name the device's simulated family declares it (lamp-near-end, filter-due, no-sync)
-     * @minLength 1
-     * @maxLength 64
-     */
-  name: string;
-};
-
 export type ImpairmentFields = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -2280,7 +2280,7 @@ export type ImpairmentFields = {
      * @maxItems 8
      * @nullable
      */
-  faults?: DeviceFaultBody[] | null;
+  faults?: ComponentFaultBody[] | null;
   /**
      * Variation on the delay, in milliseconds; at most the latency
      * @minimum 0

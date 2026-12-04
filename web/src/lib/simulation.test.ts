@@ -148,6 +148,17 @@ describe("a simulated component's status", () => {
     });
   });
 
+  // #3175: faults inside a component are pins, not network, so the impairer
+  // never lists it: they hold whenever the component runs.
+  it("reads faults inside a running component as applied, and names them inside", () => {
+    expect(simStatus(sim("running", { faults: [{ name: "lamp-near-end" }] }, false))).toEqual({
+      state: "running",
+      impairment: { unplugged: false, summary: "lamp-near-end", applied: true, inside: true },
+    });
+    expect(simStatus(sim("starting", { faults: [{ name: "no-sync" }] }, false)).impairment?.applied).toBe(false);
+    expect(simStatus(sim("running", { latency_ms: 50, faults: [{ name: "no-sync" }] }, false)).impairment).toMatchObject({ applied: false, inside: false });
+  });
+
   it("treats an all-zero impairment as none, whatever impaired says", () => {
     expect(simStatus(sim("running", HEALTHY, true))).toEqual({ state: "running" });
   });

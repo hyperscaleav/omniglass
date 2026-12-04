@@ -50,12 +50,12 @@ func (d *Component) Faults() []Fault {
 	return out
 }
 
-// FaultPins is the pins the planted device faults hold on the component
+// FaultPins is the pins the planted component faults hold on the component
 // (#3175): each by the name its family declares, on the input named or the one
 // the component has selected now. A fault the family does not declare, or an
 // input it does not offer, holds nothing and is returned as an error naming
 // it; the others still hold.
-func (d *Component) FaultPins(faults []impair.DeviceFault) ([]Pin, error) {
+func (d *Component) FaultPins(faults []impair.ComponentFault) ([]Pin, error) {
 	var declared []spec.Fault
 	if d.fam != nil {
 		declared = d.fam.faults

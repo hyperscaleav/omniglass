@@ -39,7 +39,7 @@ type Pin struct {
 // Want is what one source asks of one component.
 type Want struct {
 	// Impairment is the network's: unplugged, delay, jitter, loss, a rate limit.
-	// Its device faults are not the arbiter's: a source turns them into Pins
+	// Its component faults are not the arbiter's: a source turns them into Pins
 	// (sim.(*Component).FaultPins) before it registers, and the arbiter reads
 	// only the link.
 	Impairment impair.Impairment

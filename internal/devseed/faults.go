@@ -40,12 +40,12 @@ type SimImpairment struct {
 	RateKbit  int     `yaml:"rate_kbit"`
 	// Faults are named faults inside the component (#3175), by the names its
 	// simulated family declares, as the impairment route takes them.
-	Faults []SimDeviceFault `yaml:"faults"`
+	Faults []SimComponentFault `yaml:"faults"`
 }
 
-// SimDeviceFault is one named device fault as the fixture spells it: its name,
+// SimComponentFault is one named device fault as the fixture spells it: its name,
 // and for a fault that takes one, the input (empty: the selected one).
-type SimDeviceFault struct {
+type SimComponentFault struct {
 	Name  string `yaml:"name"`
 	Input string `yaml:"input"`
 }
@@ -54,7 +54,7 @@ type SimDeviceFault struct {
 func (s SimImpairment) Impairment() impair.Impairment {
 	imp := impair.Impairment{Unplugged: s.Unplugged, LatencyMs: s.LatencyMs, JitterMs: s.JitterMs, LossPct: s.LossPct, RateKbit: s.RateKbit}
 	for _, f := range s.Faults {
-		imp.Faults = append(imp.Faults, impair.DeviceFault{Name: f.Name, Input: f.Input})
+		imp.Faults = append(imp.Faults, impair.ComponentFault{Name: f.Name, Input: f.Input})
 	}
 	return imp
 }
