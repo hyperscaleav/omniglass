@@ -50,7 +50,11 @@ as an SNMP community. Set it once on a location and every component below uses i
 **Systems, not rooms.** "System" is the term. An integrated system is anything built from many
 devices and services working together: AV, security, fire, building systems. Never frame a system
 as a room ("meeting room", "classroom", "the room works"): many systems are auditoriums, outdoor
-concert venues, campus networks or a building's access control. Use varied, non-room examples.
+concert venues, campus networks or a building's security. Use varied, non-room examples.
+
+Name the whole system, never a slice of it. "An auditorium's sound system" reads as if it leaves out
+the auditorium's video. Write "an auditorium's AV system", "a conference room's AV system" or "a
+building's security system". A little repetition is clearer than subdividing systems.
 Location kinds are customer data: say "the kinds of location you define" or "such as region, site
 and building", never wording keyed on room or campus.
 
@@ -175,6 +179,7 @@ agents do it:
 The architect's rulings this skill encodes, newest first. Add each new one here and fold it into
 the sections above.
 
+- 2026-12-04: name the whole system, never a subsystem ("an auditorium's AV system", not "sound system") (section 1).
 - 2026-12-04: write like a teacher, start with why (section 1).
 - 2026-12-04: say it the way a person would; read it aloud (section 1).
 - 2026-12-04: explain from the user's experience; the professor and the projector lamp (section 1).
