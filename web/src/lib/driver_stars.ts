@@ -34,13 +34,15 @@ export function joinStars(drivers: readonly { id: string; stars?: DriverStarBody
 // and no error: the lanes start empty and the section does not render.
 export function createStarredKeys(running: Accessor<readonly string[]>): Accessor<StarredKey[]> {
   const me = useMe();
+  const allowed = () => can(me.data, "driver", "read");
   const driversQ = useQuery(() => ({
     queryKey: DRIVERS_KEY,
     queryFn: listDrivers,
-    enabled: running().length > 0 && can(me.data, "driver", "read"),
+    enabled: running().length > 0 && allowed(),
     staleTime: 60_000,
   }));
-  return createMemo(() => joinStars(driversQ.data ?? [], running()), [], {
+  // A catalog another reader left in the cache is not this one's to show.
+  return createMemo(() => (allowed() ? joinStars(driversQ.data ?? [], running()) : []), [], {
     equals: (a, b) => a.map((s) => s.key).join() === b.map((s) => s.key).join(),
   });
 }

@@ -11,8 +11,8 @@ import { uuidFor } from "../lib/testids";
 // of it. Lanes read the catalog's labels, a lane group with nothing in range
 // folds to its header and count, the teaching line is an InfoTip, a command's
 // mark opens its quiet row, and a system's member health folds into a group.
-// Driver stars do not exist yet (#3069), so lanes start empty; these tests star
-// the keys whose lanes they read.
+// A lane opens on the owner's starred keys (#3161); these tests star the keys
+// whose lanes they read.
 const starred = { properties: [] as string[], metrics: [] as string[] };
 // The owner's starred keys, as the page hands them to the overlay (#3161).
 const starredProp = () => [...starred.properties.map((key) => ({ key, lane: "property" as const })), ...starred.metrics.map((key) => ({ key, lane: "metric" as const }))];

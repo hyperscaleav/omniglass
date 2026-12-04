@@ -12,8 +12,8 @@ import type { TimeRange } from "../lib/time_range";
 // The overlay timeline (#2425): one component's or system's history on one
 // axis, read over the page's range. Tested on its own against the real reads,
 // fetch stubbed at the wire.
-// Driver stars do not exist yet (#3069), so lanes start empty; these tests star
-// the keys whose lanes they read.
+// A lane opens on the owner's starred keys (#3161); these tests star the keys
+// whose lanes they read.
 const starred = { properties: [] as string[], metrics: [] as string[] };
 // The owner's starred keys, as the page hands them to the overlay (#3161).
 const starredProp = () => [...starred.properties.map((key) => ({ key, lane: "property" as const })), ...starred.metrics.map((key) => ({ key, lane: "metric" as const }))];
