@@ -229,7 +229,10 @@ catalog (#2250). The one-shot review does the same sweep in one model call. The 
   directories), whole areas packed into parts, and each part is its own `oneshot (oneshot-N)` job with
   its own call and the open threads on its files. One review merges every part's findings. A single
   file larger than a part is cut at the part's size and named under "Reviewed in part only". A diff
-  that fits is one part named `oneshot`, as before.
+  that fits is one part named `oneshot`, as before. Each part is a model call, so at most 12 are
+  reviewed. A diff that needs more is reviewed in its first 12 parts; the files of the rest are listed
+  in the review as not reviewed, with their count, and the review opens with the same `not fully
+  reviewed` blocking line, so the check stays red.
 - **A part that returns nothing is named, not lost.** If a part's call fails (the prompt estimate
   is a byte count, so a very dense diff can still pass the limit), its job does not fail the
   run. It hands the review a result listing the files it held, and the review opens with

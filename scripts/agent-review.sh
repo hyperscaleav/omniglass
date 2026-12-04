@@ -95,7 +95,7 @@
 #                                       fits); write DIR/<part>.diff, .paths.json
 #                                       and .open.json (the open threads on its
 #                                       files), record a file cut to fit in LEFT's
-#                                       partial, and print the parts as [{name,
+#                                       partial, and print the parts (12 at most; the files of the rest go in LEFT's unreviewed) as [{name,
 #                                       task}] for the workflow's matrix
 #   agent-review.sh unreviewed DIR NAME REASON
 #                                       print a lens result for a part whose
@@ -114,7 +114,7 @@
 #                                       review, wait (another check runs), or
 #                                       hold: <why> (a conflict or a red check)
 #
-# review reads {head_sha, expected: [lens names], left_out?: {generated, partial},
+# review reads {head_sha, expected: [lens names], left_out?: {generated, partial, unreviewed},
 # lenses: [{name, summary, unreviewed?: [paths],
 # findings: [{severity, path, line, rule, title?, failure, fix}],
 # rechecks?: [{comment_id, status: "fixed" or "open", note}]}],
@@ -393,7 +393,7 @@ case "$mode" in
       # line, which is what the verdict reads, so the check stays red; the
       # event stays a comment, since there is no code finding to fix.
       | ([.lenses[] | select((.unreviewed // []) | length > 0)]) as $unrev
-      | ([$unrev[] | .unreviewed[] | strings] | unique) as $unread
+      | ([($unrev[] | .unreviewed[] | strings), ((.left_out.unreviewed // [])[] | strings)] | unique) as $unread
       | ($unrev | map(.name)) as $unrev_names
       | ((.left_out.generated // []) | map(strings) | unique) as $generated
       | ((.left_out.partial // []) | map(strings) | unique) as $partial
@@ -434,7 +434,7 @@ case "$mode" in
       | ([.lenses[] | "**\(.name | cut(40)):** \(.summary // "no summary" | cut(500))"] | join("\n\n")) as $lens_notes
       | ([$new[] | detail_entry] | join("\n\n---\n\n")) as $finding_details
       | (if ($unread | length) > 0
-         then "\n\nNot reviewed: the review of the part holding these files did not finish, so no one read them. Re-run the failed jobs, or push, to review them:\n" + listed($unread; 200)
+         then "\n\nNot reviewed (\($unread | length) file(s)): a review part failed, or the diff needed more parts than one review runs, so no one read these files. Push, or add the review:deep label, to review again:\n" + listed($unread; 200)
          else "" end) as $unread_block
       | (if ($partial | length) > 0
          then "\n\nReviewed in part only (the diff of the file is larger than one review part, and was cut):\n" + listed($partial; 100)
@@ -893,6 +893,17 @@ BRIEF
     done
     flush
     [ ${#part_nums[@]} -gt 0 ] || { part_nums+=(""); part_paths+=("[]"); }
+    # At most MAX_PARTS parts are reviewed (the architect's ruling on #3146):
+    # each is a model call, so a diff that needs more is reviewed in its first
+    # parts and the files of the rest are named as unreviewed.
+    max_parts=${AGENT_REVIEW_MAX_PARTS:-12}
+    [[ "$max_parts" =~ ^[0-9]+$ ]] && [ "$max_parts" -ge 1 ] || { printf 'agent-review: split: AGENT_REVIEW_MAX_PARTS must be a positive integer\n' >&2; exit 2; }
+    over='[]'
+    if [ ${#part_nums[@]} -gt "$max_parts" ]; then
+      over=$(printf '%s\n' "${part_paths[@]:$max_parts}" | jq -s -c 'add | unique')
+      part_nums=("${part_nums[@]:0:$max_parts}")
+      part_paths=("${part_paths[@]:0:$max_parts}")
+    fi
     count=${#part_nums[@]}
     lenses='[]'
     for ((k = 0; k < count; k++)); do
@@ -926,7 +937,7 @@ BRIEF
     if [ -n "$leftfile" ]; then
       [ -s "$leftfile" ] || printf '{"generated":[],"partial":[]}\n' > "$leftfile"
       cut=$(printf '%s\n' "${partial[@]:-}" | jq -R -s -c 'split("\n") | map(select(length > 0)) | unique')
-      jq -c --argjson p "$cut" '.partial = $p' "$leftfile" > "$leftfile.new" && mv "$leftfile.new" "$leftfile"
+      jq -c --argjson p "$cut" --slurpfile o <(printf '%s' "$over") '.partial = ($p - $o[0]) | .unreviewed = $o[0]' "$leftfile" > "$leftfile.new" && mv "$leftfile.new" "$leftfile"
     fi
     printf '%s\n' "$lenses"
     printf 'split: %s file(s) in %s part(s) of at most %s bytes\n' "$total" "$count" "$limit" >&2

@@ -478,6 +478,7 @@ func TestAgentReviewSplitSurvivesThousandsOfFiles(t *testing.T) {
 	tmp := t.TempDir()
 	diff := filepath.Join(tmp, "big.diff")
 	os.WriteFile(diff, []byte(b.String()), 0o644)
+	t.Setenv("AGENT_REVIEW_MAX_PARTS", "1000")
 	open := filepath.Join(tmp, "open.json")
 	os.WriteFile(open, []byte(`[{"comment_id":9,"path":"internal/area01/a-rather-long-file-name-for-the-fixture-00001.go","line":1}]`), 0o644)
 	left := filepath.Join(tmp, "left.json")
@@ -546,5 +547,57 @@ func TestAgentReviewShrinkNeverHidesCodeByPathOrName(t *testing.T) {
 	readJSON(t, left, &l)
 	if strings.Join(l.Generated, ",") != "docs/public/pic.png.txt.svg,docs/src/generated/data.json" {
 		t.Fatalf("left out = %v", l.Generated)
+	}
+}
+
+// A diff that needs more than 12 parts is reviewed in the first 12; the files
+// of the rest are named as not reviewed, and the review is not a ship.
+func TestAgentReviewSplitCapsThePartsAndNamesTheRest(t *testing.T) {
+	dir, _, _ := prRepo(t, map[string]string{"internal/x.go": "package x\n"})
+	var b strings.Builder
+	for i := 0; i < 40; i++ {
+		p := fmt.Sprintf("internal/area%02d/file.go", i)
+		fmt.Fprintf(&b, "diff --git a/%s b/%s\nnew file mode 100644\n--- /dev/null\n+++ b/%s\n@@ -0,0 +1,1 @@\n+package x // %s\n", p, p, p, strings.Repeat("y", 900))
+	}
+	tmp := t.TempDir()
+	diff, left, parts := filepath.Join(tmp, "d.diff"), filepath.Join(tmp, "l.json"), filepath.Join(tmp, "parts")
+	os.WriteFile(diff, []byte(b.String()), 0o644)
+	// One file to a part: 40 areas of about 1 kB against a 1,500 byte part.
+	out, code := reviewIn(t, dir, "", "split", diff, "", left, parts, "1500")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	var lenses []lens
+	json.Unmarshal([]byte(out), &lenses)
+	if len(lenses) != 12 {
+		t.Fatalf("%d parts, want the cap of 12", len(lenses))
+	}
+	var l struct {
+		Unreviewed []string `json:"unreviewed"`
+	}
+	readJSON(t, left, &l)
+	reviewed := 0
+	for _, x := range lenses {
+		var ps []string
+		readJSON(t, filepath.Join(parts, x.Name+".paths.json"), &ps)
+		reviewed += len(ps)
+	}
+	if reviewed != 12 || len(l.Unreviewed) != 28 {
+		t.Fatalf("reviewed %d, unreviewed %d; want 12 and 28", reviewed, len(l.Unreviewed))
+	}
+	// The review names them, with a count, and opens with the blocking line.
+	var names []string
+	for _, x := range lenses {
+		names = append(names, `{"name":"`+x.Name+`","findings":[]}`)
+	}
+	var exp []string
+	for _, x := range lenses {
+		exp = append(exp, `"`+x.Name+`"`)
+	}
+	lo, _ := os.ReadFile(left)
+	r := reviewOf(t, `{"head_sha":"h","expected":[`+strings.Join(exp, ",")+`],"left_out":`+string(lo)+`,"lenses":[`+strings.Join(names, ",")+`]}`)
+	if !strings.HasPrefix(r.Body, "agent-review: 1 blocking · not fully reviewed, 28 file(s) unread") ||
+		!strings.Contains(r.Body, "Not reviewed (28 file(s))") || !strings.Contains(r.Body, "`"+l.Unreviewed[0]+"`") || r.Event != "COMMENT" {
+		t.Fatalf("%s\n%s", r.Event, r.Body)
 	}
 }
