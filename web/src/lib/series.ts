@@ -39,7 +39,7 @@ export async function metricSeriesRange(
   metric: string,
   from: number,
   to: number,
-  fetchPage: (q: { from: string; to: string; cursor?: string }) => Promise<{ samples: MetricPoint[]; next_cursor?: string }> = (q) => rangePage(kind, owner, metric, q),
+  fetchPage: PageFetch = (q) => rangePage(kind, owner, metric, q),
 ): Promise<MetricPoint[]> {
   const out: MetricPoint[] = [];
   const range = { from: new Date(from).toISOString(), to: new Date(to).toISOString() };
@@ -50,6 +50,33 @@ export async function metricSeriesRange(
     cursor = page.next_cursor || undefined;
   } while (cursor);
   return out;
+}
+
+type PageFetch = (q: { from: string; to: string; cursor?: string }) => Promise<{ samples: MetricPoint[]; next_cursor?: string }>;
+
+const sampleId = (s: MetricPoint) => `${s.instance ?? ""}|${s.ts}`;
+
+// metricSeriesRefresh brings a held range read (newest first, from
+// metricSeriesRange) up to `to` with one request, not a walk of the whole
+// range again (#3111): it reads only from the newest held sample's instant,
+// follows its cursor only through what is new, and merges the page in without
+// repeating a sample it already holds. What fell before `from` (a preset that
+// slid) is dropped. With nothing held it is the full walk.
+export async function metricSeriesRefresh(
+  kind: "components" | "systems",
+  owner: string,
+  metric: string,
+  held: readonly MetricPoint[],
+  from: number,
+  to: number,
+  fetchPage: PageFetch = (q) => rangePage(kind, owner, metric, q),
+): Promise<MetricPoint[]> {
+  if (held.length === 0) return metricSeriesRange(kind, owner, metric, from, to, fetchPage);
+  const newest = held.reduce((m, s) => Math.max(m, Date.parse(s.ts)), -Infinity);
+  const fresh = await metricSeriesRange(kind, owner, metric, Math.max(from, newest), to, fetchPage);
+  const seen = new Set(held.map(sampleId));
+  const added = fresh.filter((s) => !seen.has(sampleId(s)));
+  return [...added, ...held].filter((s) => Date.parse(s.ts) >= from);
 }
 
 async function rangePage(kind: "components" | "systems", owner: string, metric: string, q: { from: string; to: string; cursor?: string }) {

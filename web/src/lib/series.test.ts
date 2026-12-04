@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { metricBuckets, metricBucketsKey, metricSeriesRange, propertyBuckets } from "./series";
+import { metricBuckets, metricBucketsKey, metricSeriesRange, metricSeriesRefresh, propertyBuckets } from "./series";
 
 // The bucketed reads' request shape (#1485): a bucket is one instance, so the
 // instance travels when the caller names one, the empty string included (the
@@ -81,5 +81,33 @@ describe("metricSeriesRange", () => {
     expect(got.map((s) => s.value)).toEqual([5, 4, 3, 2, 1]);
     expect(seen.map((q) => q.cursor)).toEqual([undefined, "c1", "c2"]);
     expect(seen.every((q) => q.from === new Date(0).toISOString() && q.to === new Date(10_000).toISOString())).toBe(true);
+  });
+});
+
+// A held range read refreshes with one request from its newest sample (#3111).
+describe("metricSeriesRefresh", () => {
+  const pt = (n: number, instance?: string) => ({ ts: new Date(n * 1000).toISOString(), value: n, provenance: "observed", instance });
+  it("reads once from the newest held sample and appends only what is new", async () => {
+    const held = [pt(5), pt(4), pt(3)];
+    const seen: Array<{ from: string; to: string; cursor?: string }> = [];
+    const got = await metricSeriesRefresh("components", "x", "m", held, 0, 10_000, async (q) => {
+      seen.push(q);
+      return { samples: [pt(7), pt(6), pt(5)] };
+    });
+    expect(seen).toHaveLength(1);
+    expect(seen[0].from).toBe(new Date(5000).toISOString());
+    expect(got.map((s) => s.value)).toEqual([7, 6, 5, 4, 3]);
+  });
+  it("keeps one sample per instant and instance, and drops what slid out of the range", async () => {
+    const got = await metricSeriesRefresh("components", "x", "m", [pt(5, "a"), pt(1, "a")], 2000, 10_000, async () => ({ samples: [pt(5, "b"), pt(5, "a")] }));
+    expect(got.map((s) => `${s.instance}${s.value}`)).toEqual(["b5", "a5"]);
+  });
+  it("walks the whole range when nothing is held", async () => {
+    const seen: unknown[] = [];
+    await metricSeriesRefresh("components", "x", "m", [], 0, 10_000, async (q) => {
+      seen.push(q);
+      return { samples: [] };
+    });
+    expect(seen).toHaveLength(1);
   });
 });

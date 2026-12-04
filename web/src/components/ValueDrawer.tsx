@@ -14,7 +14,7 @@ import { nounWords } from "../lib/instance_groups";
 import { instanceName } from "../lib/component_leaf";
 import { liveQuery } from "../lib/live";
 import { alarmOnThisHref } from "../lib/rule_form";
-import { metricSeriesRange } from "../lib/series";
+import { metricSeriesRange, metricSeriesRefresh, type MetricPoint } from "../lib/series";
 import { instanceLabel, spanWords, type TelemetryItem } from "../lib/telemetry";
 import { trendReadout } from "../lib/telemetry_trends";
 import { rangeKey, resolveRange, type TimeRange } from "../lib/time_range";
@@ -89,6 +89,11 @@ export default function ValueDrawer(p: ValueDrawerProps): JSX.Element {
 
   // One read over the drawer's range, resolved when it runs (a preset slides
   // to now on each refetch), refreshed by the owner's topic on the stream.
+  // A metric's range walks its pages once; a topic notice then reads only
+  // what came after the newest sample held. A range change (another key) or
+  // Retry (reload) walks the whole range again.
+  let held: { key: string; samples: MetricPoint[] } | undefined;
+  let reload = false;
   const q = liveQuery(() => ({
     queryKey: valueDrawerKey(p.owner, p.id, row().key, row().lane, range()),
     queryFn: async (): Promise<DrawerData> => {
@@ -96,7 +101,13 @@ export default function ValueDrawer(p: ValueDrawerProps): JSX.Element {
       const w = resolveRange(range(), now);
       const to = Math.min(w.to, now);
       if (metric()) {
-        const samples = await metricSeriesRange(p.owner, p.id, row().key, w.from, to);
+        const key = JSON.stringify(valueDrawerKey(p.owner, p.id, row().key, row().lane, range()));
+        const prior = !reload && held?.key === key ? held.samples : [];
+        reload = false;
+        const samples = prior.length
+          ? await metricSeriesRefresh(p.owner, p.id, row().key, prior, w.from, to)
+          : await metricSeriesRange(p.owner, p.id, row().key, w.from, to);
+        held = { key, samples };
         return { from: w.from, to, points: pointsBy(samples, w.from, to), spans: new Map<string, ValueSpan[]>() };
       }
       const series = await propertiesOver(p.owner, p.id, [row().key], w.from, to);
@@ -214,7 +225,7 @@ export default function ValueDrawer(p: ValueDrawerProps): JSX.Element {
           <Show when={!q.isError} fallback={
             <div role="alert" class="alert alert-error alert-soft flex items-center justify-between gap-2 py-1 text-xs">
               <span>The history did not load.</span>
-              <Button size="xs" intent="quiet" onClick={() => void q.refetch()}>Retry</Button>
+              <Button size="xs" intent="quiet" onClick={() => { reload = true; void q.refetch(); }}>Retry</Button>
             </div>
           }>
             <Show when={metric()}>
