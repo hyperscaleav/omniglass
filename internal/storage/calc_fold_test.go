@@ -237,6 +237,7 @@ func TestCalcFoldRollsOver(t *testing.T) {
 // TestFoldDue proves a calendar fold is due at its boundary when that comes
 // before a minute on, and a minute on otherwise; a rolling one a minute on.
 func TestFoldDue(t *testing.T) {
+	t.Parallel()
 	day, _ := window.Parse("day", "UTC")
 	rolling, _ := window.Parse("last_7d", "")
 	late := time.Date(2026, 12, 4, 23, 59, 30, 0, time.UTC)
