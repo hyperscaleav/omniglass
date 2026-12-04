@@ -1369,7 +1369,7 @@ export type CalcInputBody = {
      * @pattern ^[A-Za-z_][A-Za-z0-9_]*$
      */
   alias: string;
-  /** What the input folds its key into over its window, with window: time_in_state("<value>"), the share (0 to 1) of the span a property held the value, exact over its transitions and the value carried into the span. Refused when the window reaches further back than the fold's tier keeps (a property's transitions: retention.property_days, or its type's retention_days) */
+  /** What the input folds its key into over its window, with window. On a property: time_in_state("<value>"), the share (0 to 1) of the span the property held the value, exact over its transitions and the value carried into the span. On a metric: avg, sum, count, min, max, first, last or rate (last less first per second), exact, from the hourly trends for the span's whole compacted hours and the samples for the rest; p50, p95, p99 (interpolated) or time_above(<number>) (seconds above it, each sample holding until the next), from the samples alone. Refused when the window reaches further back than the fold's tier keeps: a property's transitions (retention.property_days, or its type's retention_days); for a combinable metric fold the hourly trends (retention.trend_days), or the samples for a key a calc rule writes; for a percentile or time_above the samples (retention.metric_days, or the type's retention_days) */
   fold?: string;
   /**
      * Read one instance of the key: outlet 3 of a PDU's outlet-state is instance 3, and the alias binds that instance's current value alone (its samples, for a windowed input). Absent or empty reads every instance. A rule reads a key once per instance, so one rule may read outlet-state at 1 and at 3
@@ -1406,7 +1406,7 @@ export const CalcInputReadBodyLane = {
 export type CalcInputReadBody = {
   /** The name the reduce's expression binds the input by */
   alias: string;
-  /** The fold the input binds, canonical (time_in_state("healthy")); absent for an input that is not a fold */
+  /** The fold the input binds, canonical (time_in_state("healthy"), avg, time_above(80)); absent for an input that is not a fold */
   fold?: string;
   /** The one instance of the key the input reads; absent for an input that reads every instance */
   instance?: string;
@@ -1458,7 +1458,7 @@ export type CalcStaleBody = {
 export type CalcOwnerStateBody = {
   /** When the rule last computed on the owner; absent when it has not yet */
   computed_at?: string;
-  /** Where the part of the span recorded data covers began: the span's start when a value was carried into it, else the key's first transition in it (an owner created mid-window covers less); absent when the fold found no value */
+  /** Where the part of the span recorded data covers began: the span's start when a value was carried into it, else the key's first transition (a property) or first sample (a metric) in it (an owner created mid-window covers less); absent when the fold found no value */
   covered_from?: string;
   /** Where the covered part ends: the sooner of the span's end and now; absent when the fold found no value */
   covered_through?: string;
