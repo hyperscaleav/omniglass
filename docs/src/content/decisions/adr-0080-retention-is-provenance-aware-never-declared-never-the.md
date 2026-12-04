@@ -1,11 +1,11 @@
 ---
 title: "Retention is provenance-aware: never declared, never the latest row per series"
 date: 2026-08-05
-status: "Accepted"
+status: "Folded into [Storage](/architecture/storage/)"
 summary: "retention is provenance-aware: a prune never deletes a declared row and never the latest row of any series, shipped as the PruneSamples primitive before any retention feature exists"
 ---
 
-- **Date:** 2026-08-05 | **Status:** Accepted | **Pages:** [storage](/architecture/storage/),
+- **Date:** 2026-08-05 | **Status:** Folded into [Storage](/architecture/storage/) | **Pages:** [storage](/architecture/storage/),
   [samples](/architecture/properties/)
 - **Decision:** any retention pass over the sample tables obeys two invariants: it **never deletes
   a `declared` row** (an operator's assertion is the whole truth however old, not a sample that

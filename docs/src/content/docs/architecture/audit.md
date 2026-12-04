@@ -26,8 +26,7 @@ source. To read it, see [the admin Audit page](/admin/audit/).
   carry no field images ([ADR-1442](/architecture/decisions/adr-1442/)).
 - **The actor** is a person, machine user or outpost, resolved by the [Storage Gateway](/architecture/storage/#the-storage-gateway-and-tiering), the one layer every database read and write passes through, to its identifier and
   snapshotted on the row (`actor_username`), so the trail stays attributable after the actor is purged
-  ([ADR-0016](/architecture/decisions/adr-0016/),
-  [ADR-0110](/architecture/decisions/adr-0110/)).
+  ([ADR-0110](/architecture/decisions/adr-0110/)).
   An impersonated action records both actors.
 - **How it arrived rides beside the actor.** A row carries `channel` and `client`: an
   [MCP](/architecture/api/#also-an-mcp-surface) call reads `channel = 'mcp'` with the client the caller

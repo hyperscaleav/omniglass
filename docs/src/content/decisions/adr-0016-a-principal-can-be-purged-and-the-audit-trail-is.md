@@ -1,11 +1,11 @@
 ---
 title: "A principal can be purged, and the audit trail is denormalized to survive it"
 date: 2026-07-09
-status: "Accepted"
+status: "Folded into [Identity and access](/architecture/identity-access/)"
 summary: "A principal can be hard-deleted (purge, gated on archival); the audit trail survives via a denormalized actor label and `ON DELETE SET NULL`, retiring the \"never hard-deleted\" rule (soft-delete verb: archive)"
 ---
 
-- **Date:** 2026-07-09 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/)
+- **Date:** 2026-07-09 | **Status:** Folded into [Identity and access](/architecture/identity-access/) | **Pages:** [identity and access](/architecture/identity-access/)
 - **Decision:** A principal gains a full **lifecycle**: **disable** (reversible, the `active` flag),
   **archive** (a soft delete, `archived_at`, hidden from the directory and unable to authenticate,
   reversible), and **purge** (an irreversible hard delete of the row). Purge is **gated on prior archival**

@@ -1,11 +1,11 @@
 ---
 title: "A grant cannot confer capabilities the granter lacks"
 date: 2026-07-07
-status: "Accepted"
+status: "Folded into [Identity and access](/architecture/identity-access/)"
 summary: "Grant creation is refused when the granted role's capabilities exceed the granter's all-scope capabilities (admin cannot self-promote to owner)"
 ---
 
-- **Date:** 2026-07-07 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/)
+- **Date:** 2026-07-07 | **Status:** Folded into [Identity and access](/architecture/identity-access/) | **Pages:** [identity and access](/architecture/identity-access/)
 - **Decision:** Grant creation is refused (403) when the granted role's capabilities are not covered by the
   granter's **all-scope** capabilities (`rbac.Set.Covers`, the same primitive as the impersonation escalation
   guard). So no caller can promote anyone, including itself, to a tier above its own: an **admin cannot grant

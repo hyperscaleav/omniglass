@@ -21,8 +21,7 @@ and its enrollment identity, so it has no `:rename` (moving it would move a live
 
 Its optional **location** is descriptive, not a scope: an outpost serves the whole fleet, and the
 location clears if that location is deleted. The create and update still resolve the location within
-the caller's own `location:read` scope, so a location outside it is refused as absent
-([ADR-0089](/architecture/decisions/adr-0089/)).
+the caller's own `location:read` scope, so a location outside it is refused as absent.
 
 An outpost is a **taggable owner**: [tags](/architecture/tags/) whose `applies_to` includes `outpost`
 bind to it directly, with no cascade. Creating an outpost (`outpost:create`) does not enroll it;

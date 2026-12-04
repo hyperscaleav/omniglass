@@ -189,7 +189,7 @@ health commit together or not at all:
 | create a system | its opening health starts its history |
 | change the standard a system conforms to | its inherited slot set is swapped, its staffing carried onto the slots that remain ([ADR-0506](/architecture/decisions/adr-0506/)) |
 | move a system to another location | the contribution moves, so both locations recompute |
-| move a location under another parent | its subtree's contribution moves, so both ancestor chains recompute ([ADR-0092](/architecture/decisions/adr-0092/)) |
+| move a location under another parent | its subtree's contribution moves, so both ancestor chains recompute |
 | delete a system | the location it sat in may have just improved |
 
 The location a system or a location **left** is named explicitly, because a recovery is an edge as real

@@ -45,8 +45,7 @@ The vocabulary stays curated while tagging stays routine. Reading rides the view
   the entity itself.
 - **`allowed_values`** constrains the key to an enum. Empty is free text, which autocompletes the
   distinct values already in use (`GET /tags/{name}:values`); a non-empty set is enforced on the
-  binding write and refused with a 422 otherwise
-  ([ADR-0024](/architecture/decisions/adr-0024/)).
+  binding write and refused with a 422 otherwise.
 
 ## Values resolve union-on-key, shadow-on-value
 
@@ -62,13 +61,11 @@ the override).
 - A component in several systems resolves per system: `?system=` asks as one membership, otherwise
   the primary membership seeds the chain.
 - A location resolves platform plus its own tree. A system resolves platform, its own tree, and the
-  tree of the location it is placed at. An outpost resolves platform plus its own bindings
-  ([ADR-0022](/architecture/decisions/adr-0022/)).
+  tree of the location it is placed at. An outpost resolves platform plus its own bindings.
 - The list routes carry an `effective_tags` map (key to winning value) per row, resolved for the
   whole page in one batched query.
 
-**The cascade is authorized by the component it resolves for, not band by band**
-([ADR-0093](/architecture/decisions/adr-0093/)).
+**The cascade is authorized by the component it resolves for, not band by band**.
 A caller who can read the component sees every value that cascades onto it, including one owned by a
 system or location they could not list directly, because a resolved value is part of that component's
 configuration. Which row a value cascades from is that row's, though: a band whose owner the caller

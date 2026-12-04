@@ -160,8 +160,7 @@ The enrollment token doubles as the outpost's bus password.
 ## Roles
 
 A **role** is a named bundle of permissions, which may inherit another role's. Permissions are topic
-patterns matched like NATS subjects
-([ADR-0015](/architecture/decisions/adr-0015/)):
+patterns matched like NATS subjects:
 colon-separated tokens, where `*` matches exactly one token and `>` matches one or more and must be
 last.
 
@@ -175,8 +174,7 @@ audit:read:admin            an admin-tier permission, three tokens
 ```
 
 - **The admin tier is a deeper token.** Because `*` matches one token, `*:read` cannot reach
-  `audit:read:admin`. The directories of users, roles and user groups read at this tier
-  ([ADR-0023](/architecture/decisions/adr-0023/)).
+  `audit:read:admin`. The directories of users, roles and user groups read at this tier.
 - **Sensitive resources.** A bare `*` never names `secret`, `settings`, `platform` or
   `notification_target`; only a literal grant, a resource wildcard (`secret:*`) or `>` does
   ([ADR-0025](/architecture/decisions/adr-0025/)).
@@ -318,8 +316,7 @@ revoking the second-to-last owner.
 ### Grants cannot exceed the granter
 
 A grant is refused (403) unless the granter's own **all-scope** permissions cover the role it confers
-(`rbac.Set.Covers`, pattern subsumption)
-([ADR-0013](/architecture/decisions/adr-0013/)).
+(`rbac.Set.Covers`, pattern subsumption).
 No partial wildcard covers `>`, so an admin cannot grant owner, and a capability held only through a
 narrower grant cannot be conferred fleet-wide. The role measured is the exact row the grant stores,
 however the grant names it (by name, or by uuid), with what that row inherits; a role that names no
@@ -429,8 +426,7 @@ the empty position's 404.
 
 ### A reference resolves within a scope
 
-A location, system or component may be addressed by uuid, bare name or dotted address
-([ADR-0089](/architecture/decisions/adr-0089/)),
+A location, system or component may be addressed by uuid, bare name or dotted address,
 and every form goes through one resolver before the decision above: **scope decides before ambiguity
 does**. A bare name is narrowed to the caller's scope first, then judged ambiguous only within it, so
 an operator scoped to one room can say `display-1` while an unrelated room holds the same name, and an

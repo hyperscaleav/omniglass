@@ -14,8 +14,7 @@ console reads over HTTP, live included ([below](#the-live-console)).
 ## Subjects and grants
 
 Every control-plane subject is `og.v1.<verb>.<outpost>`, the outpost's name the last token and
-exactly one token
-([ADR-0081](/architecture/decisions/adr-0081/)).
+exactly one token.
 That lets the server subscribe one wildcard per verb (`og.v1.worklist.*`) and lets an outpost's
 credential be an explicit allow-list of its own subjects (`outpostPermissions` in `internal/bus`):
 
