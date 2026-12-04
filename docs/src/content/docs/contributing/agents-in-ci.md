@@ -217,6 +217,25 @@ catalog (#2250). The one-shot review does the same sweep in one model call. The 
   call on the plan's token, with no tools, returns the findings and a recheck of every open
   thread in the lenses' format. It runs as the `oneshot` job, outside the checkout, so nothing
   in the PR's own settings loads.
+- **A large PR is reviewed in parts (#3134).** One call takes a prompt of about a million tokens
+  at most, and a rollup past that used to fail with no review at all. The diff is built in `plan`
+  from the checkout, never from GitHub's PR diff, which refuses a PR of over 300 files.
+  `agent-review.sh shrink` leaves out what no reviewer reads: files marked `linguist-generated` in the base branch's
+  `.gitattributes` (the PR's own marks do not count, so it cannot hide its files; a new generator needs no change here), media, lockfiles and the generated
+  docs and screenshot paths. They are named in the review, under "Left out of the reviewed text".
+  `agent-review.sh budget` turns a budget of 600,000 tokens (3 bytes a token) into the bytes of diff
+  one call may take, after the skill, the catalog and the room the changed files and docs lines
+  take. A diff past it goes through `agent-review.sh split`: files are grouped by area (the first two
+  directories), whole areas packed into parts, and each part is its own `oneshot (oneshot-N)` job with
+  its own call and the open threads on its files. One review merges every part's findings. A single
+  file larger than a part is cut at the part's size and named under "Reviewed in part only". A diff
+  that fits is one part named `oneshot`, as before.
+- **A part that returns nothing is named, not lost.** If a part's call fails (the prompt estimate
+  is a byte count, so a very dense diff can still pass the limit), its job does not fail the
+  run. It hands the review a result listing the files it held, and the review opens with
+  `agent-review: N blocking · not fully reviewed`, lists those files as not read, and stays red (a comment, since
+  there is no code finding to fix). The next push reviews the whole PR, not the changes since, and so does the `review:deep`
+  label. A re-run of the same head does not: it already has a review (#2277).
 - **Verify only when unsure.** A blocking finding the call could not trace to the end from the
   code it was shown is marked `verify`. Only then does a short read-only agent session (15 turns)
   read the code and run `go build`, `go vet` and `go test` to settle it. A finding it refutes is

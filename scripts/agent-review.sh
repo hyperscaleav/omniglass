@@ -79,7 +79,8 @@
 #                                       naming what the diff changes, and each
 #                                       open thread with its lines now). LAST
 #                                       marks a re-review since that head
-#   agent-review.sh shrink DIFF OUT LEFT
+#   agent-review.sh shrink DIFF OUT LEFT [REF]
+#                                       (REF: the ref whose .gitattributes counts, the base)
 #                                       in a checkout, write DIFF to OUT without
 #                                       the generated files (linguist-generated
 #                                       in .gitattributes), media, lockfiles and
@@ -744,16 +745,20 @@ BRIEF
     ;;
 
   shrink)
-    [ $# -eq 4 ] || { printf 'usage: agent-review.sh shrink <diff-file> <out-file> <left-out-file>\n' >&2; exit 64; }
+    [ $# -eq 4 ] || [ $# -eq 5 ] || { printf 'usage: agent-review.sh shrink <diff-file> <out-file> <left-out-file> [attributes-ref]\n' >&2; exit 64; }
     difffile=$2
     out=$3
     leftfile=$4
+    # The ref whose .gitattributes says what is generated: the base, never the
+    # PR, or a PR could mark its own files generated and so out of the review.
+    attrref=${5:-}
     [ -f "$difffile" ] || { printf 'agent-review: shrink: no diff at %s\n' "$difffile" >&2; exit 2; }
     # Generated files, and media and lockfiles no reviewer reads, stay out of
     # the reviewed text and are listed by name (#3134). What is generated comes
     # from the repo's own record, the linguist-generated lines of
     # .gitattributes, so a new generator needs no change here; the media and
-    # lockfile patterns are for what a reviewer cannot read at all.
+    # lockfile patterns are for what a reviewer cannot read at all. The
+    # workflow passes the base ref, so a PR cannot hide its own files by marking them.
     skip=""
     left=()
     mapfile -t rows < <(awk '/^diff --git /{ n++; p=$0; sub(/^diff --git a\/.* b\//, "", p); printf "%d\t%s\n", n, p }' "$difffile")
@@ -765,18 +770,21 @@ BRIEF
       if git rev-parse --git-dir >/dev/null 2>&1; then
         while IFS= read -r -d '' ap && IFS= read -r -d '' _ && IFS= read -r -d '' av; do
           case "$av" in true | set) attr_generated["$ap"]=1 ;; esac
-        done < <(printf '%s\0' "${paths[@]}" | git check-attr -z linguist-generated --stdin 2>/dev/null || true)
+        done < <(printf '%s\0' "${paths[@]}" | git check-attr ${attrref:+--source="$attrref"} -z linguist-generated --stdin 2>/dev/null || true)
       fi
       for r in "${rows[@]}"; do
         n=${r%%$'\t'*}
         p=${r#*$'\t'}
         drop=false
         if [ -n "${attr_generated[$p]:-}" ]; then drop=true; fi
+        # A PR controls its own paths, so a path or a name pattern never
+        # hides code: only the base's attributes, and files that are not code.
+        code=false
+        case "$p" in *.go | *.ts | *.tsx | *.js | *.jsx | *.mjs | *.cjs | *.sh | *.bash | *.sql | *.yml | *.yaml) code=true ;; esac
         case "$p" in
-          docs/src/generated/* | docs/public/* | docs/screenshots/* | .github/screenshots/*) drop=true ;;
+          docs/src/generated/* | docs/public/* | docs/screenshots/* | .github/screenshots/*) $code || drop=true ;;
           *.png | *.jpg | *.jpeg | *.gif | *.webp | *.ico | *.pdf | *.woff | *.woff2 | *.mp4 | *.webm | *.mov | *.svg | *.cast) drop=true ;;
           *.lock | package-lock.json | pnpm-lock.yaml | yarn.lock | go.sum | */package-lock.json | */pnpm-lock.yaml | */yarn.lock) drop=true ;;
-          *.gen.ts | *_gen.go | *.pb.go) drop=true ;;
         esac
         if $drop; then skip+="$n"$'\n'; left+=("$p"); fi
       done

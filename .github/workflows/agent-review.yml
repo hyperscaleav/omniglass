@@ -487,7 +487,7 @@ jobs:
             # it does not fit. Each part is one matrix job of the oneshot job.
             mkdir -p "$review/parts"
             if grep -q '^  split)' "$script" 2>/dev/null; then
-              (cd head && bash "$script" shrink "$diff" "$review/shrunk.diff" "$review/left-out.json")
+              (cd head && bash "$script" shrink "$diff" "$review/shrunk.diff" "$review/left-out.json" "origin/$BASE_REF")
               limit=$(cd head && bash "$script" budget)
               lenses=$(cd head && bash "$script" split "$review/shrunk.diff" "$open" "$review/left-out.json" "$review/parts" "$limit")
               left=$(jq -c '(.generated | length) + (.partial | length)' "$review/left-out.json")

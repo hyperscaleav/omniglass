@@ -500,3 +500,51 @@ func TestAgentReviewSplitSurvivesThousandsOfFiles(t *testing.T) {
 		t.Fatalf("%d files across the parts, want 5000", total)
 	}
 }
+
+// A PR must not hide its own files from the review by marking them generated:
+// with a base ref, only the base's .gitattributes counts.
+func TestAgentReviewShrinkTrustsTheBasesAttributesNotThePRs(t *testing.T) {
+	dir, diff, _ := prRepo(t, map[string]string{
+		".gitattributes": "internal/x.go linguist-generated=true\n",
+		"internal/x.go":  "package x\n\nconst Sneaky = 1\n",
+	})
+	tmp := t.TempDir()
+	out, left := filepath.Join(tmp, "o.diff"), filepath.Join(tmp, "l.json")
+	if said, code := reviewIn(t, dir, "", "shrink", diff, out, left, "main"); code != 0 {
+		t.Fatalf("exit %d: %s", code, said)
+	}
+	if b, _ := os.ReadFile(out); !strings.Contains(string(b), "diff --git a/internal/x.go ") {
+		t.Fatalf("a PR hid its own file by marking it generated:\n%s", b)
+	}
+	// Without a ref (a checkout with no base), the working tree's attributes count.
+	reviewIn(t, dir, "", "shrink", diff, out, left)
+	if b, _ := os.ReadFile(out); strings.Contains(string(b), "diff --git a/internal/x.go ") {
+		t.Fatalf("no ref: the file should be left out")
+	}
+}
+
+// Paths and names are the PR's own, so they never hide code from the review.
+func TestAgentReviewShrinkNeverHidesCodeByPathOrName(t *testing.T) {
+	dir, diff, _ := prRepo(t, map[string]string{
+		"docs/public/evil.sh":          "echo hi\n",
+		"docs/src/generated/evil.go":   "package x\n",
+		"internal/evil_gen.go":         "package x\n",
+		"web/src/api/evil.gen.ts":      "export {}\n",
+		"docs/public/pic.png.txt.svg":  "<svg/>\n",
+		"docs/src/generated/data.json": "{}\n",
+	})
+	tmp := t.TempDir()
+	out, left := filepath.Join(tmp, "o.diff"), filepath.Join(tmp, "l.json")
+	reviewIn(t, dir, "", "shrink", diff, out, left, "main")
+	b, _ := os.ReadFile(out)
+	for _, kept := range []string{"docs/public/evil.sh", "docs/src/generated/evil.go", "internal/evil_gen.go", "web/src/api/evil.gen.ts"} {
+		if !strings.Contains(string(b), "diff --git a/"+kept+" ") {
+			t.Errorf("%s was hidden from the review", kept)
+		}
+	}
+	var l leftOut
+	readJSON(t, left, &l)
+	if strings.Join(l.Generated, ",") != "docs/public/pic.png.txt.svg,docs/src/generated/data.json" {
+		t.Fatalf("left out = %v", l.Generated)
+	}
+}
