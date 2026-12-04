@@ -386,6 +386,18 @@ terms:
         origin: ADR-2038
         replacement: alarm (a raised problem, held until it clears)
         allow: '(?i)\b(?:error|critical),? alert,? (?:and|or) emergency\b|\bpop-up \*alert\*'
+  - word: alarm correlation
+    plural: alarm correlations
+    definition: Reading the dependency graph to tell which alarms an upstream alarm explains, so one root alarm stands for an alarm storm.
+    audience: operator
+  - word: root alarm
+    plural: root alarms
+    definition: An alarm on an upstream component that explains the alarms of what depends on it; it pages for them.
+    audience: operator
+  - word: consequential alarm
+    plural: consequential alarms
+    definition: An alarm a root alarm explains, kept as its own alarm and grouped under the root, whose notifications are held back by design while it is one.
+    audience: operator
   - word: notification
     plural: notifications
     definition: One message about an alarm sent on one channel, such as a webhook, an email or the inbox.

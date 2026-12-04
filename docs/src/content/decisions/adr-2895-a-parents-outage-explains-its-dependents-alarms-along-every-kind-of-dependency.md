@@ -3,7 +3,7 @@ title: "A parent's outage explains its dependents' alarms, along every kind of d
 date: 2026-12-03
 status: Accepted
 summary: "A fourth dependency kind, signal, says a component's function depends on its upstream, with a role (media, audio, control) for wording; it holds nothing. An alarm whose upstream (any kind, transitively) is in outage is consequential: it names its root alarm (the nearest upstream in outage, a chain flattened to one root), stays its own row, and its notifications are written suppressed with a neutral reason, the root named at read time within the reader's scope, its clear only when its raise was. When the root clears, a consequence that cleared closes quietly, and one still failing once its rule's fire sustain has run since is promoted to a root and notifies. Health is severity plus a cause: each recorded transition carries own or impacted and the root it sits under, which is what #2607's availability reads."
-refs: [2895, 3099, 3100, 3101, 3102, 2607, 1648, 1652, 2875, 1318, 2927]
+refs: [2895, 3099, 3100, 3101, 3102, 3108, 2607, 1648, 1652, 2875, 1318, 2927]
 ---
 
 - **Date:** 2026-12-03 | **Status:** Accepted | **Pages:** [core entities](/architecture/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits), [alarms and actions](/architecture/alarms-actions/#a-parents-outage-explains-its-dependents-alarms), [health](/architecture/health/#health-carries-its-cause), [alarms](/operator/alarms/#one-outage-not-a-storm)
@@ -79,10 +79,13 @@ refs: [2895, 3099, 3100, 3101, 3102, 2607, 1648, 1652, 2875, 1318, 2927]
      "impacted by <root>", linked, within the reader's scope.
   10. **A shipped port rule** (architect, 2026-12-03). `port-link-down`, an official event rule on
       `link-state`: `value == "down" && instance in component.dependent_ports`, 15 s sustain,
-      `high` (the architect, 2026-12-03: a storm's root never ranks below its consequences; it was
-      `average` until the queue showed a port root under two High consequences), clearing on up or
-      once nothing is declared on the port. An alarm about a port explains that port's dependents
-      alone, whatever its level, so a High port alarm roots nothing on the switch's other ports. The criteria environment
+      `average` (the architect, 2026-12-04: a dark port is the switch's problem, so the switch reads
+      degraded, not out; a ruling for High on 2026-12-03 was reverted), clearing on up or once
+      nothing is declared on the port. An alarm about a port explains that port's dependents alone,
+      whatever its level, so no level of port alarm roots anything on the switch's other ports. The
+      queue lists the root above its consequences by correlation. Known gap: the root's severity
+      can sit below its consequences' (an Average port under two High reachability alarms); the
+      severity of a cause against that of its impact is designed next in #3108 (a root alarm ranks by the impact of its consequential alarms and names what it took down). The criteria environment
       gains `component.dependent_ports` (the component's ports a path dependency names), read in
       the statements that already read the component's name and type. A port with no dependent
       raises nothing: an unused port going dark is not a fault. A rule on the port's link is

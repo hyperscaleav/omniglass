@@ -731,10 +731,13 @@ its decoders' "no signal", though their polls are not held (a `signal` edge hold
   On a `path` edge that names a port, an open alarm on the switch about that port explains the
   component plugged into it, and no other. Only a rule on the port's `link-state` speaks for a port
   (a warning on a port's error counter roots nothing), and one ships: **`port-link-down`** fires when
-  a port a path dependency names reads `down` for 15 s, raising one `high` alarm on the switch
-  about that port, so a storm's root never ranks below its consequences. An alarm about a port
-  explains that port's dependents alone, whatever its level: a High port alarm takes the switch's
-  own health to outage, and still roots nothing on its other ports. Its criteria read
+  a port a path dependency names reads `down` for 15 s, raising one `average` alarm on the switch
+  about that port: a dark port is the switch's problem, so the switch reads degraded, not out. An
+  alarm about a port explains that port's dependents alone, whatever its level, and the queue lists
+  it above its consequences by correlation, not by severity. That the root's severity can sit below
+  its consequences' (an Average port under two High reachability alarms) is a known gap: the severity
+  of a cause against the severity of its impact is designed next: a root alarm ranks by the impact
+  of its consequential alarms and names what it took down (#3108). Its criteria read
   the component's `dependent_ports` (the switch's ports a declared dependency names), so a port nothing is
   plugged into raises nothing. The rule is judged again for the port when an edge naming it is
   written or removed, since a port whose link holds sends no further reading: a dependent declared on

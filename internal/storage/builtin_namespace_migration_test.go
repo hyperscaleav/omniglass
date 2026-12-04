@@ -183,7 +183,7 @@ func TestOgRowsMoveToBuiltinInPlace(t *testing.T) {
 	}
 
 	// A re-run of the migration's body changes nothing.
-	if err := migrate.RollbackOne(dsn); err != nil {
+	if err := migrate.RollbackBelow(dsn, builtinNamespaceVersion); err != nil {
 		t.Fatalf("roll back the rename: %v", err)
 	}
 	if n := countIn(t, conn, "og"); n != shipped+2 {

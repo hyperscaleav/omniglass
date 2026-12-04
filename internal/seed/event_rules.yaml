@@ -29,10 +29,11 @@ rules:
   # dependency names, and the switch gets one alarm about that port. It is the
   # root the dependent's own alarms are consequences of, so a port pulled out
   # under a codec pages once, for the port. A port nothing is declared on
-  # raises nothing: an unused port going dark is no fault. High, so a storm's
-  # root never ranks below its consequences in the queue (the architect,
-  # 2026-12-03); its alarm still explains only what hangs off its port. It
-  # clears when the link reads up, or once nothing is declared on the port.
+  # raises nothing: an unused port going dark is no fault. Average: a dark
+  # port is the switch's problem, so the switch reads degraded, not out (the
+  # architect, 2026-12-04); its alarm explains only what hangs off its port,
+  # whatever its level. It clears when the link reads up, or once nothing is
+  # declared on the port.
   - name: port-link-down
     label: Port link down
     description: A switch port that a declared dependent is plugged into lost its link.
@@ -40,7 +41,7 @@ rules:
     fire: 'value == "down" && instance in component.dependent_ports'
     fire_sustain: 15s
     clear: 'value == "up" || !(instance in component.dependent_ports)'
-    severity: high
+    severity: average
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
   # The server falling behind its fleet (#1094, #1628): the oldest sample

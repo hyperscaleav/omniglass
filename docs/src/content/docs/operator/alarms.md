@@ -202,12 +202,12 @@ you cannot read is never named. Acknowledging many at once is not built yet.
 ### One outage, not a storm
 
 When a parent fails (a network switch, a PDU, a video server, a DSP), everything that depends on it alarms
-too. Those alarms are **consequences** of the parent's outage, and the queue keeps them out of your way:
+too. Those are **consequential alarms**, explained by the parent's **root alarm** (alarm correlation), and the queue keeps them out of your way:
 the parent's alarm row says **+ 20 consequences**, and clicking it opens them in place beneath it, each
 reading **consequence of switch-1** (a link to the switch). Nothing is lost: each consequence is its own
 alarm with its own timeline, acknowledgement and snooze. What the dependency changes is who is told: a
 consequence's raise is never sent on its own, so the switch pages once, and its timeline shows its
-notification as **held back** (written, never sent: a consequence of an upstream outage).
+notification as **held back** (suppression by design: written, never sent, because it is a consequential alarm).
 
 Deal with the parent first. When the switch's alarm clears, a consequence whose device came back with it
 closes quietly. One still failing once its rule's own sustain has run since the switch came back is
