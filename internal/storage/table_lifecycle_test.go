@@ -27,8 +27,13 @@ type tableRow struct {
 func (r *tableRig) row(t *testing.T, instance string) tableRow {
 	t.Helper()
 	var x tableRow
-	if err := r.conn.QueryRow(r.ctx, `select ti.last_observed_at, ti.missing_since, ti.ended_at, ti.end_reason
+	// A live row's last observed time is its table's latest complete read
+	// (ADR-3114), which the readers derive; the row stores its own only
+	// once it went missing or ended.
+	if err := r.conn.QueryRow(r.ctx, `select case when ti.ended_at is null and ti.missing_since is null then tr.read_at else ti.last_observed_at end,
+			ti.missing_since, ti.ended_at, ti.end_reason
 		from table_instance ti join endpoint e on e.id = ti.endpoint_id
+		join table_read tr on tr.endpoint_id = ti.endpoint_id and tr.function_name = ti.function_name
 		where e.component = $1::uuid and ti.instance = $2`, r.comp, instance).Scan(&x.lastObserved, &x.missingSince, &x.endedAt, &x.endReason); err != nil {
 		t.Fatalf("table row %s: %v", instance, err)
 	}

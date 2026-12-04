@@ -120,7 +120,10 @@ the Consequences' instance read and console instance table (#2889).
      delete. The operator end is `POST /components/{name}/instances/{instance}:end`, ending every row
      of the instance on the component's endpoints, gated by `component:update`, scoped as a property
      write, audited on the component (`end_instance`); ending an ended instance is a no-op, and a
-     later complete read that sees the row makes it live again. **Amended (#1252, as built):** the suffix is parsed once at
+     later complete read that sees the row makes it live again. **Amended (#3114):** a live row's
+     last observed time is its table's latest complete read, not a stamp rewritten on every read: a
+     row is written only when it appears, goes missing, returns or ends
+     ([ADR-3114](#adr-3114-a-table-read-writes-its-rows-only-when-they-change)). **Amended (#1252, as built):** the suffix is parsed once at
      the spec's write, one grammar for every emit of every poll and listener (a command binding has
      no emits): it splits at the last `[`, a `]` must end it, the bare name and the instance are
      non-empty and bracket-free, and an instance naming a transport is refused, since an endpoint is
@@ -232,7 +235,8 @@ the Consequences' instance read and console instance table (#2889).
       deleting the two types, except where an operator's own driver still binds one, which keeps it
       and its commands; no reconcile-and-delete carve-out. A settle delay
       (`settle_after_seconds`) counts an observation only once a complete table read confirms the
-      instance at or after issue plus it (`table_instance.last_observed_at`, stamped on arrival),
+      instance at or after issue plus it (`table_instance.last_observed_at`, stamped on arrival; for a
+      live row its table's latest read since [ADR-3114](#adr-3114-a-table-read-writes-its-rows-only-when-they-change)),
       option A of the ruling, since a property is stored only when it changes; it is refused on a
       target no driver reads as a table, where settlement is unchanged. A `value_map` maps a value
       param's value to the value it intends, one it must be seen passing through since issue, and

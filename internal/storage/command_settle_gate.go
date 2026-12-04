@@ -20,9 +20,10 @@ import (
 // passes through on the way to its intended one (set-outlet's reboot intends
 // on through off). A property is stored only when it changes, so the time a
 // value was last seen to hold is not on its row: for a target read as a table
-// it is the instance's last complete read (table_instance.last_observed_at,
-// stamped on the read's arrival by the database clock the command's issue
-// time comes from). A command with a gate settles when its value matches, a
+// it is the instance's last complete read (for a live row its table's
+// latest complete read, table_read.read_at, lastObservedSQL; stamped on the
+// read's arrival by the database clock the command's issue time comes
+// from). A command with a gate settles when its value matches, a
 // complete read confirmed the instance at or after issue plus the delay, and
 // its through value, if any, was observed since issue. Past the window it
 // never settles on an old matching value, and times out saying what was
@@ -218,7 +219,8 @@ func confirmedAt(ctx context.Context, q querier, ownerKind, arc, instance, key s
 		return nil, nil
 	}
 	var at *time.Time
-	if err := q.QueryRow(ctx, `select max(ti.last_observed_at) from endpoint e join table_instance ti on ti.endpoint_id = e.id
+	if err := q.QueryRow(ctx, `select max(`+lastObservedSQL("ti", "tr")+`) from endpoint e join table_instance ti on ti.endpoint_id = e.id
+			join table_read tr on tr.endpoint_id = ti.endpoint_id and tr.function_name = ti.function_name
 			join driver d on d.id = e.driver_id
 		where e.component = $1::uuid and ti.instance = $2 and ti.missing_since is null and ti.ended_at is null
 		  and jsonb_path_exists(d.spec, '$.polls[*] ? (@.name == $f && (exists(@.records) || exists(@.request.walk)) && !(exists(@.identity))).emits[*] ? (@.name == $k)',

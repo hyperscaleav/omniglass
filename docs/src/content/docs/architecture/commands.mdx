@@ -239,8 +239,8 @@ walk next reads outlet 3 off; on an outlet the walk no longer finds it times out
 `settle_after_seconds` (below its window) counts an observation only once a **complete table read
 confirms** the instance at or after issue plus the delay: a property is stored only when it changes,
 so the row of a value that held is not rewritten, and the table's last complete read
-(`table_instance.last_observed_at`, stamped on arrival by the database clock the issue time comes
-from) is what says it still held. So a delay is refused on a target no driver reads as a table (an
+(for a live row, its table's latest complete read, `table_read.read_at`, stamped on arrival by the
+database clock the issue time comes from, ADR-3114) is what says it still held. So a delay is refused on a target no driver reads as a table (an
 snmp walk or a records poll with no identity); on any other key settlement is as it was. A
 `value_map` maps a value param's value to the value it intends, one it must be observed **passing
 through** since issue, and its own delay: `set-outlet`'s `reboot` intends `on` through `off`, a 10 s

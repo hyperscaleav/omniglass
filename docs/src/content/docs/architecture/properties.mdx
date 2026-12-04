@@ -151,6 +151,12 @@ point 10, #2891).
   out as an ended instance's do, once the lanes' windows have taken their samples.
 
 A row that returns, missing or ended, is live again on the series it had, its history continuous.
+**A read writes a row only when it changes** (#3114,
+[ADR-3114](/architecture/decisions/#adr-3114-a-table-read-writes-its-rows-only-when-they-change)): a live row's last observed time is
+its table's latest complete read, so a read that sees the rows the read before saw writes its table's
+one read record and no row. A row is written when it appears, goes missing (stamped last observed at
+the read before), returns, or ends, and a landing batch records all its table reads in one statement
+for the complete reads, one for the failed, and one for the alarm holds, however many it carries.
 A static instance is never missing. **An operator ends an instance early** with a soft delete,
 `DELETE /components/{name}/instances/{instance}` (the alarm clear's precedent: the row is kept, its
 lifecycle ended with the reason `operator`), gated by `component:update` and audited on the component

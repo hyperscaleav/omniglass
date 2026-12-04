@@ -144,7 +144,7 @@ func instancePerspectivesSQL(lane, metricLane string) string {
 		       coalesce(t.presence, ''), coalesce(t.endpoint_name, ''), coalesce(t.function_name, ''), t.last_observed_at, t.missing_since
 		from ` + from + ` x
 		left join lateral (
-			select ` + presenceSQL("ti", "tr") + ` as presence, e.name as endpoint_name, ti.function_name, ti.last_observed_at, ti.missing_since
+			select ` + presenceSQL("ti", "tr") + ` as presence, e.name as endpoint_name, ti.function_name, ` + lastObservedSQL("ti", "tr") + ` as last_observed_at, ti.missing_since
 			from endpoint e
 			join driver d on d.id = e.driver_id
 			join table_instance ti on ti.endpoint_id = e.id
@@ -155,7 +155,7 @@ func instancePerspectivesSQL(lane, metricLane string) string {
 			  -- table's row that shares its name (driverEmitsSQL's test).
 			  and jsonb_path_exists(d.spec, '$.polls[*] ? (@.name == $f).emits[*] ? (@.name == $k)',
 				jsonb_build_object('f', ti.function_name, 'k', $3::text))
-			order by (ti.ended_at is null) desc, ti.last_observed_at desc limit 1) t on true`
+			order by (ti.ended_at is null) desc, ` + lastObservedSQL("ti", "tr") + ` desc limit 1) t on true`
 }
 
 // ComponentInstances is the instance read of a component (see the file's

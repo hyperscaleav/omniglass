@@ -237,13 +237,13 @@ func effectiveMetricsQuery(oc ownerContract, ownerKind, arc, lane string) (strin
 			       t.presence as row_presence, t.last_observed_at, t.missing_since
 			from latest l cross join inst
 			left join lateral (
-				select `+presenceSQL("ti", "tr")+` as presence, ti.last_observed_at, ti.missing_since
+				select `+presenceSQL("ti", "tr")+` as presence, `+lastObservedSQL("ti", "tr")+` as last_observed_at, ti.missing_since
 				from endpoint e
 				join table_instance ti on ti.endpoint_id = e.id
 				join table_read tr on tr.endpoint_id = ti.endpoint_id and tr.function_name = ti.function_name
 				where %[3]s = 'component' and l.source_conduit_id is null and l.instance <> ''
 				  and e.component = inst.arc and e.name = l.source and ti.instance = l.instance
-				order by (ti.ended_at is null) desc, ti.last_observed_at desc limit 1) t on true
+				order by (ti.ended_at is null) desc, `+lastObservedSQL("ti", "tr")+` desc limit 1) t on true
 		),
 		live as materialized (
 			select distinct on (c.metric_type_id, c.instance)

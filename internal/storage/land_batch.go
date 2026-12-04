@@ -384,58 +384,117 @@ func (g IngestGroup) collectionFailed() bool {
 	return slices.ContainsFunc(g.Events, func(e EventWrite) bool { return e.Key == probekeys.CollectionFailed })
 }
 
-// recordTableReads records each table read (#2886, #2887). A complete read
-// is the table (its task's endpoint and function) read now, the batch's
-// arrival, and fresh: each row it saw is live, last observed then, a row it
-// saw that was missing or ended live again; each row it lacks that was live
-// is missing since then (ADR-2877 point 4), its last observed time the read
-// before, and an open rule alarm on a row now missing, or back, gets its
-// hold or resume line (recordAlarmHolds, #2888). A failed read changes no
-// row and marks the table stale from the first such read, until the next
-// complete one. Arrival orders the reads:
-// the outpost lane lands one publisher's batches in order, and an outpost's
-// own clock may run ahead (a read it future-dated would otherwise outrank
-// every later one).
+// recordTableReads records the batch's table reads (#2886, #2887), all of
+// them in at most three statements whatever the batch holds (#3114). A
+// complete read is the table (its task's endpoint and function) read now,
+// the batch's arrival, and fresh: a row it saw that the table did not hold,
+// or held missing or ended, is live again, last observed then; each row it
+// lacks that was live is missing since then (ADR-2877 point 4), last
+// observed the read before; and an open rule alarm on a row now missing, or
+// back, gets its hold or resume line (recordAlarmHolds, #2888). A row the
+// read saw that was already live is not written: while live, a row's last
+// observed time is its table's latest read (lastObservedSQL, ADR-3114), so a
+// steady table writes its one table_read row and nothing else. A failed read
+// changes no row and marks the table stale from the first such read, until
+// the next complete one, unless a complete read of the same table follows it
+// in the batch. Arrival orders the reads: the outpost lane lands one
+// publisher's batches in order, and an outpost's own clock may run ahead (a
+// read it future-dated would otherwise outrank every later one).
 func recordTableReads(ctx context.Context, tx pgx.Tx, reads []tableRead) error {
-	for _, r := range reads {
+	var (
+		ords, refused, rowOrds, failOrds []int32
+		tasks, digests, rows, failTasks  []string
+	)
+	for i, r := range reads {
 		if r.read == nil {
-			if _, err := tx.Exec(ctx, `update table_read tr set stale_since = coalesce(tr.stale_since, now())
-				from task k where k.id = $1 and tr.endpoint_id = k.endpoint_id and tr.function_name = k.spec->>'function'`, r.task); err != nil {
-				return fmt.Errorf("storage: land batch: mark the table of task %s stale: %w", r.task, err)
-			}
+			failOrds, failTasks = append(failOrds, int32(i)), append(failTasks, r.task)
 			continue
 		}
-		instances := r.read.Instances
-		if instances == nil {
-			instances = []string{}
+		ords, tasks = append(ords, int32(i)), append(tasks, r.task)
+		refused, digests = append(refused, int32(r.read.Refused)), append(digests, r.read.RefusedDigest)
+		for _, in := range r.read.Instances {
+			rowOrds, rows = append(rowOrds, int32(i)), append(rows, in)
 		}
-		if _, err := tx.Exec(ctx, `with t as (
-				insert into table_read (endpoint_id, function_name, read_at, refused_instances, refused_digest)
-				select k.endpoint_id, k.spec->>'function', now(), $3, $4 from task k
-					where k.id = $1 and coalesce(k.spec->>'function', '') <> ''
-				on conflict (endpoint_id, function_name) do update set read_at = excluded.read_at, stale_since = null,
-					refused_instances = excluded.refused_instances, refused_digest = excluded.refused_digest
-				returning endpoint_id, function_name, read_at)
-			insert into table_instance (endpoint_id, function_name, instance, last_observed_at)
-			select t.endpoint_id, t.function_name, i.instance, t.read_at from t,
-				(select distinct instance from unnest($2::text[]) as u(instance)) i
-			on conflict (endpoint_id, function_name, instance) do update set last_observed_at = excluded.last_observed_at,
-				missing_since = null, ended_at = null, end_reason = null`,
-			r.task, instances, r.read.Refused, r.read.RefusedDigest); err != nil {
-			return fmt.Errorf("storage: land batch: record table read of task %s: %w", r.task, err)
+	}
+	if len(tasks) > 0 {
+		if _, err := tx.Exec(ctx, recordCompleteReadsSQL, ords, tasks, refused, digests, rowOrds, rows); err != nil {
+			return fmt.Errorf("storage: land batch: record %d complete table reads: %w", len(tasks), err)
 		}
-		if _, err := tx.Exec(ctx, `update table_instance ti set missing_since = tr.read_at
-			from task k join table_read tr on tr.endpoint_id = k.endpoint_id and tr.function_name = k.spec->>'function'
-			where k.id = $1 and ti.endpoint_id = tr.endpoint_id and ti.function_name = tr.function_name
-			  and ti.last_observed_at < tr.read_at and ti.missing_since is null and ti.ended_at is null`, r.task); err != nil {
-			return fmt.Errorf("storage: land batch: mark the rows the read of task %s lacks missing: %w", r.task, err)
+	}
+	if len(failTasks) > 0 {
+		if _, err := tx.Exec(ctx, markTablesStaleSQL, failOrds, failTasks, ords, tasks); err != nil {
+			return fmt.Errorf("storage: land batch: mark the tables of %d failed reads stale: %w", len(failTasks), err)
 		}
-		if err := recordAlarmHolds(ctx, tx, r.task); err != nil {
+	}
+	if len(tasks) > 0 {
+		if err := recordAlarmHolds(ctx, tx, tasks); err != nil {
 			return err
 		}
 	}
 	return nil
 }
+
+// recordCompleteReadsSQL records a batch's complete table reads in one
+// statement (recordTableReads): $1..$4 are each read's position in the
+// batch, task, refused count and refused digest; $5 and $6 the rows the
+// reads saw, each with its read's position. Of two reads of one table the
+// later stands. Every CTE reads the table as it was before the statement,
+// so prev is each table's read before this one, and the three writes touch
+// disjoint rows: the rows new to the table, the rows back from missing or
+// ended, and the live rows the read lacks. A live row the read saw is not
+// touched, not even locked.
+const recordCompleteReadsSQL = `with r as (
+		select distinct on (k.endpoint_id, k.spec->>'function') r.ord, k.endpoint_id, k.spec->>'function' as function_name, r.refused, r.digest
+		from unnest($1::int[], $2::text[], $3::int[], $4::text[]) as r(ord, task, refused, digest)
+		join task k on k.id = r.task
+		where coalesce(k.spec->>'function', '') <> ''
+		order by k.endpoint_id, k.spec->>'function', r.ord desc),
+	prev as (
+		select tr.endpoint_id, tr.function_name, tr.read_at from table_read tr
+		join r on r.endpoint_id = tr.endpoint_id and r.function_name = tr.function_name),
+	t as (
+		insert into table_read (endpoint_id, function_name, read_at, refused_instances, refused_digest)
+		select endpoint_id, function_name, now(), refused, digest from r
+		on conflict (endpoint_id, function_name) do update set read_at = excluded.read_at, stale_since = null,
+			refused_instances = excluded.refused_instances, refused_digest = excluded.refused_digest
+		returning endpoint_id),
+	seen as (
+		select distinct r.endpoint_id, r.function_name, i.instance
+		from r join unnest($5::int[], $6::text[]) as i(ord, instance) on i.ord = r.ord),
+	appeared as (
+		insert into table_instance (endpoint_id, function_name, instance, last_observed_at)
+		select s.endpoint_id, s.function_name, s.instance, now() from seen s
+		where not exists (select 1 from table_instance ti
+			where ti.endpoint_id = s.endpoint_id and ti.function_name = s.function_name and ti.instance = s.instance)
+		on conflict (endpoint_id, function_name, instance) do nothing
+		returning 1),
+	returned as (
+		update table_instance ti set last_observed_at = now(), missing_since = null, ended_at = null, end_reason = null
+		from seen s
+		where ti.endpoint_id = s.endpoint_id and ti.function_name = s.function_name and ti.instance = s.instance
+		  and (ti.missing_since is not null or ti.ended_at is not null)
+		returning 1),
+	gone as (
+		update table_instance ti set missing_since = now(), last_observed_at = p.read_at
+		from prev p
+		where ti.endpoint_id = p.endpoint_id and ti.function_name = p.function_name
+		  and ti.missing_since is null and ti.ended_at is null
+		  and not exists (select 1 from seen s
+			where s.endpoint_id = ti.endpoint_id and s.function_name = ti.function_name and s.instance = ti.instance)
+		returning 1)
+	select (select count(*) from t), (select count(*) from appeared), (select count(*) from returned), (select count(*) from gone)`
+
+// markTablesStaleSQL marks stale, in one statement, the table of each
+// failed read ($1 its position in the batch, $2 its task) that no complete
+// read of the same table follows in the batch ($3 and $4, the complete
+// reads' positions and tasks): a complete read after a failure is the
+// table's word, one before it is not. A table already stale is not written.
+const markTablesStaleSQL = `update table_read tr set stale_since = now()
+	from (select distinct k.endpoint_id, k.spec->>'function' as function_name
+		from unnest($1::int[], $2::text[]) as f(ord, task) join task k on k.id = f.task
+		where not exists (select 1 from unnest($3::int[], $4::text[]) as c(ord, task) join task ck on ck.id = c.task
+			where c.ord > f.ord and ck.endpoint_id = k.endpoint_id and ck.spec->>'function' = k.spec->>'function')) f
+	where tr.endpoint_id = f.endpoint_id and tr.function_name = f.function_name and tr.stale_since is null`
 
 // stampEndpointsSeen stamps ids seen as the batch's last statement before
 // its commit (#1928), so a tick costs one transaction, not a second one for

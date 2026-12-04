@@ -66,7 +66,8 @@ func readsTableSQL(d, fn string) string {
 // ended again.
 func (p *PG) EndTableInstances(ctx context.Context, now time.Time) (TableInstanceEnds, error) {
 	var out TableInstanceEnds
-	tag, err := p.pool.Exec(ctx, `update table_instance ti set ended_at = $1, end_reason = '`+EndReasonTableGone+`'
+	tag, err := p.pool.Exec(ctx, `update table_instance ti set ended_at = $1, end_reason = '`+EndReasonTableGone+`',
+			last_observed_at = `+lastObservedSQL("ti", "tr")+`
 		from table_read tr join endpoint e on e.id = tr.endpoint_id left join driver d on d.id = e.driver_id
 		where ti.endpoint_id = tr.endpoint_id and ti.function_name = tr.function_name and ti.ended_at is null
 		  and (d.id is null or not `+readsTableSQL("d", "tr.function_name")+`)`, now)
@@ -165,11 +166,24 @@ type EndedInstance struct {
 }
 
 // presenceSQL is the presence of a table_instance row ti (an alias) beside
-// its table_read tr: ended, else live when its table's latest complete read
-// saw it, else missing.
-func presenceSQL(ti, tr string) string {
+// its table_read tr: ended, else missing since the first complete read
+// without it, else live (its table's latest complete read saw it). tr is
+// unused, kept so the call sites read as lastObservedSQL's.
+func presenceSQL(ti, _ string) string {
 	return fmt.Sprintf(`(case when %[1]s.ended_at is not null then '`+PresenceEnded+`'
-		when %[1]s.last_observed_at >= %[2]s.read_at then '`+PresenceLive+`' else '`+PresenceMissing+`' end)`, ti, tr)
+		when %[1]s.missing_since is not null then '`+PresenceMissing+`' else '`+PresenceLive+`' end)`, ti)
+}
+
+// lastObservedSQL is when a complete read of its table last saw the
+// table_instance row ti (an alias) beside its table_read tr (ADR-3114): for
+// a live row, its table's latest complete read, which saw it; for a missing
+// or ended row, its own last_observed_at, stamped when it went missing (the
+// read before) or ended while live (its table's latest read). A live row's
+// own column is the time it last became live and is not rewritten by the
+// reads that keep it live, so every reader of a row's last observed time
+// reads it through here, never off the column.
+func lastObservedSQL(ti, tr string) string {
+	return fmt.Sprintf(`(case when %[1]s.ended_at is null and %[1]s.missing_since is null then %[2]s.read_at else %[1]s.last_observed_at end)`, ti, tr)
 }
 
 // EndInstance ends an instance of a component early, an operator's write
@@ -209,13 +223,13 @@ func (p *PG) EndInstance(ctx context.Context, actorID, componentRef, instance st
 		tEndpoint, tPoll = &table.Endpoint, &table.Poll
 	}
 	// The instance's rows, locked, with each one's presence: its before-image.
-	rows, err := tx.Query(ctx, `select `+presenceSQL("ti", "tr")+`, ti.last_observed_at, ti.missing_since, ti.ended_at, ti.end_reason
+	rows, err := tx.Query(ctx, `select `+presenceSQL("ti", "tr")+`, `+lastObservedSQL("ti", "tr")+`, ti.missing_since, ti.ended_at, ti.end_reason
 		from table_instance ti
 		join table_read tr on tr.endpoint_id = ti.endpoint_id and tr.function_name = ti.function_name
 		join endpoint e on e.id = ti.endpoint_id
 		where e.component = $1::uuid and ti.instance = $2
 		  and ($3::text is null or (e.name = $3 and ti.function_name = $4))
-		order by ti.last_observed_at desc
+		order by `+lastObservedSQL("ti", "tr")+` desc
 		for update of ti`, compID, instance, tEndpoint, tPoll)
 	if err != nil {
 		return nil, fmt.Errorf("storage: end instance %s: %w", instance, err)
@@ -267,8 +281,10 @@ func (p *PG) EndInstance(ctx context.Context, actorID, componentRef, instance st
 	}
 	var now time.Time
 	if err := tx.QueryRow(ctx, `with ended as (
-			update table_instance ti set ended_at = now(), end_reason = '`+EndReasonOperator+`'
-			from endpoint e where e.id = ti.endpoint_id and e.component = $1::uuid and ti.instance = $2 and ti.ended_at is null
+			update table_instance ti set ended_at = now(), end_reason = '`+EndReasonOperator+`', last_observed_at = `+lastObservedSQL("ti", "tr")+`
+			from endpoint e, table_read tr
+			where e.id = ti.endpoint_id and tr.endpoint_id = ti.endpoint_id and tr.function_name = ti.function_name
+			  and e.component = $1::uuid and ti.instance = $2 and ti.ended_at is null
 			  and ($3::text is null or (e.name = $3 and ti.function_name = $4))
 			returning ti.ended_at)
 		select coalesce(max(ended_at), now()) from ended`, compID, instance, tEndpoint, tPoll).Scan(&now); err != nil {

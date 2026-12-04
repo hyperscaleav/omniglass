@@ -82,8 +82,8 @@ const (
 )
 
 // recordAlarmHolds brings the hold lines of the open rule alarms on the
-// component whose table the task reads up to date, after a complete read of
-// it (recordTableReads): an alarm now held whose last hold line is not a
+// components whose tables the tasks read up to date, once, after a batch's
+// complete reads of them (recordTableReads): an alarm now held whose last hold line is not a
 // hold gets one (the instance missing since when), and one no longer held
 // whose last is a hold gets a resume (the instance returned) only when a
 // row of it is live: an ended row is no longer held either, and its release
@@ -92,7 +92,7 @@ const (
 // alarm row itself is not written, so the hold takes no lock an alarm's
 // raise or clear contends on. Reading the last line makes it idempotent:
 // a further read without the row writes nothing.
-func recordAlarmHolds(ctx context.Context, tx pgx.Tx, task string) error {
+func recordAlarmHolds(ctx context.Context, tx pgx.Tx, tasks []string) error {
 	inst := ruleKeyInstanceSQL("a.dedup_key")
 	if _, err := tx.Exec(ctx, `with open as (
 			select a.id, a.component_id, a.dedup_key, `+inst+` as instance, `+instanceHeldSinceForKeySQL("a.component_id", inst, alarmRuleKeySQL)+` as since,
@@ -103,8 +103,9 @@ func recordAlarmHolds(ctx context.Context, tx pgx.Tx, task string) error {
 					and l.verb in ('`+auditVerbHold+`', '`+auditVerbResume+`') order by l.seq desc limit 1) as last,
 				(select l.new->'instance_missing_since' from audit_log l where l.resource = 'alarm' and l.resource_id = a.id::text
 					and l.verb = '`+auditVerbHold+`' order by l.seq desc limit 1) as was
-			from task k join endpoint e on e.id = k.endpoint_id join alarm a on a.component_id = e.component
-			where k.id = $1 and a.cleared_at is null and a.raised_by_rule_id is not null and a.dedup_key like 'rule:%' and `+inst+` <> '')
+			from alarm a
+			where a.component_id in (select e.component from task k join endpoint e on e.id = k.endpoint_id where k.id = any($1::text[]))
+			  and a.cleared_at is null and a.raised_by_rule_id is not null and a.dedup_key like 'rule:%' and `+inst+` <> '')
 		insert into audit_log (verb, resource, resource_id, old, new)
 		select case when o.since is not null then '`+auditVerbHold+`' else '`+auditVerbResume+`' end, 'alarm', o.id::text,
 			jsonb_build_object('instance_missing_since', case when o.since is null then o.was end),
@@ -115,8 +116,8 @@ func recordAlarmHolds(ctx context.Context, tx pgx.Tx, task string) error {
 					else format('instance %s returned', o.instance) end)
 		from open o join component c on c.id = o.component_id
 		where (o.since is not null and o.last is distinct from '`+auditVerbHold+`')
-		   or (o.since is null and o.live and o.last = '`+auditVerbHold+`')`, task); err != nil {
-		return fmt.Errorf("storage: land batch: record the holds of the alarms on the table of task %s: %w", task, err)
+		   or (o.since is null and o.live and o.last = '`+auditVerbHold+`')`, tasks); err != nil {
+		return fmt.Errorf("storage: land batch: record the holds of the alarms on the tables of %d tasks: %w", len(tasks), err)
 	}
 	return nil
 }

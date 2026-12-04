@@ -205,8 +205,8 @@ func endpointEmitsSQL(e, key, instance, native string) string {
 // is a static one (#1252, ADR-2877 point 4), the emit the driver authored as
 // `key[instance]`, live while the spec names it and ended when it stops, or
 // a table's row (#2886, ADR-2877 points 3 and 4): live while the latest
-// complete read of a table the endpoint reads saw it (table_instance last
-// observed at its table_read's read), and the poll that reads the table
+// complete read of a table the endpoint reads saw it (a table_instance row
+// neither missing nor ended), and the poll that reads the table
 // still reads one (records with no identity, or an snmp walk, #2853) and
 // emits the bare key, so a spec that stops reading the table keeps none of
 // its rows live; or an identified table's row (ADR-2865, a records poll with
@@ -224,8 +224,7 @@ func driverEmitsSQL(e, key, instance string) string {
 				  or (%[3]s <> '' and jsonb_path_exists(d.spec, '$.polls[*] ? (exists(@.identity) && exists(@.instance)).emits[*] ? (@.name == $k)',
 					jsonb_build_object('k', %[2]s)))
 				  or (%[3]s <> '' and exists (select 1 from table_instance ti
-					join table_read tr on tr.endpoint_id = ti.endpoint_id and tr.function_name = ti.function_name
-					where ti.endpoint_id = %[1]s.id and ti.instance = %[3]s and ti.last_observed_at >= tr.read_at and ti.ended_at is null
+					where ti.endpoint_id = %[1]s.id and ti.instance = %[3]s and ti.missing_since is null and ti.ended_at is null
 					  and jsonb_path_exists(d.spec, '$.polls[*] ? (@.name == $f && (exists(@.records) || exists(@.request.walk)) && !(exists(@.identity))).emits[*] ? (@.name == $k)',
 						jsonb_build_object('f', ti.function_name, 'k', %[2]s))))))`,
 		e, key, instance)
