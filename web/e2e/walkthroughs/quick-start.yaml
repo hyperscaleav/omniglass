@@ -1,30 +1,32 @@
 # The quick start (#3177): the "Break a device" steps of the Quick start page
 # (docs/src/content/docs/getting-started/first-ten-minutes.mdx), recorded, so
 # each numbered step there shows its screen with ::walkthrough-still. The page
-# is the source of truth for what each step does. A page step that takes more
-# than one action here (open the Break menu and choose Unplug; Ctrl-K, type,
-# Enter; open Hubble and come back) is several steps, so the page names the
-# recording step that shows each of its steps: page 1 to 4 are steps 1 to 4,
-# page 5 is step 7, 6 is 9, 7 is 11, 8 is 12, 9 is 14 and 10 is 15.
+# is the source of truth for what each step does; the page names the recording
+# step that shows each of its steps: page 1 and 2 are step 1 (Home holds both
+# the banner and the Need attention card), 3 is 2, 4 is 3, 5 is 6, 6 is 8,
+# 7 is 12, 8 is 11, 9 is 13 and 10 is 14.
 #
 # The component is hq-mr86-1-touch-control-1, the touch panel of the Hubble
 # system (hq-mr86-1), as in break-a-device-in-one-click. The recorder signs in
-# off camera, so step 1 is Home right after sign-in. The waits for the alarm
-# and its clear are real time: the walkthrough lab probes every 2s, the rule
-# holds a down for its 15s fire sustain, and the 60s budget counts it; the
-# palette steps run inside that wait. The palette opens from the top bar's
+# off camera, so step 1 is Home right after sign-in.
+#
+# The 60s budget is tight: the alarm is real time (the walkthrough lab probes
+# every 2s and the rule holds a down for its 15s fire sustain, about 24s from
+# Unplug to an alarm on screen). So the palette jump and opening Hubble run
+# inside that wait: the Hubble blade is open when the alarm arrives, its Why
+# strip names it (page step 8), and Escape returns to the panel's page, whose
+# Why strip names it too (page step 7). The palette opens from the top bar's
 # Search button: right after the Break menu, focus sits in the row's actions
 # cell, which keeps its keys to itself, so Ctrl-K pressed there does nothing.
+# The palette matches a name from its start, so it is typed from hq-.
 title: Quick start
-description: Unplug a simulated touch panel from the Simulation page, jump to it with Ctrl-K, watch the reachability alarm open and name it on its system, then plug it back in and watch the alarm clear.
+description: Unplug a simulated touch panel from the Simulation page, jump to it from the command palette, watch the reachability alarm open on the panel and its system, then plug it back in and watch the alarm clear.
 steps:
   - goto: /
-    caption: Home, right after you sign in. The Lab instance banner across the top marks a lab, with data you can throw away.
-  - wait: { selector: '[data-testid="home-attention"]' }
-    caption: Need attention counts the systems and components in outage, degraded or incomplete.
+    caption: Home, right after you sign in. The Lab instance banner marks a lab, and Need attention counts the systems and components in outage, degraded or incomplete.
   - click: 'aside a[href$="/simulation"]'
     caption: Simulation lists every simulated component. Each row has a Break menu.
-  - type: { target: { role: combobox }, text: hq-mr86-1-touch-control-1 }
+  - type: { target: { role: combobox }, text: hq-mr86-1-touch }
     caption: The list filters as you type, down to Hubble's touch panel.
   - click: { role: button, name: Break hq-mr86-1-touch-control-1, exact: true }
     caption: The Break menu offers what this panel's profile can do.
@@ -34,18 +36,17 @@ steps:
     caption: The row now carries an unplugged fault chip.
   - click: '[data-testid="topbar-search"]'
     caption: Ctrl-K (Cmd-K on a Mac) opens the command palette from any page, as does the Search button that shows it.
-  - type: { target: { role: combobox, name: Search the console }, text: 'mr86-1-touch' }
-    caption: Type part of the panel's name. The first match is the one Enter opens.
+  - type: { target: { role: combobox, name: Search the console }, text: hq-mr86-1-touch }
+    caption: Type the start of the panel's name. Enter opens the first match.
   - press: Enter
-    caption: Enter opens the panel's own page.
-  - wait: { selector: '[data-testid="leaf-alarms"]', timeout: 50000 }
-    caption: Once the panel has not answered for 15 seconds, the reachability rule opens a High alarm. The Why strip names it.
-    poster: true
+    caption: The panel's own page.
   - click: '[data-testid="leaf-memberships"] li button'
-    caption: Hubble, the system the panel serves, opens beside it. Its Why strip names the same alarm.
-    hold: 600
+    caption: While the rule waits, open Hubble, the system the panel serves. It opens beside the panel.
+  - wait: { selector: 'aside[data-blade] [data-testid="alarm-strip"]', timeout: 50000 }
+    caption: Once the panel has not answered for 15 seconds, the reachability rule opens a High alarm, and Hubble's Why strip names it.
+    poster: true
   - press: Escape
-    caption: Back on the panel's page.
+    caption: The panel's own Why strip names the same alarm, beside its fault chip.
   - click: '[data-testid="leaf-header"] [data-testid="sim-fault-clear"] button'
     caption: The x on the fault chip plugs the panel back in.
   - wait: { selector: 'body:not(:has([data-testid="leaf-alarms"])) [data-testid="leaf-header"]:not(:has([data-testid="sim-fault-chip"]))', timeout: 20000 }
