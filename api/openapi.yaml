@@ -1327,19 +1327,28 @@ components:
           minLength: 1
           pattern: ^[A-Za-z_][A-Za-z0-9_]*$
           type: string
+        fold:
+          description: "What the input folds its key into over its window, with window: time_in_state(\"<value>\"), the share (0 to 1) of the span a property held the value, exact over its transitions and the value carried into the span. Refused when the window reaches further back than the fold's tier keeps (a property's transitions: retention.property_days, or its type's retention_days)"
+          type: string
         instance:
-          description: "Read one instance of the key: outlet 3 of a PDU's outlet-state is instance 3, and the alias binds that instance's current value alone (its samples, for a windowed input). Absent or empty reads every instance. A rule reads a key once per instance, so one rule may read outlet-state at 1 and at 3"
+          description: "Read one instance of the key: outlet 3 of a PDU's outlet-state is instance 3, and the alias binds that instance's current value alone (its samples, for a windowed input). Absent or empty reads every instance, except on a fold input, which folds the named instance, else the aggregate instance alone. A rule reads a key once per instance, so one rule may read outlet-state at 1 and at 3"
           maxLength: 255
           type: string
         key:
           description: The property or metric the input reads, by name or uuid; the rule holds it by uuid, so a rename changes nothing
           minLength: 1
           type: string
+        window:
+          description: "Fold the key over a standard window instead of reading its current values, with fold: last_<N><m|h|d> (rolling), day, week, week(<weekday>), month, quarter or year (a calendar period in zone), optionally inside over(...) or previous(...) (the period before). Stored in its canonical form (over(...) dropped). The alias then binds one number, the fold over the window's span so far"
+          type: string
         window_seconds:
           description: "Read the key over the last this many seconds (1 to 3600, a component rule's only) instead of its current values: the alias binds as the list of its samples in the window, oldest first, each a record with value, at (unix seconds) and instance, and the list functions fold it by value, so avg over it is a rolling mean. Absent or 0 reads current values"
           format: int64
           minimum: 0
           type: integer
+        zone:
+          description: The IANA zone a calendar window's boundaries fall in (America/Denver); absent is UTC. A rolling window has none
+          type: string
       required:
         - alias
         - key
@@ -1350,8 +1359,11 @@ components:
         alias:
           description: The name the reduce's expression binds the input by
           type: string
+        fold:
+          description: The fold the input binds, canonical (time_in_state("healthy")); absent for an input that is not a fold
+          type: string
         instance:
-          description: The one instance of the key the input reads; absent for an input that reads every instance
+          description: The one instance of the key the input reads; absent for an input that reads every instance (or, on a fold input, folds the aggregate instance alone)
           type: string
         key:
           description: The key's name now
@@ -1365,10 +1377,16 @@ components:
             - property
             - metric
           type: string
+        window:
+          description: The standard window a fold input folds its key over, canonical; absent for an input that reads current values or window_seconds
+          type: string
         window_seconds:
           description: The window the input reads its key over, in seconds; absent for an input that reads current values
           format: int64
           type: integer
+        zone:
+          description: The IANA zone a fold's calendar window falls in; absent for a rolling window or no fold
+          type: string
       required:
         - alias
         - key
@@ -1397,6 +1415,14 @@ components:
       properties:
         computed_at:
           description: When the rule last computed on the owner; absent when it has not yet
+          format: date-time
+          type: string
+        covered_from:
+          description: "Where the part of the span recorded data covers began: the span's start when a value was carried into it, else the key's first transition in it (an owner created mid-window covers less); absent when the fold found no value"
+          format: date-time
+          type: string
+        covered_through:
+          description: "Where the covered part ends: the sooner of the span's end and now; absent when the fold found no value"
           format: date-time
           type: string
         due_at:
@@ -1460,6 +1486,14 @@ components:
           type: integer
         value:
           description: The value the rule last computed on the owner; absent when it could not compute
+        window_end:
+          description: Where that span ends (a calendar period's end, past now while the period runs); absent when the rule reads no fold
+          format: date-time
+          type: string
+        window_start:
+          description: "Where the span of the rule's first fold input began when it last computed: its window resolved at the database clock's now; absent when the rule reads no fold"
+          format: date-time
+          type: string
       required:
         - owner_kind
         - owner
@@ -17064,6 +17098,100 @@ components:
         - reason
         - source
       type: object
+    WindowedSampleBody:
+      additionalProperties: false
+      properties:
+        at:
+          description: The instant the value was recorded; for a value from the hourly trend, the start of its hour
+          format: date-time
+          type: string
+        from_trend:
+          description: True when the value is the last of an hourly trend, read because the raw samples before the instant were pruned
+          type: boolean
+        value:
+          description: "The recorded value: a number, a bool or a string, by the key's value_type"
+      required:
+        - value
+        - at
+      type: object
+    WindowedSpanBody:
+      additionalProperties: false
+      properties:
+        end:
+          description: The span's end, exclusive; the next span begins here
+          format: date-time
+          type: string
+        start:
+          description: The span's first instant, inclusive
+          format: date-time
+          type: string
+      required:
+        - start
+        - end
+      type: object
+    WindowedValueOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/WindowedValueOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        change:
+          description: current minus previous. Absent unless both are present and the key is a number
+          format: double
+          type: number
+        covered_from:
+          description: "The earliest instant the key's storage tier still holds on this owner: the raw samples' floor, or for an observed metric its hourly trend's. A current or previous absent for an instant before it was pruned; one absent for an instant after it was never recorded"
+          format: date-time
+          type: string
+        current:
+          $ref: "#/components/schemas/WindowedSampleBody"
+          description: "The key's value on the owner's aggregate instance as of the earlier of the current span's end and now: the newest observed or calculated sample at or before it. Absent when none is recorded"
+        current_span:
+          $ref: "#/components/schemas/WindowedSpanBody"
+          description: The window's current span at now
+        key:
+          description: The key's name
+          type: string
+        now:
+          description: The database clock the spans were resolved at
+          format: date-time
+          type: string
+        owner:
+          $ref: "#/components/schemas/ViewEntityBody"
+          description: The owner the value is read on
+        previous:
+          $ref: "#/components/schemas/WindowedSampleBody"
+          description: "The key's value as of the previous span's end: the newest sample before it, of any age, since a steady value is recorded only when it changes. Absent when nothing is held before that end, never an invented value (covered_from says whether the tier could still hold it)"
+        previous_span:
+          $ref: "#/components/schemas/WindowedSpanBody"
+          description: The span immediately before the current one
+        value_type:
+          description: "The key's value type: only a number has a change"
+          enum:
+            - number
+            - bool
+            - text
+          type: string
+        window:
+          description: The window's canonical expression
+          type: string
+        zone:
+          description: The IANA zone the window was resolved in; absent for a rolling window, which has none
+          type: string
+      required:
+        - owner
+        - key
+        - value_type
+        - window
+        - now
+        - current_span
+        - previous_span
+        - covered_from
+      type: object
 info:
   title: Omniglass
   version: 0.0.1-skeleton
@@ -29935,6 +30063,80 @@ paths:
           description: Error
       summary: Read what each simulator saw against what the platform collected
       x-omniglass-permission: simulation:read
+  /views/windowed-value:
+    get:
+      description: "Reads one metric or property on one component or system as of the end of a standard window's current span (or now, while that span runs) and of its previous span, with both spans and their change, computed at read time from the recorded series: no rule computes twice and no output key is duplicated. The window is month, last_30d, previous(week) and the like, in an IANA zone for a calendar window. A value is the newest observed or calculated sample on the owner's aggregate instance before the instant, of any age; one with nothing recorded before the previous span's end has no previous and no change. A text or bool key has current and previous but no change. Metric samples are read through the series read; an observed metric's instants older than its raw samples come from its hourly trend (the last value of the newest hour that ended by then), so it reaches back as far as retention.trend_days, and covered_from says the earliest instant the key's tier holds. A calculated metric is not trended: a window whose spans reach past its raw retention (retention.metric_days) is a 422 naming the limit. Instants are the database's. Gated by view:read, and by the owner kind's read (component:read or system:read) in whose scope the owner resolves: an owner outside it is a non-disclosing 404."
+      operationId: get-windowed-value-view
+      parameters:
+        - description: The owner's kind. The read needs <kind>:read on top of view:read, and resolves the owner only inside that read's scope
+          explode: false
+          in: query
+          name: kind
+          schema:
+            description: The owner's kind. The read needs <kind>:read on top of view:read, and resolves the owner only inside that read's scope
+            enum:
+              - component
+              - system
+            type: string
+        - description: The owner, by name, uuid or dotted address; one outside the caller's scope is the same 404 as one that does not exist
+          explode: false
+          in: query
+          name: ref
+          required: true
+          schema:
+            description: The owner, by name, uuid or dotted address; one outside the caller's scope is the same 404 as one that does not exist
+            examples:
+              - codec-a
+            maxLength: 200
+            type: string
+        - description: The metric or property read, by name or id (a property is looked for first, then a metric), as a calc rule's input names a key
+          explode: false
+          in: query
+          name: key
+          required: true
+          schema:
+            description: The metric or property read, by name or id (a property is looked for first, then a metric), as a calc rule's input names a key
+            examples:
+              - room-temperature
+            maxLength: 200
+            type: string
+        - description: "A standard window: last_<N><m|h|d>, day, week, week(<weekday>), month, quarter or year, optionally inside over(...) or previous(...)"
+          explode: false
+          in: query
+          name: window
+          required: true
+          schema:
+            description: "A standard window: last_<N><m|h|d>, day, week, week(<weekday>), month, quarter or year, optionally inside over(...) or previous(...)"
+            examples:
+              - month
+            maxLength: 100
+            type: string
+        - description: The IANA zone a calendar window is resolved in; UTC when unset, ignored by a rolling window
+          explode: false
+          in: query
+          name: zone
+          schema:
+            description: The IANA zone a calendar window is resolved in; UTC when unset, ignored by a rolling window
+            examples:
+              - America/Denver
+            maxLength: 100
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WindowedValueOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Read a key's value period over period
+      x-omniglass-mcp: {}
+      x-omniglass-permission: view:read
   /views:run:
     post:
       description: "Reads each binding's history from one snapshot and answers the tail cursor it was taken at (ADR-1830). A binding names a primitive (metric, property, event or log), an entity selector (literal refs, or a kind and a filter), the keys, and a range (from and to, or window_seconds back from now). A metric or property binding answers one series per resolved entity, key and instance: its raw points, or with step_seconds every bucket of an epoch-aligned grid (metric buckets carry count, min, max, avg and last; property buckets count, last and held), the older hours from the hourly trends when an hour-multiple step reaches past the raw retention. An event or log binding answers a page of rows, newest first, and a next_page. /views:watch from the cursor carries exactly the rows the history does not. Gated by view:read; each binding also needs <kind>:read (component:read or system:read) and resolves only inside that read's scope: a filter selector resolves to the visible entities, and a literal ref out of scope is the same 404 as one that does not exist. A selector past 200 entities, a raw read past 20000 points or a grid past 5000 buckets is a 422, never a truncated answer."

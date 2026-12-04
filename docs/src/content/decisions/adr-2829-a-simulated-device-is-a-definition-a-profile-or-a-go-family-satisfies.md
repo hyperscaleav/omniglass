@@ -6,7 +6,7 @@ summary: "Every consumer of the simulator catalog reads one Definition interface
 refs: [2829, 2826]
 ---
 
-- **Date:** 2026-11-27 | **Status:** Accepted | **Pages:** [simulation](/architecture/simulation/)
+- **Date:** 2026-11-27 | **Status:** Accepted | **Pages:** [simulation](/concepts/collection/simulation/)
 - **Decision:** `sim/spec` defines `Definition` (id, kind, identity, surfaces, initial state, products,
   behaviors, elapsed uptimes, push and webhook faces). A YAML profile satisfies it through an adapter
   (`spec.FromProfile`); a Go family satisfies it as a `spec.Spec` (identity, a typed `Model` table,

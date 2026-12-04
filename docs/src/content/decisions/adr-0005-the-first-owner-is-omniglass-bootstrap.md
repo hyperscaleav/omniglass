@@ -5,7 +5,7 @@ status: "Resolved"
 summary: "`omniglass bootstrap <username> [--password]`; the password-on-create path shipped, the `iam` namespace is deferred"
 ---
 
-- **Date:** 2026-06-27 | **Status:** Resolved (identity slice 1) | **Pages:** [identity and access](/architecture/identity-access/)
+- **Date:** 2026-06-27 | **Status:** Resolved (identity slice 1) | **Pages:** [identity and access](/concepts/access/identity-access/)
 - **Resolved:** `omniglass bootstrap <username> --password <pw>` shipped in identity slice 1 ([#35](https://github.com/hyperscaleav/omniglass/pull/35)): bootstrap now installs a password credential on create (plus `--email` / `--display-name`), so the owner can sign in to the console without a separate step. The `og iam` admin command namespace is still deferred (it lands with the admin user surface, slice 3).
 - **Decision (divergence):** The first owner is created by `omniglass bootstrap <username>`, which mints an
   `owner@all` grant plus a **bearer** credential in one transaction. The design page describes the eventual

@@ -1,6 +1,6 @@
 // decisionsLoader feeds the decision log's files (src/content/decisions/, one
 // per ADR) to the `decisions` content collection (#3118): the ADR pages
-// (src/pages/architecture/decisions/[adr].astro) and the log's generated index
+// (src/pages/developer/architecture/decisions/[adr].astro) and the log's generated index
 // (DecisionIndex.astro) both read it. The files keep their small line-grammar
 // frontmatter (decisions.mjs, mirrored by internal/docslint), so this loader
 // parses them rather than Astro's YAML glob loader. A malformed file or two

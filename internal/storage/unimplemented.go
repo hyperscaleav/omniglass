@@ -1112,6 +1112,10 @@ func (UnimplementedGateway) PlatformView(context.Context, scope.Set, scope.Set, 
 	return nil, nil
 }
 
+func (UnimplementedGateway) ReadWindowedValue(context.Context, WindowedRead) (*WindowedValue, error) {
+	return nil, nil
+}
+
 func (UnimplementedGateway) ReadViews(context.Context, []ViewBinding) (ViewSnapshot, error) {
 	return ViewSnapshot{}, nil
 }

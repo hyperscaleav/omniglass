@@ -1,21 +1,21 @@
 ---
 title: "A principal can be purged, and the audit trail is denormalized to survive it"
 date: 2026-07-09
-status: "Folded into [Identity and access](/architecture/identity-access/)"
+status: "Folded into [Identity and access](/concepts/access/identity-access/)"
 summary: "A principal can be hard-deleted (purge, gated on archival); the audit trail survives via a denormalized actor label and `ON DELETE SET NULL`, retiring the \"never hard-deleted\" rule (soft-delete verb: archive)"
 ---
 
-- **Date:** 2026-07-09 | **Status:** Folded into [Identity and access](/architecture/identity-access/) | **Pages:** [identity and access](/architecture/identity-access/)
+- **Date:** 2026-07-09 | **Status:** Folded into [Identity and access](/concepts/access/identity-access/) | **Pages:** [identity and access](/concepts/access/identity-access/)
 - **Decision:** A principal gains a full **lifecycle**: **disable** (reversible, the `active` flag),
   **archive** (a soft delete, `archived_at`, hidden from the directory and unable to authenticate,
   reversible), and **purge** (an irreversible hard delete of the row). Purge is **gated on prior archival**
   (archive-before-delete) and on the admin-sensitive `principal:purge:admin`, so `admin` (which carries it
   explicitly) and `owner` (`>`) can purge but a two-token `principal:*` cannot reach it
-  ([ADR-0015](/architecture/decisions/adr-0015/)). To keep the audit
+  ([ADR-0015](/developer/architecture/decisions/adr-0015/)). To keep the audit
   trail through a hard delete, the actor's human-readable label is **denormalized** into every `audit_log` row
   at write time, and the audit foreign keys become `ON DELETE SET NULL`: a purge nulls the id link but the text
   survives, so "who did X" outlives the principal. The read side coalesces the live join to the snapshot.
-- **Context:** [ADR-0006](/architecture/decisions/adr-0006/)'s single-owner invariant
+- **Context:** [ADR-0006](/developer/architecture/decisions/adr-0006/)'s single-owner invariant
   meant accounts were **disabled, never hard-deleted**, since audit rows referenced them (`RESTRICT`). But
   operators need to remove accounts created by mistake, a common task, without erasing history or orphaning the
   trail. Denormalizing the actor label decouples the audit record from the principal row, so the row can be

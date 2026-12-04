@@ -46,3 +46,7 @@ func SetCalcPreviewWorkCap(n int) func() {
 	calcPreviewWorkCap = n
 	return func() { calcPreviewWorkCap = was }
 }
+
+// ExportFoldDue is when a fold over a window computed at now is next due
+// (#3168): the sooner of the window's boundary and a minute on.
+var ExportFoldDue = foldDue

@@ -45,10 +45,12 @@ func pruneProbe(lane, arc string) string {
 //     pruned, reads back as the command's intended value;
 //   - a row with no newer row in its series (type, owner arc, instance,
 //     provenance) under BOTH orders the readers use, ts then id (the latest-value
-//     reads) and id alone (the health reads). So a row is deleted only when some
-//     row of its series has both a later-or-equal ts and a higher id, and a clock
-//     that stepped back (#801) never costs a series the row either reader calls
-//     its latest.
+//     reads) and id alone (the health reads), that is itself past the cutoff. So a
+//     row is deleted only when some row of its series older than the cutoff has
+//     both a later-or-equal ts and a higher id: the newest row at or before the
+//     cutoff stays, the value the series held as the window opens, which a fold
+//     carries into a span (time_in_state, #3168), and a clock that stepped back
+//     (#801) never costs a series the row either reader calls its latest.
 //
 // The probe walks the series upward from the candidate's ts (order by n.ts), so
 // the first row it meets past the candidate is usually the one that answers. A
@@ -94,7 +96,7 @@ func pruneSamplesSQL(lane, arc string, typed bool) string {
 				where %[3]s
 				  and n.%[4]s = c.%[4]s and n.owner_kind = c.owner_kind
 				  and n.instance = c.instance and n.provenance = c.provenance
-				  and n.ts >= c.ts and n.id > c.id
+				  and n.ts >= c.ts and n.id > c.id and n.ts < $1
 				order by n.ts
 				limit 1) is not null
 			limit $2))`, lane, arc, pruneProbe(lane, arc), typeCol, types)
@@ -103,8 +105,10 @@ func pruneSamplesSQL(lane, arc string, typed bool) string {
 // PruneSamples deletes up to limit rows of one sample lane (metric or property)
 // older than before, with two exceptions that make retention provenance-aware
 // (#591, ADR-0080): a declared row is never deleted (an operator's assertion is
-// the whole truth however old, not a sample), and the latest row of every series
-// is never deleted (a prune must not erase a current value). It returns the rows
+// the whole truth however old, not a sample), and on the property lane the newest
+// row of every series at or before the cutoff is never deleted (a prune must not
+// erase a current value, nor the value a series held as its window opens, which a
+// fold carries into a span). It returns the rows
 // deleted; fewer than limit means the lane holds nothing more to prune before
 // that time, and a re-run deletes nothing. Each owner arc is one statement of its
 // own, so no call holds a long transaction (#417).

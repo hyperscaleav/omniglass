@@ -6,7 +6,7 @@ summary: "The five Newtron and Meridian profiles become five families, one per w
 refs: [2833, 2826, 2832]
 ---
 
-- **Date:** 2026-11-28 | **Status:** Accepted | **Pages:** [simulation](/architecture/simulation/)
+- **Date:** 2026-11-28 | **Status:** Accepted | **Pages:** [simulation](/concepts/collection/simulation/)
 - **Decision:** One package per wire API (ruling 1 of #2826), so the Newtron line is three families and the
   Meridian line two, each a one-row model table today. `newtroncore` answers the touch panel's room and its
   own program, ports, panels, room power, temperature and macro; `newtronpanel` answers the room on five

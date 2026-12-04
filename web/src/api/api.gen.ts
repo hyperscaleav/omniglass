@@ -1369,8 +1369,10 @@ export type CalcInputBody = {
      * @pattern ^[A-Za-z_][A-Za-z0-9_]*$
      */
   alias: string;
+  /** What the input folds its key into over its window, with window: time_in_state("<value>"), the share (0 to 1) of the span a property held the value, exact over its transitions and the value carried into the span. Refused when the window reaches further back than the fold's tier keeps (a property's transitions: retention.property_days, or its type's retention_days) */
+  fold?: string;
   /**
-     * Read one instance of the key: outlet 3 of a PDU's outlet-state is instance 3, and the alias binds that instance's current value alone (its samples, for a windowed input). Absent or empty reads every instance. A rule reads a key once per instance, so one rule may read outlet-state at 1 and at 3
+     * Read one instance of the key: outlet 3 of a PDU's outlet-state is instance 3, and the alias binds that instance's current value alone (its samples, for a windowed input). Absent or empty reads every instance, except on a fold input, which folds the named instance, else the aggregate instance alone. A rule reads a key once per instance, so one rule may read outlet-state at 1 and at 3
      * @maxLength 255
      */
   instance?: string;
@@ -1379,11 +1381,15 @@ export type CalcInputBody = {
      * @minLength 1
      */
   key: string;
+  /** Fold the key over a standard window instead of reading its current values, with fold: last_<N><m|h|d> (rolling), day, week, week(<weekday>), month, quarter or year (a calendar period in zone), optionally inside over(...) or previous(...) (the period before). Stored in its canonical form (over(...) dropped). The alias then binds one number, the fold over the window's span so far */
+  window?: string;
   /**
      * Read the key over the last this many seconds (1 to 3600, a component rule's only) instead of its current values: the alias binds as the list of its samples in the window, oldest first, each a record with value, at (unix seconds) and instance, and the list functions fold it by value, so avg over it is a rolling mean. Absent or 0 reads current values
      * @minimum 0
      */
   window_seconds?: number;
+  /** The IANA zone a calendar window's boundaries fall in (America/Denver); absent is UTC. A rolling window has none */
+  zone?: string;
 };
 
 /**
@@ -1400,7 +1406,9 @@ export const CalcInputReadBodyLane = {
 export type CalcInputReadBody = {
   /** The name the reduce's expression binds the input by */
   alias: string;
-  /** The one instance of the key the input reads; absent for an input that reads every instance */
+  /** The fold the input binds, canonical (time_in_state("healthy")); absent for an input that is not a fold */
+  fold?: string;
+  /** The one instance of the key the input reads; absent for an input that reads every instance (or, on a fold input, folds the aggregate instance alone) */
   instance?: string;
   /** The key's name now */
   key: string;
@@ -1408,8 +1416,12 @@ export type CalcInputReadBody = {
   key_id: string;
   /** Which catalog the key is in */
   lane: CalcInputReadBodyLane;
+  /** The standard window a fold input folds its key over, canonical; absent for an input that reads current values or window_seconds */
+  window?: string;
   /** The window the input reads its key over, in seconds; absent for an input that reads current values */
   window_seconds?: number;
+  /** The IANA zone a fold's calendar window falls in; absent for a rolling window or no fold */
+  zone?: string;
 };
 
 export type CalcMemberBody = {
@@ -1446,6 +1458,10 @@ export type CalcStaleBody = {
 export type CalcOwnerStateBody = {
   /** When the rule last computed on the owner; absent when it has not yet */
   computed_at?: string;
+  /** Where the part of the span recorded data covers began: the span's start when a value was carried into it, else the key's first transition in it (an owner created mid-window covers less); absent when the fold found no value */
+  covered_from?: string;
+  /** Where the covered part ends: the sooner of the span's end and now; absent when the fold found no value */
+  covered_through?: string;
   /** When a deferred mark (a failed computation backing off) is due */
   due_at?: string;
   /** Why the rule could not compute (a run-time failure, a reduce that no longer compiles, a database fault it is backing off from) */
@@ -1483,6 +1499,10 @@ export type CalcOwnerStateBody = {
   stale_hidden: number;
   /** The value the rule last computed on the owner; absent when it could not compute */
   value?: unknown;
+  /** Where that span ends (a calendar period's end, past now while the period runs); absent when the rule reads no fold */
+  window_end?: string;
+  /** Where the span of the rule's first fold input began when it last computed: its window resolved at the database clock's now; absent when the rule reads no fold */
+  window_start?: string;
 };
 
 /**
@@ -10580,6 +10600,63 @@ export type ViewRowsEvent = {
   cursor: string;
 };
 
+export type WindowedSampleBody = {
+  /** The instant the value was recorded; for a value from the hourly trend, the start of its hour */
+  at: string;
+  /** True when the value is the last of an hourly trend, read because the raw samples before the instant were pruned */
+  from_trend?: boolean;
+  /** The recorded value: a number, a bool or a string, by the key's value_type */
+  value: unknown;
+};
+
+export type WindowedSpanBody = {
+  /** The span's end, exclusive; the next span begins here */
+  end: string;
+  /** The span's first instant, inclusive */
+  start: string;
+};
+
+/**
+ * The key's value type: only a number has a change
+ */
+export type WindowedValueOutputBodyValueType = typeof WindowedValueOutputBodyValueType[keyof typeof WindowedValueOutputBodyValueType];
+
+
+export const WindowedValueOutputBodyValueType = {
+  number: 'number',
+  bool: 'bool',
+  text: 'text',
+} as const;
+
+export type WindowedValueOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** current minus previous. Absent unless both are present and the key is a number */
+  change?: number;
+  /** The earliest instant the key's storage tier still holds on this owner: the raw samples' floor, or for an observed metric its hourly trend's. A current or previous absent for an instant before it was pruned; one absent for an instant after it was never recorded */
+  covered_from: string;
+  /** The key's value on the owner's aggregate instance as of the earlier of the current span's end and now: the newest observed or calculated sample at or before it. Absent when none is recorded */
+  current?: WindowedSampleBody;
+  /** The window's current span at now */
+  current_span: WindowedSpanBody;
+  /** The key's name */
+  key: string;
+  /** The database clock the spans were resolved at */
+  now: string;
+  /** The owner the value is read on */
+  owner: ViewEntityBody;
+  /** The key's value as of the previous span's end: the newest sample before it, of any age, since a steady value is recorded only when it changes. Absent when nothing is held before that end, never an invented value (covered_from says whether the tier could still hold it) */
+  previous?: WindowedSampleBody;
+  /** The span immediately before the current one */
+  previous_span: WindowedSpanBody;
+  /** The key's value type: only a number has a change */
+  value_type: WindowedValueOutputBodyValueType;
+  /** The window's canonical expression */
+  window: string;
+  /** The IANA zone the window was resolved in; absent for a rolling window, which has none */
+  zone?: string;
+};
+
 export type ListAlarmsParams = {
   /** Which alarms: active (still raised, the default), cleared (a cleared alarm is history, with when it cleared), or all */
   state?: ListAlarmsState;
@@ -11131,6 +11208,39 @@ export type ListUsersKind = typeof ListUsersKind[keyof typeof ListUsersKind];
 export const ListUsersKind = {
   person: 'person',
   machine: 'machine',
+} as const;
+
+export type GetWindowedValueViewParams = {
+  /** The owner's kind. The read needs <kind>:read on top of view:read, and resolves the owner only inside that read's scope */
+  kind?: GetWindowedValueViewKind;
+  /**
+   * The owner, by name, uuid or dotted address; one outside the caller's scope is the same 404 as one that does not exist
+   * @maxLength 200
+   */
+  ref: string;
+  /**
+   * The metric or property read, by name or id (a property is looked for first, then a metric), as a calc rule's input names a key
+   * @maxLength 200
+   */
+  key: string;
+  /**
+   * A standard window: last_<N><m|h|d>, day, week, week(<weekday>), month, quarter or year, optionally inside over(...) or previous(...)
+   * @maxLength 100
+   */
+  window: string;
+  /**
+   * The IANA zone a calendar window is resolved in; UTC when unset, ignored by a rolling window
+   * @maxLength 100
+   */
+  zone?: string;
+};
+
+export type GetWindowedValueViewKind = typeof GetWindowedValueViewKind[keyof typeof GetWindowedValueViewKind];
+
+
+export const GetWindowedValueViewKind = {
+  component: 'component',
+  system: 'system',
 } as const;
 
 export type WatchViewsParams = {
@@ -29526,6 +29636,57 @@ export const getGetPlatformSimulationViewUrl = () => {
 export const getPlatformSimulationView = async ( options?: Parameters<typeof ogFetch>[1]): Promise<getPlatformSimulationViewResponse> => {
 
   return ogFetch<getPlatformSimulationViewResponse>(getGetPlatformSimulationViewUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getWindowedValueViewResponse200 = {
+  data: WindowedValueOutputBody
+  status: 200
+}
+
+export type getWindowedValueViewResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getWindowedValueViewResponseSuccess = (getWindowedValueViewResponse200) & {
+  headers: Headers;
+};
+export type getWindowedValueViewResponseError = (getWindowedValueViewResponseDefault) & {
+  headers: Headers;
+};
+
+export type getWindowedValueViewResponse = (getWindowedValueViewResponseSuccess | getWindowedValueViewResponseError)
+
+export const getGetWindowedValueViewUrl = (params: GetWindowedValueViewParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/views/windowed-value?${stringifiedParams}` : `/views/windowed-value`
+}
+
+/**
+ * Reads one metric or property on one component or system as of the end of a standard window's current span (or now, while that span runs) and of its previous span, with both spans and their change, computed at read time from the recorded series: no rule computes twice and no output key is duplicated. The window is month, last_30d, previous(week) and the like, in an IANA zone for a calendar window. A value is the newest observed or calculated sample on the owner's aggregate instance before the instant, of any age; one with nothing recorded before the previous span's end has no previous and no change. A text or bool key has current and previous but no change. Metric samples are read through the series read; an observed metric's instants older than its raw samples come from its hourly trend (the last value of the newest hour that ended by then), so it reaches back as far as retention.trend_days, and covered_from says the earliest instant the key's tier holds. A calculated metric is not trended: a window whose spans reach past its raw retention (retention.metric_days) is a 422 naming the limit. Instants are the database's. Gated by view:read, and by the owner kind's read (component:read or system:read) in whose scope the owner resolves: an owner outside it is a non-disclosing 404.
+ * @summary Read a key's value period over period
+ */
+export const getWindowedValueView = async (params: GetWindowedValueViewParams, options?: Parameters<typeof ogFetch>[1]): Promise<getWindowedValueViewResponse> => {
+
+  return ogFetch<getWindowedValueViewResponse>(getGetWindowedValueViewUrl(params),
   {
     ...options,
     method: 'GET'

@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "One **connection fingerprint** gates every connection, held or stateless (#1056 ruling): a digest the server computes over every input a connection is made with (transport, declared params, driver inputs, each secret's sealed version, the session block, the ladder, the ssh pin, the `:retry` counter), held in `internal/fingerprint`. Connections are verified bottom up on the existing ladder (reachable, informational ping; responsive, the transport rung and the gate; authenticated, the login), declared in the driver spec with registry defaults. A terminal refusal gates its rung and above for the fingerprint; lower rungs keep running; the gate is published as `endpoint-rejection` and carried back so a restart honours it. **Amended (#1059, #1080):** the push lane refuses every native probe key by name, not only the gate and the host key"
 ---
 
-- **Date:** 2026-10-23 | **Status:** Accepted | **Pages:** [collection](/architecture/collection/), [nodes](/architecture/nodes/), [glossary](/reference/glossary/), [drivers](/admin/drivers/), [api](/architecture/api/), [properties](/architecture/properties/)
+- **Date:** 2026-10-23 | **Status:** Accepted | **Pages:** [collection](/concepts/collection/), [nodes](/architecture/nodes/), [glossary](/reference/glossary/), [drivers](/admin-guide/catalog/drivers/), [api](/developer/architecture/api/), [properties](/concepts/telemetry/properties/)
 - **Decision:** The architect's rulings of 2026-10-23 (on #1056 and #1049), for every connection to
   an endpoint, held or stateless (the reachability probe, a throwaway poll or command, the held
   session):
@@ -61,14 +61,14 @@ summary: "One **connection fingerprint** gates every connection, held or statele
      unregistered), under any instance and any casing, and its reason names the key. The node's own
      lane never reads the ruling, so it writes every one of them as before. **Amended (#1078):** a refusal of a changed
      key appends its evidence, `<pinned-key> <offered-key>`, to the gate's value
-     ([ADR-0159](/architecture/decisions/adr-0159/)). **Amended
-     ([ADR-0160](/architecture/decisions/adr-0160/)):**
+     ([ADR-0159](/developer/architecture/decisions/adr-0159/)). **Amended
+     ([ADR-0160](/developer/architecture/decisions/adr-0160/)):**
      a tls certificate refusal for a changed key carries the same evidence; the tls keys
      (`tls-certificate`, the handshake time and the certificate facts) are node-only, and a driver
      may not emit a node-only key either. **Amended (#1110):** the gate publishes its reason beside
      it as `endpoint-rejection-reason`, node-only, in the same batch, held session or not; an adopted
      gate publishes none
-     ([ADR-1110](/architecture/decisions/adr-1110/)).
+     ([ADR-1110](/developer/architecture/decisions/adr-1110/)).
   6. **Connection inputs edit in place** (the architect's ruling on #1061). A driver-attached
      endpoint's host, port and attached secret references are patched through `PATCH
      /endpoints/{id}` `inputs`, validated against the driver's declared inputs (a refused value is a

@@ -1,12 +1,12 @@
 ---
 title: "A conduit fans each identified value out to the owner its binding names, and a binding costs a write on both of its ends"
 date: 2026-10-29
-status: "Folded into [Data collection](/architecture/collection/)"
+status: "Folded into [Data collection](/concepts/collection/)"
 summary: "A component that speaks for many owners (the conduit) collects once, and each value a driver function identifies (a match key, a registered property type, and its value) lands on the one system or component an `identity_binding` row ties to `(conduit, key, value)`, through one fan-out step the node lane and the webhook lane both pass. A binding is made under the conduit (`/components/{name}/identity-bindings/{key}/{value}`) and costs `component:update` on the conduit and the owner's update (ADR-0510's rule), so nothing in a payload names an owner: it names an identity, resolved only against the bindings of the conduit the batch is already confined to. A fanned sample is observed, collected-only, at the empty instance, its conduit named in `source` as `<component>/<endpoint>` (amending ADR-0456's observer stamp); an identity nobody bound lands on no owner and is kept in the conduit's bounded `unbound_identity` inbox (amending ADR-1024 decision 7). The collection page's cascade-scoped index and observed-identity fallback are deferred"
 refs: [1282, 456, 1024, 510, 422, 161]
 ---
 
-- **Date:** 2026-10-29 | **Status:** Folded into [Data collection](/architecture/collection/) | **Pages:** [collection](/architecture/collection/), [metrics and properties](/architecture/properties/), [identity and access](/architecture/identity-access/), [glossary](/reference/glossary/), [drivers](/admin/drivers/)
+- **Date:** 2026-10-29 | **Status:** Folded into [Data collection](/concepts/collection/) | **Pages:** [collection](/concepts/collection/), [metrics and properties](/concepts/telemetry/properties/), [identity and access](/concepts/access/identity-access/), [glossary](/reference/glossary/), [drivers](/admin-guide/catalog/drivers/)
 - **Decision:** (#1282, the architect's approval of 2026-10-29, every open decision as recommended.)
   1. **The conduit and its identities.** A driver function may declare an `identity` (a match key,
      which is a registered `property_type`, and the extract that reads its value) and `records` (a
@@ -19,7 +19,7 @@ refs: [1282, 456, 1024, 510, 422, 161]
      `(conduit component, match key, value)` to exactly one owner, a system or a component (a
      location or a node is refused, ADR-0422). Writing one costs `component:update` on the conduit
      and `component:update` or `system:update` on the owner, the
-     [ADR-0510](/architecture/decisions/adr-0510/) rule:
+     [ADR-0510](/developer/architecture/decisions/adr-0510/) rule:
      an owner-side identity alone would let a principal scoped to one system declare another room's
      id and siphon a conduit it cannot read, and a conduit-side binding alone would let a principal
      scoped to the conduit write onto systems it cannot update. Moving a binding to another owner
@@ -39,18 +39,18 @@ refs: [1282, 456, 1024, 510, 422, 161]
      runs in the ingest's system mode: the binding is the fence, checked when it was written.
   6. **What a fanned sample is** (decision 4). It is observed, admitted by the Storage Gateway only
      for a `collected` key on either lane
-     ([ADR-0161](/architecture/decisions/adr-0161/)), held to an
+     ([ADR-0161](/developer/architecture/decisions/adr-0161/)), held to an
      owner the conduit's bindings name, and it lands once, on its owner and not also on the conduit.
      It lands at the **empty instance** and names its observer in `source` as
      `<conduit component>/<endpoint>`. Components and systems are renamed, so the
      conduit is recorded by its uuid (`source_conduit_id`, beside the name it was written
      under, the `source_rule_id` precedent) and a read renders its current name: a renamed
      conduit's history still names it. This amends
-     [ADR-0456](/architecture/decisions/adr-0456/)'s
+     [ADR-0456](/developer/architecture/decisions/adr-0456/)'s
      observer stamp: the conduit's endpoint is no endpoint of the owner (a system has none), so as
      an instance it would read as a retired observer and hide the value from the owner's own reads.
      Two conduits reporting one key on one owner stay told apart by `source`, as
-     [fusion](/architecture/properties/#fusion) tells perspectives apart. The cost is stated: an
+     [fusion](/concepts/telemetry/properties/#fusion) tells perspectives apart. The cost is stated: an
      owner-level property fed by two conduits is one transition-only series, so a flip between their
      values writes a row each time, revisited if a consumer needs a series per conduit.
      **Amended (#2877, built in #2884):** the `source` stamp becomes the general rule for every
@@ -59,7 +59,7 @@ refs: [1282, 456, 1024, 510, 422, 161]
      flips, and liveness reads it: a fanned value is live while the conduit's endpoint exists, its
      driver still emits the key, and the conduit's binding for the owner exists, so unbinding an
      identity retires what it last fanned out
-     ([ADR-2877](/architecture/decisions/adr-2877/)).
+     ([ADR-2877](/developer/architecture/decisions/adr-2877/)).
   7. **Unmatched values are kept** (decision 5). An identity the conduit has no binding for lands on
      no owner and is upserted into `unbound_identity` (one row per conduit, key and value: a count,
      first and last heard, the keys it carried, held by their types' uuids and read by
@@ -67,7 +67,7 @@ refs: [1282, 456, 1024, 510, 422, 161]
      evicted; aged out after seven days), read under `component:read` on the conduit. A webhook
      post's raw log line still lands on the conduit. The ingest warns once per conduit per window,
      never per sample. This amends
-     [ADR-1024](/architecture/decisions/adr-1024/)
+     [ADR-1024](/developer/architecture/decisions/adr-1024/)
      decision 7: the payload selects only among the owners bound to the token's component.
   8. **Deferred** (decision 6). The collection page's cascade-scoped index (an identity declared at a
      location or system binding every member below it) and its fallback to an observed identity

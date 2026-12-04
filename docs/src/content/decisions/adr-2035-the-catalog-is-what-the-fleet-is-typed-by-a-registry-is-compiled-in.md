@@ -7,7 +7,7 @@ refs: [2035, 2028, 2034, 2070]
 ---
 
 - **Date:** 2026-11-16 | **Status:** Accepted | **Pages:** [glossary](/reference/glossary/),
-  [UI](/architecture/ui/), [storage](/architecture/storage/)
+  [UI](/developer/architecture/ui/), [storage](/developer/architecture/storage/)
 - **Decision:** (#2035.) The line is where the thing lives. **Catalog** is a set of database rows
   the fleet is typed by, shipped or the operator's own: every list in the Catalog area and the
   area itself, at both levels ("the catalog", "the metric catalog", "a catalog row"). It is the
@@ -15,7 +15,7 @@ refs: [2035, 2028, 2034, 2070]
   (`registry_shadow` becomes `catalog_shadow` in a new migration) and the Go names
   (`typeregistry.go`, `requireRegistryRow`, `registryTables` and the rest take catalog names).
   **Registry** survives only for a lookup compiled into the binary and resolved by name at
-  runtime: the transports ([ADR-0073](/architecture/decisions/adr-0073/)),
+  runtime: the transports ([ADR-0073](/developer/architecture/decisions/adr-0073/)),
   the expression engine's functions, the simulator's session tables. It is never an operator
   word: `GET /transports` describes "the built-in transports", not "the code registry". In
   console and docs prose, registry joins the denylist; ADR titles and anchors keep it as history.

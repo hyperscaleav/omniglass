@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "Membership is the attachment, and a role is what it does"
 ---
 
-- **Date:** 2026-07-21 | **Status:** Accepted | **Pages:** [core entities](/architecture/core-entities/)
+- **Date:** 2026-07-21 | **Status:** Accepted | **Pages:** [core entities](/concepts/fleet/core-entities/)
 - **Context:** a component's relationship to a system was **two unrelated facts that could silently
   disagree**. `component.system_id` was a single pointer, set once at create with no path to change it,
   which no authorization and no health path ever read; `role_assignment` was many-to-many and carried what
@@ -35,7 +35,7 @@ summary: "Membership is the attachment, and a role is what it does"
   is no honest way to guess which one was meant.
 - **Thin cut:** resolution behaviour does not move in this slice. `component.system_id` stays and keeps
   feeding the four cascade resolvers unchanged, so this ships and is verified on its own.
-- **Supersedes:** [core-entities](/architecture/core-entities/)'s "a truly shared device **skips the system
+- **Supersedes:** [core-entities](/concepts/fleet/core-entities/)'s "a truly shared device **skips the system
   layer**", which was the best available answer while the only binding was a single pointer. A shared device
   is now a member of every system it serves. It also narrows that page's `system_member` design: the shipped
   row is the binding alone, without the role column or the pin to a frozen `system_template_version`, so a

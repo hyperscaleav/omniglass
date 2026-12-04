@@ -6,7 +6,7 @@ summary: "`instance` names which value of a key on one owner a row is (a port, a
 refs: [2877, 456, 1282, 1252, 2853, 1386, 2608, 1217]
 ---
 
-- **Date:** 2026-11-28 | **Status:** Accepted | **Pages:** [metrics and properties](/architecture/properties/), [alarms and actions](/architecture/alarms-actions/), [commands](/architecture/commands/)
+- **Date:** 2026-11-28 | **Status:** Accepted | **Pages:** [metrics and properties](/concepts/telemetry/properties/), [alarms and actions](/concepts/health-and-alarms/alarms-actions/), [commands](/concepts/telemetry/commands/)
 - **Decision:** (#2877, the architect's rulings of 2026-11-28 on the research proposal.) Points marked
   *ruled* are the architect's; points marked *current-best* are this record's recommendation, settled
   by the review of this record before any build, and open to change in it. The
@@ -273,7 +273,7 @@ the Consequences' instance read and console instance table (#2889).
       no complete read accounted (so its rows are not tracked missing or ended and take no expiry:
       a row a read stops listing holds its last value while the poll emits the key and the binding
       stands); an emit's static `name[instance]` suffix on an identified poll stays refused. See
-      [ADR-2865](/architecture/decisions/adr-2865/).
+      [ADR-2865](/developer/architecture/decisions/adr-2865/).
 - **Context:** ADR-0456 gave `instance` one meaning but stamped an observed value with its observer,
   because nothing yet named a row and the endpoint was the only discriminator in play. So on the node
   lane today `instance` and `source` carry the same fact (`laneInstance` and `laneSource` in

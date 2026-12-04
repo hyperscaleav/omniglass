@@ -5,9 +5,9 @@ status: "Accepted"
 summary: "a driver consumes transports; a transport is code, not a row"
 ---
 
-- **Date:** 2026-07-31 | **Status:** Accepted | **Pages:** [collection](/architecture/collection/), [glossary](/reference/glossary/)
+- **Date:** 2026-07-31 | **Status:** Accepted | **Pages:** [collection](/concepts/collection/), [glossary](/reference/glossary/)
 - **Decision:** The collect layer is **driver-centric**, closing the question
-  [ADR-0039](/architecture/decisions/adr-0039/) left open.
+  [ADR-0039](/developer/architecture/decisions/adr-0039/) left open.
   Three things follow. **A transport is code, not an operator-editable row.** `interface_type` is a low-level
   primitive (`icmp`, `tcp`, `ssh`, `http`, `snmp`, ...), one per package, discovered through a code registry the way
   collection primitives already are; the `interface_type` **table**, its FK from `interface.type`, and the
@@ -16,7 +16,7 @@ summary: "a driver consumes transports; a transport is code, not a row"
   transports and is never one.** A driver declares which transports it can run over and the instance picks one; the
   driver owns the normalized catalog (what to fetch, how to parse), the transport owns only how bytes move.
   **The `interface_type` is a driver clause in
-  [ADR-0067](/architecture/decisions/adr-0067/) is retracted**:
+  [ADR-0067](/developer/architecture/decisions/adr-0067/) is retracted**:
   a calendar integration is an `https` **transport** plus a `graph-calendar` or `google-calendar` **driver**, the
   same shape as every other device, not an `interface_type` named after a vendor API.
 - **Context:** ADR-0039 recorded the driver-centric split as *"the current-best direction, not a locked gate"* and
@@ -38,9 +38,9 @@ summary: "a driver consumes transports; a transport is code, not a row"
   resolves its effective driver set (the `EffectiveCapabilities` plus-minus pattern in `internal/storage/roles.go`
   is the obvious candidate to reuse rather than invent a second mechanism).
 - **Supersedes:** the status note on
-  [ADR-0039](/architecture/decisions/adr-0039/) (the
+  [ADR-0039](/developer/architecture/decisions/adr-0039/) (the
   driver-centric split is no longer provisional) and, in part,
-  [ADR-0067](/architecture/decisions/adr-0067/) (its calendar
+  [ADR-0067](/developer/architecture/decisions/adr-0067/) (its calendar
   sourcing clause only; the booking entity and its arc ownership stand).
 - **Enables:** the [collect layer epic](https://github.com/hyperscaleav/omniglass/issues/489), whose slices were
   unauthorized without it. Nothing in this entry is built; it is a decision, and the code lands in that epic.

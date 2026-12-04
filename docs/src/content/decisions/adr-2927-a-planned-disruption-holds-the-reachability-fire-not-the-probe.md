@@ -1,12 +1,12 @@
 ---
 title: "A planned disruption holds the reachability fire, not the probe"
 date: 2026-12-02
-status: "Folded into [Alarms and actions](/architecture/alarms-actions/)"
+status: "Folded into [Alarms and actions](/concepts/health-and-alarms/alarms-actions/)"
 summary: "While an endpoint's published gate holds a planned disruption (a disrupted reason naming a command, no refusal beside it), a rule on its endpoint-reachable does not fire: its streak waits and fires the moment the hold ends with the endpoint still down. The probe's downs still land. The server bounds the hold by its own record, the command's last delivery plus its type's hold_seconds. Other keys, other endpoints and a refusal are never held."
 refs: [2927, 1651, 1648, 2915, 2895]
 ---
 
-- **Date:** 2026-12-02 | **Status:** Folded into [Alarms and actions](/architecture/alarms-actions/) | **Pages:** [alarms and actions](/architecture/alarms-actions/#judged-as-samples-land), [commands](/architecture/commands/#the-hold-set-follows-dependency-edges), [outposts](/architecture/outposts/#implicit-reachability)
+- **Date:** 2026-12-02 | **Status:** Folded into [Alarms and actions](/concepts/health-and-alarms/alarms-actions/) | **Pages:** [alarms and actions](/concepts/health-and-alarms/alarms-actions/#judged-as-samples-land), [commands](/concepts/telemetry/commands/#the-hold-set-follows-dependency-edges), [outposts](/concepts/collection/outposts/#implicit-reachability)
 - **Decision:** (#2927) of the two fixes the ticket offered, the second: a held endpoint's
   reachability rule does not fire while the hold stands.
   1. **The hold is the gate the outpost publishes.** An endpoint is held while its latest

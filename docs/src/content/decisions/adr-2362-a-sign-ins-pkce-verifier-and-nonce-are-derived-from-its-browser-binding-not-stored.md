@@ -6,8 +6,8 @@ summary: "An OIDC sign-in stores only the hash of its state and the hash of its 
 refs: [2362, 2361]
 ---
 
-- **Date:** 2026-11-23 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/#credentials), [single sign-on](/deployment/production/#single-sign-on)
-- **Decision:** (#2362, refining [ADR-2361](/architecture/decisions/adr-2361/)
+- **Date:** 2026-11-23 | **Status:** Accepted | **Pages:** [identity and access](/concepts/access/identity-access/#credentials), [single sign-on](/deployment/production/#single-sign-on)
+- **Decision:** (#2362, refining [ADR-2361](/developer/architecture/decisions/adr-2361/)
   point 3, which said the state and nonce are stored hashed with a short expiry as `oauth_code` is.)
   The start route mints two random values: the **state**, sent to the provider, and the **binding**,
   set in the httpOnly `SameSite=Lax` `og-oidc` cookie scoped to `/auth/oidc`. The `oidc_state` row

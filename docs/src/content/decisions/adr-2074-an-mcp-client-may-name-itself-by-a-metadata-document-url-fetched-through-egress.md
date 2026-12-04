@@ -6,9 +6,9 @@ summary: "An MCP client may use an https URL serving its metadata as its client_
 refs: [2074, 2048, 1179]
 ---
 
-- **Date:** 2026-11-16 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/#mcp-clients-sign-in-with-oauth-21), [connect an agent](/developer/agents/#sign-in-from-the-client)
+- **Date:** 2026-11-16 | **Status:** Accepted | **Pages:** [identity and access](/concepts/access/identity-access/#mcp-clients-sign-in-with-oauth-21), [connect an agent](/developer/integration/agents/#sign-in-from-the-client)
 - **Decision:** (#2074, extending
-  [ADR-2048](/architecture/decisions/adr-2048/).)
+  [ADR-2048](/developer/architecture/decisions/adr-2048/).)
   1. **A URL client id is a document to fetch.** An https `client_id` with a path is fetched at
      authorize; the authorization server metadata advertises `client_id_metadata_document_supported`.
      Dynamic registration stays for clients that do not publish a document.

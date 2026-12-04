@@ -464,8 +464,13 @@ type calcOutcome struct {
 	noMembers bool
 	err       string
 	// windowDue is when the soonest windowed input's oldest sample leaves its
-	// window; nil when no windowed input held a sample.
+	// window, or a fold input is next due (foldDue); nil when no windowed
+	// input held a sample and the rule reads no fold.
 	windowDue *time.Time
+	// span is the first fold input's span (in input order): its window's
+	// resolved span and the part recorded data covers; nil when the rule
+	// reads no fold.
+	span *calcFoldSpan
 }
 
 // staleInstance is an instance an input's list left out as stale: the component
@@ -581,6 +586,30 @@ func (p *PG) reduceWith(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 		read[j] = rules.CalcMember{ID: m.id, Name: m.name, Values: make([][]any, len(typed)), Record: make([]any, len(typed))}
 	}
 	for i, in := range typed {
+		if in.Folded() {
+			// A fold input is a component rule's (rules.checkFoldOwner): one
+			// member, the owner. It binds one number.
+			fold, err := p.readCalcFold(ctx, tx, owner, in)
+			if err != nil {
+				var bad *calcValueError
+				if errors.As(err, &bad) {
+					return calcOutcome{err: err.Error()}, nil
+				}
+				return calcOutcome{}, err
+			}
+			if out.span == nil {
+				out.span = &fold.span
+			}
+			if fold.due != nil && (out.windowDue == nil || fold.due.Before(*out.windowDue)) {
+				out.windowDue = fold.due
+			}
+			if !fold.ok {
+				out.missing = append(out.missing, in.Name())
+				continue
+			}
+			values[i] = []any{fold.value}
+			continue
+		}
 		if in.Window > 0 {
 			// A windowed input is a component rule's (rules.checkWindow): one
 			// member, the owner.
@@ -1022,15 +1051,26 @@ func recordCalcState(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner
 		b, _ := json.Marshal(out.value)
 		value = b
 	}
+	// The fold's span: the window's, and the covered part when it found a
+	// value; nulls otherwise.
+	var spanStart, spanEnd, coveredFrom, coveredThrough *time.Time
+	if s := out.span; s != nil {
+		spanStart, spanEnd = &s.Window.Start, &s.Window.End
+		if !s.CoveredFrom.IsZero() {
+			coveredFrom, coveredThrough = &s.CoveredFrom, &s.CoveredThrough
+		}
+	}
 	if _, err := tx.Exec(ctx, `insert into calc_rule_state (rule_id, owner_kind, `+owner.col()+`, computed_at, rule_version, value, missing, stale, skipped, error,
-			no_members_since, window_due_at)
-		values ($1::uuid, $2, $3::uuid, now(), $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9, case when $10::bool then now() end, $11)
+			no_members_since, window_due_at, window_start, window_end, covered_from, covered_through)
+		values ($1::uuid, $2, $3::uuid, now(), $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9, case when $10::bool then now() end, $11,
+			$12, $13, $14, $15)
 		on conflict on constraint calc_rule_state_key do update set computed_at = excluded.computed_at, rule_version = excluded.rule_version,
 			value = excluded.value, missing = excluded.missing, stale = excluded.stale, skipped = excluded.skipped, error = excluded.error,
 			no_members_since = case when $10::bool then coalesce(calc_rule_state.no_members_since, excluded.no_members_since) end,
-			window_due_at = excluded.window_due_at`,
+			window_due_at = excluded.window_due_at, window_start = excluded.window_start, window_end = excluded.window_end,
+			covered_from = excluded.covered_from, covered_through = excluded.covered_through`,
 		r.ID, owner.kind, owner.id, r.Version, value, jsonList(out.missing, len(out.missing)), jsonList(out.stale, len(out.stale)),
-		jsonList(out.skipped, len(out.skipped)), out.err, out.noMembers, out.windowDue); err != nil {
+		jsonList(out.skipped, len(out.skipped)), out.err, out.noMembers, out.windowDue, spanStart, spanEnd, coveredFrom, coveredThrough); err != nil {
 		return fmt.Errorf("storage: record calc state: %w", err)
 	}
 	return nil

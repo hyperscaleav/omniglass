@@ -5,7 +5,7 @@ status: "Accepted, amended (#1018)"
 summary: "Component calc rules run on a durable `calc_pending` set marked in the sample-write transaction and drained by a 1s server tick (`SKIP LOCKED`, one transaction per mark), writing calculated samples through the same path so event rules judge them; marks are held by their writer until commit, the ingest retries a deadlock, a failing mark is deferred, a rule write recomputes its owners; a write never marks its own rule; a missing input writes nothing and is recorded in `calc_rule_state`; an unchanged result writes no row. Diverges from the JetStream calc consumer (#430). **Amended (#1018):** every input binds as the list of its per-instance values, an expression's included, and the marking probe reads `calc_rule_input` by key id"
 ---
 
-- **Date:** 2026-10-21 | **Status:** Accepted | **Pages:** [calculations](/architecture/calculations/), [datapoints](/architecture/properties/), [messaging](/architecture/messaging/)
+- **Date:** 2026-10-21 | **Status:** Accepted | **Pages:** [calculations](/concepts/rules/calculations/), [datapoints](/concepts/telemetry/properties/), [messaging](/developer/architecture/messaging/)
 - **Decision:** Component calc rules run (#996, epic #525 decision 1), as the event rule sweep does
   (ADR-0144 point 6), off the stream:
   1. **Marks in the sample write.** The sample-write transaction inserts a `calc_pending` row (rule,

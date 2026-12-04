@@ -164,6 +164,12 @@ func (c *CalcProgram) checkLists(lists [][]any) error {
 		if len(vs) == 0 {
 			return &MissingInputError{Alias: c.inputs[i].Alias, Key: c.inputs[i].Name()}
 		}
+		if c.inputs[i].Folded() {
+			if _, ok := vs[0].(float64); !ok || len(vs) != 1 {
+				return fmt.Errorf("input %s: a fold binds one number, not %d values (%T)", c.inputs[i].Alias, len(vs), vs[0])
+			}
+			continue
+		}
 		for _, v := range vs {
 			if c.inputs[i].Window > 0 {
 				s, ok := v.(CalcSample)
@@ -184,6 +190,10 @@ func (c *CalcProgram) checkLists(lists [][]any) error {
 func (c *CalcProgram) bindLists(in reflect.Value, lists [][]any) error {
 	for i, vs := range lists {
 		f := in.Field(i)
+		if c.inputs[i].Folded() {
+			f.Set(reflect.ValueOf(vs[0]))
+			continue
+		}
 		l := reflect.MakeSlice(f.Type(), len(vs), len(vs))
 		for j, v := range vs {
 			if s, ok := v.(CalcSample); ok {

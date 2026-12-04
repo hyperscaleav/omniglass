@@ -1,15 +1,15 @@
 ---
 title: "Five telemetry lanes, and property stops being the genus"
 date: 2026-08-05
-status: "Accepted; the collective noun revised to signal lanes by [ADR-0084](/architecture/decisions/adr-0084/)"
+status: "Accepted; the collective noun revised to signal lanes by [ADR-0084](/developer/architecture/decisions/adr-0084/)"
 summary: "five telemetry lanes with five names: the catalog splits on data_type, state renames to property, the value store folds into the series (tombstone unset, current values derived), the wire goes per-lane, logs split by origin, and a command records its status; reverses the property-as-genus half of ADR-0063/0065"
 ---
 
-- **Date:** 2026-08-05 | **Status:** Accepted | **Pages:** [samples](/architecture/properties/),
-  [storage](/architecture/storage/), [core entities](/architecture/core-entities/),
-  [collection](/architecture/collection/), [commands](/architecture/commands/),
-  [events](/architecture/events/), [data model](/architecture/data-model/),
-  [health](/architecture/health/), [glossary](/reference/glossary/)
+- **Date:** 2026-08-05 | **Status:** Accepted | **Pages:** [samples](/concepts/telemetry/properties/),
+  [storage](/developer/architecture/storage/), [core entities](/concepts/fleet/core-entities/),
+  [collection](/concepts/collection/), [commands](/concepts/telemetry/commands/),
+  [events](/concepts/telemetry/events/), [data model](/developer/architecture/data-model/),
+  [health](/concepts/health-and-alarms/health/), [glossary](/reference/glossary/)
 - **Decision:** the telemetry model is **five lanes** with five names and no overlap: a **metric**
   is a quantity (numeric, aggregates, carries unit and precision), a **property** is a value (what
   something is, including a number used as a name; values have duration, not averages), an

@@ -1,12 +1,12 @@
 ---
 title: "One removal vocabulary: DELETE soft or hard, :undelete and :purge, declared on every route"
 date: 2026-11-30
-status: "Folded into [API](/architecture/api/)"
+status: "Folded into [API](/developer/architecture/api/)"
 summary: "Removal has one verb per kind, after AIP-164 and AIP-165. The standard `DELETE` removes, soft where the row is kept and hard where it is not; `:undelete` brings a soft-deleted resource back; the custom method `:purge` removes a soft-deleted resource permanently. A custom verb never does a standard method's job. Every route declares its removal kind (soft, hard or purge) at registration, published as `x-removal` and in the API reference, and a guard enforces four rules over every operation. Users gain `DELETE` and `:undelete` (`:archive` and `:restore` stay as deprecated aliases); the component-type and location-type fork undo becomes `:restoreDefaults` (each `:restore` stays as a deprecated alias)"
 refs: [2916, 2910]
 ---
 
-- **Date:** 2026-11-30 | **Status:** Folded into [API](/architecture/api/) | **Pages:** [API](/architecture/api/), [identity and access](/architecture/identity-access/), [core entities](/architecture/core-entities/), [users](/admin/users/), [the API for developers](/developer/api/)
+- **Date:** 2026-11-30 | **Status:** Folded into [API](/developer/architecture/api/) | **Pages:** [API](/developer/architecture/api/), [identity and access](/concepts/access/identity-access/), [core entities](/concepts/fleet/core-entities/), [users](/admin-guide/access/users/), [the API for developers](/developer/integration/api/)
 - **Decision:** soft delete is the standard `DELETE`, restore is `:undelete` (AIP-164), and permanent
   removal is the custom method `:purge` (AIP-165's verb). A custom verb never does a standard method's
   job: an `:archive`, an `:end` or a `:remove` that removes a resource is a `DELETE`. The precedents
