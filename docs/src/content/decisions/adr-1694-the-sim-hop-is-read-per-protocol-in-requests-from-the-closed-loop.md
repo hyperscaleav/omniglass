@@ -1,12 +1,12 @@
 ---
 title: "The sim hop is read per protocol, in requests, from the closed loop"
 date: 2026-11-10
-status: "Accepted"
+status: "Folded into [Measuring a scale lab](/developer/lab-measuring/)"
 summary: "Accepted: `lab measure` reads the delivery table's sim hop from the closed loop's marks, one row per protocol the nodes tally, counted in requests rather than per kind in items. In is every request the simulators settled on tallied traffic, out the replies that reached the node; a refusal or error that came back is returned, and the loss splits into withheld, dropped and not-returned. End to end composes one loss pooled over every protocol into each kind. Rendering the batch-count gaps `published-not-landed` and `spool-dropped` as ratios is deferred to #1738."
 refs: [1694, 1641, 1639, 1623, 1692, 1693, 1738]
 ---
 
-- **Date:** 2026-11-10 | **Status:** Accepted | **Pages:** [lab guide](/developer/lab-measuring/#reading-the-delivery-table), [messaging](/architecture/messaging/#accounting-every-item-the-loss-ratio)
+- **Date:** 2026-11-10 | **Status:** Folded into [Measuring a scale lab](/developer/lab-measuring/) | **Pages:** [lab guide](/developer/lab-measuring/#reading-the-delivery-table), [messaging](/architecture/messaging/#accounting-every-item-the-loss-ratio)
 - **Decision:** (#1694, under #1623.)
   1. **Per protocol, in requests.** The issue asked for a sim row per kind, items the endpoints
      answered against items the node collected. A simulator answers requests and cannot know which

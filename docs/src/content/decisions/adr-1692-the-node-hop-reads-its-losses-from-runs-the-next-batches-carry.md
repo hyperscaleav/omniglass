@@ -1,12 +1,12 @@
 ---
 title: "The node hop reads its losses from runs the next batches carry"
 date: 2026-11-10
-status: "Accepted"
+status: "Folded into [Messaging](/architecture/messaging/)"
 summary: "Accepted: a node's own losses ride the `DeliveryLedger` of the batches it mints after them, as runs of dropped seqs with their cause and items (field 6, carried until a batch is acked) and running totals of items lost before any batch carried them (field 7). The receipt keeps them in a `node_loss` column. The read owns a dropped run with the gap it sits in, so a hole the node accounts for is its loss under its cause and the rest is ingest `missing`, and the node's out is exactly the ingest's in. A killed boot's unshipped tail is named beside the table, not counted, until #1733."
 refs: [1692, 1641, 1659, 1691, 1733, 1623]
 ---
 
-- **Date:** 2026-11-10 | **Status:** Accepted | **Pages:** [messaging](/architecture/messaging/#accounting-every-item-the-loss-ratio), [nodes](/architecture/nodes/#delivery-a-batch-lands-once), [lab](/developer/lab-measuring/#reading-the-delivery-table)
+- **Date:** 2026-11-10 | **Status:** Folded into [Messaging](/architecture/messaging/) | **Pages:** [messaging](/architecture/messaging/#accounting-every-item-the-loss-ratio), [nodes](/architecture/nodes/#delivery-a-batch-lands-once), [lab](/developer/lab-measuring/#reading-the-delivery-table)
 - **Decision:** (#1692, under #1623.)
   1. **A drop is reported by the batches after it.** A batch the spool gives up on (the count or byte
      cap, its age, a bus refusal) took a seq and never ships, so only a later batch of the boot can

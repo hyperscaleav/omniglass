@@ -75,8 +75,7 @@ driver's command binding scales it to the device's own range on the way out.
 A disruptive delivery carries a **hold set**: the endpoints the command takes down. The outpost
 closes each one's [gate](/architecture/outposts/#implicit-reachability) with reason `disrupted`
 before it sends. The server computes the set with one pure function over the
-[dependency edges](/architecture/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits)
-([ADR-1648](/architecture/decisions/adr-1648/)):
+[dependency edges](/architecture/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits):
 
 - **A reboot** holds the target's in-band endpoints and those of every component it **hosts**,
   transitively. An **out-of-band** endpoint (a BMC, a management port) answers through a reboot, so
@@ -164,8 +163,7 @@ time a command out before any outpost takes it.
 ### Queue health: each outpost's command queue, measured
 
 Every outpost's command queue reports as platform metrics on the outpost's
-[platform component](/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself)
-([ADR-1626](/architecture/decisions/adr-1626/)):
+[platform component](/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself):
 
 - `command-dispatch-latency` (issue to first take) and `command-execution-latency` (first take to
   report), one sample per command, written in the transaction of the stamp they derive from;

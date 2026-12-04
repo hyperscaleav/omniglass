@@ -8,8 +8,7 @@ sidebar:
 A page built into the console reads through typed routes written for it. A dashboard widget pointed at
 any system, an agent's question, or a script's chart has no route written for it in advance, so it
 reads through a **view binding**: the one scoped read of the sample store, with its history at
-`POST /views:run` and its live rows at `GET /views:watch`
-([ADR-1830](/architecture/decisions/adr-1830/)).
+`POST /views:run` and its live rows at `GET /views:watch`.
 Both are in the [API reference](/reference/api/); this page is how they behave.
 
 ## Bindings: the scoped read of the sample store

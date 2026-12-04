@@ -126,8 +126,7 @@ window:
 - **Slow queries**: `db-slow-query-count`, the queries past `database.slow_query_ms` (500 by default,
   0 off). Each also logs a `slow query` WARN with its statement's fingerprint (the text, whitespace
   collapsed, bounded at 200 characters) and never its arguments, which carry operator data and
-  secrets
-  ([ADR-1627](/architecture/decisions/adr-1627/)).
+  secrets.
 - **The pool**: `db-pool-acquired`, `db-pool-idle`, `db-pool-total` and `db-pool-max` at the
   window's close, and `db-pool-acquire-count`, `db-pool-wait-count` and `db-pool-wait-duration` over
   it. The waits read as a share of the acquires.

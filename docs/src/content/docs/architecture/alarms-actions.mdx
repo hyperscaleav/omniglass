@@ -41,8 +41,7 @@ component by the effect its level declares; only an `outage` component stops fil
 images (`cleared_at`, `acknowledged_at` or `snoozed_until`) and names the alarm, the component and the
 dedup key, so the row says on its own what was done. Removing an alarm (deleting its component does
 today, and retention will, #1339) never touches `audit_log`
-([audit](/architecture/audit/),
-[ADR-1442](/architecture/decisions/adr-1442/)).
+([audit](/architecture/audit/)).
 
 ## The alarm's timeline
 
@@ -81,8 +80,7 @@ somebody says what it means
 A **snooze** says: stop telling people about this alarm for a while (#1318). It sits on the alarm's
 identity, `(component, dedup_key)`, not on one alarm row: by the time an operator sees a raise it has
 already been sent, so a snooze on one row could only hold back its clear. An alarm that flaps opens a new
-row on every re-raise, and one snooze covers each of them until its deadline
-([ADR-1318](/architecture/decisions/adr-1318/)).
+row on every re-raise, and one snooze covers each of them until its deadline.
 
 How an operator snoozes, and the bounds `:snooze` takes, are on
 [alarms](/operator/alarms/#snoozing-silencing-a-noisy-alarm-for-a-while). `:snooze` and `:unsnooze` are
@@ -436,8 +434,7 @@ as a webhook does ([telling people](/admin/notifications/#tell-people-a-groups-i
 - **Nobody is told about an alarm they could not read.** Each candidate is kept only when their own
   component read scope admits the alarm's component. The check is set-based, so it costs the same for a
   group of two or two hundred, and it runs under the notification savepoint, so it can never fail the
-  transition
-  ([ADR-1341](/architecture/decisions/adr-1341/)).
+  transition.
 
 **The inbox** is a person's own `inbox` rows, delivered by their own commit (written `sent`) with a
 `read_at`, read and marked under `/auth/me/notifications` ([your inbox](/operator/notifications/)).
@@ -598,8 +595,7 @@ its decoders' "no signal", though their polls are not held (a `signal` edge hold
   [severity level](#severity-a-catalog-of-named-levels) takes its component out; a degraded upstream
   explains nothing. Among several at one distance the earliest outage wins. An upstream that is
   itself a consequence passes its own root on, so a core switch behind an edge switch roots
-  everything under both, the way a hold names its root
-  ([ADR-1652](/architecture/decisions/adr-1652/)).
+  everything under both, the way a hold names its root.
   On a `path` edge that names a port, an open alarm on the switch about that port explains the
   component plugged into it, and no other. Only a rule on the port's `link-state` speaks for a port
   (a warning on a port's error counter roots nothing), and one ships: **`port-link-down`** fires when
@@ -624,7 +620,7 @@ its decoders' "no signal", though their polls are not held (a `signal` edge hold
 - **It stays its own row.** A consequential alarm keeps its timeline, its acknowledgement and its
   health effect; nothing is lost. What changes is who is told: its notifications are written
   `suppressed` as a consequence of an upstream outage, the
-  primitive snooze built ([ADR-1318](/architecture/decisions/adr-1318/)).
+  primitive snooze built.
   Its raise is suppressed always; its clear only when its raise was, so an alarm already announced
   before its parent went down always has its clear told. The delivery tick judges a queued raise again
   before sending, so a child raised in the same instant as its root is not paged.

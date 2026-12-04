@@ -31,8 +31,7 @@ The telemetry model is five lanes with no overlap: a **metric**, a **property**,
 
 A probe's state is a property (`icmp-reachable` is `up` or `down`, `tcp-open` is `open` or
 `closed`), written once per flip, while its timing beside it (`icmp-rtt-avg`, `tcp-connect-time`)
-is a metric
-([ADR-1592](/architecture/decisions/adr-1592/)).
+is a metric.
 
 A **sample** is one timestamped reading, `(owner, type, instance, ts, value, provenance, source,
 lineage)`. A **series** is one stream of them, `(type, owner, instance, provenance, source)`: an
@@ -71,8 +70,7 @@ discriminates. Each provenance has exactly one stamper:
   transport names an endpoint, an observer, so it is a 422 that points the endpoint at `source`.
   A value a conduit
   fans out to another owner lands owner-level, its observer named in `source` as
-  `<conduit>/<endpoint>`
-  ([ADR-1282](/architecture/decisions/adr-1282/)).
+  `<conduit>/<endpoint>`.
 - **declared**: owner-level, the empty instance, on every shipped route.
 - **intended**: the command's instance, empty for an owner-level command.
 - **calculated** and **health**: always the empty instance. An entity has one health.
@@ -388,8 +386,7 @@ seconds: every regular bucket of the window, oldest first.
 - **Nothing is read past what is kept**: `covered_from` says where retention ends.
 - **A wide metric read is whole hours.** Past 48 hours, the resolution rises to whole hours and
   closed hours come from the series' hourly trend, so a month reads 720 rows rather than 86,400
-  samples
-  ([ADR-1566](/architecture/decisions/adr-1566/)).
+  samples.
 
 ## Reconciliation: want, told, is
 

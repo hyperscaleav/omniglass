@@ -1,12 +1,12 @@
 ---
 title: "A series read takes a folded day from its blocks and the rest from raw rows"
 date: 2026-11-08
-status: Accepted
+status: "Folded into [Storage](/architecture/storage/)"
 summary: "Every reader of a metric series' samples (the bucketed read at every resolution, the raw read, the series API and the CLI; from #1573 the calc window, the current value, settlement, the rule preview and backtest and the trend recompute, held there by a guard test) reads them through one Storage Gateway read over raw metric rows and unnested metric_block rows. A late sample lands raw and merges into its block, so a folded day holds it twice; the read takes each series-day of each lineage from one source: from its blocks when a block of its lineage covers the day (an hour or day block of the day, or its ISO week's block) and the day is intact (blockIntact, the merge's own test), else from its raw rows. Not chosen: stopping the raw insert of a merged sample. Samples come back by ts, then lineage, then landing order, which moves a bucket's last off the raw row id. Amends #1530's spec: ListMetricBuckets did not read unchanged, it read raw rows only."
 refs: [1530, 1572, 1529, 1528, 1534, 1566, 1573, 1574]
 ---
 
-- **Date:** 2026-11-08 | **Status:** Accepted | **Pages:** [storage](/architecture/storage/)
+- **Date:** 2026-11-08 | **Status:** Folded into [Storage](/architecture/storage/) | **Pages:** [storage](/architecture/storage/)
 - **Decision:** (#1572, the first slice of #1530.)
   1. **One series read.** `metricReadSQL` is a series' samples over a range: its raw `metric` rows
      unioned with its `metric_block` rows unnested, each sample with the lineage it was written under

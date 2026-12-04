@@ -1,12 +1,12 @@
 ---
 title: "The scale lab induces an unregistered key at seed time, by unregistering it"
 date: 2026-11-10
-status: Accepted
+status: "Folded into [Measuring a scale lab](/developer/lab-measuring/)"
 summary: "Accepted: the induced refusal is a seed step, not a simulator profile flag. The scale seed registers a key, writes a copy of one device's driver that emits it, attaches the copy, and unregisters the key; the baked task keeps the name, so ingest refuses it refused-unregistered. Off unless lab run --induce-unregistered asks."
 refs: [1698, 1641]
 ---
 
-- **Date:** 2026-11-10 | **Status:** Accepted | **Pages:** [lab](/developer/lab-measuring/#reading-the-delivery-table)
+- **Date:** 2026-11-10 | **Status:** Folded into [Measuring a scale lab](/developer/lab-measuring/) | **Pages:** [lab](/developer/lab-measuring/#reading-the-delivery-table)
 - **Decision:**
   1. **The refusal is induced in the catalog, not the sim.** A sim answers what a driver polls, and
      a driver's emit names are checked against the catalog when the driver is written and again when

@@ -1,12 +1,12 @@
 ---
 title: "The endpoint lane runs one request at a time, operator work first"
 date: 2026-11-09
-status: "Accepted"
+status: "Folded into [Outposts](/architecture/outposts/)"
 summary: "Every discrete request a node makes rides its endpoint's lane on the bounded worker pool (#1249): scheduled polls and probes, and an operator's commands, run nows and previews, one in flight per endpoint, endpoints side by side. Operator work waits in a class ahead of the scheduled work, never preempting the request in flight. Each job consults its endpoint's gate as it is taken, so work queued behind a reboot or a refusal answers with the gate's reason and sends nothing, the most causal reason first. A preview resolves to the inventoried endpoint its transport and target name and takes that lane, gated by that endpoint's gate, a refusal included; one that names none runs off-lane, held only by its host. Endpoints on one host share one ping per probe slot. Operator work waiting across the lanes is capped at 64, a refusal answering at once (the API's 429) and counted against the offers. `--lane-workers` replaces `--poll-workers`. Amends ADR-1634 and ADR-1163"
 refs: [1249, 1634, 1163, 1649, 1650, 1651, 1254, 1063, 1625]
 ---
 
-- **Date:** 2026-11-09 | **Status:** Accepted | **Pages:** [nodes](/architecture/nodes/#the-endpoint-lane)
+- **Date:** 2026-11-09 | **Status:** Folded into [Outposts](/architecture/outposts/) | **Pages:** [nodes](/architecture/nodes/#the-endpoint-lane)
 - **Decision:** (#1249, on the lane pool of [ADR-1634](/architecture/decisions/adr-1634/).)
   1. **The lane is the endpoint.** A lane is keyed on the endpoint's id: one discrete request in
      flight per endpoint, two endpoints of one component running side by side, so a slow device

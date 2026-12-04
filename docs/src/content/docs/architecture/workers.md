@@ -35,7 +35,7 @@ pass of one never delays another:
 | Tick | Every | What it drains |
 | --- | --- | --- |
 | calc | 1 s | up to 500 pending calc marks a pass, each in its own transaction, oldest first ([ADR-0148](/architecture/decisions/adr-0148/)) |
-| notification | 2 s | the queued `notification` rows an alarm transition wrote, and the snoozes past their deadline ([ADR-0618](/architecture/decisions/adr-0618/), [ADR-1318](/architecture/decisions/adr-1318/)) |
+| notification | 2 s | the queued `notification` rows an alarm transition wrote, and the snoozes past their deadline ([ADR-0618](/architecture/decisions/adr-0618/)) |
 | settlement | 5 s | commands past their settle window, then event rule streaks held for their sustain ([ADR-0144](/architecture/decisions/adr-0144/)) |
 | rule reconcile | 1 min | event rule state against the newest samples, healing a rare race; once at start too |
 | check-in age | 15 s | every claimed outpost's `checkin-age` |

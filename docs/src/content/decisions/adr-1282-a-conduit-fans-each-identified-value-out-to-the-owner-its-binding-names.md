@@ -1,12 +1,12 @@
 ---
 title: "A conduit fans each identified value out to the owner its binding names, and a binding costs a write on both of its ends"
 date: 2026-10-29
-status: Accepted
+status: "Folded into [Data collection](/architecture/collection/)"
 summary: "A component that speaks for many owners (the conduit) collects once, and each value a driver function identifies (a match key, a registered property type, and its value) lands on the one system or component an `identity_binding` row ties to `(conduit, key, value)`, through one fan-out step the node lane and the webhook lane both pass. A binding is made under the conduit (`/components/{name}/identity-bindings/{key}/{value}`) and costs `component:update` on the conduit and the owner's update (ADR-0510's rule), so nothing in a payload names an owner: it names an identity, resolved only against the bindings of the conduit the batch is already confined to. A fanned sample is observed, collected-only, at the empty instance, its conduit named in `source` as `<component>/<endpoint>` (amending ADR-0456's observer stamp); an identity nobody bound lands on no owner and is kept in the conduit's bounded `unbound_identity` inbox (amending ADR-1024 decision 7). The collection page's cascade-scoped index and observed-identity fallback are deferred"
 refs: [1282, 456, 1024, 510, 422, 161]
 ---
 
-- **Date:** 2026-10-29 | **Status:** Accepted | **Pages:** [collection](/architecture/collection/), [metrics and properties](/architecture/properties/), [identity and access](/architecture/identity-access/), [glossary](/reference/glossary/), [drivers](/admin/drivers/)
+- **Date:** 2026-10-29 | **Status:** Folded into [Data collection](/architecture/collection/) | **Pages:** [collection](/architecture/collection/), [metrics and properties](/architecture/properties/), [identity and access](/architecture/identity-access/), [glossary](/reference/glossary/), [drivers](/admin/drivers/)
 - **Decision:** (#1282, the architect's approval of 2026-10-29, every open decision as recommended.)
   1. **The conduit and its identities.** A driver function may declare an `identity` (a match key,
      which is a registered `property_type`, and the extract that reads its value) and `records` (a

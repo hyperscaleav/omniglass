@@ -1,12 +1,12 @@
 ---
 title: "A fire-and-forget command settles on its report"
 date: 2026-11-10
-status: Accepted
+status: "Folded into [Commands](/architecture/commands/)"
 summary: "A command with no value to settle (fire-and-forget, `reboot`) is issued `issued` like every other command rather than `settled` at its issue. Its node's execution report decides it in the report's transaction (settled when the node carried it out, failed with the masked error when the execution failed, both by `reply`); a binding that cannot render fails it at once; and with no report inside the ten minute delivery window the sweep times it out by `window`, with a reason naming where it stopped. A terminal command is never delivered, and both sides of a failed command pull log at Warn. Amends ADR-1155 point 5"
 refs: [1630, 1155, 1675]
 ---
 
-- **Date:** 2026-11-10 | **Status:** Accepted | **Pages:** [commands](/architecture/commands/)
+- **Date:** 2026-11-10 | **Status:** Folded into [Commands](/architecture/commands/) | **Pages:** [commands](/architecture/commands/)
 - **Decision:** (#1630.)
   1. **Every command is issued `issued`.** `IssueCommand` no longer inserts a fire-and-forget
      command `settled` by its issue; `settled_at`, `settled_by` and `reason` start null for every

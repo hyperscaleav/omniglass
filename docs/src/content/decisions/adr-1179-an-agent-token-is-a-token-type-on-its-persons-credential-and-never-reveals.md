@@ -1,12 +1,12 @@
 ---
 title: "An agent token is a token type on its person's credential and never reveals"
 date: 2026-11-16
-status: "Accepted"
+status: "Folded into [Identity and access](/architecture/identity-access/)"
 summary: "An agent token is a credential minted by a person, named for its agent, required to expire, optionally narrowed to roles and channels. Its authority is its roles intersected with its person's current grants, checked on every request; reveal and use are stripped by construction for it and for any token on the MCP channel; it cannot mint, change the password or impersonate; audit_log.agent names it"
 refs: [1179, 1162, 1175, 1166]
 ---
 
-- **Date:** 2026-11-16 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/#agent-tokens), [audit](/architecture/audit/), [agents](/developer/agents/)
+- **Date:** 2026-11-16 | **Status:** Folded into [Identity and access](/architecture/identity-access/) | **Pages:** [identity and access](/architecture/identity-access/#agent-tokens), [audit](/architecture/audit/), [agents](/developer/agents/)
 - **Decision:** (#1179.) An agent token is a `credential` row on the minting person, marked with an
   agent name, its own roles and a channel allowlist, minted through `POST /auth/me/tokens`; it is not
   a principal (the `agent` kind stays reserved, ADR-0001). `ttl_days` is required for it.

@@ -1,12 +1,12 @@
 ---
 title: "A person is told about an alarm only while they can read it: groups expand at queue time, scope is checked there and again at delivery"
 date: 2026-10-28
-status: Accepted
+status: "Folded into [Alarms and actions](/architecture/alarms-actions/)"
 summary: "A group or person target expands to its human, active members inside the alarm transition (one `notification` row per person per channel, each with its own delivery state and Idempotency-Key), and a person is kept only when their own component read scope admits the alarm's component, judged set-based under #618's savepoint so it can never fail the transition. The scope is checked again where a row waits: an email row at send, an inbox entry at every read. A personal rule is gated by its owner's scope before its `when` runs. Inbox entries are `notification` rows (`channel = inbox`); the recipient's name is the recipient's and `principal:read:admin`'s alone"
 refs: [1341, 1352, 1317, 1353, 1354, 618]
 ---
 
-- **Date:** 2026-10-28 | **Status:** Accepted | **Pages:** [alarms and actions](/architecture/alarms-actions/), [identity and access](/architecture/identity-access/), [workers](/architecture/workers/)
+- **Date:** 2026-10-28 | **Status:** Folded into [Alarms and actions](/architecture/alarms-actions/) | **Pages:** [alarms and actions](/architecture/alarms-actions/), [identity and access](/architecture/identity-access/), [workers](/architecture/workers/)
 - **Decision:** People are notification targets without a parallel model (#1341, its open decisions approved as recommended):
   1. **Expand at queue time.** A `principal_group` or `principal` target is expanded to the people it
      names inside the alarm transition's transaction, reading the membership as it stands, so a member

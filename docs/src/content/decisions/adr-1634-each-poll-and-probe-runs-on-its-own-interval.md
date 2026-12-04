@@ -1,12 +1,12 @@
 ---
 title: "Each poll and probe runs on its own interval, from a dispatcher of its own"
 date: 2026-11-09
-status: "Accepted"
+status: "Folded into [Outposts](/architecture/outposts/)"
 summary: "A node's polls and probes leave the heartbeat tick for a dispatcher with its own timer (#1634): each task is due on a stable phase of its own interval (fnv of its id over a Unix-aligned grid), runs at once when new or when its fingerprint moves, and is handed to its endpoint's lane on a bounded worker pool (`--poll-workers`, default 16), operator work first. A due whose run is still in flight is skipped and counted, never queued; a late pass runs a task once. The retry backoff starts at one second, not the heartbeat; a poll with no schedule runs at the heartbeat interval; `--probe-every` defaults to 30s and no longer means every check-in. Amends ADR-0152 and ADR-1273"
 refs: [1634, 1624, 1637, 822, 1273, 1249, 1625, 1649]
 ---
 
-- **Date:** 2026-11-09 | **Status:** Accepted | **Pages:** [nodes](/architecture/nodes/#scheduling-concurrency-and-self-observability), [collection](/architecture/collection/), [lab](/developer/lab/)
+- **Date:** 2026-11-09 | **Status:** Folded into [Outposts](/architecture/outposts/) | **Pages:** [nodes](/architecture/nodes/#scheduling-concurrency-and-self-observability), [collection](/architecture/collection/), [lab](/developer/lab/)
 - **Decision:** (#1634, under the node concurrency model of ADR-1637, #1658.)
   1. **A dispatcher with a timer of its own.** Every poll and probe task sits once in a due-time
      heap. The dispatcher sleeps until the earliest due (or a worklist change wakes it), hands each
