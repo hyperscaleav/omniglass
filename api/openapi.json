@@ -22949,6 +22949,119 @@
           "source"
         ],
         "type": "object"
+      },
+      "WindowedSampleBody": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "description": "The instant the value was recorded",
+            "format": "date-time",
+            "type": "string"
+          },
+          "value": {
+            "description": "The recorded value: a number, a bool or a string, by the key's value_type"
+          }
+        },
+        "required": [
+          "value",
+          "at"
+        ],
+        "type": "object"
+      },
+      "WindowedSpanBody": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "description": "The span's end, exclusive; the next span begins here",
+            "format": "date-time",
+            "type": "string"
+          },
+          "start": {
+            "description": "The span's first instant, inclusive",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "type": "object"
+      },
+      "WindowedValueOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/WindowedValueOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "change": {
+            "description": "current minus previous. Absent unless both are present and the key is a number",
+            "format": "double",
+            "type": "number"
+          },
+          "current": {
+            "$ref": "#/components/schemas/WindowedSampleBody",
+            "description": "The key's value on the owner's aggregate instance as of the earlier of the current span's end and now: the newest observed or calculated sample at or before it. Absent when none is recorded"
+          },
+          "current_span": {
+            "$ref": "#/components/schemas/WindowedSpanBody",
+            "description": "The window's current span at now"
+          },
+          "key": {
+            "description": "The key's name",
+            "type": "string"
+          },
+          "now": {
+            "description": "The database clock the spans were resolved at",
+            "format": "date-time",
+            "type": "string"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/ViewEntityBody",
+            "description": "The owner the value is read on"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/WindowedSampleBody",
+            "description": "The key's value as of the previous span's end: the newest sample before it, of any age, since a steady value is recorded only when it changes. Absent when nothing was recorded before that end, never an invented value"
+          },
+          "previous_span": {
+            "$ref": "#/components/schemas/WindowedSpanBody",
+            "description": "The span immediately before the current one"
+          },
+          "value_type": {
+            "description": "The key's value type: only a number has a change",
+            "enum": [
+              "number",
+              "bool",
+              "text"
+            ],
+            "type": "string"
+          },
+          "window": {
+            "description": "The window's canonical expression",
+            "type": "string"
+          },
+          "zone": {
+            "description": "The IANA zone the window was resolved in; absent for a rolling window, which has none",
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner",
+          "key",
+          "value_type",
+          "window",
+          "now",
+          "current_span",
+          "previous_span"
+        ],
+        "type": "object"
       }
     }
   },
@@ -42625,6 +42738,112 @@
         },
         "summary": "Read what each simulator saw against what the platform collected",
         "x-omniglass-permission": "simulation:read"
+      }
+    },
+    "/views/windowed-value": {
+      "get": {
+        "description": "Reads one metric or property on one component or system as of the end of a standard window's current span (or now, while that span runs) and of its previous span, with both spans and their change, computed at read time from the recorded series: no rule computes twice and no output key is duplicated. The window is month, last_30d, previous(week) and the like, in an IANA zone for a calendar window. A value is the newest observed or calculated sample on the owner's aggregate instance before the instant, of any age; one with nothing recorded before the previous span's end has no previous and no change. A text or bool key has current and previous but no change. Metric samples are read through the series read, so the previous reaches back as far as the metric's raw retention. Instants are the database's. Gated by view:read, and by the owner kind's read (component:read or system:read) in whose scope the owner resolves: an owner outside it is a non-disclosing 404.",
+        "operationId": "get-windowed-value-view",
+        "parameters": [
+          {
+            "description": "The owner's kind. The read needs <kind>:read on top of view:read, and resolves the owner only inside that read's scope",
+            "explode": false,
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "description": "The owner's kind. The read needs <kind>:read on top of view:read, and resolves the owner only inside that read's scope",
+              "enum": [
+                "component",
+                "system"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The owner, by name, uuid or dotted address; one outside the caller's scope is the same 404 as one that does not exist",
+            "explode": false,
+            "in": "query",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "description": "The owner, by name, uuid or dotted address; one outside the caller's scope is the same 404 as one that does not exist",
+              "examples": [
+                "codec-a"
+              ],
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The metric or property read, by name or id (a property is looked for first, then a metric), as a calc rule's input names a key",
+            "explode": false,
+            "in": "query",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "description": "The metric or property read, by name or id (a property is looked for first, then a metric), as a calc rule's input names a key",
+              "examples": [
+                "room-temperature"
+              ],
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "description": "A standard window: last_<N><m|h|d>, day, week, week(<weekday>), month, quarter or year, optionally inside over(...) or previous(...)",
+            "explode": false,
+            "in": "query",
+            "name": "window",
+            "required": true,
+            "schema": {
+              "description": "A standard window: last_<N><m|h|d>, day, week, week(<weekday>), month, quarter or year, optionally inside over(...) or previous(...)",
+              "examples": [
+                "month"
+              ],
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The IANA zone a calendar window is resolved in; UTC when unset, ignored by a rolling window",
+            "explode": false,
+            "in": "query",
+            "name": "zone",
+            "schema": {
+              "description": "The IANA zone a calendar window is resolved in; UTC when unset, ignored by a rolling window",
+              "examples": [
+                "America/Denver"
+              ],
+              "maxLength": 100,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WindowedValueOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read a key's value period over period",
+        "x-omniglass-mcp": {},
+        "x-omniglass-permission": "view:read"
       }
     },
     "/views:run": {
