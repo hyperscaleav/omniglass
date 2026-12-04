@@ -52,6 +52,11 @@ type CalcOwnerState struct {
 	// DueAt is when a deferred mark (a failed computation backing off) is
 	// due; nil when the mark is due now or there is none.
 	DueAt *time.Time
+	// WindowStart and WindowEnd are the span the rule's first fold input
+	// last resolved its window to, CoveredFrom and CoveredThrough the part of
+	// it recorded data covered (#3168); nil when the rule reads no fold (and
+	// the covered pair when the fold found no value).
+	WindowStart, WindowEnd, CoveredFrom, CoveredThrough *time.Time
 }
 
 // CalcRuleLive is a rule's state on the owners the caller may read, at most
@@ -118,6 +123,7 @@ func (p *PG) CalcRuleState(ctx context.Context, ref string, components, systems 
 		q := f.With + ` select o.id::text, o.name, s.value, s.computed_at, coalesce(s.rule_version, 0),
 				coalesce(s.missing, '[]'), coalesce(s.skipped, '[]'), coalesce(s.stale, '[]'), coalesce(s.error, ''), s.no_members_since,
 				pd.marked_at is not null, case when pd.marked_at > now() then pd.marked_at end,
+				s.window_start, s.window_end, s.covered_from, s.covered_through,
 				count(*) over (), count(*) filter (where pd.marked_at is not null) over ()
 			from (select ` + col + ` as id from calc_rule_state where rule_id = $1::uuid and ` + col + ` is not null
 				union select ` + col + ` from calc_pending where rule_id = $1::uuid and ` + col + ` is not null) k
@@ -135,7 +141,8 @@ func (p *PG) CalcRuleState(ctx context.Context, ref string, components, systems 
 			x.state.OwnerKind = kind
 			var total, pending int
 			if err := res.Scan(&x.state.OwnerID, &x.state.OwnerName, &value, &x.state.ComputedAt, &x.state.RuleVersion,
-				&missing, &skipped, &stale, &x.state.Error, &x.state.NoMembersSince, &x.state.Pending, &x.state.DueAt, &total, &pending); err != nil {
+				&missing, &skipped, &stale, &x.state.Error, &x.state.NoMembersSince, &x.state.Pending, &x.state.DueAt,
+				&x.state.WindowStart, &x.state.WindowEnd, &x.state.CoveredFrom, &x.state.CoveredThrough, &total, &pending); err != nil {
 				res.Close()
 				return nil, fmt.Errorf("storage: calc rule %s state: %w", r.Name, err)
 			}
@@ -270,7 +277,9 @@ const calcWindowWork = rules.MaxCalcWindowSamples / 10
 func calcInputWork(inputs []rules.CalcInput) int {
 	n := 0
 	for _, in := range inputs {
-		if in.Window > 0 {
+		if in.Window > 0 || in.Fold != "" {
+			// A fold is one aggregate statement, but a range read of its
+			// window's transitions all the same.
 			n += calcWindowWork
 			continue
 		}
@@ -347,7 +356,7 @@ func (p *PG) PreviewCalcRule(ctx context.Context, spec CalcRuleSpec, components,
 		return nil, err
 	}
 	var outIDs [2]any
-	if err := prepareCalcRule(ctx, tx, &r, calcCheckAll, &outIDs); err != nil {
+	if err := p.prepareCalcRule(ctx, tx, &r, calcCheckAll, &outIDs); err != nil {
 		return nil, err
 	}
 	plan, fault, err := p.calcPlan(ctx, tx, r)
