@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -45,11 +46,13 @@ func toDriverBody(d *storage.Driver, stars []driver.Star) driverBody {
 	return body
 }
 
-// driverOut is one driver's body with its stars resolved.
+// driverOut is one driver's body with its stars resolved. It answers a write
+// that has already landed, so a failure to resolve the stars reads as none
+// (and is logged) rather than turning a committed write into a 500.
 func driverOut(ctx context.Context, gw storage.Gateway, d *storage.Driver) (*driverOutput, error) {
 	stars, err := gw.DriverStars(ctx, []storage.Driver{*d})
 	if err != nil {
-		return nil, huma.Error500InternalServerError("resolve driver stars")
+		slog.Warn("driver: resolve stars", "driver", d.Name, "error", err)
 	}
 	return &driverOutput{Body: toDriverBody(d, stars[d.ID])}, nil
 }

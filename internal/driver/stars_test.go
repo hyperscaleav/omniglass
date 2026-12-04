@@ -131,3 +131,27 @@ func TestParseReadsStars(t *testing.T) {
 		t.Fatalf("Stars = %v", s.Stars)
 	}
 }
+
+// TestFindingsIsolateAFunctionWithoutItsStars: the findings check each
+// function on its own, and a star emitted by a sibling must not make a clean
+// function read as broken. Stars across both polls, one broken poll: one
+// finding, the broken poll's, and none on the clean one.
+func TestFindingsIsolateAFunctionWithoutItsStars(t *testing.T) {
+	s := starSpec()
+	s.Stars = []string{"video-input", "uptime"}
+	s.Polls[1].Schedule.Every = "soon"
+	got := driver.Findings(specJSON(t, s), starCatalog())
+	if len(got) != 1 || got[0].Function != "health" {
+		t.Fatalf("findings = %+v, want one, on the health poll", got)
+	}
+}
+
+// TestFindingsNameABadStar: a bad star is a fault of the spec itself.
+func TestFindingsNameABadStar(t *testing.T) {
+	s := starSpec()
+	s.Stars = []string{"serial"}
+	got := driver.Findings(specJSON(t, s), starCatalog())
+	if len(got) != 1 || got[0].Kind != "spec" || !strings.Contains(got[0].Message, `"serial"`) {
+		t.Fatalf("findings = %+v, want one spec finding naming serial", got)
+	}
+}
