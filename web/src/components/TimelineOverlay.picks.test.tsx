@@ -29,7 +29,7 @@ const hour: TimeRange = { kind: "preset", preset: "1h" };
 
 function stub() {
   const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "content-type": "application/json" } });
-  const prop = (k: string) => ({ property_type_name: k, property_type_id: k, data_type: "string", from_contract: true, is_set: false, required: false });
+  const prop = (k: string) => ({ property_type_name: k, label: k === "input" ? "Input Source" : undefined, property_type_id: k, data_type: "string", from_contract: true, is_set: false, required: false });
   const series: Record<string, unknown> = {
     // A real change: it differs from the value carried in.
     input: { entity: "disp", key: "input", instance: "", carried_in: "hdmi1", points: [{ ts: ago(30), value: "hdmi2" }] },
@@ -117,15 +117,26 @@ describe("Pick's quick-adds", () => {
     await waitFor(() => expect(within(box).getByText("1 changed in this range")).toBeTruthy());
     const adds = within(box).getAllByRole("button", { name: /^Add (?!all)/ });
     expect(adds).toHaveLength(1);
-    expect(adds[0].textContent).toContain("input");
+    expect(adds[0].textContent).toContain("Input Source");
+  });
+
+  it("names a picker item by its catalog label, the raw key muted beside it", async () => {
+    stub();
+    mount();
+    const box = await openPick();
+    const add = within(box).getByRole("button", { name: "Add Input Source" });
+    expect(add.textContent).toContain("Input Source");
+    expect(add.textContent).toContain("input");
+    const item = screen.getByText("Input Source", { selector: "label span" });
+    expect(item.parentElement!.textContent).toContain("input");
   });
 
   it("adds one key on a click, and the lane draws it", async () => {
     stub();
     mount();
-    fireEvent.click(within(await openPick()).getByRole("button", { name: "Add input" }));
+    fireEvent.click(within(await openPick()).getByRole("button", { name: "Add Input Source" }));
     await waitFor(() => expect(screen.getAllByTestId("timeline-property-row")).toHaveLength(1));
-    expect(screen.getByTestId("timeline-property-row").textContent).toContain("input");
+    expect(screen.getByTestId("timeline-property-row").textContent).toContain("Input Source");
   });
 
   it("adds every changed key with Add all changed", async () => {
@@ -140,7 +151,7 @@ describe("picks in the address", () => {
   it("keeps a page's picks in its URL", async () => {
     stub();
     mount("page");
-    fireEvent.click(within(await openPick()).getByRole("button", { name: "Add input" }));
+    fireEvent.click(within(await openPick()).getByRole("button", { name: "Add Input Source" }));
     await waitFor(() => expect(screen.getByTestId("where").textContent).toContain("properties=input"));
   });
 
@@ -162,7 +173,7 @@ describe("picks in the address", () => {
   it("keeps a blade's picks to itself, the page's address untouched", async () => {
     stub();
     mount("blade");
-    fireEvent.click(within(await openPick()).getByRole("button", { name: "Add input" }));
+    fireEvent.click(within(await openPick()).getByRole("button", { name: "Add Input Source" }));
     await waitFor(() => expect(screen.getAllByTestId("timeline-property-row")).toHaveLength(1));
     expect(screen.getByTestId("where").textContent).toBe("");
   });

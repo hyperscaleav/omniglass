@@ -702,7 +702,7 @@ export default function TimelineOverlay(props: {
           label="Properties"
           count={propertyRows().length}
           hint="The value each picked property held over the range, a band per value. By default: the ones the driver stars. Pick offers the ones that changed in range."
-          right={<KeyPicker label="Properties" all={propertyKeys()} shown={shownProps()} onChange={picks.setProperties} suggest={{ keys: changedProps(), heading: (n) => `${n} changed in this range`, addAll: "Add all changed" }} />}
+          right={<KeyPicker label="Properties" labelOf={labelOf} all={propertyKeys()} shown={shownProps()} onChange={picks.setProperties} suggest={{ keys: changedProps(), heading: (n) => `${n} changed in this range`, addAll: "Add all changed" }} />}
         />
         <Show when={isOpen("properties")}>
           <For each={propertyRows()} fallback={<p class="pl-24 @lg:pl-36 text-[11px] text-faint">No property picked; pick one to show it.</p>}>
@@ -732,7 +732,7 @@ export default function TimelineOverlay(props: {
           label="Metrics"
           count={metricLines().length}
           hint="Each picked metric as its line over the range (the band is each bucket's low to high). By default: the ones the driver stars. Pick offers the ones an alarming rule watches."
-          right={<KeyPicker label="Metrics" all={metricNames()} shown={shownMetrics()} onChange={picks.setMetrics} suggest={{ keys: alarmedMetrics(), heading: (n) => `${n} behind an alarm in this range`, addAll: "Add all" }} />}
+          right={<KeyPicker label="Metrics" labelOf={labelOf} all={metricNames()} shown={shownMetrics()} onChange={picks.setMetrics} suggest={{ keys: alarmedMetrics(), heading: (n) => `${n} behind an alarm in this range`, addAll: "Add all" }} />}
         />
         <Show when={isOpen("metrics")}>
           <For each={metricLines()} fallback={<p class="pl-24 @lg:pl-36 text-[11px] text-faint">No metric picked; pick one to lay it on the timeline.</p>}>
@@ -866,6 +866,8 @@ export default function TimelineOverlay(props: {
 // suggest lists keys worth adding with one click each, and one to add them all.
 function KeyPicker(props: {
   label: string;
+  // A key as the catalog names it; the raw key stays the value kept in the address.
+  labelOf: (key: string) => string;
   all: string[];
   shown: string[];
   onChange: (keys: string[]) => void;
@@ -893,8 +895,9 @@ function KeyPicker(props: {
               <p class="menu-title px-1 pt-0 pb-1 text-[10.5px]">{props.suggest!.heading(props.suggest!.keys.length)}</p>
               <For each={toAdd()}>
                 {(k) => (
-                  <Button size="xs" label={`Add ${k}`} class="justify-start font-data font-normal" onClick={() => props.onChange(addAll(props.shown, [k], props.all))}>
-                    + <span class="truncate">{k}</span>
+                  <Button size="xs" label={`Add ${props.labelOf(k)}`} class="justify-start font-normal" onClick={() => props.onChange(addAll(props.shown, [k], props.all))}>
+                    + <span class="truncate">{props.labelOf(k)}</span>
+                    <span class="ml-auto truncate font-data text-[10px] text-faint">{k}</span>
                   </Button>
                 )}
               </For>
@@ -908,7 +911,8 @@ function KeyPicker(props: {
             {(k) => (
               <label class="flex cursor-pointer items-center gap-2 rounded-field px-1 py-1 hover:bg-base-content/5">
                 <input type="checkbox" class="checkbox checkbox-xs" checked={props.shown.includes(k)} onChange={() => toggle(k)} />
-                <span class="truncate font-data text-xs">{k}</span>
+                <span class="truncate text-xs">{props.labelOf(k)}</span>
+                <span class="ml-auto truncate font-data text-[10px] text-faint">{k}</span>
               </label>
             )}
           </For>
