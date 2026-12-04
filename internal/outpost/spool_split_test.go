@@ -132,7 +132,7 @@ func TestSpoolSplitsAGroupOverItsBytes(t *testing.T) {
 	t.Parallel()
 	pub := &stubPublisher{}
 	s, _ := timedSpool(pub)
-	s.flushBytes = 8 << 10
+	s.flushBytes = 24 << 10
 	g := bigGroup(500)
 	want := map[delivery.Kind]int{}
 	delivery.GroupItems(want, g)
@@ -187,6 +187,30 @@ func TestFlushBytesForTheBusPayload(t *testing.T) {
 	} {
 		if got := flushBytesFor(c.payload); got != c.want {
 			t.Errorf("flushBytesFor(%d) = %d, want %d", c.payload, got, c.want)
+		}
+	}
+}
+
+// TestSplitGroupBoundsAReadLargerThanHalfTheBudget: a table read that leaves
+// under half the budget for samples does not ride once per sample; each part
+// still carries half the budget of samples, so the parts are few and each is
+// within the budget plus the read.
+func TestSplitGroupBoundsAReadLargerThanHalfTheBudget(t *testing.T) {
+	t.Parallel()
+	const budget = 24 << 10
+	g := bigGroup(2000)
+	read := proto.Size(g.GetTableRead())
+	if read <= budget/2 {
+		t.Fatalf("the read is %d bytes: the fixture wants it over half the %d budget", read, budget)
+	}
+	whole := groupFieldSize(&ogv1.TaskGroup{Metrics: g.Metrics, Properties: g.Properties, Events: g.Events, TaskLogs: g.TaskLogs})
+	parts := splitGroup(g, budget)
+	if most := 2*whole/budget + 1; len(parts) > most {
+		t.Fatalf("%d parts, want at most %d: the read rode with too few samples", len(parts), most)
+	}
+	for i, p := range parts {
+		if n := groupFieldSize(p); n > budget/2+read+64 {
+			t.Fatalf("part %d is %d bytes, over half the budget plus the read", i, n)
 		}
 	}
 }

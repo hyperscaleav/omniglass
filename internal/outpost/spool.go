@@ -270,6 +270,12 @@ func (s *telemetrySpool) addPart(g *ogv1.TaskGroup) error {
 // rides with, so a part without it would land rows past the cap, and a read
 // landed more than once records the same rows. A group within budget is g
 // itself; a sample that alone is over budget rides in a part of its own.
+//
+// A read so large that it leaves less than half the budget for samples
+// still gives each part half the budget of samples, so the parts run over
+// budget by the read's size rather than the read riding once per sample: a
+// part then rides alone in its batch, under the bus's payload while the read
+// is under half of it, and a read past that never fit a batch at all.
 func splitGroup(g *ogv1.TaskGroup, budget int) []*ogv1.TaskGroup {
 	if budget <= 0 || groupFieldSize(g) <= budget {
 		return []*ogv1.TaskGroup{g}
@@ -278,15 +284,16 @@ func splitGroup(g *ogv1.TaskGroup, budget int) []*ogv1.TaskGroup {
 		return &ogv1.TaskGroup{TaskId: g.GetTaskId(), Ts: g.GetTs(), TableRead: g.GetTableRead()}
 	}
 	baseSize := proto.Size(base())
+	room := max(budget-fieldSize(baseSize), budget/2)
 	var parts []*ogv1.TaskGroup
-	cur, size, empty := base(), baseSize, true
+	cur, size, empty := base(), 0, true
 	// take puts one sample of n encoded bytes in the current part, first
-	// starting a new part when it would take this one past budget.
+	// starting a new part when it would take this one's samples past room.
 	take := func(n int, put func(p *ogv1.TaskGroup)) {
 		n += protowire.SizeTag(1) + protowire.SizeVarint(uint64(n))
-		if !empty && fieldSize(size+n) > budget {
+		if !empty && size+n > room {
 			parts = append(parts, cur)
-			cur, size = base(), baseSize
+			cur, size = base(), 0
 		}
 		put(cur)
 		size += n

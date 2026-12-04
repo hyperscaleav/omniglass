@@ -165,8 +165,9 @@ The outpost publishes **at-least-once** and the platform lands each batch **once
   device of a large fleet does. The spool cuts such a group into parts within the budget, each the
   same task at the same time with a run of its samples in order, so the bus never sees a batch over its
   payload and every sample ships (#3129). Each part carries the poll's whole table read, so the server
-  holds every part's rows to the instance cap as it held the whole group's. Only one sample larger than
-  the budget, which no cut makes smaller, still rides alone.
+  holds every part's rows to the instance cap as it held the whole group's (a read over half the budget
+  still leaves each part half the budget of samples, so it rides a few times, not once per sample).
+  Only one sample larger than the budget, which no cut makes smaller, still rides alone.
 - **Fixed at the flush.** The flush marshals the batch once and mints its `Nats-Msg-Id` (a UUIDv7), so
   every retry ships the same bytes under the same id. A batch counts as sent only once the stream
   acks it.
