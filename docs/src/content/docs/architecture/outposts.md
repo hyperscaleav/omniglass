@@ -415,8 +415,8 @@ host (`GOMAXPROCS`, `MemTotal`), takes the tighter of each, and then the tighter
 The result is clamped to 4 to 256; a number sets the pool outright (`--lane-workers`, or
 `OMNIGLASS_LANE_WORKERS`). The outpost logs the count and the limits it read at boot, and reports it as
 `lane-worker-count` beside `worker-busy-fraction`. A cgroup v1 memory limit is not read. The
-[lab](/developer/lab/) caps each outpost container at one CPU, so a scale run's parallelism is one
-known figure rather than the host's.
+[lab](/developer/lab/) caps each outpost container at one CPU, more for a large site (sized from the
+site's load), so a scale run's parallelism is a known figure rather than the host's.
 
 ## Implicit reachability
 

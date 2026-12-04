@@ -574,9 +574,12 @@ of WAL, compressed, so leave that much disk free for the lab's volume beside its
 the fleet it simulates.
 
 **Each outpost runs capped** (#1892), like each site outpost in the [topology table](#what-runs-with-which-privilege):
-one CPU, an edge box's share, so on a cgroup v2 host (Docker's default) every outpost sizes its
-[lane pool](/architecture/outposts/#sizing-the-pool) to the same 23 lanes, and a run on a large machine
-measures the same parallelism as one on a laptop. Its memory cap is twice the model's figure for its
+one CPU at least, an edge box's share, so on a cgroup v2 host (Docker's default) a small site's outpost sizes its
+[lane pool](/architecture/outposts/#sizing-the-pool) to the same 23 lanes on a large machine as on a laptop. A
+large site is sized up from that floor (#3130): its CPU cap is half again the model's figure for its site,
+rounded up to a half CPU, so the hq of a 3,000-system lab, which carries a third of the fleet's tasks, gets 3 CPUs
+and a larger lane pool, where a flat one throttled it and it skipped a third of its due polls. The cap never
+sits under the CPU the preflight plans for that outpost. Its memory cap is twice the model's figure for its
 site, never under 512 MiB, so a branch sits at the floor and a large hq gets a few GiB. A
 outpost that outgrows twice the model is killed and restarted by its `on-failure` policy rather than
 crowding its neighbors, and the polls it missed while down read as loss. The server and Postgres run uncapped.

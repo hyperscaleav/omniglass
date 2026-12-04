@@ -859,8 +859,8 @@ func Plan(o Options) (Spec, error) {
 			Restart: "on-failure",
 			Labels:  svc(service, false),
 			Role:    role,
-			// An edge box's CPU, and memory for the site it serves.
-			CPUs:        OutpostCPUs,
+			// CPU and memory for the site it serves, an edge box's at least.
+			CPUs:        OutpostCPULimit(components),
 			MemoryBytes: memory,
 		}
 	}
