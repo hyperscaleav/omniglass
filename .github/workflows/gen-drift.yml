@@ -123,3 +123,19 @@ jobs:
             proto/og/v1/ \
             docs/src/generated/ \
           || { echo '::error::generated artifacts are stale; run `make gen` and commit the result'; exit 1; }
+
+      - name: Fail on a generated file that is not committed
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          new=$(git ls-files --others --exclude-standard -- \
+            api/ \
+            internal/mcp/ \
+            internal/cli/ \
+            docs/src/content/docs/reference/ \
+            docs/src/generated/ \
+            web/src/api/ \
+            proto/og/v1/)
+          if [ -n "$new" ]; then
+            echo "::error::make gen wrote files that are not committed: $(echo "$new" | tr '\n' ' ')"
+            exit 1
+          fi
