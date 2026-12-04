@@ -367,7 +367,7 @@ transitions past `retention.property_days` (90), or a type's own `retention_days
 A prune never deletes a declared or intended row, and on the property lane keeps the newest row of a
 series at or before the cutoff, the value the series held as the window opens: a steady value may hold
 one row for months, and a fold over a window carries that value into its span
-([windows and folds](/architecture/calculations/#windows-and-folds)). An older row goes once a newer one
+([windows and folds](/concepts/rules/calculations/#windows-and-folds)). An older row goes once a newer one
 is itself past the cutoff.
 
 ### When a value was last observed

@@ -71,7 +71,7 @@ and a second server does not see the first's commits.
 
 `GET /views/windowed-value` reads one key on one owner this period against the last, from the samples
 already recorded: the owner (`kind` component or system, and `ref`), the `key` (a name or id, a property
-looked for first and then a metric, as a [calc rule](/architecture/calculations/) names an input), a
+looked for first and then a metric, as a [calc rule](/concepts/rules/calculations/) names an input), a
 `window` and an optional IANA `zone`. The window is one of the standard windows (`last_30d`, `month`,
 `previous(week)`, ...) and a calendar one resolves in the zone (UTC when none is given).
 
