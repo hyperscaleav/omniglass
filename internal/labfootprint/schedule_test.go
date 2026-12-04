@@ -137,12 +137,12 @@ func TestScheduleSkipsNoneOnlyOnACompleteRead(t *testing.T) {
 	if strings.Contains(got, "none on any outpost") {
 		t.Errorf("an incomplete read reads all-clear:\n%s", got)
 	}
-	for _, want := range []string{"skips read for 1 of 3 outposts", "edge-b", "edge-hq", "no data yet (ingest backlog)", "unknown"} {
+	for _, want := range []string{"skips read for 1 of 3 outposts", "edge-b", "edge-hq", "no counts in the window", "unknown"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("an incomplete read lacks %q:\n%s", want, got)
 		}
 	}
-	if strings.Contains(got, "edge-a ") && strings.Contains(got, "no data yet (ingest backlog)\nedge-a") {
+	if strings.Contains(got, "edge-a ") && strings.Contains(got, "no counts in the window\nedge-a") {
 		t.Errorf("a reporting outpost is named as missing:\n%s", got)
 	}
 }

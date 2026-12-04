@@ -225,11 +225,11 @@ func (r ScaleReport) skipTable(b *strings.Builder) {
 		fmt.Fprintf(b, "%-18s%-9d%-9d%-9d%s\n", s.Outpost, s.Due, s.Made, s.Skipped, ratio(float64(s.Skipped)/float64(s.Due)))
 	}
 	for _, n := range missing {
-		fmt.Fprintf(b, "%-18sno data yet (ingest backlog)\n", n)
+		fmt.Fprintf(b, "%-18sno counts in the window\n", n)
 	}
 	switch {
 	case len(missing) > 0:
-		fmt.Fprintf(b, "%-18sskips unknown for the %d outposts with no data yet\n", "", len(missing))
+		fmt.Fprintf(b, "%-18sskips unknown for the %d outposts with no counts\n", "", len(missing))
 	case !skipped:
 		fmt.Fprintf(b, "%-18snone on any outpost\n", "")
 	}
