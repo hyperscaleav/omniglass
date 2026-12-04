@@ -107,12 +107,16 @@ type Hub struct {
 	// attempts instead of retrying back to back.
 	idle chan struct{}
 	ring []Commit
-	// sizes is each held commit's RowBytes total, slotted as ring is; held
-	// is their sum, and oldest the sequence of the oldest commit held.
+	// sizes is each held commit's CommitBytes total and times when it was
+	// published, both slotted as ring is; held is the sizes' sum, and oldest
+	// the sequence of the oldest commit held.
 	sizes    []int
+	times    []time.Time
 	held     int
 	oldest   uint64
 	maxBytes int
+	maxAge   time.Duration
+	now      func() time.Time
 	wake     chan struct{}
 	// followers counts the streams following change notices (#2731).
 	followers atomic.Int64
@@ -124,21 +128,58 @@ type Hub struct {
 // New returns a hub whose ring holds the last commits commits, and of those
 // only as many of the newest as fit in maxBytes of rows (zero is no byte
 // bound). The newest commit is held whatever its size.
-func New(commits, maxBytes int) *Hub {
+func New(commits, maxBytes int, opts ...Option) *Hub {
 	if commits < 1 {
 		commits = 1
 	}
 	var b [6]byte
 	_, _ = rand.Read(b[:])
-	return &Hub{boot: hex.EncodeToString(b[:]), ring: make([]Commit, commits), sizes: make([]int, commits),
-		oldest: 1, maxBytes: maxBytes, wake: make(chan struct{})}
+	h := &Hub{boot: hex.EncodeToString(b[:]), ring: make([]Commit, commits), sizes: make([]int, commits), times: make([]time.Time, commits),
+		now: time.Now, oldest: 1, maxBytes: maxBytes, wake: make(chan struct{})}
+	for _, o := range opts {
+		o(h)
+	}
+	return h
 }
 
+// Option tunes a hub at New.
+type Option func(*Hub)
+
+// MaxAge bounds the ring by age as well as size: a commit older than d is
+// dropped when the next commit lands (zero is no age bound). The newest commit is
+// held whatever its age.
+func MaxAge(d time.Duration) Option { return func(h *Hub) { h.maxAge = d } }
+
+// Clock replaces the hub's clock, for tests of the age bound.
+func Clock(now func() time.Time) Option { return func(h *Hub) { h.now = now } }
+
 // RowBytes is what a row weighs against the ring's byte bound: the row
-// itself and the bytes its strings and attributes carry.
+// itself and the bytes its strings and attributes carry (an attribute
+// buffer by its capacity, which is what it pins).
 func RowBytes(r Row) int {
 	return int(unsafe.Sizeof(r)) + len(r.OwnerKind) + len(r.OwnerID) + len(r.Key) + len(r.Instance) + len(r.Text) +
-		len(r.Origin) + len(r.Message) + len(r.Attributes) + len(r.Severity) + len(r.Facility) + len(r.Channel)
+		len(r.Origin) + len(r.Message) + cap(r.Attributes) + len(r.Severity) + len(r.Facility) + len(r.Channel)
+}
+
+// CommitBytes is what a commit's rows weigh against the ring's byte bound:
+// each row's variable bytes plus the slice's capacity in row structs, what
+// the slice pins whatever its length.
+func CommitBytes(rows []Row) int {
+	n := (cap(rows) - len(rows)) * int(unsafe.Sizeof(Row{}))
+	for _, r := range rows {
+		n += RowBytes(r)
+	}
+	return n
+}
+
+// exact copies rows into a slice of exactly their length. A writer builds
+// its landed rows by append, so the slice it hands over carries spare
+// capacity (up to twice the rows) that the ring would otherwise retain for
+// as long as the commit is held.
+func exact(rows []Row) []Row {
+	out := make([]Row, len(rows))
+	copy(out, rows)
+	return out
 }
 
 // Commit runs commit and, when it succeeds, publishes rows as the next
@@ -165,10 +206,8 @@ func (h *Hub) Commit(commit func() error, rows []Row) error {
 		h.finish()
 		return nil
 	}
-	size := 0
-	for _, r := range rows {
-		size += RowBytes(r)
-	}
+	rows = exact(rows)
+	size := CommitBytes(rows)
 	h.mu.Lock()
 	h.settle()
 	h.append(rows, size)
@@ -232,10 +271,8 @@ func (h *Hub) Publish(rows []Row) {
 	if h == nil || len(rows) == 0 {
 		return
 	}
-	size := 0
-	for _, r := range rows {
-		size += RowBytes(r)
-	}
+	rows = exact(rows)
+	size := CommitBytes(rows)
 	h.mu.Lock()
 	h.append(rows, size)
 	wake := h.wake
@@ -254,8 +291,13 @@ func (h *Hub) append(rows []Row, size int) {
 	}
 	h.ring[h.seq%slots] = Commit{Cursor: h.cursor(h.seq), Rows: rows}
 	h.sizes[h.seq%slots] = size
+	at := h.now()
+	h.times[h.seq%slots] = at
 	h.held += size
 	for h.maxBytes > 0 && h.held > h.maxBytes && h.oldest < h.seq {
+		h.drop()
+	}
+	for h.maxAge > 0 && h.oldest < h.seq && at.Sub(h.times[h.oldest%slots]) > h.maxAge {
 		h.drop()
 	}
 }
@@ -280,7 +322,7 @@ func (h *Hub) settle() {
 func (h *Hub) drop() {
 	slot := h.oldest % uint64(len(h.ring))
 	h.held -= h.sizes[slot]
-	h.ring[slot], h.sizes[slot] = Commit{}, 0
+	h.ring[slot], h.sizes[slot], h.times[slot] = Commit{}, 0, time.Time{}
 	h.oldest++
 }
 

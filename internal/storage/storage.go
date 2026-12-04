@@ -1523,7 +1523,7 @@ func WithQueryTracer(tracer pgx.QueryTracer) Option {
 // the pool-derived default (the pgblobs store) is filled in afterwards only
 // where WithBlobStore left none.
 func NewPG(ctx context.Context, dsn string, opts ...Option) (*PG, error) {
-	p := &PG{tail: tail.New(tailCommits, tailBytes)}
+	p := &PG{tail: tail.New(tailCommits, tailBytes, tail.MaxAge(tailMaxAge))}
 	for _, opt := range opts {
 		opt(p)
 	}
@@ -1669,7 +1669,15 @@ func pgParseReason(err error) string {
 // watch to resume through, and tailBytes the most their rows may hold (a
 // burst of long log lines fills it before the commit count does); a cursor
 // older than the ring re-reads history.
+//
+// tailMaxAge is the resume window (#2873): how long a commit is held for a
+// stream that dropped to come back to. The console's hub reconnects in at
+// most 30 s of backoff and a watch re-opens at once when its 15 minute
+// lifetime ends, so two minutes carries a stream through a few failed
+// attempts or a server's proxy restart; a tab hidden for longer closes its
+// stream and re-reads history on return, as it does past any ring.
 const (
 	tailCommits = 4096
 	tailBytes   = 64 << 20
+	tailMaxAge  = 2 * time.Minute
 )
