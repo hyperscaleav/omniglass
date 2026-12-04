@@ -266,6 +266,21 @@ it was seen in, so it holds across rows, views and ranges), the three hues carry
 (no green, amber or red) and were validated with every pair in play on the dark surface, and a value
 held the whole range is quiet grey.
 
+**A row opens its value's drawer** (#3095). A Telemetry row passes `onRowClick` to `FlatTable`,
+which hands it the click, so a click on the row's own controls (its **⋯**, its chips, its expand)
+keeps its own meaning; the keyboard path is the menu's **History**, never a `role="button"` row.
+The drawer (`components/ValueDrawer.tsx`) is the wide house `Drawer`, addressed in the page's URL
+(`?value=`) and kept by the row's id, not the polled row object, so its range, toggle and cursor
+survive a poll. Before it opens, the row's **⋯** takes the focus, so the dialog restores it there;
+closing closes the dialog first and clears the address after. Every chart in it is one primitive,
+`components/DrawerPlot.tsx`: lines (a metric, each instance, or a median over a band), a strip (a
+property) or swimlanes (a property's instances under an **All** share row), over a time axis and,
+for a metric, a value axis on nice steps (`lib/axis.ts`). Its cursor snaps to samples and to
+transition edges and names the edge (`lib/plot_cursor.ts`); a drawer passes one cursor to every
+chart in it. The drawer draws a steady value in its own colour: only the list draws it grey.
+Spacing in the drawer: 20px from the actions to the chart, 12px from the axis to the legend, 16px to
+the next section.
+
 ## Button vocabulary
 
 Buttons use a small set of **semantic intent classes** defined in `app.css`, never the raw daisyUI

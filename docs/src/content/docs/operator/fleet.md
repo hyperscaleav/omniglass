@@ -386,7 +386,8 @@ and health as any other marker.
 uses: a property (a state it is in) or a metric (a measurement, such as a room's temperature a rule
 computes from its members), each with its unit, its current value and when it was last observed.
 Group it by key, by instance or by kind, filter it by kind or by name, and open a row's menu for its
-**Source** (where the value came from) or its **History**, which opens the Timeline. A system's menu
+**Source** (where the value came from) or its **History**, which opens the
+[value's drawer](#a-values-drawer), as clicking the row does. A system's menu
 offers no **Alarm on this**: an alarm is raised on a component. A system's Telemetry holds only its own values; its members'
 values are on each member's page.
 
@@ -556,7 +557,7 @@ clears it. Trends read through the [views](/architecture/views/) read, so a view
 Each row ends in a **⋯** menu, quiet until you point at or focus the row, offering only what you
 may do with that value. **Source** says in one sentence where the value came from (which driver,
 poll and endpoint read it, or which rule computed it), and a computed value leads on to its
-**calc rule** or **event rule**. **History** opens the Timeline. **Alarm on this** opens a new
+**calc rule** or **event rule**. **History** opens the value's drawer, below. **Alarm on this** opens a new
 rule already reading that key on this component, for a viewer who may create rules. On a missing
 instance, a viewer who may update the component finds **Remove**, which takes it out of the list
 now (after a confirm) rather than at its table's expiry: its history stays, and it returns if a
@@ -564,6 +565,41 @@ read reports it again. Choose an instance in the chips' panel and the row's menu
 instance, its heading naming it, until the menu closes. A probe's result is a property like any
 other: its **Source** says the outpost probed it over that endpoint, and it has its **History** and
 **Alarm on this**.
+
+### A value's drawer
+
+Click a row (anywhere but its own controls), or choose its menu's **History**, and the value opens in
+a drawer beside the list. The drawer is in the page's address, `?value=cpu-utilization` for a key or
+`?value=outlet-state:4` for one of its instances (a probe's result by its endpoint,
+`?value=icmp-reachable:snmp`), so a link lands on it. Escape or the close button closes it and
+returns you to the row you came from.
+
+- **Its header** reads the value now with its kind icon and unit in the drawer's title, when it was
+  last observed (with the same stale and default marks as the list), where it came from (the
+  **Source** sentence), **Alarm on this** for a viewer who may create rules, and **Show on
+  Timeline**. The drawer has its own time range, the page's to start; changing it leaves the page's
+  alone.
+- **Its chart** has a time axis, and a metric a value axis on round steps (0%, 10%, 20%). Point at
+  or drag across it and the cursor snaps to the nearest sample of a metric, or to the nearest change
+  of a property, and its label on the time axis says the exact time and names the change
+  (`05:59:42 PM · Outlet 4: off → on`). Every chart in the drawer shares the cursor. Focus the chart
+  and the left and right arrows step sample by sample or change by change, Home and End jump to
+  the range's ends, and Escape clears it.
+- **A property with instances** draws a swimlane per instance under an **All** row of how many held
+  each value, the instances down the side; its legend says how long each value held in all.
+  **A metric with instances** draws its **Range** (the median over the lowest to the highest
+  instance) or **Each** instance's line. Pointing at an instance's line, lane or row highlights it
+  in the chart and both tables and dims the rest.
+- **Its tables**: a key with instances lists them first (choose one to focus the drawer on it, and
+  **All** to go back), then its **History**, newest first, fifty rows at a time. A metric's history
+  reads each sample's time, value and change from the sample before; a property's reads each
+  change's time, what it changed from and to, and how long it held. A stretch carried in from
+  before the range reads **range start**.
+
+A metric's samples are its raw readings, the newest 2,000 in the range; past that the history says
+so and a shorter range reads every one. A property's changes read through the
+[views](/architecture/views/) read, so a viewer without `view:read` sees its chart and history fail
+with a retry.
 
 **Collection** shows each endpoint with its reachability ladder (the ping answers the path, the
 transport answers the service, the login answers the credential; each rung teaches itself on
