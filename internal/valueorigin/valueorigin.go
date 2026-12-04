@@ -274,7 +274,9 @@ func (o Origin) Restrict() Origin {
 	if o.Conduit == "" {
 		return o
 	}
-	return Origin{Kind: o.Kind, Conduit: o.Conduit, Restricted: true, Star: o.Star, Every: o.Every}
+	// The star stays (it only selects a value the caller may read); the
+	// cadence goes with the driver it would describe.
+	return Origin{Kind: o.Kind, Conduit: o.Conduit, Restricted: true, Star: o.Star}
 }
 
 // poss is a name's possessive: an apostrophe after an s, else 's.

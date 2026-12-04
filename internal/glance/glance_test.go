@@ -117,3 +117,15 @@ func TestSelectOfNothingStarredIsEmpty(t *testing.T) {
 		t.Fatalf("empty glance: %+v", g)
 	}
 }
+
+// A value whose conduit the caller cannot read orders by the conduit's name
+// and lends no cadence: its driver is not the caller's to learn.
+func TestSelectOrdersARestrictedOriginByItsConduit(t *testing.T) {
+	g := glance.Select([]storage.EffectiveProperty{
+		{PropertyTypeName: "power-state", ValueOrigin: polled("m-display", 1, 30*time.Second)},
+		{PropertyTypeName: "call-state", ValueOrigin: valueorigin.Origin{Kind: valueorigin.KindPolled, Conduit: "a-platform", Restricted: true, Star: 1}},
+	}, nil, nil)
+	if got := keys(g); !eq(got, []string{"property:call-state", "property:power-state"}) || g.Keys[0].Every != 0 {
+		t.Fatalf("keys %v %+v", got, g.Keys)
+	}
+}

@@ -6,7 +6,7 @@ import type { StarredKey } from "./glance";
 // operator picks (#3061). By default a lane shows the keys the driver stars;
 // the operator's picks then live in the page's address.
 
-// starredKeys splits the starred keys (joinStars, #3069) into the two lanes,
+// starredKeys splits the owner's starred keys (its glance view, #3069) into the two lanes,
 // each in star order.
 export function starredKeys(stars: readonly StarredKey[]): { properties: string[]; metrics: string[] } {
   return {

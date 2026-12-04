@@ -74,7 +74,7 @@ import Tooltip from "./ui/Tooltip";
 // TimelineOverlay (#2425): one component's or one system's history on one time
 // axis. Lanes stack top down: health (a system adds a row per member), every
 // alarm raised in range as its own span, the properties and metrics the
-// operator picks (by default the keys the running drivers star, #3069; Pick
+// operator picks (by default the owner's starred keys from its glance view, #3069; Pick
 // offers what changed in range, and the picks live in the page's address), then events, log lines and commands as markers. It
 // reads the page's range and shares the page's cursor (lib/cursor), so the
 // crosshair crosses every lane and any metrics grid under the same provider,
@@ -139,8 +139,8 @@ export default function TimelineOverlay(props: {
   // Where the lane picks live: a page's address, or a blade's own state. A
   // host that does not say keeps them in its own state.
   host?: "page" | "blade";
-  // The owner's starred keys (#3069), the lanes' default before any pick: a
-  // component's are its running drivers' stars.
+  // The owner's starred keys (#3069), the lanes' default before any pick: its
+  // glance view's, the values whose producing driver stars them.
   starred?: readonly StarredKey[];
 }): JSX.Element {
   // A minute's tick slides a preset, and every lane's key moves with it, so

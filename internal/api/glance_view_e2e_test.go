@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
 type glanceKey struct {
@@ -116,33 +117,50 @@ func TestGlanceViewReadsStarsFromProvenance(t *testing.T) {
 }
 
 // A system out of the caller's scope is the same 404 as one that does not
-// exist, and a member out of it is left out.
+// exist, and a member out of it is left out of the members, never an error.
 func TestGlanceViewKeepsScope(t *testing.T) {
 	t.Parallel()
 	r := newOriginRig(t)
 	all := scope.Set{All: true}
-	if err := r.gw.AddMember(r.ctx, "", r.system, r.roomPC, all, all, all, all); err != nil {
+	if _, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "other-pc"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
-	r.starOriginRooms(t, "call-state", "participant-count")
-	r.push(t, map[string]any{"owner": map[string]any{"kind": "component", "ref": r.roomPC}, "source": "http",
-		"metrics": []map[string]any{{"name": "participant-count", "value": 4}}})
-	waitFor(t, "the member's polled sample", func() bool {
-		return len(r.glance(t, r.owner, "/views/components/room-pc/glance").Keys) == 1
-	})
-	r.fan(t)
+	drv, comp := "origin-rooms", "other-pc"
+	if _, err := r.gw.CreateEndpoint(r.ctx, "", storage.EndpointSpec{Driver: &drv, Component: &comp, Inputs: map[string]string{"host": "10.0.0.8"}}, all); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []string{r.roomPC, "other-pc"} {
+		if err := r.gw.AddMember(r.ctx, "", r.system, m, all, all, all, all); err != nil {
+			t.Fatal(err)
+		}
+	}
 	sysID := entityID(t, r.c, r.owner, "/systems", r.system)
 	pcID := r.componentID(t, r.roomPC)
-	// A system-scoped viewer reads the room, and room-pc through the system;
-	// one scoped to room-pc alone cannot read the room.
-	sysViewer := userWithGrants(t, r.ctx, r.dsn, "glance-sys", []grant{{role: "viewer", scopeKind: "system", scopeID: sysID, scopeOp: "self"}})
-	if got := r.glance(t, sysViewer, "/views/systems/boardroom/glance"); len(got.Keys) != 2 {
-		t.Fatalf("a system viewer: %+v", got)
-	}
+	// One reader holds the room itself and room-pc, not other-pc; another
+	// holds room-pc alone.
+	roomViewer := userWithGrants(t, r.ctx, r.dsn, "glance-room", []grant{
+		{role: "viewer", scopeKind: "system", scopeID: sysID, scopeOp: "self"},
+		{role: "viewer", scopeKind: "component", scopeID: pcID},
+	})
 	pcViewer := userWithGrants(t, r.ctx, r.dsn, "glance-pc", []grant{{role: "viewer", scopeKind: "component", scopeID: pcID}})
+	r.starOriginRooms(t, "call-state", "participant-count")
+	for _, m := range []string{r.roomPC, "other-pc"} {
+		r.push(t, map[string]any{"owner": map[string]any{"kind": "component", "ref": m}, "source": "http",
+			"metrics": []map[string]any{{"name": "participant-count", "value": 4}}})
+	}
+	waitFor(t, "both members' samples", func() bool {
+		return len(r.glance(t, r.owner, "/views/systems/boardroom/glance").Members) == 2
+	})
+	r.fan(t)
+
+	r.c.do(roomViewer, http.MethodGet, "/components/other-pc", nil, http.StatusNotFound)
+	got := r.glance(t, roomViewer, "/views/systems/boardroom/glance")
+	if len(got.Keys) != 2 || len(got.Members) != 1 || got.Members[0].Component != r.roomPC {
+		t.Fatalf("a reader of the room and room-pc alone: %+v, want the room's keys and room-pc", got)
+	}
 	r.c.do(pcViewer, http.MethodGet, "/views/systems/boardroom/glance", nil, http.StatusNotFound)
 	if got := r.glance(t, pcViewer, "/views/components/room-pc/glance"); len(got.Keys) != 1 {
 		t.Fatalf("a component viewer: %+v", got)
 	}
-	r.c.do(sysViewer, http.MethodGet, "/views/components/meetings-cloud/glance", nil, http.StatusNotFound)
+	r.c.do(pcViewer, http.MethodGet, "/views/components/other-pc/glance", nil, http.StatusNotFound)
 }

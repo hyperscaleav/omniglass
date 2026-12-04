@@ -266,7 +266,7 @@ func TestTheProducingDriversStarRidesTheOrigin(t *testing.T) {
 			t.Errorf("%s from %s: star %d every %v, want %d and %v", c.key, c.source, o.Star, o.Every, c.star, c.every)
 		}
 	}
-	if o := lk.Observed("call-state", "Meeting Platform/https", "", writerclass.Collected).Restrict(); o.Star != 2 {
-		t.Errorf("a restricted origin keeps its star (it names no driver detail): %+v", o)
+	if o := lk.Observed("call-state", "Meeting Platform/https", "", writerclass.Collected).Restrict(); o.Star != 2 || o.Every != 0 {
+		t.Errorf("a restricted origin keeps its star, which only selects, and drops its driver's cadence: %+v", o)
 	}
 }

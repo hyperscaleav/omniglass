@@ -55,9 +55,10 @@ export function glanceIntervals(g: Glance): Map<string, number> {
   return new Map(g.keys.filter((k) => k.every_seconds > 0).map((k) => [k.key, k.every_seconds * 1000]));
 }
 
-// orderMembers puts a system's member glances in the Components section's
-// order (ids in that order), then any it does not list, by name.
+// orderMembers is a system's member glances in the Components section's
+// order (the ids of the members filling a slot, in that order), leaving out a
+// member that fills none: it is not the system's to headline (#3163).
 export function orderMembers(members: readonly MemberGlance[], order: readonly string[]): MemberGlance[] {
-  const at = new Map(order.map((id, i) => [id, i]));
-  return [...members].sort((a, b) => (at.get(a.id) ?? Infinity) - (at.get(b.id) ?? Infinity) || a.component.localeCompare(b.component));
+  const byId = new Map(members.map((m) => [m.id, m]));
+  return order.flatMap((id) => byId.get(id) ?? []);
 }

@@ -72,17 +72,22 @@ func (a *authenticator) glanceOf(ctx context.Context, gw storage.Gateway, kind, 
 	if err != nil {
 		return GlanceFields{}, err
 	}
+	// A table's keys are also the owner's metric and property rows, so an
+	// owner with nothing starred there has no starred instance either, and
+	// its instance read is skipped.
 	var instances []storage.KeyInstances
-	if kind == "component" {
+	if kind == "component" && len(glance.Select(props, metrics, nil).Keys) > 0 {
 		if instances, err = gw.ComponentInstances(ctx, ref, "", sc); err != nil {
 			return GlanceFields{}, err
 		}
 	}
-	g := glance.Select(props, metrics, instances)
-	origins := append(append(propertyOriginPtrs(g.Properties), metricOriginPtrs(g.Metrics)...), instanceOriginPtrs(g.Instances)...)
+	// Redacted first, so the picker sees only what the caller may: a
+	// conduit outside their scope orders by its name and lends no cadence.
+	origins := append(append(propertyOriginPtrs(props), metricOriginPtrs(metrics)...), instanceOriginPtrs(instances)...)
 	if err := a.redactOrigins(ctx, gw, origins); err != nil {
 		return GlanceFields{}, errRedact
 	}
+	g := glance.Select(props, metrics, instances)
 	b := GlanceFields{Keys: toGlanceKeyBodies(g.Keys), Properties: make([]effectivePropertyBody, 0, len(g.Properties)), Metrics: toEffectiveMetricBodies(g.Metrics), Instances: toKeyInstancesBodies(g.Instances)}
 	for i := range g.Properties {
 		b.Properties = append(b.Properties, toEffectivePropertyBody(&g.Properties[i]))

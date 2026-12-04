@@ -179,7 +179,7 @@ Cause before arithmetic:
 - **At a glance** comes next, its values picked the way [a component's](#at-a-glance) are. The
   system's own starred values lead, under the system's name: a meeting platform's driver that
   stars a room's status and call state shows them on the room it fanned them out to. Then each
-  member with a starred value gets a card under the member's name, in the order the components
+  member filling a slot that holds a starred value gets a card under its name, in the order the components
   list below them; **Open** opens the member's panel, and on the page a value's **Show on
   Timeline** opens the member's Timeline (in a panel, **Open** is the way there). The cards are one
   read of the system, and re-read when the system's health is recomputed, not on each new value

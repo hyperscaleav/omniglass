@@ -52,20 +52,27 @@ func pick(at map[string]*place, order *[]string, key, lane string, o valueorigin
 		return
 	}
 	p, ok := at[key]
+	// An origin restricted from the caller names no driver: it sorts by its
+	// conduit's name, which the caller may see.
+	drv := o.Driver
+	if o.Restricted {
+		drv = o.Conduit
+	}
 	if !ok {
-		at[key] = &place{driver: o.Driver, star: o.Star, lane: lane, every: o.Every}
+		at[key] = &place{driver: drv, star: o.Star, lane: lane, every: o.Every}
 		*order = append(*order, key)
 		return
 	}
-	if o.Driver < p.driver || (o.Driver == p.driver && o.Star < p.star) {
-		p.driver, p.star = o.Driver, o.Star
+	if drv < p.driver || (drv == p.driver && o.Star < p.star) {
+		p.driver, p.star = drv, o.Star
 	}
 	if o.Every > 0 && (p.every == 0 || o.Every < p.every) {
 		p.every = o.Every
 	}
 }
 
-// Select is the owner's glance: every key some value of which its producing
+// Select is the owner's glance, read from origins already redacted for the
+// caller (a restricted one names its conduit and no driver or cadence): every key some value of which its producing
 // driver stars (a row's standing value, an observed reading, any observer's,
 // any instance's, any table row's), ordered by driver name then star, each
 // key once.

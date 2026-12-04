@@ -19,8 +19,8 @@ describe("glance", () => {
     expect(iv.has("call-state")).toBe(false);
   });
 
-  it("orders members as the Components section lists them, then the rest by name", () => {
-    const out = orderMembers([m("c", "zeta"), m("x", "beta"), m("a", "alpha"), m("y", "aardvark")], ["a", "c"]);
-    expect(out.map((x) => x.id)).toEqual(["a", "c", "y", "x"]);
+  it("orders members as the Components section lists its slot-filling ones, and leaves out the rest", () => {
+    const out = orderMembers([m("c", "zeta"), m("x", "beta"), m("a", "alpha")], ["a", "c", "b"]);
+    expect(out.map((x) => x.id)).toEqual(["a", "c"]);
   });
 });
