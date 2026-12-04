@@ -250,8 +250,7 @@ location grant creates can be commissioned to collect
 editing, retrying or running an endpoint stays on the component tier.
 
 A read through a location names only the systems its caller's own `system:read` admits, whatever
-grant shape admitted the location
-([ADR-2487](/architecture/decisions/adr-2487/)).
+grant shape admitted the location.
 A `self` location grant reads the location and no system placed in it, so its location health lists
 no system, while the health itself is still the location's own, over every system beneath it.
 
@@ -263,8 +262,7 @@ relation's own, over every row: a slot's `assigned` and `understaffed`, and a me
 `system_count`, read the same for everyone who may read the parent. A system's member alarms, events and log lines follow
 the same filter.
 
-Every field that names a row beside the one a read serves holds the same line
-([ADR-3040.2](/architecture/decisions/adr-3040-2/)):
+Every field that names a row beside the one a read serves holds the same line:
 a component's primary `system`, its `location` and its `parent`, a system's `location` and `parent`,
 a location's `parent`, a cascade band's owner, an alarm's location and a search hit's system each
 carry the row's name and id only where the caller's read on that row's tier admits it, and are absent
@@ -382,8 +380,7 @@ may only reach someone who could have read it.
 A **create** has no target yet, so the split is made on the row it is placed under, and a
 `:renderLabel` draft and a `:move` make it on the parent they name the same way, on every tier: a
 parent the caller cannot read answers the same 404 as a parent that does not exist, byte for byte
-([ADR-1343](/architecture/decisions/adr-1343/),
-[ADR-1964](/architecture/decisions/adr-1964/)).
+([ADR-1343](/architecture/decisions/adr-1343/)).
 The read set only picks the refusal; it never admits the write. Where the caller can read what it
 named, the 403 says what is wrong and what to do next rather than a bare `forbidden`:
 
@@ -403,15 +400,13 @@ serve a create form only. A rename form checks its name with the rename itself a
 which resolves the row being renamed in the rename's own scopes and writes nothing, so a grant on that
 row alone gets an answer even where it cannot read the row's placement. The
 availability behind it stays bucket-wide, a sibling the caller cannot read still taking the name,
-because the unique constraint it predicts does
-([ADR-3008](/architecture/decisions/adr-3008/)).
+because the unique constraint it predicts does.
 
 An endpoint create makes the same split on the component it names, through the same resolver: a
 component the caller cannot read answers the 422 a component that does not exist gets, word for word,
 and one it can read but may not attach an endpoint to is a 403 naming `endpoint:create` (#3022).
 
-The same holds for every write that names, or reaches through a relation, a row on another tier
-([ADR-3040](/architecture/decisions/adr-3040/)).
+The same holds for every write that names, or reaches through a relation, a row on another tier.
 A secret's or variable's owner resolves within the caller's read on the owner's tier, so an owner it
 cannot read is the 422 a missing owner gets. Removing, re-defaulting or unassigning a component a
 system already holds resolves it among the members or occupants the caller's `component:read` admits:
@@ -502,8 +497,7 @@ their own.
 A user's lifecycle is reversible until the end: `:disable` and `:enable`; the soft `DELETE` and
 `:undelete`, which archive the account (hidden, sign-in blocked) and bring it back, both gated by
 `user:archive`; and `:purge`, which removes it permanently, needs the soft delete first and
-`user:purge:admin`, and keeps the audit trail by the actor's name copied onto each row
-([ADR-2916](/architecture/decisions/adr-2916/)).
+`user:purge:admin`, and keeps the audit trail by the actor's name copied onto each row.
 **BREAKING (#2916):** `POST /users/{id}:archive` and `POST /users/{id}:restore` are deprecated
 aliases of `DELETE /users/{id}` and `POST /users/{id}:undelete`; they still work, and a later release
 retires them.

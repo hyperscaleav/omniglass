@@ -376,8 +376,7 @@ never a gap. A scale lab reconciles it hop by hop
 continuously (`internal/closedloop`), shown on
 [Platform health](/operator/platform-health/#with-a-simulator). Each read carries the simulator's
 `fleet_generation`, so a window across a change to the served fleet reads `restarted` rather than as
-loss
-([ADR-1895](/architecture/decisions/adr-1895/)).
+loss.
 
 The outpost tallies http, snmp and tcp reachability requests. Its held sessions and streams are
 not tallied, so their side of the bracket is the simulator's alone.
@@ -469,8 +468,7 @@ collector reads plausible but wrong data.
 A simulated PDU's outlet powers the components plugged into it (#2915). Which outlet feeds which
 component is the platform's own fact, a `power` [dependency](/architecture/commands/#the-hold-set-follows-dependency-edges) on the fed
 component naming the PDU and the outlet: the server's component list hands each simulated component
-the outlets its power dependencies name, so the simulator never holds a second copy of the wiring
-([ADR-2915](/architecture/decisions/adr-2915/)). In
+the outlets its power dependencies name, so the simulator never holds a second copy of the wiring. In
 the lab a standard's `feeds` declare it once and the seed records the dependencies
 ([the manifest format](/developer/lab-manifest/#the-manifest-format)); an operator who adds or removes a power
 dependency in the console rewires the simulation on the next pull.

@@ -55,8 +55,7 @@ users. Because a user is not part of any location or system tree, that grant is 
   **Purge** is `POST /users/{id}:purge` (`omniglass user delete`, `user undelete`, `user purge`).
   **BREAKING (#2916):** the released `POST /users/{id}:archive` and `POST /users/{id}:restore` are
   deprecated aliases of the first two; they still work, with the same permission, and a later release
-  retires them
-  ([ADR-2916](/architecture/decisions/adr-2916/)).
+  retires them.
 - With `user:reset-password`, the kebab on **another user's** blade holds **Reset password**: it
   opens an inline panel with a password field (the same **Generate** and inline policy check as the New
   user form) and sets a new password for that user without their current one. The reset **immediately

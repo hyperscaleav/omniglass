@@ -228,8 +228,7 @@ down (the backstop passed, or the outpost no longer publishes it), the fire take
 reading or sweep, its sustain already served. The server bounds the hold by its own record, the
 command's last delivery plus its type's `hold_seconds`, so an outpost gone silent mid-hold never holds
 an alarm past the backstop. Nothing else is held: a refusal beside the disruption (the device answered
-and refused), every other key, every other endpoint, and a clear
-([ADR-2927](/architecture/decisions/adr-2927/)).
+and refused), every other key, every other endpoint, and a clear.
 
 Only a **material** edit (key, criteria, selector, sustains) restarts a rule's streaks. Creating,
 enabling or materially editing a rule **primes** it from each selected series' newest sample, so
@@ -645,8 +644,7 @@ its decoders' "no signal", though their polls are not held (a `signal` edge hold
   [health carries its cause](/architecture/health/#health-carries-its-cause)).
 
 A planned disruption (a reboot, an outlet cycle) raises no alarm while its hold stands, the
-`port-link-down` alarm of the switch port its device is plugged into included
-([ADR-2927](/architecture/decisions/adr-2927/)),
+`port-link-down` alarm of the switch port its device is plugged into included,
 so it never roots one: correlation is for the outages nobody planned.
 
 ## Namespacing
