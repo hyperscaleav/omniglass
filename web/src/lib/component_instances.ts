@@ -8,7 +8,6 @@ import { api } from "../api/client";
 import type { KeyInstanceBody, KeyInstancesBody } from "../api/api.gen";
 import type { ChartSample } from "./chart";
 import { fmtClock, fmtTime } from "./format";
-import { formatValue } from "./value_format";
 
 export type ComponentKeyInstances = KeyInstancesBody;
 export type ComponentInstance = KeyInstanceBody;
@@ -44,16 +43,6 @@ export async function removeInstance(component: string, instance: string, reads?
   if (other) throw other.error;
 }
 
-// expiryWords is a table's expiry as a reader says it: "7 days", "1 day",
-// "36 hours", "90 minutes". Whole days when it is whole days, else whole
-// hours, else minutes.
-export function expiryWords(seconds: number): string {
-  const unit = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-  if (seconds >= 86400 && seconds % 86400 === 0) return unit(seconds / 86400, "day");
-  if (seconds >= 3600 && seconds % 3600 === 0) return unit(seconds / 3600, "hour");
-  return unit(Math.max(1, Math.round(seconds / 60)), "minute");
-}
-
 // whenWords is an instant on the row: its time of day when it is today, else
 // its day and time, so "since 14:02" reads short and an older one says the day.
 export function whenWords(iso: string, now: number): string {
@@ -70,20 +59,6 @@ export function missingWords(i: Pick<ComponentInstance, "presence" | "missing_si
   if (i.presence !== "missing") return "";
   const since = i.missing_since ? `Missing since ${whenWords(i.missing_since, now)}.` : "Missing.";
   return i.ends_at ? `${since} Leaves the list ${fmtTime(i.ends_at)} unless it returns.` : since;
-}
-
-// instanceValueText is how an instance's value reads in its row: a metric's
-// number through the shared formatter (a ratio as a percent), a property's
-// text as it is.
-export function instanceValueText(value: unknown, unit?: string): string {
-  if (value === null || value === undefined) return "";
-  return typeof value === "number" ? formatValue(value, unit).text : typeof value === "string" ? value : JSON.stringify(value);
-}
-
-// staleTables are a key's tables whose reads are failing: their rows are as
-// the last complete read left them, none made missing by the failure.
-export function staleTables(k: Pick<ComponentKeyInstances, "tables">) {
-  return (k.tables ?? []).filter((t) => !!t.stale_since);
 }
 
 // tableKeys are the keys a component's page lists by a table's instances: those
