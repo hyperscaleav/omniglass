@@ -33,8 +33,9 @@ that commits the agents' own config. Then work through the list for what it cann
    as fact, a `Limits today` bullet the slice lifts is deleted, and a limit it leaves that a reader
    would hit is a `Limits today` bullet linking its issue. If the build diverges from what a page
    says, the page is corrected **and** a [decision-log](/architecture/decisions/) entry (an ADR)
-   lands in the same PR, as its own file via `/record-decision`. Never append to `decisions.md`:
-   it holds no entries, and one file per entry is what keeps two PRs from conflicting (#1095). A
+   lands in the same PR, as its own file via `/record-decision`. Never append to `decisions.mdx`:
+   its index is generated from the files, and one file per entry is what keeps two PRs from
+   conflicting (#1095). A
    page that still states a lifted limit, or a plan as fact, is a red gate.
    Beyond status, **every operator surface the diff moves takes its guide in the same PR**. Grep
    the diff and walk the surfaces, mapping each to its home in the audience section of whoever

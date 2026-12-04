@@ -52,8 +52,8 @@ Not a vibe at each gate, a check:
 - **Pages describe what is built.** A slice writes what it ships into its page as fact, deletes any
   `Limits today` bullet it lifts, and records any divergence from what a page said in the
   [decision log](/architecture/decisions/), the ADR numbered by the slice's issue (a decision on issue
-  #NNNN is ADR-NNNN). Each ADR is a new file of its own, never an edit to the log page
-  ([the decision log is a fragment directory](/contributing/docs-with-everything/#the-decision-log-is-one-file-per-entry)).
+  #NNNN is ADR-NNNN). Each ADR is a new file of its own and renders as its own page, never an edit
+  to the log page ([the decision log is one file per entry](/contributing/docs-with-everything/#the-decision-log-is-one-file-per-entry)).
   A plan written as fact is a drift bug.
 - **The API cannot drift.** `make gen` regenerates the OpenAPI and the clients (the cobra CLI and the
   typed SPA client) from the Go; a non-empty diff fails the slice until committed.

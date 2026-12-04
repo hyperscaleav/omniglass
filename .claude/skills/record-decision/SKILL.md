@@ -7,14 +7,15 @@ description: "Use when recording an architecture decision (an ADR) in the decisi
 
 Every reversal, settled open question, divergence from a page's present-tense design, and
 vocabulary retirement gets one entry in the
-[decision log](../../../docs/src/content/docs/architecture/decisions.md), landed in the same PR
+[decision log](../../../docs/src/content/docs/architecture/decisions.mdx), landed in the same PR
 as the change it records. The log is append-only: entries are never edited away or deleted.
 
-**Each decision is its own file** under `docs/src/content/decisions/`. The page holds no
-entries: the docs build splices the index table and the entries in where `::decision-index`
-and `::decision-log` sit (`docs/src/plugins/fragments.mjs`), so two PRs recording decisions
-add two files and never conflict (#1095). Never write an entry or an index row into
-`decisions.md`; `TestLogsStayFragments` fails it.
+**Each decision is its own file** under `docs/src/content/decisions/`, and the docs build
+renders each as its own page, `/architecture/decisions/adr-NNNN/` (ADR-NNNN.2 at
+`adr-NNNN-2/`). The log page holds no decisions: its index table is generated from the files
+(`docs/src/lib/decisions.mjs`), so two PRs recording decisions add two files and never
+conflict (#1095, #3118). Never write an entry or an index row into `decisions.mdx`;
+`TestLogsStayFragments` fails it.
 
 ## Procedure
 
@@ -43,16 +44,19 @@ add two files and never conflict (#1095). Never write an entry or an index row i
    ```
 
    `refs` must include the issue the number came from (other issue and PR numbers may follow).
-   The frontmatter is the index row: `title` becomes the `### ADR-NNNN: <title>` heading
-   (and its `#adr-nnnn-...` anchor; a suffix's dot drops out, so ADR-NNNN.2 anchors as
-   `#adr-nnnn2-...`), `date`, `status` and `summary` its cells; the index lists the legacy
-   range and the issue numbers in number order. Values are a
-   double-quoted (JSON) string, a single-quoted string, or a bare word; a bare `|` in
-   `status` or `summary` is escaped for the table by the build. The body's `Date`, `Status`,
+   The frontmatter is the index row: `title` becomes the page title `ADR-NNNN: <title>`,
+   `date`, `status` and `summary` its cells and the head of its page; the index lists the
+   legacy range and the issue numbers in number order. Values are a double-quoted (JSON)
+   string, a single-quoted string, or a bare word, and may carry inline markdown (code spans,
+   links). The body's `Date`, `Status`,
    and `Pages` fields are required, and its `Date` must equal the frontmatter's. `Status` is
    one of `Proposed`, `Accepted`, `Resolved`, `Superseded`; a superseded entry stays in
-   place, its `status` reading `Superseded by [ADR-MMMM](#adr-mmmm-...)`. The body carries
-   no headings of its own.
+   place, its `status` reading `Superseded by [ADR-MMMM](/architecture/decisions/adr-MMMM/)`.
+   The body carries no headings of its own.
+
+   **Cite a decision by its number**: its page is `/architecture/decisions/adr-NNNN/`, and a
+   suffix takes a dash, `/architecture/decisions/adr-NNNN-2/`. A title can be reworded without
+   breaking a link; the docs build fails a link to a page it did not build.
 3. **Update the pages the decision touches.** Each page named in `Pages` carries the change
    inline: the page says what is true now, the log says why and when. A log entry with no
    page edit is half a decision. Amending an earlier decision edits that decision's own file
@@ -64,7 +68,7 @@ add two files and never conflict (#1095). Never write an entry or an index row i
 5. **Finish with the lint.** `go test ./internal/docslint/ -run 'TestDecisionsFormat|TestLogsStayFragments' -count=1`
    must be green: the frontmatter fields present, the number among the refs, Date and Status
    in the body, one file per number, suffixes running from .2, no entry written into the page.
-   `cd docs && pnpm build` renders it.
+   `cd docs && pnpm build` renders its page and checks every link to it.
 
 ## When two PRs both add a second decision to one issue
 
@@ -93,7 +97,8 @@ decisions lint names both. On the branch whose decision lands second:
   ```
 
 The tool rewrites mentions and file names in the dot form (`ADR-NNNN.2`, `adr-NNNN.2-<slug>.md`)
-and anchors in the dotless one (`#adr-NNNN2-`), and leaves the plain `ADR-NNNN` alone. Stage the
+and page links in the dashed one (`/architecture/decisions/adr-NNNN-2/`), and leaves the plain
+`ADR-NNNN` and its page alone. Stage the
 renamed file (`git add -A docs/src/content/decisions/`), review `git diff`, and run
 `go test ./internal/docslint/ -run TestDecisionsFormat -count=1`. It rewrites every mention of the
 number in the lines it touches, so write examples in prose with placeholders (`ADR-NNNN`), never a

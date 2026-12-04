@@ -25,10 +25,11 @@ Treat every change as portfolio-quality and externally visible.
    the same PR, and **a page describes only what is built** (ADR-3115): no status badge, no design
    fence, no plan written as if built; a current limit a reader would hit is a `Limits today` bullet
    linking its issue, deleted by the slice that lifts it. Log any divergence from a page in the
-   [decision log](docs/src/content/docs/architecture/decisions.md). Each ADR (and each
+   [decision log](docs/src/content/docs/architecture/decisions.mdx). Each ADR (and each
    adversarial-review anti-pattern) is **its own file** in a fragment directory
    (`docs/src/content/decisions/`), never an append to a shared page, so PRs never conflict on
-   them; an ADR takes the number of the issue it was decided under. There is no build log: the
+   them; an ADR takes the number of the issue it was decided under, renders as its own page
+   (`/architecture/decisions/adr-NNNN/`), and is cited by that page. There is no build log: the
    release notes carry what shipped. [docs/contributing/docs-with-everything.md](docs/src/content/docs/contributing/docs-with-everything.md).
 4. **Functional and pedagogical.** Omniglass is both a tool and a learning tool. Operator
    surfaces should also teach the concept they operate on, interactively, against real or
