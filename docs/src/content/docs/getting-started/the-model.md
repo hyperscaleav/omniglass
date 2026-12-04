@@ -10,7 +10,7 @@ Omniglass uses a small set of terms throughout the console and these docs. This 
 ## Your fleet
 
 - A **component** is one thing you manage: a display, a codec, a DSP, a switch, an app or a cloud service.
-- A **system** is a group of components that does one job together, such as an auditorium's AV system, a conference room's AV system or a building's security system. Health is reported for the whole system, because that is what your users feel.
+- A **system** is a group of components that does one job together, such as a lecture hall's AV system, a building's PA system, a hospital's nurse call system or a building's security system. Health is reported for the whole system, because that is what your users feel.
 - A **standard** is a repeatable design for a kind of system: for example, every small conference room's AV system has one display, one video bar and two microphones. It lists a **slot** for each part, how many components each slot needs, and what happens to the system's health if a slot falls short.
 - A **location** is where systems and components live, in a tree as deep as you need. You define the kinds of location you use, such as region, site and building.
 

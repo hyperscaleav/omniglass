@@ -53,8 +53,10 @@ as a room ("meeting room", "classroom", "the room works"): many systems are audi
 concert venues, campus networks or a building's security. Use varied, non-room examples.
 
 Name the whole system, never a slice of it. "An auditorium's sound system" reads as if it leaves out
-the auditorium's video. Write "an auditorium's AV system", "a conference room's AV system" or "a
-building's security system". A little repetition is clearer than subdividing systems.
+the auditorium's video. A little repetition is clearer than subdividing systems. The house set of
+examples, mixed so a reader sees more than AV: an auditorium's, a lecture hall's or a conference
+room's AV system; a building's PA system; a hospital's nurse call system; a building's security
+system.
 Location kinds are customer data: say "the kinds of location you define" or "such as region, site
 and building", never wording keyed on room or campus.
 

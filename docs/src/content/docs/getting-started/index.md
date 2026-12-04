@@ -17,7 +17,7 @@ Most monitoring tools were built for servers. Integrated systems differ in three
 
 - **You usually cannot install software on the device.** Most devices are firmware appliances. Omniglass reaches each device from the outside, from an [outpost](/concepts/collection/outposts/) on your network, over whatever the device offers: SNMP, a web API, SSH, Telnet, or raw TCP or UDP.
 - **There is no common interface.** Each vendor, and often each product, has its own protocol and its own names for the same reading. A driver for each product turns its readings into common signals, so a display from one vendor reads like a display from another.
-- **What matters is the system, and you have many.** Omniglass groups devices into systems, such as an auditorium's AV system or a building's security system, and shows the health of each system and of each location they are in.
+- **What matters is the system, and you have many.** Omniglass groups devices into systems, such as an auditorium's AV system, a building's PA system or a hospital's nurse call system, and shows the health of each system and of each location they are in.
 
 A system's design says which devices it needs. Losing a required device is an outage. Losing a redundant one, such as a backup microphone, leaves the system degraded but working:
 
