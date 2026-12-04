@@ -40,7 +40,9 @@ cascade.
   [default window](/concepts/rules/calculations/#the-default-window) a calc rule's fold reads when its
   input names `window: default`, `{"window": "month", "zone": "America/Denver"}`. Its write is checked
   as a window (a 422 when it is not one, or when it is not `json`), and every rule reading the default is
-  re-marked in the write's transaction. It resolves per owner down this same cascade; a system owner
+  re-marked in the write's transaction. A platform `calc-window`, or its delete, that leaves the default
+  past what a rule reading it can read is refused (a 422 naming the rule); that refusal is best effort,
+  and the rule's computation is the guarantee. It resolves per owner down this same cascade; a system owner
   resolves from its own system and location. With none bound, the default is `last_30d`.
 
 <SchemaTable

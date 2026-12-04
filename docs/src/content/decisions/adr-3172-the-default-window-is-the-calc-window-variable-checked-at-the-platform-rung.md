@@ -18,8 +18,10 @@ refs: [3172, 3103]
      component binding is not checked at its write: which rules read it is which owners they select
      under that rung, a selector walk per rule for a refusal that a lower retention or a selector edit
      could invalidate a moment later anyway. A computation that resolves a window past its fold's tier
-     records it as the rule's error on that owner, naming where the window came from, and writes no
-     value.
+     records it as the rule's error on that owner, naming the rung the window came from (by kind, not
+     by name, since the state's reader may not open that location or system), and writes no value.
+     The write-time refusals are best effort (a rule written during a platform write does not see it;
+     no lock is taken for that race); the computation's check is the guarantee.
 - **Context:** Ruling 1 on #3103 made the default window a platform variable overridable through the
   variable cascade. Checking every rung at its write was the rejected alternative: it costs a selector
   walk per rule per write and still needs the compute-time check, since a rule written concurrently

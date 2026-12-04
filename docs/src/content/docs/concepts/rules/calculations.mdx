@@ -249,7 +249,11 @@ location's, then the platform's. With none bound anywhere, the default is the bu
 
 - **Resolved at compute time.** Each computation resolves the default for the owner, and the state
   records the span of the window it resolved to (`window_start`, `window_end`), so a figure still says
-  exactly what it covers. The rule stores `default`, not the window.
+  exactly what it covers. The rule stores `default`, not the window. A fold over the default is due
+  again a minute on whatever its window (a `previous(...)` one included), so a change that moves which
+  binding an owner resolves without writing the variable (the owner joins another system, moves to
+  another location or under another parent, or a binding goes with its deleted owner) reaches the
+  figure within a minute.
 - **A write re-marks.** Creating, changing or deleting a `calc-window` at any rung marks every enabled
   rule reading the default on every owner it selects, in the variable write's transaction, so its next
   computation reads the new window without waiting for a sample or the minute's refresh.
@@ -260,10 +264,16 @@ location's, then the platform's. With none bound anywhere, the default is the bu
   window every owner without its own binding reads): `time_in_state over year reaches 367 days; property
   transitions are kept 90 days (retention.property_days); the window is the default, from the
   platform's calc-window`. A platform `calc-window` that a rule reading the
-  default could not read over its fold's tier is refused at the variable write, naming the rule. A
-  binding at a lower rung is not refused at its write (which rules read it depends on which owners they
-  select under it); a computation that resolves a window past its fold's tier records it as the rule's
-  error on that owner instead, naming where the window came from.
+  default could not read over its fold's tier is refused at the variable write (a 422 naming the rule),
+  and so is deleting the platform's `calc-window` when the `last_30d` fallback it leaves is past such a
+  rule's tier. A binding at a lower rung is not refused at its write (which rules read it depends on
+  which owners they select under it).
+- **The guarantee is the computation.** Every computation checks the window it resolved against its
+  fold's tier, and one that reaches past it records the rule's error on that owner and writes no value,
+  naming the rung the window came from (`a location's calc-window`, never the location: a reader of the
+  rule's state may not be able to open it). The refusals at write are best effort: a rule written while
+  a platform `calc-window` is being written does not see that write, and a retention lowered later is
+  not refused at all; the computation catches both.
 
 ### System rules
 
@@ -358,7 +368,7 @@ pins a rule version is a later additive widening.
 - **Windowed inputs are partial.** A window cannot read a sample's outcome (a lost probe) or `rate`, cannot sit on a system rule, has no console field, and has no cap derived from the key's cadence or a backtest. Tracked in [#1143](https://github.com/hyperscaleav/omniglass/issues/1143).
 - **A system rule cannot alarm.** Event rules judge component samples only, so a system rule's calculated value cannot raise an alarm. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002).
 - **Few calc expressions.** A calc rule has no per-input filters and no `worst` fold. Tracked in [#1023](https://github.com/hyperscaleav/omniglass/issues/1023).
-- **Folds are partial.** The one fold is `time_in_state` on a property, over its transitions (so its reach is bounded by property retention, with no hourly rollup yet); there are no metric folds, no fold on a system rule or over a system's own key, no standard rung for the default window, and the state records the first fold input's span only. Tracked under [#3103](https://github.com/hyperscaleav/omniglass/issues/3103).
+- **Folds are partial.** The one fold is `time_in_state` on a property, over its transitions (so its reach is bounded by property retention, with no hourly rollup yet); there are no metric folds, no fold on a system rule or over a system's own key, no standard rung for the default window, and the state records the first fold input's span only. A `calc-window` written at a location, system or component marks every rule reading the default on every owner it selects, not only the owners under that binding. Tracked under [#3103](https://github.com/hyperscaleav/omniglass/issues/3103).
 
 ## Reading an output period over period
 
