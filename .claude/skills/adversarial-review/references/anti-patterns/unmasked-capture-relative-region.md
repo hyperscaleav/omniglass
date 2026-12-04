@@ -9,4 +9,4 @@ computation to a component any `screenshots:` sidecar path renders, with no matc
 `mask:` selector in that page's entry. Fix: a stable hook (`data-testid`) on the moving
 region and a mask line in the sidecar that paints a box the text cannot resize (see
 `text-sized-mask` below), per the entity blade's declared-box since-line mask
-(docs/src/content/shots/operator/entities.yaml).
+(docs/src/content/shots/user-guide/fleet-setup/entities.yaml).

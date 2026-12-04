@@ -1,0 +1,165 @@
+---
+title: Variables and secrets
+description: "How operator-set values are built: variables and secrets as cascaded cells, secrets sealed at rest behind an audited reveal, and declared values as rows in the property series."
+sidebar:
+  order: 503
+---
+
+import SchemaTable from '../../../../components/SchemaTable.astro';
+
+Three kinds of value are **set** by an operator rather than collected. They share the
+[cascade](/concepts/values/cascade/), but differ in what they are keyed by and what lifecycle they
+carry:
+
+| | **variable** | **secret** | **declared value** |
+|---|---|---|---|
+| what it is | a free named value | a credential, encrypted at rest | the state a component or system should hold |
+| keyed by | its own name | its own name, shaped by a `secret_type` | a canonical [property type](/concepts/telemetry/properties/#the-two-catalogs) |
+| resolves | down the cascade | down the cascade, no system band | on one owner, over its classifier's default |
+| has an observed side | no | its validity, never its value | yes: what the device reports |
+| example | `poll-interval = 30`, a base URL | an `snmp-community`, a `basic-auth` | `video-input = hdmi1` |
+
+To operate them, see [variables](/admin-guide/values/variables/), [secrets](/admin-guide/values/secrets/) and
+[properties](/admin-guide/catalog/properties/).
+
+## variable: a free cascaded value
+
+A **variable** is a named value set at one level of the fleet and inherited below it: anything
+spliced into behavior that is not a device signal and has no lifecycle. It is owned on the exclusive
+arc at `platform`, a location, a system or a component, and resolves by scalar shadow down the
+cascade.
+
+- **The name is the operator's own**, with no catalog behind it, on the ordinary entity name rule
+  (`newtron-ssh`, never `newtron.ssh`) and unique per owner. A **label** rides beside it for a person
+  to read; the cascade resolves by name alone.
+- **The type is inline**: a `value_type` of `string`, `int`, `float`, `bool` or `json`, stored as
+  jsonb and checked against the type on write.
+- **Operators write, admins delete**: `variable:create,update` sits on the operator role, `delete` on
+  admin and owner. A write at the `platform` rung also needs `platform:<action>`.
+
+<SchemaTable
+  table="variable"
+  notes={{
+    value_type: 'string, int, float, bool or json; the value is validated against it',
+    owner_kind: 'platform, location, system or component',
+    label: 'The friendly string a person reads; null falls back to the name, verbatim',
+  }}
+/>
+
+## secret: an encrypted cascaded value
+
+A **secret** is an encrypted credential set at one level of the fleet and inherited below it
+([ADR-0017](/developer/architecture/decisions/adr-0017/)).
+It is its own primitive, stored sealed and read back only through a masked, audited path, never a
+sensitivity flag on an ordinary value. It is owned at `platform`, a location or a component: a
+secret authenticates a session with the device itself, so it has no system band. Shared versus
+per-device is just where it is owned.
+
+**Shape is a `secret_type`**: a per-field list of `{name, type, secret, origin}`, so a password field
+is sealed while a username beside it stays plaintext, and `origin` says whether the operator or the
+lifecycle fills it. `default_admin_sensitive` seeds the create form: a device type (`snmp-community`,
+`basic-auth`) defaults to operational, a platform integration type (`oauth2-client`) to
+admin-sensitive.
+
+**Sealed at rest.** Each secret field is sealed with AES-256-GCM under its own data key, wrapped by
+the **encryption key** and stored as a `{ciphertext, nonce, wrapped_dek, key_id}` envelope, with
+`(owner, name, field)` bound as additional data so a ciphertext cannot be lifted into another row.
+The key comes from `OMNIGLASS_ENCRYPTION_KEY`, from `OMNIGLASS_ENCRYPTION_KEY_FILE`, or from a
+warned fallback under `OMNIGLASS_DATA_DIR`, behind a seam a KMS can later fill. The old names
+(`OMNIGLASS_SECRET_KEY` and its `_FILE`) are still read, with a warning, when neither new name is set
+([ADR-0558](/developer/architecture/decisions/adr-0558/)).
+
+**Masked everywhere but an audited decrypt.** Every read masks a secret field (`••••••`). Reading
+the plaintext is `secret:reveal`, as an on-screen `:reveal` or a clipboard `:copy`, each recorded on
+the [audit log](/concepts/access/audit/) under its own verb. Naming a secret where it will be used (an
+endpoint's input, a notification target, the mail relay) takes `secret:bind` on it
+([identity and access](/concepts/access/identity-access/)).
+
+**Two axes decide who reaches a secret**
+([ADR-0025](/developer/architecture/decisions/adr-0025/)).
+Placement scope gives locality: a field tech scoped to Singapore works the device secrets under
+Singapore, not one owned at `platform`. The per-secret `admin_sensitive` flag gives same-scope
+sensitivity: when set, every action on that secret lifts to the `:admin` tier.
+
+- `secret` is a sensitive resource off the bare read floor: a viewer reads none, an operator holds a
+  scoped `secret:read,reveal,bind,create,update`, and `admin` holds `secret:>`, which reaches the
+  `:admin` tier.
+- The `/secrets` directory is scope-filtered and hides admin-sensitive rows from a caller without the
+  admin tier; revealing, updating or deleting one without it is the non-disclosing 404.
+- Creating an admin-sensitive secret needs `secret:create:admin`. Delete stays with admin and owner.
+
+**A platform secret may come from the environment**
+([ADR-2223.2](/developer/architecture/decisions/adr-2223-2/)).
+`OMNIGLASS_SECRET__<NAME>` declares a `platform` secret named `<name>` (lowercased, each `_` a `-`),
+its value one JSON object `{"type": "<secret type>", "fields": {...}}`. The boot checks it against
+the `secret_type` catalog as a create would and fails naming the variable, never quoting the value,
+when it does not fit or collides with a stored platform secret. It is held in memory only: never
+sealed, stored or audited, and changed by a restart. The directory lists it with `source: env` and no
+fields, and a write to it is a 409 naming the variable to change instead.
+
+<SchemaTable
+  table="secret"
+  notes={{
+    owner_kind: 'platform, location or component; never system',
+    secret_type: 'The shape this secret instantiates',
+    admin_sensitive: 'Lifts every action on this secret to the admin tier',
+    value: 'Secret fields as sealed envelopes; plaintext fields as they are',
+    label: 'The friendly string a person reads; null falls back to the name, verbatim',
+  }}
+/>
+
+<SchemaTable
+  table="secret_type"
+  notes={{
+    schema: 'The per-field shape: {name, type, secret, origin}',
+    default_admin_sensitive: 'The admin_sensitive default a create form starts from',
+  }}
+/>
+
+## Declared values: device state, keyed to a signal
+
+A **declared value** is the state an operator says a component or system should hold. It is the
+declared side of a canonical signal: `video-input` is one key with two sides, the **observed** value
+the device reports and the **declared** value an operator sets, and their gap is **drift**.
+
+A declared value is a row in the property series itself, `provenance = 'declared'`
+([ADR-0079](/developer/architecture/decisions/adr-0079/)):
+an edit appends, an unset appends a tombstone, and the current value is the latest row
+([properties](/concepts/telemetry/properties/#declared-an-operators-assertion-as-a-series-row)). It
+resolves on one owner, over the default its classifier's contract declares
+([declared properties](/concepts/fleet/core-entities/#declared-properties-the-classifier-contracts-and-the-declared-rows)),
+and is written with `PUT /{components,systems,locations}/{name}/properties/{property}`. Each piece
+has one home:
+
+| Piece | Lives in |
+|---|---|
+| the signal: name and value domain | the `property_type` catalog |
+| how a class of component reads and writes it | the **driver**: an emit reads it, a command binding writes it |
+| the declared value | a `declared` row in the `property` series |
+| the observed value | `observed` rows in the same series |
+| drift | computed on read, never stored |
+
+The driver is the source of truth for whether a signal is settable on a class of component: it
+must both read it and bind a command that writes it. A driver brings no keys of its own; it references
+registered ones.
+
+### Drift and reconcile
+
+Drift is computed on every properties read: each row carries **want** (the declared value, or the
+contract default), **told** (the last command's intended value) and **is** (the observed value), and
+`drift` is true when an observed instance disagrees with want
+([reconciliation](/concepts/telemetry/properties/#reconciliation-want-told-is)). Nothing acts on drift.
+
+## Storage
+
+`variable` and `secret` are separate tables, since a secret carries sealing and a masked read path a
+variable does not; both own on the exclusive arc and are keyed for the cascade by name. A declared
+value has no table of its own: it is a [`property`](/concepts/telemetry/properties/#the-sample-tables)
+row. The physical layout is on [storage](/developer/architecture/storage/).
+
+## Limits today
+
+- **Variables in text.** The `$var:<name>` and `$sec:<name>.<field>` token parser exists (`internal/secret`), but no consumer splices a token, so a variable or secret cannot be written into an endpoint input, a driver argument or a property value. A property value cannot hold a source reference rather than a literal. Tracked in [#296](https://github.com/hyperscaleav/omniglass/issues/296).
+- **No secret lifecycle.** A secret is not refreshed, rotated or expired, and failed authentications do not mark it unhealthy; an operator rotates it by hand. Tracked in [#2615](https://github.com/hyperscaleav/omniglass/issues/2615) and [#1119](https://github.com/hyperscaleav/omniglass/issues/1119).
+- **Drift is advisory.** A declared value has no reconcile policy: drift is computed and shown, and nothing raises an alarm or re-issues the command. Tracked in [#1248](https://github.com/hyperscaleav/omniglass/issues/1248).
+- **Declared values resolve on one owner.** A declared value is read on the owner that holds it over its default, not down the cascade, and there is no `file` data type. Tracked in [#1255](https://github.com/hyperscaleav/omniglass/issues/1255) and [#242](https://github.com/hyperscaleav/omniglass/issues/242).

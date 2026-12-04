@@ -6,7 +6,7 @@ summary: "POST /locations (and its batch create and the template plan) resolves 
 refs: [1343, 627, 1328, 1964]
 ---
 
-- **Date:** 2026-11-23 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/#the-three-way-status-split)
+- **Date:** 2026-11-23 | **Status:** Accepted | **Pages:** [identity and access](/concepts/access/identity-access/#the-three-way-status-split)
 - **Decision:** (#1343)
   1. **The parent's refusal follows the three-way split.** A location create resolves its parent
      within the caller's `location:create` scope, with ambiguity judged inside that scope, as

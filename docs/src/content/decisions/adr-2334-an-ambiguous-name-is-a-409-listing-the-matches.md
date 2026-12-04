@@ -6,7 +6,7 @@ summary: "A name that more than one visible row answers to is a 409 Conflict on 
 refs: [2334, 1134, 2269]
 ---
 
-- **Date:** 2026-11-23 | **Status:** Accepted | **Pages:** [CLI](/developer/cli/)
+- **Date:** 2026-11-23 | **Status:** Accepted | **Pages:** [CLI](/developer/integration/cli/)
 - **Decision:** (#2334, reversing item 1 of ADR-1134.)
   1. **Ambiguous is 409, absent is 404.** A bare name that two or more rows the caller can see answer
      to is a 409; a name no visible row answers to is a 404. An operator copying a name from a list

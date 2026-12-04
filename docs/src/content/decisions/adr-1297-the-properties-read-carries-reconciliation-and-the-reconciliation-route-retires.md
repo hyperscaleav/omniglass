@@ -6,7 +6,7 @@ summary: "An owner's properties read (`GET /{components,systems,locations}/{name
 refs: [1297]
 ---
 
-- **Date:** 2026-10-28 | **Status:** Accepted | **Pages:** [metrics and properties](/architecture/properties/#reconciliation-want-told-is), [API](/architecture/api/), [config and credentials](/architecture/variables/), [views](/architecture/views/)
+- **Date:** 2026-10-28 | **Status:** Accepted | **Pages:** [metrics and properties](/concepts/telemetry/properties/#reconciliation-want-told-is), [API](/developer/architecture/api/), [config and credentials](/concepts/values/variables/), [views](/developer/architecture/views/)
 - **Decision:** One storage read answers "what are this owner's properties and where does each
   stand": the reconciliation resolver folds into the properties pivot, and the component and system
   properties routes, the CLI and the console consume it. A row is the union of the declared cascade,

@@ -5,7 +5,7 @@ status: "Superseded"
 summary: "A healthy dot on the fleet canvas wears its system's identity hue (the `.og-system-dot` OKLCH recipe over `hueFor`); incomplete, degraded and outage dots wear the semantic verdict colours; an unnarrowed verdict wears `--og-unknown`. Healthy is the wallpaper and the wallpaper is identity, so failures are the only status-coloured pixels. Diverges from the prototype, which had no per-system hue"
 ---
 
-- **Date:** 2026-08-15 | **Status:** Superseded (2026-08-16, by the amendment below) | **Pages:** [ui](/architecture/ui/), [health](/architecture/health/)
+- **Date:** 2026-08-15 | **Status:** Superseded (2026-08-16, by the amendment below) | **Pages:** [ui](/developer/architecture/ui/), [health](/concepts/health-and-alarms/health/)
 - **Amendment (2026-08-16):** reversed for operator clarity, on the architect's review of the
   shipped canvas against the design it was built from. A dot's colour is its component's
   verdict and nothing else (one channel, one meaning; a healthy dot is green), and the

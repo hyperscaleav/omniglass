@@ -6,8 +6,8 @@ summary: "POST /assistant/conversations/{name}:run runs omnibot on the server ov
 refs: [2121, 2113, 2120, 1166, 1167, 2126]
 ---
 
-- **Date:** 2026-11-17 | **Status:** Accepted | **Pages:** [AI](/architecture/ai/), [API](/architecture/api/), [connect an agent](/developer/agents/#running-omnibot-on-the-server)
-- **Decision:** (#2121, on the loop's pause, #2120, and the conversations of [ADR-2113](/architecture/decisions/adr-2113/).)
+- **Date:** 2026-11-17 | **Status:** Accepted | **Pages:** [AI](/developer/architecture/ai/), [API](/developer/architecture/api/), [connect an agent](/developer/integration/agents/#running-omnibot-on-the-server)
+- **Decision:** (#2121, on the loop's pause, #2120, and the conversations of [ADR-2113](/developer/architecture/decisions/adr-2113/).)
   1. **The wire is AG-UI.** `{name}:run` takes an AG-UI run input and answers `text/event-stream`,
      the run narrated as AG-UI events. The conversation is the thread, and the stored transcript is
      the conversation: of the messages a client sends, only the last user message is read, as the
@@ -19,7 +19,7 @@ refs: [2121, 2113, 2120, 1166, 1167, 2126]
      person, and the model never holds a credential.
   3. **An ask is an interrupt.** A call the policy asks about ends the run with an interrupt naming
      the call; the run's messages and the waiting call are kept with the transcript
-     ([ADR-2113.2](/architecture/decisions/adr-2113-2/)).
+     ([ADR-2113.2](/developer/architecture/decisions/adr-2113-2/)).
      A later run whose `resume` names that interrupt answers it: approved runs the call, anything else
      declines it. A resume naming no waiting call, or a prompt while one waits, is a 409.
      Before any tool runs, the run claims the conversation; a second run, two resumes of one waiting

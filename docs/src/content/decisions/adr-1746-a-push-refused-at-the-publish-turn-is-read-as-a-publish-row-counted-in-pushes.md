@@ -6,8 +6,8 @@ summary: "Accepted: the push lane's publisher reports every turn it grants or re
 refs: [1746, 1696, 1641, 1628, 1623]
 ---
 
-- **Date:** 2026-11-11 | **Status:** Accepted | **Pages:** [messaging](/architecture/messaging/#accounting-every-item-the-loss-ratio), [lab](/developer/lab-measuring/#reading-the-push-lanes-turn), [platform health](/operator/platform-health/#ingest)
-- **Decision:** (#1746, under #1623, extending [ADR-1696](/architecture/decisions/adr-1696/).)
+- **Date:** 2026-11-11 | **Status:** Accepted | **Pages:** [messaging](/developer/architecture/messaging/#accounting-every-item-the-loss-ratio), [lab](/developer/contributing/lab/measuring/#reading-the-push-lanes-turn), [platform health](/user-guide/platform/platform-health/#ingest)
+- **Decision:** (#1746, under #1623, extending [ADR-1696](/developer/architecture/decisions/adr-1696/).)
   1. **The publisher reports each turn.** `delivery.Publisher` hands an observer every turn as it
      ends: how long the caller waited and whether the wait ran out. The bus server's pipeline
      metrics fold them into the window: `push-lane-publish-count`, `push-lane-refusal-count`, and

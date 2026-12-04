@@ -1,0 +1,31 @@
+---
+title: Overview
+description: "A working omniglass on Docker with a simulated fleet: what it runs and with which privilege, its flags, the scale lab, and what to do when it will not start."
+sidebar:
+  order: 210
+---
+
+A **lab** is a working omniglass on your own machine, brought up by one command, to learn on. It
+runs the real server and console, its own Postgres, and an edge outpost per site, each running the
+simulator in its own process, serving a world of simulated components and collecting from them for
+real. A bare `omniglass lab run` seeds the one simulated world
+([ADR-2863](/developer/architecture/decisions/adr-2863/)):
+the `corporate` scenario at 20 systems, three sites, with the [training scene](/developer/contributing/lab/scale/#scenes-the-training-scene)
+layered on, so it holds the people, rules and faults to find that a learner's lab carries. Break a
+component on purpose and watch the platform notice. The only thing it needs is Docker, on Linux,
+macOS or Windows.
+
+Your first session in a lab (bringing it up and breaking a device in the console) is
+[your first ten minutes](/getting-started/first-ten-minutes/). The rest is split by task:
+
+- [Running a lab](/developer/contributing/lab/running/): what bringing it up does and what "ready" checks, what the
+  learner's lab holds, the faults planted in it, how to stop it, what a lab runs and with which
+  privilege, its flags, and what to do when it will not start.
+- [Scale labs](/developer/contributing/lab/scale/): the scenario manifests, the training scene, which fleet each
+  level measures, and how big a lab your machine can run.
+- [Measuring a scale lab](/developer/contributing/lab/measuring/): the measure table, the delivery table, the perf
+  baseline, per-driver cost, sampling over time and the soak run.
+- [Scenario manifests and sizing](/developer/contributing/lab/manifest/): the manifest format, the world file, the
+  simulator's clock, and how a size is split into sites.
+
+<script is:inline set:html={"(function () { var pages = {\"when-the-lab-is-ready\":\"lab-running\",\"what-the-learners-lab-holds\":\"lab-running\",\"planted-faults\":\"lab-running\",\"stopping-it-and-your-data\":\"lab-running\",\"checking-that-the-lab-is-whole\":\"lab-running\",\"what-runs-with-which-privilege\":\"lab-running\",\"safety-rails\":\"lab-running\",\"flags\":\"lab-running\",\"why-docker-is-required\":\"lab-running\",\"when-it-will-not-start\":\"lab-running\",\"the-console-fast-loop\":\"lab-running\",\"scale-lab-scenarios\":\"lab-scale\",\"scenes-the-training-scene\":\"lab-scale\",\"which-fleet-each-level-measures\":\"lab-scale\",\"how-big-a-lab-your-machine-can-run\":\"lab-scale\",\"measuring-a-scale-lab\":\"lab-measuring\",\"every-request-reached-its-endpoint-and-was-answered\":\"lab-measuring\",\"reading-the-delivery-table\":\"lab-measuring\",\"reading-the-push-lanes-turn\":\"lab-measuring\",\"checking-against-the-baseline\":\"lab-measuring\",\"measuring-each-drivers-cost\":\"lab-measuring\",\"sampling-a-scale-lab-over-time\":\"lab-measuring\",\"a-soak-run\":\"lab-measuring\",\"the-manifest-format\":\"lab-manifest\",\"the-world-file\":\"lab-manifest\",\"setting-the-simulators-clock\":\"lab-manifest\",\"how-many-sites\":\"lab-manifest\",\"how-a-size-is-split\":\"lab-manifest\"}; var hash; try { hash = decodeURIComponent(location.hash.slice(1)); } catch (e) { return; } if (Object.prototype.hasOwnProperty.call(pages, hash)) location.replace('/developer/' + pages[hash] + '/#' + hash); })();"} />

@@ -6,7 +6,7 @@ summary: "Accepted: the simulated UCC platform answers the room list, dashboard,
 refs: [2865, 2790, 1282, 2877, 3063]
 ---
 
-- **Date:** 2026-12-03 | **Status:** Accepted | **Pages:** [simulation](/architecture/simulation/), [drivers](/admin/drivers/#paged-lists), [metrics and properties](/architecture/properties/), [the driver spec](/developer/driver-spec/)
+- **Date:** 2026-12-03 | **Status:** Accepted | **Pages:** [simulation](/concepts/collection/simulation/), [drivers](/admin-guide/catalog/drivers/#paged-lists), [metrics and properties](/concepts/telemetry/properties/), [the driver spec](/developer/integration/driver-spec/)
 - **Decision:**
   1. **The reference is committed.** The vendor reference's example bodies for each surface the
      platform mirrors sit beside the family (`sim/component/uccplatform/reference/`), translated into our

@@ -5,11 +5,11 @@ status: "Accepted"
 summary: "`words` joins the closed FuncMap (a run of `-` or `_` becomes one space, an edge run is dropped, everything else untouched), which is what finally lets a rule turn a kebab NAME into words: `title` alone leaves the separator standing, so the acronym dictionary of ADR-0099 could not be reached from a name by any spelling. Adding a function is a THREE-place act (FuncMap, AST allowlist, `FuncNames`) and the published set is now walked by a test rather than described. **Amended (#701):** it is ONE place; all three derive from a single declaration and the docs table is a fourth reader of it, so a function in the FuncMap the grammar refuses is unwritable rather than tested for. The global LOCATION rule ships as `{{title (words .Name)}}`, reversing the seed's own argument on its restatement half only: a restatement that RE-CASES and runs the operator's dictionary produces a string the read ladder's fallback cannot, where an echo could not, and the constant half (\"Room\" for every room) is still refused. The ladder's last rung stays verbatim, since this renders and STORES a label rather than prettifying on read; the estate keeps only the pins that say something a name cannot, nine at the time and **seven** after ADR-0103's reversal named the two floors for their designations"
 ---
 
-- **Date:** 2026-08-11 | **Status:** Accepted | **Pages:** [core entities](/architecture/core-entities/),
-  [find things in your estate](/operator/fleet/#finding-one-thing), [location types](/admin/location-types/)
+- **Date:** 2026-08-11 | **Status:** Accepted | **Pages:** [core entities](/concepts/fleet/core-entities/),
+  [find things in your estate](/user-guide/basics/fleet/#finding-one-thing), [location types](/admin-guide/catalog/location-types/)
 - **Context:** epic [#657](https://github.com/hyperscaleav/omniglass/issues/657) shipped a label engine
-  ([ADR-0098](/architecture/decisions/adr-0098/)) and an operator-owned
-  acronym dictionary ([ADR-0099](/architecture/decisions/adr-0099/))
+  ([ADR-0098](/developer/architecture/decisions/adr-0098/)) and an operator-owned
+  acronym dictionary ([ADR-0099](/developer/architecture/decisions/adr-0099/))
   that nothing could reach. `title` upper-cases each word and leaves the SEPARATOR standing, so
   `{{title .Name}}` renders `north-wing` as "North-Wing"; the closed FuncMap's other three run the
   other way (`slug`) or ignore word boundaries entirely (`upper`, `lower`). There was therefore no rule
@@ -48,8 +48,8 @@ summary: "`words` joins the closed FuncMap (a run of `-` or `_` becomes one spac
   [#613](https://github.com/hyperscaleav/omniglass/issues/613)'s, corrected the same day for having the
   same confusion in it.
 - **Consequence (the upgrade is not automatic, and says so):** a shipped rule change restamps nothing by
-  itself ([ADR-0100](/architecture/decisions/adr-0100/),
-  [ADR-0102](/architecture/decisions/adr-0102/)):
+  itself ([ADR-0100](/developer/architecture/decisions/adr-0100/),
+  [ADR-0102](/developer/architecture/decisions/adr-0102/)):
   the blast radius is the whole estate, so it waits for the verb. A new estate gets a rendered label at
   create; an existing one keeps its raw kebab locations until an operator runs
   `/locations:recomputeLabels`, and the operator docs say that plainly rather than implying a release

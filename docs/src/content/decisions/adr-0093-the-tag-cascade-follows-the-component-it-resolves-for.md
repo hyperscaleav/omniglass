@@ -1,12 +1,12 @@
 ---
 title: "The tag cascade follows the component it resolves for"
 date: 2026-08-09
-status: "Folded into [Tags](/architecture/tags/)"
+status: "Folded into [Tags](/concepts/values/tags/)"
 summary: "Effective tags are scoped by the component the cascade resolves FOR, not per band: a caller who can read the component sees every value that cascades onto it, including from systems and locations it could not list directly; the `?system=` seed is a filter over that answer, never a widening of it"
 ---
 
-- **Date:** 2026-08-09 | **Status:** Folded into [Tags](/architecture/tags/) | **Pages:** [tags](/architecture/tags/),
-  [identity and access](/architecture/identity-access/)
+- **Date:** 2026-08-09 | **Status:** Folded into [Tags](/concepts/values/tags/) | **Pages:** [tags](/concepts/values/tags/),
+  [identity and access](/concepts/access/identity-access/)
 - **Decision:** Effective tags are authorized by the **component the cascade resolves for**, and by
   nothing else. A caller who can read that component sees every value that cascades onto it,
   including values owned by a system or a location the caller could not have listed directly. The
@@ -35,7 +35,7 @@ summary: "Effective tags are scoped by the component the cascade resolves FOR, n
 - **Amended (#3040):** `?system=` now resolves within the caller's `system:read`, so a system it
   cannot read resolves the empty band one that does not exist does; the values that cascade onto the
   component, the primary seed and the ancestor walk are unchanged
-  ([ADR-3040](/architecture/decisions/adr-3040/)).
+  ([ADR-3040](/developer/architecture/decisions/adr-3040/)).
 - **Amended (#3040):** a band whose owner the caller cannot read on that owner's tier still
   carries its value, without `owner_id` or `owner_name`
-  ([ADR-3040.2](/architecture/decisions/adr-3040-2/)).
+  ([ADR-3040.2](/developer/architecture/decisions/adr-3040-2/)).

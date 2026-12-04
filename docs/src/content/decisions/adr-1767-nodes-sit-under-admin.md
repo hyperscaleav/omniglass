@@ -6,7 +6,7 @@ summary: "The Nodes sidebar entry moves from the top level into the Admin group,
 refs: [1767, 1644, 798]
 ---
 
-- **Date:** 2026-11-11 | **Status:** Accepted | **Pages:** [ui](/architecture/ui/)
+- **Date:** 2026-11-11 | **Status:** Accepted | **Pages:** [ui](/developer/architecture/ui/)
 - **Decision:** (#1767.) Nodes is a child of the Admin group, ordered Users, Roles, Groups, Audit, Nodes, Status, Settings. Its route (`/nodes`), its `node:read` gate and its page are unchanged; only the door moves.
 - **Consequences:** The top level of the sidebar holds fleet work only. A `node:read` holder without the admin tier sees an Admin group holding Nodes, Status and Settings, as a `*:read` viewer did for Status alone before. Platform health's per-node links into Nodes are unchanged.
 - **Context:** The UI page held that a node keeps its own sidebar entry because nodes are monitored and scope-controlled. Moving Platform health under Admin as Status (#1767) left Nodes the only infrastructure door on the top level, and the architect ruled that enrolling and tending nodes is administration.

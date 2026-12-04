@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "Expressions run on pinned Expr behind a per-site allowlist of vetted builtins and a per-site budget (after three adversarial passes); event rule criteria are stored as `{expr}`, the short form lowered on input and by a one-time backfill, with one approved bool divergence; compile errors show on the rule; validate and preview answer from the same declarations"
 ---
 
-- **Date:** 2026-10-20 | **Status:** Accepted | **Pages:** [expressions](/architecture/expressions/), [alarms and actions](/architecture/alarms-actions/), [API](/architecture/api/)
+- **Date:** 2026-10-20 | **Status:** Accepted | **Pages:** [expressions](/concepts/rules/expressions/), [alarms and actions](/concepts/health-and-alarms/alarms-actions/), [API](/developer/architecture/api/)
 - **Decision:** The expression engine (#524) is `internal/expression` on Expr, pinned at v1.17.8, and
   six choices define it:
   1. **An allowlist, not a denylist.** Every Expr builtin is off; a site admits only builtins vetted as
@@ -13,7 +13,7 @@ summary: "Expressions run on pinned Expr behind a per-site allowlist of vetted b
      nested predicates, builders and encoders are refused at compile time, and the clock and zone
      builtins can never be vetted. A run is bounded by its site's budget (walk, allocation, and a
      wall-clock backstop for charged work), no larger than a fixed ceiling; criteria get a small one,
-     and the generated sites table on the [expressions](/architecture/expressions/) page carries each
+     and the generated sites table on the [expressions](/concepts/rules/expressions/) page carries each
      site's numbers. Two costs a charge on the input understated are bounded where they arise: a
      `matches` pattern must be a constant, is capped at 256 compiled regex instructions, and charges its
      subject's length times its compiled size (RE2 is linear in both); `==`, `!=` and `in` take scalars

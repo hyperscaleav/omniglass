@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "Inventory create/edit unify on the detail accordion: `New` routes to `/<entity>/create` (a draft) and Save hands off to `/<entity>/<id>` in edit; view is read-only, edit is the sole writer; the create/edit Drawer is retired"
 ---
 
-- **Date:** 2026-07-14 | **Status:** Accepted | **Pages:** [design system](/contributing/design-system/), [core entities](/architecture/core-entities/)
+- **Date:** 2026-07-14 | **Status:** Accepted | **Pages:** [design system](/contributing/design-system/), [core entities](/concepts/fleet/core-entities/)
 - **Decision:** The inventory entities (component, system, location) drop the create/edit **Drawer**. Creating one
   is now a **route**: `New` navigates to `/<entity>/create`, a **draft accordion** where Identity and Placement are
   writable and the binding sections (Tags, and later Secrets/Variables) are shown locked until the entity exists;

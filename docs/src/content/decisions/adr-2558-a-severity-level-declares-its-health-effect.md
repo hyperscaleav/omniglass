@@ -6,7 +6,7 @@ summary: "An alarm's effect on its component's own health is declared on its sev
 refs: [2558, 917, 2459, 1002]
 ---
 
-- **Date:** 2026-11-24 | **Status:** Accepted | **Pages:** [health](/architecture/health/), [alarms and actions](/architecture/alarms-actions/#severity-a-catalog-of-named-levels)
+- **Date:** 2026-11-24 | **Status:** Accepted | **Pages:** [health](/concepts/health-and-alarms/health/), [alarms and actions](/concepts/health-and-alarms/alarms-actions/#severity-a-catalog-of-named-levels)
 - **Decision:** (#2558, from the architect's ruling on #2459: a verdict comes only from a rule someone declared, never from an alarm merely existing)
   1. **Declared, not derived.** `severity_level.health_effect` is one of `none`, `degraded`, `outage`.
      `health.ComponentValue` folds the declared effects of a component's open alarms worst-wins; the
