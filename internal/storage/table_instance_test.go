@@ -34,6 +34,7 @@ func tableSpec(records string) []byte {
 type tableRig struct {
 	ctx           context.Context
 	gw            *storage.PG
+	dsn           string
 	conn          *pgx.Conn
 	comp, outpost string
 	task          string
@@ -79,7 +80,7 @@ func newTableRig(t *testing.T) *tableRig {
 		Inputs: map[string]string{"host": "10.0.0.1"}}, all); err != nil {
 		t.Fatalf("attach: %v", err)
 	}
-	r := &tableRig{ctx: ctx, gw: gw, conn: conn, comp: comp.ID, drv: drv, base: time.Now().UTC().Truncate(time.Second).Add(-10 * time.Minute)}
+	r := &tableRig{ctx: ctx, gw: gw, dsn: dsn, conn: conn, comp: comp.ID, drv: drv, base: time.Now().UTC().Truncate(time.Second).Add(-10 * time.Minute)}
 	if err := conn.QueryRow(ctx, `select t.id, (select user_id::text from outpost where name = 'edge-t') from task t
 		join endpoint e on e.id = t.endpoint_id where e.component = $1::uuid and t.spec->>'function' = 'fans'`, r.comp).Scan(&r.task, &r.outpost); err != nil {
 		t.Fatalf("the table poll's task: %v", err)
