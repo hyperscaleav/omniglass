@@ -10,6 +10,8 @@ plan lives in its GitHub issue until it ships.
 
 **A feature is not done until the docs that teach it ship in the same PR.**
 
+Those docs are written in the house voice, the `/write-docs` skill: start with why, teach from the reader's experience, plain words, every claim checked in code.
+
 Concretely, a user-facing PR must do one of:
 
 - change `docs/` to add or update the page(s) that explain the new behavior, or

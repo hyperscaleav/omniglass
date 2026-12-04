@@ -142,7 +142,7 @@ on close), and never set Priority or the iteration: those are the architect's al
 ## House style
 
 - No em dashes in written artifacts; use commas, colons, periods, or parentheses.
-- Docs prose follows [the docs prose style](.claude/skills/contribute/references/docs-prose-style.md): write like a teacher (start with why), from the reader's experience, in plain words a person would say, within each page type's word budget.
+- Every hand-written docs page follows `/write-docs`: one voice (teach, start with why, from the reader's experience, plain words a person would say, systems not rooms), a word budget per page type, and every claim checked in code.
 - Head-noun-last naming (`<qualifier>_<genus>`); match the [glossary](docs/src/content/docs/reference/glossary.md).
 - Docs labels (#3145): a section is a directory and a group a subdirectory, labelled by its name in
   Title Case (`health-and-alarms` is Health and Alarms). A page's `title` is its sidebar label, a
@@ -210,6 +210,10 @@ Procedural workflows live under [.claude/skills/](.claude/skills/). Invoke with
   testcontainer round-trip RED->GREEN.
 - **`/canonical-datapoint`**, **`/add-collection-primitive`** - ported with the catalog and
   collection-engine slices.
+- **`/write-docs`** - the one voice every hand-written docs page shares: start with why, teach from the reader's
+  experience, plain words, systems not rooms; the page shapes and word budgets, the truth rules (check every
+  claim in code, describe only what is built), the done checks, and the fact-extract, strip and fresh-write
+  pipeline for rewriting a page. Refined as the architect rules; each ruling is logged in it.
 - **`/docs-diagram`** - authoring docs diagrams in D2 (build-time inline SVG via astro-d2):
   the d2-binary prerequisite, the colors-live-in-CSS theming contract that tracks Starlight's
   light/dark toggle, the class to CSS-hook vocabulary, and the build/preview/verify loop.
