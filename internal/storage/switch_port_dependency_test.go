@@ -91,10 +91,20 @@ func (r *switchRig) property(t *testing.T, comp, key, instance, value, source st
 }
 
 // read lands one complete read of the switch's table fn: each row's values
-// by key, the table's rows exactly the ones given.
+// by key, the table's rows exactly the ones given, a live row it lacks
+// missing since it, last observed the read before (ADR-2877 point 4, as
+// recordTableReads writes it, #3114).
 func (r *switchRig) read(t *testing.T, fn string, rows map[string]map[string]string) {
 	t.Helper()
 	at := r.tick()
+	names := make([]string, 0, len(rows))
+	for row := range rows {
+		names = append(names, row)
+	}
+	r.exec(t, `update table_instance ti set missing_since = $4, last_observed_at = tr.read_at from table_read tr
+		where tr.endpoint_id = ti.endpoint_id and tr.function_name = ti.function_name
+		  and ti.endpoint_id = $1::uuid and ti.function_name = $2 and ti.instance <> all($3::text[])
+		  and ti.missing_since is null and ti.ended_at is null`, r.endpoint, fn, names, at)
 	r.exec(t, `insert into table_read (endpoint_id, function_name, read_at) values ($1::uuid, $2, $3)
 		on conflict (endpoint_id, function_name) do update set read_at = excluded.read_at, stale_since = null`, r.endpoint, fn, at)
 	for row, values := range rows {
