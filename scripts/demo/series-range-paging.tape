@@ -48,6 +48,6 @@ Wait
 Type "# The hours form and a range are two ways to give one window: refused"
 Enter
 Wait
-Type `omniglass component metric sample list server http-request-count --hours 2 --from $from 2>&1 >/dev/null | sed '/^error:/,$d' | jq -c '{status, detail}'`
+Type `omniglass component metric sample list server http-request-count --hours 2 --from $from 2>&1 >/dev/null | sed '/^error:/,$d' | jq -c '{status, detail}' || true`
 Enter
 Wait
