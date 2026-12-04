@@ -155,11 +155,15 @@ const instanceCapLockPrefix = "instance-cap/"
 // its receipt, before the event rule rows and every lock after them
 // (lockGroups), and only a landing takes it, so a batch holding one never
 // waits on a lock whose holder waits on it. A read that refuses nothing still
-// takes it: whether it refuses is what the count decides.
+// takes it: whether it refuses is what the count decides. So does an empty
+// read, which counts nothing: it is still a complete read of the table, and
+// the lock is what serializes two landings of one table, so the one that
+// waits records its read after the other's commit (#3114: recordTableReads
+// judges every row of a table in one statement, on one snapshot).
 func lockInstanceCaps(ctx context.Context, q txQuerier, groups []landGroup) error {
 	var tasks []string
 	for _, g := range groups {
-		if g.TableRead != nil && g.TaskID != "" && len(g.TableRead.Instances) > 0 {
+		if g.TableRead != nil && g.TaskID != "" {
 			tasks = append(tasks, g.TaskID)
 		}
 	}

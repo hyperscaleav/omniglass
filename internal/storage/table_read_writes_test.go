@@ -214,3 +214,44 @@ func TestTheSettleGateConfirmsOnAReadThatRewritesNoRow(t *testing.T) {
 		t.Fatalf("a steady read after the delay: status %s (%s), want settled", status, reason)
 	}
 }
+
+// TestAnEmptyTableReadWaitsOnALandingOfTheSameTable: two landings of one
+// table serialize on its component's instance-cap lock, an empty read's
+// included, so the one that waits judges the table's rows after the other
+// commits (recordTableReads judges them all in one statement, #3114).
+func TestAnEmptyTableReadWaitsOnALandingOfTheSameTable(t *testing.T) {
+	t.Parallel()
+	r := newTableRig(t)
+	r.read(t, map[string]float64{"f1": 1200}, "f1")
+
+	holder, err := r.conn.Begin(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Rollback(r.ctx) }()
+	if _, err := holder.Exec(r.ctx, `select pg_advisory_xact_lock(hashtextextended('instance-cap/' || $1, 0))`, r.comp); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		w := storage.OutpostWriter(r.comp, "http")
+		w.Outpost = r.outpost
+		_, err := r.gw.LandBatch(context.Background(), storage.IngestBatch{BatchID: "empty-while-held",
+			Groups: []storage.IngestGroup{{TaskID: r.task, Writer: w, TableRead: &storage.TableReadWrite{}}}})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("an empty read landed while another landing held its table's lock (err %v), want it to wait", err)
+	case <-time.After(time.Second):
+	}
+	if err := holder.Commit(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("the empty read after the lock was released: %v", err)
+	}
+	if x := r.row(t, "f1"); x.missingSince == nil {
+		t.Fatalf("an empty read: want f1 missing, got %+v", x)
+	}
+}
