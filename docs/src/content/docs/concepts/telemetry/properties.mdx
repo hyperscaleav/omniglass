@@ -369,7 +369,9 @@ series at or before the cutoff, the value the series held as the window opens: a
 one row for months, and a fold over a window carries that value into its span
 ([windows and folds](/concepts/rules/calculations/#windows-and-folds)). An older row goes once a newer one
 is itself past the cutoff. The prune never passes the hours the
-[time-in-state rollup](/developer/architecture/storage/) has not closed yet. That rollup keeps, per
+[time-in-state rollup](/developer/architecture/storage/#the-narrow-metric-lane) has not closed yet, by at
+most seven days: a stuck hour delays
+property retention but never stops it. That rollup keeps, per
 series and closed hour, the seconds each value was held, for `retention.trend_days` (730), so a
 `time_in_state` fold reaches back two years however short the transitions' window is.
 
