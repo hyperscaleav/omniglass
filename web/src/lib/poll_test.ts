@@ -68,6 +68,14 @@ export function classifyPollFailure(e: unknown): PollFailure {
   }
 }
 
+// awaitsProbe is whether a failure is the endpoint's own probe having read it
+// down: the gate reopens on the probe's next up verdict (the server words it so),
+// so it is a state that passes, unlike a refused credential, which holds until
+// someone fixes it.
+export function awaitsProbe(f: PollFailure): boolean {
+  return f.kind === "gated" && /\bunreachable since\b/.test(f.reason);
+}
+
 export type SampleRead = { name: string; text: string; unit?: string; lane?: string; labels?: Record<string, string> };
 
 // readSample is one sample as an operator reads it: a metric's number at its

@@ -20,7 +20,7 @@ const driver = (polls: string[]): Driver =>
 const operator: Me = { user: { id: "p1", kind: "person" }, permissions: ["*:read", "endpoint:run"], grants: [] };
 const viewer: Me = { user: { id: "p2", kind: "person" }, permissions: ["*:read"], grants: [] };
 
-function mount(opts: { me?: Me | null; ep?: Endpoint; polls?: string[] } = {}) {
+function mount(opts: { me?: Me | null; ep?: Endpoint; polls?: string[]; autoRun?: boolean; retry?: { within: number; every: number }; onResult?: (poll: string, o: { ok: boolean }) => void } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   qc.setQueryData([...ME_KEY], opts.me === undefined ? operator : opts.me);
   qc.setQueryData([...ENDPOINTS_KEY], [opts.ep ?? endpoint()]);
@@ -28,7 +28,7 @@ function mount(opts: { me?: Me | null; ep?: Endpoint; polls?: string[] } = {}) {
   qc.setQueryData([...METRICS_KEY], [{ name: "uptime", data_type: "int", unit: "s", precision: 0, namespace: "builtin", official: true }]);
   return render(() => (
     <QueryClientProvider client={qc}>
-      <PollTest endpoint={epId} />
+      <PollTest endpoint={epId} autoRun={opts.autoRun} retryUnreachable={opts.retry} onResult={opts.onResult} />
     </QueryClientProvider>
   ));
 }
@@ -116,6 +116,44 @@ describe("PollTest", () => {
     const card = await screen.findByTestId("poll-result");
     await waitFor(() => expect(card.getAttribute("data-state")).toBe("gated"));
     expect(card.textContent).toMatch(/authorizationError/);
+  });
+
+  // #3144: the add-a-component flow tests a device its simulator has only just
+  // taken on, after the endpoint's probe read it down twice and closed the gate.
+  // The gate reopens on the probe's next up verdict, so the one run the flow
+  // makes must wait that out rather than report the stale gate as the answer.
+  const probeGate = json(409, { status: 409, title: "Conflict", detail: "the endpoint is gated, so the poll was not sent: outpost: the endpoint is unreachable since 2026-12-04T05:58:35Z (probe f7637d); it reopens on the probe's next up verdict" });
+
+  it("waits out a probe's unreachable gate and reads once it reopens", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(probeGate.clone()).mockResolvedValueOnce(probeGate.clone()).mockResolvedValue(json(200, run("identity")));
+    const heard: boolean[] = [];
+    mount({ autoRun: true, retry: { within: 2000, every: 5 }, onResult: (_p, o) => heard.push(o.ok) });
+    await waitFor(() => expect(screen.getByTestId("poll-result").getAttribute("data-state")).toBe("ok"));
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(heard).toEqual([true]);
+  });
+
+  it("reports the gate once the wait runs out", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => probeGate.clone());
+    const heard: boolean[] = [];
+    mount({ autoRun: true, retry: { within: 40, every: 5 }, onResult: (_p, o) => heard.push(o.ok) });
+    await waitFor(() => expect(screen.getByTestId("poll-result").getAttribute("data-state")).toBe("gated"));
+    expect(screen.getByTestId("poll-result").textContent).toMatch(/unreachable since/);
+    expect(heard).toEqual([false]);
+  });
+
+  it("does not wait out a gate that is not a probe's (a refused credential stays refused)", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => json(409, { status: 409, title: "Conflict", detail: "the endpoint is gated, so the poll was not sent: auth: the agent answered authorizationError for the community" }));
+    mount({ autoRun: true, retry: { within: 2000, every: 5 } });
+    await waitFor(() => expect(screen.getByTestId("poll-result").getAttribute("data-state")).toBe("gated"));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("without the wait a probe's gate is the answer at once", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => probeGate.clone());
+    mount({ autoRun: true });
+    await waitFor(() => expect(screen.getByTestId("poll-result").getAttribute("data-state")).toBe("gated"));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("names a failure with its cause", async () => {
