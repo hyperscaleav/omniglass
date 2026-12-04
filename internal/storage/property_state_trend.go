@@ -13,16 +13,21 @@ import (
 )
 
 // The property time-in-state rollup (#3169), the trend tier's twin for
-// properties (ADR-1276): one property_state_trend row per property series
-// (owner, type, instance), value and closed UTC hour, holding the seconds the
-// series held the value within the hour, kept for retention.trend_days. It is
-// folded from the observed and calculated transitions (what calc reads as
-// truth), the series' held value at an instant being its newest such
+// properties (ADR-1276), kept sparse: a property series (owner, type,
+// instance) has property_state_trend rows only for the closed UTC hours
+// something happened to it (a transition, or its end), one per value it held
+// in the hour, holding the seconds it held it, kept for retention.trend_days.
+// It is folded from the observed and calculated transitions (what calc reads
+// as truth), the series' held value at an instant being its newest such
 // transition by ts, then id: a value carried into an hour counts from the
-// hour's start, and an hour with no transition holds the carried value whole
-// (a state holds until it changes). Each row says whether its value was the
-// one held as the hour ended (held_at_end), which is the next hour's carry, so
-// a fold never needs a transition the property window has already pruned.
+// hour's start. Each row says whether its value was the one held as the hour
+// ended (held_at_end): an hour with no row holds that value whole, until the
+// series' next row (a state holds until it changes), so the rollup grows with
+// the transitions, not with the hours. The first hour folded writes a row for
+// every series with a value then, the carry every later hour starts from, and
+// the prune keeps each series' newest row before its cutoff for the same
+// reason. A series whose transitions are all deleted (property_state_trend_end)
+// holds nothing from then: the hour it ended in has no held_at_end row.
 //
 // The compaction mirrors the metric trend's: it closes hours once they are
 // past the same late-data horizon, announcing first and draining the inserts
@@ -42,7 +47,7 @@ const propertyStateLockKey = "property_state_trend:announce"
 const stateDirtyChunk = 500
 
 // stateMarks is the rollup compaction's marks: how far it has announced and
-// folded hours (as trendMarks), and the first hour it holds for every series.
+// folded hours (as trendMarks), and the first hour it answers for every series.
 type stateMarks struct {
 	announced, compacted, keptFrom time.Time
 }
@@ -79,27 +84,47 @@ func stateSeriesRowsSQL(s, where, order string) string {
 	return out
 }
 
+// stateSeriesTrendSQL is the rollup rows of series s (owner_id,
+// property_type_id, instance), alias t, that match where.
+func stateSeriesTrendSQL(s, where string) string {
+	return `select t.hour, t.value, t.held_at_end from property_state_trend t
+		where t.owner_id = ` + s + `.owner_id and t.property_type_id = ` + s + `.property_type_id and t.instance = ` + s + `.instance and ` + where
+}
+
 // stateFoldSQL folds each series of ser (owner_kind, owner_id,
 // property_type_id, instance, lo, hi) over the hours of its span [lo, hi)
-// into rollup rows. A series' value at lo is the rollup's held_at_end value
-// of the hour before, else its newest transition before lo; its transitions
-// in the span come from transitions, a select of (owner_kind, owner_id,
-// property_type_id, instance, ts, id, value) over s, the series. A value
-// held for no time, or unknown (no transition yet, or a JSON null), counts
-// for nothing.
+// into rollup rows, for each hour of the span something happened in (a
+// transition or the series' end) and for lo. A series' value at lo is the
+// one its newest rollup hour before lo held at its end (none when that hour
+// ended it), else, with no rollup hour before lo, its newest transition
+// before lo. Its transitions in the span come from transitions, a join of
+// (ts, id, value) onto s, the series; its ends from property_state_trend_end.
+// A value held for no time, or unknown (no transition yet, an end, or a JSON
+// null), counts for nothing.
 func stateFoldSQL(ser, transitions string) string {
 	return `with ser as (` + ser + `),
 		ev as (
-			select s.owner_kind, s.owner_id, s.property_type_id, s.instance, s.hi, s.lo as ts, 0 as ord, 0::bigint as id,
-				coalesce(
-					(select t.value from property_state_trend t where t.owner_id = s.owner_id and t.property_type_id = s.property_type_id
-						and t.instance = s.instance and t.hour = s.lo - interval '1 hour' and t.held_at_end),
-					(select b.value from (` + stateSeriesRowsSQL("s", "x.ts < s.lo", "order by x.ts desc, x.id desc limit 1") + `) b
-						order by b.ts desc, b.id desc limit 1)) as value
+			select s.owner_kind, s.owner_id, s.property_type_id, s.instance, s.lo, s.hi, s.lo as ts, 0 as ord, 0::bigint as id,
+				case when exists (` + stateSeriesTrendSQL("s", "t.hour < s.lo") + `)
+					then (select c.value from (` + stateSeriesTrendSQL("s", `t.held_at_end and t.hour = (
+						select max(t2.hour) from property_state_trend t2 where t2.owner_id = s.owner_id
+							and t2.property_type_id = s.property_type_id and t2.instance = s.instance and t2.hour < s.lo)`) + `) c)
+					else (select b.value from (` + stateSeriesRowsSQL("s", "x.ts < s.lo", "order by x.ts desc, x.id desc limit 1") + `) b
+						order by b.ts desc, b.id desc limit 1) end as value
 			from ser s
 			union all
-			select s.owner_kind, s.owner_id, s.property_type_id, s.instance, s.hi, x.ts, 1, x.id, x.value
-			from ser s ` + transitions + `),
+			select s.owner_kind, s.owner_id, s.property_type_id, s.instance, s.lo, s.hi, x.ts, 1, x.id, x.value
+			from ser s ` + transitions + `
+			union all
+			select s.owner_kind, s.owner_id, s.property_type_id, s.instance, s.lo, s.hi,
+				case when e.ended_at = date_bin('1 hour', e.ended_at, ` + trendEpoch + `)
+					then e.ended_at + interval '1 microsecond' else e.ended_at end, 1, 9223372036854775807, null
+			from ser s join property_state_trend_end e on e.owner_id = s.owner_id and e.property_type_id = s.property_type_id
+				and e.instance = s.instance and e.ended_at >= s.lo and e.ended_at < s.hi),
+		evh as (
+			select distinct owner_id, property_type_id, instance,
+				case when ord = 0 then lo else date_bin('1 hour', ts, ` + trendEpoch + `) end as hr
+			from ev),
 		seg as (
 			select owner_kind, owner_id, property_type_id, instance, value, ts as s,
 				lead(ts, 1, hi) over (partition by owner_kind, owner_id, property_type_id, instance order by ts, ord, id) as e
@@ -112,16 +137,11 @@ func stateFoldSQL(ser, transitions string) string {
 			where g.e > g.s and g.value is not null
 			group by g.owner_kind, g.owner_id, g.property_type_id, g.instance, hr, g.value)
 		insert into property_state_trend (component_id, system_id, location_id, outpost_id, property_type_id, instance, hour, value, seconds, held_at_end)
-		select case when owner_kind = 'component' then owner_id end, case when owner_kind = 'system' then owner_id end,
-			case when owner_kind = 'location' then owner_id end, case when owner_kind = 'outpost' then owner_id end,
-			property_type_id, instance, hr, value, seconds, held_at_end
-		from held where seconds > 0`
-}
-
-// stateOwnerKind is the owner kind of a rollup row (alias t), from its arc.
-func stateOwnerKind(t string) string {
-	return fmt.Sprintf(`case when %[1]s.component_id is not null then 'component' when %[1]s.system_id is not null then 'system'
-		when %[1]s.location_id is not null then 'location' else 'outpost' end`, t)
+		select case when h.owner_kind = 'component' then h.owner_id end, case when h.owner_kind = 'system' then h.owner_id end,
+			case when h.owner_kind = 'location' then h.owner_id end, case when h.owner_kind = 'outpost' then h.owner_id end,
+			h.property_type_id, h.instance, h.hr, h.value, h.seconds, h.held_at_end
+		from held h join evh using (owner_id, property_type_id, instance, hr)
+		where h.seconds > 0`
 }
 
 // CompactPropertyStateTrends closes up to maxHours hours of property
@@ -246,12 +266,11 @@ func lockStateWrites(ctx context.Context, tx pgx.Tx, undone string) error {
 	return nil
 }
 
-// foldStateHour folds the hour from h for every series with a transition in
-// it or a value held as the hour before ended (while it still has a
-// transition: an instance whose transitions have all gone, its table row
-// ended and pruned, stops carrying), and moves the compacted mark past it, in
-// one transaction. first adds every series with a transition before h: the
-// first hour folded has no hour before it to carry from.
+// foldStateHour folds the hour from h for every series with a transition or
+// an end in it, and moves the compacted mark past it, in one transaction: a
+// series with neither has no row for the hour, which holds its value whole.
+// first adds every series with a transition before h: the first hour folded
+// writes the carry every later hour starts from.
 func (p *PG) foldStateHour(ctx context.Context, h time.Time, first bool) error {
 	tx, err := p.pool.BeginTx(ctx, trendTxOptions)
 	if err != nil {
@@ -261,11 +280,8 @@ func (p *PG) foldStateHour(ctx context.Context, h time.Time, first bool) error {
 	series := `select owner_kind, coalesce(component_id, system_id, location_id, outpost_id) as owner_id, property_type_id, instance
 			from property where ts >= $1 and ts < $1 + interval '1 hour' and provenance in ('observed', 'calculated')
 		union
-		select t2.owner_kind, t2.owner_id, t2.property_type_id, t2.instance
-			from property_state_trend t
-			cross join lateral (select ` + stateOwnerKind("t") + ` as owner_kind, t.owner_id, t.property_type_id, t.instance) t2
-			where t.hour = $1 - interval '1 hour' and t.held_at_end
-				and exists (select 1 from (` + stateSeriesRowsSQL("t2", "true", "limit 1") + `) e)`
+		select owner_kind, owner_id, property_type_id, instance
+			from property_state_trend_end where ended_at >= $1 and ended_at < $1 + interval '1 hour'`
 	if first {
 		series += `
 		union
@@ -323,9 +339,9 @@ func (p *PG) recomputeDirtyStates(ctx context.Context) (int64, error) {
 // either committed before the fold reads or marks its hour again after) and
 // folds each marked series again over [its earliest marked hour, the hour
 // after the one its first transition past its latest marked hour lands in),
-// or to the compacted mark when no transition follows: past that transition
-// the held value is the one it set, whatever came before. A span starts no
-// earlier than the first hour the rollup holds.
+// or to the compacted mark when no transition (or end) follows: past that
+// transition the held value is the one it set, whatever came before. A span
+// starts no earlier than the first hour the rollup answers for.
 func (p *PG) recomputeDirtyStateChunk(ctx context.Context) (int64, error) {
 	tx, err := p.pool.BeginTx(ctx, trendTxOptions)
 	if err != nil {
@@ -350,7 +366,9 @@ func (p *PG) recomputeDirtyStateChunk(ctx context.Context) (int64, error) {
 		select s.owner_kind, s.owner_id, s.property_type_id, s.instance, greatest(s.lo, m.kept_from) as lo,
 			least(m.compacted_through, coalesce(
 				(select date_bin('1 hour', min(n.ts), `+trendEpoch+`) + interval '1 hour'
-					from (`+stateSeriesRowsSQL("s", "x.ts >= s.last + interval '1 hour'", "order by x.ts limit 1")+`) n),
+					from (`+stateSeriesRowsSQL("s", "x.ts >= s.last + interval '1 hour'", "order by x.ts limit 1")+`
+						union all select e.ended_at, 0, null from property_state_trend_end e where e.owner_id = s.owner_id
+							and e.property_type_id = s.property_type_id and e.instance = s.instance and e.ended_at >= s.last + interval '1 hour') n),
 				m.compacted_through)) as hi
 		from g s, m`, stateDirtyChunk); err != nil {
 		return 0, fmt.Errorf("storage: recompute dirtied property state hours: %w", err)
@@ -372,25 +390,41 @@ func (p *PG) recomputeDirtyStateChunk(ctx context.Context) (int64, error) {
 }
 
 // PrunePropertyStateTrends deletes up to limit rollup rows of hours before
-// before (the trend window), and returns how many. It first moves the first
-// hour the rollup holds (kept_from) up to the first whole hour past before,
-// so a read never counts an hour the prune is taking, and never past the
-// newest closed hour, which carries into the next fold.
+// before (the trend window), and returns how many, and the series ends
+// before it. It first moves the first hour the rollup answers for (kept_from)
+// up to the first whole hour past before (never past the compacted mark), so
+// a read never counts an hour the prune is taking. Each series keeps its
+// newest hour before the cutoff: its held_at_end row is the value carried into
+// the first hour kept.
 func (p *PG) PrunePropertyStateTrends(ctx context.Context, before time.Time, limit int) (int64, error) {
 	if limit <= 0 {
 		return 0, fmt.Errorf("storage: prune property states: limit %d, want at least 1", limit)
 	}
 	if _, err := p.pool.Exec(ctx, `update property_state_trend_mark
 		set kept_from = greatest(kept_from, least(date_bin('1 hour', $1::timestamptz - interval '1 microsecond', `+trendEpoch+`) + interval '1 hour',
-			compacted_through - interval '1 hour'))`, before); err != nil {
+			compacted_through))`, before); err != nil {
 		return 0, fmt.Errorf("storage: prune property states: %w", err)
 	}
-	tag, err := p.pool.Exec(ctx, `delete from property_state_trend where ctid = any(array(
-		select ctid from property_state_trend where hour < (select kept_from from property_state_trend_mark) limit $1))`, limit)
+	tag, err := p.pool.Exec(ctx, `with m as (select kept_from from property_state_trend_mark)
+		delete from property_state_trend where ctid = any(array(
+			select r.ctid from property_state_trend r, m
+			where r.hour < m.kept_from and exists (select 1 from property_state_trend n
+				where n.owner_id = r.owner_id and n.property_type_id = r.property_type_id and n.instance = r.instance
+					and n.hour > r.hour and n.hour < m.kept_from)
+			limit $1))`, limit)
 	if err != nil {
 		return 0, fmt.Errorf("storage: prune property states: %w", err)
 	}
-	return tag.RowsAffected(), nil
+	n := tag.RowsAffected()
+	if left := int64(limit) - n; left > 0 {
+		ends, err := p.pool.Exec(ctx, `delete from property_state_trend_end where ctid = any(array(
+			select ctid from property_state_trend_end where ended_at < (select kept_from from property_state_trend_mark) limit $1))`, left)
+		if err != nil {
+			return n, fmt.Errorf("storage: prune property state ends: %w", err)
+		}
+		n += ends.RowsAffected()
+	}
+	return n, nil
 }
 
 // propertyPruneHorizon caps a property prune's cutoff at the rollup's
@@ -409,9 +443,9 @@ func propertyPruneHorizon(ctx context.Context, q querier, before time.Time) (tim
 }
 
 // PropertyStateHeld is what the rollup answers of a span: per value, the time
-// the series held it over the span's whole hours the rollup holds, which are
+// the series held it over the span's whole hours the rollup answers for, which are
 // [From, Through). The caller reads transitions for the rest, [span start,
-// From) and [Through, span end); a span the rollup holds no whole hour of
+// From) and [Through, span end); a span the rollup answers no whole hour of
 // answers nothing, with From and Through both the span's start.
 type PropertyStateHeld struct {
 	Held          map[string]time.Duration
@@ -427,7 +461,10 @@ func (p *PG) PropertyStateHeld(ctx context.Context, ownerKind, ownerID, property
 
 // propertyStateHeld is PropertyStateHeld through q, so a fold reads it in its
 // own transaction: the whole hours of span from its first hour start to its
-// last hour end, within [kept_from, compacted_through), summed per value.
+// last hour end, within [kept_from, compacted_through), summed per value. An
+// hour with a row counts its rows; an hour without one counts whole for the
+// value the series' newest row hour before it held at its end (none when that
+// hour ended the series), the newest before the span read too.
 func propertyStateHeld(ctx context.Context, q querier, ownerKind, ownerID, propertyTypeID, instance string, span window.Span) (PropertyStateHeld, error) {
 	out := PropertyStateHeld{Held: map[string]time.Duration{}, From: span.Start, Through: span.Start}
 	known := false
@@ -455,10 +492,21 @@ func propertyStateHeld(ctx context.Context, q querier, ownerKind, ownerID, prope
 	if !from.Before(through) {
 		return out, nil
 	}
-	rows, err := q.Query(ctx, `select value, (sum(seconds) * 1000000)::bigint from property_state_trend
-		where owner_id = $1::uuid and `+ownerKind+`_id is not null and property_type_id = $2::uuid and instance = $3
-			and hour >= $4 and hour < $5
-		group by value`, ownerID, propertyTypeID, instance, from, through)
+	rows, err := q.Query(ctx, `with series as (
+			select owner_id, property_type_id, instance, hour, value, seconds, held_at_end from property_state_trend
+			where owner_id = $1::uuid and `+ownerKind+`_id is not null and property_type_id = $2::uuid and instance = $3),
+		hrs as (
+			select distinct hour from series where hour >= $4 and hour < $5
+			union
+			select max(hour) from series where hour < $4),
+		gaps as (
+			select (select c.value from series c where c.hour = h.hour and c.held_at_end) as carried,
+				greatest(h.hour + interval '1 hour', $4) as gs, coalesce(lead(h.hour) over (order by h.hour), $5) as ge
+			from hrs h where h.hour is not null)
+		select value, (sum(seconds) * 1000000)::bigint from series where hour >= $4 and hour < $5 group by value
+		union all
+		select carried, (sum(extract(epoch from ge - gs)) * 1000000)::bigint from gaps where carried is not null and ge > gs group by carried`,
+		ownerID, propertyTypeID, instance, from, through)
 	if err != nil {
 		return out, fmt.Errorf("storage: read property states: %w", err)
 	}
@@ -469,7 +517,7 @@ func propertyStateHeld(ctx context.Context, q querier, ownerKind, ownerID, prope
 		if err := rows.Scan(&v, &us); err != nil {
 			return out, fmt.Errorf("storage: read property states: %w", err)
 		}
-		out.Held[v] = time.Duration(us) * time.Microsecond
+		out.Held[v] += time.Duration(us) * time.Microsecond
 	}
 	if err := rows.Err(); err != nil {
 		return out, fmt.Errorf("storage: read property states: %w", err)

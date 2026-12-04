@@ -169,23 +169,28 @@ compacted) and an advisory lock that every metric insert reads, so a pass interr
 no hour and a late sample recomputes its hour. A read wider than 48 hours is raised to whole hours and
 takes its closed hours from the trends.
 
-**Hourly time in state.** `property_state_trend` is the trend tier's twin for properties: one row per
-property series (owner, type, instance), value and UTC hour, holding the seconds, exact to the
-microsecond, the series held that value within the hour (#3169). It folds the observed and calculated
-transitions, what calc reads as truth; a declared or intended value is not a state. A value carried in
-from an earlier transition counts from the hour's start, and an hour with no transition holds the
-carried value whole, since a state holds until it changes. Each row also says whether its value was
-the one held as the hour ended, which the next hour's fold carries, so no fold needs a transition the
-property window has already pruned, and a series whose transitions are all gone (an ended table
-instance, pruned) stops carrying. The same retention pass closes its hours behind the same horizon,
-with marks and an advisory lock of its own that a statement trigger on `property` takes, so every
-write path marks the closed hour a late transition lands in. That hour folds again with every closed
-hour after it up to the one the series' next transition lands in: the late transition changed the held
-value until then, and no further. The property lane's prune never passes the rollup's compacted mark.
-The gateway read `PropertyStateHeld` answers, per value, the time held over a span's whole hours the
-rollup holds and says which hours those are, so a caller reads transitions only for the rest. The
-rows are kept `retention.trend_days`, so time in state outlives the 90-day transition window. The
-first pass starts at the oldest transition kept, or the longest property window back if that is
+**Hourly time in state.** `property_state_trend` is the trend tier's twin for properties, kept
+sparse (#3169). A property series (owner, type, instance) has rows only for the closed UTC hours
+something happened to it, one per value it held in the hour, holding the seconds it held it, exact to
+the microsecond. It folds the observed and calculated transitions, what calc reads as truth; a
+declared or intended value is not a state. A value carried in from an earlier transition counts from
+the hour's start, and each row says whether its value was the one held as the hour ended. An hour with
+no row holds that value whole until the series' next row, since a state holds until it changes, so
+the rollup grows with the transitions, not with the hours. The first hour folded writes a row for every
+series with a value, the carry every later hour starts from. When a delete leaves a series no
+transition (an ended table instance, pruned), a trigger records its end, and the hour it ended in
+counts its value only up to the end and carries nothing past it.
+
+The same retention pass closes its hours behind the same horizon, with marks and an advisory lock of
+its own that a statement trigger on `property` takes, so every write path marks the closed hour a late
+transition lands in. That hour folds again with every closed hour after it up to the one the series'
+next transition lands in: the late transition changed the held value until then, and no further. The
+property lane's prune never passes the rollup's compacted mark. The rows are kept
+`retention.trend_days`, so time in state outlives the 90-day transition window; the prune keeps each
+series' newest hour before its cutoff, whose end value is the carry into the first hour kept. The
+gateway read `PropertyStateHeld` answers, per value, the time held over a span's whole hours the
+rollup answers for, and says which hours those are, so a caller reads transitions only for the rest.
+The first pass starts at the oldest transition kept, or the longest property window back if that is
 later.
 
 **Lossless blocks.** Each closed day of a series also folds into `metric_block`: one row per span,

@@ -31,7 +31,7 @@ var Subsystems = []Cluster{
 	{Name: "telemetry", Tables: []string{
 		"property_type", "metric_type", "metric", "metric_series", "metric_declared", "metric_trend", "metric_trend_dirty", "metric_trend_mark", "metric_block", "metric_block_mark", "property",
 		// The property time-in-state rollup (#3169), the trend tier's twin.
-		"property_state_trend", "property_state_trend_dirty", "property_state_trend_mark",
+		"property_state_trend", "property_state_trend_dirty", "property_state_trend_end", "property_state_trend_mark",
 		"event_type", "event", "log_line", "alarm", "alarm_snooze", "severity_level", "event_rule", "event_rule_state", "event_rule_live", "health_recompute_due",
 		"event_rule_firing", "calc_rule", "calc_rule_input", "calc_pending", "calc_rule_state",
 		"command_type", "command",

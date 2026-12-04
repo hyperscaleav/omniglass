@@ -475,6 +475,13 @@ telemetry: {
     owner_id: uuid {constraint: primary_key}
     property_type_id: uuid {constraint: primary_key}
   }
+  property_state_trend_end: {
+    shape: sql_table
+    ended_at: timestamp with time zone {constraint: primary_key}
+    instance: text {constraint: primary_key}
+    owner_id: uuid {constraint: primary_key}
+    property_type_id: uuid {constraint: primary_key}
+  }
   property_state_trend_mark: {
     shape: sql_table
     id: boolean {constraint: primary_key}

@@ -403,13 +403,19 @@
     {
       "table": "property_state_trend",
       "shape": "id only",
-      "reason": "the seconds a property series held a value in one hour (#3169), keyed by series, hour and value; nothing addresses it by name",
+      "reason": "the seconds a property series held a value in an hour something happened to it (#3169), keyed by series, hour and value; nothing addresses it by name",
       "labelled": false
     },
     {
       "table": "property_state_trend_dirty",
       "shape": "id only",
       "reason": "a closed hour a late property transition landed in (#3169), keyed by series and hour; the rollup compaction's work list, never named",
+      "labelled": false
+    },
+    {
+      "table": "property_state_trend_end",
+      "shape": "id only",
+      "reason": "when a property series lost its last transition (#3169), keyed by series and instant; the rollup compaction's input, never named",
       "labelled": false
     },
     {

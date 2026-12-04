@@ -1,10 +1,13 @@
 package storage_test
 
 import (
+	"context"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 	"github.com/hyperscaleav/omniglass/internal/window"
 )
 
@@ -64,12 +67,25 @@ func (f *pruneFixture) stateHour(h time.Time) string {
 		where component_id = (select id from component where name = 'prune-c1') and hour = '`+h.Format(time.RFC3339)+`'`)
 }
 
+// heldOver reads prune-c1's prune-power over span through the gateway read,
+// failing the test on an error.
+func (f *pruneFixture) heldOver(from, to time.Time) storage.PropertyStateHeld {
+	f.t.Helper()
+	held, err := f.gw.PropertyStateHeld(f.ctx, "component", f.componentID("prune-c1"), f.typeID("prune-power"), "",
+		window.Span{Start: from, End: to})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return held
+}
+
 // TestTheStateRollupFoldsTheSecondsHeldPerValueAndHour: each closed hour
-// holds, per value, the seconds the series held it, to the microsecond: the
-// value carried in from an earlier transition counts from the hour's start, an
-// hour with no transition holds the carried value whole, and calculated
-// transitions count beside observed ones while a declared value does not. No
-// hour inside the horizon is closed, and a second pass closes nothing twice.
+// something happened in holds, per value, the seconds the series held it, to
+// the microsecond, the value carried in from an earlier transition counting
+// from the hour's start; an hour with no transition has no row and reads as
+// the carried value whole. Calculated transitions count beside observed ones
+// while a declared value does not. No hour inside the horizon is closed, and
+// a second pass closes nothing twice.
 func TestTheStateRollupFoldsTheSecondsHeldPerValueAndHour(t *testing.T) {
 	t.Parallel()
 	f := newPruneFixtureAt(t, stateClock)
@@ -88,15 +104,18 @@ func TestTheStateRollupFoldsTheSecondsHeldPerValueAndHour(t *testing.T) {
 		-2 * time.Hour: "",
 		-1 * time.Hour: "on=1800*",
 		0:              "off=1800.5 on=1799.5*",
-		time.Hour:      "on=3600*",
+		time.Hour:      "", // nothing happened: the carried on holds
 		2 * time.Hour:  "off=1800* on=1800",
-		3 * time.Hour:  "off=3600*",
-		47 * time.Hour: "off=3600*", // the last hour closed: the state holds until it changes
-		48 * time.Hour: "",          // the horizon's hour stays open
+		3 * time.Hour:  "",
+		48 * time.Hour: "", // the horizon's hour stays open
 	} {
 		if got := f.stateHour(stateBase.Add(h)); got != want {
 			t.Errorf("hour %v: %q, want %q", stateBase.Add(h).Format(time.RFC3339), got, want)
 		}
+	}
+	held := f.heldOver(stateBase, stateTarget)
+	if held.Held["on"] != 1799500*time.Millisecond+time.Hour+30*time.Minute || held.Held["off"] != 1800500*time.Millisecond+30*time.Minute+45*time.Hour {
+		t.Errorf("held over the closed hours %v, want the transition-free hours counted whole for the value carried in", held.Held)
 	}
 	if again := f.compactStates(); again.Hours != 0 || again.Recomputed != 0 {
 		t.Errorf("a second pass %+v, want nothing closed or recomputed", again)
@@ -122,55 +141,168 @@ func TestALateTransitionRefoldsItsHourThroughTheNextTransition(t *testing.T) {
 		t.Errorf("compaction %+v, want the late transition's hours recomputed", c)
 	}
 	for h, want := range map[time.Duration]string{
-		0:             "on=3600*",
+		0:             "",
 		time.Hour:     "on=1800 standby=1800*",
-		2 * time.Hour: "standby=3600*",
+		2 * time.Hour: "",
 		3 * time.Hour: "off=1800* standby=1800",
-		4 * time.Hour: "off=3600*",
+		4 * time.Hour: "",
 	} {
 		if got := f.stateHour(stateBase.Add(h)); got != want {
 			t.Errorf("after a late transition, hour %v: %q, want %q", stateBase.Add(h).Format(time.RFC3339), got, want)
 		}
 	}
+	held := f.heldOver(stateBase, stateBase.Add(5*time.Hour))
+	if held.Held["on"] != 90*time.Minute || held.Held["standby"] != 2*time.Hour || held.Held["off"] != 90*time.Minute {
+		t.Errorf("after a late transition, held %v, want on 1h30m, standby 2h, off 1h30m", held.Held)
+	}
 
 	f.state(stateBase.Add(5*time.Hour+15*time.Minute), "observed", "on")
 	f.compactStates()
-	for h, want := range map[time.Duration]string{
-		4 * time.Hour:  "off=3600*",
-		5 * time.Hour:  "off=900 on=2700*",
-		6 * time.Hour:  "on=3600*",
-		47 * time.Hour: "on=3600*",
-	} {
-		if got := f.stateHour(stateBase.Add(h)); got != want {
-			t.Errorf("after a late last transition, hour %v: %q, want %q", stateBase.Add(h).Format(time.RFC3339), got, want)
-		}
+	if got := f.stateHour(stateBase.Add(5 * time.Hour)); got != "off=900 on=2700*" {
+		t.Errorf("after a late last transition, its hour %q", got)
+	}
+	held = f.heldOver(stateBase.Add(4*time.Hour), stateTarget)
+	if held.Held["off"] != 75*time.Minute || held.Held["on"] != stateTarget.Sub(stateBase.Add(5*time.Hour+15*time.Minute)) {
+		t.Errorf("after a late last transition, held %v, want on from it to the mark", held.Held)
 	}
 }
 
 // TestTheStateRollupLeavesWithTheTrendWindow: the trend window's prune takes
-// every rollup hour before its cutoff, and the read then answers only from
-// the first hour it still holds.
+// every rollup hour before its cutoff but each series' newest one before it,
+// the value carried into the first hour kept, so the read answers from the
+// first whole hour past the cutoff, the hours carried included.
 func TestTheStateRollupLeavesWithTheTrendWindow(t *testing.T) {
 	t.Parallel()
 	f := newPruneFixtureAt(t, stateClock)
 	f.state(stateBase.Add(-30*time.Minute), "observed", "on")
+	f.state(stateBase.Add(15*time.Minute), "observed", "off")
+	f.state(stateBase.Add(2*time.Hour+30*time.Minute), "observed", "on")
+	f.state(stateBase.Add(5*time.Hour+30*time.Minute), "observed", "off")
 	f.compactStates()
 
-	cut := stateBase.Add(time.Hour + 30*time.Minute)
-	n, err := f.gw.PrunePropertyStateTrends(f.ctx, cut, 100000)
-	if err != nil || n == 0 {
-		t.Fatalf("prune: %d rows, %v; want rows removed", n, err)
+	n, err := f.gw.PrunePropertyStateTrends(f.ctx, stateBase.Add(3*time.Hour+30*time.Minute), 100000)
+	if err != nil || n != 3 {
+		t.Fatalf("prune: %d rows, %v; want the 3 rows of the hours before the newest before the cutoff", n, err)
 	}
-	if got := scalar(t, f.conn, `select (min(hour) = timestamptz '2026-06-07 14:00:00Z')::text from property_state_trend`); got != "true" {
-		t.Errorf("the oldest hour kept is 14:00 (the first whole hour past the cutoff): %s, want true", got)
+	if got := scalar(t, f.conn, `select string_agg(distinct to_char(hour at time zone 'UTC', 'HH24'), ',') from property_state_trend`); got != "14,17" {
+		t.Errorf("the hours kept are %s, want 14 (the carry floor) and 17", got)
 	}
-	held, err := f.gw.PropertyStateHeld(f.ctx, "component", f.componentID("prune-c1"), f.typeID("prune-power"), "",
-		window.Span{Start: stateBase, End: stateBase.Add(4 * time.Hour)})
+	held := f.heldOver(stateBase, stateBase.Add(8*time.Hour))
+	if !held.From.Equal(stateBase.Add(4*time.Hour)) || held.Held["on"] != 90*time.Minute || held.Held["off"] != 150*time.Minute {
+		t.Errorf("read after the prune %+v, want on 1h30m and off 2h30m from the first hour kept", held)
+	}
+}
+
+// TestASeriesThatLosesItsTransitionsStopsCarrying: a series whose every
+// observed and calculated transition is deleted (an ended table instance's
+// rows pruned) holds nothing from then: the hour it ended in counts its value
+// up to the end and carries nothing past it.
+func TestASeriesThatLosesItsTransitionsStopsCarrying(t *testing.T) {
+	t.Parallel()
+	f := newPruneFixtureAt(t, stateClock)
+	f.state(stateBase.Add(-30*time.Minute), "observed", "on")
+	f.compactStates()
+	mustExec(t, f.conn, `delete from property where component_id = (select id from component where name = 'prune-c1')`)
+	ended := scalar(t, f.conn, `select count(*)::text from property_state_trend_end`)
+	if ended != "1" {
+		t.Fatalf("%s ends recorded, want the series'", ended)
+	}
+
+	later := stateClock.Add(48 * time.Hour)
+	storagetest.PinClock(t, f.dsn, later)
+	gw, err := storage.NewPG(f.ctx, f.dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !held.From.Equal(stateBase.Add(2*time.Hour)) || held.Held["on"] != 2*time.Hour {
-		t.Errorf("read after the prune %+v, want 2h of on from the first hour kept", held)
+	t.Cleanup(gw.Close)
+	if _, err := gw.CompactPropertyStateTrends(f.ctx, 10000, stateLaneDays); err != nil {
+		t.Fatal(err)
+	}
+	endHour := stateClock.Truncate(time.Hour)
+	row := f.stateHour(endHour)
+	if !strings.HasPrefix(row, "on=") || strings.HasSuffix(row, "*") {
+		t.Errorf("the end's hour %q, want on up to the end and held at no end", row)
+	}
+	read := func(from, to time.Time) map[string]time.Duration {
+		h, err := gw.PropertyStateHeld(f.ctx, "component", f.componentID("prune-c1"), f.typeID("prune-power"), "", window.Span{Start: from, End: to})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h.Held
+	}
+	if got := read(endHour.Add(time.Hour), endHour.Add(10*time.Hour)); len(got) != 0 {
+		t.Errorf("after the end the series held %v, want nothing", got)
+	}
+	if got := read(stateBase, endHour); got["on"] != endHour.Sub(stateBase) {
+		t.Errorf("before the end the series held %v, want on throughout", got)
+	}
+}
+
+// TestTheStateCompactionWaitsForTheWritesInFlight: a property insert that
+// read the announced mark before the compaction moved it, and so dirtied
+// nothing, is waited for and folded into the hour it lands in, even while it
+// has written nothing yet.
+func TestTheStateCompactionWaitsForTheWritesInFlight(t *testing.T) {
+	t.Parallel()
+	f := newPruneFixtureAt(t, stateClock)
+	f.state(stateBase.Add(-30*time.Minute), "observed", "on")
+	if err := f.gw.SetPropertyStateMark(f.ctx, stateBase); err != nil {
+		t.Fatal(err)
+	}
+	writer := connectDSN(t, f.dsn)
+	tx, err := writer.Begin(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
+	if _, err := tx.Exec(f.ctx, `select property_state_trend_announced()`); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan storage.TrendCompaction, 1)
+	go func() {
+		c, err := f.gw.CompactPropertyStateTrends(context.Background(), 1, stateLaneDays)
+		if err != nil {
+			t.Error(err)
+		}
+		done <- c
+	}()
+	select {
+	case c := <-done:
+		t.Fatalf("the compaction did not wait for the insert in flight: %+v", c)
+	case <-time.After(500 * time.Millisecond):
+	}
+	if _, err := tx.Exec(f.ctx, `insert into property (ts, owner_kind, component_id, property_type_id, instance, provenance, value)
+		values ($1, 'component', (select id from component where name = 'prune-c1'), (select id from property_type where name = 'prune-power'), '',
+			'observed', to_jsonb('off'::text))`, stateBase.Add(20*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	if got := f.stateHour(stateBase); got != "off=2400* on=1200" {
+		t.Errorf("the hour %q, want the insert in flight folded", got)
+	}
+}
+
+// TestALateTransitionAfterTheDrainDirtiesItsHour: an insert into a hour the
+// compaction has announced, once the drain is past, marks the hour, and the
+// next pass folds it again.
+func TestALateTransitionAfterTheDrainDirtiesItsHour(t *testing.T) {
+	t.Parallel()
+	f := newPruneFixtureAt(t, stateClock)
+	f.state(stateBase.Add(-30*time.Minute), "observed", "on")
+	f.compactStates()
+	f.state(stateBase.Add(20*time.Minute), "observed", "off")
+	if got := scalar(t, f.conn, `select count(*)::text from property_state_trend_dirty`); got != "1" {
+		t.Fatalf("%s hours marked, want the closed hour the transition landed in", got)
+	}
+	f.compactStates()
+	if got := f.stateHour(stateBase); got != "off=2400* on=1200" {
+		t.Errorf("the hour %q, want it folded again", got)
+	}
+	if got := scalar(t, f.conn, `select count(*)::text from property_state_trend_dirty`); got != "0" {
+		t.Errorf("%s marks left, want the folded one cleared", got)
 	}
 }
 

@@ -7155,6 +7155,39 @@
      }
     ]
    },
+   "property_state_trend_end": {
+    "columns": [
+     {
+      "name": "owner_kind",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "owner_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "property_type_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "instance",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "ended_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "pk": true
+     }
+    ]
+   },
    "property_state_trend_mark": {
     "columns": [
      {
