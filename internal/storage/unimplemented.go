@@ -1143,6 +1143,10 @@ func (UnimplementedGateway) ListMetricSeries(context.Context, string, string, st
 	return nil, nil
 }
 
+func (UnimplementedGateway) ListMetricSeriesRange(context.Context, string, string, string, SeriesRange) ([]MetricSample, error) {
+	return nil, nil
+}
+
 func (UnimplementedGateway) ListPropertySeries(context.Context, string, string, string, time.Duration, int) ([]PropertySample, error) {
 	return nil, nil
 }
