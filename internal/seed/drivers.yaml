@@ -1390,7 +1390,7 @@ drivers:
       # Nothing is dialed: the driver declares listeners only, each claiming
       # a post by the sender's event header and reading the body by jsonpath.
       transport: webhook
-      stars: [call-state, platform-state]
+      stars: [call-state]
       inputs:
         - { name: signing-key, kind: secret, secret_type: hmac-key, required: true }
       session:

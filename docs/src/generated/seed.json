@@ -4355,8 +4355,7 @@
    "transport": "webhook",
    "listeners": 9,
    "stars": [
-    "call-state",
-    "platform-state"
+    "call-state"
    ]
   },
   {

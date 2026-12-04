@@ -155,3 +155,23 @@ func TestFindingsNameABadStar(t *testing.T) {
 		t.Fatalf("findings = %+v, want one spec finding naming serial", got)
 	}
 }
+
+// TestFindingsKeepACommandFaultBesideStars: on a held-session transport a
+// command is checked beside the clean polls and listeners; a star emitted by
+// a sibling must not strip them, or the command's own fault is lost behind
+// "needs a poll or a listener".
+func TestFindingsKeepACommandFaultBesideStars(t *testing.T) {
+	s := starSpec()
+	s.Transport = "telnet"
+	s.Stars = []string{"video-input", "uptime"}
+	s.Polls[1].Schedule.Every = "soon"
+	s.Commands[0].CommandType = "self-destruct"
+	got := driver.Findings(specJSON(t, s), starCatalog())
+	var fns []string
+	for _, f := range got {
+		fns = append(fns, f.Function)
+	}
+	if len(got) != 2 || !strings.Contains(strings.Join(fns, ","), "self-destruct") {
+		t.Fatalf("findings = %+v, want two: the health poll and the self-destruct command", got)
+	}
+}
