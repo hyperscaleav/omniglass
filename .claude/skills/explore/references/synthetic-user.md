@@ -14,7 +14,7 @@ corporate world (`corporate`), at the mission's `systems` when it names one. Sce
 
 ## The probe and its digest
 
-`make probe` brings up a throwaway [lab](https://docs.omniglass.hyperscaleav.com/developer/lab/) of its own (the fleet picked by
+`make probe` brings up a throwaway [lab](https://docs.omniglass.hyperscaleav.com/developer/contributing/lab/) of its own (the fleet picked by
 `STACK_SCENARIO`; a fresh install runs no outpost), visits every route in the console's route manifest, and replays
 every [walkthrough](../../ship-slice/references/demos.md) at machine speed, a beat after each action rather
 than a person's pace, all on that one lab in alphabetical order: unlike the recorder, which gives each

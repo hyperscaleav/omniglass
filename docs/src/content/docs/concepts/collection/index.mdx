@@ -1,0 +1,602 @@
+---
+title: Overview
+description: "How collection is built: an endpoint per device API, a driver's declarative spec attached to it, tasks derived from the spec, and an outpost that runs them, parses at the edge and reports every endpoint's account of itself."
+sidebar:
+  order: 400
+---
+
+import SchemaTable from '../../../../components/SchemaTable.astro';
+import SeededSet from '../../../../components/SeededSet.astro';
+
+Collection is how a value on a device becomes a sample in Omniglass. Four pieces carry it:
+
+- an **endpoint**, one API a component exposes, spoken over one **transport**;
+- a **driver**, the declarative spec that says what to read from that API and how to set things on it;
+- the **tasks** an outpost runs, derived from the driver attached to the endpoint;
+- the **outpost**, which runs those tasks near the device, parses each answer on the spot and ships
+  typed samples to the server ([outposts](/concepts/collection/outposts/)).
+
+This page is the model: endpoints, drivers, sessions, the gate that guards every connection, and the
+account every endpoint gives of its own collection. Each transport's wire behavior is on
+[transports](/concepts/collection/transports/), the field-by-field spec on
+[the driver spec](/developer/integration/driver-spec/), and the operator's view on the
+[collection guide](/user-guide/collection/outposts/).
+
+## Endpoints: the device's APIs, declared once
+
+An **endpoint** is an API we intend to call on a component, not a network address: a host or a port is
+an input it consumes, not its identity
+([ADR-0039](/developer/architecture/decisions/adr-0039/)).
+It is typed by its **transport** (`ssh`, `https`, `snmp`), and its name is derived from that
+transport, so a component holds at most one endpoint per transport and a second is a 409. What an
+endpoint is *for* goes in its optional **label** ("Control processor"), settable at create; an endpoint
+with no label reads its derived name verbatim.
+
+An endpoint is made one of two ways:
+
+- **bare**: a transport and its params, which gives a reachability probe and nothing more;
+- **attached**: a driver reference and its inputs, which derives the transport, the params and every
+  collection task from the driver's spec ([below](#drivers-the-declarative-menu)).
+
+Placement is not declared on the endpoint: it names the outpost that runs it, and an outpost purge
+cascades its endpoints and their tasks. A component that still owns endpoints cannot be deleted; the
+refusal (409) names how many, rather than stranding them.
+An endpoint marked **`out_of_band`** (a BMC, a management port) answers through a reboot of its own
+device, so a reboot command leaves its gate open
+([the hold set](/concepts/telemetry/commands/#the-hold-set-follows-dependency-edges)).
+
+Reachability is the bottom of a ladder every endpoint climbs: reached, responsive, authenticated, then
+collecting. Only the first rungs need the transport alone; the ladder and the gate that guards it are
+[below](#the-connection-fingerprint-and-the-layered-gate).
+
+### Tasks are derived, never authored
+
+A **task** is an outpost's unit of collection work: a poll it runs or a listener it holds on one
+endpoint. It is read-only plumbing (`GET /tasks` and `GET /tasks/{id}` only), its id a content hash of
+its endpoint, mode and spec, and it carries no outpost column: placement projects from its endpoint
+([ADR-0040](/developer/architecture/decisions/adr-0040/)).
+Both endpoints and tasks carry the two authorization layers, with scope cascading through the owning
+component (out of scope is a non-disclosing 404).
+
+A task has two independent axes:
+
+- its **mode**: **poll** (we ask) or **listen** (we wait), said from our side on purpose, since "pull"
+  and "push" invert with the frame;
+- its endpoint's **transport**: **stateless** (a connection per exchange) or **held** (one connection
+  kept open across ticks, a [session](#sessions)).
+
+All four cells are real:
+
+| | **poll** (we ask) | **listen** (we wait) |
+|---|---|---|
+| **stateless** | an snmp get, an http request, a udp request | a webhook post, a udp push to the endpoint's own socket |
+| **held** | a line ask over tcp, tls, telnet or ssh; a request frame over a websocket | a line push, a server-sent events stream, a websocket subscription |
+
+## Drivers: the declarative menu
+
+A **driver** turns a class of device API into a menu of signals and actions. Its body is the **spec**:
+a declarative document stored as `jsonb` on the driver row and interpreted by one generic engine
+([ADR-0135](/developer/architecture/decisions/adr-0135/)). The
+spec is validated against the catalogs on every write (create, update and the boot seed), so a spec
+that cannot be interpreted is refused when it is authored, never when it runs. A driver row with no
+spec is a stub and cannot be attached. A spec declares:
+
+- **one transport** it rides, from the transport registry;
+- **inputs** an attachment supplies: typed `string`, `number` or `secret`, required or defaulted. A
+  secret input is a **reference** to a secret row of the declared shape, never a value;
+- **poll functions**: a `schedule`, a transport-shaped `request`, and emits, each read with one
+  extraction selector for the answer's format (`oid`, `regex`, `jsonpath`, `xpath`, `key`) and an
+  optional declared transform (an enum `map`, then `scale`, then `cast`);
+- **listeners**: an `arm` conversation sent on every connection, a `match` that claims an unsolicited
+  message, and the same emit shape. A listener rides a held session, a udp socket or a webhook; on any
+  other transport it is refused at write (#1115);
+- **command bindings**: how a `command_type` actuates over this protocol
+  ([commands](/concepts/telemetry/commands/));
+- optionally a **session** block (a login, a credential scheme, the replies that are terminal) and a
+  **ladder** (which rung each layer runs), both defaulted from the transport;
+- optionally its **stars**: the keys it emits that are worth seeing at a glance, in display order
+  ([stars](/developer/driver-spec/#stars)). A component's page reads its running drivers' stars.
+
+<SeededSet kind="drivers" />
+
+An emit's transform is a fixed declared chain (`cast`, `scale`, enum `map`). A spec has no expression transform on an extract, no guard that skips a function, and no functions shared across drivers; the expression engine is not a dependency of the interpreter.
+
+### Attach and re-derive
+
+**Attach is the authoring move.** Creating an endpoint with a `driver` instead of a `transport`
+derives everything from the spec in one transaction: the transport, the params (the `host` and `port`
+inputs join into the probed `target`), the baked defaults, and the tasks, one poll task per poll
+function and one standing listen task per listener. Each task carries its function **whole, with
+every emit's lane resolved at attach**, so the outpost never looks up a catalog at runtime. A refusal
+is a 422 naming the fault: a missing required input, an undeclared one, an ambiguous secret name.
+
+A secret input is resolved under the **caller's own secret read scope and admin tier**, so an attach
+can bind only a credential its author could read; an out-of-scope secret refuses exactly as an absent
+one does. A driver-attached endpoint's address and credential edit in place through its inputs
+(`PATCH /endpoints/{endpoint}` with `inputs`), re-resolved under the editor's scope, audited, and the
+tasks re-derived in the same transaction; a raw `params.target`, or a transport the driver does not
+speak, refuses.
+
+**The tasks re-derive when the spec changes** (#823). A driver update, or the boot seed upserting an
+official spec, rewrites every attached endpoint's tasks in the same transaction, writing the ones the
+spec now derives and retiring the rest. Task ids are content hashes, so an unchanged function keeps its
+row and a re-seed that changes nothing writes nothing. The outposts concerned are nudged to pull at
+once ([the change nudge](/concepts/collection/outposts/#the-change-nudge)), including for a change to the
+session block or ladder, which no task id hashes (#1997). Until an outpost pulls (under a second, or
+one tick if the nudge is lost), samples it publishes under a retired task id are dropped at ingest as
+orphans, warned and counted like any other.
+
+### Running a poll
+
+A poll runs on its own `schedule.every` interval from the outpost's dispatcher, a new task at once and
+each later run on a stable phase of its interval; a due whose last run is still in flight is skipped,
+and a failed fetch retries on a backoff from one second, capped at the interval
+(the dispatcher is on [outposts](/concepts/collection/outposts/#scheduling-concurrency-and-self-observability)).
+Reachability probes run on the outpost's probe interval (`--probe-every`, default 30s,
+[ADR-1273](/developer/architecture/decisions/adr-1273/)).
+
+The outpost fetches over the transport, then interprets the answer against the baked function: locate
+each emit, apply its transform, type it by its baked lane. A metric value that is not numeric is a
+fault, never a sample on the wrong lane; a missing emit faults by name while the rest still land; a
+failed fetch lands nothing. Every fault lands a `collection-failed` event naming the task, never a
+silent drop.
+
+**Secrets at the edge.** The worklist delivers a task's secret inputs unsealed on the outpost's own
+subject: the server resolves each reference once per pull, and a reference that no longer resolves is
+delivered as absence, which the outpost reports as the missing credential. The worklist also names
+each task's **mask**, the values of the secret-marked fields (a password, a community, never a
+username). Before a group of samples is queued, the outpost masks those values, and the forms an http
+credential takes on the wire, out of every string it carries on every lane, so a device that echoes its
+credential never puts it on the stream or in storage.
+
+Every endpoint shares one report window, and a poll's interval is its spec's.
+
+### An emit lands on any lane
+
+A poll's or a listener's emit maps what it reads onto any of the four collected lanes:
+
+- a **metric** or a **property** names its key and locates its value with one extract;
+- an **event** names its event type and carries a `message` and `attributes`, each a constant or an
+  extract, rendered into its payload and held to the type's `payload_schema`. It lands as a `caught`
+  event ([events](/concepts/telemetry/events/));
+- a **log line** names no key: it declares `log` with a `severity`, `facility` and `source`, beside a
+  `message` and `attributes`.
+
+The emit's name resolves against the metric, property and event catalogs as one namespace, and a
+reserved key or event type (`collection-failed`, `command-issued`) is refused at the spec's write.
+
+```yaml
+listeners:
+  - name: events
+    arm: ["SUBSCRIBE INPUT"]
+    match: { prefix: "EVT INPUT " }
+    emits:
+      - { name: video-input, extract: { regex: "^EVT INPUT (\\S+)$" } }   # a property
+      - name: input-changed                                                # an event
+        message: { value: "Video input changed" }
+        attributes:
+          input: { extract: { regex: "^EVT INPUT (\\S+)$" } }
+  - name: logs
+    arm: ["SUBSCRIBE LOG"]
+    match: { prefix: "LOG " }
+    emits:
+      - log:                                                               # a log line
+          severity: { extract: { regex: "^LOG (\\S+)" } }
+          facility: { value: panel }
+        message: { extract: { regex: "^LOG (?:\\S+\\s+)?(.+)$" } }
+        ts: { extract: { regex: "at (\\S+)$" }, layout: rfc3339 }
+```
+
+One held feed can carry every lane. The Kestrel bar's server-sent events stream (`kestrel-api`) is
+claimed by event name: a `change` event lands the call's state and participant count as samples,
+`call-started`, `participant-joined` and their siblings land as `caught` events naming the call, and an
+`event: log` line lands as a log line, its severity, facility and text read off its JSON (#2754).
+
+The two non-sample lanes differ on a miss. A log line is raw arrival
+([ADR-0066](/developer/architecture/decisions/adr-0066/)), so it always
+lands: a message that misses falls back to the whole text, and a severity or attribute that misses is
+left out, each miss a `collection-failed`. An event is an assertion, so an attribute that misses lands
+nothing. On a plain poll an event or a log line lands only when its content changes from what that task
+last landed, so a status page's last error lands once per change.
+
+**Time.** Any emit may read its time from the payload (`ts`, with a layout: `rfc3339`, `rfc3164`,
+`unix`, `unix-ms`, or a Go reference layout). Without one, it is the time the outpost received it. A
+time more than five minutes ahead of arrival lands at arrival instead, and a time that does not parse
+lands at arrival and faults.
+
+**A task's log lines are its component's.** The outpost carries them apart from its own self-logs, and
+ingest writes them to `log_line` on the task's component, the endpoint as the instance, owner-bound
+from the task as every sample is. The Storage Gateway holds every log line to RFC 5424's eight
+severities through one alias table (`warn` reads `warning`), keeps a word outside it as the
+`severity_raw` attribute, and bounds the message and attributes at 16 KiB each.
+
+### A function reads records and names each one's identity
+
+A service that speaks for many owners answers about all of them at once: one request listing every
+room, one post naming two. A poll or a listener may declare two fields for it:
+
+- **`records`**: a dotted path to an array in a JSON body. Each element is read as its own payload,
+  and the function's emits and identity read once per record, at most 2048 per payload. Records ride a
+  JSON body only. A listener reading records that emits any sample must declare an identity; a poll
+  reading records with none reads a table on its own component instead, each record a row named by its
+  declared `instance` field or its index ([the driver spec](/developer/integration/driver-spec/), #2886).
+- **`identity`**: a match `key` (a registered property type such as `ucc-room-id`) and the extract
+  that reads its value off each record. The value is trimmed and bounded (non-empty, at most 256
+  bytes, no control character), or it is a fault. The authoring view, with an example, is on
+[records and identity](/admin-guide/catalog/drivers/#records-and-identity-one-answer-about-many-owners).
+
+Every sample a record yields carries its identity on the wire. A record whose identity misses lands
+nothing, and record faults collapse to one per kind per run, so a renamed id field is one fault rather
+than thousands. A log line never carries an identity: it stays on the conduit's component. The identity
+is a claim, never an owner: only the conduit's bindings turn it into one
+([below](#shared-api-collection-one-component-many-owners)).
+
+### An snmp poll walks a table
+
+An snmp poll reads a table by declaring **`walk`** on its request; how a driver author declares one,
+with its row cap and what a walk past it or past its timeout lands, is on
+[tables over SNMP](/admin-guide/catalog/drivers/#tables-over-snmp-walk), and the field list on
+[the driver spec](/developer/integration/driver-spec/) (#2853). The outpost walks each column by GETBULK (v2c)
+from the column to the end of its subtree, a declared `max_repetitions` per request, under one
+timeout that covers the whole walk. Each row it finds is an instance of every emit reading a column,
+by the same rules a JSON table's rows take, and only a walk that reached the end of every column says
+which rows exist, which is what lets a row go missing. Every request counts on the outpost's request
+tally, and a walk never runs beside a still-running walk of the same endpoint: it waits for it, or
+ends with its own poll.
+
+## Sessions
+
+A held transport keeps **one connection per endpoint** across ticks. The outpost holds a session for an
+endpoint whose worklist carries a standing listen task, any poll over a transport that is always held
+(`tls`, `telnet`, `ssh`, `websocket`, `wss`), or a poll whose driver declares a login. The session is
+keyed by the endpoint's id and runs on its own:
+
+- **establish**: the first dial; it reads `establishing` until it connects.
+- **authenticate**: the driver's or the transport's auth step, on every connection, before anything else
+  rides it ([below](#auth-and-rejection)).
+- **arm**: each listener's `arm` conversation, sent in order ([listeners](#listeners-over-a-held-session)).
+- **operate**: it reads `up`. Polls and commands borrow the held connection instead of dialing; one
+  reader goroutine owns it. The connection's first ask waits out a **connect quiet window**
+  (`session.connect_quiet`, default 250ms) so a slow banner is never taken as the first answer.
+- **recover**: a drop (the peer closed, a read failed, the keepalive gave up, an unshaped answer timed
+  out) reads `recovering` at once and redials with a jittered exponential backoff, 250ms doubling to
+  30s with 20% jitter. Five consecutive failed attempts read `down`, where an attempt also fails if its
+  connection drops unanswered within 10s, so a device that accepts and then says nothing never reads
+  `up`. An answered exchange forgives the failures before it.
+- **teardown**: a listen task leaving the worklist, a change to what the connection depends on, or
+  outpost shutdown. Teardown publishes no state, since the outpost stopped wanting the session, which
+  says nothing about the device.
+
+There is **no session table**. Each transition lands as the `session-state` property on the endpoint's
+component (the endpoint's name as instance) and as an outpost self-log carrying the reason.
+A poll that finds its session `recovering`, `down` or `rejected` fails at once with a `collection-failed`
+naming the state, so a down device never stalls the outpost's tick, and it never dials a connection of
+its own. A session's first connection is not a failure: a poll that arrives while the session is still
+`establishing` waits for the first dial up to its timeout, and if the session is still not `up` the poll
+is **held**, as a gate holds one (counted in `poll-held-count`, no `collection-failed`, no backoff), and
+runs the moment the session is up, released by the same sweep that releases a refused poll once its
+session is up again. A run now in that window answers that the session is still making its first
+connection.
+
+### Listeners over a held session
+
+A listener derives a standing listen task, and every listen task on an endpoint runs over that
+endpoint's one session ([ADR-0151](/developer/architecture/decisions/adr-0151/)):
+
+- **arm** is the subscribe conversation, sent on establish and on every recover. It is plumbing, not a
+  command row: each is an outpost self-log with the device's reply.
+- **match** claims an inbound **message**: a line on a line session, an event on a server-sent events
+  stream, a text frame on a websocket. It matches by `prefix`, `regex`, a stream's `event` name, or a
+  JSON `field`. Listeners are offered a message in name order and the first that matches claims it.
+- **extraction** reads the claimed message through the same emit shape a poll's answer does, and lands
+  it at once under the listen task, with no poll involved.
+
+Every inbound message on a held session is routed by one precedence:
+
+1. A message a listener claims is the listener's. It is never an exchange's answer, unless the
+   exchange declared a reply shape the message also matches.
+2. An exchange in flight (a poll or a command) takes the first message its declared reply shape
+   (`request.reply`: a `prefix`, a `regex`, a JSON `field`, or a websocket's correlated id) matches,
+   or, declaring none, the first message no listener claims. A declared `error` shape answers it as a
+   refusal carrying the device's text.
+3. Anything left is **unclaimed**: counted and logged once per housekeeping pass, and, by the spec's
+   `unmatched` policy, discarded (the default), landed as a `collection-failed`, or landed as a raw
+   log line on the component.
+
+A shaped request that gets no answer in time fails only itself and keeps the connection; an unshaped
+one recycles it, since its late reply would answer the next ask. A driver whose protocol mixes pushes
+with answers declares its reply shapes. Commands ride the held session too, falling back to a throwaway
+connection only when none is held.
+
+### Auth and rejection
+
+**Auth is a layer that gates the session**
+([ADR-0155](/developer/architecture/decisions/adr-0155/)).
+Each attempt runs dial, then the auth step, then the arm, then `up`. The auth step is the driver's
+login dialog or the transport's own handshake, and its result lands as `endpoint-authenticated`.
+
+- **One login dialog.** A driver declares the prompts to wait for, what to send at each (a secret
+  input's field, `${secret.<input>.<field>}`), and the match that means ready. The same primitive
+  answers a raw tcp password prompt, a telnet login and ssh keyboard-interactive. A credential is only
+  ever written to the wire: any text the component sends back is scrubbed of it before it reaches an
+  error or a reason.
+- **Terminal or retryable.** A refusal retrying cannot fix is **terminal**: the driver declares which
+  replies are (`session.terminal`, each with a class: `auth`, `host-key`, `certificate`, `protocol`),
+  and a transport classifies its own.
+  Anything unclassified is retryable and follows the backoff.
+- **The login budget.** A component that hangs up after the final secret with no refusal text cannot
+  be told from a dropped connection once; three such logins in a row are an `auth` refusal.
+- **Rejected.** A terminal refusal moves the session straight to `rejected`: it closes and dials no
+  more. Polls and commands fail fast with the reason and never fall back to a throwaway connection,
+  which would retry the bad credential.
+
+A rejected session leaves `rejected` only when its [connection fingerprint](#the-connection-fingerprint-and-the-layered-gate)
+moves: something it connects with changes (a rotated secret, an edited input, the transport, the
+driver's login, a pin), an operator retries it (`POST /endpoints/{endpoint}:retry`, gated by
+`endpoint:retry` and audited), or the driver declares a slow re-probe (`session.reprobe`, at least
+five minutes). An unrelated edit, such as a label, moves nothing. Each transition also lands
+`session-reason`, so an event rule can alarm on it.
+
+What the console shows of all this (the session pill and its reason, **Retry**, **Trust this key**,
+and why an endpoint has no reachability yet) is taught on
+[held sessions](/user-guide/collection/outposts/#held-sessions). **Trust this key** is a `:retry` carrying the
+offered key, which the server refuses (409) unless the refusal on record still names that key
+([ADR-0159](/developer/architecture/decisions/adr-0159/)),
+and an endpoint holding no session reads the same notice from its gate's reason
+([ADR-1110](/developer/architecture/decisions/adr-1110/)).
+Why an endpoint has no reachability yet is a derived `pending` field, never stored: `no-outpost` or
+`awaiting-probe`.
+
+## The connection fingerprint and the layered gate
+
+Every connection to an endpoint, held or stateless (the probe, a throwaway poll, the session), is
+verified bottom up on one ladder
+([ADR-0158](/developer/architecture/decisions/adr-0158/)):
+
+- **reachable**: a ping, **informational only**. A device that blocks ping never reads down for it,
+  and a cloud API is never pinged.
+- **responsive**: the transport rung and the gate. A TCP connect, the protocol's handshake (ssh, tls),
+  or, where no open port can be detected (udp, snmp), the driver's named request answered. A wrong host
+  or port fails here, retryably, and never reads as auth.
+- **authenticated**: the session rung, attempted only when the transport rung passes.
+
+The ladder is declared in the spec (`ladder.ping`, `ladder.transport`, `ladder.session`), defaulted
+from the transport, so most drivers declare nothing.
+
+**The fingerprint** is a digest the server computes over every input a connection is made with: the
+transport, the params, the driver's inputs, a digest of each attached secret's sealed envelope (never
+its plaintext), the session block, the ladder, any declared pins, and the `:retry` counter. A terminal
+refusal gates its rung and every rung above it for as long as the fingerprint is unchanged. The rungs
+below keep running, so reachability stays observed while auth is rejected, except where the transport
+rung itself carries the credential (an snmp get carries the community).
+
+**The gate is a set of reasons**
+([ADR-1650](/developer/architecture/decisions/adr-1650/)), each with its
+own release rule:
+
+| Reason | Added when | Released when |
+|---|---|---|
+| `refused` | a terminal refusal, on its rung | the fingerprint moves |
+| `unreachable` | the reachability probe reads down twice running | its next up reading ([implicit reachability](/concepts/collection/outposts/#implicit-reachability)) |
+| `upstream` | an endpoint of a `path` upstream holds a closed gate | the upstream opens and the dependent's own probe reads up |
+| `disrupted` | a disruptive command (a reboot) is in flight | the device comes back, or the type's `hold_seconds` backstop |
+
+`upstream` names the root of the closure, so a chain A to B to C reads `upstream A` all the way down,
+and it ranks first, so a dependent is named for the gateway that caused it. The gate is published as
+`endpoint-rejection` beside `endpoint-rejection-reason` (the class and the component's own scrubbed
+text) and carried back on the worklist, so a restarted outpost makes no attempt against an unchanged
+fingerprint. It re-adopts `refused` and re-derives `upstream`, but never `unreachable`, which the probe
+must earn again.
+
+### The push lane refuses a native key
+
+Every key a probe writes (the reachability and its rungs, probe timings, a session's state and reason,
+the trusted host key or certificate, the gate) and the `collection-failed` a task lands is the
+outpost's own observation. `POST /telemetry:push` refuses each by name, on every lane, under any instance
+or casing. The set is one declaration, `internal/collection/probekeys`, which the probes emit from; a
+key declared there without a ruling fails its test.
+
+The refusal is not the push lane's alone: every key has one **writer class**, and the Storage Gateway
+holds every write to it
+([ADR-0161](/developer/architecture/decisions/adr-0161/),
+[the writer class](/concepts/telemetry/properties/#who-writes-a-key-the-writer-class)). The probe keys are the
+`outpost-probe` class, so a declared value, a command, a calc rule or an event rule is refused on them
+too. On the outpost's own lane a probe key lands only under the endpoint whose task the outpost ran, and
+a driver spec may emit only a `collected` key, so a driver cannot speak for the outpost either.
+
+## Collection telemetry: every endpoint's account of itself
+
+What an endpoint reports comes in two tiers. **Collected** data is what its driver reads from the
+device. **Built-in** data is what Omniglass knows about the endpoint itself, whatever its driver: the
+probe samples ([transports](/concepts/collection/transports/#poll-protocols-and-their-config)), a session's
+state, the gate, the pins, and the endpoint's **collection telemetry**, its account of its own
+collection.
+A driver never emits a built-in key. So even a device that reports nothing of its own has telemetry:
+
+| Key | Written by | What it counts, per report window | Lands |
+|---|---|---|---|
+| `poll-duration` | the outpost | the mean time of the endpoint's poll runs, answered or failed, in ms | when a poll ran |
+| `poll-cpu-time` | the outpost | the mean CPU time charged to each of those runs on its own thread, in ms: a floor on a poll's cost | when a poll ran, where the platform has a thread clock |
+| `poll-due-count` | the outpost | the polls that fell due | when nonzero |
+| `poll-failure-count` | the outpost | polls that faulted and landed nothing, or were stopped by a refusal on the gate | when nonzero |
+| `poll-held-count` | the outpost | due polls held, not sent, while the gate held `unreachable` or `disrupted`, or while the held session was still making its first connection: never a failure | when nonzero |
+| `poll-skipped-count` | the outpost | due polls skipped because the last run was still in flight: skipped over due is the schedule's loss | when nonzero |
+| `hold-expiry-count` | the outpost | disruptions the backstop ended: a device that did not come back in time | when nonzero |
+| `push-message-count` | the outpost | messages its session or udp socket delivered that a listener claimed | every window while held |
+| `push-unclaimed-count` | the outpost | messages no listener claimed | when nonzero |
+| `webhook-post-count` | the server | webhook posts it accepted for the endpoint | when nonzero, then one zero |
+| `webhook-refusal-count` | the server | posts it refused | when nonzero |
+
+Each is counted where it happens and reported once a **report window**
+(`collection.report_seconds`, 60 by default, 10 to 3600), so it costs a few rows per endpoint per
+window however fast a driver polls. An outpost's windows close on a grid offset by its name, so a
+fleet's outposts land theirs spread across the window (#1779). A rate is read from the counts, never
+stored. The outpost's keys are `outpost-probe` and the webhook keys `platform`, so neither an outpost
+nor a push may write the other's.
+
+The [lab](/developer/contributing/lab/) exercises every collection method on both tiers: each seeded driver and each
+transport runs on a component of the learner's world and counts only when both its built-in and its collected data
+land ([simulation](/concepts/collection/simulation/#the-learners-world)). The platform's account of itself, the
+outposts' and the server's own figures, is on [self-monitoring](/developer/architecture/self-monitoring/).
+
+## Parsing at the edge
+
+The outpost parses, extracts and types every value before it leaves the site, and publishes typed
+samples on per-lane arrays (metrics, properties, events, logs) of a protobuf batch over JetStream
+([ADR-0037](/developer/architecture/decisions/adr-0037/),
+[ADR-0079](/developer/architecture/decisions/adr-0079/)).
+The server never re-parses, and no raw payload is stored: a failed parse lands a `collection-failed`
+event instead. The ingest consumer lands each batch once, in one transaction under its receipt
+([ADR-0311](/developer/architecture/decisions/adr-0311/);
+[messaging](/developer/architecture/messaging/#delivery-a-batch-lands-once)).
+
+**The owner is bound on the server.** The outpost stamps no component identity: ingest binds each sample
+to the component of its task's endpoint, confines an outpost to its own tasks (another outpost's task id
+is an orphan, dropped), and rejects a sample name its lane's catalog does not hold. An orphan drop is
+never silent and never a flood: the first in a minute is logged naming the outpost, the task and the
+samples, the rest counted onto the outpost's `orphaned_batches` (#1200). A property series is
+transition-only, guarded at the outpost and at ingest, so a steady fleet writes each state once.
+
+### On demand: validate, preview, and run a poll now
+
+Three routes let an author, human or agent, build a driver against the real device without waiting on
+a schedule:
+
+- **Validate** (`POST /drivers:validate`, `driver:read`) checks a spec by the rules a save applies
+  and writes nothing.
+- **Preview** (`POST /drivers:preview`, `driver:preview`) runs a stored or unsaved spec's polls
+  **once** through a named outpost and **stores nothing**; each secret it uses is audited.
+- **Run now** (`POST /endpoints/{endpoint}/polls/{poll}:run`, `endpoint:run`) runs one of an attached
+  endpoint's polls outside its schedule and **lands** what it reads.
+
+What each answers, and when each is refused, is on
+[check, preview, and run a poll now](/admin-guide/catalog/drivers/#check-preview-and-run-a-poll-now) and
+[test a poll now](/user-guide/collection/outposts/#test-a-poll-now).
+Preview and run now share one primitive, the on-demand outpost run
+([outposts](/concepts/collection/outposts/#on-demand-runs-asked-answered-once)). A poll's request may be a
+`POST` or any line, so a preview reaches the device as a command does. Both hold a request open while
+an outpost works, so they are bounded more tightly than the API: a few runs in flight per server, fewer
+per caller, and a run past either is refused (429) before anything is asked. On the outpost they are
+operator work on the [endpoint lane](/concepts/collection/outposts/#the-endpoint-lane), ahead of scheduled
+polls.
+
+## Shared-API collection: one component, many owners
+
+Some sources describe **many entities at once**: a SaaS or UCC platform, a controller fronting many
+devices, an amplifier feeding many loudspeakers. The API is **one component** (one endpoint, one
+credential) whose data **fans out** to the entities it describes:
+
+- **The conduit** is the component whose endpoint reports the value: the path, not the owner. Its
+  driver [names each record's identity](#a-function-reads-records-and-names-each-ones-identity).
+- **One fan-out step.** Ingest resolves every identified sample in a batch against the conduit's
+  [identity bindings](#identity-binding-a-conduits-identity-tied-to-its-owner) in one read, inside the
+  batch's one transaction. On the outpost lane the conduit is the component confinement already holds
+  the outpost to; on the [webhook lane](/concepts/collection/transports/#push-ingress-webhooks-on-the-server)
+  it is the component the token's endpoint names. Both arrivals land the same rows.
+- **A paged list is one collection.** A conduit's list API pages, so its poll declares how
+  ([ADR-2789](/developer/architecture/decisions/adr-2789/)):
+  the engine walks every page in one poll, gathers the records, then identifies and fans out once. A
+  failed page or a reached bound faults the poll and lands nothing.
+- **Nothing in a payload names an owner.** A payload names an identity, and only the bindings of the
+  conduit the batch is confined to turn it into an owner, so a compromised outpost or a leaked webhook
+  token reaches only the owners bound to its own conduit.
+- **A fanned sample** is admitted only for a `collected` key, lands once on its owner (never also on the
+  conduit) at the empty instance, and names its observer in `source` as `<conduit>/<endpoint>`. A
+  sample with no identity lands on the conduit as before.
+- **The owner can be a system.** SaaS state that is telemetry *of* a room maps to system-owned samples;
+  a virtual component is for a genuine member. Member to component, telemetry to system.
+- **Unmatched identities are kept**, never dropped or misfiled on the conduit, in the conduit's
+  **unbound inbox** (`GET /components/{name}/unbound-identities`, `component:read`): one row per key and
+  value with a count and when it was first and last heard, at most 1024 rows per conduit, aged out after
+  seven days. Binding a row makes the next value naming it land on its owner, with no restart.
+
+Treat a vendor's own status as an input to a system's health, not the health: corroborate a reported
+"offline" before downing the room ([health](/concepts/health-and-alarms/health/)). An event rule over a fanned key on
+a system owner waits on event rules judging system samples (#1002).
+
+### Identity binding: a conduit's identity tied to its owner
+
+An **identity binding** ties one value a conduit reports under a **match key** to exactly one owner, a
+system or a component. The match key is a registered property type (`ucc-room-id`), so every driver
+reporting that kind of identity shares one name; the value is what the conduit reports (`R-415A`). The
+same value on another conduit is another binding. The conduit is never its own identity's owner (422),
+and a location or an outpost is no owner.
+
+A binding has two ends, so it **costs a write on both**:
+`component:update` on the conduit and the owner's update (`component:update`, or `system:update`). One
+end alone would let a user scoped to a system pull a conduit it cannot read onto its system, or a user
+scoped to the conduit write onto systems it cannot update. Consent is given at write: a binding
+outlives its author losing scope, and deleting either end deletes it. The routes are
+`GET /components/{name}/identity-bindings` and `PUT` or `DELETE` on
+`/components/{name}/identity-bindings/{key}/{value}`, the value one percent-encoded path segment; every
+change is audited naming both ends.
+
+<SchemaTable
+  table="identity_binding"
+  notes={{
+    conduit_id: 'The conduit component: the path the value arrived on, not its owner',
+    property_type_id: 'The match key, a registered property type naming what kind of identity the value is',
+    value: 'The identity the conduit reports, 1 to 256 characters; unique per conduit and key',
+    owner_kind: 'component or system: the arc arm that is set',
+    component_id: 'The owning component, when owner_kind is component',
+    system_id: 'The owning system, when owner_kind is system',
+  }}
+/>
+
+<SchemaTable
+  table="unbound_identity"
+  notes={{
+    conduit_id: 'The conduit component that reported the identity',
+    property_type_id: 'The match key the identity was reported under',
+    value: 'The identity as the conduit reported it',
+    heard_count: 'How many samples named it while it was unbound',
+    first_heard_at: 'When the conduit first reported it',
+    last_heard_at: 'When the conduit last reported it; the inbox evicts the least recently heard past 1024 rows and lets go of a row unheard for seven days',
+    carried_type_ids: 'The metric, property and event types its samples carried, by id; the inbox read names them',
+  }}
+/>
+
+A binding declared once at a location or a system, binding every member below it, is not built on
+purpose: it would widen who can place a value on an owner without the conduit end's consent
+(ADR-1282, point 8).
+
+## Storage
+
+The **transports** are a code registry the binary ships (`internal/transport`), not a table
+([ADR-0073](/developer/architecture/decisions/adr-0073/));
+the list is on [transports](/concepts/collection/transports/). The physical layout of every table is on
+[storage](/developer/architecture/storage/).
+
+`endpoint` is the authored connection:
+
+<SchemaTable
+  table="endpoint"
+  notes={{
+    label: 'The friendly string an operator reads, and the only identity string they type here since the name is derived; NULL falls back to that name, verbatim',
+    component: 'The component whose API this is',
+    transport: 'The transport it speaks, from the transport registry; its name is derived from it',
+    session_retry: 'The operator retry counter, moved by :retry and hashed into the connection fingerprint',
+    out_of_band: 'True for an endpoint that answers through a reboot of its own device',
+    outpost_id: 'Placement: the outpost that runs it; ON DELETE CASCADE so a purged outpost takes its endpoints',
+    params: 'The transport parameters, validated against the transport; derived from the inputs on an attached endpoint',
+    driver_id: 'Set when a driver attach authored this endpoint; NULL for a bare probe endpoint',
+    inputs: 'The effective inputs supplied at attach, defaults baked; secret inputs are reference names, never values',
+  }}
+/>
+
+`task` is the derived unit of work:
+
+<SchemaTable
+  table="task"
+  notes={{
+    id: 'The content hash of (endpoint, mode, spec); same inputs, same task',
+    mode: 'poll or listen',
+    spec: 'The driver function, whole, its emit lanes resolved at attach',
+  }}
+/>
+
+## Limits today
+
+- **Fixed transforms.** A spec cannot compute with an expression, guard a function or share functions across drivers. Tracked in [#1331](https://github.com/hyperscaleav/omniglass/issues/1331).
+- **No cadence cascade.** A poll's interval is its driver spec's and every endpoint shares one report window, so an operator cannot override a cadence per entity. Tracked in [#1373](https://github.com/hyperscaleav/omniglass/issues/1373).
+- **No discovery rule.** A conduit's unbound identities are not turned into proposed bindings or candidate entities automatically, so onboarding a platform that reports many rooms means mapping each by hand. Tracked in [#1395](https://github.com/hyperscaleav/omniglass/issues/1395).

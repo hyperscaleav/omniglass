@@ -6,7 +6,7 @@ summary: "The lab runs one simulated world. The scale path (a scenario manifest 
 refs: [2863, 2932, 2314, 2859]
 ---
 
-- **Date:** 2026-11-30 | **Status:** Accepted | **Pages:** [the lab](/developer/lab/), [simulation](/architecture/simulation/)
+- **Date:** 2026-11-30 | **Status:** Accepted | **Pages:** [the lab](/developer/contributing/lab/), [simulation](/concepts/collection/simulation/)
 - **Decision:** (#2863, the architect's rulings of 2026-11-30.) One world. `lab run`, `make lab` and
   `seed-dev` come to seed the corporate scenario at 20 systems by default, and the scenario and size
   are picked at run. The scale path is the one loader: `labscenario.Resolve` turns a manifest into a

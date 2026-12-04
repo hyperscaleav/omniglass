@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "`secret` leaves the bare `*` wildcard's reach (direct match and read floor); a per-secret `admin_sensitive` flag flips a secret to the `:admin` tier, so operators read operational device secrets in scope while platform credentials stay admin/owner-only at the same scope"
 ---
 
-- **Date:** 2026-07-13 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/), [variables](/architecture/variables/)
+- **Date:** 2026-07-13 | **Status:** Accepted | **Pages:** [identity and access](/concepts/access/identity-access/), [variables](/concepts/values/variables/)
 - **Decision:** Two orthogonal axes now decide who reaches a secret. **Placement scope** (the `global`/`location`/
   `system`/`component` entity a secret attaches to on the exclusive arc) gives locality, unchanged. A new per-secret
   **`admin_sensitive` flag** gives same-scope sensitivity: when set, every action on that secret is lifted to the
@@ -33,13 +33,13 @@ summary: "`secret` leaves the bare `*` wildcard's reach (direct match and read f
   collection engine consumes) must never be revealed below admin. A device secret and a platform credential can sit
   at the **same** scope (both global), so placement alone cannot separate them, and a low/medium/high sensitivity
   ladder was rejected as arbitrary and hard-fixed to three tiers. A per-secret binary flag reusing
-  [ADR-0015](/architecture/decisions/adr-0015/)'s
+  [ADR-0015](/developer/architecture/decisions/adr-0015/)'s
   third-token `:admin` rule expresses the real distinction without a new matcher concept. Taking `secret` off the
   bare `*` wildcard (rather than promoting `secret:read` wholesale to `:admin`, which would deny operators their
   device secrets) is the one lever that keeps the two-token `secret:read` operators legitimately hold while stopping
   `viewer`'s `*:read` from reaching it. Negative grants (deny-after-allow) were rejected as a footgun the `:admin`
   tier and the sensitive-set already cover. This is Slice B of the same visibility rework as
-  [ADR-0023](/architecture/decisions/adr-0023/);
+  [ADR-0023](/developer/architecture/decisions/adr-0023/);
   the IAM directories use the `:admin` tier (no legitimate sub-admin reader) and are not in the sensitive-set,
   `variable` stays viewer-visible by decision and is not in the set. The move of Secrets, Variables, and Config out
   of Settings into Catalog is a separate branch, not this slice.

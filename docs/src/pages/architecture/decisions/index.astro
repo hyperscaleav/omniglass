@@ -1,0 +1,22 @@
+---
+// The decision log's old URL (#3145). Not a config redirect, because a redirect
+// page drops the fragment, and a link to the old one-page log (#adr-NNNN-<slug>)
+// needs its fragment to reach the decision: this page carries it on to the log's
+// new index, whose script sends an old anchor to its ADR's page.
+import { LOG_PATH } from '../../../lib/adr-paths.mjs';
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Redirecting to: {LOG_PATH}</title>
+    <script is:inline define:vars={{ to: LOG_PATH }}>location.replace(to + location.hash);</script>
+    <meta http-equiv="refresh" content={`0;url=${LOG_PATH}`} />
+    <meta name="robots" content="noindex" />
+    <link rel="canonical" href={new URL(LOG_PATH, Astro.site).href} />
+  </head>
+  <body>
+    <a href={LOG_PATH}>Redirecting from <code>/architecture/decisions/</code> to <code>{LOG_PATH}</code></a>
+  </body>
+</html>

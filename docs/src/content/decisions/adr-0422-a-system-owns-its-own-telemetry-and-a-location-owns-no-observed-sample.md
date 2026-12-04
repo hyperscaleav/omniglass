@@ -1,12 +1,12 @@
 ---
 title: "A system owns its own telemetry, and a location owns no observed sample"
 date: 2026-10-27
-status: "Folded into [Metrics and properties](/architecture/properties/)"
+status: "Folded into [Metrics and properties](/concepts/telemetry/properties/)"
 summary: "A system owns metrics, properties and events of its own, written by a calc rule over its members (the primary path) or by a push naming it as the owner (`owner.kind: system` on `POST /telemetry:push`, fenced by `telemetry:push` on the system tier with ADR-0752's refusal split, one check per batch). A system has no endpoints, so a system push names no instance and carries no log line (each a 422), and a system's samples read on its own surfaces, an observed property through its change history (`/systems/{name}/properties/{property}/samples`) until the unified properties read (#1297) carries it. Node-collected system telemetry is the shared-API fan-out of #1282, never a system-owned endpoint. A location owns no observed sample: the claim that location-level samples are first-class narrows to a location's declared properties and calculated health"
 refs: [422, 1282, 1297, 752, 456, 430]
 ---
 
-- **Date:** 2026-10-27 | **Status:** Folded into [Metrics and properties](/architecture/properties/) | **Pages:** [metrics and properties](/architecture/properties/), [storage](/architecture/storage/), [core entities](/architecture/core-entities/), [collection](/architecture/collection/), [identity and access](/architecture/identity-access/), [api](/architecture/api/), [architecture](/architecture/)
+- **Date:** 2026-10-27 | **Status:** Folded into [Metrics and properties](/concepts/telemetry/properties/) | **Pages:** [metrics and properties](/concepts/telemetry/properties/), [storage](/developer/architecture/storage/), [core entities](/concepts/fleet/core-entities/), [collection](/concepts/collection/), [identity and access](/concepts/access/identity-access/), [api](/developer/architecture/api/), [architecture](/developer/architecture/)
 - **Decision:** (#422, the architect's ruling: build it for systems, drop it for places.)
   1. **A system owns its own samples, from two producers.** A system calc rule over its members writes
      a system-owned calculated metric or property (#997), the primary path. A push names the system as
@@ -35,7 +35,7 @@ refs: [422, 1282, 1297, 752, 456, 430]
      drift on the rows that have them (the unified properties read, #1297).
      **Amended (#1297):** that read landed: an observed system property is a row of
      `GET /systems/{name}/properties`, with its reconciliation
-     ([ADR-1297](/architecture/decisions/adr-1297/)).
+     ([ADR-1297](/developer/architecture/decisions/adr-1297/)).
   5. **Node-collected system telemetry is a fan-out, not a system-owned endpoint.** A component that
      speaks for many owners (a cloud or SaaS service modeled as a component) collects once, and each
      value lands on the owner its identity names through the value-to-owner index, one primitive for

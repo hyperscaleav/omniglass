@@ -7,7 +7,7 @@ refs: [2033, 2028, 2065, 2034]
 ---
 
 - **Date:** 2026-11-16 | **Status:** Accepted | **Pages:** [glossary](/reference/glossary/),
-  [templates](/architecture/templates/), [storage](/architecture/storage/)
+  [templates](/concepts/fleet/templates/), [storage](/developer/architecture/storage/)
 - **Decision:** (#2033.) Both words stay, and each keeps one relationship. A **template** is an
   entry in the catalog the binary ships (`/templates`, the four kinds `standard_template`,
   `system_template`, `location_template`, `component_template`): creating from one writes ordinary

@@ -1,13 +1,13 @@
 ---
 title: "The omnibot panel shows each call through a renderer registry over a generic card"
 date: 2026-11-17
-status: "Folded into [UI](/architecture/ui/)"
+status: "Folded into [UI](/developer/architecture/ui/)"
 summary: "The console's omnibot panel reads the :run AG-UI stream with a small reducer of its own, folds reasoning and calls into one collapsed thought block whose rows show a generic card unless a per-tool renderer reads its result, pauses an ask on a confirm card the next run resumes, and hands omnibot a credential by name, created through the secrets route with the person's token"
 refs: [1167, 2121, 2134, 2135, 2111, 1168]
 ---
 
-- **Date:** 2026-11-17 | **Status:** Folded into [UI](/architecture/ui/) | **Pages:** [AI](/architecture/ai/), [connect an agent](/developer/agents/#omnibot-in-the-console), [console](/operator/#getting-around)
-- **Decision:** (#1167, over the run of [ADR-2121](/architecture/decisions/adr-2121/).)
+- **Date:** 2026-11-17 | **Status:** Folded into [UI](/developer/architecture/ui/) | **Pages:** [AI](/developer/architecture/ai/), [connect an agent](/developer/integration/agents/#omnibot-in-the-console), [console](/user-guide/#getting-around)
+- **Decision:** (#1167, over the run of [ADR-2121](/developer/architecture/decisions/adr-2121/).)
   1. **One panel, two doors.** A drawer opened from the top bar or the command palette's last row,
      shown only to a person who may use the assistant. The palette's query arrives as a draft, sent
      only when the person sends it.

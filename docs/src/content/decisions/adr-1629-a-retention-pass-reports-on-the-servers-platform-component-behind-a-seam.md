@@ -1,12 +1,12 @@
 ---
 title: "A retention pass reports on the server's platform component, behind a seam until the server has one"
 date: 2026-11-09
-status: "Folded into [Storage](/architecture/storage/)"
+status: "Folded into [Storage](/developer/architecture/storage/)"
 summary: "Accepted: each retention pass lands its figures as platform metrics written by the process: per lane a deleted count and a behind flag keyed on the lane's own name, a behind flag per compaction, the pass's duration, failures and partition roll, the mark lags, and a status read of the partitions and table sizes. A lane whose prune failed is also flagged behind. The seeded `retention-behind` rule opens a warning after 5 minutes. The component is a `bus.Config` field production leaves empty until #1627 gives the server one; #1671 wires it."
 refs: [1629, 1094, 1625, 1627, 1671, 1417]
 ---
 
-- **Date:** 2026-11-09 | **Status:** Folded into [Storage](/architecture/storage/) | **Pages:** [storage](/architecture/storage/), [collection](/architecture/collection/)
+- **Date:** 2026-11-09 | **Status:** Folded into [Storage](/developer/architecture/storage/) | **Pages:** [storage](/developer/architecture/storage/), [collection](/concepts/collection/)
 - **Decision:**
   1. **The pass reports what it did, on one component.** `retentionSamples(component, report,
      status, now)` is pure and returns the gateway's `PlatformMetric` rows (not the

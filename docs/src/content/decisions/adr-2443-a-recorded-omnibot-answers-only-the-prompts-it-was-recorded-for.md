@@ -6,8 +6,8 @@ summary: "A server's omnibot recording can name its prompts. It then plays a run
 refs: [2443, 2121, 2163, 2298]
 ---
 
-- **Date:** 2026-11-23 | **Status:** Accepted | **Pages:** [AI](/architecture/ai/), [connect an agent](/developer/agents/#omnibot-in-the-console)
-- **Decision:** (#2443, on the recording of [ADR-2121](/architecture/decisions/adr-2121/).)
+- **Date:** 2026-11-23 | **Status:** Accepted | **Pages:** [AI](/developer/architecture/ai/), [connect an agent](/developer/integration/agents/#omnibot-in-the-console)
+- **Decision:** (#2443, on the recording of [ADR-2121](/developer/architecture/decisions/adr-2121/).)
   1. **The recording says what it answers.** A recording's top-level `prompt` names the question its
      turns answer, and a conversation may carry a `prompt` beside, or instead of, its `match`. A
      prompt matches a message however it is cased, spaced or punctuated. A recording with no

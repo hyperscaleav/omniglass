@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "A profile picture is read through a JSON `image_base64` endpoint the console renders as a data URL, not a raw `image/jpeg` handler, so every route stays under the Huma authz middleware"
 ---
 
-- **Date:** 2026-07-10 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/)
+- **Date:** 2026-07-10 | **Status:** Accepted | **Pages:** [identity and access](/concepts/access/identity-access/)
 - **Decision:** A human principal's profile picture is read through a **JSON** endpoint
   (`GET /principals/{id}/avatar` gated `principal:read`, `GET /auth/me/avatar` on the self lane) that returns
   `{ image_base64 }`, which the console decodes into a `data:` URL for the `<img>`. The write lanes take base64

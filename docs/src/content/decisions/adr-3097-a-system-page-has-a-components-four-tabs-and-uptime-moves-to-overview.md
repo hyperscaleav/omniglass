@@ -6,7 +6,7 @@ summary: "Accepted: a system page has Overview, Telemetry, Timeline and Configur
 refs: [3097, 3061, 3093, 3096, 2741, 1632]
 ---
 
-- **Date:** 2026-12-03 | **Status:** Accepted | **Pages:** [explore your fleet](/operator/fleet/), [the visualization inventory](/contributing/visualization-inventory/)
+- **Date:** 2026-12-03 | **Status:** Accepted | **Pages:** [explore your fleet](/user-guide/basics/fleet/), [the visualization inventory](/contributing/visualization-inventory/)
 - **Decision:** (#3097, the #3061 design.)
   1. **Four tabs.** A system page has Overview, Telemetry, Timeline and Configure, as a component page does
      (#3093). Activity is retired. The tab addresses `activity`, `history`, `events` and `logs` resolve
