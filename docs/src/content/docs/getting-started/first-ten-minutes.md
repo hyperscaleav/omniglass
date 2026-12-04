@@ -5,11 +5,24 @@ sidebar:
   order: 2
 ---
 
-The quickest way to see what Omniglass does is to break something and watch. A **lab** is the real server and console, with its own Postgres and an outpost collecting from a simulated fleet. On it you see the whole loop: a device fails, an alarm opens and the health of its system changes, with nothing real at risk. It needs only Docker and takes a few minutes.
+The quickest way to see what Omniglass does is to break something and watch. A **lab** is the real server and console, with its own Postgres and an outpost collecting from a simulated fleet. On it you see the whole loop: a device fails, an alarm opens and the health of its system changes, with nothing real at risk. It takes a few minutes.
+
+## Before you start
+
+- **Docker.** The lab runs everything in containers: Docker Desktop on macOS or Windows, or Docker Engine on Linux.
+- **The `omniglass` program.** Download it for your computer from the [latest release](https://github.com/hyperscaleav/omniglass/releases/latest): Linux (Intel or ARM), macOS (Intel or Apple silicon) or Windows (Intel). [Install](/deployment/install/#download-a-binary) shows how to check the download and put it on your path, including the extra step macOS needs the first time.
+- **A web browser,** to open the console. The lab serves it on port 8080, so that port must be free (or choose another with `--port`).
+- **Enough free memory.** The lab checks your machine has room before it creates anything, and tells you if it does not.
 
 ## Start the lab
 
-From a checkout:
+With the release program installed:
+
+```bash
+omniglass lab run
+```
+
+It pulls the matching Omniglass image the first time. To build from the source instead, you need git and make as well (the build itself runs in Docker):
 
 ```bash
 git clone https://github.com/hyperscaleav/omniglass.git && cd omniglass
@@ -17,7 +30,7 @@ make
 ./bin/omniglass lab run
 ```
 
-With a [release binary](/deployment/install/#download-a-binary), run `omniglass lab run` with no build; it pulls its own release's image. When the lab is up it prints:
+When the lab is up it prints:
 
 ```text
 Your omniglass lab is ready (it took 14s).
