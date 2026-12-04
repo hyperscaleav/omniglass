@@ -1,22 +1,25 @@
-# UI and the design system
+---
+title: UI and the design system
+description: The SolidJS and daisyUI console, config-driven ListShell pages (with FlatList / TreeList bodies) over a generated typed client.
+---
 
 The operator console is a **SolidJS** SPA styled with **daisyUI 5** on **Tailwind CSS 4**. It is
 a generated client of the API (typed via `orval` off the committed `openapi.json`). The
 same surfaces are also the **learning surfaces** (see
-[the learning-tool restriction](../../contribute/references/learning-tool.md)).
+[the learning-tool restriction](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/learning-tool.md)).
 
-> **What shipped.**
->
-> Styling is **daisyUI 5 component classes + Tailwind utilities** on the `omniglass-dark` brand
-> theme defined through the daisyUI plugin from the design-system tokens. The console ships
-> **dark-only for now**: an `omniglass-light` theme is still defined but not reachable (the toggle
-> was removed while the tokens settle, since a brand teal that reads well as a fill does not as text
-> on white, making a second theme ongoing churn without enough payoff). It is revivable by restoring
-> a persisted `setTheme` and the toggle. Bespoke CSS is kept to what daisyUI has no slot for: the domain severity/health colors,
-> the density lever, the column-resize handle, and the live pulse. Accessible interactive widgets
-> (dialog, combobox, select, popover, tabs, toast) are built on **Kobalte**, styled by daisyUI,
-> and only ever reached through the console's own wrappers in `web/src/components/ui/`
-> ([below](#interactive-primitives-are-wrappers-over-kobalte)).
+:::note[What shipped]
+Styling is **daisyUI 5 component classes + Tailwind utilities** on the `omniglass-dark` brand
+theme defined through the daisyUI plugin from the design-system tokens. The console ships
+**dark-only for now**: an `omniglass-light` theme is still defined but not reachable (the toggle
+was removed while the tokens settle, since a brand teal that reads well as a fill does not as text
+on white, making a second theme ongoing churn without enough payoff). It is revivable by restoring
+a persisted `setTheme` and the toggle. Bespoke CSS is kept to what daisyUI has no slot for: the domain severity/health colors,
+the density lever, the column-resize handle, and the live pulse. Accessible interactive widgets
+(dialog, combobox, select, popover, tabs, toast) are built on **Kobalte**, styled by daisyUI,
+and only ever reached through the console's own wrappers in `web/src/components/ui/`
+([below](#interactive-primitives-are-wrappers-over-kobalte)).
+:::
 
 ## The stack
 
@@ -771,7 +774,7 @@ Three properties are load-bearing, and each is pinned by a test
 The SPA builds with Vite (`pnpm run build`, into `internal/webui/dist`) and is embedded into the
 Go binary under the `web` build tag, served at `/web`. One artifact serves the API and the
 console. In dev, `pnpm run dev` serves the SPA on :5173 with `/api` proxied to a running
-[lab](https://docs.omniglass.hyperscaleav.com/developer/lab/#the-console-fast-loop), so the frontend loop needs no rebuild: `./bin/omniglass lab
+[lab](https://docs.omniglass.hyperscaleav.com/developer/lab-running/#the-console-fast-loop), so the frontend loop needs no rebuild: `./bin/omniglass lab
 run` in one terminal, `cd web && pnpm run dev` in another. The proxy targets `http://127.0.0.1:8080`
 (IPv4 loopback, not `localhost`, which Outpost may resolve to `::1` while the lab publishes on IPv4 only),
 and `OMNIGLASS_LAB_URL` moves it for a lab on another `--port`.
@@ -783,7 +786,7 @@ pure list/filter logic (`lib/predicate`, `lib/listmodel`, `FilterBar`, the data 
 **browser-driven e2e tier** is `make test-e2e` (`web/e2e/run.sh`): it builds the lab (`make`),
 brings up a throwaway lab of the `empty` scenario, and runs Playwright against its real login
 form and console, driving the surfaces as a user would per the
-[test-first doctrine](../../contribute/references/test-driven.md).
+[test-first doctrine](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/test-driven.md).
 
 ## How this relates to the UI architecture
 

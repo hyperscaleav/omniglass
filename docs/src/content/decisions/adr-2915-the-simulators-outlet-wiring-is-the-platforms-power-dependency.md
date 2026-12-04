@@ -6,7 +6,7 @@ summary: "Accepted: the simulator is handed each component's power dependencies 
 refs: [2915, 2649, 1648]
 ---
 
-- **Date:** 2026-11-30 | **Status:** Accepted | **Pages:** [simulation](/architecture/simulation/#an-outlet-powers-what-it-feeds), [lab](/developer/lab/#the-manifest-format), [commands](/architecture/commands/#the-hold-set-follows-dependency-edges)
+- **Date:** 2026-11-30 | **Status:** Accepted | **Pages:** [simulation](/architecture/simulation/#an-outlet-powers-what-it-feeds), [lab](/developer/lab-manifest/#the-manifest-format), [commands](/architecture/commands/#the-hold-set-follows-dependency-edges)
 - **Decision:**
   1. **One fact, read twice.** Which outlet feeds which component is a `power` dependency
      (ADR-1648) on the fed component. The server's simulator device list carries, for each

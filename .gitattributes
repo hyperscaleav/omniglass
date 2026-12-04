@@ -12,8 +12,9 @@ web/src/api/*.gen.ts linguist-generated=true
 web/src/lib/*.gen.ts linguist-generated=true
 proto/og/v1/*.pb.go linguist-generated=true
 docs/src/generated/*.json linguist-generated=true
-docs/src/content/docs/reference/cli/index.md linguist-generated=true
+docs/src/content/docs/reference/cli/*.md linguist-generated=true
 docs/src/content/docs/reference/mcp/index.md linguist-generated=true
+docs/src/content/docs/reference/mcp/tools/*.md linguist-generated=true
 docs/src/content/docs/architecture/data-model.md linguist-generated=true
 docs/public/d2/** linguist-generated=true
 

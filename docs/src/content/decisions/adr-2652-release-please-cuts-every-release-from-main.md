@@ -6,7 +6,7 @@ summary: "Every release, minor or patch, is cut from main by release-please. It 
 refs: [2652, 2139, 2711, 1988, 1940, 2142]
 ---
 
-- **Date:** 2026-11-26 | **Status:** Accepted | **Pages:** [release and CI](/contributing/release-ci/#cutting-a-release-manual), [the soak gate](/contributing/release-ci/#the-soak-gate), [a soak run](/developer/lab/#a-soak-run), [home](/)
+- **Date:** 2026-11-26 | **Status:** Accepted | **Pages:** [release and CI](/contributing/release-ci/#cutting-a-release-manual), [the soak gate](/contributing/release-ci/#the-soak-gate), [a soak run](/developer/lab-measuring/#a-soak-run), [home](/)
 - **Decision:** (#2652, decided by the architect: one release process for a minor and a patch, with nothing to work out at the cut. Supersedes [ADR-2711](#adr-2711-the-commits-pick-the-release-branch-the-branch-numbers-the-release), and [ADR-2139](#adr-2139-releases-are-cut-from-a-release-branch) except its release App and its soak, which decision 7 scopes to 1.0.)
   1. **release-please cuts every release, from `main`.** On every push to `main`, the
      release-please workflow (`googleapis/release-please-action`) keeps one release PR open,

@@ -1,0 +1,238 @@
+---
+title: "Scale labs"
+description: "The scale lab: scenario manifests, the training scene, which fleet each level measures, and how big a lab your machine can run."
+sidebar:
+  order: 4.2
+---
+
+import LabSmokeGap from '../../../components/LabSmokeGap.astro';
+import SceneItems from '../../../components/SceneItems.astro';
+
+The [lab overview](/developer/lab/) lists the pages about the lab. This one is the scale lab itself: what it is and how big it can be.
+
+## Scale lab scenarios
+
+The learner's lab is one size, 20 systems. The [scale lab](https://github.com/hyperscaleav/omniglass/issues/1357) asks how the platform behaves at 300, 1,000
+and 3,000 systems, so it describes an environment once and sizes it with a knob: a **scenario
+manifest** names its kinds of site (one headquarters and the offices repeated around it), the
+buildings each kind's rooms sit in, the standards placed at each kind as ratios, and the product
+filling each slot of each standard. The size picks how many sites there are as well as how many
+systems, so a bigger plan is more outposts rather than bigger ones. One manifest ships today, `corporate`
+(a headquarters with regional and branch offices of huddle rooms, meeting rooms, divisible conference
+rooms and lobby signage), in
+[`internal/lab/scenario/manifests/`](https://github.com/hyperscaleav/omniglass/tree/main/internal/lab/scenario/manifests).
+
+Run a scenario at a size, and the lab brings it up as a distributed deployment: Postgres, the
+server, and **one outpost container per site**, each enrolled with its own token and running the
+simulator in its own process for that site's components. Every simulated component answers on its
+own loopback address, so a site looks like many devices rather than many ports on one address. The
+lab is up once every site's outpost is collecting from every component (the planted faults aside).
+
+Not everything a real fleet hears is collected. The scenario also declares each site's **outside
+actors**, the services that report to the server on their own, and the simulator beside the site's
+outpost runs them:
+
+- **A token pusher.** `corporate` places one booking service a site, pushing four of its systems'
+  bookings every 30 seconds through `POST /telemetry:push`. The lab mints its bearer token on every
+  run, for a machine user that may push to those systems and do nothing else.
+- **A webhook sender.** `corporate` also places one meeting platform account for the whole fleet
+  (`ucc-platform`, a `services:` entry), at the headquarters, which speaks for every system of every
+  site. The lab seeds the account as a component with a `ucc-webhook` endpoint and a signing key minted
+  on every run (beside the product's polled `ucc-rooms` endpoint on the headquarters' outpost), and
+  binds each system's room id to its system and each device the account lists to its component, as an
+  installer would; the simulator subscribes the account to the endpoint, and the account posts a
+  signed report naming every room's meeting state every 30 seconds, besides the meeting boundaries the
+  calendar sets. Its key is sealed in the server and handed to the simulator alone: neither the plan,
+  the seed's output nor a log shows it.
+
+Both arrive on the server's [push lane](/developer/lab-measuring/#reading-the-delivery-table), so `lab measure` reads their
+loss beside the outposts'.
+
+A standard's `control` list names the slots whose devices are wired with a **second face** as well,
+another endpoint on the same device: the boardroom displays (`mr86`) get their web admin beside their
+SNMP agent, so a demo can switch an input from the console, and the divisible conference rooms' video
+bars get their websocket control socket (`kestrel-ws`, wss on 9443) beside their https API, so one bar
+talks over two protocols (#2754). A conference room's people counter takes its raw-TCP control band (`tessellate-census-feed`, 5000) beside its http API: the band answers the live head-count the API does not carry, as `people-count` on the component, and the plan's `room-occupancy` calc rule carries the most any counter in a room reports up to the room's `occupancy-count`, so the room follows the calendar's attendees through the census (#2757). A room's temperature is its control processor's: the processor reads it as `room-sensor-temperature` (`GET ROOMTEMP`, following the room's meetings), and the plan's `room-temperature` calc rule carries it up to the room's own `room-temperature`. Every video bar in the lab acts out its room's meetings off the lab calendar, drifts
+its call stats in a call and logs on its own
+([a device talks on its own](/architecture/simulation/#a-device-talks-on-its-own)): about 1.7 events and
+6.7 log lines a bar an hour, beside its polls, or under half an event and two log lines a second across
+the 920 or so bars of a 1,000-system lab.
+
+```sh
+omniglass lab run --scenario corporate --systems 300
+```
+
+A scale lab is its own Docker project, `omniglass-scale`, so it runs beside your learning lab, and
+it is throwaway: Ctrl-C removes every container, network and volume it started. With `--keep` it
+keeps its two volumes instead, the way the learning lab does, and the stop line names the command
+that picks it up again: the same scenario, size and `--keep` (and its `--project`, when not
+`omniglass-scale`). The next run re-attaches the volumes, keeps the fleet it seeded and reconciles it with the plan
+(the seed looks each row up by its world name before it creates it, so a run stopped part way
+finishes and a re-run of a lab you have not touched changes nothing; a property value, contract line
+or identity binding the seed writes is set back to the seed's if you changed it, while what you added
+stays), and enrolls each site's outpost afresh; a kept lab started
+at another scenario or size, or without `--keep`, is refused, naming `--fresh` to start over. The lab
+remembers the scenario, size and scene it was seeded with, and the next run compares that record, not
+where your systems sit, so a system you moved to another room stays where you put it. A lab kept
+before the record existed is judged by where its systems sit, as it was. Add `--plan` to
+print what a size would build without starting anything: three tables (each archetype's sites,
+floors per site, systems of each standard and totals; each site's systems and components; the
+components of each product) and the [preflight](#how-big-a-lab-your-machine-can-run). Without
+`--systems`, a scenario runs at the learner's 20 systems with the training scene, as the learner's
+lab (above); a size runs from one system per site at the fewest sites up to 10,000.
+
+A scale lab's server serves the calendar its simulators act out: `omniglass lab calendar list --start <rfc3339> --end <rfc3339>`
+(`GET /lab/calendar`, at most 31 days, `--system`, `--room`, `--building` and `--site` narrow it) lists every
+meeting of the window by room, to lay beside what the console detected. The server reads the world file the seed
+wrote into the data volume it shares, so no setting carries it; a lab without a plan has an empty calendar. See
+[reading the calendar back](/architecture/simulation/#reading-the-calendar-back).
+
+### Scenes: the training scene
+
+A scenario is the world: its sites, rooms and what fills them. A **scene** is content layered onto
+that world, and `--scene <name>` layers one on as the lab seeds its plan
+([ADR-2863](/architecture/decisions/#adr-2863-one-simulated-world-the-scale-plan-seeds-every-lab-the-dev-fleets-lessons-join-corporate-as-the-training-scene)).
+Scenes are one set, a file each under
+[`internal/lab/scenario/scenes/`](https://github.com/hyperscaleav/omniglass/tree/main/internal/lab/scenario/scenes),
+each naming the scenario it layers onto. One ships, `training`, on `corporate`: what the dev fleet
+carried besides its rooms, moved onto the one world. It is written in the dev fleet's own vocabulary, and every place it names is a **room role**, never a component
+name somebody typed: `<archetype>[/<standard>[#k][/<slot>[#n]]]`, so `hq` is the headquarters' site,
+`hq/auditorium/dsp` the auditorium's DSP and `regional/mr65#2` the second mr65 room of the first
+regional office. A role is resolved against the plan at the size asked for, so the scene holds at any
+size whose plan has what it names; an item whose room a smaller size lacks is skipped, and the seed's
+line says how many. At the learner's 20 systems the plan has all of it:
+
+<SceneItems name="training" />
+
+The learner's lab (`omniglass lab run` with no `--systems`) carries the training scene; a perf or
+scale lab names none, so it measures the fleet and not a planted fault. With a scene the lab waits on neither the planted faults nor the impaired components,
+and with `--no-outpost` (a throwaway scale lab with nothing collecting, for a capture) each fault
+lands as the reading an outpost would have, so its rule still judges it. So do the training room's
+members' worked series (`member_series`, #2934): the people counter's head-count and the control
+processor's sensor temperature over a morning, landed as their outpost would have, so each member's
+metrics chart a series and the plan's room rules carry the newest up to the room on the server's
+first calc tick. The room's own temperature and occupancy are never written by the scene: a rule's
+output takes no other writer, so the room holds the one value its rules computed from its members,
+and only a lab whose outposts collect charts the room's own series over time. A no-outpost scale lab
+also enrolls and claims the first site's outpost (`edge-hq`) with no process behind it, so the
+server's check-in timer ages it and the outpost-silent rule raises on it once it has missed three
+heartbeats, about 90 seconds after the seed claimed it. A kept lab with its scene re-runs cleanly: the people, rules
+and telemetry it holds are found, not created again.
+
+```sh
+omniglass lab run                                                   # the learner's lab: this, kept in omniglass-lab
+omniglass lab run --scenario corporate --systems 20 --scene training --keep   # the same world as a kept scale lab
+```
+
+To place every product the dev fleet placed, the headquarters holds **one room of each** of the
+auditorium, the training room, the classroom and the 55-inch meeting room (`one_each` in the manifest),
+first on its floors, each taken from its largest share so the other rooms keep their floors and rooms. A passive
+product (the auditorium's loudspeakers and gooseneck microphone) staffs its slot and is simulated by
+nothing, and the unclassified generic device sits in the auditorium as a **member** of its system,
+filling no slot (`members`), as it did in the dev fleet.
+
+### Which fleet each level measures
+
+A figure from one lab level compares with a figure from the next only when both read the same fleet
+shape, so **every lab level that measures runs the `corporate` scenario at a stated size**, and a size's
+figures are compared only with the same size
+([ADR-1719](/architecture/decisions/#adr-1719-every-measuring-lab-runs-the-corporate-fleet-at-a-stated-size)). The learner's lab, the
+corporate world at 20 systems with the training scene, is the showcase: the `make lab` default, the
+docs screenshots, the demos and the console end-to-end tests. The scene carries broken devices on
+purpose, so a lab with it is never a measurement basis: a measuring lab seeds the plan bare.
+
+| level | scenario and size | what it is for |
+|---|---|---|
+| `make test-lab` (the footprint and scale measure integration tests) | corporate, 20 systems | smoke: proves every figure is read, never what it is |
+| `make lab-footprint` | corporate, 20 systems | the per-container footprint on a developer machine |
+| `make scale-lab`, `make scale-measure` | corporate, 300 systems by default | the ladder's first level; any size for an ad hoc run |
+| the ladder | corporate, 300, 1,000 and 3,000 systems | the three scale levels the platform is sized against |
+| `make perf-check` ([checking against the baseline](/developer/lab-measuring/#checking-against-the-baseline)) | corporate, at the rung (`300` or `1000` systems) its baseline states | refuses a run of another scenario, size or device set as invalid |
+| the soak ([a soak run](/developer/lab-measuring/#a-soak-run)) | corporate, 3,000 systems | the goal size, held for days, then judged by the platform's own alarms |
+
+<LabSmokeGap />
+
+A scale lab stamps its scenario and size on its containers as labels (`omniglass.lab.scenario`,
+`omniglass.lab.systems`), and every measure reads them from the lab rather than from its own flags, so
+a report always names the fleet it read.
+
+### How big a lab your machine can run
+
+The scale lab is meant for a developer machine, and it assumes no particular size: before it starts
+anything it estimates what the size needs, compares it with what the Docker host reports, and
+refuses a size that does not fit, naming the largest that does. It plans on at most 80% of the
+host's memory and CPUs, leaving the rest to your desktop and the daemon. The estimate is three costs,
+measured with `docker stats` at 20 and 100 systems and kept in `lab.MeasuredCost`:
+
+- **the server and Postgres**, paid once: about 170 MiB and a twentieth of a core;
+- **an outpost container**, paid once per site (up to 30 times): about 36 MiB and a hundredth of a core;
+- **a simulated component**, its simulator's share and the collection from it: about 0.9 MiB and a
+  thousandth of a core.
+
+So `corporate` at 1,000 systems (18 sites, 3,164 simulated components) needs about 3.6 GiB and 3.4 cores, and at
+3,000 (30 sites, 9,218 simulated components) about 9.3 GiB and 9.6 cores, before Postgres's shared buffers (below).
+CPU, not memory, is what runs out first on most machines: the reference WSL setup of 12 GB on a
+12-core host fits 3,000 systems with little to spare. `--plan` ends with the decision for this machine:
+
+```text
+Preflight: about 9.3 GiB of memory and 9.6 cores (the server and Postgres, an outpost for each of 30 sites, 9218 simulated components).
+Postgres's shared buffers, sized to this host and fleet, come to 284 MiB: about 9.6 GiB in all.
+This Docker host can spare 9.6 GiB and 9.6 cores (80% of its 12.0 GiB and 12 cores).
+Decision: fits.
+```
+
+A size that does not fit exits non-zero before it creates a container, saying why and what does:
+
+```text
+error: A scale lab of 1000 systems (18 sites, 3164 simulated components) needs about 3.6 GiB of memory and 3.4 cores; this Docker host has 2.0 GiB and 12 cores, of which the lab plans to use at most 80%.
+  To fix it: run --systems 406, the largest that fits, or give Docker more memory or CPUs.
+```
+
+Both were forced with the hidden `--host-memory`, which plans against a memory limit of your
+choosing (`12g`, then `2g`), so you can see where a smaller machine's ceiling sits without one. The
+estimate is a model, not a promise: it was measured at small sizes, and
+[`omniglass lab measure`](/developer/lab-measuring/#measuring-a-scale-lab) measures a running lab.
+
+**A scale lab's Postgres is sized for the host and the fleet**, the way a production one is
+([sizing PostgreSQL](/deployment/production/#sizing-postgresql)): `shared_buffers` is a quarter of the
+host's memory (8 GB at most), and never more than the fleet's estimate leaves of what the host can
+spare, so the buffers grow into spare memory and never refuse a fleet that fits. They never drop
+below Postgres's stock 128 MB, the size the estimate was measured with. A forced `--host-memory`
+sizes them only when it is less than the host has. The preflight counts buffers above the stock size
+on top of the estimate, since they fill as the lab reads. Checkpoints spread to 15 minutes and 8 GB
+of WAL, compressed, so leave that much disk free for the lab's volume beside its data. The learner's lab runs the image's stock Postgres, which is plenty for
+the fleet it simulates.
+
+**Each outpost runs capped** (#1892), like each site outpost in the [topology table](/developer/lab-running/#what-runs-with-which-privilege):
+one CPU, an edge box's share, so on a cgroup v2 host (Docker's default) every outpost sizes its
+[lane pool](/architecture/outposts/#sizing-the-pool) to the same 23 lanes, and a run on a large machine
+measures the same parallelism as one on a laptop. Its memory cap is twice the model's figure for its
+site, never under 512 MiB, so a branch sits at the floor and a large hq gets a few GiB. A
+outpost that outgrows twice the model is killed and restarted by its `on-failure` policy rather than
+crowding its neighbors, and the polls it missed while down read as loss. The server and Postgres run uncapped.
+
+**A bring-up never hangs.** It is bounded by a timeout (20 minutes, or the hidden `--ready-timeout`),
+the seed included. Past it the lab removes everything it started and names what was not up: each
+site whose simulator never connected, and each site's components not up yet, by name and loopback
+address.
+
+A component its simulator reports impaired (an unplugged camera left from an earlier run) is not waited on:
+the progress line counts it apart ("104 of 106 simulated components up, 2 down by an injected fault"),
+and a component down for any other reason still holds the bring-up.
+
+`make scale-lab` (with `SYSTEMS=300` and `SCENARIO=corporate` by default) runs the check the scale
+lab is proven by: it brings a size up through `bin/omniglass lab run`, asserts one outpost container per
+site and every component at its own loopback address, prints the containers' memory and CPU, and
+stops the lab, asserting it left no container or network. It builds the image and stands up real
+containers, so it is not part of `make test` or CI.
+
+A plan seeds as configuration rows through `devseed.SeedPlan` (`internal/devseed/plan.go`), the one
+entry point the scale lab's bring-up calls: the sites, buildings, floors and rooms, the systems in the
+rooms, the components filling each system's slots, and the simulated endpoints on them, each site's on
+that site's outpost (`PlanOptions.OutpostFor`; `Outpost` alone puts them all on one). It drives the
+Gateway's own create methods, one row per transaction, so names, labels, audit rows and derived health
+come out as they do for an operator's writes, and the same plan always lands the same names and
+addresses. It seeds no metric history. Measured on a shared worker, the corporate plan takes about 12
+seconds at 100 systems and 2 minutes 13 seconds at 1,000, most of it the health recompute each slot
+assignment triggers rather than round trips ([#1562](https://github.com/hyperscaleav/omniglass/issues/1562)).
+`PLAN_MEASURE=100,1000 go test -run TestPlanSeedMeasure ./internal/devseed/` reproduces the table.

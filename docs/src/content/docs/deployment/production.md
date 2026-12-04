@@ -66,7 +66,7 @@ would see:
 Leave `synchronous_commit` on. Turning it off trades durability for throughput: a crash loses the
 last transactions the server already acknowledged, and an acknowledged sample that disappears is the
 loss the platform exists to measure. `track_commit_timestamp=on` is needed only by
-[`omniglass lab measure`](/developer/lab/#measuring-a-scale-lab), which reads ingest lag from commit
+[`omniglass lab measure`](/developer/lab-measuring/#measuring-a-scale-lab), which reads ingest lag from commit
 times.
 
 In a container, `shared_buffers` is not held in `/dev/shm`: Postgres maps it as anonymous memory, so

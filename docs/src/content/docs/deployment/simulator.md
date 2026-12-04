@@ -67,7 +67,7 @@ the `corporate` scenario at 20 systems with the training scene, its simulated en
 per site (`seed-dev` makes `edge-hq`, `edge-regional-01` and `edge-branch-01` when they are missing).
 `--systems` sizes the world and `--scene` names the scene (empty for none). `--scenario <name>` stands
 up another scale lab scenario, or `empty`, a fresh install with nothing in it beyond the boot seed. The
-list is the command's own help, rendered in the [CLI reference](/reference/cli/#omniglass-seed-dev).
+list is the command's own help, rendered in the [CLI reference](/reference/cli/seed-dev/#omniglass-seed-dev).
 The world is idempotent: a re-run creates only what is missing. Pick a scenario with `--scenario` for
 the lab (on its first run, or with `--fresh`), or `STACK_SCENARIO` for the probe's lab (on a fresh
 install either is the server and its owner alone, and no outpost runs, since the outpost's simulated
@@ -89,7 +89,7 @@ the world: start the lab again with `--fresh`.
 The training scene plants one secret cascade to read. The simulated panel login (`sim-panel-login`) exists at the platform, on the
 headquarters' divisible conference room (the location `hq-tower-12-01`), and on the touch panel
 inside it (`hq-divisible-conference-1-touch-control-1`), so the
-panel's [effective secrets](/reference/cli/#omniglass-component-effective-secret) (the secrets resolution on the component's page in the
+panel's [effective secrets](/reference/cli/component/#omniglass-component-effective-secret) (the secrets resolution on the component's page in the
 console, or `omniglass component effective-secret list <panel id>`) show the panel's own copy as the winner with
 the room's and the platform's shadowed beneath it. Another component in that room resolves the room's
 copy, and every component elsewhere the platform's. Secrets carry no system band, so there are three

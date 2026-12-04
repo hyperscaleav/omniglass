@@ -212,7 +212,7 @@ What the conversions settled is written once, for the next family:
 The catalog defines no fleet. A fleet is a **scale lab scenario**, built from the platform's
 standards: a manifest (`internal/lab/scenario/manifests`) naming standards from the template catalog,
 the system type of each, the catalog product filling each slot, and how many sites of which shape hold
-how many systems. The [lab](/developer/lab/#scale-lab-scenarios) seeds the plan it resolves to, and a
+how many systems. The [lab](/developer/lab-scale/#scale-lab-scenarios) seeds the plan it resolves to, and a
 product the simulator does not serve is refused, unless it is passive (a loudspeaker, an analog
 microphone), which staffs its slot and is simulated by nothing. There is no hand-seeded fleet beside
 it: the dev fleet's rooms, people and faults moved onto the world (ADR-2863) and its scenario names
@@ -221,7 +221,7 @@ were removed (#2935).
 The lab runs one world
 ([ADR-2863](/architecture/decisions/#adr-2863-one-simulated-world-the-scale-plan-seeds-every-lab-the-dev-fleets-lessons-join-corporate-as-the-training-scene)):
 `omniglass lab run` seeds the corporate scenario at 20 systems with the **training scene** layered
-on, content declared by room role ([scenes](/developer/lab/#scenes-the-training-scene)) that carries
+on, content declared by room role ([scenes](/developer/lab-scale/#scenes-the-training-scene)) that carries
 the dev fleet's planted faults, its every-method room, its device faults and its people, and the
 world places every product the dev fleet placed ([below](#the-learners-world)). On that world
 `TestEveryCollectionMethodRunsOnAHealthyCorporateComponent` holds every collection method healthy.
@@ -252,7 +252,7 @@ shape where the simulator runs:
   to tell the truth, a firewall rule must drop the addresses with no component, which needs `NET_ADMIN`.
 - **Ports below 1024 need a privilege** (SNMP 161, SSH 22, HTTP 80 and 443).
 
-Docker is how the [lab](/developer/lab/#why-docker-is-required) gets both, confined to one container.
+Docker is how the [lab](/developer/lab-running/#why-docker-is-required) gets both, confined to one container.
 
 ### Fixed ports and ephemeral ports
 
@@ -373,7 +373,7 @@ an outpost should never send a face two at once.
 `GET /outposts/{name}/simulation/observation` reads the simulator, then the outpost's own tally
 (`collection.RequestTally`), then the simulator again, so a request in transit is inside the bracket,
 never a gap. A scale lab reconciles it hop by hop
-([measuring a scale lab](/developer/lab/#measuring-a-scale-lab)), and a running server does so
+([measuring a scale lab](/developer/lab-measuring/#measuring-a-scale-lab)), and a running server does so
 continuously (`internal/closedloop`), shown on
 [Platform health](/operator/platform-health/#with-a-simulator). Each read carries the simulator's
 `fleet_generation`, so a window across a change to the served fleet reads `restarted` rather than as
@@ -406,7 +406,7 @@ with the credential its face demands seeded as a platform secret; the attach tab
 port. For a simulator that may not bind below 1024, `omniglass seed-dev --sim-port-offset 10000`
 aims the endpoints at the lifted ports.
 
-Beside those, the corporate scenario and the [training scene](/developer/lab/#scenes-the-training-scene)
+Beside those, the corporate scenario and the [training scene](/developer/lab-scale/#scenes-the-training-scene)
 wire:
 
 - **planted faults** (#1193), each a lesson to find and fix: a panel's telnet console logging in with
@@ -431,7 +431,7 @@ serves, by an endpoint that is no planted fault, or is listed as a gap with its 
 counts on both tiers: a driver only when it lands collected values, `icmp` on its connection tier (a
 ping has no component API to read), and the push lane on its collected tier (a push has no endpoint).
 `make test-lab` proves it live, and holds every component and system to a value of its own, bar the
-gaps `devseed.TierGaps` lists ([checking the lab](/developer/lab/#checking-that-the-lab-is-whole)).
+gaps `devseed.TierGaps` lists ([checking the lab](/developer/lab-running/#checking-that-the-lab-is-whole)).
 
 The lab runs each site's simulator beside that site's outpost, so the whole loop is one command:
 the outpost polls the simulated components, the samples land on the seeded components, and a command
@@ -473,7 +473,7 @@ component naming the PDU and the outlet: the server's component list hands each 
 the outlets its power dependencies name, so the simulator never holds a second copy of the wiring
 ([ADR-2915](/architecture/decisions/#adr-2915-the-simulators-outlet-wiring-is-the-platforms-power-dependency)). In
 the lab a standard's `feeds` declare it once and the seed records the dependencies
-([the manifest format](/developer/lab/#the-manifest-format)); an operator who adds or removes a power
+([the manifest format](/developer/lab-manifest/#the-manifest-format)); an operator who adds or removes a power
 dependency in the console rewires the simulation on the next pull.
 
 - **Dark from the cut.** While every outlet feeding a component is off, the component is unplugged,
@@ -553,7 +553,7 @@ line, a meeting running under it is skipped, and it ends at the bar's hang-up ro
 30 minutes, so a demo or a test can make a bar talk without waiting for a meeting. The
 `kestrel-api` driver lands all of it from one held feed and two polls, and in the corporate lab's
 conference rooms the bar's websocket control socket is a second endpoint beside its https API
-([the scale lab](/developer/lab/#scale-lab-scenarios)).
+([the scale lab](/developer/lab-scale/#scale-lab-scenarios)).
 
 ### The lab calendar
 
@@ -578,7 +578,7 @@ The scenario declares meetings in its `calendar.meetings` block, a set of knobs 
 (`booking_rate`, `slot_mix`, `no_show_rate`, `ended_early_rate`, `ended_late_rate`, `attendance`,
 `walk_in_rate`, `hours`, `recording_rate`, and the room's timing, `wake_lead_seconds`,
 `cooldown_seconds`, `recording_tail_seconds` and `sharing`, [below](#the-room-phase)); a bad block is refused at load naming the field
-([the lab guide](/developer/lab/#scale-lab-scenarios)). Each room's day is generated whole from its
+([the lab guide](/developer/lab-scale/#scale-lab-scenarios)). Each room's day is generated whole from its
 seed, its room key and the UTC day, so a day reads the same whichever window asks for it, across
 runs and across engines:
 
@@ -951,7 +951,7 @@ the grant is read again on the next tick. The shipped `booking-service` family i
 A pusher is declared, not coded
 ([ADR-1743](/architecture/decisions/#adr-1743-an-outside-actor-is-an-emulator-device-a-scenario-declares)).
 The dev fixtures list theirs under `sim_pushers`, a scale scenario under `pushers`
-([the manifest format](/developer/lab/#the-manifest-format)). Either way the seed grants each one's
+([the manifest format](/developer/lab-manifest/#the-manifest-format)). Either way the seed grants each one's
 machine user its systems, the lab mints the token on every run, and the simulator beside the pusher's
 outpost runs it as a component holding that token, which reaches the simulator's environment and nowhere
 else. A scale scenario declares a webhook sender in the same list; the seed makes it a component with

@@ -13,6 +13,7 @@
 package docslint
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -432,16 +433,21 @@ var retiredIdentifiers = []BannedTerm{
 // vocabularyAllowed exempts those too.
 var vocabularyAllowedFiles = map[string]bool{
 	filepath.Join("architecture", "decisions.md"): true,
-	filepath.Join("reference", "cli", "index.md"): true,
 	// Generated from internal/vocab, whose Formerly column names each retired word.
 	filepath.Join("reference", "glossary.md"): true,
+}
+
+// isGeneratedCLIPage reports whether rel (relative to DocsRoot) is a page of the
+// generated CLI reference: the index or one command group's page.
+func isGeneratedCLIPage(rel string) bool {
+	return strings.HasPrefix(rel, filepath.Join("reference", "cli")+string(filepath.Separator))
 }
 
 // vocabularyAllowed reports whether rel is exempt from the vocabulary lint and
 // the existence lints that share its exemption: an allowlisted file, or a build
 // log or decision log entry.
 func vocabularyAllowed(rel string) bool {
-	return vocabularyAllowedFiles[rel] || isFragmentFile(rel)
+	return vocabularyAllowedFiles[rel] || isFragmentFile(rel) || isGeneratedCLIPage(rel)
 }
 
 // operatorStrings are the non-docs files whose text reaches an OPERATOR: seed
@@ -742,16 +748,25 @@ var cliBlankFlag = regexp.MustCompile("^\\| `--[^`]+` \\|.*\\| *\\|$")
 // generation from quietly publishing undocumented flags when an input struct
 // gains a field without a doc tag.
 func ScanCLIReference() ([]Finding, error) {
-	rel := filepath.Join("reference", "cli", "index.md")
-	raw, err := os.ReadFile(filepath.Join(DocsRoot, rel))
+	pages, err := filepath.Glob(filepath.Join(DocsRoot, "reference", "cli", "*.md"))
 	if err != nil {
 		return nil, err
 	}
+	if len(pages) == 0 {
+		return nil, fmt.Errorf("no CLI reference pages under %s", filepath.Join(DocsRoot, "reference", "cli"))
+	}
 	var findings []Finding
-	for i, line := range strings.Split(string(raw), "\n") {
-		if cliBlankFlag.MatchString(line) {
-			flag := line[2 : strings.Index(line, "` |")+1]
-			findings = append(findings, Finding{File: rel, Line: i + 1, Text: "flag " + flag + " has an empty Description cell: add a doc tag to its Huma input field and re-run make gen"})
+	for _, page := range pages {
+		raw, err := os.ReadFile(page)
+		if err != nil {
+			return nil, err
+		}
+		rel, _ := filepath.Rel(DocsRoot, page)
+		for i, line := range strings.Split(string(raw), "\n") {
+			if cliBlankFlag.MatchString(line) {
+				flag := line[2 : strings.Index(line, "` |")+1]
+				findings = append(findings, Finding{File: rel, Line: i + 1, Text: "flag " + flag + " has an empty Description cell: add a doc tag to its Huma input field and re-run make gen"})
+			}
 		}
 	}
 	return findings, nil
