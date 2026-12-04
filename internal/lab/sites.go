@@ -36,6 +36,23 @@ func (s SiteState) Ready() bool {
 	return s.Connected && s.Listed == s.Want && s.Up+s.Impaired == s.Want
 }
 
+// linkImpaired reports whether a component's stored impairment cuts or shapes
+// its link. Faults inside it (#3175) leave it answering, so a component with
+// only those is read like any other.
+func linkImpaired(raw json.RawMessage) bool {
+	var imp struct {
+		Unplugged bool    `json:"unplugged"`
+		LatencyMs int     `json:"latency_ms"`
+		JitterMs  int     `json:"jitter_ms"`
+		LossPct   float64 `json:"loss_pct"`
+		RateKbit  int     `json:"rate_kbit"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &imp) != nil {
+		return false
+	}
+	return imp.Unplugged || imp.LatencyMs > 0 || imp.JitterMs > 0 || imp.LossPct > 0 || imp.RateKbit > 0
+}
+
 // reachConcurrency bounds the reachability reads one poll makes at once.
 const reachConcurrency = 16
 
@@ -73,7 +90,7 @@ func readSites(ctx context.Context, c *http.Client, base string, outposts []Site
 		for _, d := range sim.Devices {
 			switch {
 			case !sim.Connected:
-			case d.Status == "running" && (d.Impaired || (len(d.Impairment) > 0 && string(d.Impairment) != "null")):
+			case d.Status == "running" && (d.Impaired || linkImpaired(d.Impairment)):
 				impaired[d.ComponentID] = true
 			case up[d.ComponentID]:
 			case faulted[d.Component]:
