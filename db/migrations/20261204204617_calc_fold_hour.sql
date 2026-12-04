@@ -70,8 +70,16 @@ CREATE INDEX IF NOT EXISTS calc_fold_dirty_dirtied_at_idx ON public.calc_fold_di
 -- only hours before fold_closed_through, which moves to an announced mark
 -- once every insert that read the mark before it has drained (the trend
 -- lock's protocol). -infinity until the calc tick first moves them.
-ALTER TABLE public.metric_trend_mark ADD COLUMN IF NOT EXISTS fold_announced_through timestamp with time zone DEFAULT '-infinity' NOT NULL;
-ALTER TABLE public.metric_trend_mark ADD COLUMN IF NOT EXISTS fold_closed_through timestamp with time zone DEFAULT '-infinity' NOT NULL;
+-- Guarded on the narrow metric lane's tables, so the legacy backfill tests can
+-- stand this file beside the wide lane (the forward migrate adds them).
+DO $$
+BEGIN
+  IF to_regclass('public.metric_trend_mark') IS NOT NULL THEN
+    ALTER TABLE public.metric_trend_mark ADD COLUMN IF NOT EXISTS fold_announced_through timestamp with time zone DEFAULT '-infinity' NOT NULL;
+    ALTER TABLE public.metric_trend_mark ADD COLUMN IF NOT EXISTS fold_closed_through timestamp with time zone DEFAULT '-infinity' NOT NULL;
+  END IF;
+END
+$$;
 
 -- What a metric insert dirties against, for the trend and the folds at once:
 -- the later of the two announced marks, read after taking the trend lock
@@ -101,9 +109,15 @@ BEGIN
   RETURN NULL;
 END
 $f$;
-DROP TRIGGER IF EXISTS calc_fold_series_gone ON public.metric_series;
-CREATE TRIGGER calc_fold_series_gone AFTER DELETE ON public.metric_series
-  REFERENCING OLD TABLE AS gone FOR EACH STATEMENT EXECUTE FUNCTION public.calc_fold_series_gone();
+DO $$
+BEGIN
+  IF to_regclass('public.metric_series') IS NOT NULL THEN
+    DROP TRIGGER IF EXISTS calc_fold_series_gone ON public.metric_series;
+    CREATE TRIGGER calc_fold_series_gone AFTER DELETE ON public.metric_series
+      REFERENCING OLD TABLE AS gone FOR EACH STATEMENT EXECUTE FUNCTION public.calc_fold_series_gone();
+  END IF;
+END
+$$;
 
 -- migrate:down
 DROP TRIGGER IF EXISTS calc_fold_series_gone ON public.metric_series;
