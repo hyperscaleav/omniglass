@@ -48,9 +48,15 @@ func retentionSamples(component string, rep retentionReport, prior []string, sta
 		}
 		add(writerclass.RetentionWindowDays, "metric", float64(rep.MetricDays))
 	}
+	if rep.StatesCompacted {
+		add(writerclass.RetentionBehind, stateCompactionLane, behind(stateCompactionLane))
+	}
 	reported := func(lane string) bool {
 		if _, ok := rep.Deleted[lane]; ok {
 			return true
+		}
+		if lane == stateCompactionLane {
+			return rep.StatesCompacted
 		}
 		return rep.Compacted && (lane == "metric_trend compaction" || lane == "metric_block compaction")
 	}

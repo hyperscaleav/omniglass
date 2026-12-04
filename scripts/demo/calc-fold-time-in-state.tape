@@ -3,8 +3,8 @@
 # A calc input can fold its key over a standard window on the server (#3168, epic #3103): window, zone and
 # fold go together, and the alias binds one number. time_in_state("on") is the share of the window's span
 # so far the outlet was on, exact over its transitions and the value carried in. The rule's state carries
-# the resolved span and the part recorded data covers, and a window that reaches past what property
-# transitions are kept is refused at write, naming the fold and the limit.
+# the resolved span and the part recorded data covers, and a window that reaches past what the hourly
+# time-in-state rollup keeps (#3169) is refused at write, naming the fold and the limit.
 
 Type "# The conference room's PDU reports each outlet's state, one instance per outlet"
 Enter
@@ -28,10 +28,10 @@ Type `omniglass calc-rule create --name amp-on-today --owner-kind component --se
 Enter
 Wait
 
-Type "# A window past what property transitions are kept is refused, naming the fold and the limit"
+Type "# A window past what the time-in-state rollup keeps is refused, naming the fold and the limit"
 Enter
 Wait
-Type `omniglass calc-rule create --name amp-on-quarter --owner-kind component --inputs '[{"alias":"on","key":"outlet-state","instance":"3","window":"previous(quarter)","fold":"time_in_state(\"on\")"}]' --reduce '{"expr":"on * 100"}' --output-key amp-on-today 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r '.errors[0] | "\(.location): \(.message)"' || true`
+Type `omniglass calc-rule create --name amp-on-2y --owner-kind component --inputs '[{"alias":"on","key":"outlet-state","instance":"3","window":"previous(year)","fold":"time_in_state(\"on\")"}]' --reduce '{"expr":"on * 100"}' --output-key amp-on-today 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r '.errors[0] | "\(.location): \(.message)"' || true`
 Enter
 Wait
 

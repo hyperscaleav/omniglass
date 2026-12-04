@@ -170,6 +170,30 @@ compacted) and an advisory lock that every metric insert reads, so a pass interr
 no hour and a late sample recomputes its hour. A read wider than 48 hours is raised to whole hours and
 takes its closed hours from the trends.
 
+**Hourly time in state.** `property_state_trend` is the trend tier's twin for properties, kept
+sparse (#3169). A property series (owner, type, instance) has rows only for the closed UTC hours
+something happened to it, one per value it held in the hour, holding the seconds it held it, exact to
+the microsecond. It folds the observed and calculated transitions, what calc reads as truth; a
+declared or intended value is not a state. A value carried in from an earlier transition counts from
+the hour's start, and each row says whether its value was the one held as the hour ended. An hour with
+no row holds that value whole until the series' next row, since a state holds until it changes, so
+the rollup grows with the transitions, not with the hours. The first hour folded writes a row for every
+series with a value, the carry every later hour starts from. When a delete leaves a series no
+transition (an ended table instance, pruned), a trigger records its end, and the hour it ended in
+counts its value only up to the end and carries nothing past it.
+
+The same retention pass closes its hours behind the same horizon, with marks and an advisory lock of
+its own that a statement trigger on `property` takes, so every write path marks the closed hour a late
+transition lands in. That hour folds again with every closed hour after it up to the one the series'
+next transition lands in: the late transition changed the held value until then, and no further. The
+property lane's prune waits at the rollup's compacted mark, by at most seven days, so a stuck hour delays property retention but never stops it. A row is keyed by the value's SHA-256, so a value of any length folds. The rows are kept
+`retention.trend_days`, so time in state outlives the 90-day transition window; the prune keeps each
+series' newest hour before its cutoff, whose end value is the carry into the first hour kept. The
+gateway read `PropertyStateHeld` answers, per value, the time held over a span's whole hours the
+rollup answers for, and says which hours those are, so a caller reads transitions only for the rest.
+The first pass starts at the oldest transition kept, or the longest property window back if that is
+later.
+
 **Lossless blocks.** Each closed day of a series also folds into `metric_block`: one row per span,
 the samples' millisecond offsets and values in two arrays, every sample exact, about 7 to 9 bytes a
 sample against about 133 for a raw row
@@ -230,7 +254,7 @@ signed-in caller reads it; an admin writes it on the [Settings page](/admin-guid
 | --- | --- | --: |
 | metric samples | `retention.metric_days` | 14 |
 | property transitions | `retention.property_days` | 90 |
-| hourly trends | `retention.trend_days` | 730 |
+| hourly trends and hourly time in state | `retention.trend_days` | 730 |
 | debug log lines | `retention.log_debug_days` | 3 |
 | info and notice log lines | `retention.log_info_days` | 14 |
 | warning log lines | `retention.log_warning_days` | 30 |
@@ -264,9 +288,9 @@ system, written as the process, so no outpost, push or operator can write them (
 [collection](/developer/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself)):
 
 - **`retention-deleted-count`** and **`retention-behind`** per lane the pass pruned, the instance the
-  lane's name (`metric`, `property`, `metric_trend`, `metric/<type>`, `log_line/info`). A lane that
+  lane's name (`metric`, `property`, `metric_trend`, `property_state_trend`, `metric/<type>`, `log_line/info`). A lane that
   drops out of a pass while flagged is written 0, so its alarm clears.
-- **`retention-behind`** for the trend and block compactions, and **`retention-window-days`**.
+- **`retention-behind`** for the trend, block and time-in-state compactions, and **`retention-window-days`**.
 - **`retention-pass-duration`**, **`retention-pass-failure-count`**, and the partitions the pass
   created and dropped.
 - **`metric-trend-mark-lag`** and **`metric-block-mark-lag`**: a healthy trend mark trails by a day

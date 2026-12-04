@@ -233,7 +233,7 @@ export const settingsSchema = {
       "format": "int64"
     },
     "trend_days": {
-      "description": "Days an hourly metric trend is kept (#1276)",
+      "description": "Days an hourly metric trend (#1276) and an hour of the property time-in-state rollup (#3169) are kept",
       "type": "integer",
       "minimum": 1,
       "maximum": 36500,

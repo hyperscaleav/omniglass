@@ -3,6 +3,7 @@ package bus
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +33,9 @@ type backlogStore struct {
 	// The trend compaction's answer.
 	trends   storage.TrendCompaction
 	trendErr error
+	// The time-in-state rollup's answer.
+	states   storage.TrendCompaction
+	stateErr error
 	// The block fold's answer, and the fold each call asked for.
 	blocks   storage.BlockCompaction
 	blockErr error
@@ -70,6 +74,19 @@ func (b *backlogStore) CompactMetricBlocks(_ context.Context, f storage.BlockFol
 func (b *backlogStore) CompactMetricTrends(_ context.Context, maxHours, laneDays int) (storage.TrendCompaction, error) {
 	b.calls = append(b.calls, pruneCall{"compact", time.Time{}, laneDays})
 	return b.trends, b.trendErr
+}
+
+// CompactPropertyStateTrends records itself as a call on the lane "state",
+// and answers with states.
+func (b *backlogStore) CompactPropertyStateTrends(_ context.Context, maxHours, laneDays int) (storage.TrendCompaction, error) {
+	b.calls = append(b.calls, pruneCall{"state", time.Time{}, laneDays})
+	return b.states, b.stateErr
+}
+
+// PrunePropertyStateTrends is the rollup lane of the same store, keyed
+// "property_state_trend".
+func (b *backlogStore) PrunePropertyStateTrends(ctx context.Context, before time.Time, limit int) (int64, error) {
+	return b.PruneSamples(ctx, "property_state_trend", before, limit)
 }
 
 // PruneMetricTrends is the trend lane of the same store, keyed "metric_trend".
@@ -562,5 +579,52 @@ func TestARetentionPassPrunesEndedTableInstances(t *testing.T) {
 		if c.lane == "table_instance" && !c.before.Equal(now.AddDate(0, 0, -90)) {
 			t.Fatalf("ended instance cutoff %v, want the longer window, 90 days back", c.before)
 		}
+	}
+}
+
+// Each pass closes the property transitions' hours into the time-in-state
+// rollup (#3169) with the property window, before any lane is pruned, and
+// prunes the rollup to the trend window. A rollup left behind, or failed,
+// brings the next pass in a minute and is named behind.
+func TestRetentionPassCompactsPropertyStatesBeforeItPrunes(t *testing.T) {
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	store := &backlogStore{windows: defaultWindows(), backlog: map[string]int64{"property_state_trend": 4}}
+	rep, err := retentionPass(context.Background(), store, now, 10, 5, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, firstPrune, cut := -1, -1, time.Time{}
+	for i, c := range store.calls {
+		switch {
+		case c.lane == "state":
+			state = i
+			if c.limit != 90 {
+				t.Errorf("the rollup compacted with a %d-day window, want the property window of 90", c.limit)
+			}
+		case c.lane == "property_state_trend":
+			cut = c.before
+		}
+		if firstPrune < 0 && !c.before.IsZero() {
+			firstPrune = i
+		}
+	}
+	if state < 0 || firstPrune < state {
+		t.Errorf("calls %+v, want the rollup compacted before the first prune", store.calls)
+	}
+	if !cut.Equal(now.AddDate(0, 0, -730)) || rep.Deleted["property_state_trend"] != 4 {
+		t.Errorf("rollup lane cut %v deleting %d, want 730 days back deleting 4", cut, rep.Deleted["property_state_trend"])
+	}
+	if !rep.StatesCompacted || nextRetentionWait(rep) != sampleRetentionEvery {
+		t.Errorf("a pass that kept up: %+v waits %v", rep, nextRetentionWait(rep))
+	}
+
+	behind := &backlogStore{windows: defaultWindows(), backlog: map[string]int64{}, states: storage.TrendCompaction{Hours: 48, Behind: true}}
+	if rep, _ = retentionPass(context.Background(), behind, now, 10, 5, 0); nextRetentionWait(rep) != sampleRetentionCatchUp {
+		t.Errorf("a rollup left behind waits %v, want the catch-up", nextRetentionWait(rep))
+	}
+	failed := &backlogStore{windows: defaultWindows(), backlog: map[string]int64{}, stateErr: errors.New("an insert outlasted the drain")}
+	rep, err = retentionPass(context.Background(), failed, now, 10, 5, 0)
+	if err == nil || !strings.Contains(err.Error(), "compact property state trends") || !slices.Contains(rep.Behind, stateCompactionLane) {
+		t.Errorf("a failed rollup: %v, behind %v; want it reported and named behind", err, rep.Behind)
 	}
 }

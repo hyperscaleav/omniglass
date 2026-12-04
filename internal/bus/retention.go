@@ -42,6 +42,10 @@ const (
 	blockCompactDays = 2
 )
 
+// stateCompactionLane names the time-in-state rollup's compaction (#3169)
+// among the lanes a pass reports behind.
+const stateCompactionLane = "property_state_trend compaction"
+
 // nextRetentionWait is how long the loop waits after a pass: an hour when the
 // pass kept up, a minute while a lane is behind.
 func nextRetentionWait(rep retentionReport) time.Duration {
@@ -63,6 +67,8 @@ type retentionStore interface {
 	SummarizeMetricPartitions(ctx context.Context) ([]string, error)
 	CompactMetricTrends(ctx context.Context, maxHours, laneDays int) (storage.TrendCompaction, error)
 	PruneMetricTrends(ctx context.Context, before time.Time, limit int) (int64, error)
+	CompactPropertyStateTrends(ctx context.Context, maxHours, laneDays int) (storage.TrendCompaction, error)
+	PrunePropertyStateTrends(ctx context.Context, before time.Time, limit int) (int64, error)
 	CompactMetricBlocks(ctx context.Context, f storage.BlockFold) (storage.BlockCompaction, error)
 	AssistantSettings(ctx context.Context) (settings.AssistantSettings, error)
 	PruneAssistantConversations(ctx context.Context, before time.Time, limit int) (int64, error)
@@ -102,6 +108,8 @@ func retentionLanes(store retentionStore, w settings.RetentionSettings, override
 	lanes = append(lanes, retentionLane{"table_instance", max(w.MetricDays, w.PropertyDays), store.PruneEndedInstances})
 	// The hourly trends, to the trend window (#1276).
 	lanes = append(lanes, retentionLane{"metric_trend", w.TrendDays, store.PruneMetricTrends})
+	// The hourly time-in-state rollup, to the same window (#3169).
+	lanes = append(lanes, retentionLane{"property_state_trend", w.TrendDays, store.PrunePropertyStateTrends})
 	for _, o := range overrides {
 		lanes = append(lanes, retentionLane{o.Lane + "/" + o.TypeName, o.Days, func(ctx context.Context, before time.Time, limit int) (int64, error) {
 			return store.PruneSamplesOfType(ctx, o.Lane, o.TypeID, o.Days, before, limit)
@@ -137,6 +145,11 @@ type retentionReport struct {
 	Trends storage.TrendCompaction
 	// Blocks is what the pass's block fold did (#1528).
 	Blocks storage.BlockCompaction
+	// States is what the pass's time-in-state rollup did (#3169), and
+	// StatesCompacted says it ran, which it does only on a property window
+	// in range.
+	States          storage.TrendCompaction
+	StatesCompacted bool
 	// Compacted says the pass ran both compactions, which it does only on a
 	// metric window in range, MetricDays that window; Failures counts the
 	// steps that returned an error, each one of the joined errors (#1629).
@@ -230,6 +243,22 @@ func retentionPass(ctx context.Context, store retentionStore, now time.Time, chu
 			rep.Behind = append(rep.Behind, "metric_block compaction")
 		} else if blocks.Behind {
 			rep.Behind = append(rep.Behind, "metric_block compaction")
+		}
+	}
+	// The property transitions' hours past the horizon close into the
+	// time-in-state rollup (#3169) before any prune: the property lane's
+	// prune never passes what it has closed.
+	if w.PropertyDays > 0 && w.PropertyDays <= settings.RetentionMaxDays {
+		rep.StatesCompacted = true
+		sctx, sdone := bounded()
+		states, err := store.CompactPropertyStateTrends(sctx, trendCompactHours, w.PropertyDays)
+		sdone()
+		rep.States = states
+		if err != nil {
+			errs = append(errs, fmt.Errorf("compact property state trends: %w", err))
+			rep.Behind = append(rep.Behind, stateCompactionLane)
+		} else if states.Behind {
+			rep.Behind = append(rep.Behind, stateCompactionLane)
 		}
 	}
 	// The types with windows of their own. A failed read loses only their own

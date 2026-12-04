@@ -56,7 +56,9 @@ each from 1 to 36,500 days:
   sum, first and last value of every hour) are kept, counted from the hour, like `metric_days`. It is
   a window of its own: set it below `metric_days` and an hour's trend goes before its samples do. It also
   bounds how far back a calc rule's `avg`, `sum`, `count`, `min`, `max`, `first`, `last` or `rate` fold
-  over a window may reach, as those read the hourly trends.
+  over a window may reach, as those read the hourly trends. It also keeps the hourly time in state of
+  each property (the seconds it held each value in an hour), so it bounds how far back a
+  `time_in_state` fold can reach, unless a property's transitions are kept longer.
 - Log lines, from your components and from your outposts, by severity:
   - `log_debug_days`, 3 by default;
   - `log_info_days`, 14 by default, which also covers notice and a line with no severity;

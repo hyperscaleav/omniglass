@@ -137,6 +137,11 @@ func (p *PG) pruneSamples(ctx context.Context, lane, typeID string, days int, be
 	if lane == "metric" {
 		return p.pruneMetricSamples(ctx, typeID, days, before, limit)
 	}
+	// The property lane never passes the time-in-state rollup's mark (#3169).
+	before, err := propertyPruneHorizon(ctx, p.pool, before)
+	if err != nil {
+		return 0, err
+	}
 	var total int64
 	for _, arc := range sampleArcs {
 		if total >= int64(limit) {

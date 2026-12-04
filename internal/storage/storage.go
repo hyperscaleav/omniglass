@@ -1010,6 +1010,14 @@ type Gateway interface {
 	CompactMetricBlocks(ctx context.Context, f BlockFold) (BlockCompaction, error)
 	// PruneMetricTrends deletes up to limit trend rows of hours before before.
 	PruneMetricTrends(ctx context.Context, before time.Time, limit int) (int64, error)
+	// CompactPropertyStateTrends closes up to maxHours hours of property
+	// transitions into the hourly time-in-state rollup and folds again the
+	// closed hours a late transition dirtied (#3169); laneDays is the
+	// property lane's window.
+	CompactPropertyStateTrends(ctx context.Context, maxHours, laneDays int) (TrendCompaction, error)
+	// PrunePropertyStateTrends deletes up to limit rollup rows of hours
+	// before before.
+	PrunePropertyStateTrends(ctx context.Context, before time.Time, limit int) (int64, error)
 	// MetricPartitions lists the metric table's daily partitions.
 	MetricPartitions(ctx context.Context) ([]MetricPartition, error)
 	// RetentionStatus is what the retention pass reports of storage after

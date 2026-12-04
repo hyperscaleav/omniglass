@@ -234,7 +234,7 @@
    "key": "OMNIGLASS_SETTING__RETENTION__TREND_DAYS",
    "default": "730",
    "scope": "server",
-   "doc": "Days an hourly metric trend is kept (#1276)",
+   "doc": "Days an hourly metric trend (#1276) and an hour of the property time-in-state rollup (#3169) are kept",
    "family": "OMNIGLASS_SETTING__"
   },
   {

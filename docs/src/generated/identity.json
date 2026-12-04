@@ -401,6 +401,30 @@
       "labelled": false
     },
     {
+      "table": "property_state_trend",
+      "shape": "id only",
+      "reason": "the seconds a property series held a value in an hour something happened to it (#3169), keyed by series, hour and value; nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "property_state_trend_dirty",
+      "shape": "id only",
+      "reason": "a closed hour a late property transition landed in (#3169), keyed by series and hour; the rollup compaction's work list, never named",
+      "labelled": false
+    },
+    {
+      "table": "property_state_trend_end",
+      "shape": "id only",
+      "reason": "when a property series lost its last transition (#3169), keyed by series and instant; the rollup compaction's input, never named",
+      "labelled": false
+    },
+    {
+      "table": "property_state_trend_mark",
+      "shape": "id only",
+      "reason": "how far the time-in-state rollup has announced, folded and kept hours (#3169): one row, keyed by a constant true; nothing addresses it by name",
+      "labelled": false
+    },
+    {
       "table": "property_type",
       "shape": "keyspace",
       "reason": "serial-number, a signal name referenced from drivers and templates",

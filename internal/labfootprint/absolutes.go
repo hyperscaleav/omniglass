@@ -10,12 +10,12 @@ import (
 // against DBCountersQuery's counters, which a window differences): the
 // database's size, how many day partitions the metric lane holds and the
 // day the oldest starts, the total bytes of the metric_block and
-// metric_trend rollups, and the dead tuples awaiting vacuum in the tables
+// metric_trend rollups (and, last, the property_state_trend rollup, #3169), and the dead tuples awaiting vacuum in the tables
 // retention and the log lanes churn. A sampling run's series of these shows
 // growth, retention and vacuum keeping up, or not (#1632). A table's figure
 // sums over its partitions, and a table this build lacks reads 0.
 const AbsolutesQuery = `with tree(name, relid) as (
-    select l, t.relid from unnest(array['property', 'log_line', 'outpost_log', 'metric_block', 'metric_trend']) l,
+    select l, t.relid from unnest(array['property', 'log_line', 'outpost_log', 'metric_block', 'metric_trend', 'property_state_trend']) l,
       lateral (select relid from pg_partition_tree(to_regclass(l)) union select to_regclass(l)) t
     where t.relid is not null),
   part(lo) as (
@@ -29,7 +29,8 @@ select pg_database_size(current_database()),
   (select coalesce(sum(pg_total_relation_size(relid)), 0)::bigint from tree where name = 'metric_trend'),
   (select coalesce(sum(s.n_dead_tup), 0)::bigint from tree join pg_stat_user_tables s using (relid) where tree.name = 'property'),
   (select coalesce(sum(s.n_dead_tup), 0)::bigint from tree join pg_stat_user_tables s using (relid) where tree.name = 'log_line'),
-  (select coalesce(sum(s.n_dead_tup), 0)::bigint from tree join pg_stat_user_tables s using (relid) where tree.name = 'outpost_log')`
+  (select coalesce(sum(s.n_dead_tup), 0)::bigint from tree join pg_stat_user_tables s using (relid) where tree.name = 'outpost_log'),
+  (select coalesce(sum(pg_total_relation_size(relid)), 0)::bigint from tree where name = 'property_state_trend')`
 
 // DeadTuples is the dead tuples awaiting vacuum per table.
 type DeadTuples struct {
@@ -48,17 +49,19 @@ type Absolutes struct {
 	MetricBlockBytes int64      `json:"metric_block_bytes"`
 	MetricTrendBytes int64      `json:"metric_trend_bytes"`
 	DeadTuples       DeadTuples `json:"dead_tuples"`
+	// PropertyStateTrendBytes is the time-in-state rollup's (#3169).
+	PropertyStateTrendBytes int64 `json:"property_state_trend_bytes"`
 }
 
 // ParseAbsolutes reads AbsolutesQuery's row as psql prints it unaligned
 // (-At): pipe-separated, in the query's order.
 func ParseAbsolutes(out string) (Absolutes, error) {
 	f := strings.Split(strings.TrimSpace(out), "|")
-	if len(f) != 8 {
-		return Absolutes{}, fmt.Errorf("database absolutes: %d fields in %q, want 8", len(f), out)
+	if len(f) != 9 {
+		return Absolutes{}, fmt.Errorf("database absolutes: %d fields in %q, want 9", len(f), out)
 	}
-	var n [7]int64
-	for i, j := range []int{0, 1, 3, 4, 5, 6, 7} {
+	var n [8]int64
+	for i, j := range []int{0, 1, 3, 4, 5, 6, 7, 8} {
 		v, err := strconv.ParseInt(f[j], 10, 64)
 		if err != nil {
 			return Absolutes{}, fmt.Errorf("database absolutes: field %d %q: %w", j+1, f[j], err)
@@ -68,7 +71,8 @@ func ParseAbsolutes(out string) (Absolutes, error) {
 	return Absolutes{
 		DatabaseBytes: n[0], MetricPartitions: n[1], MetricOldestDay: f[2],
 		MetricBlockBytes: n[2], MetricTrendBytes: n[3],
-		DeadTuples: DeadTuples{Property: n[4], LogLine: n[5], OutpostLog: n[6]},
+		DeadTuples:              DeadTuples{Property: n[4], LogLine: n[5], OutpostLog: n[6]},
+		PropertyStateTrendBytes: n[7],
 	}, nil
 }
 
@@ -81,6 +85,7 @@ func (a Absolutes) lines(line func(name, value string)) {
 	line("database size", size(float64(a.DatabaseBytes)))
 	line("metric partitions", fmt.Sprintf("%d   (oldest %s)", a.MetricPartitions, oldest))
 	line("metric blocks and trends", size(float64(a.MetricBlockBytes))+" and "+size(float64(a.MetricTrendBytes)))
+	line("property state rollup", size(float64(a.PropertyStateTrendBytes)))
 	line("dead tuples", fmt.Sprintf("%s property, %s log_line, %s outpost_log",
 		count(float64(a.DeadTuples.Property)), count(float64(a.DeadTuples.LogLine)), count(float64(a.DeadTuples.OutpostLog))))
 }

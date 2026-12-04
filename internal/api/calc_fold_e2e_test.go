@@ -127,14 +127,14 @@ func TestCalcRuleFoldAPI(t *testing.T) {
 		t.Fatalf("state owner %+v, want 25 over yesterday, covered whole", o)
 	}
 
-	long := map[string]any{"name": "link-quarter", "owner_kind": "component",
-		"inputs": []map[string]any{{"alias": "avail", "key": "link-status", "window": "previous(quarter)", "fold": `time_in_state("healthy")`}},
+	long := map[string]any{"name": "link-2y", "owner_kind": "component",
+		"inputs": []map[string]any{{"alias": "avail", "key": "link-status", "window": "previous(year)", "fold": `time_in_state("healthy")`}},
 		"reduce": map[string]any{"expr": "avail"}, "output_key": "availability", "enabled": false}
 	p := problem{}
 	if err := json.Unmarshal(c.do(tok, http.MethodPost, "/calc-rules", long, http.StatusUnprocessableEntity), &p); err != nil {
 		t.Fatal(err)
 	}
-	if len(p.Errors) != 1 || p.Errors[0].Location != "body.inputs[0].window" || !strings.Contains(p.Errors[0].Message, "retention.property_days") {
-		t.Fatalf("previous(quarter): %+v, want a 422 at body.inputs[0].window naming retention.property_days", p)
+	if len(p.Errors) != 1 || p.Errors[0].Location != "body.inputs[0].window" || !strings.Contains(p.Errors[0].Message, "retention.trend_days") {
+		t.Fatalf("previous(year): %+v, want a 422 at body.inputs[0].window naming retention.trend_days", p)
 	}
 }
