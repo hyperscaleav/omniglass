@@ -1,6 +1,7 @@
 package labfootprint
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -54,5 +55,65 @@ func TestScheduleRowsLeadTheirKind(t *testing.T) {
 	}
 	if got := strings.Join(order, " "); got != "outpost/metric/ingest outpost/property/schedule outpost/property/ingest push/metric/ingest" {
 		t.Errorf("rows in order %s", got)
+	}
+}
+
+// The per-outpost read (#3130) sums each outpost's schedule hop counts over the
+// window, one `outpost|due|made` a line, so one overloaded outpost stands out
+// from the fleet's sum.
+func TestScheduleByOutpostQuery(t *testing.T) {
+	q := ScheduleByOutpostQuery(at(0), at(600))
+	for _, want := range []string{"'" + writerclass.DeliveryInCount + "'", "'" + writerclass.DeliveryOutCount + "'",
+		"like 'schedule/%'", "o.platform_component_id", "group by o.name", "to_timestamp(" + epoch(at(0)) + ")"} {
+		if !strings.Contains(q, want) {
+			t.Errorf("the per-outpost schedule query has no %q:\n%s", want, q)
+		}
+	}
+}
+
+// The parse keeps each outpost's dues and runs made, the skipped dues the
+// difference, worst first; a count that is no number is an error.
+func TestParseScheduleByOutpost(t *testing.T) {
+	got, err := ParseScheduleByOutpost("edge-branch-01|100|100\nedge-hq|1000|660\nedge-regional-01|200|190\n\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []OutpostSkips{{Outpost: "edge-hq", Due: 1000, Made: 660, Skipped: 340},
+		{Outpost: "edge-regional-01", Due: 200, Made: 190, Skipped: 10},
+		{Outpost: "edge-branch-01", Due: 100, Made: 100}}
+	if !slices.Equal(got, want) {
+		t.Errorf("parsed %+v, want %+v", got, want)
+	}
+	if _, err := ParseScheduleByOutpost("edge-hq|many|3\n"); err == nil {
+		t.Error("a count that is no number parsed")
+	}
+	// Runs made past the dues (a window's edge) are no negative skip.
+	if got, _ := ParseScheduleByOutpost("edge-a|5|6\n"); got[0].Skipped != 0 {
+		t.Errorf("skipped %d for more made than due", got[0].Skipped)
+	}
+}
+
+// The report names each outpost that skipped, with its share of its dues, so
+// the one at fault stands out; a window with none says so.
+func TestScheduleSkipsTable(t *testing.T) {
+	var b strings.Builder
+	ScaleReport{ScheduleSkips: []OutpostSkips{{Outpost: "edge-hq", Due: 1000, Made: 660, Skipped: 340},
+		{Outpost: "edge-branch-01", Due: 100, Made: 100}}}.skipTable(&b)
+	got := b.String()
+	if !strings.Contains(got, "edge-hq") || !strings.Contains(got, "340") || !strings.Contains(got, "0.34") {
+		t.Errorf("skip table lacks the hq's 340 skips at 0.34:\n%s", got)
+	}
+	if strings.Contains(got, "edge-branch-01") {
+		t.Errorf("skip table lists an outpost that skipped nothing:\n%s", got)
+	}
+	b.Reset()
+	ScaleReport{ScheduleSkips: []OutpostSkips{{Outpost: "edge-a", Due: 9, Made: 9}}}.skipTable(&b)
+	if !strings.Contains(b.String(), "none") {
+		t.Errorf("a window with no skips reads %q, want none", b.String())
+	}
+	b.Reset()
+	ScaleReport{}.skipTable(&b)
+	if b.Len() != 0 {
+		t.Errorf("a report with no schedule read printed %q", b.String())
 	}
 }

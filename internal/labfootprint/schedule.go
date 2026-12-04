@@ -1,6 +1,7 @@
 package labfootprint
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"slices"
@@ -115,4 +116,81 @@ func WithSchedule(schedule, rows []DeliveryRow) []DeliveryRow {
 		}
 	}
 	return out
+}
+
+// OutpostSkips is one outpost's schedule hop over the window (#3130): the runs
+// that fell due, the runs it made, and the due runs it skipped. One outpost
+// past its CPU skips while the fleet's sum stays small.
+type OutpostSkips struct {
+	Outpost string `json:"outpost"`
+	Due     uint64 `json:"due"`
+	Made    uint64 `json:"made"`
+	Skipped uint64 `json:"skipped"`
+}
+
+// ScheduleByOutpostQuery sums each outpost's schedule hop counts reported in
+// (from, to], every kind together, one `outpost|due|made` a line.
+func ScheduleByOutpostQuery(from, to time.Time) string {
+	return fmt.Sprintf(`select concat_ws('|', o.name,
+			sum(m.value) filter (where mt.name = '%[1]s'), sum(m.value) filter (where mt.name = '%[2]s'))
+		from metric m
+		join metric_series s on s.id = m.series_id join metric_type mt on mt.id = s.metric_type_id
+		join outpost o on o.platform_component_id = s.component_id
+		where mt.name in ('%[1]s', '%[2]s') and s.instance like 'schedule/%%'
+			and m.ts > to_timestamp(%[3]s) and m.ts <= to_timestamp(%[4]s)
+		group by o.name order by o.name`,
+		writerclass.DeliveryInCount, writerclass.DeliveryOutCount, epoch(from), epoch(to))
+}
+
+// ParseScheduleByOutpost reads what ScheduleByOutpostQuery writes, the outposts
+// that skipped most first, then by name.
+func ParseScheduleByOutpost(out string) ([]OutpostSkips, error) {
+	var rows []OutpostSkips
+	for _, line := range strings.Split(out, "\n") {
+		parts := strings.Split(strings.TrimSpace(line), "|")
+		if len(parts) != 3 || parts[0] == "" {
+			continue
+		}
+		var n [2]uint64
+		for i, v := range parts[1:] {
+			f, err := strconv.ParseFloat(v, 64)
+			if err != nil || f < 0 {
+				return nil, fmt.Errorf("read an outpost's schedule count %q: not a count", line)
+			}
+			n[i] = uint64(math.Round(f))
+		}
+		r := OutpostSkips{Outpost: parts[0], Due: n[0], Made: min(n[1], n[0])}
+		r.Skipped = r.Due - r.Made
+		rows = append(rows, r)
+	}
+	slices.SortFunc(rows, func(a, b OutpostSkips) int {
+		if a.Skipped != b.Skipped {
+			return cmp.Compare(b.Skipped, a.Skipped)
+		}
+		return strings.Compare(a.Outpost, b.Outpost)
+	})
+	return rows, nil
+}
+
+// skipTable is the schedule skips per outpost: each outpost that skipped due
+// runs, worst first, with its share of its dues, or a line saying none did. A
+// report that read no per-outpost counts prints nothing.
+func (r ScaleReport) skipTable(b *strings.Builder) {
+	if len(r.ScheduleSkips) == 0 {
+		return
+	}
+	any := false
+	for _, s := range r.ScheduleSkips {
+		if s.Skipped == 0 {
+			continue
+		}
+		if !any {
+			fmt.Fprintf(b, "%-18s%-9s%-9s%-9s%s\n", "schedule skips", "due", "made", "skipped", "loss")
+			any = true
+		}
+		fmt.Fprintf(b, "%-18s%-9d%-9d%-9d%s\n", s.Outpost, s.Due, s.Made, s.Skipped, ratio(float64(s.Skipped)/float64(s.Due)))
+	}
+	if !any {
+		fmt.Fprintf(b, "%-18s%s\n", "schedule skips", "none on any outpost")
+	}
 }

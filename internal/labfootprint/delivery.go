@@ -79,6 +79,8 @@ type DeliveryRead struct {
 	Backlog     Backlog
 	// Schedule is the schedule hop's runs due and made per kind (#1693).
 	Schedule []ScheduleCount
+	// ScheduleByOutpost is the same hop per outpost (#3130).
+	ScheduleByOutpost []OutpostSkips
 	// Publish is the push lane's turn: the calls that reached it and the
 	// calls it refused (#1746).
 	Publish PublishCount
