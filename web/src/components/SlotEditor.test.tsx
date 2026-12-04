@@ -24,14 +24,14 @@ const declared: DeclaredSlot[] = [
 ];
 
 const typeCatalog: ComponentType[] = [
-  { id: uuidFor("t-video-bar"), name: "video-bar", label: "Video Bar", official: true, forked: false, default_tags: [] },
-  { id: uuidFor("t-display"), name: "display", label: "Display", official: true, forked: false, default_tags: [] },
-  { id: uuidFor("t-mic"), name: "mic", label: "Mic", official: true, forked: false, default_tags: [] },
+  { id: uuidFor("t-video-bar"), name: "video-bar", label: "Video Bar", namespace: "builtin", official: true, forked: false, default_tags: [] },
+  { id: uuidFor("t-display"), name: "display", label: "Display", namespace: "builtin", official: true, forked: false, default_tags: [] },
+  { id: uuidFor("t-mic"), name: "mic", label: "Mic", namespace: "builtin", official: true, forked: false, default_tags: [] },
 ];
 
 const productCatalog: Product[] = [
-  { id: uuidFor("p-qm55"), name: "samsung-qm55", label: "Samsung QM55", kind: "device", component_type: "display", component_type_id: uuidFor("t-display"), official: true },
-  { id: uuidFor("p-bar"), name: "cisco-room-bar", label: "Cisco Room Bar", kind: "device", component_type: "video-bar", component_type_id: uuidFor("t-video-bar"), official: true },
+  { id: uuidFor("p-qm55"), name: "samsung-qm55", label: "Samsung QM55", kind: "device", component_type: "display", component_type_id: uuidFor("t-display"), namespace: "builtin", official: true },
+  { id: uuidFor("p-bar"), name: "cisco-room-bar", label: "Cisco Room Bar", kind: "device", component_type: "video-bar", component_type_id: uuidFor("t-video-bar"), namespace: "builtin", official: true },
 ];
 
 const owner: Me = { user: { id: "p", kind: "person" }, permissions: [">"], grants: [] };
@@ -42,7 +42,7 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
-function mount(opts: { me?: Me; official?: boolean; rows?: DeclaredSlot[]; editing?: boolean } = {}) {
+function mount(opts: { me?: Me; namespace?: string; official?: boolean; rows?: DeclaredSlot[]; editing?: boolean } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   qc.setQueryData([...standardSlotsKey("meeting-room")], opts.rows ?? declared);
   qc.setQueryData([...COMPONENT_TYPES_KEY], typeCatalog);
@@ -53,7 +53,7 @@ function mount(opts: { me?: Me; official?: boolean; rows?: DeclaredSlot[]; editi
   const result = render(() => (
     <QueryClientProvider client={qc}>
       <BladeEditContext.Provider value={edit}>
-        <SlotEditor id="meeting-room" official={opts.official ?? false} />
+        <SlotEditor namespace={opts.namespace ?? "local"} id="meeting-room" official={opts.official ?? false} />
       </BladeEditContext.Provider>
     </QueryClientProvider>
   ));
@@ -130,7 +130,7 @@ describe("SlotEditor on a standard", () => {
     fireEvent.click(getByLabelText("Declare slot"));
 
     await waitFor(() => expect(put).toBeTruthy());
-    expect(put!.url).toContain("/standards/meeting-room/slots/camera");
+    expect(put!.url).toContain("/standards/local/meeting-room/slots/camera");
     expect(await put!.json()).toEqual({
       update_mask: ["label", "quorum", "capacity", "position_labels", "accepted_types", "pinned_products", "impact"],
       quorum: 3,
@@ -163,7 +163,7 @@ describe("SlotEditor on a standard", () => {
     fireEvent.click(getByLabelText("Save main-display"));
 
     await waitFor(() => expect(put).toBeTruthy());
-    expect(put!.url).toContain("/standards/meeting-room/slots/main-display");
+    expect(put!.url).toContain("/standards/local/meeting-room/slots/main-display");
     expect(await put!.json()).toEqual({
       update_mask: ["label", "quorum", "capacity", "position_labels", "accepted_types", "pinned_products", "impact"],
       quorum: 2,
@@ -233,11 +233,11 @@ describe("SlotEditor on a standard", () => {
     await waitFor(() => expect(del).toBeTruthy());
     // The confirm says what withdrawing costs: conforming systems lose the slot.
     expect(confirmSpy.mock.calls[0][0]).toContain("conforming system");
-    expect(del!.url).toContain("/standards/meeting-room/slots/table-mic");
+    expect(del!.url).toContain("/standards/local/meeting-room/slots/table-mic");
   });
 
   it("renders an official standard's slots read-only", () => {
-    const { getByText, queryByLabelText } = mount({ official: true });
+    const { getByText, queryByLabelText } = mount({ namespace: "builtin", official: true });
     expect(getByText("table-mic")).toBeTruthy(); // the list still renders
     expect(getByText("official slots, read-only")).toBeTruthy();
     expect(queryByLabelText("Slot name")).toBeNull();

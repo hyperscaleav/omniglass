@@ -98,13 +98,6 @@ const ALLOWED: { file: string; match: string; why: string }[] = [
     match: "p.person?.label || p.person?.username",
     why: "userName, the same user rule over the nested person/machine shape",
   },
-  {
-    file: "components/ContractEditor.tsx",
-    match: "p.label ? `${p.name} (${p.label})` : p.name",
-    why:
-      "renders BOTH facts as `name (Label)` to disambiguate a property picker, so it is a " +
-      "compound, not a fallback: there is no single label for entityLabel to choose",
-  },
 ];
 
 function walk(dir: string, out: string[] = []): string[] {

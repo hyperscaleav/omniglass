@@ -15,6 +15,9 @@ import (
 type Component struct {
 	Name string `expr:"name" doc:"The component's name"`
 	Type string `expr:"type" doc:"The component's type, by name; empty when its product names none"`
+	// DependentPorts is what a switch's port rule reads (#2895): the ports
+	// a dependent is declared on, so a port nothing uses raises nothing.
+	DependentPorts []string `expr:"dependent_ports" doc:"The component's ports that a declared path dependency names (a switch port a codec is plugged into), sorted; empty when none. instance in component.dependent_ports judges only the ports something depends on"`
 }
 
 // MetricInput is the criteria site's prepared input on the metric lane.

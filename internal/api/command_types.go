@@ -30,6 +30,7 @@ type commandTypeBody struct {
 	QuietSeconds        int             `json:"quiet_seconds" doc:"A disruptive type's quiet period: how long the outpost runs no poll, probe or session dial against the held endpoints after delivery. 0 on a type that is not disruptive"`
 	HoldSeconds         int             `json:"hold_seconds" doc:"A disruptive type's backstop: an endpoint with no up reading this long after delivery reopens anyway, counted as hold-expiry-count. Not the settle window. 0 on a type that is not disruptive"`
 	PowerOutletParam    string          `json:"power_outlet_param,omitempty" doc:"Marks a power command: the name of the param that carries the outlet. Its hold set is the components that outlet feeds (their power dependencies) and what they host, not the target itself. Only on a disruptive type"`
+	Namespace           string          `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
 	InstanceParam       string          `json:"instance_param,omitempty" doc:"The param that carries the instance the command acts on (a PDU's outlet): an issue records its intended value at that instance and settles on that instance's observed series, whichever endpoint observes it. A param params_schema declares and requires, typed a string or an integer"`
 	ValueParam          string          `json:"value_param,omitempty" doc:"The param that carries the intended value (set-outlet's state): an issue opens that param's value on the target, and a body value beside it is a 422. A param params_schema declares and requires, other than instance_param, whose every value the target accepts (an enum each member of which the target's validation accepts, or a param typed as the target's data type when it has none). Needs a target; exclusive with intended_value"`
 	SettleAfterSeconds  *int            `json:"settle_after_seconds,omitempty" doc:"A delay in seconds before an observation settles an issue: it settles only once a complete table read confirms its instance at or after issue plus this, so only on a target some driver reads as a table (an snmp walk or a records poll with no identity), since a property is stored only when it changes. Below the settle window"`
@@ -43,7 +44,7 @@ func toCommandTypeBody(ct *storage.CommandType) commandTypeBody {
 	b := commandTypeBody{
 		ID: ct.ID, Name: ct.Name, Label: ct.Label, Description: ct.Description,
 		SettleWindowSeconds: ct.SettleWindowSeconds, TargetPropertyType: ct.TargetPropertyType,
-		TargetMetricType: ct.TargetMetricType, Official: ct.Official,
+		TargetMetricType: ct.TargetMetricType, Official: ct.Official, Namespace: catalogNamespaceOf(ct.Official),
 		Disruptive: ct.Disruptive, QuietSeconds: ct.QuietSeconds, HoldSeconds: ct.HoldSeconds,
 		PowerOutletParam: ct.PowerOutletParam, InstanceParam: ct.InstanceParam, ValueParam: ct.ValueParam,
 	}
@@ -77,6 +78,7 @@ type commandTypeNameInput struct {
 
 type createCommandTypeInput struct {
 	Body struct {
+		CatalogCreateNamespace
 		Name                string                       `json:"name" minLength:"1" doc:"The command type name (lowercase kebab)"`
 		Label               string                       `json:"label,omitempty" doc:"A human label"`
 		Description         string                       `json:"description,omitempty" doc:"What the command does"`
@@ -147,7 +149,7 @@ func registerCommandTypeRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 	huma.Register(api, a.gated(huma.Operation{
 		OperationID: "get-command-type",
 		Method:      http.MethodGet,
-		Path:        "/command-types/{name}",
+		Path:        "/command-types/{namespace}/{name}",
 		Summary:     "Get a command type",
 		Description: "Returns one command type by name. Gated by command_type:read.",
 	}, "command_type", "read"), func(ctx context.Context, in *commandTypeNameInput) (*commandTypeOutput, error) {
@@ -210,7 +212,7 @@ func registerCommandTypeRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 	huma.Register(api, a.gated(huma.Operation{
 		OperationID: "update-command-type",
 		Method:      http.MethodPatch,
-		Path:        "/command-types/{name}",
+		Path:        "/command-types/{namespace}/{name}",
 		Summary:     "Update a command type",
 		Description: "Patches a custom command type's label, description, params schema, settle window, disruption (disruptive, quiet_seconds, hold_seconds, power_outlet_param, disruptive_when, checked together on the merged row), instance_param (checked against params_schema on the merged row), value_param or intended_value (each checked against params_schema, the target and the other on the merged row), or target on either arm. Partial by default: the fields present in the body change and the rest are left alone (an empty target clears it; a non-empty arm clears the other). params_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; a mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official types are read-only. Gated by command_type:update.",
 	}, "command_type", "update"), func(ctx context.Context, in *updateCommandTypeInput) (*commandTypeOutput, error) {
@@ -263,7 +265,7 @@ func registerCommandTypeRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-command-type",
 		Method:        http.MethodDelete,
-		Path:          "/command-types/{name}",
+		Path:          "/command-types/{namespace}/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a command type",
 		Description:   "Removes a custom command type by name. Official types are read-only. Gated by command_type:delete.",

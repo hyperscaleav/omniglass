@@ -193,6 +193,7 @@ var IdentityShapes = map[string]TableIdentity{
 	"assistant_message": {Shape: ShapeIDOnly, Reason: "one message of a conversation (#2113), keyed by its conversation and place in it; read as the transcript, never named"},
 	"audit_log":         {Shape: ShapeIDOnly}, "command": {Shape: ShapeIDOnly},
 	"component_dependency": {Shape: ShapeIDOnly, Reason: "a dependency edge (#1648), keyed by its dependent, upstream and kind; addressed through its dependent by kind and upstream, never named"},
+	"dependency_proposal":  {Shape: ShapeIDOnly, Reason: "an edge a discovery source proposes (#2875), one row per proposed edge shape; addressed by its uuid on :accept and :dismiss, never named"},
 	"credential":           {Shape: ShapeIDOnly},
 	"oauth_client": {Shape: ShapeIDOnly, Reason: "an MCP client that registered itself (#2048) or is named by its metadata document URL (#2074), addressed by its client id; " +
 		"the name it declared is shown at consent, is not unique and is no key"},
@@ -222,6 +223,7 @@ var IdentityShapes = map[string]TableIdentity{
 	"sim_impairment":            {Shape: ShapeIDOnly},
 	"event_rule_state":          {Shape: ShapeIDOnly, Reason: "a rule's pending streak, keyed by rule, component and instance; nothing addresses it by name"},
 	"event_rule_live":           {Shape: ShapeIDOnly, Reason: "when a rule last judged a sample, keyed by the rule's uuid; nothing addresses it by name"},
+	"health_recompute_due":      {Shape: ShapeIDOnly, Reason: "a component whose health cause moved under a write that must not wait on its health locks (#3102); the sweep's work list, never named"},
 	"event_rule_firing":         {Shape: ShapeIDOnly, Reason: "one place a rule is firing, keyed by rule, component and instance; nothing addresses it by name"},
 	"calc_pending":              {Shape: ShapeIDOnly, Reason: "a calc rule's pending work on an owner, keyed by rule and owner; nothing addresses it by name"},
 	"calc_rule_state":           {Shape: ShapeIDOnly, Reason: "a calc rule's last outcome on an owner, keyed by rule and owner; nothing addresses it by name"},

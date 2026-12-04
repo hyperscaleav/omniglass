@@ -408,6 +408,28 @@ func TestComponentDependencySchemaRefusesBadEdges(t *testing.T) {
 	if err := insert("codec-s", "pdu-s", "power", &three); err == nil || !strings.Contains(err.Error(), "component_dependency_edge_key") {
 		t.Errorf("duplicate edge = %v, want refused by component_dependency_edge_key", err)
 	}
+	// A signal edge names its role, and no other kind does (#3099).
+	insertRole := func(kind string, role *string) error {
+		_, err := conn.Exec(ctx, `insert into component_dependency (component_id, upstream_id, kind, signal)
+			select c.id, u.id, $1, $2 from component c, component u where c.name = 'pdu-s' and u.name = 'codec-s'`, kind, role)
+		return err
+	}
+	media, video := "media", "video"
+	for _, r := range []struct {
+		name, kind string
+		role       *string
+	}{
+		{"signal with no role", "signal", nil},
+		{"signal with an unknown role", "signal", &video},
+		{"host with a role", "host", &media},
+	} {
+		if err := insertRole(r.kind, r.role); err == nil || !strings.Contains(err.Error(), "component_dependency_signal_check") {
+			t.Errorf("%s = %v, want refused by component_dependency_signal_check", r.name, err)
+		}
+	}
+	if err := insertRole("signal", &media); err != nil {
+		t.Fatalf("valid signal edge: %v", err)
+	}
 }
 
 // TestComponentDependencyListSplitsByOtherEndScope pins the list's scope

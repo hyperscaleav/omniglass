@@ -2,6 +2,7 @@ package tail_test
 
 import (
 	"errors"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -445,5 +446,128 @@ func TestPublishChangesNeedsAFollower(t *testing.T) {
 	}
 	if h.Following() {
 		t.Fatal("still following after release")
+	}
+}
+
+// fakeClock is a settable clock for the age bound.
+type fakeClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *fakeClock) now() time.Time { c.mu.Lock(); defer c.mu.Unlock(); return c.t }
+func (c *fakeClock) advance(d time.Duration) {
+	c.mu.Lock()
+	c.t = c.t.Add(d)
+	c.mu.Unlock()
+}
+
+func commitOne(t *testing.T, h *tail.Hub, key string) string {
+	t.Helper()
+	if err := h.Commit(func() error { return nil }, []tail.Row{metric(key, 1)}); err != nil {
+		t.Fatal(err)
+	}
+	return h.Cursor()
+}
+
+// A commit older than the age bound is dropped when the next lands, so a
+// cursor behind it is expired; a commit inside the window stays resumable.
+func TestRingDropsCommitsOlderThanItsAgeBound(t *testing.T) {
+	clk := &fakeClock{t: time.Unix(1_000_000, 0)}
+	h := tail.New(64, 0, tail.MaxAge(2*time.Minute), tail.Clock(clk.now))
+	c0 := h.Cursor()
+	c1 := commitOne(t, h, "a")
+	clk.advance(90 * time.Second)
+	c2 := commitOne(t, h, "b")
+	clk.advance(60 * time.Second) // the first commit is now 150 s old, the second 60 s
+	commitOne(t, h, "c")
+	if _, _, err := h.Read(c0, 0); !errors.Is(err, tail.ErrExpired) {
+		t.Fatalf("a cursor before a commit past the age bound: %v, want ErrExpired", err)
+	}
+	if _, _, err := h.Read(c1, 0); err != nil {
+		t.Fatalf("a cursor after the aged commit: %v, want it to resume", err)
+	}
+	if got, _, err := h.Read(c2, 0); err != nil || len(got) != 1 {
+		t.Fatalf("a cursor inside the window: %v, %d commits, want 1", err, len(got))
+	}
+}
+
+// The window's edge: a stream whose cursor sits exactly one window behind the
+// newest commit still resumes with no gap; one tick past it is expired.
+func TestResumeAtTheEdgeOfTheAgeWindow(t *testing.T) {
+	const window = 2 * time.Minute
+	clk := &fakeClock{t: time.Unix(1_000_000, 0)}
+	h := tail.New(64, 0, tail.MaxAge(window), tail.Clock(clk.now))
+	seen := h.Cursor()
+	commitOne(t, h, "a") // lands at t0
+	clk.advance(window)
+	commitOne(t, h, "b") // lands exactly one window later
+	got, _, err := h.Read(seen, 0)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("a stream one window behind: %v, %d commits, want both with no gap", err, len(got))
+	}
+	clk.advance(time.Nanosecond)
+	commitOne(t, h, "c")
+	if _, _, err := h.Read(seen, 0); !errors.Is(err, tail.ErrExpired) {
+		t.Fatalf("a stream one tick past the window: %v, want ErrExpired", err)
+	}
+}
+
+// The newest commit is held whatever its age, so a quiet system's last
+// commit stays resumable and an idle ring never reads as expired.
+func TestAgeBoundKeepsTheNewestCommit(t *testing.T) {
+	clk := &fakeClock{t: time.Unix(1_000_000, 0)}
+	h := tail.New(8, 0, tail.MaxAge(time.Minute), tail.Clock(clk.now))
+	before := h.Cursor()
+	afterA := commitOne(t, h, "a")
+	clk.advance(time.Hour)
+	commitOne(t, h, "b")
+	if got, _, err := h.Read(before, 0); !errors.Is(err, tail.ErrExpired) || got != nil {
+		t.Fatalf("a cursor behind the aged commit: %v, want ErrExpired", err)
+	}
+	if got, _, err := h.Read(afterA, 0); err != nil || len(got) != 1 {
+		t.Fatalf("the newest commit, an hour after the last: %v, %d commits, want it held", err, len(got))
+	}
+}
+
+// What the ring retains is what its byte bound counts: rows a writer
+// accumulated in a slice with spare capacity are held at their length, not at
+// the capacity they were built in, so the retained heap stays at the bound.
+func TestRingRetainedHeapStaysUnderItsByteBound(t *testing.T) {
+	const bound = 8 << 20
+	const spare = 512 // rows of capacity the writer's slice carries per row it keeps
+	heap := func() uint64 {
+		runtime.GC()
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		return m.HeapAlloc
+	}
+	h := tail.New(1<<20, bound)
+	base := heap()
+	for i := 0; i < 400; i++ {
+		rows := make([]tail.Row, 0, spare)
+		rows = append(rows, tail.Row{Lane: tail.LaneMetric, OwnerKind: "component", OwnerID: "c1", Key: "k", Number: float64(i)},
+			tail.Row{Lane: tail.LaneMetric, OwnerKind: "component", OwnerID: "c1", Key: "j", Number: float64(i)})
+		if err := h.Commit(func() error { return nil }, rows); err != nil {
+			t.Fatal(err)
+		}
+	}
+	retained := heap() - base
+	runtime.KeepAlive(h)
+	if retained > bound+bound/4 {
+		t.Fatalf("the ring retains %d bytes of heap past a %d byte bound", retained, bound)
+	}
+}
+
+// A commit's weight counts the capacity of the slice it is held in, so the
+// bound never undercounts what a published slice pins.
+func TestCommitBytesCountsHeldCapacity(t *testing.T) {
+	rows := make([]tail.Row, 2, 100)
+	if got, want := tail.CommitBytes(rows), 100*tail.RowBytes(tail.Row{}); got != want {
+		t.Fatalf("a slice of capacity 100 weighs %d, want %d", got, want)
+	}
+	a := tail.Row{Attributes: make([]byte, 10, 400)}
+	if got := tail.RowBytes(a) - tail.RowBytes(tail.Row{}); got != 400 {
+		t.Fatalf("attributes with 400 bytes of capacity weigh %d, want 400", got)
 	}
 }

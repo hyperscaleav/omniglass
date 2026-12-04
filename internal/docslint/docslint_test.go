@@ -835,3 +835,28 @@ func TestADR2086VerdictRetires(t *testing.T) {
 		}
 	}
 }
+
+// The og namespace retires for builtin (ADR-0318, amended): the namespace in
+// code font, an og/<key> address and "og row" fire; the proto package path
+// and the og.v1 subject family, other senses of the letters, do not.
+func TestTheOgNamespaceIsRetired(t *testing.T) {
+	t.Parallel()
+	for _, line := range []string{
+		"a shipped row lives in `og`",
+		"omniglass metric-type get og/icmp-rtt-avg",
+		"the og row an operator's row shadows",
+	} {
+		if got := scanLine(line); len(got) == 0 || !strings.Contains(got[0], "ADR-0318") {
+			t.Errorf("scanLine(%q) = %v, want the ADR-0318 retirement", line, got)
+		}
+	}
+	for _, line := range []string{
+		"the schema lives in proto/og/v1/telemetry.proto",
+		"published on og.v1.telemetry.outpost-a",
+		"a builtin row and its builtin/icmp-rtt-avg address",
+	} {
+		if got := scanLine(line); len(got) != 0 {
+			t.Errorf("scanLine(%q) = %v, want nothing", line, got)
+		}
+	}
+}

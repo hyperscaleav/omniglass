@@ -102,7 +102,7 @@ lane, id and reason, so no read serves it and its record survives.
 - **No `tenant_id`.** A tenant is a database: there is no tenant column anywhere
   ([scaling](/architecture/scaling/#multi-tenancy-per-database-per-account-per-deployment)).
 - **A catalog key is a namespace and a name**
-  ([ADR-0318](/architecture/decisions/#adr-0318-every-catalog-key-is-a-namespace-and-a-key)). `og`
+  ([ADR-0318](/architecture/decisions/#adr-0318-every-catalog-key-is-a-namespace-and-a-key)). `builtin`
   is the platform's, written only by the boot seed and always `official`; `local` is an operator's
   default. An operator's edit of a shipped row forks it into `catalog_shadow`, keyed on the shipped
   row's own uuid, and reads resolve the fork over the shipped row, so no foreign key or URL learns
@@ -146,7 +146,7 @@ A change that reshapes the schema and needs rows for the shape to be usable neve
 - **Schema migrations** (`db/migrations/*.sql`): pure DDL, no seed rows, since a schema dump or a
   squashed chain silently drops any row a migration inserted.
 - **The boot seed** (`internal/seed/*.yaml`, on every server start): ship-with reference data,
-  upserted into the `og` namespace on `(namespace, name)` with `ON CONFLICT DO UPDATE`, so a release
+  upserted into the `builtin` namespace on `(namespace, name)` with `ON CONFLICT DO UPDATE`, so a release
   can correct or withdraw a shipped row and never writes an operator's. Two tables with no operator
   write path, whose leftover rows would not sit inert, reconcile to the declared set and delete what
   dropped out: `choice_alternate`
@@ -267,7 +267,7 @@ signed-in caller reads it; an admin writes it on the [Settings page](/admin/sett
 | warning log lines | `retention.log_warning_days` | 30 |
 | error and worse log lines | `retention.log_error_days` | 90 |
 
-A metric or property type can keep a window of its own (`POST /metric-types/{name}:setRetention`
+A metric or property type can keep a window of its own (`POST /metric-types/{namespace}/{name}:setRetention`
 and the property twin), which the boot seed never writes. An outpost's own logs may keep a band of
 their own (`retention.outpost_log_debug_days` and its siblings), unset by default, and follow the
 shared band while unset

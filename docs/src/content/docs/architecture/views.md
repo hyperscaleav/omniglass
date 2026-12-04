@@ -62,8 +62,12 @@ caller's scope, which the stream cannot tell apart) does not refuse the watch: t
 names it in one `gone` event after the opening `mark`, and keeps every other topic and binding live.
 The reader refetches what shows the topic once, its route answers why, and stops following it.
 
-The tail holds the newest 4,096 commits or 64 MiB of rows, whichever is less, so a burst cannot grow it
-without bound. It is the server's own ingest landing: a value a rule or a calc derives is not on it,
+The tail holds the newest 4,096 commits or 64 MiB of rows, and nothing older than two minutes, whichever
+is least, so a burst cannot grow it without bound and a quiet hour does not fill it. The two minutes are the
+resume window ([ADR-2873](/architecture/decisions/#adr-2873-the-view-tail-keeps-what-a-stream-can-resume-from-and-counts-what-it-holds)):
+the console's hub retries within 30 seconds and a watch that ends at its lifetime reconnects at once, so a
+stream that comes back inside the window resumes with no gap, and one that was away longer gets a `reset` and
+reads history again. The 64 MiB counts what the ring holds, each commit's slice at its capacity. It is the server's own ingest landing: a value a rule or a calc derives is not on it,
 and a second server does not see the first's commits.
 
 ## Scope

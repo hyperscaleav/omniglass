@@ -34,7 +34,7 @@ const OPERATOR = ["component:read", "alarm:acknowledge", "alarm:snooze", "assist
 
 let calls: { method: string; url: URL }[] = [];
 
-function mount(who: Me, at = "/") {
+function mount(who: Me, at = "/", alarms: unknown[] = seed) {
   calls = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const req = input as Request;
@@ -42,7 +42,7 @@ function mount(who: Me, at = "/") {
     const method = (init?.method ?? req.method ?? "GET").toUpperCase();
     calls.push({ method, url });
     if (url.pathname.endsWith(":acknowledge")) return new Response(JSON.stringify(alarm({ message: "no signal", acknowledged: true })), { status: 200, headers: { "Content-Type": "application/json" } });
-    return new Response(JSON.stringify({ alarms: seed }), { status: 200, headers: { "Content-Type": "application/json" } });
+    return new Response(JSON.stringify({ alarms }), { status: 200, headers: { "Content-Type": "application/json" } });
   });
   window.history.pushState({}, "", at);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -307,5 +307,33 @@ describe("Alarms page history (#2426)", () => {
     expect(screen.getByRole("link", { name: "boardroom" })).toHaveAttribute("href", `/systems/${uuidFor("boardroom")}`);
     expect(screen.getAllByRole("link", { name: "room-1" })[0]).toHaveAttribute("href", `/locations/${uuidFor("room-1")}`);
     expect(screen.getByText("acked by ada")).toBeInTheDocument();
+  });
+});
+
+// A storm reads as one outage (#3102): the switch's alarm counts the alarms
+// its outage explains and opens them in place, each naming its root.
+describe("Alarms page, a storm", () => {
+  const sw = alarm({ message: "switch down", component: "switch-1", component_id: uuidFor("switch-1") });
+  const root = { id: sw.id, component: "switch-1", component_id: uuidFor("switch-1"), message: "switch down", raised_at: sw.raised_at };
+  const kid = (c: string) => alarm({ message: `${c} unreachable`, component: c, component_id: uuidFor(c), consequential: true, root_alarm: root });
+  const storm = [kid("display-1"), sw, kid("display-2"), alarm({ message: "fan slow", component: "dsp-1", component_id: uuidFor("dsp-1") })];
+
+  it("keeps consequences under their root, counted and closed, until opened", async () => {
+    mount(me(OPERATOR), "/", storm);
+    const more = await screen.findByTestId("alarm-consequences");
+    expect(more).toHaveTextContent("+ 2 consequences");
+    expect(screen.queryByText("display-1 unreachable")).toBeNull();
+    fireEvent.click(more);
+    expect(await screen.findByText("display-1 unreachable")).toBeInTheDocument();
+    const roots = screen.getAllByTestId("alarm-root");
+    expect(roots).toHaveLength(2);
+    expect(within(roots[0]).getByRole("link", { name: "switch-1" })).toHaveAttribute("href", `/components/${uuidFor("switch-1")}`);
+    expect(screen.getByTestId("alarm-consequences")).toHaveTextContent("hide 2 consequences");
+  });
+
+  it("lists a consequence whose root is off the page or unreadable after every root, saying so", async () => {
+    mount(me(OPERATOR), "/", [alarm({ message: "decoder dark", component: "dec-1", component_id: uuidFor("dec-1"), consequential: true }), sw]);
+    expect(await screen.findByText("decoder dark")).toBeInTheDocument();
+    expect(screen.getByTestId("alarm-root")).toHaveTextContent("consequence of an upstream outage");
   });
 });

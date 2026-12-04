@@ -1,5 +1,5 @@
 import { api } from "../api/client";
-import type { ComponentDependencyBody, ListComponentDependenciesOutputBody, ReachGateReasonBody } from "../api/api.gen";
+import type { AcceptDependencyProposalOutputBody, ComponentDependencyBody, DependencyProposalBody, ListComponentDependenciesOutputBody, ProposalEvidenceBody, ReachGateReasonBody } from "../api/api.gen";
 import { entityLabel } from "./entities";
 import type { Component } from "./components";
 import type { Reachability } from "./reachability";
@@ -8,8 +8,8 @@ import type { Reachability } from "./reachability";
 // over the generated client plus the pure derivations the panel renders.
 //
 // A dependency edge says a component needs another (its UPSTREAM) by power
-// (fed from one of the upstream's outlets), host (hosted by it) or path
-// (reached through it). It is a fact about the dependent, so a write costs
+// (fed from one of the upstream's outlets), host (hosted by it), path
+// (reached through it) or signal (its function depends on it, #3099). It is a fact about the dependent, so a write costs
 // component:update on it. The list answers both ways in one read: the
 // upstreams of the component and its dependents (the downstream).
 
@@ -20,7 +20,18 @@ export type DependencyKind = Dependency["kind"];
 export const DEPENDENCY_KINDS: { kind: DependencyKind; label: string; hint: string }[] = [
   { kind: "power", label: "Power", hint: "Fed from one of the upstream's outlets, so cycling that outlet holds this component." },
   { kind: "host", label: "Host", hint: "Hosted by the upstream, so a reboot of the upstream holds this component's endpoints too." },
-  { kind: "path", label: "Path", hint: "Reached through the upstream, so while the upstream's gate is closed this component's in-band endpoints are held." },
+  { kind: "path", label: "Path", hint: "Reached through the upstream (a gateway, or the network switch it is plugged into, at a port), so while the upstream's gate is closed this component's in-band endpoints are held, and a port the switch reports down explains it being dark." },
+  { kind: "signal", label: "Signal", hint: "Its function depends on the upstream (a decoder on a video server, a speaker on an amplifier, a touch panel on a control processor). It holds nothing: this component stays polled, and when the upstream is in outage its alarms read as consequences of that outage." },
+];
+
+export type SignalRole = NonNullable<Dependency["role"]>;
+
+// The roles a signal edge carries (#3099): what flows from the upstream. They
+// word the explanation and behave the same.
+export const SIGNAL_ROLES: { role: SignalRole; label: string }[] = [
+  { role: "media", label: "Media" },
+  { role: "audio", label: "Audio" },
+  { role: "control", label: "Control" },
 ];
 
 export function kindLabel(k: string): string {
@@ -36,10 +47,16 @@ export async function listDependencies(component: string): Promise<Dependencies>
   return data as Dependencies;
 }
 
-export async function addDependency(component: string, upstream: string, kind: DependencyKind, outlet?: string): Promise<Dependency> {
+export async function addDependency(component: string, upstream: string, kind: DependencyKind, outlet?: string, port?: string, role?: SignalRole): Promise<Dependency> {
   const { data, error } = await api.POST("/components/{name}/dependencies", {
     params: { path: { name: component } },
-    body: { upstream, kind, ...(kind === "power" && outlet ? { outlet } : {}) },
+    body: {
+      upstream,
+      kind,
+      ...(kind === "power" && outlet ? { outlet } : {}),
+      ...(kind === "path" && port ? { port } : {}),
+      ...(kind === "signal" && role ? { role } : {}),
+    },
   });
   if (error) throw error;
   return data as Dependency;
@@ -134,4 +151,58 @@ export function groupDependents(edges: Dependency[]): Dependent[] {
 export function distantHolders(holds: Map<string, string>, upstreams: { upstream_id: string }[]): { id: string; name: string }[] {
   const direct = new Set(upstreams.map((u) => u.upstream_id));
   return [...holds].filter(([id]) => !direct.has(id)).map(([id, name]) => ({ id, name }));
+}
+
+// portDown is whether an edge's port is one its upstream reports down (#2875):
+// the switch port the component is plugged into has no link, which explains
+// the component being dark the way an outlet switched off does.
+export function portDown(d: { port?: string; port_state?: string }): boolean {
+  return !!d.port && d.port_state === "down";
+}
+
+// Dependency proposals (#2875): an edge a discovery source found evidence for
+// (today, a switch's LLDP neighbor and forwarding tables naming the component
+// plugged into a port), waiting for an operator to accept or dismiss it.
+export type Proposal = DependencyProposalBody;
+export type Evidence = ProposalEvidenceBody;
+
+export const proposalsKey = (component: string) => ["dependency-proposals", component] as const;
+
+export async function listProposals(component: string): Promise<Proposal[]> {
+  const { data, error } = await api.GET("/dependency-proposals", { params: { query: { component, state: "open" } } });
+  if (error) throw error;
+  return (data?.proposals ?? []) as Proposal[];
+}
+
+export async function acceptProposal(id: string): Promise<AcceptDependencyProposalOutputBody> {
+  const { data, error } = await api.POST("/dependency-proposals/{id}:accept", { params: { path: { id } } });
+  if (error) throw error;
+  return data as AcceptDependencyProposalOutputBody;
+}
+
+export async function dismissProposal(id: string): Promise<Proposal> {
+  const { data, error } = await api.POST("/dependency-proposals/{id}:dismiss", { params: { path: { id } } });
+  if (error) throw error;
+  return data as Proposal;
+}
+
+// evidenceWords says what one table entry behind a proposal shows, in an
+// operator's words, with the table it came from: an LLDP neighbor naming
+// itself, its chassis ID, or an address the forwarding table learned. A
+// table this console does not know reads as its raw entry.
+export function evidenceWords(e: Evidence): { source: string; words: string } {
+  const on = e.port ? ` on ${e.port}` : "";
+  if (e.table === "lldpRemTable") {
+    if (e.field === "lldpRemSysName") return { source: "LLDP neighbor", words: `the neighbor${on} names itself ${e.value}` };
+    if (e.field === "lldpRemChassisId") return { source: "LLDP neighbor", words: `the neighbor${on} has the chassis ID ${e.value}, this component's MAC address` };
+  }
+  if (e.table === "dot1qTpFdbTable") return { source: "Forwarding table", words: `learned this component's MAC address ${e.value}${on}` };
+  return { source: e.table, words: `${e.field} ${e.row} is ${e.value}` };
+}
+
+// disagreeing are the entries that put the component on another port than
+// the one proposed: LLDP, the neighbor's own word, names the proposed port,
+// and a forwarding entry elsewhere is shown, not hidden.
+export function disagreeing(p: Proposal): Evidence[] {
+  return (p.evidence ?? []).filter((e) => !!e.port && !!p.port && e.port !== p.port);
 }

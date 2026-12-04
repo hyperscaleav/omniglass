@@ -238,7 +238,7 @@ func platformBasicAuthSecret(ctx context.Context, q querier, name string) (strin
 func platformSecretOfType(ctx context.Context, q querier, name, typ string) (string, error) {
 	var id string
 	err := q.QueryRow(ctx, `select s.id::text from secret s join secret_type st on st.id = s.secret_type
-		where s.owner_kind = 'platform' and s.name = $1 and st.namespace = 'og' and st.name = $2`, name, typ).Scan(&id)
+		where s.owner_kind = 'platform' and s.name = $1 and st.namespace = 'builtin' and st.name = $2`, name, typ).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrSecretNotFound
 	}

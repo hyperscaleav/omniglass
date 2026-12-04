@@ -25,7 +25,8 @@ test.describe("drawer address", () => {
 
     await page.goto("/web/event-rules?sort=name");
     await page.getByRole("row", { name: /Disk nearly full/ }).click();
-    await expect(page).toHaveURL(/\/web\/event-rules\?.*open=disk-nearly-full/);
+    // A catalog row's address is its namespace and key (#1434), builtin/ for a shipped rule.
+    await expect(page).toHaveURL(/\/web\/event-rules\?.*open=builtin%2Fdisk-nearly-full/);
     await expect(page).toHaveURL(/sort=name/);
     const blade = page.locator("aside[data-blade]", { hasText: "Disk nearly full" });
     await expect(blade).toBeVisible();

@@ -27,6 +27,8 @@ import { catalogLock } from "../lib/catalog";
 import { describeError } from "../lib/format";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
 import { confirmDelete } from "../lib/confirm";
+import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
+import CatalogKey from "../components/CatalogKey";
 
 // Properties: the categorical lane of the signal catalog (Catalog > Properties),
 // the twin of the Metrics page. A property is a typed, registered non-numeric
@@ -71,14 +73,15 @@ export default function Properties(): JSX.Element {
           loading: () => properties.isPending,
           error: () => properties.error,
           filterKeys: [
-            { key: "name", type: "string", hint: "substring", get: (r) => `${entityLabel(r)} ${r.name}`, values: () => [] },
+            { key: "name", type: "string", hint: "substring", get: (r) => `${entityLabel(r)} ${catalogAddress(r)}`, values: () => [] },
             { key: "type", type: "string", hint: "exact", get: (r) => r.data_type, values: () => PROPERTY_DATA_TYPES },
             { key: "official", type: "string", hint: "exact", get: (r) => (r.official ? "official" : "custom"), values: () => ["official", "custom"] },
           ],
           filterPlaceholder: "filter properties by name, label…",
           columns,
           empty: "No properties.",
-          rowId: (r) => r.name,
+          rowId: (r) => catalogAddress(r),
+          rowFind: findCatalogRow,
           blades: { registry: { property: propertyBlade }, rootKind: "property" },
           create: canCreate()
             ? { label: "New property", can: canCreate, body: (ctx) => <CreatePropertyForm onCreated={ctx.select} /> }
@@ -107,7 +110,7 @@ function PropertyBladeTitle(p: { name: string }): JSX.Element {
 
 function usePropertyRow(name: string): () => PropertyRow | undefined {
   const properties = useQuery(() => ({ queryKey: PROPERTIES_KEY, queryFn: listProperties }));
-  return () => (properties.data ?? []).find((r) => r.name === name);
+  return () => findCatalogRow(properties.data, name);
 }
 
 function PropertyBladeBody(p: { name: string }): JSX.Element {
@@ -135,7 +138,7 @@ function PropertyBladeBody(p: { name: string }): JSX.Element {
     if (!(await confirmDelete({ kind: "property", name: r.name }))) return;
     setErr(null);
     try {
-      await deleteProperty(r.name);
+      await deleteProperty(r);
       blades.close();
       await qc.invalidateQueries({ queryKey: PROPERTIES_KEY });
     } catch (e) {
@@ -148,7 +151,7 @@ function PropertyBladeBody(p: { name: string }): JSX.Element {
     if (!r) return;
     setErr(null);
     try {
-      await updateProperty(r.name, { label: label(), description: description() });
+      await updateProperty(r, { label: label(), description: description() });
       await qc.invalidateQueries({ queryKey: PROPERTIES_KEY });
     } catch (e) {
       setErr(describeError(e));
@@ -175,7 +178,7 @@ function PropertyBladeBody(p: { name: string }): JSX.Element {
             <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
           </Show>
           <div class="grid grid-cols-2 gap-3 text-sm">
-            <KVStacked bind="name" value={<span class="font-data">{r().name}</span>} />
+            <KVStacked bind="name" value={<CatalogKey namespace={r().namespace} name={r().name} />} />
             <KVStacked label="Type" value={typeBadge(r().data_type)} />
             <KVStacked label="Origin" value={originBadge(r().official)} />
           </div>

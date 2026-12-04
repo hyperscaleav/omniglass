@@ -8,7 +8,7 @@
 //
 //   - the MIB-II system group;
 //   - the port table (#2892), one row a port indexed by its number, served as a table
-//     read as each request arrives: IF-MIB's ifTable (ifDescr, ifSpeed, ifAdminStatus,
+//     read as each request arrives: IF-MIB's ifTable (ifIndex, ifDescr, ifSpeed, ifAdminStatus,
 //     ifOperStatus, ifInErrors, ifOutErrors) and ifXTable (ifName, ifHighSpeed), and
 //     the Gantry enterprise arc's port columns at 1.3.6.1.4.1.55570.2.1.<column>.<port>
 //     (column 1 the PoE draw in milliwatts, 2 the frames in error, received and sent
@@ -31,7 +31,9 @@
 // an empty port is down.
 //
 // The neighbor tables are built from the state the component starts with, so an LLDP
-// or forwarding row exists only for a port whose peer resolved.
+// or forwarding row exists only for a port whose peer resolved. A port's link
+// follows its peer (#2875): while the peer is dark the engine holds the port's
+// link down, so the switch reports the port down.
 package gantrypoe
 
 import (
@@ -178,7 +180,7 @@ func portsFor(r Row) []any {
 		}
 		ports[i] = map[string]any{
 			"id": i + 1, "name": fmt.Sprintf("ge%d", i+1), "descr": fmt.Sprintf("Port %d", i+1),
-			"admin": "up", "uplink": i == r.Ports-1,
+			"admin": "up", "link": "up", "uplink": i == r.Ports-1,
 			"poe_mw": 0, "in_errors": 0, "out_errors": 0,
 			"neighbor_host": host, "neighbor_mac": mac,
 		}
@@ -242,7 +244,7 @@ type port struct {
 	index             int
 	peer              Peer
 	uplink            bool
-	admin             string
+	admin, link       string
 	neighbor, mac     string
 	drawMW            int
 	inErrors, outErrs int64
@@ -258,6 +260,7 @@ func portOf(d spec.Component, i int) port {
 	peer, _ := peerAt(i)
 	return port{
 		index: i, peer: peer, uplink: spec.Bool(d, portPath(i, "uplink")), admin: spec.String(d, portPath(i, "admin")),
+		link:     spec.String(d, portPath(i, "link")),
 		neighbor: spec.String(d, portPath(i, "neighbor_host")), mac: spec.String(d, portPath(i, "neighbor_mac")),
 		drawMW:   int(spec.Int64(d, portPath(i, "poe_mw"))),
 		inErrors: spec.Int64(d, portPath(i, "in_errors")), outErrs: spec.Int64(d, portPath(i, "out_errors")),
@@ -271,8 +274,11 @@ func resolved(s string) bool { return s != "" && !strings.Contains(s, "{") }
 // plugged is whether a peer is on the port: the uplink always, else a room peer.
 func (p port) plugged() bool { return p.uplink || resolved(p.neighbor) }
 
-// up is whether the port has a link: something plugged in and the port not taken down.
-func (p port) up() bool { return p.plugged() && p.admin == "up" }
+// up is whether the port has a link: something plugged in, the port not taken
+// down, and the far end answering. The engine pins link down while the peer is
+// dark (unplugged, or unpowered by its outlet, #2875), as a switch loses the
+// link when the component at the end of its cable dies.
+func (p port) up() bool { return p.plugged() && p.admin == "up" && p.link != "down" }
 
 // speedMbps is the negotiated rate, none without a link.
 func (p port) speedMbps() int {
@@ -428,6 +434,9 @@ func portTable(d spec.Component) surface.Subtree {
 		Path: pathPorts,
 		Rows: rowsOf(d, ""),
 		Columns: []snmp.Column{
+			// ifIndex, the port's number: what LLDP and the forwarding table
+			// name it by.
+			col(ifColumn(1), surface.KindInteger, at(d, "", func(p port) int { return int(spec.Int64(d, portPath(p.index, "id"))) })),
 			col(ifColumn(2), surface.KindOctetString, at(d, "", field("descr"))),
 			col(ifColumn(5), surface.KindGauge32, at(d, "", func(p port) uint { return uint(p.speedMbps()) * 1000000 })),
 			col(ifColumn(7), surface.KindInteger, at(d, "", func(p port) int { return status(p.admin == "up") })),

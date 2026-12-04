@@ -20,9 +20,9 @@ const contract: ClassifierProperty[] = [
 ];
 
 const catalog: PropertyRow[] = [
-  { name: "serial-number", data_type: "string", label: "Serial number", official: true },
-  { name: "firmware-version", data_type: "string", label: "Firmware version", official: true },
-  { name: "port_count", data_type: "int", label: "Port count", official: true },
+  { name: "serial-number", data_type: "string", label: "Serial number", namespace: "builtin", official: true },
+  { name: "firmware-version", data_type: "string", label: "Firmware version", namespace: "builtin", official: true },
+  { name: "port_count", data_type: "int", label: "Port count", namespace: "builtin", official: true },
 ];
 
 const owner: Me = { user: { id: "p", kind: "person" }, permissions: [">"], grants: [] };
@@ -34,7 +34,7 @@ function json(body: unknown, status = 200) {
 
 function mount(opts: { me?: Me; official?: boolean; lines?: ClassifierProperty[]; editing?: boolean } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...classifierPropertiesKey("product", "tsw-1070")], opts.lines ?? contract);
+  qc.setQueryData([...classifierPropertiesKey("product", { namespace: "local", id: "tsw-1070" })], opts.lines ?? contract);
   qc.setQueryData([...PROPERTIES_KEY], catalog);
   qc.setQueryData([...ME_KEY], opts.me ?? owner);
   const edit = createEditSlot();
@@ -42,7 +42,7 @@ function mount(opts: { me?: Me; official?: boolean; lines?: ClassifierProperty[]
   return render(() => (
     <QueryClientProvider client={qc}>
       <BladeEditContext.Provider value={edit}>
-        <ProductContractEditor productId="tsw-1070" official={opts.official ?? false} />
+        <ProductContractEditor namespace="local" productId="tsw-1070" official={opts.official ?? false} />
       </BladeEditContext.Provider>
     </QueryClientProvider>
   ));
@@ -103,7 +103,7 @@ describe("ProductContractEditor", () => {
     await waitFor(() => {
       const put = vi.mocked(fetch).mock.calls.find(([i]) => (i as Request)?.method === "PUT");
       expect(put).toBeTruthy();
-      expect((put![0] as Request).url).toContain("/products/tsw-1070/properties/port_count");
+      expect((put![0] as Request).url).toContain("/products/local/tsw-1070/properties/builtin/port_count");
     });
   });
 
@@ -125,7 +125,7 @@ describe("ProductContractEditor", () => {
     await waitFor(() => {
       const put = vi.mocked(fetch).mock.calls.find(([i]) => (i as Request)?.method === "PUT");
       expect(put).toBeTruthy();
-      expect((put![0] as Request).url).toContain("/products/tsw-1070/properties/firmware-version");
+      expect((put![0] as Request).url).toContain("/products/local/tsw-1070/properties/builtin/firmware-version");
     });
   });
 
@@ -145,7 +145,7 @@ describe("ProductContractEditor", () => {
       expect(confirmSpy).toHaveBeenCalled();
       const del = vi.mocked(fetch).mock.calls.find(([i]) => (i as Request)?.method === "DELETE");
       expect(del).toBeTruthy();
-      expect((del![0] as Request).url).toContain("/products/tsw-1070/properties/serial-number");
+      expect((del![0] as Request).url).toContain("/products/local/tsw-1070/properties/builtin/serial-number");
     });
   });
 

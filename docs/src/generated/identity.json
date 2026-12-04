@@ -129,6 +129,12 @@
       "labelled": false
     },
     {
+      "table": "dependency_proposal",
+      "shape": "id only",
+      "reason": "an edge a discovery source proposes (#2875), one row per proposed edge shape; addressed by its uuid on :accept and :dismiss, never named",
+      "labelled": false
+    },
+    {
       "table": "driver",
       "shape": "key-bearing",
       "labelled": true
@@ -186,6 +192,12 @@
       "reason": "a filename with an extension (codec-firmware-2.1.4.txt): not unique and already the label; a file route takes it where exactly one file the caller can see carries it, and the uuid always (#1133)",
       "labelled": false,
       "no_label": "its name is already the label, so a second string would be a second label rather than the identifier a label sits beside (#613 out of scope, D1 deferred to #755)"
+    },
+    {
+      "table": "health_recompute_due",
+      "shape": "id only",
+      "reason": "a component whose health cause moved under a write that must not wait on its health locks (#3102); the sweep's work list, never named",
+      "labelled": false
     },
     {
       "table": "identity_binding",

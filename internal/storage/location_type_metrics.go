@@ -80,7 +80,7 @@ func upsertLocationTypeMetricRow(ctx context.Context, q querier, locationTypeID 
 	if err := requireCatalogRow(ctx, q, "location_type", locationTypeID); err != nil {
 		return nil, err
 	}
-	if err := contractKey(spec.MetricTypeName); err != nil {
+	if err := contractKeyRef(ctx, q, "metric_type", spec.MetricTypeName); err != nil {
 		return nil, err
 	}
 	if err := requireMetricType(ctx, q, spec.MetricTypeName); err != nil {
@@ -88,7 +88,7 @@ func upsertLocationTypeMetricRow(ctx context.Context, q querier, locationTypeID 
 	}
 	lm, err := scanLocationTypeMetric(q.QueryRow(ctx, `
 		insert into location_type_metric (location_type_id, metric_type_id, default_value, required)
-		values ((select id from `+refRows("location_type", locationTypeID)+` location_type where `+catalogRefCol(locationTypeID)+` = $1), (select id from metric_type_in_effect() metric_type where name = $2), $3, $4)
+		values ((select id from `+refRows("location_type", locationTypeID)+` location_type where `+catalogRefCol(locationTypeID)+` = $1), (select id from `+refRows("metric_type", spec.MetricTypeName)+` metric_type where `+catalogRefCol(spec.MetricTypeName)+` = $2), $3, $4)
 		on conflict (location_type_id, metric_type_id) do update
 			set default_value = excluded.default_value,
 			    required      = excluded.required,
@@ -145,7 +145,7 @@ func (p *PG) SetLocationTypeMetric(ctx context.Context, actorID, locationTypeID 
 	// The before-image decides create vs update and gives the audit its old side.
 	var before any
 	prior, err := scanLocationTypeMetric(tx.QueryRow(ctx,
-		`select `+locationTypeMetricCols+` from location_type_metric where location_type_id = (select id from `+refRows("location_type", locationTypeID)+` location_type where `+catalogRefCol(locationTypeID)+` = $1) and metric_type_id = (select id from metric_type_in_effect() metric_type where name = $2)`,
+		`select `+locationTypeMetricCols+` from location_type_metric where location_type_id = (select id from `+refRows("location_type", locationTypeID)+` location_type where `+catalogRefCol(locationTypeID)+` = $1) and metric_type_id = (select id from `+refRows("metric_type", spec.MetricTypeName)+` metric_type where `+catalogRefCol(spec.MetricTypeName)+` = $2)`,
 		locationTypeID, spec.MetricTypeName))
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -190,7 +190,7 @@ func (p *PG) DeleteLocationTypeMetric(ctx context.Context, actorID, locationType
 	// the withdrawn declaration and a missing row is caught without a second read.
 	before, err := scanLocationTypeMetric(tx.QueryRow(ctx, `
 		delete from location_type_metric
-		where location_type_id = (select id from `+refRows("location_type", locationTypeID)+` location_type where `+catalogRefCol(locationTypeID)+` = $1) and metric_type_id = (select id from metric_type_in_effect() metric_type where name = $2)
+		where location_type_id = (select id from `+refRows("location_type", locationTypeID)+` location_type where `+catalogRefCol(locationTypeID)+` = $1) and metric_type_id = (select id from `+refRows("metric_type", metricName)+` metric_type where `+catalogRefCol(metricName)+` = $2)
 		returning `+locationTypeMetricCols, locationTypeID, metricName))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrTypeNotFound

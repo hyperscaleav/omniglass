@@ -1,6 +1,6 @@
 import { For, Show, createMemo, createSignal, createUniqueId, onCleanup } from "solid-js";
 import AlarmInstance from "./AlarmInstance";
-import { useNavigate, useSearchParams } from "@solidjs/router";
+import { A, useNavigate, useSearchParams } from "@solidjs/router";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/solid-query";
 import TabRail from "./TabRail";
 import ConfigureFace from "./ConfigureFace";
@@ -8,6 +8,8 @@ import DependenciesPanel from "./DependenciesPanel";
 import IdentitiesPanel from "./IdentitiesPanel";
 import SystemName from "./SystemName";
 import HealthBadge from "./HealthBadge";
+import ImpactedBy from "./ImpactedBy";
+import { rootSuffix } from "../lib/consequence";
 import Eyebrow from "./Eyebrow";
 import DetailGate from "./DetailGate";
 import LocationCard from "./LocationCard";
@@ -52,7 +54,7 @@ import { LEAF_OUTPOST_POLL_MS, LEAF_POLL_MS, collectionState, dotHealth, identit
 import { entityLabel } from "../lib/entities";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { systemSlots, systemSlotsKey, SYSTEM_SLOTS_PREFIX } from "../lib/system_slots";
-import { SYSTEM_HEALTH_PREFIX, SYSTEM_HEALTHS_KEY } from "../lib/health";
+import { SYSTEM_HEALTH_PREFIX, SYSTEM_HEALTHS_KEY, componentHealth as readComponentHealth, componentHealthKey } from "../lib/health";
 import { isRoomOf, slotsOf } from "../lib/detail";
 import { can, useMe } from "../lib/auth";
 import { describeError, fmtTime } from "../lib/format";
@@ -202,6 +204,15 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   const since = createMemo(() => leafAlarmSince(alarmsQ.data?.alarms ?? [], pageNow(), scale().levels));
   // The component's own health rides on its alarms read, polled; the fleet
   // view's dot (read once, for the location and the path) stands in until then.
+  // The cause beside the badge (#3102): an impacted component names the
+  // upstream outage behind it. Read only while something pulls it down.
+  const causeQ = useQuery(() => ({
+    queryKey: componentHealthKey(component()?.id ?? id()),
+    queryFn: () => readComponentHealth(component()?.id ?? id()),
+    enabled: activeAlarms().some((a) => a.consequential),
+    refetchInterval: LEAF_POLL_MS,
+    retry: false,
+  }));
   const componentHealth = createMemo(() => alarmsQ.data?.health ?? (view.data ? dotHealth(view.data, component()?.id ?? "") : null));
   // A key read as a table, or declared with static instances (#2889), is
   // listed by its instances on Telemetry, so What it is leaves it out.
@@ -325,6 +336,9 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
             <div data-testid="leaf-header" class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-base-300 px-4 py-2 text-sm">
               <Eyebrow label="Component" hint="A piece of a system. Its health is what its own checks and alarms say; the systems it serves read it through the slots it fills." />
               <HealthBadge health={componentHealth() ?? undefined} size="sm" />
+              <Show when={activeAlarms().some((a) => a.consequential)}>
+                <ImpactedBy health={causeQ.data} />
+              </Show>
               <Show when={since()}>
                 {(sc) => <span data-testid="since-line" class="tabular-nums text-base-content/70">since {fmtTime(sc().ts)} · {durationText(sc().ms)}</span>}
               </Show>
@@ -396,6 +410,13 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                             <span class="min-w-0 flex-1 basis-48 break-words" data-testid="alarm-message">{a.message}<AlarmInstance instance={a.instance} /></span>
                             <Show when={a.raised_by_rule}>
                               {(rule) => <span class="shrink-0 text-[11px] text-faint">by rule <span class="font-data">{rule()}</span></span>}
+                            </Show>
+                            <Show when={a.consequential}>
+                              <span data-testid="why-root" class="shrink-0 text-xs text-base-content/80">
+                                <Show when={a.root_alarm} fallback="upstream outage">
+                                  {(r) => <>upstream <A href={`/components/${r().component_id}`} class="font-data hover:underline">{r().component}</A>{rootSuffix(r(), fmtTime)}</>}
+                                </Show>
+                              </span>
                             </Show>
                             <span class="shrink-0 text-xs text-faint">
                               {durationText(pageNow() - Date.parse(a.raised_at))} · {a.acknowledged ? "acknowledged" : "unacknowledged"}
@@ -591,6 +612,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 <DependenciesPanel
                   component={c().id}
                   canUpdate={can(me.data, "component", "update") && (Array.isArray(c().actions) ? c().actions!.includes("update") : true)}
+                  canDecide={can(me.data, "component", "update")}
                 />
               )}
             </Show>

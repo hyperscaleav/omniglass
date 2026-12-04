@@ -45,7 +45,7 @@ func TestOutletCalcRulesSurviveTheBackfill(t *testing.T) {
 	prop := func(key, value string, ts time.Time) {
 		t.Helper()
 		mustExec(t, d.conn, `insert into property (ts, owner_kind, component_id, property_type_id, instance, value, provenance, source)
-			values ($1, 'component', $2::uuid, (select id from property_type where namespace = 'og' and name = $3), '', to_jsonb($4::text), 'observed', 'snmp')`,
+			values ($1, 'component', $2::uuid, (select id from property_type where namespace = 'builtin' and name = $3), '', to_jsonb($4::text), 'observed', 'snmp')`,
 			ts, d.comp.ID, key, value)
 	}
 	prop("outlet-1-state", "on", at)
@@ -133,8 +133,8 @@ func TestOutletCalcRulesSurviveTheBackfill(t *testing.T) {
 	}; !slices.Equal(got, want) {
 		t.Errorf("calc inputs after the backfills:\n got %v\nwant %v", got, want)
 	}
-	if got := sortedCopy(snapshotRows(t, d.conn, `select namespace || '/' || name from property_type where name like 'outlet-%'`, true)); !slices.Equal(got, []string{"og/outlet-state"}) {
-		t.Errorf("outlet types after the backfills: %v, want only og/outlet-state (the retired types deleted)", got)
+	if got := sortedCopy(snapshotRows(t, d.conn, `select namespace || '/' || name from property_type where name like 'outlet-%'`, true)); !slices.Equal(got, []string{"builtin/outlet-state"}) {
+		t.Errorf("outlet types after the backfills: %v, want only builtin/outlet-state (the retired types deleted)", got)
 	}
 	if n := count(t, d.conn, `select count(*) from audit_log where resource = 'calc_rule' and verb = 'update' and actor_user_id is null
 		and resource_id in ('`+amp.ID+`', '`+pair.ID+`', '`+rack.ID+`', '`+idle.ID+`')

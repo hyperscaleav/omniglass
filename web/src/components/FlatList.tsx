@@ -72,6 +72,11 @@ export type FlatConfig<T> = {
   // A second address a row answers to (its uuid, where rowId is its name), so a link
   // minted before a rename still lands on it (ADR-0062: the route takes either).
   rowAlt?: (r: T) => string | undefined;
+  // How an address finds its row, where rowId and rowAlt are not the whole
+  // story: a catalog row's rowId is its namespace/key, and a link naming only
+  // the bare key reads it along the search path (lib/catalog_key's
+  // findCatalogRow, ADR-0318). Absent, an address matches rowId or rowAlt.
+  rowFind?: (rows: T[], id: string) => T | undefined;
   openId?: () => string | undefined;
   // An older bespoke id param (`u`, `g`, `n`) this page's links used before the
   // drawer address (`?open=`, #2429): still read on load, swept on the next write.
@@ -110,7 +115,8 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
   // opens the same drawer. Without a rowId (the audit log) the drawer is local.
   const blades = cfg.blades?.controller ?? createBladeController();
   const openName = (r: T) => cfg.rowLabel?.(r) ?? (cfg.rowId ? `${cfg.entity.name} ${cfg.rowId(r)}` : cfg.entity.name);
-  const rowOf = (id: string) => (cfg.rowId ? cfg.rows().find((r) => cfg.rowId!(r) === id || cfg.rowAlt?.(r) === id) : undefined);
+  const rowOf = (id: string) =>
+    cfg.rowId ? (cfg.rowFind ? cfg.rowFind(cfg.rows(), id) : cfg.rows().find((r) => cfg.rowId!(r) === id || cfg.rowAlt?.(r) === id)) : undefined;
   // The row object a click or create just handed over, so a drawer opens before
   // the refetch that will list it (a freshly created row) lands.
   const [handed, setHanded] = createSignal<{ id: string; row: T } | null>(null);
@@ -158,7 +164,7 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
   createEffect(() => {
     const id = cfg.openId?.();
     if (!id || id === openedId() || !cfg.rowId) return;
-    const row = cfg.rows().find((r) => cfg.rowId!(r) === id);
+    const row = rowOf(id);
     if (row) {
       openRow(row);
       setOpenedId(id);

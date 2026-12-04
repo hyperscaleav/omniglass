@@ -188,7 +188,7 @@ func TestOutletSeriesMoveToOutletStateInstances(t *testing.T) {
 	// operator's own type stays.
 	if got := sortedCopy(snapshotRows(t, conn, `select namespace || '/' || name || ' ' || data_type || ' ' || coalesce(validation::text, '') || ' ' || official
 		from property_type where name like 'outlet-%'`, true)); !slices.Equal(got, []string{
-		`local/outlet-9-state string  false`, `og/outlet-state string {"enum": ["on", "off"]} true`}) {
+		`builtin/outlet-state string {"enum": ["on", "off"]} true`, `local/outlet-9-state string  false`}) {
 		t.Errorf("outlet types after the backfill: %v", got)
 	}
 	// The rules read outlet-state at their outlet's instance.
@@ -221,14 +221,14 @@ func TestOutletSeriesMoveToOutletStateInstances(t *testing.T) {
 
 	// The next boot seeds over the backfill, keeping the type its rows name.
 	var typeID string
-	if err := conn.QueryRow(ctx, `select id::text from property_type where namespace = 'og' and name = 'outlet-state'`).Scan(&typeID); err != nil {
+	if err := conn.QueryRow(ctx, `select id::text from property_type where namespace = 'builtin' and name = 'outlet-state'`).Scan(&typeID); err != nil {
 		t.Fatal(err)
 	}
 	if err := seed.Run(ctx, d.gw); err != nil {
 		t.Fatalf("seed after the backfill: %v", err)
 	}
 	var after, label string
-	if err := conn.QueryRow(ctx, `select id::text, label from property_type where namespace = 'og' and name = 'outlet-state'`).Scan(&after, &label); err != nil || after != typeID || label != "Outlet State" {
+	if err := conn.QueryRow(ctx, `select id::text, label from property_type where namespace = 'builtin' and name = 'outlet-state'`).Scan(&after, &label); err != nil || after != typeID || label != "Outlet State" {
 		t.Errorf("outlet-state after the boot seed: %s %q (%v), want the backfill's row %s, seeded", after, label, err, typeID)
 	}
 

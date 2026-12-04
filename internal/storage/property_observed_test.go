@@ -113,7 +113,7 @@ func TestPropertyObservedMigrationRoundTrips(t *testing.T) {
 	t.Parallel()
 	f := newGroupFixture(t)
 	ctx := context.Background()
-	raw, err := db.FS.ReadFile("migrations/20261203230000_property_observed.sql")
+	raw, err := db.FS.ReadFile("migrations/20261204120000_property_observed.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

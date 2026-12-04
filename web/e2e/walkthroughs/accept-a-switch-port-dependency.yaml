@@ -1,0 +1,27 @@
+# A switch port is a path dependency, and the switch's tables propose them
+# (#2875). The headquarters conference room's network switch reads its LLDP
+# neighbor table and its forwarding table, and the server proposes each
+# component plugged into one of its ports, with the table entries as
+# evidence. Nothing is recorded until an operator accepts: the camera's
+# proposal is accepted, and it joins the switch's downstream on port ge2.
+title: Accept a switch port dependency
+description: Read what the switch's LLDP and forwarding tables say is plugged into each port, accept the camera on its port, and see the dependency recorded.
+# The switch's neighbor table is read every five minutes and discovery runs
+# every minute, so the scene waits off camera for the proposals to appear.
+ready:
+  goto: /components/hq-divisible-conference-1-network-switch-1
+  wait: { selector: '[data-testid=dep-proposals]', timeout: 180000 }
+steps:
+  - goto: /systems/hq-divisible-conference-1
+    caption: The headquarters conference room's system. Its network switch knows what is plugged into each of its ports.
+  - click: 'button:has([data-label]:text-is("Network Device"))'
+    caption: Open the network switch.
+  - click: 'aside[data-blade] button[aria-label=Expand]'
+    caption: Expand it to the component's view.
+  - wait: { selector: '[data-testid=dep-proposals]:has-text("ge2")' }
+    caption: Dependencies lists what discovery proposes, each with its evidence. Nothing is recorded yet.
+  - click: { role: button, name: 'Accept PTZ Camera on Network Device port ge2' }
+    caption: The LLDP neighbor on ge2 names itself the camera. Accept it.
+  - wait: { selector: '[data-testid=dep-downstream]:has-text("port ge2")' }
+    caption: The dependency is recorded, and the camera joins the switch's downstream on ge2. A port the switch reports down now explains the camera.
+    poster: true

@@ -1,5 +1,25 @@
 components:
   schemas:
+    AcceptDependencyProposalOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/AcceptDependencyProposalOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        dependency:
+          $ref: "#/components/schemas/ComponentDependencyBody"
+          description: "The edge as now declared: recorded, or the existing edge of the kind between the two components moved to the proposed port or outlet"
+        proposal:
+          $ref: "#/components/schemas/DependencyProposalBody"
+          description: The proposal, now accepted
+      required:
+        - proposal
+        - dependency
+      type: object
     AcceptedStruct:
       additionalProperties: false
       properties:
@@ -46,6 +66,9 @@ components:
           type: string
         name:
           type: string
+        namespace:
+          description: "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"
+          type: string
         notification_type:
           description: The notification type it sends, by name; absent sends the official one for the transition (alarm-raised, alarm-cleared)
           type: string
@@ -85,6 +108,7 @@ components:
         - targets
         - opt_out_allowed
         - enabled
+        - namespace
         - official
         - created_at
         - updated_at
@@ -527,6 +551,9 @@ components:
         component_id:
           description: The component's uuid, the stable form of component
           type: string
+        consequential:
+          description: "Whether an upstream's outage explains this alarm (a component it depends on, by power, host, path or signal, directly or further up, is in outage): it is a consequence of root_alarm, grouped under it, and its notifications are written suppressed as a consequence of an upstream outage while it is one (its clear too, unless its raise was told). False for a root"
+          type: boolean
         dedup_key:
           description: "What the alarm is about: one open alarm per (component, dedup_key)"
           type: string
@@ -550,6 +577,10 @@ components:
           type: string
         message:
           type: string
+        promoted_at:
+          description: "When this alarm stopped being a consequence and became a root of its own: its root cleared and it was still failing once its rule's fire sustain had run since. root_alarm still names the outage that once explained it. Absent otherwise"
+          format: date-time
+          type: string
         raised_at:
           format: date-time
           type: string
@@ -559,6 +590,9 @@ components:
         raised_by_rule_id:
           description: The raising rule's uuid
           type: string
+        root_alarm:
+          $ref: "#/components/schemas/AlarmRootBody"
+          description: "The root alarm this one is (or, once promoted, was) a consequence of: the nearest upstream in outage, a chain of outages naming one root. Absent for a root, and when the root's component is outside the caller's component:read (consequential still says it is one)"
         severity:
           description: The severity level the alarm was raised at, by name (see /severity-levels)
           type: string
@@ -605,6 +639,35 @@ components:
       required:
         - name
         - value
+      type: object
+    AlarmRootBody:
+      additionalProperties: false
+      properties:
+        cleared_at:
+          description: When the root alarm cleared; absent while it is open
+          format: date-time
+          type: string
+        component:
+          description: The root alarm's component, by name
+          type: string
+        component_id:
+          description: That component's uuid
+          type: string
+        id:
+          description: The root alarm's id
+          type: string
+        message:
+          description: The root alarm's message
+          type: string
+        raised_at:
+          description: "When the root alarm was raised: the outage's start"
+          format: date-time
+          type: string
+      required:
+        - id
+        - component
+        - component_id
+        - message
       type: object
     AlarmTimelineEntryBody:
       additionalProperties: false
@@ -666,7 +729,7 @@ components:
           description: "The alarm edge a notification is about: raised or cleared"
           type: string
         what:
-          description: The event's type (e.g. rule-fired), the audit action (raise, acknowledge, clear, snooze, unsnooze, snooze-end when a snooze reached its deadline, hold when the instance a rule's alarm is about went missing, or resume when it returned), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed)
+          description: The event's type (e.g. rule-fired), the audit action (raise, acknowledge, clear, snooze, unsnooze, snooze-end when a snooze reached its deadline, hold when the instance a rule's alarm is about went missing, resume when it returned, or promote when a consequence whose root cleared was still failing and became a root of its own), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed or is a consequence of an upstream outage)
           type: string
       required:
         - at
@@ -1617,6 +1680,9 @@ components:
         name:
           description: The rule's name, the address an operator types; renameable
           type: string
+        namespace:
+          description: "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"
+          type: string
         official:
           description: Shipped with the platform and read-only
           type: boolean
@@ -1675,6 +1741,7 @@ components:
         - output_key
         - output_lane
         - enabled
+        - namespace
         - official
         - version
         - created_at
@@ -2118,6 +2185,9 @@ components:
           type: string
         name:
           type: string
+        namespace:
+          description: "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"
+          type: string
         official:
           type: boolean
         params_schema:
@@ -2155,6 +2225,7 @@ components:
         - disruptive
         - quiet_seconds
         - hold_seconds
+        - namespace
         - official
       type: object
     ComponentBody:
@@ -2264,14 +2335,32 @@ components:
           format: date-time
           type: string
         kind:
-          description: "How it depends: power (fed from an outlet of the upstream, a PDU), host (hosted by the upstream, a codec and the peripheral it reboots, a chassis and its line card) or path (reached through the upstream, a gateway)"
+          description: "How it depends: power (fed from an outlet of the upstream, a PDU), host (hosted by the upstream, a codec and the peripheral it reboots, a chassis and its line card), path (reached through the upstream, a gateway or the network switch it is plugged into) or signal (its function depends on the upstream, a decoder on a video server, a speaker on an amplifier, a touch panel on a control processor; holds nothing)"
           enum:
             - power
             - host
             - path
+            - signal
           type: string
         outlet:
           description: The upstream's outlet that feeds the component; set on a power edge only
+          type: string
+        port:
+          description: The upstream's port the component is plugged into, as the upstream's port table names it (ge3); set on a path edge that names one, absent otherwise
+          type: string
+        port_state:
+          description: "The port's link as the upstream last reported it (its link-state of that port): down explains the component being dark, the way an outlet switched off does; unknown while the upstream reports none. Present when port is"
+          enum:
+            - up
+            - down
+            - unknown
+          type: string
+        role:
+          description: What flows from the upstream on a signal edge (media, audio or control), which words the explanation when the upstream's outage explains this component's alarms; set on a signal edge only
+          enum:
+            - media
+            - audio
+            - control
           type: string
         upstream:
           description: Name of the component it depends on
@@ -2479,6 +2568,9 @@ components:
         name:
           description: The name an operator reads and types; renameable
           type: string
+        namespace:
+          description: "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"
+          type: string
         official:
           description: "True for a row this release ships. A shipped row is never written by an operator: an edit forks it"
           type: boolean
@@ -2499,6 +2591,7 @@ components:
         - name
         - label
         - default_tags
+        - namespace
         - official
         - forked
       type: object
@@ -2524,6 +2617,10 @@ components:
         name:
           description: The rule's name (lowercase kebab)
           minLength: 1
+          type: string
+        namespace:
+          description: The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
+          pattern: ^[a-z0-9][a-z0-9-]*$
           type: string
         notification_type:
           description: The notification type to send, by name or uuid; absent sends the official one for the transition
@@ -2603,6 +2700,10 @@ components:
           minLength: 1
           pattern: ^[a-z0-9][a-z0-9-]*$
           type: string
+        namespace:
+          description: The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
+          pattern: ^[a-z0-9][a-z0-9-]*$
+          type: string
         output_key:
           description: "The property or metric the rule writes: its type pins the reduce's result. Not a reserved key (a native probe key, health), not a key a driver's emits or a command type write, and not one another enabled rule writes"
           minLength: 1
@@ -2663,6 +2764,10 @@ components:
           description: The command type name (lowercase kebab)
           minLength: 1
           type: string
+        namespace:
+          description: The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
+          pattern: ^[a-z0-9][a-z0-9-]*$
+          type: string
         params_schema:
           description: A JSON Schema fragment for the params
         power_outlet_param:
@@ -2713,11 +2818,12 @@ components:
           readOnly: true
           type: string
         kind:
-          description: "How it depends: power, host or path"
+          description: "How it depends: power, host, path or signal"
           enum:
             - power
             - host
             - path
+            - signal
           examples:
             - power
           type: string
@@ -2726,6 +2832,17 @@ components:
           examples:
             - "3"
           maxLength: 64
+          type: string
+        port:
+          description: "The upstream's port this component is plugged into, as the upstream's port table names it (ge3): optional on a path edge, refused on any other. A port the upstream reports down explains this component"
+          examples:
+            - ge3
+          maxLength: 64
+          type: string
+        role:
+          description: "What flows from the upstream on a signal edge: media, audio or control. Required on a signal edge, refused on any other"
+          examples:
+            - media
           type: string
         upstream:
           description: Name or uuid of the component this one depends on, or a dotted address
@@ -2874,9 +2991,13 @@ components:
           description: A label rule, written in Go text/template, rendering the label of every instance of this type, over a closed map of that component's facts (Name, Ordinal, TypeName, TypeAbbrev, Stem, ProductName, VendorName, LocationLabel, SystemTypeLabel) and the functions title, upper, lower, slug and words (words turns a kebab or snake name into the words in it, so {{title (words .Name)}} reads north-wing as North Wing). Omit to inherit the parent's, then the global component rule. A rule that does not parse is refused here, 422.
           type: string
         name:
-          description: The globally unique name
+          description: The name, unique within its namespace
           maxLength: 100
           minLength: 1
+          pattern: ^[a-z0-9][a-z0-9-]*$
+          type: string
+        namespace:
+          description: The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
           pattern: ^[a-z0-9][a-z0-9-]*$
           type: string
         parent_id:
@@ -2907,9 +3028,13 @@ components:
           minLength: 1
           type: string
         name:
-          description: The globally unique name; renameable
+          description: The name, unique within its namespace; renameable
           maxLength: 100
           minLength: 1
+          pattern: ^[a-z0-9][a-z0-9-]*$
+          type: string
+        namespace:
+          description: The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
           pattern: ^[a-z0-9][a-z0-9-]*$
           type: string
         spec:
@@ -3005,6 +3130,10 @@ components:
           description: The rule's name (lowercase kebab)
           minLength: 1
           type: string
+        namespace:
+          description: The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
+          pattern: ^[a-z0-9][a-z0-9-]*$
+          type: string
         sample_key:
           description: The property or metric the rule reads
           minLength: 1
@@ -3043,6 +3172,10 @@ components:
         name:
           description: The event type name (lowercase kebab)
           minLength: 1
+          type: string
+        namespace:
+          description: The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
+          pattern: ^[a-z0-9][a-z0-9-]*$
           type: string
         payload_schema:
           description: A JSON Schema fragment for the payload
@@ -3089,7 +3222,7 @@ components:
           readOnly: true
           type: string
         role:
-          description: A role id (viewer, operator, admin, owner, or a custom role)
+          description: The role, by name (viewer, operator, admin, owner, or a custom role) or by uuid. A name both the operator's local and the platform's builtin namespace hold is refused 409 naming both rows; name the one you mean by its uuid
           minLength: 1
           type: string
         scope_id:
@@ -3125,7 +3258,7 @@ components:
           readOnly: true
           type: string
         role:
-          description: A role id (viewer, operator, admin, owner, or a custom role)
+          description: The role, by name (viewer, operator, admin, owner, or a custom role) or by uuid. A name both the operator's local and the platform's builtin namespace hold is refused 409 naming both rows; name the one you mean by its uuid
           minLength: 1
           type: string
         scope_id:
@@ -3280,7 +3413,7 @@ components:
           description: The label rule locations of this type get, a Go text/template over the location data map; omit to fall back to the global rule. Refused (422) if it does not compile
           type: string
         name:
-          description: The globally unique name (e.g. wing); "root" is reserved
+          description: The name, unique within its namespace (e.g. wing); "root" is reserved
           maxLength: 100
           minLength: 1
           pattern: ^[a-z0-9][a-z0-9-]*$
@@ -3288,6 +3421,10 @@ components:
         name_rule:
           $ref: "#/components/schemas/NameRuleBody"
           description: How the platform NAMES locations of this type; omit to have an operator name every one of them. Refused (422) if it cannot mint a legal name
+        namespace:
+          description: The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
+          pattern: ^[a-z0-9][a-z0-9-]*$
+          type: string
       required:
         - name
         - label
@@ -3489,6 +3626,10 @@ components:
           description: The metric type name (lowercase kebab)
           minLength: 1
           type: string
+        namespace:
+          description: The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
+          pattern: ^[a-z0-9][a-z0-9-]*$
+          type: string
         precision:
           description: Decimal places a rendered value keeps
           format: int64
@@ -3581,6 +3722,10 @@ components:
         name:
           description: The type's name (lowercase kebab)
           minLength: 1
+          type: string
+        namespace:
+          description: The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
+          pattern: ^[a-z0-9][a-z0-9-]*$
           type: string
         subject:
           description: The one-line subject, written in the rule language
@@ -3713,9 +3858,13 @@ components:
           description: A label rule, written in Go text/template, rendering the label of every component of this product, over a closed map of that component's facts (Name, Ordinal, TypeName, TypeAbbrev, Stem, ProductName, VendorName, LocationLabel, SystemTypeLabel) and the functions title, upper, lower, slug and words (words turns a kebab or snake name into the words in it, so {{title (words .Name)}} reads north-wing as North Wing). Omit to inherit the component_type chain's rule, then the global component rule. A rule that does not parse is refused here, 422.
           type: string
         name:
-          description: The globally unique name; renameable
+          description: The name, unique within its namespace; renameable
           maxLength: 100
           minLength: 1
+          pattern: ^[a-z0-9][a-z0-9-]*$
+          type: string
+        namespace:
+          description: The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
           pattern: ^[a-z0-9][a-z0-9-]*$
           type: string
         parent_product_id:
@@ -3756,6 +3905,10 @@ components:
         name:
           description: The property name (lowercase kebab)
           minLength: 1
+          type: string
+        namespace:
+          description: The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
+          pattern: ^[a-z0-9][a-z0-9-]*$
           type: string
         validation:
           description: A JSON Schema fragment constraining the value
@@ -3838,6 +3991,10 @@ components:
           description: The level's name (lowercase kebab)
           minLength: 1
           type: string
+        namespace:
+          description: The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
+          pattern: ^[a-z0-9][a-z0-9-]*$
+          type: string
         rank:
           description: "Its position among the levels: higher is more severe; unique"
           format: int64
@@ -3893,6 +4050,10 @@ components:
           description: The globally unique name; renameable
           maxLength: 100
           minLength: 1
+          pattern: ^[a-z0-9][a-z0-9-]*$
+          type: string
+        namespace:
+          description: The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
           pattern: ^[a-z0-9][a-z0-9-]*$
           type: string
         parent_standard_id:
@@ -4061,9 +4222,13 @@ components:
           description: The label rule systems of this type get, a Go text/template over the system data map; omit to inherit the nearest ancestor's. Refused (422) if it does not compile
           type: string
         name:
-          description: The globally unique name
+          description: The name, unique within its namespace
           maxLength: 100
           minLength: 1
+          pattern: ^[a-z0-9][a-z0-9-]*$
+          type: string
+        namespace:
+          description: The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
           pattern: ^[a-z0-9][a-z0-9-]*$
           type: string
         parent_id:
@@ -4226,9 +4391,13 @@ components:
           minLength: 1
           type: string
         name:
-          description: The globally unique name; renameable
+          description: The name, unique within its namespace; renameable
           maxLength: 100
           minLength: 1
+          pattern: ^[a-z0-9][a-z0-9-]*$
+          type: string
+        namespace:
+          description: The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
           pattern: ^[a-z0-9][a-z0-9-]*$
           type: string
         support_phone:
@@ -4310,7 +4479,7 @@ components:
       additionalProperties: false
       properties:
         expr:
-          description: The criterion, an expression over the sample (value, key, instance, component.name, component.type) that yields true or false, e.g. value > 80 && instance != "aux"
+          description: The criterion, an expression over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) that yields true or false, e.g. value > 80 && instance != "aux"
           type: string
       required:
         - expr
@@ -4345,7 +4514,7 @@ components:
       additionalProperties: false
       properties:
         expr:
-          description: The criterion as an expression over the sample (value, key, instance, component.name, component.type), yielding true or false; give this or op and value
+          description: The criterion as an expression over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports), yielding true or false; give this or op and value
           type: string
         op:
           description: "The short form's comparison: a property compares text with eq or ne; a metric compares numbers with any of them"
@@ -4458,6 +4627,87 @@ components:
           format: uri
           type: string
       type: object
+    DependencyProposalBody:
+      additionalProperties: false
+      description: A dependency between two components that discovery found evidence for, such as a component plugged into a switch port, waiting for an operator to accept or dismiss it.
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/DependencyProposalBody.json
+          format: uri
+          readOnly: true
+          type: string
+        component:
+          description: Name of the component that would depend on the upstream
+          type: string
+        component_id:
+          description: The dependent component's uuid
+          type: string
+        decided_at:
+          description: When an operator accepted or dismissed it; absent while open
+          format: date-time
+          type: string
+        evidence:
+          description: The table entries behind the proposal, each with the port it puts the component on
+          items:
+            $ref: "#/components/schemas/ProposalEvidenceBody"
+          type:
+            - array
+            - "null"
+        id:
+          description: The proposal's uuid, the address its :accept and :dismiss take
+          type: string
+        kind:
+          description: "The kind of edge proposed: path, for a switch port"
+          enum:
+            - power
+            - host
+            - path
+          type: string
+        observed_at:
+          description: When the source last found it in the tables
+          format: date-time
+          type: string
+        outlet:
+          description: The outlet the proposed edge names, on a power edge
+          type: string
+        port:
+          description: The upstream's port the proposed edge names, on a path edge
+          type: string
+        proposed_at:
+          description: When the source first proposed it
+          format: date-time
+          type: string
+        source:
+          description: "What proposed it: switch-tables, the upstream's LLDP neighbor and forwarding tables"
+          type: string
+        state:
+          description: "open (waiting for an operator; its source withdraws it once it no longer finds it), accepted (made the declared edge) or dismissed (turned down: the same edge is not proposed again)"
+          enum:
+            - open
+            - accepted
+            - dismissed
+          type: string
+        upstream:
+          description: Name of the component it would depend on (the switch)
+          type: string
+        upstream_id:
+          description: The upstream component's uuid
+          type: string
+      required:
+        - id
+        - component
+        - component_id
+        - upstream
+        - upstream_id
+        - kind
+        - source
+        - state
+        - evidence
+        - proposed_at
+        - observed_at
+      type: object
     DisruptiveWhenBody:
       additionalProperties: false
       properties:
@@ -4546,6 +4796,9 @@ components:
         name:
           description: The name an operator reads and types; renameable
           type: string
+        namespace:
+          description: "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"
+          type: string
         official:
           type: boolean
         spec:
@@ -4556,6 +4809,7 @@ components:
         - id
         - name
         - label
+        - namespace
         - official
       type: object
     EffectiveMetricBody:
@@ -5188,7 +5442,7 @@ components:
           description: How long the fire criteria must hold, a Go duration (0s fires at once)
           type: string
         firing:
-          description: How many firings the rule holds right now, one per component and instance, whether or not it raises an alarm (GET /event-rules/{name}/state lists them)
+          description: How many firings the rule holds right now, one per component and instance, whether or not it raises an alarm (GET /event-rules/{namespace}/{name}/state lists them)
           format: int64
           type: integer
         id:
@@ -5205,11 +5459,14 @@ components:
           type: string
         name:
           type: string
+        namespace:
+          description: "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"
+          type: string
         official:
           description: Shipped with the platform and read-only
           type: boolean
         open_alarms:
-          description: How many alarms the rule raised are still open right now (its live state; GET /event-rules/{name}/state lists them)
+          description: How many alarms the rule raised are still open right now (its live state; GET /event-rules/{namespace}/{name}/state lists them)
           format: int64
           type: integer
         pending_streaks:
@@ -5250,6 +5507,7 @@ components:
         - sample_window
         - fire_event_type
         - enabled
+        - namespace
         - official
         - version
         - open_alarms
@@ -5319,6 +5577,9 @@ components:
           type: string
         name:
           type: string
+        namespace:
+          description: "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"
+          type: string
         official:
           type: boolean
         payload_schema:
@@ -5335,6 +5596,7 @@ components:
       required:
         - id
         - name
+        - namespace
         - official
         - writer_class
       type: object
@@ -5602,6 +5864,12 @@ components:
         carried_in:
           description: "The health in force when the range opened: the last recorded edge before its start, whether the caller bounded the start (an explicit since, or the one derived from until) or the default window opened it. Absent when nothing was recorded before it. A timeline draws the stretch before the first transition from it, and uptime counts that stretch as it"
           type: string
+        cause:
+          description: "Why the health is what it is: impacted when every alarm pulling the owner down is a consequence of an upstream outage (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102)"
+          enum:
+            - own
+            - impacted
+          type: string
         first_recorded_at:
           description: When this owner's health was first recorded; absent if never. How long it has been watched, whatever the range
           format: date-time
@@ -5623,6 +5891,9 @@ components:
         reason:
           description: "A system's health in words: the slots behind it, worst first (for example: slot display is impaired (0 of 1 occupying)), or that no slot is impaired. It never names a member outside a slot. Absent for a location"
           type: string
+        root_alarm:
+          $ref: "#/components/schemas/AlarmRootBody"
+          description: "The earliest root alarm the owner sits under, impacted or mixed: the alarm whose outage explains it. Absent for none, and when its component is outside the caller's component:read (cause still says impacted)"
         slots:
           description: The contributing slots; empty for a location
           items:
@@ -5885,6 +6156,9 @@ components:
         component_id:
           description: The component's uuid
           type: string
+        consequential:
+          description: "Whether an upstream's outage explains this alarm: it is a consequence of root_alarm. False for a root"
+          type: boolean
         id:
           type: string
         instance:
@@ -5895,6 +6169,9 @@ components:
         raised_at:
           format: date-time
           type: string
+        root_alarm:
+          $ref: "#/components/schemas/AlarmRootBody"
+          description: The root alarm this one is a consequence of; absent for a root, and when the root's component is outside the caller's component:read
         severity:
           type: string
         snoozed_by:
@@ -6072,8 +6349,17 @@ components:
     HealthTransitionBody:
       additionalProperties: false
       properties:
+        cause:
+          description: "Why the health was what it was from this edge: impacted when every alarm pulling the owner down was a consequence of an upstream outage, own otherwise. Absent on a healthy edge and on one recorded before causes were"
+          enum:
+            - own
+            - impacted
+          type: string
         health:
           type: string
+        root_alarm:
+          $ref: "#/components/schemas/AlarmRootBody"
+          description: The earliest root alarm the owner sat under from this edge, impacted or mixed; absent for none, and when its component is outside the caller's component:read
         ts:
           format: date-time
           type: string
@@ -6902,6 +7188,26 @@ components:
       required:
         - components
         - total
+      type: object
+    ListDependencyProposalsOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/ListDependencyProposalsOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        proposals:
+          description: "The proposals whose both ends the caller may read: open first, then by upstream, port and dependent"
+          items:
+            $ref: "#/components/schemas/DependencyProposalBody"
+          type:
+            - array
+            - "null"
+      required:
+        - proposals
       type: object
     ListDriversOutputBody:
       additionalProperties: false
@@ -8027,6 +8333,9 @@ components:
         name_rule:
           $ref: "#/components/schemas/NameRuleReadBody"
           description: How the platform NAMES locations of this type; absent means an operator names every one of them
+        namespace:
+          description: "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"
+          type: string
         official:
           description: "True for a row this release ships. A shipped row is never written by an operator: an edit forks it"
           type: boolean
@@ -8036,6 +8345,7 @@ components:
         - label
         - icon
         - allowed_parent_types
+        - namespace
         - official
         - forked
       type: object
@@ -8450,6 +8760,9 @@ components:
           type: string
         name:
           type: string
+        namespace:
+          description: "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"
+          type: string
         official:
           type: boolean
         precision:
@@ -8478,6 +8791,7 @@ components:
         - id
         - name
         - data_type
+        - namespace
         - official
         - writer_class
       type: object
@@ -8628,11 +8942,14 @@ components:
         recipient_withheld:
           description: True when the row is addressed to a person whose name the caller may not see
           type: boolean
+        root_alarm:
+          $ref: "#/components/schemas/AlarmRootBody"
+          description: "On a row suppressed because its alarm is a consequence of an upstream's outage: the root alarm that notifies for it. Absent when the caller's component:read does not admit the root's component (last_error still says it is a consequence)"
         sent_at:
           format: date-time
           type: string
         status:
-          description: "queued: on its way (its next attempt at next_attempt_at); sent: the receiver answered 2xx; failed: its last attempt failed, or it was refused before one; suppressed: written but never sent, because its alarm was snoozed (the reason in last_error)"
+          description: "queued: on its way (its next attempt at next_attempt_at); sent: the receiver answered 2xx; failed: its last attempt failed, or it was refused before one; suppressed: written but never sent, because its alarm was snoozed or is a consequence of an upstream outage (the reason in last_error, and the root in root_alarm)"
           enum:
             - queued
             - sent
@@ -8826,6 +9143,9 @@ components:
           type: string
         name:
           type: string
+        namespace:
+          description: "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"
+          type: string
         official:
           description: Shipped with the platform and read-only
           type: boolean
@@ -8843,6 +9163,7 @@ components:
         - name
         - subject
         - text
+        - namespace
         - official
         - created_at
         - updated_at
@@ -10318,6 +10639,9 @@ components:
         name:
           description: The name an operator reads and types; renameable
           type: string
+        namespace:
+          description: "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"
+          type: string
         official:
           type: boolean
         parent_product:
@@ -10339,6 +10663,7 @@ components:
         - kind
         - component_type
         - component_type_id
+        - namespace
         - official
       type: object
     ProductMetricBody:
@@ -10415,6 +10740,9 @@ components:
           type: string
         name:
           type: string
+        namespace:
+          description: "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"
+          type: string
         official:
           type: boolean
         retention_days:
@@ -10438,6 +10766,7 @@ components:
         - id
         - name
         - data_type
+        - namespace
         - official
         - writer_class
       type: object
@@ -10539,6 +10868,30 @@ components:
         - property
         - samples
       type: object
+    ProposalEvidenceBody:
+      additionalProperties: false
+      properties:
+        field:
+          description: "The field that matched the component: lldpRemSysName (its name or hostname), lldpRemChassisId or dot1qTpFdbAddress (its MAC address)"
+          type: string
+        port:
+          description: "The port this entry puts the component on. An entry whose port differs from the proposal's disagrees with it: LLDP, the neighbor's own word, names the proposed port"
+          type: string
+        row:
+          description: The entry's row, its index in the table (0.3.1, the LLDP neighbor on local port 3; 1.2.0.0.0.0.1, the address 02:00:00:00:00:01 in filtering database 1)
+          type: string
+        table:
+          description: "The table the entry was read from, in its MIB's name: lldpRemTable (the switch's LLDP neighbors) or dot1qTpFdbTable (the MAC addresses it learned)"
+          type: string
+        value:
+          description: The field's value as the table carries it
+          type: string
+      required:
+        - table
+        - row
+        - field
+        - value
+      type: object
     PushEvent:
       additionalProperties: false
       properties:
@@ -10551,6 +10904,10 @@ components:
         name:
           description: A registered event_type name
           minLength: 1
+          type: string
+        namespace:
+          description: "The catalog namespace the name is read in: builtin for the platform's type, local for the operator's, or another the operator named. Omit to walk the search path, the operator's type first, then the platform's. Set, the name is read in that namespace only, reaching a builtin type the operator's type of the same name shadows; a namespace holding no such type rejects the item"
+          pattern: ^[a-z0-9][a-z0-9-]*$
           type: string
         payload:
           description: The occurrence's structured payload, validated against the event_type's payload schema
@@ -10648,6 +11005,10 @@ components:
           description: A registered metric_type name
           minLength: 1
           type: string
+        namespace:
+          description: "The catalog namespace the name is read in: builtin for the platform's type, local for the operator's, or another the operator named. Omit to walk the search path, the operator's type first, then the platform's. Set, the name is read in that namespace only, reaching a builtin type the operator's type of the same name shadows; a namespace holding no such type rejects the item"
+          pattern: ^[a-z0-9][a-z0-9-]*$
+          type: string
         ts:
           description: When this was observed; defaults to the batch timestamp, then to ingest time
           format: date-time
@@ -10692,6 +11053,10 @@ components:
           description: A registered property_type name
           minLength: 1
           type: string
+        namespace:
+          description: "The catalog namespace the name is read in: builtin for the platform's type, local for the operator's, or another the operator named. Omit to walk the search path, the operator's type first, then the platform's. Set, the name is read in that namespace only, reaching a builtin type the operator's type of the same name shadows; a namespace holding no such type rejects the item"
+          pattern: ^[a-z0-9][a-z0-9-]*$
+          type: string
         ts:
           description: When this was observed; defaults to the batch timestamp, then to ingest time
           format: date-time
@@ -10706,6 +11071,8 @@ components:
       additionalProperties: false
       properties:
         name:
+          type: string
+        namespace:
           type: string
         reason:
           type: string
@@ -11739,6 +12106,9 @@ components:
           type: string
         name:
           type: string
+        namespace:
+          description: "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"
+          type: string
         official:
           type: boolean
         permissions:
@@ -11750,6 +12120,7 @@ components:
       required:
         - id
         - name
+        - namespace
         - official
         - permissions
         - inherits
@@ -12325,12 +12696,16 @@ components:
         name:
           description: The name an operator reads and types; renameable
           type: string
+        namespace:
+          description: "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"
+          type: string
         official:
           type: boolean
       required:
         - id
         - name
         - label
+        - namespace
         - official
         - default_admin_sensitive
         - fields
@@ -12765,6 +13140,9 @@ components:
         name:
           description: The level's name; alarms and rules name it
           type: string
+        namespace:
+          description: "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"
+          type: string
         official:
           description: Shipped with the platform and read-only
           type: boolean
@@ -12781,6 +13159,7 @@ components:
         - name
         - color
         - rank
+        - namespace
         - official
         - health_effect
         - outage
@@ -13546,6 +13925,9 @@ components:
         name:
           description: The name an operator reads and types; renameable
           type: string
+        namespace:
+          description: "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"
+          type: string
         official:
           type: boolean
         parent_standard:
@@ -13558,6 +13940,7 @@ components:
         - id
         - name
         - label
+        - namespace
         - official
       type: object
     StandardMetricBody:
@@ -14178,6 +14561,9 @@ components:
         name:
           description: The name an operator reads and types; renameable
           type: string
+        namespace:
+          description: "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"
+          type: string
         official:
           type: boolean
         parent:
@@ -14196,6 +14582,7 @@ components:
         - id
         - name
         - label
+        - namespace
         - official
       type: object
     TagBindingBody:
@@ -16123,6 +16510,9 @@ components:
         name:
           description: The name an operator reads and types; renameable
           type: string
+        namespace:
+          description: "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"
+          type: string
         official:
           type: boolean
         support_phone:
@@ -16134,6 +16524,7 @@ components:
         - name
         - label
         - kind
+        - namespace
         - official
       type: object
     ViewBindingBody:
@@ -16721,11 +17112,18 @@ paths:
           description: Error
       summary: Create an action rule
       x-omniglass-permission: rule:create
-  /action-rules/{name}:
+  /action-rules/{namespace}/{name}:
     delete:
       description: "Removes a rule; the notifications it queued keep its name. A shipped (official) rule is a 409: disable it instead. Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed."
       operationId: delete-action-rule
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The rule's name or uuid
           in: path
           name: name
@@ -16749,6 +17147,13 @@ paths:
       description: Returns one action rule by name or uuid. Gated by rule:read.
       operationId: get-action-rule
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The rule's name or uuid
           in: path
           name: name
@@ -16775,6 +17180,13 @@ paths:
       description: Patches a rule (an absent field is unchanged; on and targets replace their sets). It acts on transitions from the next one; a notification already queued is not re-rendered. A shipped (official) rule takes only enabled, opt_out_allowed and targets that keep the shipped ones; anything else is a 409. Audited. Gated by rule:update, with an all-scope grant.
       operationId: update-action-rule
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The rule's name or uuid
           in: path
           name: name
@@ -16803,11 +17215,18 @@ paths:
           description: Error
       summary: Update an action rule
       x-omniglass-permission: rule:update
-  /action-rules/{name}:optIn:
+  /action-rules/{namespace}/{name}:optIn:
     post:
       description: Undoes your opt-out of a platform action rule; always allowed. Idempotent and audited. Gated by notification:subscribe.
       operationId: opt-in-action-rule
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The rule's name or uuid
           in: path
           name: name
@@ -16830,11 +17249,18 @@ paths:
           description: Error
       summary: Opt yourself back in to a group notification
       x-omniglass-permission: notification:subscribe
-  /action-rules/{name}:optOut:
+  /action-rules/{namespace}/{name}:optOut:
     post:
       description: Stops a platform action rule telling you through a group it targets, for you alone. Only a rule an admin marked opt_out_allowed (a 409 otherwise); a rule that names you directly still tells you. Idempotent and audited. Gated by notification:subscribe.
       operationId: opt-out-action-rule
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The rule's name or uuid
           in: path
           name: name
@@ -18059,11 +18485,18 @@ paths:
           description: Error
       summary: Create a calc rule
       x-omniglass-permission: rule:create
-  /calc-rules/{name}:
+  /calc-rules/{namespace}/{name}:
     delete:
       description: "Removes an operator rule; an official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed."
       operationId: delete-calc-rule
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The rule's name (its uuid is accepted too)
           in: path
           name: name
@@ -18087,6 +18520,13 @@ paths:
       description: Returns one calc rule by name (or uuid). Gated by rule:read.
       operationId: get-calc-rule
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The rule's name (its uuid is accepted too)
           in: path
           name: name
@@ -18114,6 +18554,13 @@ paths:
       description: "Patches a rule (an absent field is unchanged), bumping its version; a patch that changes nothing writes nothing. What changed is checked as on create: changed inputs, reduce or output recompile, a changed output must be one no collection writes, and an enabled rule may not close a cycle or share its output with another enabled rule. Enabling a disabled rule recompiles it and checks both, so a rule carrying calc_error cannot be enabled (422). The owner kind is fixed at create. Official rules are read-only (409). Audited. Gated by rule:update, with an all-scope grant."
       operationId: update-calc-rule
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The rule's name (its uuid is accepted too)
           in: path
           name: name
@@ -18142,11 +18589,18 @@ paths:
           description: Error
       summary: Update a calc rule
       x-omniglass-permission: rule:update
-  /calc-rules/{name}/state:
+  /calc-rules/{namespace}/{name}/state:
     get:
       description: "What a calc rule last did on each owner the caller may read (components by the component read scope, systems by the system read scope), each owner named now: the value it computed, when and at which version, the inputs it found no value of, a system's members that held none and the instances it left out as stale (named when the caller may read the component, else counted), an error, since when a system has had no members, and whether the owner is pending (with when a deferred mark is due). Ordered on the server, failing owners first, then pending, then those it wrote nothing for, then those holding a value, each by name, and at most limit of them; total and the pending depth count every owner the caller may read, listed or not. Gated by rule:read."
       operationId: get-calc-rule-state
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The rule's name (its uuid is accepted too)
           in: path
           name: name
@@ -18181,11 +18635,18 @@ paths:
       summary: Get a calc rule's live state
       x-omniglass-mcp: {}
       x-omniglass-permission: rule:read
-  /calc-rules/{name}:rename:
+  /calc-rules/{namespace}/{name}:rename:
     post:
       description: "Moves an operator rule's name, the address an operator types. A separate act from an update, because it breaks bookmarks and integration config outside this system; inside it nothing breaks, since the audit rows hold the rule's uuid and the key graph is of keys, not rule names. Not a material change: no version bump. An official rule keeps its name (409), a taken name is a 409, an illegal or uuid-shaped one a 422. Returns the rule with its uuid. Audited. Gated by rule:update, with an all-scope grant."
       operationId: rename-calc-rule
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The rule's current name (its uuid is accepted too)
           in: path
           name: name
@@ -18283,11 +18744,18 @@ paths:
           description: Error
       summary: Create a command type
       x-omniglass-permission: command_type:create
-  /command-types/{name}:
+  /command-types/{namespace}/{name}:
     delete:
       description: "Removes a custom command type by name. Official types are read-only. Gated by command_type:delete. Hard delete: the row is removed."
       operationId: delete-command-type
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The command type's name
           in: path
           name: name
@@ -18311,6 +18779,13 @@ paths:
       description: Returns one command type by name. Gated by command_type:read.
       operationId: get-command-type
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The command type's name
           in: path
           name: name
@@ -18337,6 +18812,13 @@ paths:
       description: "Patches a custom command type's label, description, params schema, settle window, disruption (disruptive, quiet_seconds, hold_seconds, power_outlet_param, disruptive_when, checked together on the merged row), instance_param (checked against params_schema on the merged row), value_param or intended_value (each checked against params_schema, the target and the other on the merged row), or target on either arm. Partial by default: the fields present in the body change and the rest are left alone (an empty target clears it; a non-empty arm clears the other). params_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; a mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official types are read-only. Gated by command_type:update."
       operationId: update-command-type
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The command type's name
           in: path
           name: name
@@ -18409,11 +18891,18 @@ paths:
           description: Error
       summary: Create a component type
       x-omniglass-permission: component_type:create
-  /component-types/{id}:
+  /component-types/{namespace}/{id}:
     delete:
       description: "Deletes a custom component_type, refused if official (422, forked or not: a fork is an overlay, not ownership) or still a parent of another component_type (409). `:restoreDefaults` is the only undo a shipped row admits, and it removes your fork, not the row. Gated by component_type:delete. Hard delete: the row is removed."
       operationId: delete-component-type
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The component type, by name or uuid
           in: path
           name: id
@@ -18439,6 +18928,13 @@ paths:
       description: "Patches a component_type's label, stem, icon, abbrev, label_rule, or default_tags. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restoreDefaults` discards the fork. Gated by component_type:update."
       operationId: update-component-type
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The component type, by name or uuid
           in: path
           name: id
@@ -18469,12 +18965,19 @@ paths:
           description: Error
       summary: Update a component type
       x-omniglass-permission: component_type:update
-  /component-types/{id}:restore:
+  /component-types/{namespace}/{id}:restore:
     post:
       deprecated: true
-      description: "Discards your fork of a shipped component_type, so reads return the values this release ships and later releases can improve them again. 409 when the row carries no fork of yours. Gated by component_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row. Deprecated: use POST /component-types/{id}:restoreDefaults, which does the same; this alias stays for released clients."
+      description: "Discards your fork of a shipped component_type, so reads return the values this release ships and later releases can improve them again. 409 when the row carries no fork of yours. Gated by component_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row. Deprecated: use POST /component-types/{namespace}/{id}:restoreDefaults, which does the same; this alias stays for released clients."
       operationId: restore-component-type
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The component type, by name or uuid
           in: path
           name: id
@@ -18499,12 +19002,19 @@ paths:
           description: Error
       summary: Restore a component type's shipped values
       x-omniglass-permission: component_type:update
-      x-replaced-by: POST /component-types/{id}:restoreDefaults
-  /component-types/{id}:restoreDefaults:
+      x-replaced-by: POST /component-types/{namespace}/{id}:restoreDefaults
+  /component-types/{namespace}/{id}:restoreDefaults:
     post:
       description: "Discards your fork of a shipped component_type, so reads return the values this release ships and later releases can improve them again. 409 when the row carries no fork of yours. Gated by component_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row."
       operationId: restore-component-type-defaults
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The component type, by name or uuid
           in: path
           name: id
@@ -19139,7 +19649,7 @@ paths:
       x-omniglass-permission: command:issue
   /components/{name}/dependencies:
     get:
-      description: "This component's dependency edges both ways: its upstreams (what it depends on) and its dependents (what depends on it), each of kind power (fed from an outlet of the upstream), host (hosted by it) or path (reached through it). A disruptive command follows host edges down from its target and a power command follows the power edges from its outlet, so these edges are what a reboot or an outlet cycle holds; a path edge holds the dependent's in-band endpoints while its upstream's gate is closed. Containment (a component's parent) is a different fact and never appears here. An edge whose other end is outside the caller's component:read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404."
+      description: "This component's dependency edges both ways: its upstreams (what it depends on) and its dependents (what depends on it), each of kind power (fed from an outlet of the upstream), host (hosted by it), path (reached through it, at a port of it when the edge names one, with the port's link as the upstream last reported it) or signal (its function depends on it, with the role of what flows: media, audio or control). A disruptive command follows host edges down from its target and a power command follows the power edges from its outlet, so these edges are what a reboot or an outlet cycle holds; a path edge holds the dependent's in-band endpoints while its upstream's gate is closed; a signal edge holds nothing. Containment (a component's parent) is a different fact and never appears here. An edge whose other end is outside the caller's component:read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404."
       operationId: list-component-dependencies
       parameters:
         - description: Name of the component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
@@ -19168,7 +19678,7 @@ paths:
       x-omniglass-mcp: {}
       x-omniglass-permission: component:read
     post:
-      description: "Records that this component depends on the upstream: power (fed from the named outlet of the upstream; the outlet is required on this kind and refused on the others), host (hosted by the upstream, so a reboot of the upstream holds this component's endpoints too) or path (reached through the upstream, so while the upstream's gate is closed on this component's outpost its in-band endpoints are held with an upstream reason naming it). A component never depends on itself, one edge of a kind joins a pair once (a 409 for the second), and an edge whose upstream already depends on this component through edges of the same kind would close a cycle and is a 422. The edge is a fact about the dependent: gated by component:update on it (a dependent the caller reads but cannot write is a 403), with the upstream resolved in the caller's component:read (outside it, a non-disclosing 404)."
+      description: "Records that this component depends on the upstream: power (fed from the named outlet of the upstream; the outlet is required on this kind and refused on the others), host (hosted by the upstream, so a reboot of the upstream holds this component's endpoints too) or path (reached through the upstream, so while the upstream's gate is closed on this component's outpost its in-band endpoints are held with an upstream reason naming it; a path edge may name the upstream's port it is plugged into, refused on any other kind) or signal (its function depends on the upstream, a decoder on a video server; it holds nothing, and names its role, media, audio or control, required on this kind and refused on the others). A component never depends on itself, one edge of a kind joins a pair once (a 409 for the second), and an edge whose upstream already depends on this component through edges of the same kind would close a cycle and is a 422. The edge is a fact about the dependent: gated by component:update on it (a dependent the caller reads but cannot write is a 403), with the upstream resolved in the caller's component:read (outside it, a non-disclosing 404)."
       operationId: create-component-dependency
       parameters:
         - description: Name of the dependent component, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
@@ -19226,6 +19736,7 @@ paths:
               - power
               - host
               - path
+              - signal
             examples:
               - power
             type: string
@@ -20576,6 +21087,109 @@ paths:
       summary: Draft the name and label a component create would store
       x-omniglass-conditional-permission: system:update
       x-omniglass-permission: component:create
+  /dependency-proposals:
+    get:
+      description: "The edges a discovery source found evidence for, waiting for an operator or already decided: today, a component plugged into a network switch's port, proposed as a path dependency on the switch at that port from the switch's LLDP neighbor table and forwarding table, with the table entries that say so. A proposal is never applied on its own: :accept records its edge, :dismiss turns it down. Gated by component:read; a proposal is listed only when the caller reads both its dependent and its upstream."
+      operationId: list-dependency-proposals
+      parameters:
+        - description: Only proposals in this state; absent, every state (open first)
+          explode: false
+          in: query
+          name: state
+          schema:
+            description: Only proposals in this state; absent, every state (open first)
+            enum:
+              - open
+              - accepted
+              - dismissed
+            examples:
+              - open
+            type: string
+        - description: Only proposals with this component at either end (the dependent or the upstream), by name, uuid or dotted address
+          explode: false
+          in: query
+          name: component
+          schema:
+            description: Only proposals with this component at either end (the dependent or the upstream), by name, uuid or dotted address
+            examples:
+              - boi-17c-300-sw
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListDependencyProposalsOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List the dependency edges discovery proposes
+      x-omniglass-mcp: {}
+      x-omniglass-permission: component:read
+  /dependency-proposals/{id}:accept:
+    post:
+      description: Records the proposal's edge as a create of the dependency would (the same cycle check), or, when the two components already have an edge of the kind, moves that edge to the proposed port or outlet; the proposal is marked accepted. Both are audited. A decided proposal is a 409. Gated by component:update on the dependent (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404.
+      operationId: accept-dependency-proposal
+      parameters:
+        - description: The proposal's uuid
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The proposal's uuid
+            examples:
+              - 01936b52-8c1e-7a4b-9f3d-2a6c8e0b4d17
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcceptDependencyProposalOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Accept a proposed dependency, making it the declared edge
+      x-omniglass-mcp: {}
+      x-omniglass-permission: component:update
+  /dependency-proposals/{id}:dismiss:
+    post:
+      description: "Turns the proposal down: no edge is written, the proposal stays listed as dismissed, and its source does not propose the same edge again (the component found on another port is a new proposal). Audited. A decided proposal is a 409. Gated by component:update on the dependent (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404."
+      operationId: dismiss-dependency-proposal
+      parameters:
+        - description: The proposal's uuid
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The proposal's uuid
+            examples:
+              - 01936b52-8c1e-7a4b-9f3d-2a6c8e0b4d17
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DependencyProposalBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Dismiss a proposed dependency
+      x-omniglass-mcp: {}
+      x-omniglass-permission: component:update
   /drivers:
     get:
       description: Lists the driver catalog, ordered alphabetically by label. Populates the driver picker on the product form. Gated by driver:read.
@@ -20621,11 +21235,18 @@ paths:
       summary: Create a driver
       x-omniglass-mcp: {}
       x-omniglass-permission: driver:create
-  /drivers/{id}:
+  /drivers/{namespace}/{id}:
     delete:
       description: "Deletes a custom driver, refused if official (422). Gated by driver:delete. Hard delete: the row is removed."
       operationId: delete-driver
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The driver, by name or uuid
           in: path
           name: id
@@ -20651,6 +21272,13 @@ paths:
       description: Fetches a driver by id. Gated by driver:read.
       operationId: get-driver
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The driver, by name or uuid
           in: path
           name: id
@@ -20680,6 +21308,13 @@ paths:
       description: Patches a custom driver's label or version. Official drivers are read-only (422). Gated by driver:update.
       operationId: update-driver
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The driver, by name or uuid
           in: path
           name: id
@@ -20711,11 +21346,18 @@ paths:
       summary: Update a driver
       x-omniglass-mcp: {}
       x-omniglass-permission: driver:update
-  /drivers/{id}:rename:
+  /drivers/{namespace}/{id}:rename:
     post:
       description: Moves a custom driver's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official driver keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by driver:rename.
       operationId: rename-driver
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The row, by its current name or its uuid
           in: path
           name: id
@@ -21078,7 +21720,7 @@ paths:
       x-omniglass-mcp: {}
       x-omniglass-permission: rule:read
     post:
-      description: Authors a rule that fires on each component it watches when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, component.name, component.type) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. Audited. Gated by rule:create, with an all-scope grant.
+      description: Authors a rule that fires on each component it watches when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. Audited. Gated by rule:create, with an all-scope grant.
       operationId: create-event-rule
       requestBody:
         content:
@@ -21101,11 +21743,18 @@ paths:
           description: Error
       summary: Create an event rule
       x-omniglass-permission: rule:create
-  /event-rules/{name}:
+  /event-rules/{namespace}/{name}:
     delete:
       description: "Removes an operator rule; an official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed."
       operationId: delete-event-rule
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The rule's name
           in: path
           name: name
@@ -21129,6 +21778,13 @@ paths:
       description: Returns one event rule by name, with its live state as counts over the components the caller may read. Gated by rule:read.
       operationId: get-event-rule
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The rule's name
           in: path
           name: name
@@ -21156,6 +21812,13 @@ paths:
       description: Patches a rule (an absent field is unchanged), bumping its version; disabling it stops new opens. Criteria take {expr} or the short form {op, value}, compiled as on create (a 422 names the criteria, line and column). An empty severity makes the rule informational and an empty clear_event_type drops its clear event; the fire event type cannot be emptied (422). Official rules are read-only (409). Audited. Gated by rule:update, with an all-scope grant.
       operationId: update-event-rule
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The rule's name
           in: path
           name: name
@@ -21184,11 +21847,18 @@ paths:
           description: Error
       summary: Update an event rule
       x-omniglass-permission: rule:update
-  /event-rules/{name}/state:
+  /event-rules/{namespace}/{name}/state:
     get:
       description: "What a rule holds right now: its firings (one per component and instance, whether or not it raises an alarm), the alarms it raised that are still open, each on a component and instance, its streaks waiting out a sustain, and when it last judged an ingested sample. Only firings, alarms and streaks on components the caller may read are listed. Gated by rule:read."
       operationId: get-event-rule-state
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The rule's name
           in: path
           name: name
@@ -21212,11 +21882,18 @@ paths:
       summary: Get an event rule's live state
       x-omniglass-mcp: {}
       x-omniglass-permission: rule:read
-  /event-rules/{name}:rename:
+  /event-rules/{namespace}/{name}:rename:
     post:
       description: "Moves an operator rule's name, the address an operator types. A separate act from an update, because it breaks bookmarks and integration config outside this system; inside it nothing breaks, since every reference holds the rule's uuid (an alarm's raised_by_rule_id and dedup key, a firing, a streak, an event's derived_by_rule_id). Not a material change: no version bump, streaks keep running and firings stay. An event keeps the name it was written under (derived_by_rule); the rule's next events carry the new one. An official rule keeps its name (409), a taken name is a 409, an illegal or uuid-shaped one a 422. Returns the rule with its uuid. Audited. Gated by rule:update, with an all-scope grant."
       operationId: rename-event-rule
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The rule's current name
           in: path
           name: name
@@ -21315,11 +21992,18 @@ paths:
           description: Error
       summary: Create an event type
       x-omniglass-permission: event_type:create
-  /event-types/{name}:
+  /event-types/{namespace}/{name}:
     delete:
       description: "Removes a custom event type by name. Official event types are read-only (409), and so is a type still in use: one that recorded events or an event rule's fire or clear event type names is a 409 until nothing names it. Gated by event_type:delete. Hard delete: the row is removed."
       operationId: delete-event-type
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The event type's name
           in: path
           name: name
@@ -21343,6 +22027,13 @@ paths:
       description: Returns one event type by name. Gated by event_type:read.
       operationId: get-event-type
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The event type's name
           in: path
           name: name
@@ -21369,6 +22060,13 @@ paths:
       description: "Patches a custom event type's label, description, or payload schema. Partial by default: the fields present in the body change and the rest are left alone. payload_schema is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; label and description clear with an explicit empty string. A mask naming a field this resource does not patch is a 422. The name is fixed at creation. Official event types are read-only. Gated by event_type:update."
       operationId: update-event-type
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The event type's name
           in: path
           name: name
@@ -21676,11 +22374,18 @@ paths:
           description: Error
       summary: Create a location type
       x-omniglass-permission: location_type:create
-  /location-types/{id}:
+  /location-types/{namespace}/{id}:
     delete:
       description: "Deletes a custom location_type, refused if official (422) or still referenced by a location (409). Gated by location_type:delete. Hard delete: the row is removed."
       operationId: delete-location-type
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The location type, by name or uuid
           in: path
           name: id
@@ -21706,6 +22411,13 @@ paths:
       description: "Patches a location_type's label, icon, allowed parents, label_rule or name_rule. An unparseable label_rule (or a name_rule that cannot mint a legal name) is a 422 at rule-edit time, never a broken row at create time, and setting a label rule restamps nothing on its own: apply it with /locations:recomputeLabels after seeing the blast radius with :previewLabels. A shipped (official) row is never written: the patch FORKS it, storing your version over the shipped one, and the response comes back with forked=true under the same id. `:restoreDefaults` discards the fork. Gated by location_type:update."
       operationId: update-location-type
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The location type, by name or uuid
           in: path
           name: id
@@ -21736,11 +22448,18 @@ paths:
           description: Error
       summary: Update a location type
       x-omniglass-permission: location_type:update
-  /location-types/{id}/metrics:
+  /location-types/{namespace}/{id}/metrics:
     get:
       description: Lists the location type's declared-metric contract (which metrics every location of the type carries), ordered by metric name, each with its optional default and required flag. Gated by location_type:read.
       operationId: list-location-type-metrics
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The location type, by name or uuid
           in: path
           name: id
@@ -21765,11 +22484,25 @@ paths:
           description: Error
       summary: List a location type's declared metrics
       x-omniglass-permission: location_type:read
-  /location-types/{id}/metrics/{metric}:
+  /location-types/{namespace}/{id}/metrics/{metric_namespace}/{metric}:
     delete:
       description: "Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any samples the series already holds, now off-contract. A metric the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete. Hard delete: the row is removed."
       operationId: delete-location-type-metric
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: metric_namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The location type, by name or uuid
           in: path
           name: id
@@ -21802,6 +22535,20 @@ paths:
       description: "Declares a catalog metric on a location type, or revises the declaration in place (the line is addressed by name, so the write is idempotent). A shipped (official) type's contract is writable too: a contract line is a row in its own table and nothing seeds one, so every line is an operator's. An unknown type is a 404 and a metric the catalog does not know is a 422. Gated by location_type:update."
       operationId: set-location-type-metric
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: metric_namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The location type, by name or uuid
           in: path
           name: id
@@ -21839,11 +22586,18 @@ paths:
           description: Error
       summary: Declare a metric on a location type
       x-omniglass-permission: location_type:update
-  /location-types/{id}/properties:
+  /location-types/{namespace}/{id}/properties:
     get:
       description: Lists the location type's declared-property contract (what every location of the type exposes), ordered by property name, each with its optional default and required flag. Gated by location_type:read.
       operationId: list-location-type-properties
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The location type, by name or uuid
           in: path
           name: id
@@ -21868,11 +22622,25 @@ paths:
           description: Error
       summary: List a location type's declared properties
       x-omniglass-permission: location_type:read
-  /location-types/{id}/properties/{property}:
+  /location-types/{namespace}/{id}/properties/{property_namespace}/{property}:
     delete:
       description: "Removes one line from a location type's contract, a shipped (official) type's included, since nothing seeds a contract line; locations of the type keep any value they set for it, now off-contract. A property the type does not declare is a 404, and so is an unknown type. Gated by location_type:delete. Hard delete: the row is removed."
       operationId: delete-location-type-property
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: property_namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The location type, by name or uuid
           in: path
           name: id
@@ -21905,6 +22673,20 @@ paths:
       description: "Declares a catalog property on a location type, or revises the declaration in place (the line is addressed by name, so the write is idempotent). A shipped (official) type's contract is writable too: a contract line is a row in its own table and nothing seeds one, so every line is an operator's. An unknown type is a 404 and a property the catalog does not know is a 422, as is a default its property type refuses. Gated by location_type:update."
       operationId: set-location-type-property
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: property_namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The location type, by name or uuid
           in: path
           name: id
@@ -21942,11 +22724,18 @@ paths:
           description: Error
       summary: Declare a property on a location type
       x-omniglass-permission: location_type:update
-  /location-types/{id}:rename:
+  /location-types/{namespace}/{id}:rename:
     post:
       description: Moves a custom location type's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official location type keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by location_type:rename.
       operationId: rename-location-type
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The row, by its current name or its uuid
           in: path
           name: id
@@ -21975,12 +22764,19 @@ paths:
           description: Error
       summary: Rename a location type
       x-omniglass-permission: location_type:rename
-  /location-types/{id}:restore:
+  /location-types/{namespace}/{id}:restore:
     post:
       deprecated: true
-      description: "Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row. Deprecated: use POST /location-types/{id}:restoreDefaults, which does the same; this alias stays for released clients."
+      description: "Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row. Deprecated: use POST /location-types/{namespace}/{id}:restoreDefaults, which does the same; this alias stays for released clients."
       operationId: restore-location-type
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The location type, by name or uuid
           in: path
           name: id
@@ -22005,12 +22801,19 @@ paths:
           description: Error
       summary: Restore a location type's shipped values
       x-omniglass-permission: location_type:update
-      x-replaced-by: POST /location-types/{id}:restoreDefaults
-  /location-types/{id}:restoreDefaults:
+      x-replaced-by: POST /location-types/{namespace}/{id}:restoreDefaults
+  /location-types/{namespace}/{id}:restoreDefaults:
     post:
       description: "Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row."
       operationId: restore-location-type-defaults
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The location type, by name or uuid
           in: path
           name: id
@@ -22715,11 +23518,18 @@ paths:
           description: Error
       summary: Create a metric type
       x-omniglass-permission: metric_type:create
-  /metric-types/{name}:
+  /metric-types/{namespace}/{name}:
     delete:
       description: "Removes a custom metric type by name. Official metric types are read-only. A metric type a calc rule writes is a 409 naming the rule. Gated by metric_type:delete. Hard delete: the row is removed."
       operationId: delete-metric-type
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The metric type's name
           in: path
           name: name
@@ -22743,6 +23553,13 @@ paths:
       description: Returns one metric type by name. Gated by metric_type:read.
       operationId: get-metric-type
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The metric type's name
           in: path
           name: name
@@ -22769,6 +23586,13 @@ paths:
       description: "Patches a custom metric type's label, description, unit, or precision. Partial by default: the fields present in the body change and the rest are left alone. precision is a nullable integer with no empty value, so it clears by being named in update_mask with no value in the body; label, description and unit clear with an explicit empty string. A mask naming a field this resource does not patch is a 422. Data type is fixed at creation. Official metric types are read-only. Gated by metric_type:update."
       operationId: update-metric-type
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The metric type's name
           in: path
           name: name
@@ -22797,11 +23621,18 @@ paths:
           description: Error
       summary: Update a metric type
       x-omniglass-permission: metric_type:update
-  /metric-types/{name}:setRetention:
+  /metric-types/{namespace}/{name}:setRetention:
     post:
       description: "Sets how many days this type's samples are kept, overriding the metric lane's window (retention.metric_days), or with null returns it to the lane's. Works on an official type: a shipped type's definition is read-only, but how long an install keeps its samples is the install's, and the boot seed never resets it. A command's intended values are never removed; a series with no sample inside the window reads as no reading within retention (ADR-1275). 3 to 36,500 days (a metric day folds into blocks 48 hours after it starts, so a shorter window folds nothing). Audited as set_retention. Gated by metric_type:update and platform:update."
       operationId: set-metric-type-retention
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The metric type's name
           in: path
           name: name
@@ -23058,11 +23889,18 @@ paths:
           description: Error
       summary: Create a notification type
       x-omniglass-permission: notification_type:create
-  /notification-types/{id}:rename:
+  /notification-types/{namespace}/{id}:rename:
     post:
       description: Moves a custom notification type's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official notification type keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by notification_type:rename.
       operationId: rename-notification-type
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The row, by its current name or its uuid
           in: path
           name: id
@@ -23091,11 +23929,18 @@ paths:
           description: Error
       summary: Rename a notification type
       x-omniglass-permission: notification_type:rename
-  /notification-types/{name}:
+  /notification-types/{namespace}/{name}:
     delete:
       description: "Removes an operator notification type. An official type, or one an action rule still sends, is a 409. Audited. Gated by notification_type:delete. Hard delete: the row is removed."
       operationId: delete-notification-type
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The notification type's name or uuid
           in: path
           name: name
@@ -23119,6 +23964,13 @@ paths:
       description: Returns one notification type by name or uuid. Gated by notification_type:read.
       operationId: get-notification-type
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The notification type's name or uuid
           in: path
           name: name
@@ -23145,6 +23997,13 @@ paths:
       description: Patches an operator type's label, description, subject or text (an absent field is unchanged). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422. An official type is read-only (409). The name moves only through :rename. Audited. Gated by notification_type:update.
       operationId: update-notification-type
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The notification type's name or uuid
           in: path
           name: name
@@ -23173,11 +24032,18 @@ paths:
           description: Error
       summary: Update a notification type
       x-omniglass-permission: notification_type:update
-  /notification-types/{name}:preview:
+  /notification-types/{namespace}/{name}:preview:
     post:
       description: Renders the type's subject and text (or a draft of either, sent in the body) against one real alarm, exactly as a delivery of that alarm's transition would carry them, with the facts they read. Writes nothing. The alarm is named by its component and id; without an id, the component's most recently raised alarm. A draft the sandbox refuses is a 422, one that fails to render (its output past the cap) a 422 naming it. Gated by notification_type:read; the component is resolved in the caller's component read scope, so a component outside it is a non-disclosing 404.
       operationId: preview-notification-type
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The notification type's name or uuid
           in: path
           name: name
@@ -23294,7 +24160,7 @@ paths:
       x-omniglass-permission: notification:read
   /notifications/{id}:retry:
     post:
-      description: Re-queues a failed notification for a fresh run of attempts, sending the same rendered message with the same Idempotency-Key. One that is queued, sent or suppressed (its alarm was snoozed), or one that failed before any attempt (its rule's when did not run, or its type did not render, so it holds no message), is a 409. Audited as retry. Gated by notification:retry, whose scope resolves on the component tier; a component outside the caller's component read scope is a non-disclosing 404, one it reads but may not retry on a 403.
+      description: Re-queues a failed notification for a fresh run of attempts, sending the same rendered message with the same Idempotency-Key. One that is queued, sent or suppressed (its alarm was snoozed, or is a consequence of an upstream outage), or one that failed before any attempt (its rule's when did not run, or its type did not render, so it holds no message), is a 409. Audited as retry. Gated by notification:retry, whose scope resolves on the component tier; a component outside the caller's component read scope is a non-disclosing 404, one it reads but may not retry on a 403.
       operationId: retry-notification
       parameters:
         - description: The notification's uuid
@@ -23843,11 +24709,18 @@ paths:
           description: Error
       summary: Create a product
       x-omniglass-permission: product:create
-  /products/{id}:
+  /products/{namespace}/{id}:
     delete:
       description: "Deletes a custom product, refused if official (422) or still referenced by a component (409). Gated by product:delete. Hard delete: the row is removed."
       operationId: delete-product
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The product, by name or uuid
           in: path
           name: id
@@ -23873,6 +24746,13 @@ paths:
       description: Fetches a product by its name or its uuid. Either form resolves, so `omniglass product get acme-soundbar` and the uuid are interchangeable. Gated by product:read.
       operationId: get-product
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The product, by name or uuid
           in: path
           name: id
@@ -23902,6 +24782,13 @@ paths:
       description: "Patches a custom product's label, vendor, driver, kind, component_type, icon, label rule, or parent. Each optional field follows the three-state string: omitted is unchanged, an empty string clears it, a value sets it, so a vendor, driver, parent, icon or label rule can be unset as well as changed. component_type is required, so an empty string on it is a 422 (a reclassify names a real type; it never clears). Official products are read-only (422). Gated by product:update."
       operationId: update-product
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The product, by name or uuid
           in: path
           name: id
@@ -23932,11 +24819,18 @@ paths:
           description: Error
       summary: Update a product
       x-omniglass-permission: product:update
-  /products/{id}/metrics:
+  /products/{namespace}/{id}/metrics:
     get:
       description: Lists the product's declared-metric contract (which metrics every instance of the product carries), ordered by metric name, each with its optional default and required flag. Gated by product:read.
       operationId: list-product-metrics
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The product, by name or uuid
           in: path
           name: id
@@ -23961,11 +24855,25 @@ paths:
           description: Error
       summary: List a product's declared metrics
       x-omniglass-permission: product:read
-  /products/{id}/metrics/{metric}:
+  /products/{namespace}/{id}/metrics/{metric_namespace}/{metric}:
     delete:
       description: "Removes one line from a custom product's contract; instances keep any samples the series already holds, now off-contract. A metric the product does not declare is a 404, and an official product is read-only (422). Gated by product:delete. Hard delete: the row is removed."
       operationId: delete-product-metric
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: metric_namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The product, by name or uuid
           in: path
           name: id
@@ -23998,6 +24906,20 @@ paths:
       description: Declares a catalog metric on a custom product, or revises the declaration in place (the line is addressed by name, so the write is idempotent). Official products are read-only (422); an unknown product is a 404 and a metric the catalog does not know is a 422. Gated by product:update.
       operationId: set-product-metric
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: metric_namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The product, by name or uuid
           in: path
           name: id
@@ -24035,11 +24957,18 @@ paths:
           description: Error
       summary: Declare a metric on a product
       x-omniglass-permission: product:update
-  /products/{id}/properties:
+  /products/{namespace}/{id}/properties:
     get:
       description: Lists the product's declared-property contract (what every instance of the product exposes), ordered by property name, each with its optional default and required flag. Gated by product:read.
       operationId: list-product-properties
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The product, by name or uuid
           in: path
           name: id
@@ -24064,11 +24993,25 @@ paths:
           description: Error
       summary: List a product's declared properties
       x-omniglass-permission: product:read
-  /products/{id}/properties/{property}:
+  /products/{namespace}/{id}/properties/{property_namespace}/{property}:
     delete:
       description: "Removes one line from a custom product's contract; instances keep any value they set for it, now off-contract. A property the product does not declare is a 404, and an official product is read-only (422). Gated by product:delete. Hard delete: the row is removed."
       operationId: delete-product-property
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: property_namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The product, by name or uuid
           in: path
           name: id
@@ -24101,6 +25044,20 @@ paths:
       description: Declares a catalog property on a custom product, or revises the declaration in place (the line is addressed by name, so the write is idempotent). Official products are read-only (422); an unknown product is a 404 and a property the catalog does not know is a 422, as is a default its property type refuses. Gated by product:update.
       operationId: set-product-property
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: property_namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The product, by name or uuid
           in: path
           name: id
@@ -24138,11 +25095,18 @@ paths:
           description: Error
       summary: Declare a property on a product
       x-omniglass-permission: product:update
-  /products/{id}:rename:
+  /products/{namespace}/{id}:rename:
     post:
       description: Moves a custom product's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official product keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by product:rename.
       operationId: rename-product
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The row, by its current name or its uuid
           in: path
           name: id
@@ -24214,11 +25178,18 @@ paths:
           description: Error
       summary: Create a property
       x-omniglass-permission: property_type:create
-  /property-types/{name}:
+  /property-types/{namespace}/{name}:
     delete:
       description: "Removes a custom property by name. Official properties are read-only. A property a calc rule writes is a 409 naming the rule, and one identity bindings use as their match key is a 409 counting them. Gated by property_type:delete. Hard delete: the row is removed."
       operationId: delete-property-type
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The property's name
           in: path
           name: name
@@ -24242,6 +25213,13 @@ paths:
       description: Returns one property by name. Gated by property_type:read.
       operationId: get-property-type
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The property's name
           in: path
           name: name
@@ -24268,6 +25246,13 @@ paths:
       description: "Patches a custom property's label, description, or validation. Partial by default: the fields present in the body change and the rest are left alone. validation is a nullable object with no empty value, so it clears by being named in update_mask with no value in the body; label and description clear with an explicit empty string. A mask naming a field this resource does not patch is a 422. Data type is fixed at creation. Official properties are read-only. Gated by property_type:update."
       operationId: update-property-type
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The property's name
           in: path
           name: name
@@ -24296,11 +25281,18 @@ paths:
           description: Error
       summary: Update a property
       x-omniglass-permission: property_type:update
-  /property-types/{name}:setRetention:
+  /property-types/{namespace}/{name}:setRetention:
     post:
       description: "Sets how many days this type's transitions are kept, overriding the property lane's window (retention.property_days), or with null returns it to the lane's. Works on an official type: a shipped type's definition is read-only, but how long an install keeps its samples is the install's, and the boot seed never resets it. The retention floor still holds: a declared value and a series' latest value are never removed. 1 to 36,500 days. Audited as set_retention. Gated by property_type:update and platform:update."
       operationId: set-property-type-retention
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The property type's name
           in: path
           name: name
@@ -24743,11 +25735,18 @@ paths:
           description: Error
       summary: Create a severity level
       x-omniglass-permission: severity_level:create
-  /severity-levels/{name}:
+  /severity-levels/{namespace}/{name}:
     delete:
       description: "Removes an operator level no alarm or event rule names; an official level or one in use is a 409. Audited. Gated by severity_level:delete, with an all-scope grant. Hard delete: the row is removed."
       operationId: delete-severity-level
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The level's name
           in: path
           name: name
@@ -24771,6 +25770,13 @@ paths:
       description: Returns one severity level by name. Gated by severity_level:read.
       operationId: get-severity-level
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The level's name
           in: path
           name: name
@@ -24797,6 +25803,13 @@ paths:
       description: Patches an operator level's name, label, color, rank or health effect (an absent field is unchanged); a rename carries every alarm at the level with it. Official levels are read-only (409). Audited. Gated by severity_level:update, with an all-scope grant.
       operationId: update-severity-level
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The level's name
           in: path
           name: name
@@ -24933,11 +25946,18 @@ paths:
           description: Error
       summary: Create a standard
       x-omniglass-permission: standard:create
-  /standards/{id}:
+  /standards/{namespace}/{id}:
     delete:
       description: "Deletes a custom standard, refused if official (422) or still referenced by a system (409). Gated by standard:delete. Hard delete: the row is removed."
       operationId: delete-standard
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The standard, by name or uuid
           in: path
           name: id
@@ -24963,6 +25983,13 @@ paths:
       description: Fetches a standard by id. Gated by standard:read.
       operationId: get-standard
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The standard, by name or uuid
           in: path
           name: id
@@ -24991,6 +26018,13 @@ paths:
       description: "Patches a custom standard's label, parent, label rule or map. The parent_standard_id field follows the three-state convention: an omitted field is unchanged, an explicit empty string clears it (a standalone standard), a handle or uuid sets it, and an unknown parent is a 422. Official standards are read-only (422). Gated by standard:update."
       operationId: update-standard
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The standard, by name or uuid
           in: path
           name: id
@@ -25021,11 +26055,18 @@ paths:
           description: Error
       summary: Update a standard
       x-omniglass-permission: standard:update
-  /standards/{id}/metrics:
+  /standards/{namespace}/{id}/metrics:
     get:
       description: Lists the standard's declared-metric contract (which metrics every system conforming to it carries), ordered by metric name, each with its optional default and required flag. Gated by standard:read.
       operationId: list-standard-metrics
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The standard, by name or uuid
           in: path
           name: id
@@ -25050,11 +26091,25 @@ paths:
           description: Error
       summary: List a standard's declared metrics
       x-omniglass-permission: standard:read
-  /standards/{id}/metrics/{metric}:
+  /standards/{namespace}/{id}/metrics/{metric_namespace}/{metric}:
     delete:
       description: "Removes one line from a custom standard's contract; conforming systems keep any samples the series already holds, now off-contract. A metric the standard does not declare is a 404, and an official standard is read-only (422). Gated by standard:delete. Hard delete: the row is removed."
       operationId: delete-standard-metric
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: metric_namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The standard, by name or uuid
           in: path
           name: id
@@ -25087,6 +26142,20 @@ paths:
       description: Declares a catalog metric on a custom standard, or revises the declaration in place (the line is addressed by name, so the write is idempotent). Official standards are read-only (422); an unknown standard is a 404 and a metric the catalog does not know is a 422. Gated by standard:update.
       operationId: set-standard-metric
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: metric_namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The standard, by name or uuid
           in: path
           name: id
@@ -25124,11 +26193,18 @@ paths:
           description: Error
       summary: Declare a metric on a standard
       x-omniglass-permission: standard:update
-  /standards/{id}/properties:
+  /standards/{namespace}/{id}/properties:
     get:
       description: Lists the standard's declared-property contract (what every system conforming to it exposes), ordered by property name, each with its optional default and required flag. Gated by standard:read.
       operationId: list-standard-properties
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The standard, by name or uuid
           in: path
           name: id
@@ -25153,11 +26229,25 @@ paths:
           description: Error
       summary: List a standard's declared properties
       x-omniglass-permission: standard:read
-  /standards/{id}/properties/{property}:
+  /standards/{namespace}/{id}/properties/{property_namespace}/{property}:
     delete:
       description: "Removes one line from a custom standard's contract; conforming systems keep any value they set for it, now off-contract. A property the standard does not declare is a 404, and an official standard is read-only (422). Gated by standard:delete. Hard delete: the row is removed."
       operationId: delete-standard-property
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: property_namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The standard, by name or uuid
           in: path
           name: id
@@ -25190,6 +26280,20 @@ paths:
       description: Declares a catalog property on a custom standard, or revises the declaration in place (the line is addressed by name, so the write is idempotent). Official standards are read-only (422); an unknown standard is a 404 and a property the catalog does not know is a 422, as is a default its property type refuses. Gated by standard:update.
       operationId: set-standard-property
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: property_namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The standard, by name or uuid
           in: path
           name: id
@@ -25227,11 +26331,18 @@ paths:
           description: Error
       summary: Declare a property on a standard
       x-omniglass-permission: standard:update
-  /standards/{id}/slots:
+  /standards/{namespace}/{id}/slots:
     get:
       description: Lists the slots this standard declares (every conforming system inherits them live), ordered by name, each with its quorum and the component_types (accepted_types) and, if pinned, the products a filling component must match. An unknown standard is a 404, never an empty list. Gated by standard:read.
       operationId: list-standard-slots
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The standard, by name or uuid
           in: path
           name: id
@@ -25256,11 +26367,18 @@ paths:
           description: Error
       summary: List a standard's declared slots
       x-omniglass-permission: standard:read
-  /standards/{id}/slots/{slot}:
+  /standards/{namespace}/{id}/slots/{slot}:
     delete:
       description: "Removes the slot from the standard, and with it every assignment conforming systems made to it. A slot the standard does not declare is a 404. Gated by standard:delete. Hard delete: the row is removed."
       operationId: delete-standard-slot
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The standard, by name or uuid
           in: path
           name: id
@@ -25293,6 +26411,13 @@ paths:
       description: "Declares a slot every conforming system needs filled, or revises it in place (the slot is addressed by name, so the write is idempotent and declaring is this same route). Partial by default: the fields present in the body change and the rest of the declaration is left alone. update_mask overrides that, writing exactly the fields it names, which is how a field is cleared, and [\"*\"] replaces the whole declaration. An unknown standard, type, or product is a 422, as is a mask naming a field this resource does not patch. A name a conforming system already declares itself is a 409, since a slot name must mean one slot in a system, and so is a capacity below what a conforming system already holds; either names the conflicting system only if the caller may read it. Gated by standard:update."
       operationId: set-standard-slot
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The standard, by name or uuid
           in: path
           name: id
@@ -25330,11 +26455,18 @@ paths:
           description: Error
       summary: Declare a slot on a standard
       x-omniglass-permission: standard:update
-  /standards/{id}:rename:
+  /standards/{namespace}/{id}:rename:
     post:
       description: Moves a custom standard's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official standard keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by standard:rename.
       operationId: rename-standard
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The row, by its current name or its uuid
           in: path
           name: id
@@ -25432,11 +26564,18 @@ paths:
           description: Error
       summary: Create a system type
       x-omniglass-permission: system_type:create
-  /system-types/{id}:
+  /system-types/{namespace}/{id}:
     delete:
       description: "Deletes a custom system_type, refused if official (422), still a parent of another system_type (409), or still classifying a system (409). Gated by system_type:delete. Hard delete: the row is removed."
       operationId: delete-system-type
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The system type, by name or uuid
           in: path
           name: id
@@ -25462,6 +26601,13 @@ paths:
       description: "Patches a custom system_type's label, stem, icon, abbrev, or label_rule. An unparseable label_rule is a 422 at rule-edit time, never a broken row at create time, and setting one restamps nothing on its own: apply it with /systems:recomputeLabels after seeing the blast radius with :previewLabels. Official types are read-only (422). Gated by system_type:update."
       operationId: update-system-type
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The system type, by name or uuid
           in: path
           name: id
@@ -27360,7 +28506,7 @@ paths:
       summary: List a group's grants
       x-omniglass-permission: user_group:read:admin
     post:
-      description: Assigns a role at a scope to a group; its members inherit it. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own, exactly as for a direct grant. A duplicate is 409, and so is an owner grant on a group an identity provider group mapping feeds (no provider group reaches an owner).
+      description: Assigns a role at a scope to a group; its members inherit it. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own, exactly as for a direct grant. A duplicate is 409, and so is an owner grant on a group an identity provider group mapping feeds (no provider group reaches an owner), and a bare role name both local and builtin hold (the refusal names both rows).
       operationId: create-group-grant
       parameters:
         - description: The group, by name or uuid
@@ -27824,7 +28970,7 @@ paths:
       x-omniglass-permission: user:read:admin
   /users/{id}/grants:
     post:
-      description: Assigns a role at a scope to a user. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own (no promoting anyone, including yourself, to a higher tier such as owner). A duplicate is 409, an unknown role or bad scope 422.
+      description: Assigns a role at a scope to a user. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own (no promoting anyone, including yourself, to a higher tier such as owner). A duplicate is 409, and so is a bare role name both local and builtin hold (the refusal names both rows); an unknown role or bad scope is 422.
       operationId: create-grant
       parameters:
         - description: The user, addressed by its uuid, a person's username, or a machine user's name
@@ -28583,11 +29729,18 @@ paths:
           description: Error
       summary: Create a vendor
       x-omniglass-permission: vendor:create
-  /vendors/{id}:
+  /vendors/{namespace}/{id}:
     delete:
       description: "Deletes a custom vendor, refused if official (422). Gated by vendor:delete. Hard delete: the row is removed."
       operationId: delete-vendor
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The vendor, by name or uuid
           in: path
           name: id
@@ -28613,6 +29766,13 @@ paths:
       description: Fetches a vendor by id. Gated by vendor:read.
       operationId: get-vendor
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The vendor, by name or uuid
           in: path
           name: id
@@ -28641,6 +29801,13 @@ paths:
       description: Patches a custom vendor's label, kind, icon, support_phone, or website. Official vendors are read-only (422). Gated by vendor:update.
       operationId: update-vendor
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The vendor, by name or uuid
           in: path
           name: id
@@ -28671,11 +29838,18 @@ paths:
           description: Error
       summary: Update a vendor
       x-omniglass-permission: vendor:update
-  /vendors/{id}:rename:
+  /vendors/{namespace}/{id}:rename:
     post:
       description: Moves a custom vendor's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official vendor keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by vendor:rename.
       operationId: rename-vendor
       parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
         - description: The row, by its current name or its uuid
           in: path
           name: id

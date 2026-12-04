@@ -584,7 +584,7 @@ func generateComponentName(ctx context.Context, tx pgx.Tx, stem string, parentID
 // component_type it is minting a stem from.
 func genericDeviceProductID(ctx context.Context, q querier) (string, error) {
 	var id string
-	if err := q.QueryRow(ctx, `select id from product where namespace = 'og' and name = 'generic-device'`).Scan(&id); err != nil {
+	if err := q.QueryRow(ctx, `select id from product where namespace = 'builtin' and name = 'generic-device'`).Scan(&id); err != nil {
 		return "", fmt.Errorf("storage: resolve generic-device product: %w", err)
 	}
 	return id, nil

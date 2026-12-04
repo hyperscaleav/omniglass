@@ -38,7 +38,7 @@ func TestASystemHealthNamesOnlyTheComponentsItsReaderCanOpen(t *testing.T) {
 	// One display slot (quorum 1, impact outage) holding two displays, both out
 	// on a high alarm, so the slot is impaired with two down and two alarms.
 	c.do(owner, http.MethodPost, "/standards", map[string]any{"name": "scope-room", "label": "Scope Room"}, http.StatusCreated)
-	c.do(owner, http.MethodPatch, "/standards/scope-room/slots/display", map[string]any{
+	c.do(owner, http.MethodPatch, "/standards/local/scope-room/slots/display", map[string]any{
 		"label": "Display", "quorum": 1, "accepted_types": []string{"generic-device"}, "impact": "outage",
 	}, http.StatusOK)
 	c.do(owner, http.MethodPost, "/systems", map[string]any{"name": "room-av", "standard_id": "scope-room"}, http.StatusCreated)

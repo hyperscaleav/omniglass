@@ -192,3 +192,57 @@ func TestTheInboxNeverHoldsABoundIdentity(t *testing.T) {
 		t.Errorf("a bound identity was written into the inbox (%d rows)", n)
 	}
 }
+
+// A fanned row's BareInEffect flag is held to the catalog in the landing
+// transaction as a group's own row's is (#1457): a kept catalog that predates
+// the operator's local/fan-in may flag a fanned builtin/fan-in as the row the bare
+// name reaches, and the landing clears it, so no rule reading fan-in judges it.
+func TestAStaleFlagOnAFannedRowIsHeldToTheCatalog(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	f := newFanFixture(t)
+	all := scope.Set{All: true}
+	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "panel-2"}, all, all, all, all, all); err != nil {
+		t.Fatalf("component: %v", err)
+	}
+	sc := storage.IdentityBindingScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
+	if _, err := f.gw.PutIdentityBinding(f.ctx, f.actor, "disp-1", "ucc-room-id", "zr-b", storage.IdentityBindingOwner{Kind: "component", Name: "panel-2"}, sc); err != nil {
+		t.Fatalf("bind: %v", err)
+	}
+	var panel string
+	if err := f.conn.QueryRow(f.ctx, `select id::text from component where name = 'panel-2'`).Scan(&panel); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"fan-in", "fan-out"} {
+		if _, err := f.gw.CreateMetricType(f.ctx, "", storage.MetricTypeSpec{Name: name, DataType: "float"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.gw.UpsertMetricType(f.ctx, storage.MetricType{Name: "fan-in", DataType: "float", Official: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.gw.CreateCalcRule(f.ctx, "", storage.CalcRuleSpec{Name: "fan-calc", OwnerKind: rules.OwnerComponent,
+		Inputs: []rules.CalcInput{{Alias: "t", Key: "fan-in"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"},
+		OutputKey: "fan-out"}, all); err != nil {
+		t.Fatalf("calc rule: %v", err)
+	}
+	land := func(id, namespace string, bare bool) int {
+		t.Helper()
+		before := f.count(t, `select count(*) from calc_pending`)
+		if _, err := f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: id, Writer: storage.PushWriter(),
+			Fanned: &storage.FannedRows{Writer: storage.FanoutWriter(f.conduit), Metrics: []storage.MetricSampleWrite{
+				{OwnerKind: "component", OwnerID: panel, Namespace: namespace, BareInEffect: bare, Key: "fan-in", Value: 2, Source: "disp-1/http"}}},
+		}); err != nil {
+			t.Fatalf("land %s: %v", id, err)
+		}
+		return f.count(t, `select count(*) from calc_pending`) - before
+	}
+	if n := land("fan-stale-flag", "builtin", true); n != 0 {
+		t.Errorf("a fanned builtin/fan-in flagged by a stale catalog marked %d calc rules pending, want 0", n)
+	}
+	if n := land("fan-bare", "", false); n != 1 {
+		t.Errorf("a fanned bare fan-in marked %d calc rules pending, want 1", n)
+	}
+}

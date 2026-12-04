@@ -16,7 +16,7 @@ var Subsystems = []Cluster{
 	{Name: "fleet", Tables: []string{
 		"location", "location_type", "location_type_property", "location_type_metric",
 		"system", "system_member",
-		"component", "component_dependency",
+		"component", "component_dependency", "dependency_proposal",
 		"endpoint", "endpoint_live",
 	}},
 	{Name: "catalog", Tables: []string{
@@ -30,7 +30,7 @@ var Subsystems = []Cluster{
 	}},
 	{Name: "telemetry", Tables: []string{
 		"property_type", "metric_type", "metric", "metric_series", "metric_declared", "metric_trend", "metric_trend_dirty", "metric_trend_mark", "metric_block", "metric_block_mark", "property",
-		"event_type", "event", "log_line", "alarm", "alarm_snooze", "severity_level", "event_rule", "event_rule_state", "event_rule_live",
+		"event_type", "event", "log_line", "alarm", "alarm_snooze", "severity_level", "event_rule", "event_rule_state", "event_rule_live", "health_recompute_due",
 		"event_rule_firing", "calc_rule", "calc_rule_input", "calc_pending", "calc_rule_state",
 		"command_type", "command",
 		// The outbound notification lane (#618): what a message says.

@@ -160,6 +160,7 @@ type telemetrySpool struct {
 
 	mu         sync.Mutex
 	masks      map[string][]string // each task's secrets, masked out of its groups (setMasks)
+	keeps      map[string][]string // each task's names a secret must not mask part of (setMasks)
 	queue      []spooledBatch      // queue[:sent] are with the stream: never dropped
 	sent       int
 	bytes      int
@@ -199,9 +200,9 @@ func (s *telemetrySpool) add(g *ogv1.TaskGroup) error {
 		return nil
 	}
 	s.mu.Lock()
-	mask := s.masks[g.GetTaskId()]
+	mask, keep := s.masks[g.GetTaskId()], s.keeps[g.GetTaskId()]
 	s.mu.Unlock()
-	maskGroup(g, mask)
+	maskGroup(g, mask, keep)
 	stampGroupMillis(g)
 	b, err := proto.Marshal(g)
 	if err != nil {
@@ -680,12 +681,16 @@ func (s *telemetrySpool) takeOverflow() bool {
 // no longer carries is masked of nothing, as it collects nothing.
 func (s *telemetrySpool) setMasks(tasks []collection.TaskSpec) {
 	masks := make(map[string][]string, len(tasks))
+	keeps := make(map[string][]string, len(tasks))
 	for _, t := range tasks {
 		if m := taskMask(t); len(m) > 0 {
 			masks[t.ID] = m
+			if k := taskKeep(t); len(k) > 0 {
+				keeps[t.ID] = k
+			}
 		}
 	}
 	s.mu.Lock()
-	s.masks = masks
+	s.masks, s.keeps = masks, keeps
 	s.mu.Unlock()
 }

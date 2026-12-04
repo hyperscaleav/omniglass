@@ -27,7 +27,7 @@ stored credential to a destination, the most sensitive class, whatever else it d
 `tools/list`, each tool's `_meta` carries `omniglass/agent_policy`, its class and the policy the install resolves
 for it: the strictest of the class, the caller's roles and an override on the tool itself.
 
-104 tools.
+107 tools.
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
@@ -74,6 +74,9 @@ for it: the strictest of the class, the caller's roles and an override on the to
 | [`set-component-tag`](#set-component-tag) | Set a tag value on a component | `component:update` | adds |
 | [`batch-create-components`](#batch-create-components) | Create many components in one write | `component:create` | adds |
 | [`create-component-from-template`](#create-component-from-template) | Start a component from a template | `component:create` | adds |
+| [`list-dependency-proposals`](#list-dependency-proposals) | List the dependency edges discovery proposes | `component:read` | read-only, idempotent |
+| [`accept-dependency-proposal`](#accept-dependency-proposal) | Accept a proposed dependency, making it the declared edge | `component:update` | adds |
+| [`dismiss-dependency-proposal`](#dismiss-dependency-proposal) | Dismiss a proposed dependency | `component:update` | adds |
 | [`list-drivers`](#list-drivers) | List drivers | `driver:read` | read-only, idempotent |
 | [`create-driver`](#create-driver) | Create a driver | `driver:create` | adds |
 | [`get-driver`](#get-driver) | Get a driver | `driver:read` | read-only, idempotent |
@@ -239,7 +242,7 @@ Get a calc rule
 
 Returns one calc rule by name (or uuid). Gated by rule:read.
 
-- Route: `GET /api/v1/calc-rules/{name}`
+- Route: `GET /api/v1/calc-rules/{namespace}/{name}`
 - Gate: `rule:read`
 - Assume: read-only, idempotent
 - Agent class: read
@@ -247,6 +250,7 @@ Returns one calc rule by name (or uuid). Gated by rule:read.
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `name` | string | yes | The rule's name (its uuid is accepted too) |
+| `namespace` | string | yes | The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318) |
 
 ## `get-calc-rule-state`
 
@@ -254,7 +258,7 @@ Get a calc rule's live state
 
 What a calc rule last did on each owner the caller may read (components by the component read scope, systems by the system read scope), each owner named now: the value it computed, when and at which version, the inputs it found no value of, a system's members that held none and the instances it left out as stale (named when the caller may read the component, else counted), an error, since when a system has had no members, and whether the owner is pending (with when a deferred mark is due). Ordered on the server, failing owners first, then pending, then those it wrote nothing for, then those holding a value, each by name, and at most limit of them; total and the pending depth count every owner the caller may read, listed or not. Gated by rule:read.
 
-- Route: `GET /api/v1/calc-rules/{name}/state`
+- Route: `GET /api/v1/calc-rules/{namespace}/{name}/state`
 - Gate: `rule:read`
 - Assume: read-only, idempotent
 - Agent class: read
@@ -263,6 +267,7 @@ What a calc rule last did on each owner the caller may read (components by the c
 |---|---|---|---|
 | `limit` | integer | no | The most owners to list, in state order: failing, pending, missing an input (or with no members), valued, each by name |
 | `name` | string | yes | The rule's name (its uuid is accepted too) |
+| `namespace` | string | yes | The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318) |
 
 ## `preview-calc-rule`
 
@@ -512,7 +517,7 @@ Records a command invocation, writes a caused event, and (for a settleable comma
 
 List what a component depends on and what depends on it
 
-This component's dependency edges both ways: its upstreams (what it depends on) and its dependents (what depends on it), each of kind power (fed from an outlet of the upstream), host (hosted by it) or path (reached through it). A disruptive command follows host edges down from its target and a power command follows the power edges from its outlet, so these edges are what a reboot or an outlet cycle holds; a path edge holds the dependent's in-band endpoints while its upstream's gate is closed. Containment (a component's parent) is a different fact and never appears here. An edge whose other end is outside the caller's component:read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404.
+This component's dependency edges both ways: its upstreams (what it depends on) and its dependents (what depends on it), each of kind power (fed from an outlet of the upstream), host (hosted by it), path (reached through it, at a port of it when the edge names one, with the port's link as the upstream last reported it) or signal (its function depends on it, with the role of what flows: media, audio or control). A disruptive command follows host edges down from its target and a power command follows the power edges from its outlet, so these edges are what a reboot or an outlet cycle holds; a path edge holds the dependent's in-band endpoints while its upstream's gate is closed; a signal edge holds nothing. Containment (a component's parent) is a different fact and never appears here. An edge whose other end is outside the caller's component:read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404.
 
 - Route: `GET /api/v1/components/{name}/dependencies`
 - Gate: `component:read`
@@ -527,7 +532,7 @@ This component's dependency edges both ways: its upstreams (what it depends on) 
 
 Record that a component depends on another
 
-Records that this component depends on the upstream: power (fed from the named outlet of the upstream; the outlet is required on this kind and refused on the others), host (hosted by the upstream, so a reboot of the upstream holds this component's endpoints too) or path (reached through the upstream, so while the upstream's gate is closed on this component's outpost its in-band endpoints are held with an upstream reason naming it). A component never depends on itself, one edge of a kind joins a pair once (a 409 for the second), and an edge whose upstream already depends on this component through edges of the same kind would close a cycle and is a 422. The edge is a fact about the dependent: gated by component:update on it (a dependent the caller reads but cannot write is a 403), with the upstream resolved in the caller's component:read (outside it, a non-disclosing 404).
+Records that this component depends on the upstream: power (fed from the named outlet of the upstream; the outlet is required on this kind and refused on the others), host (hosted by the upstream, so a reboot of the upstream holds this component's endpoints too) or path (reached through the upstream, so while the upstream's gate is closed on this component's outpost its in-band endpoints are held with an upstream reason naming it; a path edge may name the upstream's port it is plugged into, refused on any other kind) or signal (its function depends on the upstream, a decoder on a video server; it holds nothing, and names its role, media, audio or control, required on this kind and refused on the others). A component never depends on itself, one edge of a kind joins a pair once (a 409 for the second), and an edge whose upstream already depends on this component through edges of the same kind would close a cycle and is a 422. The edge is a fact about the dependent: gated by component:update on it (a dependent the caller reads but cannot write is a 403), with the upstream resolved in the caller's component:read (outside it, a non-disclosing 404).
 
 - Route: `POST /api/v1/components/{name}/dependencies`
 - Gate: `component:update`
@@ -536,9 +541,11 @@ Records that this component depends on the upstream: power (fed from the named o
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
-| `kind` | string | yes | How it depends: power, host or path |
+| `kind` | string | yes | How it depends: power, host, path or signal |
 | `name` | string | yes | Name of the dependent component, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
 | `outlet` | string | no | The upstream's outlet that feeds this component: required on a power edge, refused on any other |
+| `port` | string | no | The upstream's port this component is plugged into, as the upstream's port table names it (ge3): optional on a path edge, refused on any other. A port the upstream reports down explains this component |
+| `role` | string | no | What flows from the upstream on a signal edge: media, audio or control. Required on a signal edge, refused on any other |
 | `upstream` | string | yes | Name or uuid of the component this one depends on, or a dotted address |
 
 ## `delete-component-dependency`
@@ -866,6 +873,52 @@ Creates one component from a component template at a location: its product and t
 | `outpost` | string | no | The outpost the endpoint is placed on; needed when inputs carry an address |
 | `template` | string | yes | The component template, by name |
 
+## `list-dependency-proposals`
+
+List the dependency edges discovery proposes
+
+The edges a discovery source found evidence for, waiting for an operator or already decided: today, a component plugged into a network switch's port, proposed as a path dependency on the switch at that port from the switch's LLDP neighbor table and forwarding table, with the table entries that say so. A proposal is never applied on its own: :accept records its edge, :dismiss turns it down. Gated by component:read; a proposal is listed only when the caller reads both its dependent and its upstream.
+
+- Route: `GET /api/v1/dependency-proposals`
+- Gate: `component:read`
+- Assume: read-only, idempotent
+- Agent class: read
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `component` | string | no | Only proposals with this component at either end (the dependent or the upstream), by name, uuid or dotted address |
+| `state` | string | no | Only proposals in this state; absent, every state (open first) |
+
+## `accept-dependency-proposal`
+
+Accept a proposed dependency, making it the declared edge
+
+Records the proposal's edge as a create of the dependency would (the same cycle check), or, when the two components already have an edge of the kind, moves that edge to the proposed port or outlet; the proposal is marked accepted. Both are audited. A decided proposal is a 409. Gated by component:update on the dependent (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404.
+
+- Route: `POST /api/v1/dependency-proposals/{id}:accept`
+- Gate: `component:update`
+- Assume: adds
+- Agent class: write
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `id` | string | yes | The proposal's uuid |
+
+## `dismiss-dependency-proposal`
+
+Dismiss a proposed dependency
+
+Turns the proposal down: no edge is written, the proposal stays listed as dismissed, and its source does not propose the same edge again (the component found on another port is a new proposal). Audited. A decided proposal is a 409. Gated by component:update on the dependent (read but not writable, a 403); a proposal with either end outside the caller's component:read is a non-disclosing 404.
+
+- Route: `POST /api/v1/dependency-proposals/{id}:dismiss`
+- Gate: `component:update`
+- Assume: adds
+- Agent class: write
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `id` | string | yes | The proposal's uuid |
+
 ## `list-drivers`
 
 List drivers
@@ -892,7 +945,8 @@ Creates a custom (non-official) driver. Gated by driver:create.
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `label` | string | yes | What an operator reads in pickers and lists |
-| `name` | string | yes | The globally unique name; renameable |
+| `name` | string | yes | The name, unique within its namespace; renameable |
+| `namespace` | string | no | The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows |
 | `spec` | any | no | The declarative spec body; validated against the catalogs, and a spec that fails validation refuses the write (422) |
 | `version` | string | no | A free-form version string, e.g. 1.0.0 |
 
@@ -902,7 +956,7 @@ Get a driver
 
 Fetches a driver by id. Gated by driver:read.
 
-- Route: `GET /api/v1/drivers/{id}`
+- Route: `GET /api/v1/drivers/{namespace}/{id}`
 - Gate: `driver:read`
 - Assume: read-only, idempotent
 - Agent class: read
@@ -910,6 +964,7 @@ Fetches a driver by id. Gated by driver:read.
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `id` | string | yes | The driver, by name or uuid |
+| `namespace` | string | yes | The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318) |
 
 ## `update-driver`
 
@@ -917,7 +972,7 @@ Update a driver
 
 Patches a custom driver's label or version. Official drivers are read-only (422). Gated by driver:update.
 
-- Route: `PATCH /api/v1/drivers/{id}`
+- Route: `PATCH /api/v1/drivers/{namespace}/{id}`
 - Gate: `driver:update`
 - Assume: destructive
 - Agent class: destructive
@@ -926,6 +981,7 @@ Patches a custom driver's label or version. Official drivers are read-only (422)
 |---|---|---|---|
 | `id` | string | yes | The driver, by name or uuid |
 | `label` | string | no | A new operator-facing label |
+| `namespace` | string | yes | The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318) |
 | `spec` | any | no | A replacement spec body; validated like the create's, refused with a 422 when it cannot be interpreted |
 | `version` | string | no | A new version string, e.g. 1.0.1 |
 
@@ -1116,7 +1172,7 @@ Get an event rule
 
 Returns one event rule by name, with its live state as counts over the components the caller may read. Gated by rule:read.
 
-- Route: `GET /api/v1/event-rules/{name}`
+- Route: `GET /api/v1/event-rules/{namespace}/{name}`
 - Gate: `rule:read`
 - Assume: read-only, idempotent
 - Agent class: read
@@ -1124,6 +1180,7 @@ Returns one event rule by name, with its live state as counts over the component
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `name` | string | yes | The rule's name |
+| `namespace` | string | yes | The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318) |
 
 ## `get-event-rule-state`
 
@@ -1131,7 +1188,7 @@ Get an event rule's live state
 
 What a rule holds right now: its firings (one per component and instance, whether or not it raises an alarm), the alarms it raised that are still open, each on a component and instance, its streaks waiting out a sustain, and when it last judged an ingested sample. Only firings, alarms and streaks on components the caller may read are listed. Gated by rule:read.
 
-- Route: `GET /api/v1/event-rules/{name}/state`
+- Route: `GET /api/v1/event-rules/{namespace}/{name}/state`
 - Gate: `rule:read`
 - Assume: read-only, idempotent
 - Agent class: read
@@ -1139,6 +1196,7 @@ What a rule holds right now: its firings (one per component and instance, whethe
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `name` | string | yes | The rule's name |
+| `namespace` | string | yes | The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318) |
 
 ## `preview-event-rule`
 
@@ -1341,7 +1399,7 @@ Preview a notification type against an alarm
 
 Renders the type's subject and text (or a draft of either, sent in the body) against one real alarm, exactly as a delivery of that alarm's transition would carry them, with the facts they read. Writes nothing. The alarm is named by its component and id; without an id, the component's most recently raised alarm. A draft the sandbox refuses is a 422, one that fails to render (its output past the cap) a 422 naming it. Gated by notification_type:read; the component is resolved in the caller's component read scope, so a component outside it is a non-disclosing 404.
 
-- Route: `POST /api/v1/notification-types/{name}:preview`
+- Route: `POST /api/v1/notification-types/{namespace}/{name}:preview`
 - Gate: `notification_type:read`
 - Assume: read-only, idempotent
 - Agent class: read
@@ -1351,6 +1409,7 @@ Renders the type's subject and text (or a draft of either, sent in the body) aga
 | `alarm` | string | no | The alarm's id; absent previews the component's most recently raised alarm |
 | `component` | string | yes | The component the alarm is on, by name or dotted address |
 | `name` | string | yes | The notification type's name or uuid |
+| `namespace` | string | yes | The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318) |
 | `subject` | string | no | A draft subject to render instead of the stored one, so an editor previews before it saves |
 | `text` | string | no | A draft text to render instead of the stored one |
 | `transition` | string | no | The edge to render for; absent reads the alarm's own state (cleared when it is, raised otherwise) |
@@ -1437,7 +1496,7 @@ Get a product
 
 Fetches a product by its name or its uuid. Either form resolves, so `omniglass product get acme-soundbar` and the uuid are interchangeable. Gated by product:read.
 
-- Route: `GET /api/v1/products/{id}`
+- Route: `GET /api/v1/products/{namespace}/{id}`
 - Gate: `product:read`
 - Assume: read-only, idempotent
 - Agent class: read
@@ -1445,6 +1504,7 @@ Fetches a product by its name or its uuid. Either form resolves, so `omniglass p
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `id` | string | yes | The product, by name or uuid |
+| `namespace` | string | yes | The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318) |
 
 ## `list-secret-types`
 

@@ -35,7 +35,7 @@ type ProductPropertySpec struct {
 	DefaultValue     json.RawMessage
 	Required         bool
 	// ResolveIn is the one namespace the product and the property resolve in:
-	// og when the boot seed writes a shipped product's contract, so it lands on
+	// builtin when the boot seed writes a shipped product's contract, so it lands on
 	// the shipped rows whatever an operator holds of the same names (#1432).
 	// Empty is the search path. Never set from a request.
 	ResolveIn string `json:"-"`
@@ -96,7 +96,7 @@ func upsertProductPropertyRow(ctx context.Context, q querier, productID string, 
 	if err := q.QueryRow(ctx, `select true from `+productRows+` product where `+catalogRefCol(productID)+` = $1`, productID).Scan(&known); err != nil {
 		return nil, ErrTypeNotFound
 	}
-	if err := contractKey(spec.PropertyTypeName); err != nil {
+	if err := contractKeyRef(ctx, q, "property_type", spec.PropertyTypeName); err != nil {
 		return nil, err
 	}
 	if err := q.QueryRow(ctx, `select true from `+propertyRows+` property_type where `+catalogRefCol(spec.PropertyTypeName)+` = $1`, spec.PropertyTypeName).Scan(&known); err != nil {
@@ -156,7 +156,7 @@ func (p *PG) SetProductProperty(ctx context.Context, actorID, productID string, 
 		return nil, err
 	}
 	// A reserved key is refused as such before its default is judged.
-	if err := contractKey(spec.PropertyTypeName); err != nil {
+	if err := contractKeyRef(ctx, tx, "property_type", spec.PropertyTypeName); err != nil {
 		return nil, err
 	}
 	if err := checkContractDefault(ctx, tx, spec.PropertyTypeName, spec.DefaultValue); err != nil {
@@ -165,7 +165,7 @@ func (p *PG) SetProductProperty(ctx context.Context, actorID, productID string, 
 	// The before-image decides create vs update and gives the audit its old side.
 	var before any
 	prior, err := scanProductProperty(tx.QueryRow(ctx,
-		`select `+productPropertyCols+` from product_property where product_id = (select id from `+refRows("product", productID)+` product where `+catalogRefCol(productID)+` = $1) and property_type_id = (select id from property_type_in_effect() property_type where name = $2)`,
+		`select `+productPropertyCols+` from product_property where product_id = (select id from `+refRows("product", productID)+` product where `+catalogRefCol(productID)+` = $1) and property_type_id = (select id from `+refRows("property_type", spec.PropertyTypeName)+` property_type where `+catalogRefCol(spec.PropertyTypeName)+` = $2)`,
 		productID, spec.PropertyTypeName))
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -209,7 +209,7 @@ func (p *PG) DeleteProductProperty(ctx context.Context, actorID, productID, prop
 	// the withdrawn declaration and a missing row is caught without a second read.
 	before, err := scanProductProperty(tx.QueryRow(ctx, `
 		delete from product_property
-		where product_id = (select id from `+refRows("product", productID)+` product where `+catalogRefCol(productID)+` = $1) and property_type_id = (select id from property_type_in_effect() property_type where name = $2)
+		where product_id = (select id from `+refRows("product", productID)+` product where `+catalogRefCol(productID)+` = $1) and property_type_id = (select id from `+refRows("property_type", propertyName)+` property_type where `+catalogRefCol(propertyName)+` = $2)
 		returning `+productPropertyCols, productID, propertyName))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrTypeNotFound

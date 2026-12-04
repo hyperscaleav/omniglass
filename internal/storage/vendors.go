@@ -79,7 +79,7 @@ func scanVendor(row pgx.Row) (*Vendor, error) {
 func (p *PG) UpsertVendor(ctx context.Context, m Vendor) error {
 	_, err := p.pool.Exec(ctx, `
 		insert into vendor (namespace, name, official, label, kind, icon, support_phone, website)
-		values (case when $2 then 'og' else 'local' end, $1, $2, $3, $4, $5, $6, $7)
+		values (case when $2 then 'builtin' else 'local' end, $1, $2, $3, $4, $5, $6, $7)
 		on conflict (namespace, name) do update
 			set official      = excluded.official,
 			    label  = excluded.label,

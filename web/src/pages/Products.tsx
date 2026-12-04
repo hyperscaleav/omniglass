@@ -8,7 +8,7 @@ import IdentityFields from "../components/IdentityFields";
 import BladeField from "../components/BladeField";
 import { identityColumn } from "../components/IdentityCell";
 import KVStacked from "../components/KVStacked";
-import { createIdentity, entityLabel } from "../lib/entities";
+import { createIdentity, entityLabel, type Labelled } from "../lib/entities";
 import { bindSelectValue } from "../lib/selectvalue";
 import { useFormActions } from "../lib/formactions";
 import { lifecycleRows } from "../lib/lifecycle";
@@ -37,6 +37,8 @@ import { catalogLock } from "../lib/catalog";
 import { describeError } from "../lib/format";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
 import { confirmDelete } from "../lib/confirm";
+import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
+import CatalogKey from "../components/CatalogKey";
 
 // Products: the product catalog (the model a component is an instance of, e.g.
 // "Kestrel VRoom"), on the flat FlatList surface. A product is addressed by
@@ -91,7 +93,7 @@ export default function Products() {
         loading: () => products.isPending,
         error: () => products.error,
         filterKeys: [
-          { key: "name", type: "string", hint: "substring", get: (p) => `${entityLabel(p)} ${p.name}`, values: () => [] },
+          { key: "name", type: "string", hint: "substring", get: (p) => `${entityLabel(p)} ${catalogAddress(p)}`, values: () => [] },
           { key: "kind", type: "string", hint: "exact", get: (p) => p.kind, values: () => PRODUCT_KINDS },
           { key: "vendor", type: "string", hint: "exact", get: (p) => p.vendor ?? "", values: () => [] },
           { key: "official", type: "string", hint: "exact", get: (p) => (p.official ? "official" : "custom"), values: () => ["official", "custom"] },
@@ -101,7 +103,8 @@ export default function Products() {
         empty: "No products yet.",
         // Address a row by its kebab name: globally unique, and what the API
         // and CLI accept (the write paths resolve either form).
-        rowId: (p) => p.name,
+        rowId: (p) => catalogAddress(p),
+        rowFind: findCatalogRow,
         blades: { registry: { product: productBlade }, rootKind: "product" },
         create: can(me.data, "product", "create")
           ? { label: "New product", can: () => can(me.data, "product", "create"), body: (ctx) => <CreateProductForm onCreated={ctx.select} /> }
@@ -121,7 +124,7 @@ export const productBlade: BladeDef = {
 
 function useProductRow(id: string): () => Product | undefined {
   const products = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts }));
-  return () => (products.data ?? []).find((p) => p.name === id);
+  return () => findCatalogRow(products.data, id);
 }
 
 function ProductBladeTitle(p: { id: string }): JSX.Element {
@@ -151,8 +154,10 @@ function ProductBladeBody(p: { id: string }): JSX.Element {
     setKind(r?.kind ?? "device");
     setComponentType(r?.component_type ?? "");
     setIcon(r?.icon ?? "");
-    setVendorId(r?.vendor ?? "");
-    setDriverId(r?.driver ?? "");
+    // By uuid, not name (#1434): a vendor or driver the operator's row of the
+    // same name shadows stays the one this product names.
+    setVendorId(r?.vendor_id ?? "");
+    setDriverId(r?.driver_id ?? "");
     setErr(null);
   };
 
@@ -162,7 +167,7 @@ function ProductBladeBody(p: { id: string }): JSX.Element {
     if (!(await confirmDelete({ kind: "product", name: r.name }))) return;
     setErr(null);
     try {
-      await deleteProduct(r.name);
+      await deleteProduct(r);
       blades.close();
       await qc.invalidateQueries({ queryKey: PRODUCTS_KEY });
     } catch (e) {
@@ -178,10 +183,13 @@ function ProductBladeBody(p: { id: string }): JSX.Element {
       // An emptied picker ("None") and an emptied icon ride as "", the
       // three-state string's clear (#260), never as an omitted field, which the
       // patch reads as "unchanged" and the refetch would revert.
-      await updateProduct(r.name, {
+      await updateProduct(r, {
         label: label(),
         kind: kind(),
-        component_type: componentType(),
+        // The type rides only when the operator changed it: its picker names a
+        // type by name, which a shadowing local type of that name would take
+        // over on an unrelated save (#1434).
+        component_type: componentType() !== (r.component_type ?? "") ? componentType() : undefined,
         icon: icon(),
         vendor_id: vendorId(),
         driver_id: driverId(),
@@ -212,7 +220,7 @@ function ProductBladeBody(p: { id: string }): JSX.Element {
             <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
           </Show>
           <div class="grid grid-cols-2 gap-3 text-sm">
-            <KVStacked bind="name" value={<span class="font-data">{r().name}</span>} />
+            <KVStacked bind="name" value={<CatalogKey namespace={r().namespace} name={r().name} />} />
             <KVStacked label="Origin" value={officialBadge(r().official)} />
             <KVStacked label="Id" value={<span class="font-data text-xs text-muted">{r().id}</span>} />
           </div>
@@ -242,9 +250,9 @@ function ProductBladeBody(p: { id: string }): JSX.Element {
           <BladeField label="Driver" mono value={() => r().driver ?? ""} read={r().driver ? <CatalogRef kind="driver" name={r().driver} /> : undefined}>
             <DriverSelect value={driverId()} onChange={setDriverId} />
           </BladeField>
-          <ProductLifecycle productId={r().name} />
-          <ProductContractEditor productId={r().name} official={r().official} />
-          <ProductContractEditor productId={r().name} official={r().official} lane="metric" />
+          <ProductLifecycle namespace={r().namespace} productId={r().name} />
+          <ProductContractEditor namespace={r().namespace} productId={r().name} official={r().official} />
+          <ProductContractEditor namespace={r().namespace} productId={r().name} official={r().official} lane="metric" />
           <Show when={r().driver}>
             <CollectedByDriver driver={r().driver!} title="Collected by its driver" />
           </Show>
@@ -332,8 +340,9 @@ export function CreateProductForm(p: { onCreated: (r: Product) => void }): JSX.E
 }
 
 // VendorSelect: a vendor picker over the vendor catalog, with a "None" option
-// (a product need not name a vendor). Stores the vendor's name (the
-// write path resolves either form).
+// (a product need not name a vendor). Stores the vendor's uuid, which names
+// exactly one row where builtin and local both hold the name (#1434); the write path
+// takes either form.
 function VendorSelect(p: { value: string; onChange: (v: string) => void }): JSX.Element {
   const vendors = useQuery(() => ({ queryKey: VENDORS_KEY, queryFn: listVendors }));
   const options = createMemo(() => vendors.data ?? []);
@@ -343,20 +352,27 @@ function VendorSelect(p: { value: string; onChange: (v: string) => void }): JSX.
   return (
     <select ref={bindSelectValue(() => p.value, options)} class="select select-bordered w-full" onChange={(e) => p.onChange(e.currentTarget.value)}>
       <option value="">None</option>
-      <For each={options()}>{(v) => <option value={v.name}>{v.label}</option>}</For>
+      <For each={options()}>{(v) => <option value={v.id}>{optionText(v, options())}</option>}</For>
     </select>
   );
 }
 
+// optionText is a picker option's words: its label, and its address where
+// another row of the catalog shares its name, so builtin/x and local/x read apart.
+function optionText(row: Labelled & { namespace: string }, rows: { name: string }[]): string {
+  const text = entityLabel(row);
+  return rows.filter((r) => r.name === row.name).length > 1 ? `${text} (${row.namespace}/${row.name})` : text;
+}
+
 // DriverSelect: a driver picker over the driver catalog, with a "None" option.
-// Stores the driver's name (the write path resolves either form).
+// Stores the driver's uuid, as VendorSelect does.
 function DriverSelect(p: { value: string; onChange: (v: string) => void }): JSX.Element {
   const drivers = useQuery(() => ({ queryKey: DRIVERS_KEY, queryFn: listDrivers }));
   const options = createMemo(() => drivers.data ?? []);
   return (
     <select ref={bindSelectValue(() => p.value, options)} class="select select-bordered w-full" onChange={(e) => p.onChange(e.currentTarget.value)}>
       <option value="">None</option>
-      <For each={options()}>{(d) => <option value={d.name}>{d.label}</option>}</For>
+      <For each={options()}>{(d) => <option value={d.id}>{optionText(d, options())}</option>}</For>
     </select>
   );
 }
@@ -411,9 +427,9 @@ function IconOverrideField(p: { componentType: string; value: string; onChange: 
 // ProductLifecycle is the product's lifecycle group (#2366): the contract defaults
 // for the six lifecycle fields, formatted, which every component of the product
 // inherits unless it overrides the dates.
-function ProductLifecycle(props: { productId: string }): JSX.Element {
-  const propsQ = useQuery(() => ({ queryKey: classifierPropertiesKey("product", props.productId), queryFn: () => classifierProperties("product", props.productId) }));
-  const metricsQ = useQuery(() => ({ queryKey: classifierMetricsKey("product", props.productId), queryFn: () => classifierMetrics("product", props.productId) }));
+function ProductLifecycle(props: { namespace: string; productId: string }): JSX.Element {
+  const propsQ = useQuery(() => ({ queryKey: classifierPropertiesKey("product", { namespace: props.namespace, id: props.productId }), queryFn: () => classifierProperties("product", { namespace: props.namespace, id: props.productId }) }));
+  const metricsQ = useQuery(() => ({ queryKey: classifierMetricsKey("product", { namespace: props.namespace, id: props.productId }), queryFn: () => classifierMetrics("product", { namespace: props.namespace, id: props.productId }) }));
   const rows = createMemo(() => lifecycleRows(propsQ.data ?? [], metricsQ.data ?? []));
   return (
     <Show when={rows().length > 0}>

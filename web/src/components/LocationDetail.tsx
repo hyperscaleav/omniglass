@@ -10,6 +10,7 @@ import DetailGate from "./DetailGate";
 import OutlineWorkspace from "./OutlineWorkspace";
 import SystemSummary from "./SystemSummary";
 import HealthBadge from "./HealthBadge";
+import ImpactedBy from "./ImpactedBy";
 import { resolveIcon } from "./icons";
 import { useBlades } from "../lib/blades";
 import { createLeaveGuard } from "../lib/leave_guard";
@@ -109,6 +110,7 @@ export default function LocationDetail(props: { id: string; host: DetailHost }) 
               <span data-testid="location-path" class="text-muted">{path()}</span>
             </Show>
             <HealthBadge health={health.data?.health ?? location()?.health ?? undefined} size="sm" />
+            <ImpactedBy health={health.data} />
             <Show when={health.data && sinceOf(health.data, Date.now())}>
               {(sc) => <span data-testid="since-line" class="tabular-nums text-base-content/70">since {fmtTime(sc().ts)} · {durationText(sc().ms)}</span>}
             </Show>

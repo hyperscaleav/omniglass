@@ -100,13 +100,13 @@ type FannedRows struct {
 func (f *FannedRows) keyed() []keyedWrite {
 	var out []keyedWrite
 	for _, r := range f.Metrics {
-		out = append(out, keyedWrite{key: r.Key, ownerKind: r.OwnerKind, owner: r.OwnerID})
+		out = append(out, keyedWrite{namespace: r.Namespace, key: r.Key, ownerKind: r.OwnerKind, owner: r.OwnerID})
 	}
 	for _, r := range f.Properties {
-		out = append(out, keyedWrite{key: r.Key, ownerKind: r.OwnerKind, owner: r.OwnerID})
+		out = append(out, keyedWrite{namespace: r.Namespace, key: r.Key, ownerKind: r.OwnerKind, owner: r.OwnerID})
 	}
 	for _, r := range f.Events {
-		out = append(out, keyedWrite{key: r.Key, ownerKind: r.OwnerKind, owner: r.OwnerID})
+		out = append(out, keyedWrite{namespace: r.Namespace, key: r.Key, ownerKind: r.OwnerKind, owner: r.OwnerID})
 	}
 	return out
 }
@@ -240,6 +240,9 @@ func (p *PG) landBatch(ctx context.Context, b IngestBatch, isolate bool, drop ma
 			groups = append(groups, g)
 		}
 		if err := fanGroups(ctx, bt, groups); err != nil {
+			return err
+		}
+		if err := confirmBareInEffect(ctx, bt, groups); err != nil {
 			return err
 		}
 		if err := primeKeyWriters(ctx, bt, groups); err != nil {
@@ -573,10 +576,17 @@ func (p *PG) lockGroups(ctx context.Context, tx *batchTx, live []landGroup) erro
 	marks := map[string]*calcMarks{}
 	var props []PropertySampleWrite
 	var propArcs []string
-	mark := func(w KeyWriter, ownerKind, ownerID string, lane rules.Lane, key string) (string, error) {
+	// A qualified row marks nothing: a calc rule reads a key by its bare
+	// name, which reaches another row (#1433). Its event rule rows are only
+	// over-locked, a superset taken first.
+	mark := func(w KeyWriter, ownerKind, ownerID string, lane rules.Lane, judged bool, key string) (string, error) {
 		arc, err := p.ownerArcValue(ctx, tx, ownerKind, ownerID)
 		if err != nil {
 			return "", fmt.Errorf("storage: land batch: owner %s/%s: %w", ownerKind, ownerID, err)
+		}
+		keys[key] = true
+		if !judged {
+			return arc, nil
 		}
 		m := marks[w.rule()]
 		if m == nil {
@@ -584,19 +594,18 @@ func (p *PG) lockGroups(ctx context.Context, tx *batchTx, live []landGroup) erro
 			marks[w.rule()] = m
 		}
 		m.add(ownerKind, arc, lane, key)
-		keys[key] = true
 		return arc, nil
 	}
 	lane := func(w KeyWriter, ps []PropertySampleWrite, ms []MetricSampleWrite) error {
 		for _, ev := range cleanPropertyWrites(ps) {
-			arc, err := mark(w, ev.OwnerKind, ev.OwnerID, rules.LaneProperty, ev.Key)
+			arc, err := mark(w, ev.OwnerKind, ev.OwnerID, rules.LaneProperty, ev.judgedBare(), ev.Key)
 			if err != nil {
 				return err
 			}
 			props, propArcs = append(props, ev), append(propArcs, arc)
 		}
 		for _, ev := range ms {
-			if _, err := mark(w, ev.OwnerKind, ev.OwnerID, rules.LaneMetric, ev.Key); err != nil {
+			if _, err := mark(w, ev.OwnerKind, ev.OwnerID, rules.LaneMetric, ev.judgedBare(), ev.Key); err != nil {
 				return err
 			}
 		}
@@ -638,6 +647,70 @@ func (p *PG) lockGroups(ctx context.Context, tx *batchTx, live []landGroup) erro
 	}
 	for _, k := range propertySeriesLockKeys(props, propArcs) {
 		tx.series[k] = true
+	}
+	return nil
+}
+
+// confirmBareInEffect holds each qualified sample's BareInEffect flag to the
+// catalog as this transaction reads it (#1457): the flag comes from the ingest
+// catalog the consumer keeps between batches (ADR-1279), which may predate the
+// operator's row that now shadows the named one, so a sample of builtin/K flagged
+// as the row K reaches is judged by K's rules only while it still is. A flag
+// the catalog no longer bears out is cleared; one never set is never set
+// here, so a stale catalog can only make a sample judged by fewer rules.
+func confirmBareInEffect(ctx context.Context, q querier, groups []landGroup) error {
+	// Every flagged row, a group's own and its fanned ones alike, as a
+	// pointer the check can clear.
+	type flagged struct {
+		table, namespace, key string
+		flag                  *bool
+	}
+	var rows []flagged
+	add := func(ms []MetricSampleWrite, ps []PropertySampleWrite) {
+		for i := range ms {
+			if ms[i].Namespace != "" && ms[i].BareInEffect {
+				rows = append(rows, flagged{"metric_type", ms[i].Namespace, ms[i].Key, &ms[i].BareInEffect})
+			}
+		}
+		for i := range ps {
+			if ps[i].Namespace != "" && ps[i].BareInEffect {
+				rows = append(rows, flagged{"property_type", ps[i].Namespace, ps[i].Key, &ps[i].BareInEffect})
+			}
+		}
+	}
+	for gi := range groups {
+		add(groups[gi].Metrics, groups[gi].Properties)
+		if f := groups[gi].Fanned; f != nil {
+			add(f.Metrics, f.Properties)
+		}
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	type ref struct{ table, namespace string }
+	keys := map[ref][]string{}
+	for _, r := range rows {
+		k := ref{r.table, r.namespace}
+		keys[k] = append(keys[k], r.key)
+	}
+	reached := map[string]bool{}
+	for r, names := range keys {
+		res, err := q.Query(ctx, `select e.name from `+r.table+`_in_effect() e where e.namespace = $1 and e.name = any($2)`, r.namespace, names)
+		if err != nil {
+			return fmt.Errorf("storage: land batch: confirm the rows %s/%v reach: %w", r.namespace, names, err)
+		}
+		held, err := pgx.CollectRows(res, pgx.RowTo[string])
+		if err != nil {
+			return fmt.Errorf("storage: land batch: confirm the rows %s/%v reach: %w", r.namespace, names, err)
+		}
+		for _, name := range held {
+			reached[r.table+"\x00"+r.namespace+"\x00"+name] = true
+		}
+	}
+	for _, r := range rows {
+		if !reached[r.table+"\x00"+r.namespace+"\x00"+r.key] {
+			*r.flag = false
+		}
 	}
 	return nil
 }

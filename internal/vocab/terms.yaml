@@ -103,6 +103,12 @@ terms:
     schema: ComponentBody
     permission: component
     nav: /components
+  - word: dependency proposal
+    plural: dependency proposals
+    definition: A dependency between two components that discovery found evidence for, such as a component plugged into a switch port, waiting for an operator to accept or dismiss it.
+    audience: operator
+    collection: dependency-proposals
+    schema: DependencyProposalBody
   - word: component type
     plural: component types
     definition: The device class a product belongs to, such as display, projector or microphone.
@@ -242,6 +248,19 @@ terms:
         origin: ADR-2035
         replacement: catalog (the rows the fleet is typed by)
         allow: '(?i)\btransport registr(?:y|ies)\b|\bregistry (?:transports?|entry|entries)\b|\bcode registry\b|\bregistry of diagnostics\b|\bgenerated registry\b|\bgenerated from the registry\b|\b(?:env|environment|namespace|simulator|blade|pages|skills?|container|npm|package|wire|permission) registry\b|\bto a registry\b|\bregistry credential\b|\basks the registry\b|\bregistry=\{\w*registry\}|\bregistry: \{|\bregistry: \w*[Rr]egistry\b'
+  - word: namespace
+    plural: namespaces
+    definition: Whose a catalog row is, written before its key as builtin/rtt for a row Omniglass ships or local/rtt for one an admin made; a bare key reads local first, then builtin.
+    audience: admin
+    retired:
+      # The platform's namespace was og until ADR-0318's amendment (2026-12-03).
+      # The proto package path (proto/og/v1) and the og.v1 subject family are
+      # other senses of the letters and stay.
+      - word: og
+        pattern: '`og`|(?:^|[^\w./-])og/[a-z][a-z0-9-]*|\bog (?:namespace|rows?|types?)\b'
+        origin: ADR-0318
+        replacement: builtin, the platform's catalog namespace (builtin/<key>)
+        allow: '(?:^|[^\w./-])og/v1\b'
   - word: metric type
     plural: metric types
     definition: A numeric signal in the catalog, the series a sample measures, with its unit and precision.
@@ -367,6 +386,18 @@ terms:
         origin: ADR-2038
         replacement: alarm (a raised problem, held until it clears)
         allow: '(?i)\b(?:error|critical),? alert,? (?:and|or) emergency\b|\bpop-up \*alert\*'
+  - word: alarm correlation
+    plural: alarm correlations
+    definition: Reading the dependency graph to tell which alarms an upstream alarm explains, so one root alarm stands for an alarm storm.
+    audience: operator
+  - word: root alarm
+    plural: root alarms
+    definition: An alarm on an upstream component that explains the alarms of what depends on it; it pages for them.
+    audience: operator
+  - word: consequential alarm
+    plural: consequential alarms
+    definition: An alarm a root alarm explains, kept as its own alarm and grouped under the root, whose notifications are held back by design while it is one.
+    audience: operator
   - word: notification
     plural: notifications
     definition: One message about an alarm sent on one channel, such as a webhook, an email or the inbox.

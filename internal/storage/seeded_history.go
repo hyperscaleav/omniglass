@@ -177,8 +177,11 @@ func (p *PG) landOwnerHistory(ctx context.Context, tx pgx.Tx, source, cols strin
 		id    int64
 		ts    time.Time
 		value string
+		// cause is the row's cause and root together (#3102): a change of
+		// either at one value is an edge the copy keeps.
+		cause string
 	}
-	rows, err := tx.Query(ctx, fmt.Sprintf(`select id, ts, value #>> '{}' from property
+	rows, err := tx.Query(ctx, fmt.Sprintf(`select id, ts, value #>> '{}', coalesce(cause, '') || '/' || coalesce(root_alarm_id::text, '') from property
 		where %s = $1::uuid and property_type_id = (select id from property_type_in_effect() property_type where name = $2)
 		  and instance = '' and provenance = 'calculated'
 		order by id asc`, col), o.id, healthKey)
@@ -188,7 +191,7 @@ func (p *PG) landOwnerHistory(ctx context.Context, tx pgx.Tx, source, cols strin
 	var own []ownRow
 	for rows.Next() {
 		var r ownRow
-		if err := rows.Scan(&r.id, &r.ts, &r.value); err != nil {
+		if err := rows.Scan(&r.id, &r.ts, &r.value, &r.cause); err != nil {
 			rows.Close()
 			return 0, fmt.Errorf("storage: seeded health: scan %s/%s: %w", o.kind, o.id, err)
 		}
@@ -221,13 +224,14 @@ func (p *PG) landOwnerHistory(ctx context.Context, tx pgx.Tx, source, cols strin
 	// The owner's own record follows, copied whole with new ids; its first value
 	// drops when it only carries on from the seeded last one.
 	var ids []int64
+	lastCause := "/" // the seeded rows carry no cause
 	for _, r := range own {
 		ids = append(ids, r.id)
-		if r.value == last {
+		if r.value == last && r.cause == lastCause {
 			continue
 		}
 		batch.Queue(`insert into property (`+cols+`) select `+cols+` from property where id = $1`, r.id)
-		last = r.value
+		last, lastCause = r.value, r.cause
 	}
 	if len(ids) > 0 {
 		batch.Queue(`delete from property where id = any($1)`, ids)

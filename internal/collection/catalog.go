@@ -23,6 +23,11 @@ type Catalog struct {
 	metrics    map[string]storage.MetricType
 	properties map[string]storage.PropertyType
 	events     map[string]storage.EventType
+	// qualified holds, per lane, the row each (namespace, name) a sample can
+	// name resolves to (storage.ResolveNameIn), shadowed or not (#1433).
+	qualifiedMetrics    map[qualifiedName]storage.MetricType
+	qualifiedProperties map[qualifiedName]storage.PropertyType
+	qualifiedEvents     map[qualifiedName]storage.EventType
 	// collisions are names registered in more than one catalog that nothing
 	// can resolve. The catalogs are separate tables with separate uniqueness,
 	// so nothing at the schema level stops a name existing in two of them.
@@ -133,8 +138,37 @@ func NewCatalog(metricTypes []storage.MetricType, propertyTypes []storage.Proper
 			events[et.Name] = et
 		}
 	}
-	return Catalog{metrics: metrics, properties: properties, events: events, collisions: collisions, shadowed: shadowed}
+	// The row each qualified name resolves to: one holder in that namespace,
+	// across the three catalogs, as a bare name's tier resolves.
+	inNamespace := func(lane, namespace, name string) bool {
+		h, ok := storage.ResolveNameIn(namespace, holders[name])
+		return ok && h.Lane == lane
+	}
+	qm := make(map[qualifiedName]storage.MetricType, len(metricTypes))
+	qp := make(map[qualifiedName]storage.PropertyType, len(propertyTypes))
+	qe := make(map[qualifiedName]storage.EventType, len(eventTypes))
+	for _, mt := range metricTypes {
+		if inNamespace("metric", mt.Namespace, mt.Name) {
+			qm[qualifiedName{mt.Namespace, mt.Name}] = mt
+		}
+	}
+	for _, pt := range propertyTypes {
+		if inNamespace("property", pt.Namespace, pt.Name) {
+			qp[qualifiedName{pt.Namespace, pt.Name}] = pt
+		}
+	}
+	for _, et := range eventTypes {
+		if inNamespace("event", et.Namespace, et.Name) {
+			qe[qualifiedName{et.Namespace, et.Name}] = et
+		}
+	}
+	return Catalog{metrics: metrics, properties: properties, events: events,
+		qualifiedMetrics: qm, qualifiedProperties: qp, qualifiedEvents: qe,
+		collisions: collisions, shadowed: shadowed}
 }
+
+// qualifiedName is a name read in one namespace.
+type qualifiedName struct{ namespace, name string }
 
 // Collisions returns the names registered in more than one catalog that resolve
 // to nothing. Empty in a healthy install; non-empty means two operator rows (or
@@ -171,6 +205,35 @@ func (r Catalog) Event(name string) (storage.EventType, bool) {
 	return et, ok
 }
 
+// MetricIn resolves name in namespace on the metric lane (#1433): an empty
+// namespace walks the search path (Metric); a set one reads that namespace
+// only, reaching a builtin row the operator's row of the name shadows.
+func (r Catalog) MetricIn(namespace, name string) (storage.MetricType, bool) {
+	if namespace == "" {
+		return r.Metric(name)
+	}
+	mt, ok := r.qualifiedMetrics[qualifiedName{namespace, name}]
+	return mt, ok
+}
+
+// PropertyIn resolves name in namespace on the property lane, as MetricIn.
+func (r Catalog) PropertyIn(namespace, name string) (storage.PropertyType, bool) {
+	if namespace == "" {
+		return r.Property(name)
+	}
+	pt, ok := r.qualifiedProperties[qualifiedName{namespace, name}]
+	return pt, ok
+}
+
+// EventIn resolves name in namespace on the event lane, as MetricIn.
+func (r Catalog) EventIn(namespace, name string) (storage.EventType, bool) {
+	if namespace == "" {
+		return r.Event(name)
+	}
+	et, ok := r.qualifiedEvents[qualifiedName{namespace, name}]
+	return et, ok
+}
+
 // namespaceOf is a row's namespace, derived from official for a row built by
 // hand that names none.
 func namespaceOf(namespace string, official bool) string {
@@ -178,16 +241,16 @@ func namespaceOf(namespace string, official bool) string {
 	case namespace != "":
 		return namespace
 	case official:
-		return storage.NamespaceOG
+		return storage.NamespaceBuiltin
 	}
 	return storage.NamespaceLocal
 }
 
 // reachable reports whether a bare name could reach any of these holders: only
-// local and og answer one.
+// local and builtin answer one.
 func reachable(hs []storage.NameHolder) bool {
 	for _, h := range hs {
-		if h.Namespace == storage.NamespaceLocal || h.Namespace == storage.NamespaceOG {
+		if h.Namespace == storage.NamespaceLocal || h.Namespace == storage.NamespaceBuiltin {
 			return true
 		}
 	}

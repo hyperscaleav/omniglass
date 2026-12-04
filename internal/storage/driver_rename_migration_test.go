@@ -87,15 +87,19 @@ func TestDriverRenameKeepsAttachedEndpointsCollecting(t *testing.T) {
 	for _, r := range driverRenames {
 		var id string
 		if err := conn.QueryRow(ctx,
-			`update driver set name = $1 where namespace = 'og' and name = $2 returning id`, r[0], r[1]).Scan(&id); err != nil {
+			`update driver set name = $1, namespace = 'og' where namespace = 'builtin' and name = $2 returning id`, r[0], r[1]).Scan(&id); err != nil {
 			t.Fatalf("stand %s under its old name: %v", r[1], err)
 		}
 		ids[r[1]] = id
 	}
 
-	// The upgrade: the migration, then the new binary's boot seed.
+	// The upgrade: the migration, the builtin namespace rename after it, then
+	// the new binary's boot seed.
 	if _, err := conn.Exec(ctx, driverRenameUpSQL(t)); err != nil {
 		t.Fatalf("apply driver rename: %v", err)
+	}
+	if _, err := conn.Exec(ctx, builtinNamespaceUpSQL(t)); err != nil {
+		t.Fatalf("apply the builtin namespace rename: %v", err)
 	}
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatal(err)
@@ -111,7 +115,7 @@ func TestDriverRenameKeepsAttachedEndpointsCollecting(t *testing.T) {
 			t.Fatalf("driver %s survived the upgrade", old)
 		}
 		var id string
-		if err := conn.QueryRow(ctx, `select id from driver where namespace = 'og' and name = $1`, renamed).Scan(&id); err != nil {
+		if err := conn.QueryRow(ctx, `select id from driver where namespace = 'builtin' and name = $1`, renamed).Scan(&id); err != nil {
 			t.Fatalf("driver %s missing after the upgrade: %v", renamed, err)
 		}
 		if id != ids[renamed] {

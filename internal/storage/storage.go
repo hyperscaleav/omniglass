@@ -45,6 +45,11 @@ type Gateway interface {
 	// endpoint reports its result; a non-nil error means the database leg is
 	// down even if the process is up.
 	Ping(ctx context.Context) error
+	// ResolveCatalogKey turns a catalog route's {namespace}/{key} into the ref
+	// the catalog's reads take for exactly that row: its name where the search
+	// path reaches it, else its uuid (#1434). ErrCatalogKeyNotFound when the
+	// namespace holds no such row.
+	ResolveCatalogKey(ctx context.Context, table, namespace, key string) (string, error)
 	// UpsertRole installs or updates an official role by id, the boot-seed
 	// phase's write. Idempotent: re-seeding the same role is a no-op update.
 	UpsertRole(ctx context.Context, r Role) error
@@ -1102,13 +1107,23 @@ type Gateway interface {
 	DeleteIdentityBinding(ctx context.Context, actorID, conduit, key, value string, sc IdentityBindingScopes) error
 
 	// Component dependencies (#1648): an edge from a dependent to its upstream,
-	// of kind power (with the outlet), host or path. A write resolves the
+	// of kind power (with the outlet), host, path (with an optional port) or
+	// signal (with its role). A write resolves the
 	// dependent in read then update and the upstream in read; a cycle within a
 	// kind is refused. A disruptive command's hold set follows the power and
 	// host edges (ResolveHoldSet).
 	CreateComponentDependency(ctx context.Context, actorID, component string, spec ComponentDependencySpec, read, update scope.Set) (*ComponentDependency, error)
 	ListComponentDependencies(ctx context.Context, component string, read scope.Set) (*ComponentDependencyList, error)
 	DeleteComponentDependency(ctx context.Context, actorID, component, kind, upstream string, read, update scope.Set) error
+	// Dependency proposals (#2875, ADR-2875): edges a discovery source found
+	// evidence for, listed within the caller's component read on both ends and
+	// accepted or dismissed at component:update on the dependent.
+	ListDependencyProposals(ctx context.Context, f DependencyProposalFilter, read scope.Set) ([]DependencyProposal, error)
+	AcceptDependencyProposal(ctx context.Context, actorID, id string, read, update scope.Set) (*DependencyProposal, *ComponentDependency, error)
+	DismissDependencyProposal(ctx context.Context, actorID, id string, read, update scope.Set) (*DependencyProposal, error)
+	// DiscoverSwitchPorts is the server's discovery pass: every switch's
+	// tables reconciled into its open proposals.
+	DiscoverSwitchPorts(ctx context.Context, now time.Time) (DependencyDiscovery, error)
 
 	// The slot tier: a system's slots resolve from its standard (inherited) and its
 	// own ad-hoc declarations; assignment refuses a component whose product's
@@ -1509,7 +1524,7 @@ func WithQueryTracer(tracer pgx.QueryTracer) Option {
 // the pool-derived default (the pgblobs store) is filled in afterwards only
 // where WithBlobStore left none.
 func NewPG(ctx context.Context, dsn string, opts ...Option) (*PG, error) {
-	p := &PG{tail: tail.New(tailCommits, tailBytes)}
+	p := &PG{tail: tail.New(tailCommits, tailBytes, tail.MaxAge(tailMaxAge))}
 	for _, opt := range opts {
 		opt(p)
 	}
@@ -1655,7 +1670,15 @@ func pgParseReason(err error) string {
 // watch to resume through, and tailBytes the most their rows may hold (a
 // burst of long log lines fills it before the commit count does); a cursor
 // older than the ring re-reads history.
+//
+// tailMaxAge is the resume window (#2873): how long a commit is held for a
+// stream that dropped to come back to. The console's hub reconnects in at
+// most 30 s of backoff and a watch re-opens at once when its 15 minute
+// lifetime ends, so two minutes carries a stream through a few failed
+// attempts or a server's proxy restart; a tab hidden for longer closes its
+// stream and re-reads history on return, as it does past any ring.
 const (
 	tailCommits = 4096
 	tailBytes   = 64 << 20
+	tailMaxAge  = 2 * time.Minute
 )

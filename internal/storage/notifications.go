@@ -85,6 +85,10 @@ type Notification struct {
 	SentAt        *time.Time
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
+	// The root of a row suppressed as a consequence (#3100): read through
+	// the alarm at read time, never stored on the row, so a reader's scope
+	// decides whether it is named (the API scrubs it). Empty otherwise.
+	RootAlarmID, RootComponentID, RootComponentName, RootMessage string
 }
 
 // Notification sentinels.
@@ -99,7 +103,13 @@ var (
 const notificationCols = `n.id::text, n.alarm_id::text, n.component_id::text, coalesce((select c.name from component c where c.id = n.component_id), ''),
 	n.transition, n.rule_name, n.type_name, n.target_name, n.channel, n.recipient_name is not null, coalesce(n.recipient_name, ''),
 	coalesce(n.recipient_user_id::text, ''), n.read_at, n.subject, n.text, n.status, n.attempts,
-	case when n.status = 'queued' then n.next_attempt_at end, n.last_status, coalesce(n.last_error, ''), n.sent_at, n.created_at, n.updated_at`
+	case when n.status = 'queued' then n.next_attempt_at end, n.last_status, coalesce(n.last_error, ''), n.sent_at, n.created_at, n.updated_at,
+	coalesce(nr.id::text, ''), coalesce(nr.component_id::text, ''), coalesce((select c.name from component c where c.id = nr.component_id), ''), coalesce(nr.message, '')`
+
+// notificationRootJoin joins a row suppressed as a consequence to its alarm's
+// root (#3100), aliased nr; every read of notificationCols carries it.
+const notificationRootJoin = ` left join lateral (select r.id, r.component_id, r.message from alarm na join alarm r on r.id = na.root_alarm_id
+		where na.id = n.alarm_id and n.status = 'suppressed' and n.last_error = '` + ConsequenceSuppressed + `') nr on true`
 
 // RecipientView is who may see a person-addressed row's recipient (#1341,
 // decision 5): the recipient themselves (Self, their user uuid) and a
@@ -132,7 +142,8 @@ func scanNotification(row pgx.Row) (*Notification, error) {
 	var n Notification
 	if err := row.Scan(&n.ID, &n.AlarmID, &n.ComponentID, &n.ComponentName, &n.Transition, &n.Rule, &n.Type, &n.Target,
 		&n.Channel, &n.Personal, &n.Recipient, &n.RecipientID, &n.ReadAt,
-		&n.Subject, &n.Text, &n.Status, &n.Attempts, &n.NextAttemptAt, &n.LastStatus, &n.LastError, &n.SentAt, &n.CreatedAt, &n.UpdatedAt); err != nil {
+		&n.Subject, &n.Text, &n.Status, &n.Attempts, &n.NextAttemptAt, &n.LastStatus, &n.LastError, &n.SentAt, &n.CreatedAt, &n.UpdatedAt,
+		&n.RootAlarmID, &n.RootComponentID, &n.RootComponentName, &n.RootMessage); err != nil {
 		return nil, err
 	}
 	return &n, nil
@@ -292,6 +303,15 @@ func (p *PG) queueNotifications(ctx context.Context, tx pgx.Tx, componentID, ala
 		reason, err := alarmSnooze(ctx, tx, alarmID, true)
 		if err != nil {
 			return err
+		}
+		// A consequence of an upstream's outage (#3100, ADR-2895) is
+		// suppressed the same way, with a neutral reason (the root is named
+		// at read time, within the reader's scope): its raise, and the clear
+		// of a raise that was never announced.
+		if reason == "" {
+			if reason, err = consequenceSuppression(ctx, tx, alarmID, transition); err != nil {
+				return err
+			}
 		}
 		for i := range fires {
 			if reason != "" && fires[i].status == NotificationQueued {
@@ -467,7 +487,7 @@ func rulesOn(ctx context.Context, q querier, transition string) ([]queuedRule, e
 	rows, err := q.Query(ctx, `
 		with lockable_rule as (
 			select r.id from action_rule r
-			join notification_type t on t.id = coalesce(r.notification_type_id, (select id from notification_type where namespace = 'og' and name = $2))
+			join notification_type t on t.id = coalesce(r.notification_type_id, (select id from notification_type where namespace = 'builtin' and name = $2))
 			where r.enabled and $1 = any(r.on_transitions)
 			for key share of r, t skip locked
 		), lockable_target as (
@@ -481,7 +501,7 @@ func rulesOn(ctx context.Context, q querier, transition string) ([]queuedRule, e
 			coalesce(array_agg(nt.kind order by nt.name) filter (where nt.id is not null), '{}'),
 			coalesce(r.owner_user_id::text, ''), coalesce(oh.username, ''), r.channels, r.opt_out_allowed
 		from action_rule r
-		join notification_type t on t.id = coalesce(r.notification_type_id, (select id from notification_type where namespace = 'og' and name = $2))
+		join notification_type t on t.id = coalesce(r.notification_type_id, (select id from notification_type where namespace = 'builtin' and name = $2))
 		left join action_rule_target art on art.rule_id = r.id
 		left join notification_target nt on nt.id = art.target_id and nt.enabled and nt.id in (select id from lockable_target)
 		left join users op on op.id = r.owner_user_id
@@ -598,6 +618,29 @@ func (p *PG) DeliverNext(ctx context.Context, send SendFunc) (bool, error) {
 	if err != nil {
 		return true, err
 	}
+	// A raise queued before its upstream's outage committed (two raises
+	// racing, #3100) is judged again here, the alarm marked, and the row
+	// suppressed as a consequence rather than sent.
+	if suppressed == "" {
+		if ns.Transition == TransitionRaised {
+			root, err := correlateAlarmTx(ctx, tx, ns.AlarmID, componentID)
+			if err != nil {
+				return true, err
+			}
+			// Its cause moved: marked for the sweep's recompute, not
+			// recomputed under the notification's row lock (#3102).
+			if root != "" {
+				if err := markHealthDue(ctx, tx, map[string]bool{componentID: true}); err != nil {
+					return true, err
+				}
+			}
+		}
+		// A clear is judged again too: its raise, queued ahead of it when
+		// the clear was written, may have been suppressed since.
+		if suppressed, err = consequenceSuppression(ctx, tx, ns.AlarmID, ns.Transition); err != nil {
+			return true, err
+		}
+	}
 	if suppressed != "" {
 		if _, err := tx.Exec(ctx, `update notification set status = 'suppressed', last_error = $2, updated_at = now() where id = $1`,
 			ns.ID, suppressed); err != nil {
@@ -709,7 +752,7 @@ func (p *PG) ListNotifications(ctx context.Context, f NotificationFilter, read s
 	args := append(rf.Args, nullIfEmpty(f.AlarmID), nullIfEmpty(f.Target), nullIfEmpty(f.Status), limit)
 	n := len(rf.Args)
 	ph := func(i int) string { return "$" + strconv.Itoa(n+i) }
-	rows, err := p.pool.Query(ctx, rf.With+`select `+notificationCols+` from notification n
+	rows, err := p.pool.Query(ctx, rf.With+`select `+notificationCols+` from notification n`+notificationRootJoin+`
 		where `+rf.Pred("n.component_id")+`
 		  and (`+ph(1)+`::uuid is null or n.alarm_id = `+ph(1)+`::uuid)
 		  and (`+ph(2)+`::text is null or n.target_name = `+ph(2)+`)
@@ -752,7 +795,7 @@ func getNotification(ctx context.Context, q querier, id string, read scope.Set, 
 		lock = " for update of n"
 	}
 	args := append([]any{id}, rf.Args...)
-	x, err := scanNotification(q.QueryRow(ctx, rf.With+`select `+notificationCols+` from notification n
+	x, err := scanNotification(q.QueryRow(ctx, rf.With+`select `+notificationCols+` from notification n`+notificationRootJoin+`
 		where n.id = $1::uuid and `+rf.Pred("n.component_id")+lock, args...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotificationNotFound
@@ -850,7 +893,7 @@ func (p *PG) ListInbox(ctx context.Context, userID string, f InboxFilter, read s
 	rf := newReadFilter(componentTable, read, 2)
 	args := append([]any{userID}, rf.Args...)
 	n := len(args)
-	rows, err := p.pool.Query(ctx, rf.With+`select `+notificationCols+` from notification n
+	rows, err := p.pool.Query(ctx, rf.With+`select `+notificationCols+` from notification n`+notificationRootJoin+`
 		where `+inboxPred(rf)+` and (not $`+strconv.Itoa(n+1)+`::boolean or n.read_at is null)
 		order by n.created_at desc, n.id desc limit $`+strconv.Itoa(n+2), append(args, f.Unread, limit)...)
 	if err != nil {

@@ -205,8 +205,65 @@ func TestDependencyMarkersOverHTTP(t *testing.T) {
 	}
 	// The cleared marker is omitted on the wire, so decode into a fresh value.
 	ct.PowerOutletParam = ""
-	json.Unmarshal(f.c.do(f.owner, http.MethodPatch, "/command-types/outlet-cycle", map[string]any{"power_outlet_param": ""}, http.StatusOK), &ct)
+	json.Unmarshal(f.c.do(f.owner, http.MethodPatch, "/command-types/local/outlet-cycle", map[string]any{"power_outlet_param": ""}, http.StatusOK), &ct)
 	if ct.PowerOutletParam != "" {
 		t.Fatalf("command type patch = %+v, want the marker cleared", ct)
 	}
+}
+
+// A signal edge (#3099, ADR-2895) says the dependent's function depends on
+// the upstream: a decoder on a video server, a speaker on an amplifier. It
+// carries a role (media, audio or control) and nothing else; the role is
+// required on it and refused on every other kind, and it lists with its role
+// on both ends. One pair may carry it beside a path edge.
+func TestComponentDependencySignalCarriesRoleOverHTTP(t *testing.T) {
+	t.Parallel()
+	f := newDependencyE2E(t)
+	post := func(component string, body map[string]any, want int) []byte {
+		t.Helper()
+		st, raw := f.c.send(f.owner, http.MethodPost, "/components/"+component+"/dependencies", body)
+		if st != want {
+			t.Fatalf("post %s %v = %d %s, want %d", component, body, st, raw, want)
+		}
+		return raw
+	}
+	signal := func(upstream, role string) map[string]any {
+		b := depBody(upstream, "signal", "")
+		if role != "" {
+			b["role"] = role
+		}
+		return b
+	}
+	var d struct {
+		dependencyWire
+		Role string `json:"role"`
+	}
+	if err := json.Unmarshal(post("panel-1", signal("codec-1", "control"), http.StatusCreated), &d); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if d.Kind != "signal" || d.Role != "control" || d.Upstream != "codec-1" {
+		t.Fatalf("create = %+v, want panel-1 on codec-1 by signal, role control", d)
+	}
+	post("panel-1", depBody("codec-1", "path", ""), http.StatusCreated)
+	if raw := post("codec-1", signal("pdu-1", ""), http.StatusUnprocessableEntity); !strings.Contains(string(raw), "role") {
+		t.Errorf("signal with no role = %s, want a 422 naming the role", raw)
+	}
+	post("codec-1", signal("pdu-1", "video"), http.StatusUnprocessableEntity)
+	host := depBody("pdu-1", "host", "")
+	host["role"] = "media"
+	if raw := post("codec-1", host, http.StatusUnprocessableEntity); !strings.Contains(string(raw), "role") {
+		t.Errorf("host with a role = %s, want a 422 naming the role", raw)
+	}
+	var l struct {
+		Dependents []struct {
+			Component, Kind, Role string
+		} `json:"dependents"`
+	}
+	if err := json.Unmarshal(f.c.do(f.owner, http.MethodGet, "/components/codec-1/dependencies", nil, http.StatusOK), &l); err != nil {
+		t.Fatalf("decode list: %v", err)
+	}
+	if len(l.Dependents) != 2 || l.Dependents[1].Kind != "signal" || l.Dependents[1].Role != "control" {
+		t.Fatalf("codec dependents = %+v, want panel-1 by path then by signal (control)", l.Dependents)
+	}
+	f.c.do(f.owner, http.MethodDelete, "/components/panel-1/dependencies/signal/codec-1", nil, http.StatusNoContent)
 }

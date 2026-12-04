@@ -31,6 +31,8 @@ import { describeError } from "../lib/format";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
 import { confirmDelete } from "../lib/confirm";
 import { confirmAction } from "../lib/confirm";
+import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
+import CatalogKey from "../components/CatalogKey";
 
 // Location types (Catalog > Locations): the location classifier catalog (campus, building, floor, room,
 // and your own) on the FlatList surface. The shipped rows are OFFICIAL and the
@@ -109,13 +111,14 @@ export default function LocationTypes() {
         loading: () => types.isPending,
         error: () => types.error,
         filterKeys: [
-          { key: "name", type: "string", hint: "substring", get: (r) => `${entityLabel(r)} ${r.name}`, values: () => [] },
+          { key: "name", type: "string", hint: "substring", get: (r) => `${entityLabel(r)} ${catalogAddress(r)}`, values: () => [] },
           { key: "official", type: "string", hint: "exact", get: (r) => catalogOrigin(r), values: () => ["shipped", "yours", "overridden"] },
         ],
         filterPlaceholder: "filter location types by name…",
         columns,
         empty: "No location types.",
-        rowId: (r) => r.name,
+        rowId: (r) => catalogAddress(r),
+        rowFind: findCatalogRow,
         blades: { registry: { location_type: locationTypeBlade }, rootKind: "location_type" },
         create: canCreate()
           ? { label: "New location type", can: canCreate, body: (ctx) => <CreateLocationTypeForm onCreated={ctx.select} /> }
@@ -137,7 +140,7 @@ export const locationTypeBlade: BladeDef = {
 // from the cached catalog query.
 function useLocationTypeRow(id: string): () => LocationType | undefined {
   const types = useQuery(() => ({ queryKey: LOCATION_TYPES_KEY, queryFn: listLocationTypes }));
-  return () => (types.data ?? []).find((r) => r.name === id);
+  return () => findCatalogRow(types.data, id);
 }
 
 function LocationTypeBladeTitle(p: { id: string }): JSX.Element {
@@ -202,7 +205,7 @@ function LocationTypeBladeBody(p: { id: string }): JSX.Element {
     if (!(await confirmDelete({ kind: "location type", name: r.name }))) return;
     setErr(null);
     try {
-      await deleteLocationType(r.name);
+      await deleteLocationType(r);
       blades.close();
       await qc.invalidateQueries({ queryKey: LOCATION_TYPES_KEY });
     } catch (e) {
@@ -218,7 +221,7 @@ function LocationTypeBladeBody(p: { id: string }): JSX.Element {
     if (!(await confirmAction({ title: `Discard your changes to "${r.name}"?`, body: "It goes back to the shipped values.", confirmLabel: "Discard changes", tone: "danger" }))) return;
     setErr(null);
     try {
-      await restoreLocationType(r.name);
+      await restoreLocationType(r);
       await qc.invalidateQueries({ queryKey: LOCATION_TYPES_KEY });
       edit.reseed();
     } catch (e) {
@@ -251,7 +254,7 @@ function LocationTypeBladeBody(p: { id: string }): JSX.Element {
       body.update_mask = [...LOCATION_TYPE_PATCH_FIELDS];
     }
     try {
-      await updateLocationType(r.name, body);
+      await updateLocationType(r, body);
       await qc.invalidateQueries({ queryKey: LOCATION_TYPES_KEY });
     } catch (e) {
       setErr(describeError(e));
@@ -295,6 +298,7 @@ function LocationTypeBladeBody(p: { id: string }): JSX.Element {
             <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
           </Show>
           <div class="grid grid-cols-2 gap-3 text-sm">
+            <KVStacked bind="name" value={<CatalogKey namespace={r().namespace} name={r().name} />} />
             <KVStacked label="Origin" value={originBadge(r())} />
             <KVStacked label="Id" value={<span class="font-data text-xs text-muted">{r().id}</span>} />
           </div>
@@ -362,8 +366,8 @@ function LocationTypeBladeBody(p: { id: string }): JSX.Element {
               is the operator's, and the gateway writes them on a shipped type on
               purpose (#703). A standard's and a product's contracts do ship, so
               those pages still pass their own official flag. */}
-          <ContractEditor classifier="location-type" id={r().name} official={false} />
-          <ContractEditor classifier="location-type" lane="metric" id={r().name} official={false} />
+          <ContractEditor classifier="location-type" namespace={r().namespace} id={r().name} official={false} />
+          <ContractEditor classifier="location-type" lane="metric" namespace={r().namespace} id={r().name} official={false} />
         </div>
       )}
     </Show>

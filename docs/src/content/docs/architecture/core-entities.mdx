@@ -102,7 +102,7 @@ settles the model:
 ## The catalogs that classify the fleet
 
 A **catalog** row is something the fleet is typed by. Every catalog shares one pattern: shipped rows
-(`official`, namespace `og`) that the boot seed writes and a release may improve, beside an
+(`official`, namespace `builtin`) that the boot seed writes and a release may improve, beside an
 admin's own rows (namespace `local`). The classifiers are:
 
 | Classifies | Catalog | Nests | Admin page |
@@ -260,7 +260,7 @@ Shipped content comes in two kinds, never conflated:
 - **Canonical vocabulary** (the metric, property, event and command type catalogs, and the
   classification catalogs `vendor`, `driver`, `component_type`, `product`, `system_type` and
   `location_type`) is the shared namespace a driver maps onto, identical install to install. The
-  boot seed writes it with an authoritative upsert on every start, as `og` rows an operator never
+  boot seed writes it with an authoritative upsert on every start, as `builtin` rows an operator never
   writes
   ([ADR-0106](/architecture/decisions/#adr-0106-a-location-type-is-platform-owned-and-a-nullable-object-clears-under-the-mask)).
 
@@ -273,8 +273,8 @@ The edit stores the admin's version of the row's mutable facts in `catalog_shado
 shipped row's uuid, and every read resolves the shadow over it. The shipped row is never written, so
 the next release can still improve it, and `:restoreDefaults` (on component types and location
 types) discards the shadow. **BREAKING (#2916):** each type's `:restore` is a deprecated alias of its
-`:restoreDefaults` (`POST /component-types/{id}:restoreDefaults`, `POST
-/location-types/{id}:restoreDefaults`), the name `/settings` uses for the same undo; it still works,
+`:restoreDefaults` (`POST /component-types/{namespace}/{id}:restoreDefaults`, `POST
+/location-types/{namespace}/{id}:restoreDefaults`), the name `/settings` uses for the same undo; it still works,
 and a later release retires it. A fork restates facts, never structure: the uuid, name, `official` flag and
 parent stay shipped, so foreign keys, tree walks and URLs keep naming the same row. The console
 reads three origins: official, custom, and overridden.
@@ -328,20 +328,75 @@ the dependent to its upstream, of one kind.
 |---|---|---|
 | `power` | fed from the named `outlet` of the upstream | a power command on that outlet holds the dependent |
 | `host` | hosted by the upstream (a panel paired to a codec, a card in a chassis) | a reboot of the upstream holds the dependent too |
-| `path` | reached through the upstream (a peripheral behind a gateway) | while the upstream's gates are closed, the dependent's in-band endpoints hold too ([outposts](/architecture/outposts/#implicit-reachability)) |
+| `path` | reached through the upstream (a peripheral behind a gateway, a device plugged into a network switch, optionally at a named `port`) | while the upstream's gates are closed, the dependent's in-band endpoints hold too ([outposts](/architecture/outposts/#implicit-reachability)); a `port` the upstream reports down explains the dependent being dark |
+| `signal` | its function depends on the upstream, with a `role` saying what flows: `media` (a decoder on a video server or encoder), `audio` (a speaker on an amplifier and a DSP) or `control` (a touch panel on a control processor) | nothing: the dependent stays reachable and polled, and its "no signal" is worth seeing |
 
-A `power` edge names its outlet and no other kind does; a component never depends on itself; an
-edge that would close a cycle within its kind is refused; deleting either end deletes the edge.
+A `power` edge names its outlet and no other kind does; a `path` edge may name the upstream's
+`port` (#2875) and no other kind does; a `signal` edge names its `role` and no other kind does
+(#3099); one pair may carry several kinds (a decoder's switch is both its management path and its
+stream's transport); a component never depends on itself; an edge that would close
+a cycle within its kind is refused; deleting either end deletes the edge.
 Recording one costs `component:update` on the dependent and `component:read` on the upstream. The
 edges feed a disruptive command's [hold set](/architecture/commands/#the-hold-set-follows-dependency-edges).
 
 ```bash
 omniglass component dependency create codec-1 --upstream pdu-1 --kind power --outlet 3
+omniglass component dependency create camera-1 --upstream switch-1 --kind path --port ge2
+omniglass component dependency create decoder-1 --upstream video-server-1 --kind signal --role media
 omniglass component dependency list codec-1
 omniglass component dependency delete codec-1 power pdu-1
 ```
 
-<SchemaTable table="component_dependency" notes={{ component_id: 'The dependent', upstream_id: 'What it depends on', outlet: 'The upstream outlet that feeds it; power edges only' }} />
+A switch port is named the way the switch's port table names it (its ifName, `ge2`), the same word
+its `link-state[ge2]` instance carries ([instances](/architecture/properties/)). So a port is to a
+switch what an outlet is to a PDU: the list of a component's dependencies reads each named port's
+link as the switch last reported it (`port_state`: `up`, `down`, or `unknown` while the switch
+reports none), and a port that is down explains the component plugged into it being dark, the way an
+outlet switched off does. It holds nothing on its own: a down port is an explanation, and the path
+edge's hold still follows the switch's own gate.
+
+Every kind, `signal` included, also says whose outage explains whose alarms: an alarm on a
+component whose upstream is in outage, along any edge and transitively, is a consequence of that
+outage ([ADR-2895](/architecture/decisions/#adr-2895-a-parents-outage-explains-its-dependents-alarms-along-every-kind-of-dependency)).
+A `signal` edge exists for that alone: the role words the explanation, and every role behaves the same.
+
+<SchemaTable table="component_dependency" notes={{ component_id: 'The dependent', upstream_id: 'What it depends on', outlet: 'The upstream outlet that feeds it; power edges only', port: "The upstream's port it is plugged into; path edges only, optional", signal: 'What flows from the upstream, the edge\'s role (media, audio or control); signal edges only, required there' }} />
+
+### Proposed dependencies: discovery proposes, an operator decides
+
+A switch already knows what is plugged into each of its ports, so Omniglass reads that and proposes
+the edges rather than asking an operator to type them ([ADR-2875](/architecture/decisions/#adr-2875-a-switch-port-is-a-path-dependency-and-discovery-proposes-edges-an-operator-decides)).
+The switch's driver reads two tables as instance tables: LLDP-MIB's `lldpRemTable` (each port's
+neighbor in its own words: its system name and its chassis ID, usually its MAC address) and
+Q-BRIDGE-MIB's `dot1qTpFdbTable` (each MAC address the switch learned, and the port it learned it on).
+Once a minute the server pairs their live rows with the components they name, by a component's name,
+the `hostname` it reports or the `mac-address` it reports, and proposes "this component depends on
+this switch, at this port" with the entries that say so as its evidence.
+
+The two tables prove different things. An LLDP row is the neighbor itself, one hop away. A learned
+address only says frames from it arrive on that port, which on an uplink is true of everything
+beyond it, so an address proposes only on a port where one known component is learned and whose LLDP
+neighbor, if it names a known component, is that component. Where LLDP and the forwarding table disagree, LLDP names
+the port and the other entry stays in the evidence with its own port, for the operator to see. A
+component found on two ports, or a neighbor that names two components, is not proposed.
+
+A proposal is never applied on its own. Accepting one records its edge, or moves the declared edge of
+that kind between the same two components onto the proposed port; dismissing one turns it down, and
+that exact edge is not proposed again. When the tables change (the camera moved to another port), the
+change is a new proposal, never a silent rewrite of the declared edge, and an open proposal the
+tables no longer support is withdrawn. Declaring an edge by hand withdraws the open proposal of
+exactly that edge at once, in the same transaction. A proposal is listed only to a caller who reads both its ends
+(`component:read`), and deciding it costs `component:update` on the dependent, as recording its edge
+does. The shape is the edge's own, so another source (routing data proposing a signal edge, #2895)
+proposes through the same table.
+
+```bash
+omniglass dependency-proposal list --state open
+omniglass dependency-proposal accept <id>
+omniglass dependency-proposal dismiss <id>
+```
+
+<SchemaTable table="dependency_proposal" notes={{ component_id: 'The dependent it would record', upstream_id: 'The upstream it would depend on (the switch)', source: 'What proposed it: switch-tables', evidence: 'The table entries behind it, each with the port it names', state: 'open, accepted or dismissed' }} />
 
 ## Ownership: the exclusive-arc
 

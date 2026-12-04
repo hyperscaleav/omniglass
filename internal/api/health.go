@@ -94,6 +94,9 @@ type healthAlarmBody struct {
 	// (#2448). Independent of acknowledged and cleared.
 	SnoozedUntil *time.Time `json:"snoozed_until,omitempty" doc:"Until when the alarm (by component and dedup_key) is snoozed: its notifications are written suppressed until then. Null while it is not snoozed. Independent of acknowledged and cleared_at"`
 	SnoozedBy    string     `json:"snoozed_by,omitempty" doc:"Who snoozed the alarm, by name; empty while it is not snoozed, or once that user has been purged (the audit log keeps the name)"`
+	// Dependency correlation (#3100), as the alarm list carries it.
+	Consequential bool           `json:"consequential,omitempty" doc:"Whether an upstream's outage explains this alarm: it is a consequence of root_alarm. False for a root"`
+	RootAlarm     *alarmRootBody `json:"root_alarm,omitempty" doc:"The root alarm this one is a consequence of; absent for a root, and when the root's component is outside the caller's component:read"`
 }
 
 type healthSlotBody struct {
@@ -155,6 +158,9 @@ type healthSystemBody struct {
 type healthTransitionBody struct {
 	TS     time.Time `json:"ts"`
 	Health string    `json:"health"`
+	// The cause recorded with the edge (#3102, ADR-2895).
+	Cause     string         `json:"cause,omitempty" enum:"own,impacted" doc:"Why the health was what it was from this edge: impacted when every alarm pulling the owner down was a consequence of an upstream outage, own otherwise. Absent on a healthy edge and on one recorded before causes were"`
+	RootAlarm *alarmRootBody `json:"root_alarm,omitempty" doc:"The earliest root alarm the owner sat under from this edge, impacted or mixed; absent for none, and when its component is outside the caller's component:read"`
 }
 
 type fleetHealthOutput struct {
@@ -169,6 +175,8 @@ type fleetHealthOutput struct {
 		Transitions     []healthTransitionBody `json:"transitions" doc:"The recorded edges over the window, oldest first: one entry per change, never a sample"`
 		CarriedIn       string                 `json:"carried_in,omitempty" doc:"The health in force when the range opened: the last recorded edge before its start, whether the caller bounded the start (an explicit since, or the one derived from until) or the default window opened it. Absent when nothing was recorded before it. A timeline draws the stretch before the first transition from it, and uptime counts that stretch as it"`
 		FirstRecordedAt *time.Time             `json:"first_recorded_at,omitempty" doc:"When this owner's health was first recorded; absent if never. How long it has been watched, whatever the range"`
+		Cause           string                 `json:"cause,omitempty" enum:"own,impacted" doc:"Why the health is what it is: impacted when every alarm pulling the owner down is a consequence of an upstream outage (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102)"`
+		RootAlarm       *alarmRootBody         `json:"root_alarm,omitempty" doc:"The earliest root alarm the owner sits under, impacted or mixed: the alarm whose outage explains it. Absent for none, and when its component is outside the caller's component:read (cause still says impacted)"`
 	}
 }
 
@@ -195,11 +203,45 @@ func toHealthOutput(rep *storage.HealthReport) *fleetHealthOutput {
 	for _, s := range rep.Systems {
 		out.Body.Systems = append(out.Body.Systems, healthSystemBody{ID: s.ID, Name: s.Name, Path: s.Path, Label: s.Label, Location: s.Location, Health: s.Verdict})
 	}
+	out.Body.Cause = rep.Cause
+	out.Body.RootAlarm = healthRootOf(rep.RootAlarmID, rep.RootComponentID, rep.RootComponentName)
 	out.Body.Transitions = make([]healthTransitionBody, 0, len(rep.Transitions))
 	for _, t := range rep.Transitions {
-		out.Body.Transitions = append(out.Body.Transitions, healthTransitionBody{TS: t.TS, Health: t.Value})
+		out.Body.Transitions = append(out.Body.Transitions, healthTransitionBody{TS: t.TS, Health: t.Value, Cause: t.Cause,
+			RootAlarm: healthRootOf(t.RootAlarmID, t.RootComponentID, t.RootComponentName)})
 	}
 	return out
+}
+
+func healthRootOf(id, componentID, component string) *alarmRootBody {
+	if id == "" || componentID == "" {
+		return nil
+	}
+	return &alarmRootBody{ID: id, Component: component, ComponentID: componentID}
+}
+
+// healthOut is a health report's body with every root it names scrubbed to
+// the caller's component:read (#3102, the rule scrubRoots holds).
+func (a *authenticator) healthOut(ctx context.Context, gw storage.Gateway, rep *storage.HealthReport) (*fleetHealthOutput, error) {
+	out := toHealthOutput(rep)
+	roots := []**alarmRootBody{&out.Body.RootAlarm}
+	for i := range out.Body.Transitions {
+		roots = append(roots, &out.Body.Transitions[i].RootAlarm)
+	}
+	for i := range out.Body.Members {
+		for j := range out.Body.Members[i].Alarms {
+			roots = append(roots, &out.Body.Members[i].Alarms[j].RootAlarm)
+		}
+	}
+	for i := range out.Body.Slots {
+		for j := range out.Body.Slots[i].Alarms {
+			roots = append(roots, &out.Body.Slots[i].Alarms[j].RootAlarm)
+		}
+	}
+	if err := a.scrubRootRefs(ctx, gw, roots); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func toHealthSlotBody(r *storage.HealthSlot) healthSlotBody {
@@ -242,6 +284,8 @@ func toHealthAlarmBodies(alarms []storage.Alarm) []healthAlarmBody {
 			Acknowledged:   a.Acknowledged(),
 			SnoozedUntil:   a.SnoozedUntil,
 			SnoozedBy:      a.SnoozedBy,
+			Consequential:  a.Consequential(),
+			RootAlarm:      rootBodyOf(a),
 		})
 	}
 	return out
@@ -292,7 +336,7 @@ func registerHealthRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err != nil {
 			return nil, mapSystemErr(err)
 		}
-		return toHealthOutput(rep), nil
+		return a.healthOut(ctx, gw, rep)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -330,7 +374,7 @@ func registerHealthRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err != nil {
 			return nil, mapLocationErr(err)
 		}
-		return toHealthOutput(rep), nil
+		return a.healthOut(ctx, gw, rep)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -349,6 +393,6 @@ func registerHealthRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err != nil {
 			return nil, mapComponentErr(err)
 		}
-		return toHealthOutput(rep), nil
+		return a.healthOut(ctx, gw, rep)
 	})
 }

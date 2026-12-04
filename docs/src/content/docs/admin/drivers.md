@@ -246,6 +246,19 @@ must declare it, or the save is refused naming the poll; other polls may omit it
 **Instance**. It is one lowercase word of at most 20 letters (`port`, `outlet`, `channel`). For example, the shipped
 `gantry-poe-snmp` declares `row: port` on its `ports` poll.
 
+A table with no name column is named by its index, and that index can carry meaning. The shipped
+`gantry-poe-snmp` also reads what is plugged into the switch (#2875): its `neighbors` poll walks
+LLDP-MIB's `lldpRemTable` (`row: neighbor`; `lldp-neighbor-name`, `lldp-neighbor-chassis-id` and
+`lldp-neighbor-port-id` at rows like `0.3.1`, the neighbor on local port 3), and its `forwarding` poll
+walks Q-BRIDGE-MIB's `dot1qTpFdbTable` (`row: address`; `fdb-port` at rows like `1.2.0.0.0.0.1`, the
+filtering database then the address's six octets). Its `ports` poll reads each port's ifIndex as
+`port-index`, the number the simulated switch's two tables name a port by. The server reads these
+keys to [propose which component depends on which port](/architecture/core-entities/#proposed-dependencies-discovery-proposes-an-operator-decides).
+It reads LLDP's local port and the forwarding table's port as that ifIndex, which holds for the Gantry
+line and many switches but not all: one whose bridge port numbers or LLDP port numbers differ from
+its ifIndex needs dot1dBasePortIfIndex and lldpLocPortTable read too, which no shipped driver does
+yet; until then its proposals name the bare port number, which reads no link.
+
 ## Check, preview, and run a poll now
 
 Three commands take the guesswork out of writing a spec, each a route an agent can call as an

@@ -71,6 +71,19 @@ type Alarm struct {
 	// row, nil otherwise. A held alarm is never resolved by the absence; it
 	// clears when the instance ends, with that reason.
 	InstanceMissingSince *time.Time
+	// RootAlarmID names the root alarm this one is a consequence of (#3100,
+	// ADR-2895): an upstream's outage explains it. "" for a root. The root's
+	// component, message and times ride beside it, read through the root.
+	RootAlarmID       string
+	RootComponentID   string
+	RootComponentName string
+	RootMessage       string
+	RootRaisedAt      *time.Time
+	RootClearedAt     *time.Time
+	// PromotedAt is when a consequence became a root of its own (#3101): its
+	// root cleared and it was still failing once its rule's fire sustain had
+	// run since. RootAlarmID stays, as history. nil otherwise.
+	PromotedAt *time.Time
 	// LocationName, LocationPath and Systems are the fleet queue's context
 	// (#2333), read by ListFleetAlarms alone and zero on every other read: the
 	// room the component's plane root sits in (its name and its ancestor chain,
@@ -91,6 +104,10 @@ func (a Alarm) Active() bool { return a.ClearedAt == nil }
 // Acknowledged reports whether somebody has recorded that they have seen this
 // alarm. It says nothing about whether the alarm is still raised.
 func (a Alarm) Acknowledged() bool { return a.AcknowledgedAt != nil }
+
+// Consequential reports whether an upstream's outage explains the alarm: it
+// names a root alarm (#3100).
+func (a Alarm) Consequential() bool { return a.RootAlarmID != "" && a.PromotedAt == nil }
 
 // Snoozed reports whether the alarm is snoozed.
 func (a Alarm) Snoozed() bool { return a.SnoozedUntil != nil }
@@ -201,7 +218,18 @@ var alarmCols = `a.id, a.component_id, (select c.name from component c where c.i
 	(select r.name from event_rule r where r.id = a.raised_by_rule_id),
 	a.acknowledged_at, ` + userIdentCols("a.acknowledged_by") + `,
 	` + snoozeOf("snoozed_until") + `, ` + userIdentCols(snoozeOf("snoozed_by")) + `,
-	` + alarmHeldSinceSQL()
+	` + alarmHeldSinceSQL() + `,
+	coalesce(a.root_alarm_id::text, ''), ` + rootCol("r.component_id::text") + `,
+	` + rootCol("(select c.name from component c where c.id = r.component_id)") + `, ` + rootCol("r.message") + `,
+	(select r.raised_at from alarm r where r.id = a.root_alarm_id), (select r.cleared_at from alarm r where r.id = a.root_alarm_id),
+	a.promoted_at`
+
+// rootCol reads one text column of the alarm's root (#3100) as a scalar
+// subquery, ” with no root, so it rides UPDATE ... RETURNING as the snooze
+// does.
+func rootCol(col string) string {
+	return "coalesce((select " + col + " from alarm r where r.id = a.root_alarm_id), '')"
+}
 
 // snoozeOf reads one column of the snooze in force on the alarm's dedup key
 // (#1318): a scalar subquery on the primary key, so it rides the UPDATE ...
@@ -222,7 +250,8 @@ func scanAlarmWith(row pgx.Row, extra ...any) (*Alarm, error) {
 	var snzUsername, snzServiceName, snzOutpostName *string
 	dest := append([]any{&a.ID, &a.ComponentID, &a.ComponentName, &a.Severity, &a.Message,
 		&a.DedupKey, &a.RaisedAt, &a.ClearedAt, &a.RaisedByRuleID, &a.RaisedByRule, &a.AcknowledgedAt, &ackUsername, &ackServiceName, &ackOutpostName,
-		&a.SnoozedUntil, &snzUsername, &snzServiceName, &snzOutpostName, &a.InstanceMissingSince}, extra...)
+		&a.SnoozedUntil, &snzUsername, &snzServiceName, &snzOutpostName, &a.InstanceMissingSince,
+		&a.RootAlarmID, &a.RootComponentID, &a.RootComponentName, &a.RootMessage, &a.RootRaisedAt, &a.RootClearedAt, &a.PromotedAt}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return nil, err
 	}
@@ -331,10 +360,32 @@ func (p *PG) raiseAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, compon
 		return nil, fmt.Errorf("storage: insert alarm on %q: %w", component.Name, err)
 	}
 
+	// Correlation (#3100): an upstream's outage explains the new alarm, and
+	// an alarm that can explain others may explain the open alarms below
+	// it. Both before the health recompute and the notifications, which read
+	// the root.
+	root, err := correlateAlarmTx(ctx, tx, a.ID, component.ID)
+	if err != nil {
+		return nil, err
+	}
+	a.RootAlarmID = root
 	if err := writeAuditRes(ctx, tx, actorID, "create", "alarm", a.ID, nil, a); err != nil {
 		return nil, err
 	}
-	if err := p.RecomputeHealth(ctx, tx, component.ID); err != nil {
+	explains, port, err := explainsOthers(ctx, tx, a.ID)
+	if err != nil {
+		return nil, err
+	}
+	if explains {
+		// The components whose alarms it rooted are marked, not recomputed
+		// here: their health locks would be waited on while their alarm
+		// rows are held (#3102). The sweep recomputes them.
+		if err := adoptDependentsTx(ctx, tx, component.ID, port); err != nil {
+			return nil, err
+		}
+	}
+	// The component is in hand: its chain without a second lookup.
+	if err := p.recomputeChain(ctx, tx, []ownerRef{{ID: component.ID, Name: component.Name}}, nil, nil); err != nil {
 		return nil, err
 	}
 	// The raise's notifications, in its transaction (#618): a hand raise
@@ -377,19 +428,24 @@ func (p *PG) ClearAlarm(ctx context.Context, actorID, componentName, alarmID str
 	}
 
 	var cleared time.Time
-	var dedupKey string
+	var dedupKey, root string
 	if err := tx.QueryRow(ctx, `
 		update alarm set cleared_at = now(), updated_at = now()
 		where id = $1 and component_id = $2::uuid and cleared_at is null
-		returning cleared_at, dedup_key`, alarmID, component.ID).Scan(&cleared, &dedupKey); err != nil {
+		returning cleared_at, dedup_key, `+consequenceRootSQL, alarmID, component.ID).Scan(&cleared, &dedupKey, &root); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrAlarmNotFound
 		}
 		return fmt.Errorf("storage: clear alarm %s: %w", alarmID, err)
 	}
 	// Both images, and the dedup key: an alarm's audit rows outlive it (#1339).
-	if err := writeAuditRes(ctx, tx, actorID, "update", "alarm", alarmID, map[string]any{"cleared_at": nil},
-		map[string]any{"component": component.Name, "dedup_key": dedupKey, "cleared_at": cleared}); err != nil {
+	image := map[string]any{"component": component.Name, "dedup_key": dedupKey, "cleared_at": cleared}
+	// A hand clear keeps its own meaning; the image names the root it was
+	// a consequence of (#3101).
+	if root != "" {
+		image["root_alarm_id"] = root
+	}
+	if err := writeAuditRes(ctx, tx, actorID, "update", "alarm", alarmID, map[string]any{"cleared_at": nil}, image); err != nil {
 		return err
 	}
 	if err := p.RecomputeHealth(ctx, tx, component.ID); err != nil {
@@ -917,13 +973,13 @@ func (p *PG) activeAlarmsFor(ctx context.Context, q txQuerier, componentIDs []st
 // and the sentence the alarm's timeline reads (the image's Message) in its
 // audit row, as the re-key's closes do (RekeyedReason).
 func (p *PG) clearAlarmByDedupTx(ctx context.Context, tx pgx.Tx, actorID string, component *Component, dedupKey string, ruleID *string, cause clearCause) (string, error) {
-	var alarmID string
+	var alarmID, root string
 	var cleared time.Time
 	err := tx.QueryRow(ctx, `
 		update alarm set cleared_at = now(), updated_at = now()
 		where component_id = $1::uuid and dedup_key = $2 and cleared_at is null
 		  and raised_by_rule_id is not distinct from $3::uuid
-		returning id, cleared_at`, component.ID, dedupKey, ruleID).Scan(&alarmID, &cleared)
+		returning id, cleared_at, `+consequenceRootSQL, component.ID, dedupKey, ruleID).Scan(&alarmID, &cleared, &root)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
@@ -933,6 +989,13 @@ func (p *PG) clearAlarmByDedupTx(ctx context.Context, tx pgx.Tx, actorID string,
 	image := map[string]any{"component": component.Name, "dedup_key": dedupKey, "cleared_at": cleared, "raised_by_rule_id": ruleID}
 	if cause.reason != "" {
 		image["reason"], image["Message"] = cause.reason, cause.message
+	}
+	// A consequence that clears names its root (#3101): with the root still
+	// open, or cleared before it and not yet promoted, it closes with it.
+	// A hand clear keeps its own meaning; the image names the root it was
+	// a consequence of (#3101).
+	if root != "" {
+		image["root_alarm_id"] = root
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "update", "alarm", alarmID, map[string]any{"cleared_at": nil}, image); err != nil {
 		return "", err

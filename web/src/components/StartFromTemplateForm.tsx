@@ -42,6 +42,7 @@ import {
   systemSlotFills,
 } from "../lib/templates";
 import { standardSlots, standardSlotsKey } from "../lib/system_slots";
+import { findCatalogRow } from "../lib/catalog_key";
 
 // StartFromTemplateForm (#1329): the "Start from this template" form a Drawer
 // hosts, one per kind, each posting to its own route: a standard template
@@ -105,18 +106,20 @@ function useCarriedLocation(carried?: string) {
 // one from its template (and so needs standard:create) and whose slots a system is staffed to.
 export function useHeldStandards() {
   const standards = useQuery(() => ({ queryKey: STANDARDS_KEY, queryFn: listStandards }));
-  const byName = (name: string) => (standards.data ?? []).find((s) => s.name === name);
+  // A bare name, read as the search path reads it: the fleet's own (local)
+  // standard of that name before a shipped one.
+  const byName = (name: string) => findCatalogRow(standards.data, name);
   return { standards, byName, held: (name: string) => !!byName(name) };
 }
 
 // The slots of the fleet's own standard of that name, when it holds one: a
 // system is staffed to those, not to the template's copy. Undefined while it
 // is not held (the plan creates it from the template's) or not yet read.
-export function useHeldSlots(byName: (name: string) => { id: string } | undefined, name: () => string) {
+export function useHeldSlots(byName: (name: string) => { namespace: string; id: string } | undefined, name: () => string) {
   const held = () => byName(name());
   const slots = useQuery(() => ({
     queryKey: standardSlotsKey(held()?.id ?? ""),
-    queryFn: () => standardSlots(held()!.id),
+    queryFn: () => standardSlots({ namespace: held()!.namespace, id: held()!.id }),
     enabled: !!held(),
   }));
   return () => (held() ? slots.data : undefined);

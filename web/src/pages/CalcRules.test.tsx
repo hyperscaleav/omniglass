@@ -26,7 +26,7 @@ const mean: CalcRule = {
   id: uuidFor("calc-room-mean"), name: "room-mean", label: "Room mean", owner_kind: "system",
   selector: { system_types: ["av"] }, inputs: [{ alias: "t", key: "room-temperature", key_id: uuidFor("mt-room-temperature"), lane: "metric" }],
   reduce: { expr: "avg(t)" },
-  output_key: "avg-temp", output_lane: "metric", enabled: true, official: false, version: 2,
+  output_key: "avg-temp", output_lane: "metric", enabled: true, namespace: "local", official: false, version: 2,
   created_at: "2026-10-21T00:00:00Z", updated_at: "2026-10-21T00:00:00Z",
   owners_computed: 2, owners_pending: 1, owners_unsupported: 1, owners_failed: 0,
 };
@@ -34,7 +34,7 @@ const busy: CalcRule = {
   id: uuidFor("calc-busy"), name: "busy", label: "Busy", owner_kind: "component",
   selector: { component_types: [], components: [] },
   inputs: [{ alias: "call", key: "in-call", key_id: uuidFor("pt-in-call"), lane: "property" }, { alias: "n", key: "occupancy-count", key_id: uuidFor("mt-occupancy-count"), lane: "metric" }],
-  reduce: { expr: "any(call) || max(n) > 0" }, output_key: "busy-flag", output_lane: "property", enabled: false, official: false, version: 1,
+  reduce: { expr: "any(call) || max(n) > 0" }, output_key: "busy-flag", output_lane: "property", enabled: false, namespace: "local", official: false, version: 1,
   created_at: "2026-10-21T00:00:00Z", updated_at: "2026-10-21T00:00:00Z",
   owners_computed: 0, owners_pending: 0, owners_unsupported: 0, owners_failed: 0,
   calc_error: { field: "reduce.expr", line: 1, column: 6, message: "unknown name call" },
@@ -53,13 +53,13 @@ const state: CalcRuleState = {
 };
 
 const properties: PropertyRow[] = [
-  { name: "in-call", data_type: "bool", label: "In call", official: false },
-  { name: "busy-flag", data_type: "bool", label: "Busy", official: false },
+  { name: "in-call", data_type: "bool", label: "In call", namespace: "local", official: false },
+  { name: "busy-flag", data_type: "bool", label: "Busy", namespace: "local", official: false },
 ];
 const metrics: MetricRow[] = [
-  { name: "room-temperature", data_type: "float", label: "Room temperature", unit: "C", official: true },
-  { name: "occupancy-count", data_type: "int", label: "Occupancy", official: true },
-  { name: "avg-temp", data_type: "float", label: "Average temperature", official: false },
+  { name: "room-temperature", data_type: "float", label: "Room temperature", unit: "C", namespace: "builtin", official: true },
+  { name: "occupancy-count", data_type: "int", label: "Occupancy", namespace: "builtin", official: true },
+  { name: "avg-temp", data_type: "float", label: "Average temperature", namespace: "local", official: false },
 ];
 
 const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [{ role: "owner", scope_kind: "all" }] };
@@ -80,13 +80,13 @@ function json(body: unknown, status = 200) {
 function mount(me: Me = admin, rules: CalcRule[] = [mean, busy], props: PropertyRow[] = properties) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   qc.setQueryData([...CALC_RULES_KEY], rules);
-  qc.setQueryData([...calcStateKey("room-mean", 12)], state);
-  qc.setQueryData([...calcStateKey("busy", 12)], { owners: [], total: 0, pending_depth: 0 });
+  qc.setQueryData([...calcStateKey({ namespace: "local", name: "room-mean" }, 12)], state);
+  qc.setQueryData([...calcStateKey({ namespace: "local", name: "busy" }, 12)], { owners: [], total: 0, pending_depth: 0 });
   qc.setQueryData([...PROPERTIES_KEY], props);
   qc.setQueryData([...METRICS_KEY], metrics);
   qc.setQueryData([...COMPONENT_TYPES_KEY], []);
   qc.setQueryData([...COMPONENTS_KEY], []);
-  qc.setQueryData([...SYSTEM_TYPES_KEY], [{ id: uuidFor("st-av"), name: "av", label: "AV", official: true }]);
+  qc.setQueryData([...SYSTEM_TYPES_KEY], [{ id: uuidFor("st-av"), name: "av", label: "AV", namespace: "builtin", official: true }]);
   qc.setQueryData([...SYSTEMS_KEY], []);
   qc.setQueryData([...ME_KEY], me);
   return render(() => (
@@ -120,7 +120,7 @@ function routes(preview: unknown = { owners: [], owners_judged: 0, owners_total:
         return json({ title: "Unprocessable Entity", status: 422, detail: "validation failed",
           errors: [{ location: "body.name", message: "expected string to match pattern", value: b.name }] }, 422);
       }
-      return json({ official: false, ...(body as object) }, 201);
+      return json({ namespace: "local", official: false, ...(body as object) }, 201);
     }
     if (req.url.endsWith("/calc-rules:preview")) return json(preview);
     if (req.url.includes("/state")) {
@@ -175,7 +175,7 @@ describe("Calc rules page", () => {
     // The rest are a click away: the route is asked for more.
     const more = within(region).getByRole("button", { name: "and 12 more" });
     fireEvent.click(more);
-    await waitFor(() => expect(reqs.some((r) => r.url.includes("/calc-rules/room-mean/state?limit=1000"))).toBe(true));
+    await waitFor(() => expect(reqs.some((r) => r.url.includes("/calc-rules/local/room-mean/state?limit=1000"))).toBe(true));
     await waitFor(() => expect(region.querySelector('li[data-owner="sys-n"]')).toBeTruthy());
   });
 
@@ -360,8 +360,8 @@ describe("Calc rules page", () => {
       inputs: [{ alias: "video", key: "outlet-state", key_id: outlet, lane: "property", instance: "1" }, { alias: "amp", key: "outlet-state", key_id: outlet, lane: "property", instance: "3" }],
       reduce: { expr: `video[0] + "/" + amp[0]` }, output_key: "pair-state",
     };
-    const props: PropertyRow[] = [...properties, { name: "outlet-state", data_type: "string", label: "Outlet State", official: true },
-      { name: "pair-state", data_type: "string", label: "Pair", official: false }];
+    const props: PropertyRow[] = [...properties, { name: "outlet-state", data_type: "string", label: "Outlet State", namespace: "builtin", official: true },
+      { name: "pair-state", data_type: "string", label: "Pair", namespace: "local", official: false }];
     const reqs = routes();
     mount(admin, [mean, pair], props);
     fireEvent.click(screen.getByText("Pair"));
@@ -392,7 +392,7 @@ describe("Calc rules page", () => {
     const submit = screen.getByText("Save rule").closest("button") as HTMLButtonElement;
     await waitFor(() => expect(submit.disabled).toBe(false));
     fireEvent.click(submit);
-    await waitFor(() => expect(reqs.some((r) => r.url.endsWith("/calc-rules/room-mean:rename"))).toBe(true));
+    await waitFor(() => expect(reqs.some((r) => r.url.endsWith("/calc-rules/local/room-mean:rename"))).toBe(true));
     const writes = reqs.filter((r) => r.method !== "GET" && !r.url.endsWith("/expressions:validate"));
     expect(writes[0]).toMatchObject({ method: "PATCH", body: { label: "Room average" } });
     expect(writes[1]).toMatchObject({ method: "POST", body: { name: "room-avg" } });

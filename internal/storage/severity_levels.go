@@ -82,7 +82,7 @@ func scanSeverityLevel(row pgx.Row) (SeverityLevel, error) {
 	return l, err
 }
 
-// UpsertSeverityLevel installs an official level in the og namespace,
+// UpsertSeverityLevel installs an official level in the builtin namespace,
 // authoritative over its own row only (the boot-seed bucket, #1431). An
 // official level never takes over an operator's: one of the same name is left
 // exactly as it is, and a rank a differently named operator level holds is
@@ -116,12 +116,12 @@ func (p *PG) UpsertSeverityLevel(ctx context.Context, l SeverityLevel) error {
 	// change (an upgrade that declares info as none must not leave a
 	// component stuck degraded).
 	var before *string
-	if err := tx.QueryRow(ctx, `select health_effect from severity_level where name = $1 and namespace = case when $2 then 'og' else 'local' end`,
+	if err := tx.QueryRow(ctx, `select health_effect from severity_level where name = $1 and namespace = case when $2 then 'builtin' else 'local' end`,
 		l.Name, l.Official).Scan(&before); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("storage: read severity level %q: %w", l.Name, err)
 	}
 	if _, err := tx.Exec(ctx, `insert into severity_level (namespace, name, label, color, rank, health_effect, official)
-		values (case when $5 then 'og' else 'local' end, $1, $2, $3, $4, $6, $5)
+		values (case when $5 then 'builtin' else 'local' end, $1, $2, $3, $4, $6, $5)
 		on conflict (name) do update set label = excluded.label, color = excluded.color,
 			rank = excluded.rank, health_effect = excluded.health_effect, official = excluded.official, updated_at = now()
 		where severity_level.namespace = excluded.namespace`,

@@ -74,3 +74,7 @@
   column that a renamable entity's name is written into, beside an id column the liveness test
   reads. Fix: compare a fanned row's observer by its conduit id and endpoint (`observerKeySQL`,
   `sameObserverSQL`, internal/storage/instance_values.go and property_samples.go).
+- **Instance (#2895):** the port rule's disruption hold first counted a dependent reading up as
+  explaining its port with no time bound, so a cable pulled under a device reached another way
+  (or an outpost gone silent on a last "up") held the port alarm forever. Fixed by counting only an
+  up read after the port's own down, within a lag budget (`portHeld`).

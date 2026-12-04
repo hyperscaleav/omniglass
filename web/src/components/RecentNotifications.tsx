@@ -45,7 +45,7 @@ export default function RecentNotifications(p: { rule?: string; target?: string;
                       <A href={`/components/${n.component_id}`} class="truncate font-medium hover:underline">{n.component}</A>
                       <span class={TRANSITION_PILL[n.transition] ?? PILL_NEUTRAL}>{n.transition}</span>
                       <span class="ml-auto flex flex-none items-center gap-2">
-                        <NotificationStatusPill status={n.status} />
+                        <NotificationStatusPill status={n.status} reason={n.last_error} />
                         <Tooltip as="span" tabIndex={0} class="w-16 text-right text-[11px] tabular-nums text-faint" content={fmtTime(n.created_at)}>{rel(n.created_at)}</Tooltip>
                       </span>
                     </span>

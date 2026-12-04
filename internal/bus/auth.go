@@ -61,6 +61,9 @@ type Store interface {
 	// EndTableInstances ends the table rows past their table's expiry, and
 	// those of tables no longer read, as of now (#2887).
 	EndTableInstances(ctx context.Context, now time.Time) (storage.TableInstanceEnds, error)
+	// DiscoverSwitchPorts reconciles every switch's LLDP neighbor and
+	// forwarding tables into its open dependency proposals (#2875).
+	DiscoverSwitchPorts(ctx context.Context, now time.Time) (storage.DependencyDiscovery, error)
 	// DrainCalcPending serves up to limit pending calc rule marks (#996),
 	// returning how many it served.
 	DrainCalcPending(ctx context.Context, limit int) (storage.CalcDrain, error)

@@ -120,7 +120,7 @@ type updateUserInput struct {
 type createGrantInput struct {
 	ID   string `path:"id" doc:"The user, addressed by its uuid, a person's username, or a machine user's name"`
 	Body struct {
-		Role      string `json:"role" minLength:"1" doc:"A role id (viewer, operator, admin, owner, or a custom role)"`
+		Role      string `json:"role" minLength:"1" doc:"The role, by name (viewer, operator, admin, owner, or a custom role) or by uuid. A name both the operator's local and the platform's builtin namespace hold is refused 409 naming both rows; name the one you mean by its uuid"`
 		ScopeKind string `json:"scope_kind" enum:"all,location,system,component" doc:"The scope kind; 'all' confers the whole fleet (group-as-scope is unbuilt and not offered)"`
 		ScopeID   string `json:"scope_id,omitempty" doc:"The scope root, the location, system or component the scope kind names, by name, dotted address or uuid (stored as its uuid); omit for the all scope"`
 		ScopeOp   string `json:"scope_op,omitempty" enum:"subtree,subtree_excl_root,self" doc:"How the scope root matches the tree: subtree (root + descendants, the default), subtree_excl_root (descendants only for update/delete, root kept for read/create), or self (the root row only). Moot for the all scope."`
@@ -272,7 +272,7 @@ func registerUserRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Path:          "/users/{id}/grants",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Grant a role to a user",
-		Description:   "Assigns a role at a scope to a user. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own (no promoting anyone, including yourself, to a higher tier such as owner). A duplicate is 409, an unknown role or bad scope 422.",
+		Description:   "Assigns a role at a scope to a user. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own (no promoting anyone, including yourself, to a higher tier such as owner). A duplicate is 409, and so is a bare role name both local and builtin hold (the refusal names both rows); an unknown role or bad scope is 422.",
 	}, "user_grant", "create"), func(ctx context.Context, in *createGrantInput) (*grantOutput, error) {
 		id, rerr := a.resolveUserRef(ctx, in.ID)
 		if rerr != nil {
@@ -766,6 +766,10 @@ func mapUserErr(err error) error {
 	if refErr, ok := mapRefErr(err); ok {
 		return refErr
 	}
+	var ambiguous *storage.ErrAmbiguousRole
+	if errors.As(err, &ambiguous) {
+		return huma.Error409Conflict(ambiguous.Error())
+	}
 	switch {
 	case errors.Is(err, storage.ErrUserNotFound):
 		return huma.Error404NotFound("user not found")
@@ -808,8 +812,11 @@ func mapUserErr(err error) error {
 // all-scope grants must cover the role's capabilities, so no one promotes anyone
 // (including itself) to a tier above its own, e.g. admin granting owner. Only the
 // caller's all-scope grants count, mirroring the impersonation guard. Shared by
-// the direct-grant and group-grant handlers. A non-nil error is already an HTTP
-// error.
+// the direct-grant and group-grant handlers. The role is measured as the exact
+// row the grant's write stores (grantedPerms), so a role named by its uuid is
+// held to the cover exactly as by its name. A role that names no row is an
+// unknown role (422), never measured as a role that confers nothing. A non-nil
+// error is already an HTTP error.
 func (a *authenticator) grantCoverOK(ctx context.Context, role string) (bool, error) {
 	actor, ok := userFrom(ctx)
 	if !ok {
@@ -819,7 +826,59 @@ func (a *authenticator) grantCoverOK(ctx context.Context, role string) (bool, er
 	if err != nil {
 		return false, huma.Error500InternalServerError("grant failed")
 	}
-	return allScopePerms(ctx, idx, actor).Covers(idx.Flatten([]string{role})), nil
+	roles, err := a.gw.ListRoles(ctx)
+	if err != nil {
+		return false, huma.Error500InternalServerError("grant failed")
+	}
+	granted, found := grantedPerms(idx, roles, role)
+	if !found {
+		// A bare name both local and builtin hold reaches no row, but it is
+		// not unknown: it is the write's 409 naming both rows (ADR-0318).
+		if ambiguous := storage.AmbiguousRole(roles, role); ambiguous != nil {
+			return false, mapUserErr(ambiguous)
+		}
+		return false, mapUserErr(storage.ErrUnknownRole)
+	}
+	return allScopePerms(ctx, idx, actor).Covers(granted), nil
+}
+
+// grantedPerms is what a grant naming ref confers, measured on the exact row
+// the grant's write stores: by uuid that row, whatever its namespace or
+// whether another row shares its name; by name the one row the name reaches
+// (storage.RolesInEffect, as the write's role_in_effect()). The row's own
+// permissions and the roles it inherits are flattened, inheritance resolving
+// by name through idx as it does for a held grant. found is false when ref
+// names no role.
+func grantedPerms(idx rbac.RoleIndex, roles []storage.Role, ref string) (perms rbac.Set, found bool) {
+	var row *storage.Role
+	if storage.IsUUID(ref) {
+		for i := range roles {
+			if roles[i].ID == ref {
+				row = &roles[i]
+				break
+			}
+		}
+	} else {
+		inEffect := storage.RolesInEffect(roles)
+		for i := range inEffect {
+			if inEffect[i].Name == ref {
+				row = &inEffect[i]
+				break
+			}
+		}
+	}
+	if row == nil {
+		return rbac.Set{}, false
+	}
+	// The row is measured under its uuid, not its name, so its own permissions
+	// are never swapped for those of whichever row its name reaches (or for
+	// nothing, where the name reaches no row).
+	exact := make(rbac.RoleIndex, len(idx)+1)
+	for k, v := range idx {
+		exact[k] = v
+	}
+	exact[row.ID] = rbac.Role{ID: row.ID, Permissions: row.Permissions, Inherits: row.Inherits}
+	return exact.Flatten([]string{row.ID}), true
 }
 
 // allScopePerms flattens the caller's ALL-SCOPE grants into the permission set

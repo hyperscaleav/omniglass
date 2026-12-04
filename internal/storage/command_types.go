@@ -133,7 +133,7 @@ func (p *PG) UpsertCommandType(ctx context.Context, ct CommandType) error {
 	// A shipped command type targets a shipped key (#1432).
 	ns := ""
 	if ct.Official {
-		ns = NamespaceOG
+		ns = NamespaceBuiltin
 	}
 	propID, metricID, err := resolveTargets(ctx, p.pool, ct.TargetPropertyType, ct.TargetMetricType, ns)
 	if err != nil {
@@ -148,7 +148,7 @@ func (p *PG) UpsertCommandType(ctx context.Context, ct CommandType) error {
 		insert into command_type (namespace, name, label, description, params_schema, settle_window_seconds, target_property_type_id, target_metric_type_id, official,
 			disruptive, quiet_seconds, hold_seconds, power_outlet_param, instance_param, value_param, intended_value, disruptive_when,
 			settle_after_seconds, value_map)
-		values (case when $8 then 'og' else 'local' end, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, nullif($12, ''), nullif($13, ''),
+		values (case when $8 then 'builtin' else 'local' end, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, nullif($12, ''), nullif($13, ''),
 			nullif($14, ''), $15::jsonb, $16::jsonb, $17, $18::jsonb)
 		on conflict (namespace, name) do update set
 			label = excluded.label, description = excluded.description,
@@ -191,7 +191,7 @@ func (p *PG) GetCommandType(ctx context.Context, name string) (*CommandType, err
 	if err := RejectAddressForm("command_type", name); err != nil {
 		return nil, err
 	}
-	ct, err := scanCommandType(p.pool.QueryRow(ctx, `select `+commandTypeCols+` from command_type_in_effect() command_type where name = $1`, name))
+	ct, err := scanCommandType(p.pool.QueryRow(ctx, `select `+commandTypeCols+` from `+refRows("command_type", name)+` command_type where `+catalogRefCol(name)+` = $1`, name))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrCommandTypeNotFound
 	}
@@ -355,7 +355,7 @@ func guardCommandTypeMutable(ctx context.Context, q querier, name string) error 
 		return err
 	}
 	var official bool
-	err := q.QueryRow(ctx, `select official from command_type_in_effect() command_type where name = $1`, name).Scan(&official)
+	err := q.QueryRow(ctx, `select official from `+refRows("command_type", name)+` command_type where `+catalogRefCol(name)+` = $1`, name).Scan(&official)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrCommandTypeNotFound
 	}
@@ -583,7 +583,7 @@ func (p *PG) UpdateCommandType(ctx context.Context, actorID, name string, patch 
 		var disruptive bool
 		var quiet, hold int
 		var powerParam string
-		if err := tx.QueryRow(ctx, `select disruptive, quiet_seconds, hold_seconds, coalesce(power_outlet_param, '') from command_type_in_effect() command_type where name = $1`, name).
+		if err := tx.QueryRow(ctx, `select disruptive, quiet_seconds, hold_seconds, coalesce(power_outlet_param, '') from `+refRows("command_type", name)+` command_type where `+catalogRefCol(name)+` = $1`, name).
 			Scan(&disruptive, &quiet, &hold, &powerParam); err != nil {
 			return nil, fmt.Errorf("storage: load command type %q: %w", name, err)
 		}
@@ -615,7 +615,7 @@ func (p *PG) UpdateCommandType(ctx context.Context, actorID, name string, patch 
 		var schema []byte
 		var param string
 		if err := tx.QueryRow(ctx, `select params_schema, coalesce(instance_param, '') from command_type
-			where id = (select id from command_type_in_effect() command_type where name = $1) for update`, name).
+			where id = (select id from `+refRows("command_type", name)+` command_type where `+catalogRefCol(name)+` = $1) for update`, name).
 			Scan(&schema, &param); err != nil {
 			return nil, fmt.Errorf("storage: load command type %q: %w", name, err)
 		}
@@ -675,7 +675,7 @@ func (p *PG) UpdateCommandType(ctx context.Context, actorID, name string, patch 
 			disruptive_when = case when $20::boolean then $21::jsonb else disruptive_when end,
 			value_map = case when $22::boolean then $23::jsonb else value_map end,
 			settle_after_seconds = case when $24::boolean then $25::integer else settle_after_seconds end
-		where id = (select id from command_type_in_effect() command_type where name = $1)`,
+		where id = (select id from `+refRows("command_type", name)+` command_type where `+catalogRefCol(name)+` = $1)`,
 		name, labelVal, patch.Description, schemaArg(patch.ParamsSchema), patch.SettleWindowSeconds,
 		patch.TargetPropertyType != nil, propTarget, patch.TargetMetricType != nil, metricTarget, setLabel,
 		patch.Disruptive, patch.QuietSeconds, patch.HoldSeconds, patch.PowerOutletParam,
@@ -701,7 +701,7 @@ func (p *PG) UpdateCommandType(ctx context.Context, actorID, name string, patch 
 	if err := checkStoredCommandValue(ctx, tx, name); err != nil {
 		return nil, err
 	}
-	ct, err := scanCommandType(tx.QueryRow(ctx, `select `+commandTypeCols+` from command_type_in_effect() command_type where name = $1`, name))
+	ct, err := scanCommandType(tx.QueryRow(ctx, `select `+commandTypeCols+` from `+refRows("command_type", name)+` command_type where `+catalogRefCol(name)+` = $1`, name))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrCommandTypeNotFound
@@ -739,7 +739,7 @@ func (p *PG) DeleteCommandType(ctx context.Context, actorID, name string) error 
 		}
 		return fmt.Errorf("storage: audit image command_type %q: %w", name, err)
 	}
-	if _, err := tx.Exec(ctx, `delete from command_type where id = (select id from command_type_in_effect() command_type where name = $1)`, name); err != nil {
+	if _, err := tx.Exec(ctx, `delete from command_type where id = (select id from `+refRows("command_type", name)+` command_type where `+catalogRefCol(name)+` = $1)`, name); err != nil {
 		return fmt.Errorf("storage: delete command type %q: %w", name, err)
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "delete", "command_type", auditImageID(before), before, nil); err != nil {

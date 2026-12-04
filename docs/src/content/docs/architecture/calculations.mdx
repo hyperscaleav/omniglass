@@ -214,7 +214,7 @@ Event rules judge component samples only, so a system rule's output cannot raise
 
 ## State and preview
 
-A rule's **state**, `GET /calc-rules/{name}/state`, is what it last did on each owner: the value, when
+A rule's **state**, `GET /calc-rules/{namespace}/{name}/state`, is what it last did on each owner: the value, when
 and at which version, the inputs missing, members skipped and instances left out as stale, an error, and
 whether the owner is pending. It lists failing owners first, then pending, then those it wrote nothing
 for, then those holding a value, at most `limit` (100 by default, up to 1,000), with the `total`. It is
