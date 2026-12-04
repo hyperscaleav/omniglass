@@ -6,7 +6,7 @@ summary: "metric_trend gains first_ts and last_ts, the instants of its hour's fi
 refs: [3170, 1276, 3103]
 ---
 
-- **Date:** 2026-12-04 | **Status:** Accepted | **Pages:** [storage](/architecture/storage/), [calculations](/architecture/calculations/)
+- **Date:** 2026-12-04 | **Status:** Accepted | **Pages:** [storage](/developer/architecture/storage/), [calculations](/concepts/rules/calculations/)
 - **Decision:** `metric_trend` (ADR-1276) gains two nullable columns, `first_ts` and `last_ts`, the
   instants of the hour's first and last samples, written by the compaction and its recompute beside the
   other aggregates (`min(ts)`, `max(ts)`). A reader of a row folded before the migration takes the hour's

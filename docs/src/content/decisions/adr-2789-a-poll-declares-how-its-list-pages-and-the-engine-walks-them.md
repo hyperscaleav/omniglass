@@ -6,7 +6,7 @@ summary: "An http poll's request may declare `paginate`: a style (`cursor`, a va
 refs: [2789, 2757, 1282]
 ---
 
-- **Date:** 2026-11-27 | **Status:** Accepted | **Pages:** [drivers](/admin/drivers/), [collection](/architecture/collection/)
+- **Date:** 2026-11-27 | **Status:** Accepted | **Pages:** [drivers](/admin-guide/catalog/drivers/), [collection](/concepts/collection/)
 - **Decision:** (#2789, a slice of #2757; the architect's ruling that the engine hard-codes no field or parameter name.)
   1. **The rule is a field of the poll's request**, `request.paginate`, on an http poll that reads `records` and sends a GET. It is declarative and names nothing of the engine's: the driver spells every field and parameter, and a platform that calls its cursor `next_page_token` is the only place that word appears (its driver's YAML).
   2. **Two styles.** `cursor`: the answer carries a value (read from the JSON body at the dotted path `cursor_from`, or from the response header `cursor_from_header`) that the next request sends back as the query parameter `cursor_param` or the request header `cursor_header`; an absent, null or empty value is the last page. `page`: the request sends an ascending number in the query parameter `page_param`, from `first_page` (1 when absent, 0 for a zero-based API); the walk stops at an answer with no records, or earlier at the answer's declared total: `pages_from` (total pages) or `total_from` (total records, which needs `size`).

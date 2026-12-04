@@ -42,8 +42,13 @@ type calcFold struct {
 
 // foldDue is when a fold over w computed at now is next due: the sooner of
 // the window's next boundary (a calendar window's) and now plus
-// calcFoldRefresh.
+// calcFoldRefresh. A previous(...) calendar window's span is closed, so
+// nothing in it moves until the boundary: it is due then alone. A rolling
+// window, previous(...) or not, moves continuously.
 func foldDue(w window.Window, now time.Time) time.Time {
+	if w.Prev && !w.Rolling() {
+		return w.NextBoundary(now)
+	}
 	due := now.Add(calcFoldRefresh)
 	if b := w.NextBoundary(now); !b.IsZero() && b.Before(due) {
 		due = b
@@ -84,12 +89,23 @@ const timeInStateSQL = `with s as (
 // A metric fold reads the owner's series of the key the same way
 // (foldMetric): plan is the rule's plan, whose days the series read takes and
 // whose trend days bound the trends a combinable fold reads.
-func readCalcFold(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.TypedInput, plan calcPlan) (calcFold, error) {
+func (p *PG) readCalcFold(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.TypedInput, plan calcPlan) (calcFold, error) {
 	w, f, err := rules.FoldInput(in)
 	if err != nil {
 		// A stored fold the compile check would refuse: the plan never gets
 		// here with one.
 		return calcFold{}, &calcValueError{msg: fmt.Sprintf("input %s: %v", in.Alias, err)}
+	}
+	// The tier is checked again here, not only at write: a retention lowered
+	// under an enabled fold's reach (the setting, or the type's own) would
+	// otherwise read a span whose start is pruned away. The owner's state
+	// carries the refusal as its error.
+	t, err := p.foldTierOf(ctx, tx, rules.CalcInput{Key: in.Key, KeyID: in.KeyID, Lane: in.Lane}, f)
+	if err != nil {
+		return calcFold{}, err
+	}
+	if msg := foldReachRefusal(f, w, t); msg != "" {
+		return calcFold{}, &calcValueError{msg: fmt.Sprintf("input %s: %s", in.Alias, msg)}
 	}
 	var now time.Time
 	if err := tx.QueryRow(ctx, `select now()`).Scan(&now); err != nil {
@@ -394,13 +410,22 @@ func (p *PG) checkFoldTiers(ctx context.Context, q querier, r CalcRule) error {
 		if err != nil {
 			return err
 		}
-		reach := w.Reach()
-		if reach <= time.Duration(t.days)*24*time.Hour {
-			continue
+		if msg := foldReachRefusal(f, w, t); msg != "" {
+			return invalidCalc(fmt.Sprintf("inputs[%d].window", i), "%s", msg)
 		}
-		days := int(math.Ceil(reach.Hours() / 24))
-		return invalidCalc(fmt.Sprintf("inputs[%d].window", i), "%s over %s reaches %d days; %s are kept %d days (%s)",
-			f.Kind, w, days, t.what, t.days, t.setting)
 	}
 	return nil
+}
+
+// foldReachRefusal says why a fold over a window cannot be read from its
+// tier (the window's Reach past the tier's days), naming the fold, the reach
+// and the limit; empty when the tier keeps enough. The one statement of the
+// refusal the write and the computation both make.
+func foldReachRefusal(f rules.Fold, w window.Window, t foldTier) string {
+	reach := w.Reach()
+	if reach <= time.Duration(t.days)*24*time.Hour {
+		return ""
+	}
+	days := int(math.Ceil(reach.Hours() / 24))
+	return fmt.Sprintf("%s over %s reaches %d days; %s are kept %d days (%s)", f.Kind, w, days, t.what, t.days, t.setting)
 }

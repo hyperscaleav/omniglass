@@ -1,21 +1,21 @@
 ---
 title: "An inherited registry fact clears with the empty string, and the pattern is what admits it"
 date: 2026-08-14
-status: "Folded into [API](/architecture/api/)"
+status: "Folded into [API](/developer/architecture/api/)"
 summary: "`stem`, `abbrev` and `icon` on `component_type` and `system_type` join the **three-state string sentinel** their `label_rule` neighbour already honoured: omitted is unchanged, an explicit `\"\"` clears the column to NULL so the inheritance walk resumes, a value sets. Not the mask, which ADR-0106 scopes to nullable OBJECT fields because an object has no empty value to overload. The clearing spelling is a pattern **alternation**, `^([a-z0-9][a-z0-9-]*)?$` with `minLength` dropped from the PATCH body (the same spelling `name_rule.stem` ships), so exactly one new string is admitted and every malformed stem is still a 422; CREATE keeps `minLength: 1`, since a row that does not exist yet has nothing to clear. A **root** cannot clear its stem, the refusal create already gives moved to the second path that reaches the same broken row, stated as one pure function so the two handlers cannot disagree. The fork leg decodes the sentinel too, since a shadow image is read back as the row. Both blades now send `\"\"` for an empty box, so #677's and #656's \"no `''` ever rides the body\" guards **invert** to assert the sentinel rather than being deleted"
 ---
 
-- **Date:** 2026-08-14 | **Status:** Folded into [API](/architecture/api/) | **Pages:** [the API](/architecture/api/), [core entities](/architecture/core-entities/)
+- **Date:** 2026-08-14 | **Status:** Folded into [API](/developer/architecture/api/) | **Pages:** [the API](/developer/architecture/api/), [core entities](/concepts/fleet/core-entities/)
 - **Decision:** `stem`, `abbrev` and `icon` on `component_type` and `system_type` join the
   **three-state string sentinel** their `label_rule` neighbour has always honoured: an omitted field
   is unchanged, an explicit `""` clears the column to NULL so the inheritance walk resumes at the
   nearest ancestor, and a value sets. All four columns are the same `case ... nullif(...)` line in
   both handlers, and the **fork leg decodes the sentinel too**, since a shadow image is read back as
   the row. The mask is **not** the instrument
-  ([ADR-0106](/architecture/decisions/adr-0106/)
+  ([ADR-0106](/developer/architecture/decisions/adr-0106/)
   scopes mask-with-no-value to nullable OBJECT fields, on the ground that an object has no empty
   value to overload;
-  [ADR-0091](/architecture/decisions/adr-0091/) keeps the sentinel for
+  [ADR-0091](/developer/architecture/decisions/adr-0091/) keeps the sentinel for
   strings).
 - **The clearing spelling is a pattern alternation, not a dropped rule.** `stem` carried
   `minLength: 1` and `^[a-z0-9][a-z0-9-]*$` on the PATCH body, so `""` was a 422 in the validator

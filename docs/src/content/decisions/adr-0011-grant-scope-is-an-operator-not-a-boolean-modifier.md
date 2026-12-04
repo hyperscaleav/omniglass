@@ -5,8 +5,8 @@ status: "Accepted"
 summary: "Generalize the `exclude_root` boolean into a `scope_op` operator (`subtree` / `subtree_excl_root` / `self`), a flat enum, not a predicate-expression tree"
 ---
 
-- **Date:** 2026-07-06 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/)
-- **Decision:** Generalize the `exclude_root` boolean ([ADR-0009](/architecture/decisions/adr-0009/))
+- **Date:** 2026-07-06 | **Status:** Accepted | **Pages:** [identity and access](/concepts/access/identity-access/)
+- **Decision:** Generalize the `exclude_root` boolean ([ADR-0009](/developer/architecture/decisions/adr-0009/))
   into a `scope_op` operator on `principal_grant` (issue [#102](https://github.com/hyperscaleav/omniglass/issues/102)):
   `subtree` (root + descendants, the default, == old `exclude_root=false`), `subtree_excl_root` (descendants
   only for update/delete, root kept for read/create, == old `exclude_root=true`), and `self` (the root row
@@ -28,5 +28,5 @@ summary: "Generalize the `exclude_root` boolean into a `scope_op` operator (`sub
   A future tuple model (negation, multi-root) stays a documented path if a real carve-out requirement lands.
   The console grant builder gains an operator stage (role -> kind -> entity -> operator), so [#99](https://github.com/hyperscaleav/omniglass/issues/99)
   (setting the modifier from the console) ships here too.
-- **Supersedes:** [ADR-0009](/architecture/decisions/adr-0009/) (the boolean is retired for the operator).
+- **Supersedes:** [ADR-0009](/developer/architecture/decisions/adr-0009/) (the boolean is retired for the operator).
 - **Closes the gap:** issue [#102](https://github.com/hyperscaleav/omniglass/issues/102).

@@ -36,7 +36,7 @@ func TestScanRoutesResolves(t *testing.T) {
 		{"a bare route-shaped span resolves", "the session drop is `/auth/me:changePassword`", 0},
 		{"a bare span with a placeholder fires when unknown", "an operation row at `/actions/{id}`", 1},
 		{"the /api/v1 prefix strips", "probe `GET /api/v1/healthz`", 0},
-		{"a docs-site link path is not a route", "see `/architecture/storage/` for the tables", 0},
+		{"a docs-site link path is not a route", "see `/developer/architecture/storage/` for the tables", 0},
 		{"a file path is not a route", "the gateway is `internal/storage/gateway.go`", 0},
 		{"a bare unknown resource without signals is skipped", "the `/foobars` idea", 0},
 		{"a one-segment span is a family mention", "the `/auth` family", 0},

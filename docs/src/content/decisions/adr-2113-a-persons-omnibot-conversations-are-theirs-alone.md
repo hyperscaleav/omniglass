@@ -6,8 +6,8 @@ summary: "Stored omnibot conversations are read and written by their owner only,
 refs: [2113, 1166, 2120]
 ---
 
-- **Date:** 2026-11-17 | **Status:** Accepted | **Pages:** [AI](/architecture/ai/), [connect an agent](/developer/agents/#carrying-a-conversation-on), [identity and access](/architecture/identity-access/), [storage](/architecture/storage/#retention-what-is-kept-and-for-how-long)
-- **Decision:** (#2113, building on [ADR-1166](/architecture/decisions/adr-1166/). What a paused run keeps is [ADR-2113.2](/architecture/decisions/adr-2113-2/).)
+- **Date:** 2026-11-17 | **Status:** Accepted | **Pages:** [AI](/developer/architecture/ai/), [connect an agent](/developer/integration/agents/#carrying-a-conversation-on), [identity and access](/concepts/access/identity-access/), [storage](/developer/architecture/storage/#retention-what-is-kept-and-for-how-long)
+- **Decision:** (#2113, building on [ADR-1166](/developer/architecture/decisions/adr-1166/). What a paused run keeps is [ADR-2113.2](/developer/architecture/decisions/adr-2113-2/).)
   1. **Owner-only, by predicate.** A conversation belongs to the user that created it. Every
      gateway read and write takes the caller as its owner predicate, so anyone else's conversation is
      a non-disclosing 404 on every verb and absent from their list, an admin's and the platform
@@ -17,7 +17,7 @@ refs: [2113, 1166, 2120]
   2. **Impersonation is the one exception.** A view-as or act-as session is its target for every
      read, so it sees the target's conversations as it sees the rest of what the target sees, and an
      act-as write is audited with the real actor. This is the documented support path, not a grant:
-     impersonation is already bounded ([identity and access](/architecture/identity-access/)), so only
+     impersonation is already bounded ([identity and access](/concepts/access/identity-access/)), so only
      a holder whose own capabilities cover the target may start one, an owner account cannot be
      impersonated, and the session itself is audited.
   3. **Appends name the last message seen.** An append carries `after`, the seq of the client's last

@@ -6,18 +6,18 @@ summary: "A vendor, driver, product, standard or location type renames through `
 refs: [555, 825, 827, 1188]
 ---
 
-- **Date:** 2026-10-26 | **Status:** Accepted | **Pages:** [API](/architecture/api/), [core entities](/architecture/core-entities/), [CLI](/developer/cli/), [standards](/admin/standards/)
+- **Date:** 2026-10-26 | **Status:** Accepted | **Pages:** [API](/developer/architecture/api/), [core entities](/concepts/fleet/core-entities/), [CLI](/developer/integration/cli/), [standards](/admin-guide/catalog/standards/)
 - **Decision:** (#555, pre-tag hygiene for 0.1.0, #825.)
   1. **The rename is a custom method, not a patch field.** `POST /vendors/{namespace}/{id}:rename`,
      `/drivers/{namespace}/{id}:rename`, `/products/{namespace}/{id}:rename`, `/standards/{namespace}/{id}:rename`, and
      `/location-types/{namespace}/{id}:rename` take `{"name": "<new>"}` and answer the row as its `GET` reads it.
      The issue proposed a name field on each registry's patch struct, which
-     [ADR-0076](/architecture/decisions/adr-0076/)
+     [ADR-0076](/developer/architecture/decisions/adr-0076/)
      had already ruled out for every renameable name (a rename is a custom method gated by
      `<resource>:rename`, not a field write), and which a component, system, location and principal
      group follow; the registries now follow it too, because a rename is a different act from an
      edit. Nothing inside the platform moves, since every foreign key holds the uuid
-     ([ADR-0062](/architecture/decisions/adr-0062/)), but
+     ([ADR-0062](/developer/architecture/decisions/adr-0062/)), but
      everything typed outside it (a script, a bookmark, an integration's config) stops resolving.
   2. **Its own permission.** Each is gated by `<registry>:rename`, which the admin role carries beside
      the registry's create, update and delete, so a role can be given edits without the act that

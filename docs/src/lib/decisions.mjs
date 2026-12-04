@@ -1,6 +1,6 @@
 // The decision log's files (#1095, #3118). Each ADR is one file under
 // src/content/decisions/, named by its number, and renders as its own page at
-// /architecture/decisions/adr-NNNN/ (a suffixed ADR-NNNN.2 at adr-NNNN-2/); the
+// /developer/architecture/decisions/adr-NNNN/ (a suffixed ADR-NNNN.2 at adr-NNNN-2/); the
 // log page's index table is generated from the same files. One file per ADR
 // means two PRs that each record a decision add two files and cannot conflict.
 //
@@ -13,7 +13,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { adrSlug } from './adr-paths.mjs';
 
-export { adrPath, adrSlug, oldAnchorTarget } from './adr-paths.mjs';
+export { adrPath, adrSlug, LOG_PATH, OLD_LOG_PATH, oldAnchorTarget } from './adr-paths.mjs';
 
 /** @typedef {{ name: string, text: string }} DecisionSource */
 /** @typedef {{ name: string, data: Record<string, string | number[]>, body: string }} Fragment */

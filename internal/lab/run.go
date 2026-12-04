@@ -891,4 +891,4 @@ func (r *Runner) readyBanner(lab *Lab, cfg Config) {
 }
 
 // WalkthroughsURL is the docs page listing the guided walkthroughs.
-const WalkthroughsURL = "https://docs.omniglass.hyperscaleav.com/start/walkthroughs/"
+const WalkthroughsURL = "https://docs.omniglass.hyperscaleav.com/getting-started/walkthroughs/"

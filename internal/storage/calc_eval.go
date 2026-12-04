@@ -592,7 +592,7 @@ func (p *PG) reduceWith(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 		if in.Folded() {
 			// A fold input is a component rule's (rules.checkFoldOwner): one
 			// member, the owner. It binds one number.
-			fold, err := readCalcFold(ctx, tx, owner, in, plan)
+			fold, err := p.readCalcFold(ctx, tx, owner, in, plan)
 			if err != nil {
 				var bad *calcValueError
 				if errors.As(err, &bad) {

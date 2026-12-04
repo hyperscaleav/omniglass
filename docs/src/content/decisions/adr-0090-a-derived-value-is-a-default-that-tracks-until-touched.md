@@ -5,8 +5,8 @@ status: "Accepted"
 summary: "A derivable value fills at create, tracks live while the platform holds the pen, freezes on the operator's first edit, and resumes tracking only on an explicit reset; `component.name_generated` ships `DEFAULT false`, not the epic's `DEFAULT true`, so no pre-existing operator-typed name is silently claimed by the platform"
 ---
 
-- **Date:** 2026-08-08 | **Status:** Accepted | **Pages:** [core entities](/architecture/core-entities/),
-  [storage](/architecture/storage/)
+- **Date:** 2026-08-08 | **Status:** Accepted | **Pages:** [core entities](/concepts/fleet/core-entities/),
+  [storage](/developer/architecture/storage/)
 - **Decision:** when the platform can compute a value an operator would otherwise type, it follows one
   rule with four binding clauses, and none of the four make the value a constraint: a derived value can
   prefill a field but it can never cause a write elsewhere to be refused.
@@ -52,19 +52,19 @@ summary: "A derivable value fills at create, tracks live while the platform hold
   (`web/src/lib/entities.ts`) already ran clauses 2 and 3 client-side for a catalog entity, deriving a
   slug from a display name live and freezing it on first edit, before this decision gave the
   server-side pattern a name. The product classification floor
-  ([ADR-0086](/architecture/decisions/adr-0086/)) is the contrapositive's
+  ([ADR-0086](/developer/architecture/decisions/adr-0086/)) is the contrapositive's
   own evidence: a silent schema default on `product.kind` let a mislabeled cloud service read as
   correct forever, exactly the failure clause 1's explicit fill and clause 3's no-silent-default guard
   against, which is why `kind` is required at create rather than defaulted. A system's own
   `location_id` (`internal/storage/systems.go`) is a live counterexample to clause 2, worth naming
   because a reader could otherwise assume every platform-computable field tracks live: it is authored
-  at create and changed only through `:move` ([ADR-0088](/architecture/decisions/adr-0088/)),
+  at create and changed only through `:move` ([ADR-0088](/developer/architecture/decisions/adr-0088/)),
   never derived from `system_member` rows, so clause 2's live tracking is confirmed here as a per-field
   policy choice this decision's own build makes differently for a system's placement and a component's
   name, not a mandate every derived field must take. The boot-seed reconcile-and-delete carve-out
   (`choice_alternate`,
-  [ADR-0087](/architecture/decisions/adr-0087/),
-  [storage](/architecture/storage/#migrations-three-buckets-kept-separate)) is a related but distinct
+  [ADR-0087](/developer/architecture/decisions/adr-0087/),
+  [storage](/developer/architecture/storage/#migrations-three-buckets-kept-separate)) is a related but distinct
   pattern, about which seeded rows a reboot may remove rather than who holds the pen on an
   operator-facing value; it is cross-referenced here, not restated.
 - **Tracked under** epic [#627](https://github.com/hyperscaleav/omniglass/issues/627).

@@ -6,7 +6,7 @@ summary: "Accepted: the node-down alarm the nodes and workers pages designed as 
 refs: [1707, 1094, 1625, 419]
 ---
 
-- **Date:** 2026-11-11 | **Status:** Accepted | **Pages:** [nodes](/architecture/nodes/), [workers](/architecture/workers/), [collection](/architecture/collection/)
+- **Date:** 2026-11-11 | **Status:** Accepted | **Pages:** [nodes](/architecture/nodes/), [workers](/developer/architecture/workers/), [collection](/concepts/collection/)
 - **Decision:**
   1. **A rule, not a sweep.** The design (#419) had a node-liveness sweep of its own scan heartbeat
      freshness and raise a node-owned `node-down` alarm directly, keyed for idempotency, since a

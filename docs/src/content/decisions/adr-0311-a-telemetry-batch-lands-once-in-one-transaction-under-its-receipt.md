@@ -6,7 +6,7 @@ summary: "The ingest consumer lands each batch (its log lines and its three samp
 refs: [311, 455, 457, 430]
 ---
 
-- **Date:** 2026-10-26 | **Status:** Accepted | **Pages:** [messaging](/architecture/messaging/), [workers](/architecture/workers/), [storage](/architecture/storage/), [nodes](/architecture/nodes/), [metrics and properties](/architecture/properties/)
+- **Date:** 2026-10-26 | **Status:** Accepted | **Pages:** [messaging](/developer/architecture/messaging/), [workers](/developer/architecture/workers/), [storage](/developer/architecture/storage/), [nodes](/architecture/nodes/), [metrics and properties](/concepts/telemetry/properties/)
 - **Decision:** (#311, with #455's ruling and #457's pin folded in.)
   1. **One transaction per batch.** The consumer derives a batch's rows (pure, as before) and lands
      them through one gateway call, `LandBatch`, that writes the node's self-logs, the component's
@@ -16,7 +16,7 @@ refs: [311, 455, 457, 430]
   2. **The receipt makes it idempotent.** The transaction's first statement inserts the batch's id
      into `telemetry_receipt` (`ON CONFLICT DO NOTHING`); a conflict means the batch already landed,
      and nothing is written. The id is the subject the batch arrived on and its `Nats-Msg-Id`
-     ([ADR-0453](/architecture/decisions/adr-0453/)),
+     ([ADR-0453](/developer/architecture/decisions/adr-0453/)),
      so a publisher can claim only ids under its own subject; a batch with no id is keyed by its
      stream sequence under the stream's creation time, which holds across its redeliveries though not
      across a publisher's retry. Two deliveries of one batch at once serialize on the receipt's key.
@@ -41,7 +41,7 @@ refs: [311, 455, 457, 430]
      concurrency pool would need sequencing per publishing subject to keep the same order.
   4. **Receipts are kept 24 hours** and pruned by the server hourly, in chunks. That is far past the
      stream's redelivery, and past a node's retry of a batch it could not ship, which its spool drops
-     after 12 hours ([ADR-0453](/architecture/decisions/adr-0453/));
+     after 12 hours ([ADR-0453](/developer/architecture/decisions/adr-0453/));
      a copy arriving after it (a push sender's own replay a day later) would land again, the one
      stated residual.
   5. **The shipped registries are disjoint by name** (#457): the boot seed refuses to seed a name two
@@ -83,6 +83,6 @@ refs: [311, 455, 457, 430]
   outlives the spool's 12 hour drop age plus the redelivery window, so the larger batch adds no new
   residual. The node subject carries groups only; the task lanes at the top of a batch stay on the API
   push subject, and a node-subject batch that carries them is terminated.
-- **Amended (#1637): a batch is the spool's flush window, not a tick.** "One batch per tick" above reads as one batch per flush window (1s or 512 KiB, whichever comes first), which the spool already holds without a tick, so the per-kind timers that replace the tick change nothing here ([ADR-1637](/architecture/decisions/adr-1637/)).
-- **Amended (#1896): one batch in flight per partition, so order holds per node.** Point 3's "concurrency pool would need sequencing per publishing subject" is built as partitions: the stream files each node's batches under a partition of its name and each partition's durable keeps one batch in flight, so a node's batches land in order while the partitions land side by side ([ADR-1896](/architecture/decisions/adr-1896/)).
-- **Amended (#1928): the freshness stamp is inside the transaction.** Point 2's "the endpoint's freshness stamp (#933) stays after the transaction" is reversed: `LandBatch` stamps the endpoints its admitted groups carried as its last write, so a batch commits once, and the stamp's `SKIP LOCKED` keeps its row lock from making a concurrent batch wait ([ADR-1928](/architecture/decisions/adr-1928/)).
+- **Amended (#1637): a batch is the spool's flush window, not a tick.** "One batch per tick" above reads as one batch per flush window (1s or 512 KiB, whichever comes first), which the spool already holds without a tick, so the per-kind timers that replace the tick change nothing here ([ADR-1637](/developer/architecture/decisions/adr-1637/)).
+- **Amended (#1896): one batch in flight per partition, so order holds per node.** Point 3's "concurrency pool would need sequencing per publishing subject" is built as partitions: the stream files each node's batches under a partition of its name and each partition's durable keeps one batch in flight, so a node's batches land in order while the partitions land side by side ([ADR-1896](/developer/architecture/decisions/adr-1896/)).
+- **Amended (#1928): the freshness stamp is inside the transaction.** Point 2's "the endpoint's freshness stamp (#933) stays after the transaction" is reversed: `LandBatch` stamps the endpoints its admitted groups carried as its last write, so a batch commits once, and the stamp's `SKIP LOCKED` keeps its row lock from making a concurrent batch wait ([ADR-1928](/developer/architecture/decisions/adr-1928/)).

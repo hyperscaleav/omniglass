@@ -6,7 +6,7 @@ summary: "Accepted: the boot ensures the server's platform component before the 
 refs: [1671, 1627, 1629]
 ---
 
-- **Date:** 2026-11-09 | **Status:** Accepted | **Pages:** [storage](/architecture/storage/), [collection](/architecture/collection/)
+- **Date:** 2026-11-09 | **Status:** Accepted | **Pages:** [storage](/developer/architecture/storage/), [collection](/concepts/collection/)
 - **Decision:**
   1. **One component, ensured before the bus.** `runServer` ensures the identity's component and
      passes its id into `bus.Config.PlatformComponentID`, the seam ADR-1629 left empty, before the

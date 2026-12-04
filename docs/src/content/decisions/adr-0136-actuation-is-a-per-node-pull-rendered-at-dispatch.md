@@ -5,8 +5,8 @@ status: "Accepted"
 summary: "The command wire is a per-node pull (`og.v1.command.<node>`, request-reply like the worklist) with the binding's request rendered server-side at dispatch: at-least-once delivery (redeliver after silence, a delivery TTL past which settlement's timed-out covers abandonment), execution idempotent per command id at the node, the report (`og.v1.commandstatus.<node>`) stamping `executed_at` once under placement confinement, and the report never the verdict: settlement stays the judgment of observed against intended"
 ---
 
-- **Date:** 2026-08-28 | **Status:** Accepted | **Pages:** [commands](/architecture/commands/),
-  [messaging](/architecture/messaging/), [collection](/architecture/collection/)
+- **Date:** 2026-08-28 | **Status:** Accepted | **Pages:** [commands](/concepts/telemetry/commands/),
+  [messaging](/developer/architecture/messaging/), [collection](/concepts/collection/)
 - **Decision:** The command wire (#815) is a **pull**: a node asks `og.v1.command.<node>`
   (request-reply mirroring the worklist, the same reply-inbox confinement and per-node subject
   grant) and receives the commands whose owning component has a driver-attached endpoint placed
@@ -29,4 +29,4 @@ summary: "The command wire is a per-node pull (`og.v1.command.<node>`, request-r
   the execution arc (`dispatched_at`, `executed_at`, `exec_error`) lands beside the settlement
   arc rather than inside it because "the device was told" and "the device did" are different
   facts, and conflating them is how a wire ack gets mistaken for an outcome.
-- **Amended (#1637):** the pull stays the delivery guarantee, but a node is to be woken by a server push with a fallback pull rather than pulling on each heartbeat, and to run a command on a bounded command pool through its endpoint's lane, ahead of scheduled work (#1635, [ADR-1637](/architecture/decisions/adr-1637/)).
+- **Amended (#1637):** the pull stays the delivery guarantee, but a node is to be woken by a server push with a fallback pull rather than pulling on each heartbeat, and to run a command on a bounded command pool through its endpoint's lane, ahead of scheduled work (#1635, [ADR-1637](/developer/architecture/decisions/adr-1637/)).

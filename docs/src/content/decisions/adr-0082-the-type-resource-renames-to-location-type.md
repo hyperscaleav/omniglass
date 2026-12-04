@@ -6,7 +6,7 @@ summary: "the permission resource type renames to location_type on every surface
 ---
 
 - **Date:** 2026-08-06 | **Status:** Accepted | **Pages:**
-  [identity and access](/architecture/identity-access/), [API](/architecture/api/)
+  [identity and access](/concepts/access/identity-access/), [API](/developer/architecture/api/)
 - **Decision:** the permission resource `type` renames to `location_type` on every surface: the
   route stamps, the roles seed, the console gate strings, and the authz guard fixtures. The
   location-type property contract routes follow the same resource (`location_type:update` declares,

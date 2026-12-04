@@ -6,7 +6,7 @@ summary: "An alarm transition writes its notification rows in its own transactio
 refs: [618, 1321, 430, 1334, 1335]
 ---
 
-- **Date:** 2026-10-28 | **Status:** Accepted | **Pages:** [alarms and actions](/architecture/alarms-actions/), [workers](/architecture/workers/), [messaging](/architecture/messaging/)
+- **Date:** 2026-10-28 | **Status:** Accepted | **Pages:** [alarms and actions](/concepts/health-and-alarms/alarms-actions/), [workers](/developer/architecture/workers/), [messaging](/developer/architecture/messaging/)
 - **Decision:** The notification lane's delivery engine (#618, decision 2, approved as recommended):
   1. **Rows in the transition.** `raiseAlarmTx`, `ClearAlarm` and `clearAlarmByDedupTx`, the one seam
      every hand and rule transition passes, read the enabled action rules on that transition, run each

@@ -334,3 +334,49 @@ func TestCalcFoldMetricRefusedOnTheWrongLane(t *testing.T) {
 		t.Errorf("time_in_state on a metric: %v, want a refusal", err)
 	}
 }
+
+// TestCalcFoldMetricTierCheckedAtCompute proves a metric fold whose window
+// comes to reach past its tier after the rule was written is refused where it
+// computes (#3170): with retention.metric_days lowered under p95 over
+// last_14d, and retention.trend_days under avg over last_30d, each owner's
+// state carries the error naming the fold and the new limit.
+func TestCalcFoldMetricTierCheckedAtCompute(t *testing.T) {
+	t.Parallel()
+	r := newMetricFoldRig(t)
+	r.rtt(foldSample{time.Now().Add(-time.Hour), 5}, foldSample{time.Now().Add(-time.Minute), 7})
+	p95 := storage.CalcRuleSpec{Name: "rtt-p95", OwnerKind: rules.OwnerComponent,
+		Inputs: []rules.CalcInput{{Alias: "x", Key: "fold-rtt", WindowExpr: "last_14d", Fold: "p95"}},
+		Reduce: rules.CalcReduce{Expr: "x"}, OutputKey: "availability"}
+	avg := p95
+	avg.Name, avg.OutputKey = "rtt-avg", "temp-twice"
+	avg.Inputs = []rules.CalcInput{{Alias: "x", Key: "fold-rtt", WindowExpr: "last_30d", Fold: "avg"}}
+	for _, s := range []storage.CalcRuleSpec{p95, avg} {
+		if _, err := r.create(s); err != nil {
+			t.Fatalf("%s: %v", s.Name, err)
+		}
+	}
+	r.drain()
+	if got := r.calculated("availability"); len(got) != 1 {
+		t.Fatalf("availability rows %v, want one before retention is lowered", got)
+	}
+	if _, err := r.gw.UpsertSettingBinding(r.ctx, "", "platform", "retention", map[string]any{"metric_days": 7, "trend_days": 20}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.conn.Exec(r.ctx, `update calc_rule_state set window_due_at = now() - interval '1 second', computed_at = now() - interval '2 seconds'`); err != nil {
+		t.Fatal(err)
+	}
+	r.drain()
+	for rule, says := range map[string]string{
+		"rtt-p95": "p95 over last_14d reaches 14 days; metric samples are kept 7 days (retention.metric_days)",
+		"rtt-avg": "avg over last_30d reaches 30 days; hourly metric trends are kept 20 days (retention.trend_days)",
+	} {
+		got := scalar(t, r.conn, `select s.error || ' | ' || (s.value is null)::text from calc_rule_state s join calc_rule c on c.id = s.rule_id
+			where c.name = '`+rule+`'`)
+		if !strings.Contains(got, says) || !strings.HasSuffix(got, "| true") {
+			t.Errorf("%s state %q, want the fold refused at compute saying %q, and no value", rule, got, says)
+		}
+	}
+	if got := r.calculated("availability"); len(got) != 1 {
+		t.Fatalf("availability rows %v, want still one: a refused fold writes nothing", got)
+	}
+}

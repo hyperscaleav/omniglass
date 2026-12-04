@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "the name stays renameable and addressable; rename is a custom method, every write returns the uuid, and one validator applies one of two rules"
 ---
 
-- **Date:** 2026-08-04 | **Status:** Accepted | **Pages:** [core entities](/architecture/core-entities/), [api](/architecture/api/), [storage](/architecture/storage/), [tags](/architecture/tags/), [config, secrets, and variables](/architecture/variables/)
+- **Date:** 2026-08-04 | **Status:** Accepted | **Pages:** [core entities](/concepts/fleet/core-entities/), [api](/developer/architecture/api/), [storage](/developer/architecture/storage/), [tags](/concepts/values/tags/), [config, secrets, and variables](/concepts/values/variables/)
 - **Decision:** An entity is addressed by its **`name`**, a renameable identifier an operator types, as well as
   by its immutable **`id`**. A rename is an explicit custom method (`POST /<collection>/{ref}:rename`, gated by
   `<resource>:rename`) rather than a field write, and a write returns the `id` so a client can store the
@@ -36,9 +36,9 @@ summary: "the name stays renameable and addressable; rename is a custom method, 
   using the name can detect the move by diffing the id it holds. The cost is real and accepted: an external
   reference held as a name breaks on rename, and nothing on the server can repair it. Alias and redirect
   machinery is deliberately not built yet; it is the first thing to reach for if that cost shows up.
-- **Amended by [ADR-0089](/architecture/decisions/adr-0089/)** in
+- **Amended by [ADR-0089](/developer/architecture/decisions/adr-0089/)** in
   justification, not shape: `:rename` stays exactly this custom method, gains a second job as the
-  operator's pen-taking act ([ADR-0090](/architecture/decisions/adr-0090/)),
+  operator's pen-taking act ([ADR-0090](/developer/architecture/decisions/adr-0090/)),
   and the accepted cost above is repaired rather than removed. Once the uuid is the address, an
   external reference held as a name no longer breaks on rename in the way this entry describes: an
   integration holding the id survives every rename, and one holding a dotted path is a positional

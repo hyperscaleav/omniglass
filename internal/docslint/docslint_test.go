@@ -138,7 +138,7 @@ func TestScanLineSkipsLinkTargets(t *testing.T) {
 	}{
 		{
 			"the ADR-0047 anchor slug is a link target, not prose",
-			"see [the fields fold](/architecture/decisions/#adr-0047-the-fields-fold-product_property-and-property_value)",
+			"see [the fields fold](/developer/architecture/decisions/#adr-0047-the-fields-fold-product_property-and-property_value)",
 			0,
 		},
 		{
@@ -268,7 +268,7 @@ func TestNearRetirementMarkerIsRuneSafe(t *testing.T) {
 // TestLinkTargetHandlesNestedParens pins the stripper against a URL carrying
 // parentheses, which a naive [^)]* truncates, leaving a tail that reads as prose.
 func TestLinkTargetHandlesNestedParens(t *testing.T) {
-	line := "see [the fold](/architecture/decisions/#adr-0047-the-fields-fold-product_property-and-property_value)"
+	line := "see [the fold](/developer/architecture/decisions/#adr-0047-the-fields-fold-product_property-and-property_value)"
 	if got := scanLine(line); len(got) != 0 {
 		t.Errorf("plain link target fired: %v", got)
 	}
@@ -545,7 +545,7 @@ func TestADR2035RegistryAsTheCatalogFires(t *testing.T) {
 		"a fork run has no registry credential",
 		"the binary never asks the registry",
 		"the npm registry serves the package",
-		"[forks](/architecture/decisions/#adr-0095-an-operator-forks-a-shipped-registry-row)",
+		"[forks](/developer/architecture/decisions/#adr-0095-an-operator-forks-a-shipped-registry-row)",
 		"the capability registry was retired by #626",
 		"<BladeStack registry={fleetRegistry} />",
 		// TypeScript object-property form: `registry: <identifier>Registry`.
@@ -691,7 +691,7 @@ func TestADR2034GenusFires(t *testing.T) {
 		}
 	}
 	for _, line := range []string{
-		"see [the registry](/architecture/decisions/#adr-0085-the-component_type-registry-returns-as-the-device-class-genus)",
+		"see [the registry](/developer/architecture/decisions/#adr-0085-the-component_type-registry-returns-as-the-device-class-genus)",
 		"a generic type parameter",
 		"the content type of the response",
 		"an input of type checkbox",

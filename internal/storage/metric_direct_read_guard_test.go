@@ -27,6 +27,7 @@ var metricFromSQL = regexp.MustCompile(`(?is)\b(?:from|join)\s+(?:"?public"?\s*\
 var directMetricReaders = map[string]string{
 	"internal/storage/metric_read.go:metricReadFromSQL":  "the series read's raw arm",
 	"internal/storage/metric_read.go:metricNewestRawSQL": "the series read's newest raw row, the current value's first arm",
+	"internal/storage/metric_read.go:metricAsOfRawSQL":   "the series read's newest raw row before an instant, the as-of value's first arm",
 	"internal/storage/metric_read.go:metricStoredSQL":    "whether a series holds a raw row or a block, a probe of each, no value read",
 	"internal/storage/metric_block.go:blockDaysSQL":      "the day fold, which writes the blocks from the raw rows",
 	"internal/storage/metric_block.go:blockWeekSQL":      "the week fold, which writes the blocks from the raw rows",
