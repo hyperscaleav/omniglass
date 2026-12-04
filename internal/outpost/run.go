@@ -191,6 +191,7 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	}
 	spool := newTelemetrySpool(collection.TelemetrySubject(cfg.Name), cfg.Name, jetStreamPublish(js))
 	spool.tally = tally
+	spool.flushBytes = flushBytesFor(nc.MaxPayload())
 
 	dialer := cfg.Dialer
 	if dialer == nil {
@@ -550,6 +551,8 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 		heartbeat: ticker.C,
 		reconcile: reconciler.C,
 		housekeep: housekeeper.C,
+		logs:      sink.flushRequests(),
+		onLogs:    func() { publishSelf(spool, cfg.Name, sink, nil) },
 		sessions:  sessions,
 		spool:     spool,
 		onWorklist: func(wl collection.WorklistReply) {

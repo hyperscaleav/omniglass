@@ -2,6 +2,61 @@
   "systems": 20,
   "scenes": [
     {
+      "name": "campus",
+      "label": "Campus",
+      "scenario": "university",
+      "items": [
+        {
+          "section": "people",
+          "item": "operator: operator, all"
+        },
+        {
+          "section": "people",
+          "item": "tech-engineering: operator, location subtree",
+          "role": "main@engineering",
+          "at": "main-engineering"
+        },
+        {
+          "section": "people",
+          "item": "viewer: viewer, all"
+        },
+        {
+          "section": "rules",
+          "item": "event rule light-source-worn"
+        },
+        {
+          "section": "rules",
+          "item": "subscription campus-alarms for operator"
+        },
+        {
+          "section": "rules",
+          "item": "subscription college-alarms for tech-engineering"
+        },
+        {
+          "section": "faults",
+          "item": "the lecture hall's projector stopped answering before the first class of the day, its network link down",
+          "role": "main/auditorium/projection",
+          "at": "main-auditorium-1-projection-1"
+        },
+        {
+          "section": "telemetry",
+          "item": "call events"
+        },
+        {
+          "section": "telemetry",
+          "item": "device logs"
+        },
+        {
+          "section": "telemetry",
+          "item": "outpost self-logs"
+        },
+        {
+          "section": "telemetry",
+          "item": "a healed alarm"
+        }
+      ]
+    },
+    {
       "name": "training",
       "label": "Training",
       "scenario": "corporate",

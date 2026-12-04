@@ -109,6 +109,7 @@ func compile(m *Manifest, cat Catalog) (*compiled, error) {
 	probs = append(probs, checkServices(m, cat)...)
 	probs = append(probs, checkHealthHistory(m)...)
 	probs = append(probs, checkCalendar(m)...)
+	probs = append(probs, checkLifecycle(m)...)
 
 	if len(probs) > 0 {
 		sort.SliceStable(probs, func(i, j int) bool { return probs[i].Line < probs[j].Line })

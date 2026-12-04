@@ -32,8 +32,8 @@ func TestCorporateValidates(t *testing.T) {
 }
 
 func TestNamesListsTheShippedManifests(t *testing.T) {
-	if got := Names(); !reflect.DeepEqual(got, []string{"corporate"}) {
-		t.Fatalf("Names() = %v, want [corporate]", got)
+	if got := Names(); !reflect.DeepEqual(got, []string{"corporate", "university"}) {
+		t.Fatalf("Names() = %v, want [corporate university]", got)
 	}
 	if _, err := Shipped("nope"); !errors.Is(err, ErrUnknown) || !strings.Contains(err.Error(), "corporate") {
 		t.Fatalf("Shipped(nope) = %v, want ErrUnknown naming corporate", err)

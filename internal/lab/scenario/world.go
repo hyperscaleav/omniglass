@@ -123,7 +123,7 @@ func siteWorld(m *Manifest, cat Catalog, plan *Plan, sp SitePlan) (*world.World,
 			if w.Meetings == nil {
 				w.Meetings = map[string]calendar.Knobs{}
 			}
-			w.Meetings[sm.Standard.Name] = sm.Knobs
+			w.Meetings[sm.Standard.Name] = m.knobsOf(sm)
 		}
 	}
 	if err := checkProblemRooms(m, plan); err != nil {

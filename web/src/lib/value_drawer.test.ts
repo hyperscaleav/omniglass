@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  SERIES_LIMIT,
   addressOf,
   changeWords,
   heldTotals,
@@ -13,7 +12,6 @@ import {
   propertyHistory,
   resolveAddress,
   samplesAsBuckets,
-  seriesHours,
   seriesOf,
   valueAddress,
 } from "./value_drawer";
@@ -88,17 +86,6 @@ describe("resolveAddress", () => {
 });
 
 describe("the series read", () => {
-  it("counts the hours back from now that cover the window, within the route's 1 to 720", () => {
-    expect(seriesHours(T0 - 3600 * S, T0)).toBe(1);
-    expect(seriesHours(T0 - 90 * 60 * S, T0)).toBe(2);
-    expect(seriesHours(T0 - 400 * 24 * 3600 * S, T0)).toBe(720);
-    expect(seriesHours(T0 + 1, T0)).toBe(1);
-  });
-
-  it("caps samples at 2000, the most the route serves (5000 is a 422)", () => {
-    expect(SERIES_LIMIT).toBe(2000);
-  });
-
   it("splits samples by instance, inside the window, oldest first", () => {
     const by = pointsBy(
       [

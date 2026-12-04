@@ -98,7 +98,7 @@ func TestLabSeedWritesTheNamedRecording(t *testing.T) {
 	}
 	o := testOptions()
 	o.OmnibotReplay = "no-such-recording"
-	if _, err := Plan(o); err == nil || !strings.Contains(err.Error(), "corporate-outage, default") {
+	if _, err := Plan(o); err == nil || !strings.Contains(err.Error(), "campus, corporate-outage, default") {
 		t.Errorf("an unknown recording: err = %v, want one naming the recordings", err)
 	}
 }
@@ -129,7 +129,7 @@ func TestWriteOmnibotReplayWritesAPlayableRecording(t *testing.T) {
 			t.Errorf("scenario %s defaults to a recording the lab lacks: %v", scenario, err)
 		}
 	}
-	if err := WriteOmnibotReplay(t.TempDir(), "no-such-recording"); err == nil || !strings.Contains(err.Error(), "corporate-outage, default") {
+	if err := WriteOmnibotReplay(t.TempDir(), "no-such-recording"); err == nil || !strings.Contains(err.Error(), "campus, corporate-outage, default") {
 		t.Errorf("an unknown recording: err = %v, want one naming the recordings", err)
 	}
 }

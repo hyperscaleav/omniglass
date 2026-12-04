@@ -17,9 +17,11 @@ and 3,000 systems, so it describes an environment once and sizes it with a knob:
 manifest** names its kinds of site (one headquarters and the offices repeated around it), the
 buildings each kind's rooms sit in, the standards placed at each kind as ratios, and the product
 filling each slot of each standard. The size picks how many sites there are as well as how many
-systems, so a bigger plan is more outposts rather than bigger ones. One manifest ships today, `corporate`
+systems, so a bigger plan is more outposts rather than bigger ones. Two manifests ship, `corporate`
 (a headquarters with regional and branch offices of huddle rooms, meeting rooms, divisible conference
-rooms and lobby signage), in
+rooms and lobby signage) and [`university`](#the-university-scenario-and-the-campus-scene) (a main
+campus of colleges and shared facilities, with satellite campuses and research stations, its teaching
+spaces booked by a class timetable), in
 [`internal/lab/scenario/manifests/`](https://github.com/hyperscaleav/omniglass/tree/main/internal/lab/scenario/manifests).
 
 Run a scenario at a size, and the lab brings it up as a distributed deployment: Postgres, the
@@ -78,8 +80,8 @@ before the record existed is judged by where its systems sit, as it was. Add `--
 print what a size would build without starting anything: three tables (each archetype's sites,
 floors per site, systems of each standard and totals; each site's systems and components; the
 components of each product) and the [preflight](#how-big-a-lab-your-machine-can-run). Without
-`--systems`, a scenario runs at the learner's 20 systems with the training scene, as the learner's
-lab (above); a size runs from one system per site at the fewest sites up to 10,000.
+`--systems`, a scenario runs at the learner's 20 systems with its own scene (`training` on `corporate`,
+`campus` on `university`), as the learner's lab; a size runs from one system per site at the fewest sites up to 10,000.
 
 A scale lab's server serves the calendar its simulators act out: `omniglass lab calendar list --start <rfc3339> --end <rfc3339>`
 (`GET /lab/calendar`, at most 31 days, `--system`, `--room`, `--building` and `--site` narrow it) lists every
@@ -122,6 +124,65 @@ and telemetry it holds are found, not created again.
 ```sh
 omniglass lab run                                                   # the learner's lab: this, kept in omniglass-lab
 omniglass lab run --scenario corporate --systems 20 --scene training --keep   # the same world as a kept scale lab
+```
+
+### The university scenario and the campus scene
+
+`university` mirrors **a higher-education fleet**: one main campus whose buildings are its colleges
+and shared facilities (engineering, arts and sciences, business, law, the library, the student union
+and administration), satellite campuses of a few teaching buildings, and research and extension
+stations of a handful of rooms, with central monitoring over all of it and AV support distributed to
+each college's own tech. Teaching spaces are the bulk of every size: classrooms in two tiers by seats,
+as common university AV standards band them (`small-classroom`: a large flat panel and touch control,
+no voice lift; `medium-classroom`, the most common: a projector, a lectern gooseneck and a wireless lav,
+two ceiling speakers on an amplifier, a presentation switcher, a control processor and a touch panel),
+lecture halls with
+lecture capture (`auditorium`), active-learning rooms with pod displays (the training room's chain,
+system type `collaboration`) and hybrid seminar rooms with a video bar (`mr75`), beside library study
+rooms (`huddle-room`), divisible event spaces and lobby signage. Every standard is an existing
+template and every product one the simulator serves. Every size holds the breadth: at the learner's
+20 systems the main campus holds 16 (a room on every floor of every building), a satellite campus 3
+and a research station 1, and each grows with `--systems`; more satellites and stations join once the
+size passes the main campus's typical 300 systems, up to nine sites. It runs the same booking pusher and the same
+scheduling, meeting and recording services as `corporate`.
+
+The teaching spaces book by a **class timetable**, not by slot: 50-minute periods Monday, Wednesday and
+Friday on the hour from 08:00, 75-minute periods Tuesday and Thursday every hour and a half, a fall and
+a spring term from the first to the last day of classes, and a recess in each. A period on a day of
+classes is booked at the standard's `booking_rate`; a weekend, a recess or the stretch between terms
+holds nothing, so the teaching spaces go quiet. The lecture halls record most sessions (`recording_rate`
+0.85), which the recording service reports; the study rooms book by the hour and take walk-ins into the
+evening; the event spaces follow corporate's conference room knobs. The timetable is a calendar
+primitive the manifest declares once by name, [in the manifest format](/developer/contributing/lab/manifest/#the-manifest-format), and any standard of any
+scenario may book by it.
+
+Every room also sits in the fleet's **refresh wave**, so a fleet-wide refresh view has data. A room's
+band is a seeded draw over the wave's shares (about a fifth new, two thirds mid-life, the rest past its
+refresh) and an age inside its band, from its standard's refresh cycle in years; its components were
+installed together, so the seed writes each one's `install-date` from the room, counted back from the
+day the lab was seeded. A university integrates its own rooms, so no room or integrator warranty
+exists: the rest is the **product's**. Each component's `warranty-end` is its product's manufacturer
+warranty term after its install, and each product's `end-of-support` and `end-of-life` are fixed dates
+its manufacturer announced, set once on the product and inherited by every unit of it. `--plan` prints
+how many rooms each band holds. A kept lab keeps the dates its first seed wrote, so its fleet ages as
+the days pass. The scene's showcase rooms are pinned: the faulted lecture hall is past its refresh, and
+its projector's product reached its end of life at the end of 2025.
+
+The **campus scene** layers the university's people and one fault onto that world. A building is a
+role of its own, `<archetype>@<building>`, so `main@engineering` is the main campus's engineering
+building, where the college tech's grant is scoped:
+
+<SceneItems name="campus" />
+
+The engineering tech signs in to the engineering building and every room and system in it, the faulted
+lecture hall among them, and the arts and sciences building next door is as absent as a name that does
+not exist; the central operator and the fleet viewer see the whole campus. The lecture hall's projector
+is unplugged as the lab comes up, so **Reachability lost** raises on it and the lecture hall reads
+degraded; lifting the impairment on the Simulation page clears the alarm and restores the room.
+
+```sh
+omniglass lab run --scenario university                     # the learner's university lab, with the campus scene
+omniglass lab run --scenario university --systems 1000 --plan   # the plan at 1,000 systems, its refresh wave included
 ```
 
 To place every product the dev fleet placed, the headquarters holds **one room of each** of the
@@ -204,9 +265,12 @@ of WAL, compressed, so leave that much disk free for the lab's volume beside its
 the fleet it simulates.
 
 **Each outpost runs capped** (#1892), like each site outpost in the [topology table](/developer/contributing/lab/running/#what-runs-with-which-privilege):
-one CPU, an edge box's share, so on a cgroup v2 host (Docker's default) every outpost sizes its
-[lane pool](/concepts/collection/outposts/#sizing-the-pool) to the same 23 lanes, and a run on a large machine
-measures the same parallelism as one on a laptop. Its memory cap is twice the model's figure for its
+one CPU at least, an edge box's share, so on a cgroup v2 host (Docker's default) a small site's outpost sizes its
+[lane pool](/concepts/collection/outposts/#sizing-the-pool) to the same 23 lanes on a large machine as on a laptop. A
+large site is sized up from that floor (#3130): its CPU cap is half again the model's figure for its site,
+rounded up to a half CPU, so the hq of a 3,000-system lab, which carries a third of the fleet's tasks, gets 3 CPUs
+and a larger lane pool, where a flat one throttled it and it skipped a third of its due polls. The cap never
+sits under the CPU the preflight plans for that outpost. Its memory cap is twice the model's figure for its
 site, never under 512 MiB, so a branch sits at the floor and a large hq gets a few GiB. A
 outpost that outgrows twice the model is killed and restarted by its `on-failure` policy rather than
 crowding its neighbors, and the polls it missed while down read as loss. The server and Postgres run uncapped.

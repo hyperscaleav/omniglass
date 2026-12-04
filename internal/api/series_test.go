@@ -3,6 +3,8 @@ package api
 import (
 	"testing"
 	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
 // A bucketed series request names a range and a resolution (#1269). The grid
@@ -44,6 +46,44 @@ func TestSeriesBucketing(t *testing.T) {
 		}
 		if err != nil || n != tc.wantBuckets || window != tc.wantWindow || interval != tc.wantInterval {
 			t.Errorf("%s: got window %s interval %s n %d err %v, want %s %s %d", tc.name, window, interval, n, err, tc.wantWindow, tc.wantInterval, tc.wantBuckets)
+		}
+	}
+}
+
+// A range read's cursor survives a round trip and refuses what a read never
+// made; the range form refuses what contradicts it (#3111).
+func TestSeriesCursorAndRange(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 4, 10, 0, 0, 123456000, time.UTC)
+	got, err := parseSeriesCursor(seriesCursor(&storage.SeriesAfter{TS: at, Skip: 3}))
+	if err != nil || !got.TS.Equal(at) || got.Skip != 3 {
+		t.Fatalf("round trip = %+v, %v", got, err)
+	}
+	if c, err := parseSeriesCursor(""); c != nil || err != nil {
+		t.Fatalf("empty cursor = %+v, %v, want none", c, err)
+	}
+	for _, bad := range []string{"%%%", "bm90LWEtY3Vyc29y", seriesCursor(&storage.SeriesAfter{TS: at, Skip: -1})} {
+		if _, err := parseSeriesCursor(bad); err == nil {
+			t.Errorf("cursor %q accepted", bad)
+		}
+	}
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	from := now.Add(-48 * time.Hour)
+	if _, ok, err := seriesRange(&seriesInput{Hours: 24}, 10, now); ok || err != nil {
+		t.Errorf("hours form = %v, %v, want the hours-back read", ok, err)
+	}
+	r, ok, err := seriesRange(&seriesInput{From: from}, 10, now)
+	if !ok || err != nil || !r.To.Equal(now) || r.Limit != 10 {
+		t.Errorf("from alone = %+v, %v, %v, want to defaulted to now", r, ok, err)
+	}
+	for name, in := range map[string]*seriesInput{
+		"hours and from":      {Hours: 1, From: from},
+		"to without from":     {To: now},
+		"cursor without from": {Cursor: "x"},
+		"to before from":      {From: now, To: from},
+	} {
+		if _, _, err := seriesRange(in, 10, now); err == nil {
+			t.Errorf("%s accepted", name)
 		}
 	}
 }

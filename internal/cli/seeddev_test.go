@@ -17,7 +17,12 @@ import (
 // per site, against a real database. A re-run changes nothing.
 func TestSeedDevSeedsTheCorporateWorldWithTheTrainingScene(t *testing.T) {
 	cmd := newSeedDevCmd()
-	for name, want := range map[string]string{"scenario": "corporate", "systems": "0", "scene": "training"} {
+	// The scene's flag has no default of its own: unset, it is the scenario's
+	// (lab.SceneFor), training on the default world.
+	if lab.SceneFor(lab.DefaultScenario) != "training" {
+		t.Fatalf("the default world's scene is %q, want training", lab.SceneFor(lab.DefaultScenario))
+	}
+	for name, want := range map[string]string{"scenario": "corporate", "systems": "0", "scene": ""} {
 		if got := cmd.Flags().Lookup(name).DefValue; got != want {
 			t.Fatalf("seed-dev --%s defaults to %q, want %q", name, got, want)
 		}
