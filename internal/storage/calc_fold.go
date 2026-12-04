@@ -42,8 +42,13 @@ type calcFold struct {
 
 // foldDue is when a fold over w computed at now is next due: the sooner of
 // the window's next boundary (a calendar window's) and now plus
-// calcFoldRefresh.
+// calcFoldRefresh. A previous(...) calendar window's span is closed, so
+// nothing in it moves until the boundary: it is due then alone. A rolling
+// window, previous(...) or not, moves continuously.
 func foldDue(w window.Window, now time.Time) time.Time {
+	if w.Prev && !w.Rolling() {
+		return w.NextBoundary(now)
+	}
 	due := now.Add(calcFoldRefresh)
 	if b := w.NextBoundary(now); !b.IsZero() && b.Before(due) {
 		due = b

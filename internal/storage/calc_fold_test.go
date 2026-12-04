@@ -202,10 +202,12 @@ func TestCalcFoldRollsOver(t *testing.T) {
 	if math.Abs(rolling.value-2.0/6) > 1e-3 {
 		t.Fatalf("last_6h share %v, want 2 of 6 hours", rolling.value)
 	}
-	for name, s := range map[string]foldState{"previous(day)": prev, "last_6h": rolling} {
-		if d := s.due.Sub(s.computedAt); d <= 0 || d > time.Minute+time.Second {
-			t.Fatalf("%s due %v after it computed, want within a minute", name, d)
-		}
+	if d := rolling.due.Sub(rolling.computedAt); d <= 0 || d > time.Minute+time.Second {
+		t.Fatalf("last_6h due %v after it computed, want within a minute", d)
+	}
+	// A closed span changes only when its window rolls over.
+	if !prev.due.Equal(prev.end.Add(24 * time.Hour)) {
+		t.Fatalf("previous(day) due %v, want the next midnight %v", prev.due, prev.end.Add(24*time.Hour))
 	}
 	if n := r.drain(); n != 0 {
 		t.Fatalf("served %d before anything was due, want 0", n)
@@ -235,7 +237,8 @@ func TestCalcFoldRollsOver(t *testing.T) {
 }
 
 // TestFoldDue proves a calendar fold is due at its boundary when that comes
-// before a minute on, and a minute on otherwise; a rolling one a minute on.
+// before a minute on, and a minute on otherwise; a rolling one a minute on;
+// a previous(...) calendar one, whose span is closed, at its boundary alone.
 func TestFoldDue(t *testing.T) {
 	t.Parallel()
 	day, _ := window.Parse("day", "UTC")
@@ -250,6 +253,16 @@ func TestFoldDue(t *testing.T) {
 	}
 	if got := storage.ExportFoldDue(rolling, late); !got.Equal(late.Add(time.Minute)) {
 		t.Errorf("last_7d due %v, want a minute on", got)
+	}
+	// A previous(...) calendar span is closed: it changes only at the
+	// boundary, however far off. A previous rolling span still moves.
+	prevDay, _ := window.Parse("previous(day)", "UTC")
+	if got := storage.ExportFoldDue(prevDay, noon); !got.Equal(time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("previous(day) at noon due %v, want midnight, not a minute on", got)
+	}
+	prevRolling, _ := window.Parse("previous(last_7d)", "")
+	if got := storage.ExportFoldDue(prevRolling, noon); !got.Equal(noon.Add(time.Minute)) {
+		t.Errorf("previous(last_7d) due %v, want a minute on", got)
 	}
 }
 
