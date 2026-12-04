@@ -465,7 +465,7 @@ type calcOutcome struct {
 	err       string
 	// windowDue is when the soonest windowed input's oldest sample leaves its
 	// window, or a fold input is next due (foldDue); nil when no windowed
-	// input held a sample and no fold found a value.
+	// input held a sample and the rule reads no fold.
 	windowDue *time.Time
 	// span is the first fold input's span (in input order): its window's
 	// resolved span and the part recorded data covers; nil when the rule

@@ -96,7 +96,11 @@ func readCalcFold(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Type
 	if now.Before(end) {
 		end = now
 	}
-	out := calcFold{span: calcFoldSpan{Window: span}}
+	// Due whether or not the key held a value: an owner whose values all lie
+	// past a previous(...) span, or before a calendar one, holds one once the
+	// span moves, and no transition need arrive to say so.
+	due := foldDue(w, now)
+	out := calcFold{span: calcFoldSpan{Window: span}, due: &due}
 	if !end.After(span.Start) {
 		return out, nil
 	}
@@ -119,8 +123,6 @@ func readCalcFold(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Type
 	default:
 		return calcFold{}, &calcValueError{msg: fmt.Sprintf("input %s: %s is not a fold this server reads", in.Alias, f.Kind)}
 	}
-	due := foldDue(w, now)
-	out.due = &due
 	return out, nil
 }
 

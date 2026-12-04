@@ -159,8 +159,8 @@ func TestCalcFoldCoverage(t *testing.T) {
 		t.Fatalf("window %v, covered %v to %v; want coverage from the first transition at noon", s.start, s.from, s.through)
 	}
 	none := r.foldState("avail-cover", r.comp)
-	if none.hasValue || none.missing != `["link-status"]` || none.from != nil || none.start == nil || !none.due.IsZero() {
-		t.Fatalf("an owner with no value in the span: %+v, want link-status missing, the span, no coverage, nothing due", none)
+	if none.hasValue || none.missing != `["link-status"]` || none.from != nil || none.start == nil || none.due.IsZero() {
+		t.Fatalf("an owner with no value in the span: %+v, want link-status missing, the span, no coverage, and due again (its value lands in a later span)", none)
 	}
 }
 
