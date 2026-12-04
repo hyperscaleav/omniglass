@@ -3,6 +3,8 @@
 # A shipped driver's stars read back resolved, each with its lane and the
 # namespace the search path resolves it to. A spec that stars a key it never
 # emits, or one instance of a key, is refused naming the key (#3159, #3160).
+# An owner's At a glance is one read: the values whose producing driver stars
+# them, a meeting platform's on the room it reports for (#3069).
 
 Type "# The shipped Kestrel driver stars a codec's headline values"
 Enter
@@ -25,5 +27,17 @@ Type "# A star covers every instance of its key, so it never names one"
 Enter
 Wait
 Type `jq '.stars = ["video-input[hdmi1]"]' spec.json > one.json && omniglass driver validate --spec "$(cat one.json)" | jq -c '{valid, findings: [.findings[] | .message]}'`
+Enter
+Wait
+
+Type "# A room's At a glance: the meeting platform's driver stars what it fans out to the room"
+Enter
+Wait
+Hide
+Type `demo_until 120 'omniglass system glance hq-huddle-room-1 | jq -e "[.keys[].key] | index(\"room-status\") != null"'`
+Enter
+Wait@150s
+Show
+Type `omniglass system glance hq-huddle-room-1 | jq -c '[.keys[].key], [.members[] | {(.component): [.keys[].key]}]'`
 Enter
 Wait

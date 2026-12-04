@@ -329,7 +329,7 @@
     {
       "id": "read-a-component-at-a-glance",
       "title": "Read a component at a glance",
-      "description": "Open a video bar and read its driver's starred values on Overview, see the same keys open its Timeline's lanes, then read every member's starred values on its system's Overview.",
+      "description": "Open a video bar and read its driver's starred values on Overview, see the same keys open its Timeline's lanes, then read its room's own starred values, a meeting platform's, and every member's on the system's Overview.",
       "lab": [],
       "setup": []
     },
