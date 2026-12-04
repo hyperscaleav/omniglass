@@ -34,6 +34,19 @@ type Plan struct {
 	Totals     Totals
 	// Pushers counts the pushers placed per profile, in declaration order.
 	Pushers []Count
+	// Products are the manufacturer lifecycle of each product the scenario
+	// places (#3052), nil when it declares no lifecycle.
+	Products ProductLives
+}
+
+// ProductLife is the manufacturer lifecycle the plan carries for a product.
+func (p *Plan) ProductLife(name string) (ProductLife, bool) {
+	for _, pl := range p.Products {
+		if pl.Product.Name == name {
+			return pl, true
+		}
+	}
+	return ProductLife{}, false
 }
 
 // ArchetypePlan is one archetype of a plan: how many sites it placed, the
@@ -243,6 +256,9 @@ func Resolve(m *Manifest, cat Catalog, size int) (*Plan, error) {
 	perSite := apportion(size-len(sites), weights)
 
 	plan := &Plan{Scenario: m.Name, Label: m.Label, Size: size}
+	if m.Lifecycle != nil {
+		plan.Products = m.Lifecycle.Products
+	}
 	byArchetype := map[string][]SystemPlan{}
 	for i, s := range sites {
 		sp := resolveSite(m.Name, s.name, s.label, s.arch, s.ordinal, perSite[i]+1, c)

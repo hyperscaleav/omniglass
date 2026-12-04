@@ -524,14 +524,17 @@ evening; the event spaces follow corporate's conference room knobs. The timetabl
 primitive the manifest declares once by name, [below](#the-manifest-format), and any standard of any
 scenario may book by it.
 
-Every room also sits in the fleet's **refresh wave**: the seed writes each component's `install-date`,
-`warranty-end` and `end-of-life` from its room's band, so a fleet-wide refresh view has data. A room's
-band is a seeded draw over the wave's shares (about a fifth new, two thirds mid-life, the rest past end
-of life) and an age inside its band, from its standard's warranty and service life in years; its
-components were installed together and share its dates, counted back from the day the lab was seeded.
-`--plan` prints how many rooms each band holds. A kept lab keeps the dates its first seed wrote, so its
-fleet ages as the days pass. The scene's showcase rooms are pinned: the faulted lecture hall is past
-its end of life.
+Every room also sits in the fleet's **refresh wave**, so a fleet-wide refresh view has data. A room's
+band is a seeded draw over the wave's shares (about a fifth new, two thirds mid-life, the rest past its
+refresh) and an age inside its band, from its standard's refresh cycle in years; its components were
+installed together, so the seed writes each one's `install-date` from the room, counted back from the
+day the lab was seeded. A university integrates its own rooms, so no room or integrator warranty
+exists: the rest is the **product's**. Each component's `warranty-end` is its product's manufacturer
+warranty term after its install, and each product's `end-of-support` and `end-of-life` are fixed dates
+its manufacturer announced, set once on the product and inherited by every unit of it. `--plan` prints
+how many rooms each band holds. A kept lab keeps the dates its first seed wrote, so its fleet ages as
+the days pass. The scene's showcase rooms are pinned: the faulted lecture hall is past its refresh, and
+its projector's product reached its end of life at the end of 2025.
 
 The **campus scene** layers the university's people and one fault onto that world. A building is a
 role of its own, `<archetype>@<building>`, so `main@engineering` is the main campus's engineering
@@ -1513,8 +1516,10 @@ services:                       # polled cloud services: one account for the who
     profile: recording-service  # its list is paged, one record per room; no standard carries a recorder slot
 lifecycle:                      # optional: the refresh wave every room sits in (#3052)
   wave: { new: 20, mid: 65, past: 15 }   # percent of rooms in each band, adding to 100
-  standards:                    # every standard of the scenario, its warranty and service life in years
-    mr65: { warranty_years: 3, life_years: 6 }
+  standards:                    # every standard of the scenario, its rooms' refresh cycle in years
+    mr65: { refresh_years: 6 }
+  products:                     # every product the standards name: the manufacturer's lifecycle
+    kestrel-vroom: { warranty_years: 2, end_of_support: "2028-03-31", end_of_life: "2029-03-31" }   # dates optional, set on the product
   pinned:                       # optional: a named room placed in a band on purpose
     - { system: hq-mr65-1, band: past }
 calendar:                       # what every room acts out on the simulator's clock (#2757)
@@ -1617,9 +1622,12 @@ each block's weekdays (spelled as a problem's `weekday`) belong to it alone, its
 inside the standard's `hours`, and every date is a month and day the same each year, a term running
 within one year, so a lab teaches whatever year it runs in. What the knobs produce is the
 [lab calendar](/architecture/simulation/#the-lab-calendar). The `lifecycle` block is optional too: its
-wave's shares add to 100, every standard of the scenario has a warranty of a year or more and a
-service life of two years or more (so mid-life is a span), none it does not declare, and a pinned room
-is a band and a system name the plan can give; a scenario without it seeds no lifecycle dates. Each of its `problems` is a name, a
+wave's shares add to 100, every standard of the scenario has a refresh cycle of two years or more (so
+mid-life is a span) and none it does not declare, every product its standards name has a warranty term
+of a year or more and none they do not name, each date is a calendar date with the end of support no later
+than the end of life, and a pinned room is a band and a system name the plan can give; a scenario
+without it seeds no lifecycle dates. The products' terms and dates live in the manifest rather than the
+shipped catalog: they are the lab world's made-up manufacturer facts, which no install should carry. Each of its `problems` is a name, a
 cadence (`daily`; `weekly` on a `weekday`; `monthly` on a `day` of 1 to 28 or on the `nth` weekday), a UTC `at`
 and a `for` of up to a day, and a scope: any of a `standard`, a `site` (a site's name or its archetype's) and
 `rooms` (system names), which must all match, plus the `role`, the slot of the room the problem lands on

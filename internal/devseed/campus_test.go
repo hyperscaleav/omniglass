@@ -80,7 +80,9 @@ func seedUniversity(t *testing.T, size int, scene string, endpoints bool, asOf t
 	return ctx, gw, p
 }
 
-// lifecycleOf reads a component's three lifecycle dates as set on it.
+// lifecycleOf reads a component's lifecycle dates as it reads them: each
+// date's effective value, and whether it is set on the component itself
+// ("set") or inherited from its product ("product").
 func lifecycleOf(t *testing.T, ctx context.Context, gw storage.Gateway, compName string) map[string]string {
 	t.Helper()
 	all := scope.Set{All: true}
@@ -95,19 +97,27 @@ func lifecycleOf(t *testing.T, ctx context.Context, gw storage.Gateway, compName
 	out := map[string]string{}
 	for _, p := range props {
 		switch p.PropertyTypeName {
-		case "install-date", "warranty-end", "end-of-life":
+		case "install-date", "warranty-end", "end-of-support", "end-of-life":
 			var v string
-			if p.IsSet && json.Unmarshal(p.SetValue, &v) == nil {
-				out[p.PropertyTypeName] = v
+			if json.Unmarshal(p.Value, &v) != nil || v == "" {
+				continue
 			}
+			from := "product"
+			if p.IsSet {
+				from = "set"
+			}
+			out[p.PropertyTypeName] = v + " (" + from + ")"
 		}
 	}
 	return out
 }
 
-// Every component of a university lab carries its room's place in the refresh
-// wave as its install-date, warranty-end and end-of-life (#3052), dated from
-// the seed; a seed again later leaves the dates as the first one wrote them.
+// Every component of a university lab is dated (#3052, as ruled): its room's
+// install date, set on it; its warranty's end, its product's manufacturer term
+// after that install, set on it; and its product's end of support and end of
+// life, fixed dates set once on the product and inherited, so every unit of a
+// product shares them whatever room it is in. A seed again later leaves the
+// dates as the first one wrote them.
 func TestUniversitySeedDatesEveryComponentsLifecycle(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -116,16 +126,38 @@ func TestUniversitySeedDatesEveryComponentsLifecycle(t *testing.T) {
 	asOf := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
 	ctx, gw, p := seedUniversity(t, 20, "", false, asOf)
 	checked := 0
+	eolOf := map[string]map[string]bool{} // product -> the end-of-life its units read
 	for _, site := range p.Sites {
 		for _, sys := range site.Systems {
-			in, wa, eol := sys.Lifecycle.Dates(asOf)
+			installed := sys.Lifecycle.Installed(asOf)
+			in := scenario.LifecycleDate(installed)
 			for _, fill := range sys.Slots {
+				pl, ok := p.ProductLife(fill.Product)
+				if !ok {
+					t.Fatalf("the plan has no lifecycle for %s", fill.Product)
+				}
+				want := map[string]string{
+					"install-date": in + " (set)",
+					"warranty-end": pl.WarrantyEnd(installed) + " (set)",
+				}
+				if pl.EndOfLife != "" {
+					want["end-of-life"] = pl.EndOfLife + " (product)"
+				}
+				if pl.EndOfSupport != "" {
+					want["end-of-support"] = pl.EndOfSupport + " (product)"
+				}
 				for n := 1; n <= fill.Count; n++ {
 					name := scenario.ComponentName(sys.Name, fill.Slot, n)
 					got := lifecycleOf(t, ctx, gw, name)
-					if got["install-date"] != in || got["warranty-end"] != wa || got["end-of-life"] != eol {
-						t.Errorf("%s carries %v, want install %s, warranty %s, end of life %s", name, got, in, wa, eol)
+					for k, v := range want {
+						if got[k] != v {
+							t.Errorf("%s reads %s %q, want %q", name, k, got[k], v)
+						}
 					}
+					if eolOf[fill.Product] == nil {
+						eolOf[fill.Product] = map[string]bool{}
+					}
+					eolOf[fill.Product][got["end-of-life"]] = true
 					checked++
 				}
 			}
@@ -134,13 +166,53 @@ func TestUniversitySeedDatesEveryComponentsLifecycle(t *testing.T) {
 	if checked == 0 {
 		t.Fatal("no component checked")
 	}
+	// Two rooms with the same product share its end of life.
+	for prod, eols := range eolOf {
+		if len(eols) != 1 {
+			t.Errorf("the units of %s read %d ends of life %v, want the product's one", prod, len(eols), eols)
+		}
+	}
 	if _, err := devseed.SeedPlan(ctx, gw, "", p, devseed.PlanOptions{AsOf: asOf.AddDate(0, 2, 0)}); err != nil {
 		t.Fatal(err)
 	}
 	hall := p.Sites[0].Systems[0]
-	in, _, _ := hall.Lifecycle.Dates(asOf)
-	if got := lifecycleOf(t, ctx, gw, scenario.ComponentName(hall.Name, hall.Slots[0].Slot, 1)); got["install-date"] != in {
+	in := scenario.LifecycleDate(hall.Lifecycle.Installed(asOf))
+	if got := lifecycleOf(t, ctx, gw, scenario.ComponentName(hall.Name, hall.Slots[0].Slot, 1)); got["install-date"] != in+" (set)" {
 		t.Errorf("a re-seed two months on moved the install date to %s, want %s kept", got["install-date"], in)
+	}
+}
+
+// A product's end of life is the product's, and a component inherits it: the
+// manufacturer moving the date, set once on the product, moves it for every
+// unit, and a component given its own date keeps that one.
+func TestAProductsEndOfLifeReachesItsComponentsByInheritance(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("needs Postgres")
+	}
+	ctx, gw, _ := seedUniversity(t, 20, "", false, time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC))
+	all := scope.Set{All: true}
+	if err := gw.UpsertProductProperty(ctx, "boreal-edge-65", storage.ProductPropertySpec{PropertyTypeName: "end-of-life", DefaultValue: json.RawMessage(`"2031-03-31"`)}); err != nil {
+		t.Fatal(err)
+	}
+	one, two := "main-classroom-1-class-display-1", "main-classroom-2-class-display-1"
+	for _, c := range []string{one, two} {
+		if got := lifecycleOf(t, ctx, gw, c)["end-of-life"]; got != "2031-03-31 (product)" {
+			t.Errorf("%s reads end-of-life %q after the product moved it, want 2031-03-31 (product)", c, got)
+		}
+	}
+	c, err := gw.GetComponent(ctx, two, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.SetProperty(ctx, "", "component", c.ID, "end-of-life", "", json.RawMessage(`"2028-01-15"`), all, all); err != nil {
+		t.Fatal(err)
+	}
+	if got := lifecycleOf(t, ctx, gw, two)["end-of-life"]; got != "2028-01-15 (set)" {
+		t.Errorf("%s with its own end of life reads %q, want 2028-01-15 (set)", two, got)
+	}
+	if got := lifecycleOf(t, ctx, gw, one)["end-of-life"]; got != "2031-03-31 (product)" {
+		t.Errorf("%s reads %q once its neighbour set its own, want the product's", one, got)
 	}
 }
 
@@ -161,7 +233,7 @@ func TestAReseedDatesAComponentAnEarlierSeedLeftUndated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, prop := range []string{"install-date", "warranty-end", "end-of-life"} {
+	for _, prop := range []string{"install-date", "warranty-end"} {
 		if err := gw.ClearProperty(ctx, "", "component", c.ID, prop, "", all, all); err != nil {
 			t.Fatal(err)
 		}
@@ -169,9 +241,11 @@ func TestAReseedDatesAComponentAnEarlierSeedLeftUndated(t *testing.T) {
 	if _, err := devseed.SeedPlan(ctx, gw, "", p, devseed.PlanOptions{AsOf: asOf}); err != nil {
 		t.Fatal(err)
 	}
-	in, wa, eol := hall.Lifecycle.Dates(asOf)
-	if got := lifecycleOf(t, ctx, gw, name); got["install-date"] != in || got["warranty-end"] != wa || got["end-of-life"] != eol {
-		t.Errorf("an undated component after a re-seed carries %v, want %s, %s, %s", got, in, wa, eol)
+	installed := hall.Lifecycle.Installed(asOf)
+	pl, _ := p.ProductLife(hall.Slots[0].Product)
+	got := lifecycleOf(t, ctx, gw, name)
+	if got["install-date"] != scenario.LifecycleDate(installed)+" (set)" || got["warranty-end"] != pl.WarrantyEnd(installed)+" (set)" {
+		t.Errorf("an undated component after a re-seed carries %v", got)
 	}
 }
 

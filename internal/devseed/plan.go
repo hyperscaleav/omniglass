@@ -296,7 +296,7 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 	if asOf.IsZero() {
 		asOf = time.Now()
 	}
-	if err := seedLifecycle(ctx, gw, actorID, rows, compIDs, created, asOf); err != nil {
+	if err := seedLifecycle(ctx, gw, actorID, p, rows, compIDs, created, asOf); err != nil {
 		return res, err
 	}
 	run.done("lifecycle")
@@ -423,14 +423,30 @@ func seedPlanPushers(ctx context.Context, gw storage.Gateway, actorID string, p 
 	return n, nil
 }
 
-// seedLifecycle dates each component from its room's place in the refresh
-// wave (#3052): its install-date, warranty-end and end-of-life, counted back
-// from asOf. A component this seed created is dated; one an earlier seed made
-// is dated only when it holds no install-date (that seed stopped before it got
-// there), so a kept lab's fleet keeps the dates it was given and ages as the
-// days pass, and an operator's correction stands.
-func seedLifecycle(ctx context.Context, gw storage.Gateway, actorID string, rows planRows, compIDs []string, created []bool, asOf time.Time) error {
+// seedLifecycle dates the plan's fleet (#3052, ADR-3052). Each product's
+// manufacturer end of support and end of life, fixed dates, are set once on the
+// product, and every component of it inherits them: set on every seed, as a
+// contract line is, so the product reads the manifest's dates. Each component
+// takes its room's install-date, counted back from asOf, and its warranty-end,
+// its product's term after that install. A component this seed created is
+// dated; one an earlier seed made is dated only when it holds no install-date
+// (that seed stopped before it got there), so a kept lab's fleet keeps the
+// dates it was given and ages as the days pass, and an operator's correction
+// stands.
+func seedLifecycle(ctx context.Context, gw storage.Gateway, actorID string, p *scenario.Plan, rows planRows, compIDs []string, created []bool, asOf time.Time) error {
 	all := scope.Set{All: true}
+	for _, pl := range p.Products {
+		for _, d := range [...]struct{ name, date string }{{"end-of-support", pl.EndOfSupport}, {"end-of-life", pl.EndOfLife}} {
+			if d.date == "" {
+				continue
+			}
+			if err := gw.UpsertProductProperty(ctx, pl.Product.Name, storage.ProductPropertySpec{
+				PropertyTypeName: d.name, DefaultValue: json.RawMessage(`"` + d.date + `"`),
+			}); err != nil {
+				return fmt.Errorf("devseed: set %s's %s: %w", pl.Product.Name, d.name, err)
+			}
+		}
+	}
 	for i, c := range rows.Components {
 		if c.Lifecycle == nil {
 			continue
@@ -444,8 +460,12 @@ func seedLifecycle(ctx context.Context, gw storage.Gateway, actorID string, rows
 				continue
 			}
 		}
-		in, warranty, eol := c.Lifecycle.Dates(asOf)
-		for _, pv := range [...]struct{ name, date string }{{"install-date", in}, {"warranty-end", warranty}, {"end-of-life", eol}} {
+		installed := c.Lifecycle.Installed(asOf)
+		dates := []struct{ name, date string }{{"install-date", scenario.LifecycleDate(installed)}}
+		if pl, ok := p.ProductLife(c.Product); ok {
+			dates = append(dates, struct{ name, date string }{"warranty-end", pl.WarrantyEnd(installed)})
+		}
+		for _, pv := range dates {
 			if _, err := gw.SetProperty(ctx, actorID, "component", compIDs[i], pv.name, "", json.RawMessage(`"`+pv.date+`"`), all, all); err != nil {
 				return fmt.Errorf("devseed: date %s's %s: %w", c.Key, pv.name, err)
 			}

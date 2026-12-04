@@ -8,7 +8,7 @@
 # somebody typed: "main@engineering" is the main campus's engineering
 # building, "main/auditorium/projection" the projector of the main campus's
 # first lecture hall, which the scenario places on the engineering building's
-# first floor and pins past its end of life in the refresh wave. The learner's
+# first floor and pins past its refresh in the refresh wave. The learner's
 # 20 systems hold all of it. A lab layers it on with --scene campus.
 
 scenario: university

@@ -217,7 +217,7 @@ func TestUniversityLifecycleSpreadIsDeterministicAndShaped(t *testing.T) {
 			t.Fatalf("%s's lifecycle differs between two resolutions: %+v, %+v", s.Name, lc, other)
 		}
 		bands[lc.Band]++
-		life := lc.LifeYears * 365
+		life := lc.RefreshYears * 365
 		switch lc.Band {
 		case BandNew:
 			if lc.AgeDays < 0 || lc.AgeDays >= 365 {
@@ -225,11 +225,11 @@ func TestUniversityLifecycleSpreadIsDeterministicAndShaped(t *testing.T) {
 			}
 		case BandMid:
 			if lc.AgeDays < 365 || lc.AgeDays >= life {
-				t.Errorf("%s is mid-life at %d days of a %d-day life", s.Name, lc.AgeDays, life)
+				t.Errorf("%s is mid-life at %d days of a %d-day refresh cycle", s.Name, lc.AgeDays, life)
 			}
 		case BandPast:
 			if lc.AgeDays < life || lc.AgeDays >= life+2*365 {
-				t.Errorf("%s is past end of life at %d days of a %d-day life", s.Name, lc.AgeDays, life)
+				t.Errorf("%s is past its refresh at %d days of a %d-day refresh cycle", s.Name, lc.AgeDays, life)
 			}
 		default:
 			t.Errorf("%s is in band %q", s.Name, lc.Band)
@@ -261,14 +261,36 @@ func TestUniversityLifecycleSpreadIsDeterministicAndShaped(t *testing.T) {
 	}
 }
 
-// A lifecycle's dates are its install date (the age before the seed), the
-// warranty's end and the end of life, years after the install.
-func TestALifecycleDatesItsInstallWarrantyAndEndOfLife(t *testing.T) {
-	lc := SystemLifecycle{Band: BandMid, AgeDays: 400, WarrantyYears: 3, LifeYears: 7}
+// A room's install date is its age before the seed, and a component's
+// warranty ends its product's manufacturer term after that install, not a
+// room's or an integrator's (#3052's ruling).
+func TestALifecycleDatesTheInstallAndTheProductsWarranty(t *testing.T) {
 	asOf := time.Date(2026, 12, 4, 15, 0, 0, 0, time.UTC)
-	install, warranty, eol := lc.Dates(asOf)
-	if install != "2025-10-30" || warranty != "2028-10-30" || eol != "2032-10-30" {
-		t.Errorf("dates %s, %s, %s; want 2025-10-30, 2028-10-30, 2032-10-30", install, warranty, eol)
+	in := SystemLifecycle{Band: BandMid, AgeDays: 400, RefreshYears: 7}.Installed(asOf)
+	if got := LifecycleDate(in); got != "2025-10-30" {
+		t.Errorf("install date %s, want 2025-10-30", got)
+	}
+	if got := (ProductLife{WarrantyYears: 3}).WarrantyEnd(in); got != "2028-10-30" {
+		t.Errorf("a three-year term from that install ends %s, want 2028-10-30", got)
+	}
+}
+
+// Every product the university places carries its manufacturer's warranty
+// term, and its end of support and end of life are fixed calendar dates on the
+// product, shared by every unit of it; the faulted lecture hall's projector's
+// product reached its end of life before the lab was written, so the refresh
+// conversation has a date in the past to point at.
+func TestUniversityDeclaresEveryPlacedProductsLifecycle(t *testing.T) {
+	p := resolveUniversity(t, 1000)
+	for _, c := range p.Totals.Products {
+		pl, ok := p.ProductLife(c.Name)
+		if !ok || pl.WarrantyYears < 1 {
+			t.Errorf("product %s carries no manufacturer warranty term: %+v", c.Name, pl)
+		}
+	}
+	proj, ok := p.ProductLife("boreal-beam-340")
+	if !ok || proj.EndOfLife == "" || proj.EndOfLife >= "2026-12-04" || proj.EndOfSupport == "" || proj.EndOfSupport > proj.EndOfLife {
+		t.Errorf("the lecture hall projector's product life is %+v, want an end of support and an end of life before 2026-12-04", proj)
 	}
 }
 
@@ -311,12 +333,23 @@ func TestValidateChecksTheLifecycleBlock(t *testing.T) {
 		mm, _ := Shipped("university")
 		return mm
 	}
+	// A room's warranty is no longer a standard's: the product's term is.
+	src := strings.Replace(shippedText(t, "university"), "auditorium: { refresh_years: 10 }", "auditorium: { refresh_years: 10, warranty_years: 5 }", 1)
+	if _, err := Parse("university.yaml", []byte(src)); err == nil || !strings.Contains(err.Error(), "warranty_years") {
+		t.Errorf("a standard's warranty_years: %v, want it refused", err)
+	}
 	for want, mut := range map[string]func(*Manifest){
-		"add to 100":            func(m *Manifest) { m.Lifecycle.Wave.Past = 30 },
-		"no lifecycle for":      func(m *Manifest) { m.Lifecycle.Standards = m.Lifecycle.Standards[1:] },
-		"no standard":           func(m *Manifest) { m.Lifecycle.Standards[0].Standard.Name = "nope" },
-		"life_years":            func(m *Manifest) { m.Lifecycle.Standards[0].LifeYears = 1 },
-		"warranty_years":        func(m *Manifest) { m.Lifecycle.Standards[0].WarrantyYears = 0 },
+		"add to 100":           func(m *Manifest) { m.Lifecycle.Wave.Past = 30 },
+		"no lifecycle for":     func(m *Manifest) { m.Lifecycle.Standards = m.Lifecycle.Standards[1:] },
+		"no standard":          func(m *Manifest) { m.Lifecycle.Standards[0].Standard.Name = "nope" },
+		"refresh_years":        func(m *Manifest) { m.Lifecycle.Standards[0].RefreshYears = 1 },
+		"warranty_years":       func(m *Manifest) { m.Lifecycle.Products[0].WarrantyYears = 0 },
+		"no warranty term for": func(m *Manifest) { m.Lifecycle.Products = m.Lifecycle.Products[1:] },
+		"places no product":    func(m *Manifest) { m.Lifecycle.Products[0].Product.Name = "boreal-edge-1000" },
+		"end_of_life":          func(m *Manifest) { m.Lifecycle.Products[0].EndOfLife = "2025-13-01" },
+		"after its end of life": func(m *Manifest) {
+			m.Lifecycle.Products[0].EndOfSupport, m.Lifecycle.Products[0].EndOfLife = "2030-01-01", "2029-01-01"
+		},
 		"band":                  func(m *Manifest) { m.Lifecycle.Pinned[0].Band = "ancient" },
 		"no system of the plan": func(m *Manifest) { m.Lifecycle.Pinned[0].System.Name = "main-lounge-1" },
 		"given twice":           func(m *Manifest) { m.Lifecycle.Standards[1].Standard.Name = m.Lifecycle.Standards[0].Standard.Name },

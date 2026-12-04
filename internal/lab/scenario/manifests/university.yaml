@@ -4,7 +4,8 @@
 # Teaching spaces are the bulk of every size and book by a class timetable;
 # study rooms take walk-ins into the evening; the event spaces follow the
 # corporate conference room's knobs; lobby signage stands in the halls. Every
-# room carries a place in the fleet's refresh wave. `omniglass lab run
+# room carries a place in the fleet's refresh wave, and every product its
+# manufacturer's warranty term and announced end of support and end of life. `omniglass lab run
 # --scenario university --systems N --plan` resolves it at N systems; the
 # format is in the lab guide (docs/src/content/docs/developer/lab.mdx).
 #
@@ -199,27 +200,58 @@ services:
     profile: recording-service
     label: Recording Service
 
-# Where every room sits in the fleet's refresh wave (#3052, ADR-3052): a
-# room's components were installed together some days before the lab was
+# Where every room sits in the fleet's refresh wave (#3052, ADR-3052). A
+# university integrates its own rooms, so there is no room or integrator
+# warranty: a room's components went in together, some days before the lab was
 # seeded, a seeded draw per room in one of three bands, by the shares of the
 # wave: new (installed within the last year), mid-life (from a year old to its
-# standard's service life) and past end of life (up to two years beyond it).
-# Each standard declares its warranty and service life in years; the seed
-# writes every component's install-date, warranty-end and end-of-life from
-# them. The campus scene's showcase rooms are pinned to a band.
+# standard's refresh cycle) and past its refresh (up to two years beyond it).
+# Each standard declares only its refresh cycle in years. Each product carries
+# its manufacturer's lifecycle: the warranty term a unit is under from its
+# install (the seed writes each component's install-date and warranty-end), and
+# the end of support and end of life its manufacturer announced, fixed dates
+# set once on the product, which every unit inherits. The campus scene's
+# showcase rooms are pinned to a band.
 lifecycle:
   wave: { new: 20, mid: 65, past: 15 }
   standards:
-    auditorium: { warranty_years: 5, life_years: 10 }
-    classroom: { warranty_years: 3, life_years: 6 }
-    training-room: { warranty_years: 3, life_years: 7 }
-    mr75: { warranty_years: 3, life_years: 6 }
-    huddle-room: { warranty_years: 3, life_years: 5 }
-    divisible-conference: { warranty_years: 5, life_years: 8 }
-    ds55: { warranty_years: 3, life_years: 6 }
+    auditorium: { refresh_years: 10 }
+    classroom: { refresh_years: 6 }
+    training-room: { refresh_years: 7 }
+    mr75: { refresh_years: 6 }
+    huddle-room: { refresh_years: 5 }
+    divisible-conference: { refresh_years: 8 }
+    ds55: { refresh_years: 6 }
+  products:
+    # The lecture halls' projector line is retired: past its end of support
+    # and its end of life, so the faulted hall's refresh has a date to point at.
+    boreal-beam-340: { warranty_years: 3, end_of_support: "2024-06-30", end_of_life: "2025-12-31" }
+    boreal-edge-98: { warranty_years: 3, end_of_support: "2029-12-31", end_of_life: "2031-12-31" }
+    boreal-edge-86: { warranty_years: 3, end_of_support: "2029-06-30", end_of_life: "2031-06-30" }
+    boreal-edge-75: { warranty_years: 3, end_of_support: "2028-12-31", end_of_life: "2030-12-31" }
+    boreal-edge-65: { warranty_years: 3, end_of_support: "2027-06-30", end_of_life: "2029-06-30" }
+    boreal-edge-55: { warranty_years: 3, end_of_support: "2026-06-30", end_of_life: "2028-06-30" }
+    boreal-cast-m1: { warranty_years: 2, end_of_support: "2026-03-31", end_of_life: "2027-03-31" }
+    lyra-hx-1: { warranty_years: 2 }
+    lyra-gn-12: { warranty_years: 2 }
+    lyra-arc-a2: { warranty_years: 3 }
+    polaris-dsp-16: { warranty_years: 5, end_of_support: "2032-12-31", end_of_life: "2034-12-31" }
+    polaris-amp-4100: { warranty_years: 5 }
+    polaris-sky-c6: { warranty_years: 5 }
+    meridian-mx-84: { warranty_years: 3, end_of_support: "2028-09-30", end_of_life: "2030-09-30" }
+    meridian-xl-1: { warranty_years: 3 }
+    newtron-core-3: { warranty_years: 3, end_of_support: "2030-12-31", end_of_life: "2032-12-31" }
+    newtron-panel-7: { warranty_years: 3, end_of_support: "2029-12-31", end_of_life: "2031-12-31" }
+    newtron-slate-5: { warranty_years: 3 }
+    kestrel-vroom: { warranty_years: 2, end_of_support: "2028-03-31", end_of_life: "2029-03-31" }
+    kestrel-gaze-p2: { warranty_years: 3 }
+    kestrel-relay-c1: { warranty_years: 3, end_of_support: "2027-12-31", end_of_life: "2029-12-31" }
+    tessellate-census-c1: { warranty_years: 2 }
+    ferrite-pdu-4c: { warranty_years: 2 }
+    gantry-poe-8: { warranty_years: 5 }
   pinned:
-    # The lecture hall whose projector the campus scene faults is past its end
-    # of life: the refresh conversation starts there.
+    # The lecture hall whose projector the campus scene faults is past its
+    # refresh: the refresh conversation starts there.
     - { system: main-auditorium-1, band: past }
     - { system: main-classroom-1, band: new }
     - { system: main-mr75-1, band: mid }
