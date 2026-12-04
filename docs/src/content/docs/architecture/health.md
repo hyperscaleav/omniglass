@@ -217,8 +217,7 @@ both be `415a`, and an order that can tie is no order at all.
 ### A location rolls up from its children
 
 A location's recorded health is the worst of its **direct children's recorded health**: the systems in
-it and the locations under it, one latest row each
-([ADR-1562](/architecture/decisions/adr-1562/)).
+it and the locations under it, one latest row each.
 That equals the worst over its whole subtree, because the rollup is worst-wins and each child location
 already holds the worst of its own. A write pays for the chain it touches, not for the fleet under each
 location. It holds only while every child is current, so a recompute locks its whole chain first, then

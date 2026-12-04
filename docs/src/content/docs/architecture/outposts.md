@@ -261,8 +261,7 @@ table: each transition lands as the `session-state` property on the endpoint's c
 `session-reason` and an outpost self-log
 ([ADR-0150](/architecture/decisions/adr-0150/)).
 
-How the outpost runs its sessions
-([ADR-1636](/architecture/decisions/adr-1636/)):
+How the outpost runs its sessions:
 
 - **Reconcile on arrival.** A worklist reconciles the held sessions and datagram sockets the moment it
   lands: added, removed, re-addressed or re-keyed endpoints are started, torn down or recycled then. A
@@ -297,8 +296,7 @@ exchange is matched by an id the outpost mints into it instead.
 
 ## The endpoint lane
 
-Every discrete request an outpost makes rides **its endpoint's lane** on one bounded worker pool
-([ADR-1249](/architecture/decisions/adr-1249/)).
+Every discrete request an outpost makes rides **its endpoint's lane** on one bounded worker pool.
 A lane is the unit of exclusion: one request in flight per endpoint, while two endpoints, of one
 component or of fifty, run side by side.
 
@@ -377,8 +375,7 @@ set is empty
   is held while any endpoint of its upstream has a closed gate, so a gateway going down raises one
   root cause, not a storm behind it. The reason names the root of the closure, derived by one pure
   function whenever any reason set moves, and a path cycle never holds itself up. An out-of-band
-  endpoint is never held
-  ([ADR-1652](/architecture/decisions/adr-1652/)).
+  endpoint is never held.
 
 The gate is published as `endpoint-rejection` and carried back on the worklist, so a restarted outpost
 adopts a refusal and an upstream hold rather than retrying against an unchanged fingerprint; it does
@@ -403,8 +400,7 @@ and lands it under the outpost's confinement. Batches are held and retried until
 
 Each poll and probe runs on **its own interval**, from a dispatcher with a timer of its own, not on the
 heartbeat. Every task sits once in a due-time heap; the dispatcher sleeps until the earliest due, hands
-it to its endpoint's lane, and books its next due
-([ADR-1634](/architecture/decisions/adr-1634/)). A driver
+it to its endpoint's lane, and books its next due. A driver
 poll's interval is its `schedule.every` (the heartbeat interval when it declares none); a probe's is
 `--probe-every`.
 

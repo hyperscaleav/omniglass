@@ -1,12 +1,12 @@
 ---
 title: "A wide bucketed read is whole hours and takes closed hours from the trends"
 date: 2026-11-15
-status: Accepted
+status: "Folded into [Storage](/architecture/storage/)"
 summary: "A metric bucketed read over more than 48 hours, or past its series' hot window, is raised to whole hours, at least one, and reports the width applied. At whole hours an observed series takes each hour the trend fold has closed from metric_trend and every other hour from the series read, each hour once; calculated series, mixed instances and finer resolutions read the samples. The buckets equal the series read's, avg up to summation order. Amends ADR-1269's coverage floor."
 refs: [1566, 1269, 1276, 1530, 1534, 1531]
 ---
 
-- **Date:** 2026-11-15 | **Status:** Accepted | **Pages:** [storage](/architecture/storage/),
+- **Date:** 2026-11-15 | **Status:** Folded into [Storage](/architecture/storage/) | **Pages:** [storage](/architecture/storage/),
   [metrics and properties](/architecture/properties/), [API](/architecture/api/)
 - **Decision:** (#1566, amending the coverage floor of
   [ADR-1269](/architecture/decisions/adr-1269/).)

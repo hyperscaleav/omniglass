@@ -74,8 +74,7 @@ and `purpose` tells a `session` from a `token`:
   but the change itself until it is made.
 - **Every bearer credential carries identifying metadata**: a description, the user agent and client
   address that created it, and when it was last used. The client address believes a forwarded header
-  only from a configured trusted proxy (`OMNIGLASS_TRUSTED_PROXIES`)
-  ([ADR-1185](/architecture/decisions/adr-1185/)).
+  only from a configured trusted proxy (`OMNIGLASS_TRUSTED_PROXIES`).
 
 ### Single sign-on
 
@@ -101,8 +100,7 @@ owner grant on a mapped group
 
 ### Agent tokens
 
-An **agent token** is a token type on the person's own credential, not a user of its own
-([ADR-1179](/architecture/decisions/adr-1179/)).
+An **agent token** is a token type on the person's own credential, not a user of its own.
 `POST /auth/me/tokens` with an `agent` name mints one; it always expires, and two fields narrow it:
 
 - **`roles`**: the agent's own grant, **intersected** with its person's current permissions on every
@@ -246,7 +244,6 @@ everything structurally beneath it. `scope_op` says how the root matches:
 Operators combine by union across grants, an inclusive grant winning over an excluding one.
 
 **A location grant reads and creates what is placed in it**
-([ADR-1498](/architecture/decisions/adr-1498/)).
 A subtree location grant carrying `system:read` or `component:read` also reaches the systems and
 components whose placement is in that subtree, and their create. Every read derived from a
 component's scope (its alarms, notifications, dependencies) follows through the same filter. The
@@ -484,8 +481,7 @@ A user group, a person or a role is also an **audience** for alarm notifications
 ([alarms and actions](/architecture/alarms-actions/#people-group-and-person-targets-and-the-inbox)).
 The scope invariant holds for what a person is told, not only what they query: each member is told
 only when their own component read scope admits the alarm's component, judged at the transition and
-again when they read their inbox, so a revoked grant empties the entry at once
-([ADR-1341](/architecture/decisions/adr-1341/)).
+again when they read their inbox, so a revoked grant empties the entry at once.
 A person subscribes themselves with `notification:subscribe`, which `viewer` carries.
 
 ## Impersonation

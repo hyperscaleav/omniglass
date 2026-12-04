@@ -169,8 +169,7 @@ maximum, sum, first, last), so a chart beyond the hot window still draws every h
 The retention pass closes each hour a day after it ends, behind two marks (announced, then
 compacted) and an advisory lock that every metric insert reads, so a pass interrupted anywhere skips
 no hour and a late sample recomputes its hour. A read wider than 48 hours is raised to whole hours and
-takes its closed hours from the trends
-([ADR-1566](/architecture/decisions/adr-1566/)).
+takes its closed hours from the trends.
 
 **Lossless blocks.** Each closed day of a series also folds into `metric_block`: one row per span,
 the samples' millisecond offsets and values in two arrays, every sample exact, about 7 to 9 bytes a
@@ -180,16 +179,14 @@ The span follows the sample count: a dense day is cut into hour blocks, a modera
 block, and a sparse week folds into one week block. A block carries one rule lineage, so a calculated
 series splits where its rule was edited
 ([ADR-1534](/architecture/decisions/adr-1534/)),
-and a late sample merges into the block that covers it
-([ADR-1529](/architecture/decisions/adr-1529/)).
+and a late sample merges into the block that covers it.
 A day folds only once its own close and the trend horizon have passed, so the shortest metric window
 that folds is three days, and a shorter one is refused at every write path.
 
 **One series read.** Every reader of a series' samples (the raw and bucketed reads, the API and the
 CLI, calc inputs, the event rule judge, rule preview and backtest, settlement, the current value)
 goes through one gateway read that takes a folded day from its blocks and the rest from raw rows, so
-each answers the same before a day folds and after
-([ADR-1530](/architecture/decisions/adr-1530/)).
+each answers the same before a day folds and after.
 `TestNoDirectMetricReads` fails on any read of the raw table outside a short allowlist, each entry
 with its reason.
 

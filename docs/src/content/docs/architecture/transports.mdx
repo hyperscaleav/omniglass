@@ -330,8 +330,7 @@ Every pushed message runs one pipeline, the **listener primitive**: **bound** (t
 per endpoint and per listener, a cap on posts in flight, a 1 MiB body, a read deadline),
 **authenticate**, **attribute**, **route** (listeners first), **extract**, **land**. A sender's source is
 the client address the server resolves: the connection's peer, or the rightmost forwarded hop outside
-`OMNIGLASS_TRUSTED_PROXIES` when the peer is a trusted proxy
-([ADR-1185](/architecture/decisions/adr-1185/)).
+`OMNIGLASS_TRUSTED_PROXIES` when the peer is a trusted proxy.
 
 **The URL and its token.** Creating a webhook endpoint mints its token (128 random bits) as a
 `webhook-token` secret on the component: sealed, revealed only under `secret:reveal`, deleted with the

@@ -506,8 +506,7 @@ A command binding declares its **settle** rule to read the device's answer: `set
 
 A poll's `schedule.every` is how often the outpost asks the device, on the outpost's own timer rather
 than its heartbeat: a `10s` poll runs every ten seconds at a stable phase of its own, whatever
-the heartbeat
-([ADR-1634](/architecture/decisions/adr-1634/)).
+the heartbeat.
 A poll whose fetch fails (the device rebooting, say) retries sooner, on a backoff that starts at
 one second and doubles up to the interval, so a daily poll is not lost for a day. A listener's pushes land as they arrive
 whatever the schedule. Changing a spec (or its version) reaches the endpoints already attached through it: their tasks

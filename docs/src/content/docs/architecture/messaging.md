@@ -130,8 +130,7 @@ The hops, in the order an item crosses them:
 2. **Outpost**: the spool counts each item it was handed in and each item the stream acked out.
 3. **Ingest**: each item a landed batch carried takes exactly one outcome.
 4. **Sim** (lab only, counted in requests per protocol): what the simulated endpoints settled
-   against what the outpost sent
-   ([ADR-1694](/architecture/decisions/adr-1694/)).
+   against what the outpost sent.
 
 End to end composes as `1 - prod(1 - loss)` over the hops a kind crosses.
 
@@ -141,8 +140,7 @@ had left the spool when this one was minted), and per kind the items it carries 
 boot minted before it. A retry resends the same bytes, so a missing batch leaves a hole in `seq` whose
 size the neighbors' offsets give, whatever order they arrived in. The spool names its own losses on
 the ledger too: the runs of seqs it dropped, each with its cause (`spool-overflow`, `spool-expired`,
-`bus-refused`, `self-log-overflow`, `encode-failed`), carried until a later batch is acked
-([ADR-1692](/architecture/decisions/adr-1692/)).
+`bus-refused`, `self-log-overflow`, `encode-failed`), carried until a later batch is acked.
 A hole the outpost does not account for was shipped and never landed, and reads at ingest as
 `missing`.
 
@@ -163,8 +161,7 @@ read 0. The read names the largest outcome behind a loss as its **cause**. A red
 counted as `deduplicated` beside the ratio, never inside it, so a retry storm cannot dilute real loss.
 
 A batch given up whole still records a **Term receipt** carrying its ledger and every item under the
-cause, so the loss says why; a later copy that lands replaces it
-([ADR-1691](/architecture/decisions/adr-1691/)).
+cause, so the loss says why; a later copy that lands replaces it.
 An undecodable batch has no ledger to read, so its items stay `missing`.
 
 **The push lane keeps its own ledger.** The server stamps each pushed batch as it publishes (one
@@ -265,8 +262,7 @@ of its own. `GET /views:watch` is one Server-Sent Events stream per tab that car
 new rows from the ingest landing point, each binding resuming from the cursor its `POST /views:run`
 history was read at, with no gap and no duplicate at the seam. It is gated and scoped as the history
 read is, and bounded in lifetime so its scope never goes stale
-([ADR-1830](/architecture/decisions/adr-1830/),
-[views](/architecture/views/)). Beside the rows it names the topics a write moved (a component or a
+([views](/architecture/views/)). Beside the rows it names the topics a write moved (a component or a
 system whose health recomputed, which an alarm's raise or clear, a slot or a member change makes), as
 `changed` notices published after the write commits, so the console refetches a record's read only
 when it changed

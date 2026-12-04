@@ -1,12 +1,12 @@
 ---
 title: "A location grant reads and creates the systems and components placed in it"
 date: 2026-11-15
-status: Accepted
+status: "Folded into [Identity and access](/architecture/identity-access/)"
 summary: "A subtree-op location grant reaches the system and component resources for read and create as a cross-tier root (scope.Set.LocationIDs), matched by a row's placement, never by its own ancestry; a root create places inside it, a root with no location still needs an all-scoped grant; the modify actions, the group kind and every other resource stay on their own tier (#10)"
 refs: [1498, 10, 714, 700, 1981]
 ---
 
-- **Date:** 2026-11-15 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/)
+- **Date:** 2026-11-15 | **Status:** Folded into [Identity and access](/architecture/identity-access/) | **Pages:** [identity and access](/architecture/identity-access/)
 - **Decision:** (#1498, the create and read half of #10.)
   1. **A cross-tier root, not a same-tier id.** `scope.Resolve` puts a location grant's root in a new `Set.LocationIDs` when the resource is `system` or `component`, the action is `read` or `create`, and the grant's op is `subtree` or `subtree_excl_root` (both keep the root for read and create, as they already do on their own tier). `applicableKinds` and `Covers` are unchanged, so the location id is never compared against a system or component's own ancestor chain, where it could never match.
   2. **Matched by placement.** The Storage Gateway expands the root to its location subtree and admits a system placed in it plus that system's subsystems, and a component whose own location is in it, or with none of its own whose primary system is, plus its subcomponents (the effective place of ADR-0140). The match lives in the scope-tree primitives (`inScopeTree`, `inScopeIDs`, `scopedListSQL`, and the read filter every derived component read uses), so a list, a get, a parent bind and the alarms, notifications, dependencies and fleet dots of a component all answer alike.

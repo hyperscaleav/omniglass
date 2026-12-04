@@ -668,8 +668,7 @@ Components that read the calendar:
   - The **booking service** pushes each system's `booking-count` (booked meetings left in the day, the
     one running included) and `booking-state` for the room the world places the system in. It pushes
     for the system names the world gives it, since a grant carries only the server's ids.
-  - The **scheduling service** is one account for the whole fleet, a conduit
-    ([ADR-1282](/architecture/decisions/adr-1282/)):
+  - The **scheduling service** is one account for the whole fleet, a conduit:
     the lab places it once, at the headquarters, covering every room the plan books. Its rooms list
     is token-paged, one record per room keyed by the room's system and listed by its `name` (the name a
     company gave the room, as a calendar lists it) with its `address` (the location) beside it, with that
@@ -706,8 +705,7 @@ Components that read the calendar:
   a bar, a huddle room included, with no rule of its own. A huddle room's temperature stays empty: no
   component in it is the source of one.
 - **The UCC platform** (#2767, #2790, #2865), the meeting platform the rooms are registered on:
-  one account for the whole fleet, a conduit
-  ([ADR-1282](/architecture/decisions/adr-1282/)),
+  one account for the whole fleet, a conduit,
   answering the room and device shapes a real cloud UCC platform's API reference documents, under our
   own names ([ADR-2865](/architecture/decisions/adr-2865/)).
   The reference's example bodies are committed beside the family as fixtures (`sim/component/uccplatform/reference/`,
@@ -935,8 +933,7 @@ The account-wide meeting platform is the face the
 [fan-out](/architecture/collection/#shared-api-collection-one-component-many-owners) is proven against:
 one service speaking for every room and component on its account, polled as paged records and posting batched state on a
 behavior every 30 seconds, so an account no one drives is still heard. One of its rooms is bound to
-nothing, so its values land in the conduit's unbound inbox until an operator binds it
-([ADR-1282](/architecture/decisions/adr-1282/)).
+nothing, so its values land in the conduit's unbound inbox until an operator binds it.
 
 ### A pusher pushes on its own cadence
 
@@ -948,8 +945,7 @@ reads them off its own grant (`GET /auth/me`), and posts each one's batch throug
 `POST /telemetry:push`. A failed push is logged with the component and the reason, never the token, and
 the grant is read again on the next tick. The shipped `booking-service` family is the first pusher.
 
-A pusher is declared, not coded
-([ADR-1743](/architecture/decisions/adr-1743/)).
+A pusher is declared, not coded.
 The dev fixtures list theirs under `sim_pushers`, a scale scenario under `pushers`
 ([the manifest format](/developer/lab-manifest/#the-manifest-format)). Either way the seed grants each one's
 machine user its systems, the lab mints the token on every run, and the simulator beside the pusher's

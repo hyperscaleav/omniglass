@@ -1,12 +1,12 @@
 ---
 title: "A path upstream holds its dependents on the node"
 date: 2026-11-10
-status: Accepted
+status: "Folded into [Outposts](/architecture/outposts/)"
 summary: "Accepted: a path dependency edge is followed live on the node. While any endpoint of a component's path upstream has a closed gate, for any reason, the dependent's in-band endpoints hold an upstream reason naming the root of the closure: polls held and counted, probes not run, commands answered at once. Once the upstream opens the reason waits for the dependent's own probe to read up. One pure function derives it, transitive and cycle-guarded, each time any reason set moves."
 refs: [1652, 1650, 1648, 1651, 1655, 1624, 1703]
 ---
 
-- **Date:** 2026-11-10 | **Status:** Accepted | **Pages:** [nodes](/architecture/nodes/#implicit-reachability), [collection](/architecture/collection/#the-connection-fingerprint-and-the-layered-gate), [core entities](/architecture/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits)
+- **Date:** 2026-11-10 | **Status:** Folded into [Outposts](/architecture/outposts/) | **Pages:** [nodes](/architecture/nodes/#implicit-reachability), [collection](/architecture/collection/#the-connection-fingerprint-and-the-layered-gate), [core entities](/architecture/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits)
 - **Decision:**
   1. **The worklist carries the edges.** A task reached through an upstream carries its component
      and its path upstreams: for every `path` edge from the task's component, the upstream's id,

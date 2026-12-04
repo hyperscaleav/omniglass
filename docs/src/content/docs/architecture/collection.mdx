@@ -131,8 +131,7 @@ orphans, warned and counted like any other.
 A poll runs on its own `schedule.every` interval from the outpost's dispatcher, a new task at once and
 each later run on a stable phase of its interval; a due whose last run is still in flight is skipped,
 and a failed fetch retries on a backoff from one second, capped at the interval
-([ADR-1634](/architecture/decisions/adr-1634/);
-the dispatcher is on [outposts](/architecture/outposts/#scheduling-concurrency-and-self-observability)).
+(the dispatcher is on [outposts](/architecture/outposts/#scheduling-concurrency-and-self-observability)).
 Reachability probes run on the outpost's probe interval (`--probe-every`, default 30s,
 [ADR-1273](/architecture/decisions/adr-1273/)).
 
@@ -215,8 +214,7 @@ severities through one alias table (`warn` reads `warning`), keeps a word outsid
 ### A function reads records and names each one's identity
 
 A service that speaks for many owners answers about all of them at once: one request listing every
-room, one post naming two. A poll or a listener may declare two fields for it
-([ADR-1282](/architecture/decisions/adr-1282/)):
+room, one post naming two. A poll or a listener may declare two fields for it:
 
 - **`records`**: a dotted path to an array in a JSON body. Each element is read as its own payload,
   and the function's emits and identity read once per record, at most 2048 per payload. Records ride a
@@ -415,8 +413,7 @@ What an endpoint reports comes in two tiers. **Collected** data is what its driv
 device. **Built-in** data is what Omniglass knows about the endpoint itself, whatever its driver: the
 probe samples ([transports](/architecture/transports/#poll-protocols-and-their-config)), a session's
 state, the gate, the pins, and the endpoint's **collection telemetry**, its account of its own
-collection
-([ADR-1369](/architecture/decisions/adr-1369/)).
+collection.
 A driver never emits a built-in key. So even a device that reports nothing of its own has telemetry:
 
 | Key | Written by | What it counts, per report window | Lands |
@@ -461,8 +458,7 @@ to the component of its task's endpoint, confines an outpost to its own tasks (a
 is an orphan, dropped), and rejects a sample name its lane's catalog does not hold. An orphan drop is
 never silent and never a flood: the first in a minute is logged naming the outpost, the task and the
 samples, the rest counted onto the outpost's `orphaned_batches` (#1200). A property series is
-transition-only, guarded at the outpost and at ingest, so a steady fleet writes each state once
-([ADR-1592](/architecture/decisions/adr-1592/)).
+transition-only, guarded at the outpost and at ingest, so a steady fleet writes each state once.
 
 ### On demand: validate, preview, and run a poll now
 
@@ -492,8 +488,7 @@ polls.
 
 Some sources describe **many entities at once**: a SaaS or UCC platform, a controller fronting many
 devices, an amplifier feeding many loudspeakers. The API is **one component** (one endpoint, one
-credential) whose data **fans out** to the entities it describes
-([ADR-1282](/architecture/decisions/adr-1282/)):
+credential) whose data **fans out** to the entities it describes:
 
 - **The conduit** is the component whose endpoint reports the value: the path, not the owner. Its
   driver [names each record's identity](#a-function-reads-records-and-names-each-ones-identity).

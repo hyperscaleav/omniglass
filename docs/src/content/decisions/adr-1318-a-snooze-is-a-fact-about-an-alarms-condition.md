@@ -1,12 +1,12 @@
 ---
 title: "A snooze is a fact about an alarm's condition: its notifications are written suppressed, and its end tells people again"
 date: 2026-10-29
-status: Accepted
+status: "Folded into [Alarms and actions](/architecture/alarms-actions/)"
 summary: "A snooze is one `alarm_snooze` row per condition (`component`, `dedup_key`) with a deadline (1m to 7d), set and ended from any alarm of that condition by `:snooze` and `:unsnooze` under `alarm:snooze` (component tier, on `operator`). While it holds, every row a firing rule would write is written `suppressed` with the reason, on every channel, a raise and a clear alike, and a row already waiting out a retry is marked `suppressed` by the tick. When it ends with an alarm of the condition still raised, that alarm is announced again as `raised` against the rules as they stand: the one operator act that queues notifications. The deadline sweep runs on the notifier tick until #419. Refines ADR-0109's refusal of snooze and the rule that operator transitions do not notify"
 refs: [1318, 109, 618, 1341, 419, 1345]
 ---
 
-- **Date:** 2026-10-29 | **Status:** Accepted | **Pages:** [alarms and actions](/architecture/alarms-actions/), [identity and access](/architecture/identity-access/), [API](/architecture/api/), [UI](/architecture/ui/)
+- **Date:** 2026-10-29 | **Status:** Folded into [Alarms and actions](/architecture/alarms-actions/) | **Pages:** [alarms and actions](/architecture/alarms-actions/), [identity and access](/architecture/identity-access/), [API](/architecture/api/), [UI](/architecture/ui/)
 - **Decision:** Snooze is built (#1318, its open decisions approved as recommended):
   1. **It attaches to the condition.** One `alarm_snooze` row per `(component_id, dedup_key)`, the
      condition identity of [ADR-0075](/architecture/decisions/adr-0075/),

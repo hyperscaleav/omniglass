@@ -1,12 +1,12 @@
 ---
 title: "A view binding reads its history and follows the tail from the same cursor"
 date: 2026-11-16
-status: Accepted
+status: "Folded into [Views](/architecture/views/)"
 summary: "A view binding (a primitive, an entity selector, keys, a range, an optional step) is the one scoped read of the sample store a dashboard widget, an agent or the CLI makes. POST /views:run answers its history and the tail cursor the snapshot was taken at; GET /views:watch follows the in-process ingest tail from that cursor, every binding of a page over one SSE stream. view:read is the door, the binding's <kind>:read and its scope the fence. Diverges from the ViewResult design: a binding answers typed series and rows, not {columns, rows}."
 refs: [1830, 523, 1829, 1161, 2050, 2051]
 ---
 
-- **Date:** 2026-11-16 | **Status:** Accepted | **Pages:** [views](/architecture/views/), [UI](/architecture/ui/), [API](/architecture/api/)
+- **Date:** 2026-11-16 | **Status:** Folded into [Views](/architecture/views/) | **Pages:** [views](/architecture/views/), [UI](/architecture/ui/), [API](/architecture/api/)
 - **Decision:** (#1830, the read the dashboard widgets of #1831 to #1838 and the agent query tool of #2050 bind to.)
   1. **A binding is the read.** It names a primitive (`metric`, `property`, `event`, `log`), an entity
      selector (literal `refs`, or a `kind` and a `filter`), the `keys`, and a range (`from` and `to`, or
