@@ -1,0 +1,32 @@
+# The quick start (#3177), part 2: page steps 8 to 10 of "Break a device" on
+# the Quick start page (docs/src/content/docs/getting-started/first-ten-minutes.mdx),
+# after part 1 (quick-start-break) left the panel unplugged with its alarm
+# open. Off camera the setup unplugs the panel again (a no-op after part 1, so
+# this part also records on its own) and waits for the reachability alarm.
+# The page names the recording step that shows each of its steps: page 8 is
+# step 3, 9 is 5 and 10 is 6.
+#
+# Hubble opens from the panel's Systems it serves list as a blade over the
+# panel's page; Escape closes it. The clear is real time: the simulator pulls
+# the change within 2s, the next probe answers, and the panel's page polls
+# every 5s.
+title: "Quick start: plug it back in"
+description: With the touch panel unplugged and its alarm open, read the alarm on the Hubble system, plug the panel back in from its fault chip, and watch the alarm clear.
+setup:
+  - put: '/components/hq-mr86-1-touch-control-1/impairment'
+    body: { unplugged: true, latency_ms: 0, jitter_ms: 0, loss_pct: 0, rate_kbit: 0 }
+  - until: { get: '/components/hq-mr86-1-touch-control-1/alarms', contains: raised_at, timeout: 120000 }
+steps:
+  - goto: /components/hq-mr86-1-touch-control-1
+    caption: The touch panel's page, unplugged.
+  - wait: { selector: '[data-testid="leaf-alarms"]' }
+    caption: Its Why strip names the High alarm the reachability rule opened.
+  - click: '[data-testid="leaf-memberships"] li button'
+    caption: Hubble, the system the panel serves, opens beside it. Its Why strip names the same alarm.
+    poster: true
+  - press: Escape
+    caption: Back on the panel's page.
+  - click: '[data-testid="leaf-header"] [data-testid="sim-fault-clear"] button'
+    caption: The x on the fault chip plugs the panel back in.
+  - wait: { selector: 'body:not(:has([data-testid="leaf-alarms"])) [data-testid="leaf-header"]:not(:has([data-testid="sim-fault-chip"]))', timeout: 20000 }
+    caption: The next reading answers, so the alarm clears and the Why strip is gone.

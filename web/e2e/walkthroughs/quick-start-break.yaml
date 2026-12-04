@@ -1,0 +1,49 @@
+# The quick start (#3177), part 1: the "Break a device" steps of the Quick
+# start page (docs/src/content/docs/getting-started/first-ten-minutes.mdx) up
+# to the alarm, recorded, so each numbered step there shows its screen with
+# ::walkthrough-still. The page is the source of truth for what each step does,
+# and names the recording step that shows each of its steps: page 1 and 2 are
+# step 1 (Home holds both the banner and the Need attention card), 3 is 2, 4 is
+# 3, 5 is 6, 6 is 8 and 7 is 10. Part 2, quick-start-recover, records page
+# steps 8 to 10.
+#
+# Two recordings, because one does not fit the 60s budget: the alarm is real
+# time (the walkthrough lab probes every 2s and the rule holds a down for its
+# 15s fire sustain), 24 to 30s from Unplug to the alarm on the panel's page,
+# and the steps before Unplug take about 20s. The palette jump runs inside
+# that wait. Part 2 unplugs the panel and waits for the alarm off camera.
+#
+# The component is hq-mr86-1-touch-control-1, the touch panel of the Hubble
+# system (hq-mr86-1), as in break-a-device-in-one-click. The recorder signs in
+# off camera, so step 1 is Home right after sign-in. This part ends with the
+# panel unplugged; part 2, which the probe replays right after it
+# (alphabetical order), plugs it back in.
+#
+# The palette opens from the top bar's Search button: right after the Break
+# menu, focus sits in the row's actions cell, which keeps its keys to itself,
+# so Ctrl-K pressed there does nothing. The palette matches a name from its
+# start, so it is typed from hq-.
+title: "Quick start: break a device"
+description: Unplug a simulated touch panel from the Simulation page, jump to it from the command palette, and watch the reachability rule open a High alarm on it.
+steps:
+  - goto: /
+    caption: Home, right after you sign in. The Lab instance banner marks a lab, and Need attention counts the systems and components in outage, degraded or incomplete.
+  - click: 'aside a[href$="/simulation"]'
+    caption: Simulation lists every simulated component. Each row has a Break menu.
+  - type: { target: { role: combobox }, text: hq-mr86-1-touch }
+    caption: The list filters as you type, down to Hubble's touch panel.
+  - click: { role: button, name: Break hq-mr86-1-touch-control-1, exact: true }
+    caption: The Break menu offers what this panel's profile can do.
+  - click: { role: button, name: Unplug }
+    caption: Unplug takes the panel dark on every protocol.
+  - wait: { selector: '[data-testid="sim-row"] [data-testid="sim-fault-chip"]', timeout: 15000 }
+    caption: The row now carries an unplugged fault chip.
+  - click: '[data-testid="topbar-search"]'
+    caption: Ctrl-K (Cmd-K on a Mac) opens the command palette from any page, as does the Search button that shows it.
+  - type: { target: { role: combobox, name: Search the console }, text: hq-mr86-1-touch }
+    caption: Type the start of the panel's name. Enter opens the first match.
+  - press: Enter
+    caption: The panel's own page.
+  - wait: { selector: '[data-testid="leaf-alarms"]', timeout: 50000 }
+    caption: Once the panel has not answered for 15 seconds, the reachability rule opens a High alarm. The Why strip names it, beside the fault chip.
+    poster: true
