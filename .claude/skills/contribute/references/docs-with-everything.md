@@ -40,27 +40,44 @@ declares. A new transport's row, such as snmp's, appears with its registry entry
 
 ## What "the docs" means here
 
-The site is laid out by audience, one directory per section, and each section's sidebar except
-Reference's is generated from its directory, so a new page needs no config edit (it orders itself
-with `sidebar.order`). Reference is listed in the config: its pages come from generators, so a new
-one is a generator change that adds its entry in the same PR:
+The site reads top to bottom from fundamentals to advanced (#3145). Each section is a directory
+and each group a subdirectory, and every section's sidebar except Reference's is generated from its
+directory, so a new page needs no config edit (it orders itself with `sidebar.order`). Reference is
+listed in the config: its pages come from generators, so a new one is a generator change that adds
+its entry in the same PR:
 
-- **Start here** (`/getting-started/`): what Omniglass is, the model in one pass, the first ten minutes.
-- **Operator** (`/user-guide/`): running the fleet from the console and the CLI.
-- **Admin** (`/admin-guide/`): accounts, access, audit, secrets and variables, the catalog, automation.
-- **Developer** (`/developer/`): the API, the CLI, agents and MCP, the lab and PR previews, and
-  contributing.
-- **Deployment** (`/deployment/`): installing Omniglass and running it in production.
-- **Architecture** (`/developer/architecture/`): how it is built, one page per subsystem; the
-  architecture of record, where each official term is defined once and not redefined, with the
-  [roadmap](https://docs.omniglass.hyperscaleav.com/getting-started/roadmap/) and the [decision log](https://docs.omniglass.hyperscaleav.com/developer/architecture/decisions/).
+- **Getting Started** (`/getting-started/`): what Omniglass is, the model in one pass, a quick
+  start, the walkthroughs and the roadmap.
+- **Core Concepts** (`/concepts/`): what each part of Omniglass is and how it works, one group per
+  part of the model (Fleet, Health and Alarms, Telemetry, Collection, Values, Rules, Access); the
+  architecture of record, where each official term is defined once and not redefined.
+- **User Guide** (`/user-guide/`): running the fleet from the console and the CLI.
+- **Admin Guide** (`/admin-guide/`): accounts, access, audit, secrets and variables, the catalog,
+  automation.
+- **Deployment Guide** (`/deployment/`): installing Omniglass and running it in production.
+- **Developer Guide** (`/developer/`): the API, the CLI, agents and MCP, the driver spec,
+  contributing and the lab, and **Architecture** (`/developer/architecture/`): the internals
+  (storage, messaging, workers, the API and UI design) and the
+  [decision log](https://docs.omniglass.hyperscaleav.com/developer/architecture/decisions/).
 - **Reference** (`/reference/`): generated, never hand-written: the
   [glossary](https://docs.omniglass.hyperscaleav.com/reference/glossary/), the [CLI](https://docs.omniglass.hyperscaleav.com/reference/cli/), the [MCP tools](https://docs.omniglass.hyperscaleav.com/reference/mcp/)
   and the API.
 
+**Every section, group and page is named by one convention**, and the docs lint (`TestLabels`)
+holds the tree to it:
+
+1. A section is Title Case, named for the reader (User Guide).
+2. A group is a Title Case noun, its directory's name (`daily-work` is Daily Work).
+3. A page is a sentence-case noun phrase: no leading article, no "your", no verb and no question.
+4. The first page of a section or group, by `sidebar.order`, is "Overview" (its `index` page).
+5. A type-catalog page is "<X> types".
+6. A label appears once within a section.
+7. A page's `title` is its sidebar label, so it carries no `sidebar.label`; a longer descriptive
+   phrase belongs in `description`.
+
 **A slice that ships or changes a user-facing surface updates the page for whoever does the task in
-the same PR**, not just the architecture page: the architecture page says how the surface is built,
-the audience page says how to use it. The process pages (this one, the slice workflow, the labels)
+the same PR**, not just the concept page: the concept page says how the surface works, the guide
+page says how to use it. The process pages (this one, the slice workflow, the labels)
 are not on the site: they live beside the skills that run them, under
 `.claude/skills/<skill>/references/`, and the site's [Contributing](https://docs.omniglass.hyperscaleav.com/developer/contributing/)
 guide links to them.
@@ -70,14 +87,14 @@ A word an operator or an admin reads (an entity, a nav label, a health value) is
 schema and permission noun, its nav entry, and any word it retired. `make gen` renders the
 [glossary](https://docs.omniglass.hyperscaleav.com/reference/glossary/) and the entity descriptions in the OpenAPI spec from it, and the
 guards fail a new collection, nav entry or health value that names no row, or a retired word back in
-console strings or docs prose. A term only the code's internals use is defined on the Architecture
-page that owns it, in bold where the page first uses it.
+console strings or docs prose. A term only the code's internals use is defined on the Core Concepts
+or Architecture page that owns it, in bold where the page first uses it.
 
 When a feature introduces a concept an operator must understand, the teaching surface ships with it
 ([the learning-tool restriction](learning-tool.md)).
 
-So a feature that adds an operator surface usually touches two homes: the **Architecture**
-page (the model) and the audience section's page (the how-to). A purely internal change
+So a feature that adds an operator surface usually touches two homes: the **Core Concepts**
+page (the model) and the guide page for whoever does the task (the how-to). A purely internal change
 touches neither and states its one-line justification in the PR body.
 
 ## Pages describe what is built

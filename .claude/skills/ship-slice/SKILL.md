@@ -38,21 +38,21 @@ that commits the agents' own config. Then work through the list for what it cann
    conflicting (#1095). A
    page that still states a lifted limit, or a plan as fact, is a red gate.
    Beyond status, **every operator surface the diff moves takes its guide in the same PR**. Grep
-   the diff and walk the surfaces, mapping each to its home in the audience section of whoever
-   does the task (Operator, Admin, Developer, Deployment); until that section is rebuilt (#2153),
-   its old page under **Being rebuilt** is the home. A surface that moved while its guide did not
-   is a red gate:
+   the diff and walk the surfaces, mapping each to its home in the section of whoever does the
+   task (User Guide, Admin Guide, Deployment Guide, Developer Guide), and a changed concept to its
+   Core Concepts page. A surface that moved while its guide did not is a red gate:
    - a new or changed **API route / Huma op** (`internal/api`, `api/openapi.*`) to the API
-     reference (`developer/architecture/api.md`) and the Developer section;
-   - a new or changed **CLI command** to the CLI guide (`guides/cli.md` until Developer is
-     rebuilt), **including a generated command**: if `make gen` touched
+     design page (`developer/architecture/api.md`) and the Developer Guide's API page
+     (`developer/integration/api.md`);
+   - a new or changed **CLI command** to the CLI guide (`developer/integration/cli.md`),
+     **including a generated command**: if `make gen` touched
      `internal/cli/api_gen.go`, the CLI guide is in scope (this is how the password and profile
      commands shipped undocumented);
-   - a changed **console surface** (`web/src`) to its Operator or Admin page (`operator/` or
-     `admin/`; a catalog or automation surface to `guides/admin/` until #2190 and #2191 land) plus the live screenshots (item 9).
+   - a changed **console surface** (`web/src`) to its User Guide or Admin Guide page
+     (`user-guide/` or `admin-guide/`) plus the live screenshots (item 9).
 
    Mechanically, run the docs lint suite; it must be green:
-   `go test ./internal/docslint/ ./internal/cli/ -run 'TestVocabulary|TestDecisionsFormat|TestLogsStayFragments|TestDocsOnlyNameRealCommands|TestBuiltOnly' -count=1`.
+   `go test ./internal/docslint/ ./internal/cli/ -run 'TestVocabulary|TestDecisionsFormat|TestLogsStayFragments|TestDocsOnlyNameRealCommands|TestBuiltOnly|TestLabels' -count=1`.
    Then sweep the pages the slice touches for `Limits today` bullets, `not yet`, `soon` and
    `deferred` and confirm none of them describes what the slice just built; a limit the slice
    lifted that still reads as a limit is a red gate. And if the slice

@@ -3,10 +3,10 @@
 Open observability and control plane for AV/IT fleets, and a learning tool for monitoring
 itself. Single Go binary (run modes: server, outpost, migrate), BYO PostgreSQL. The
 architecture of record is the docs site under [docs/](docs/) (published at
-docs.omniglass.hyperscaleav.com), laid out by audience (#2153): Start here, Operator, Admin,
-Developer, Deployment, Architecture (badged, the architecture of record) and Reference
-(generated). The old pages sit under **Being rebuilt** and stay the reference until their
-section lands. Read [the model in one pass](docs/src/content/docs/getting-started/the-model.md)
+docs.omniglass.hyperscaleav.com), read top to bottom from fundamentals to advanced (#3145):
+Getting Started, Core Concepts (the architecture of record for each concept), User Guide, Admin
+Guide, Deployment Guide, Developer Guide (with Architecture, the internals and the decision log)
+and Reference (generated). Read [the model in one pass](docs/src/content/docs/getting-started/the-model.md)
 before non-trivial changes.
 
 This repo is **public from the first commit** and built **one vertical slice per PR**.
@@ -44,7 +44,7 @@ not static diagrams.
 [.claude/skills/assess-ui/references/design-system.md](.claude/skills/assess-ui/references/design-system.md). Authorization is
 two layers, both in the app: a `<resource>:<action>` permission checked on **every** route,
 and ABAC **scope** injected by the Storage Gateway on **every** applicable query. These are
-invariants, not conventions; see [identity and access](docs/src/content/docs/architecture/identity-access.md) and [storage](docs/src/content/docs/developer/architecture/storage.md).
+invariants, not conventions; see [identity and access](docs/src/content/docs/concepts/access/identity-access.mdx) and [storage](docs/src/content/docs/developer/architecture/storage.md).
 
 ## Generate first
 
@@ -143,6 +143,11 @@ on close), and never set Priority or the iteration: those are the architect's al
 
 - No em dashes in written artifacts; use commas, colons, periods, or parentheses.
 - Head-noun-last naming (`<qualifier>_<genus>`); match the [glossary](docs/src/content/docs/reference/glossary.md).
+- Docs labels (#3145): a section is a directory and a group a subdirectory, labelled by its name in
+  Title Case (`health-and-alarms` is Health and Alarms). A page's `title` is its sidebar label, a
+  sentence-case noun phrase (no leading "The", "A" or "Your", no question, no `sidebar.label`); a
+  catalog page is "<X> types"; a title appears once in a section; every section and group opens
+  with a page titled "Overview". `TestLabels` enforces it.
 - Any change that alters an operator-facing (UI) surface ships **live screenshots** in the PR
   body (driven against `make lab`, not mocked), per the PR template's Visual confirmation
   section. Host them with the `gh image` extension (`gh image <path>` auto-extracts the browser

@@ -74,7 +74,7 @@ web/              the operator SPA
 
 The architecture, concepts, and contributor guide live in [`docs/`](docs/) and are
 published at [docs.omniglass.hyperscaleav.com](https://docs.omniglass.hyperscaleav.com).
-Start with [Start here](https://docs.omniglass.hyperscaleav.com/getting-started/).
+Start with [Getting Started](https://docs.omniglass.hyperscaleav.com/getting-started/).
 
 ## Contributing
 
