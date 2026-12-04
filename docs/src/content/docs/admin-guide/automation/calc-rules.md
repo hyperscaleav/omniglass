@@ -142,8 +142,10 @@ omniglass calc-rule create --name rtt-5m --owner-kind component \
 ```
 
 The value moves as samples arrive and again as old ones leave the window, with no new sample needed;
-a window left empty writes nothing and the rule's state names the input missing. Windows are for
-component rules ([how they read](/concepts/rules/calculations/#windowed-inputs)).
+a window left empty writes nothing and the rule's state names the input missing. A `window_seconds`
+input is for component rules ([how they read](/concepts/rules/calculations/#windowed-inputs)). For a
+calendar month, the last 30 days or a share of time in a state, fold the key over a standard window
+instead, on a component or a system rule ([windows and folds](/concepts/rules/calculations/#windows-and-folds)).
 
 ## Limits today
 

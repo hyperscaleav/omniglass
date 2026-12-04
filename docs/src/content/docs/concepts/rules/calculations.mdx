@@ -173,7 +173,7 @@ samples on the component in the last `window_seconds`, oldest first, each a reco
 seconds) and `instance`. So `avg(rtt)` over a 300 s window is a 5-minute rolling mean, `max(rtt)` its
 peak, and `count(rtt, .value > 50)` how many samples crossed 50.
 
-- **Bounds.** A window is 1 s to an hour, the staleness bound on a current value, and one read keeps the
+- **Bounds.** A `window_seconds` window is 1 s to an hour, the staleness bound on a current value, and one read keeps the
   window's newest 1,000 samples, so a key sampled faster than expected cannot make a computation
   unbounded.
 - **Time.** The window is in the samples' own timestamps against the server's clock, so a collector
@@ -183,12 +183,19 @@ peak, and `count(rtt, .value > 50)` how many samples crossed 50.
   owner whose due time has passed. An empty window is a missing input.
 - **Preview** weighs a windowed input as a range read, so a windowed candidate previews fewer owners.
 
-A windowed rule is written from the CLI or the API: the console has no window field. A window is set by hand, with no cap derived from the key's declared cadence, and a windowed rule has no backtest. A sample's outcome (a lost probe) and `rate` are not `window_seconds` inputs (a fold over a standard window has `rate`, below), and a system rule has no windows.
+A windowed rule is written from the CLI or the API: the console has no window field. A window is set by hand, with no cap derived from the key's declared cadence, and a windowed rule has no backtest. A sample's outcome (a lost probe) and `rate` are not `window_seconds` inputs (a fold over a standard window has `rate`, below), and a system rule takes no `window_seconds` input: it folds over a standard window instead ([windows and folds](#windows-and-folds)).
 
 ### Windows and folds
 
-An input can instead **fold** its key over a **standard window** on the server (#3168, epic #3103), and
-its alias binds **one number**, never a list. Three fields go together on the input:
+A `window_seconds` input binds a bounded list of samples for the expression to fold. The other way to
+read history is to let the server **fold** the key over a **standard window** (#3168, epic #3103): a
+calendar month or the last 30 days, exact to the span, reaching as far back as the key's recorded
+history does (an hourly rollup or the hourly trends carry it past the raw samples), with its alias
+binding **one number**, never a list. The vocabulary is a *window* (a span resolved at the database
+clock's now), a *fold* (what the key is reduced to over it), the *tier* the fold reads (which sets how
+far back it reaches) and *coverage* (the part of the span recorded data holds). The rest of this section
+is those, then the default window and a read against the previous period; a system's own folds are under
+[system rules](#system-rules). Three fields go together on the input:
 
 - `window`: a standard window from the fixed vocabulary, `last_<N><m|h|d>` (rolling), or `day`, `week`,
   `week(<weekday>)`, `month`, `quarter`, `year` (a calendar period), optionally inside `over(...)` (the
@@ -261,8 +268,11 @@ and a reduce of `avail * 100`.
   trend). An empty span is a missing input.
 - **Rollover.** A fold moves with no new sample: as its covered part grows, and when a calendar window
   rolls over. Each computation sets `window_due_at` to the sooner of the window's next boundary and a
-  minute on, and the tick re-marks the owner then, as it does for an aging window. A `previous(...)`
-  calendar window's span is closed, so it is due at its boundary alone.
+  minute on, and the tick re-marks the owner then, as it does for an aging window, so a figure reads its
+  new period within a minute of the boundary. A `previous(...)` calendar window's span is closed, so it is
+  due at its boundary alone. It rides the calc tick ahead of the shared schedule
+  ([#419](https://github.com/hyperscaleav/omniglass/issues/419),
+  [ADR-3174](/developer/architecture/decisions/adr-3174/); [time](/developer/architecture/time/#calendar-rollover)).
 - **Tiers.** A fold reads one tier of history, and a rule is refused at write (a 422 on
   `inputs[i].window`) only when its window reaches further back than that tier keeps, naming the fold and
   the limit: `time_in_state over previous(year) reaches 733 days; property time-in-state hours are kept
@@ -328,6 +338,18 @@ location's, then the platform's. With none bound anywhere, the default is the bu
   rule's state may not be able to open it). The refusals at write are best effort: a rule written while
   a platform `calc-window` is being written does not see that write, and a retention lowered later is
   not refused at all; the computation catches both.
+
+#### Period over period
+
+A calculated output is read against its previous period without a second rule (#3173). `GET /views/windowed-value`
+resolves a standard window (`month`, `last_30d`, `previous(week)`, ...) at the database clock and returns
+the output's value as of the end of the window's current span (or now, while it runs) and as of the
+end of the previous span, with their change, both taken from the recorded output series at read time. The
+output key is not duplicated and the rule does not run again. A rule writes its output only when it changes, so the value in force at a span's end is the newest sample before
+it, of any age. A calculated output is not trended, so a window whose spans reach past the output's raw
+retention is refused, naming the limit; within it, an absent previous is told from a pruned one by the
+`covered_from` the read returns. The route and its scope are on the
+[views page](/developer/architecture/views/).
 
 ### System rules
 
@@ -440,15 +462,3 @@ pins a rule version is a later additive widening.
 - **Few calc expressions.** A calc rule has no per-input filters and no `worst` fold. Tracked in [#1023](https://github.com/hyperscaleav/omniglass/issues/1023).
 - **Folds are partial.** There is no standard rung for the default window, and the state records the first fold input's span only. A `calc-window` written at a location, system or component marks every rule reading the default on every owner it selects, not only the owners under that binding. Tracked under [#3103](https://github.com/hyperscaleav/omniglass/issues/3103).
 - **Percentiles and threshold time stop at raw retention.** `p50`, `p95`, `p99` and `time_above` read the samples alone, so their window cannot reach past `retention.metric_days` (or the metric type's own). Tracked in [#3166](https://github.com/hyperscaleav/omniglass/issues/3166).
-
-## Reading an output period over period
-
-A calculated output is read against its previous period without a second rule. `GET /views/windowed-value`
-resolves a standard window (`month`, `last_30d`, `previous(week)`, ...) at the database clock and returns
-the output's value as of the end of the window's current span (or now, while it runs) and as of the
-end of the previous span, with their change, both taken from the recorded output series at read time. The
-output key is not duplicated and the rule does not run again. A rule writes its output only when it changes, so the value in force at a span's end is the newest sample before
-it, of any age. A calculated output is not trended, so a window whose spans reach past the output's raw
-retention is refused, naming the limit; within it, an absent previous is told from a pruned one by the
-`covered_from` the read returns. The route and its scope are on the
-[views page](/developer/architecture/views/).

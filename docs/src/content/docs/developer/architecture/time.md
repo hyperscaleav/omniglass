@@ -22,7 +22,7 @@ twice.
 |---|---|---|
 | event rule sweep, with command settlement | 5 s | fires or clears a rule whose [sustain](/concepts/health-and-alarms/alarms-actions/#judged-as-samples-land) has run out on an input that reports only on change; settles or times out [commands](/concepts/telemetry/commands/) |
 | rule reconcile | 1 min | re-judges each rule's newest sample, and every trend rule's window, healing a missed decision |
-| calc tick | 1 s | drains pending [calc rule](/concepts/rules/calculations/#how-a-calc-rule-runs) marks, and marks owners whose windowed input has aged out |
+| calc tick | 1 s | drains pending [calc rule](/concepts/rules/calculations/#how-a-calc-rule-runs) marks, and marks owners whose windowed input has aged out or whose fold is due: a [calendar window's rollover](#calendar-rollover) and a growing span, at least each minute |
 | notification tick | 2 s | sends due [notifications](/concepts/health-and-alarms/alarms-actions/#delivery-the-notification-row) and their retries, and ends expired [snoozes](/concepts/health-and-alarms/alarms-actions/#snooze-silencing-an-alarm-for-a-while), announcing an alarm still raised |
 | outpost check-in age | 15 s | writes each claimed outpost's `checkin-age`, which `outpost-silent` reads |
 | sweep ages | 10 s | writes each server's `rule-sweep-age`, which `rule-sweep-stalled` reads |
@@ -80,6 +80,22 @@ change, and where a change skips midnight (`America/Santiago`) the day starts at
 on. Consecutive spans meet exactly: one span's end is the next one's start. There is no catalog of
 custom calendars (a fiscal year, a business week) yet.
 
+A window is resolved at the database clock's now, so every replica reads one clock. A rule folding a
+window ([calculations](/concepts/rules/calculations/#windows-and-folds)) and the
+[windowed read](/developer/architecture/views/) both take their span from it.
+
+### Calendar rollover
+
+A fold's value changes when a window rolls over or slides, and no sample arrives to say so. The calc tick
+is what runs it: each computation writes `calc_rule_state.window_due_at`, the sooner of the window's next
+boundary and a minute on, and the tick re-marks every owner whose due time has passed, as it does for a
+`window_seconds` input whose oldest sample is leaving. A rolling window and a calendar one still running
+are due each minute, since their covered part grows; a `previous(...)` calendar window is closed and is
+due at its boundary alone. So a figure reads its new period within a minute of the boundary, in the
+rule's zone. It rides the calc tick, ahead of the shared schedule
+[#419](https://github.com/hyperscaleav/omniglass/issues/419) will give every loop
+([ADR-3174](/developer/architecture/decisions/adr-3174/)).
+
 ## Storage
 
 Time has no table of its own: each loop's state is the row it works on (a streak, a calc mark, a
@@ -87,5 +103,5 @@ notification, a snooze), on that subsystem's page.
 
 ## Limits today
 
-- **Separate loops.** Each time-driven job is its own loop with its own interval, and there is no shared schedule or timer store: a recurring digest or a calendar-window reset has nothing to run on. Tracked in [#419](https://github.com/hyperscaleav/omniglass/issues/419).
+- **Separate loops.** Each time-driven job is its own loop with its own interval, and there is no shared schedule or timer store: a recurring digest has nothing to run on, and a calendar-window rollover rides the calc tick's one-minute due time ([ADR-3174](/developer/architecture/decisions/adr-3174/)) until one exists. Tracked in [#419](https://github.com/hyperscaleav/omniglass/issues/419).
 - **No staleness or unknown for data.** A sample value does not age into a `stale` state and there is no `unknown` for an input never observed. Silence is visible only through the age metrics above (`outpost-silent`, `rule-sweep-stalled`). Tracked in [#2608](https://github.com/hyperscaleav/omniglass/issues/2608).
