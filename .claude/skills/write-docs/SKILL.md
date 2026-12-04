@@ -181,6 +181,7 @@ agents do it:
 The architect's rulings this skill encodes, newest first. Add each new one here and fold it into
 the sections above.
 
+- 2026-12-04: action rules are described as firing notifications and/or commands, ahead of the build (#3189, High). An architect override of section 6's built-only rule for this one case; when #3189 ships it is simply true.
 - 2026-12-04: name the whole system, never a subsystem ("an auditorium's AV system", not "sound system") (section 1).
 - 2026-12-04: write like a teacher, start with why (section 1).
 - 2026-12-04: say it the way a person would; read it aloud (section 1).

@@ -38,12 +38,12 @@ See [how collection works](/concepts/collection/).
 
 See [health](/concepts/health-and-alarms/health/).
 
-## Actions and notifications
+## Actions
 
-- An **action rule** decides what happens when an alarm is raised or cleared. The action it takes is sending a **notification**.
+- An **action rule** decides what Omniglass does when an alarm is raised or cleared: send **notifications**, issue **commands**, or both.
 - A **notification target** is where a notification goes: a webhook, an email address, a user, a user group or a role.
 - When a device fails, alarms on the devices that depend on it are grouped under the first alarm and do not notify on their own, so one failure sends one message.
-- A **command** is an instruction you send to a component, such as power on, change input or set volume, with its result recorded.
+- A **command** is an instruction to a component, such as power on, change input or set volume. You can send one by hand, or an action rule can send it for you, for example to power-cycle a device that stops answering. Its result is recorded either way.
 
 See [alarms and actions](/concepts/health-and-alarms/alarms-actions/).
 
