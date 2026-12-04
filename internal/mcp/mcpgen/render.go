@@ -185,8 +185,8 @@ for it: the strictest of the class, the caller's roles and an override on the to
 	// The old single page's addresses: #tool-name now lives on the tool's page.
 	m, _ := json.Marshal(groups)
 	b.WriteString("\n<script is:inline>\n(function () {\n  var groups = " + string(m) + ";\n")
-	b.WriteString("  var tool = decodeURIComponent(location.hash.slice(1));\n")
-	b.WriteString("  if (groups[tool]) location.replace('/reference/mcp/tools/' + groups[tool] + '/#' + tool);\n})();\n</script>\n")
+	b.WriteString("  var tool;\n  try { tool = decodeURIComponent(location.hash.slice(1)); } catch (e) { return; }\n")
+	b.WriteString("  if (Object.prototype.hasOwnProperty.call(groups, tool)) location.replace('/reference/mcp/tools/' + groups[tool] + '/#' + tool);\n})();\n</script>\n")
 	return []byte(b.String())
 }
 

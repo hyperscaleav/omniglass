@@ -90,7 +90,8 @@ Every command accepts these. An omitted flag falls back to its environment varia
 <script is:inline>
 (function () {
   var groups = ["action-rule", "alarm", "assistant", "audit-log", "auth", "bootstrap", "calc-rule", "command-type", "component", "component-type", "dependency-proposal", "driver", "endpoint", "event-rule", "event-type", "expression", "file", "healthz", "lab", "location", "location-type", "mcp", "metric-type", "migrate", "notification", "notification-target", "notification-type", "omnibot", "outpost", "platform", "product", "property-type", "role", "search", "secret", "secret-type", "seed-dev", "server", "session", "set-password", "setting", "severity-level", "sim", "simulation", "standard", "system", "system-type", "tag", "task", "telemetry", "template", "token", "transport", "unclaimed-source", "user", "user-group", "variable", "vendor", "view", "webhook"];
-  var hash = decodeURIComponent(location.hash.slice(1)), best = '';
+  var hash, best = '';
+  try { hash = decodeURIComponent(location.hash.slice(1)); } catch (e) { return; }
   groups.forEach(function (g) {
     var a = 'omniglass-' + g;
     if ((hash === a || hash.indexOf(a + '-') === 0) && g.length > best.length) best = g;

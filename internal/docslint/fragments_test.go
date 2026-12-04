@@ -533,4 +533,11 @@ func TestADRRewriterPageLinks(t *testing.T) {
 	if got := string(adrRewriter("0005.2", "0005.3")([]byte(in))); got != want {
 		t.Errorf("suffix:\n got %q\nwant %q", got, want)
 	}
+	// A file path names the decision's file, which the renumber renames, so the
+	// mention moves with it; only the page path keeps its own decision.
+	in = "see docs/src/content/decisions/adr-0005.2-x.md and /architecture/decisions/adr-0005-2/"
+	want = "see docs/src/content/decisions/adr-0005.3-x.md and /architecture/decisions/adr-0005-3/"
+	if got := string(adrRewriter("0005.2", "0005.3")([]byte(in))); got != want {
+		t.Errorf("file path:\n got %q\nwant %q", got, want)
+	}
 }

@@ -4,6 +4,9 @@
 
 const LOG = '/architecture/decisions/';
 const SITE = 'https://docs.omniglass.hyperscaleav.com';
+// A relative href naming an ADR page (adr-3118-2/, ../adr-0050/): neither this
+// check nor make adr-renumber can follow one, so every ADR link is absolute.
+const relativeAdr = /^(?![a-z]+:|\/)(?:[^#]*\/)?adr-\d{4,}/;
 
 /**
  * Every href in the built page that points into the decision log: a path under
@@ -17,7 +20,7 @@ export function decisionHrefs(html) {
   for (const m of html.matchAll(/\shref="([^"]*)"/g)) {
     const href = m[1].replaceAll('&#38;', '&').replaceAll('&amp;', '&');
     const local = href.startsWith(SITE + '/') ? href.slice(SITE.length) : href;
-    if (local.startsWith(LOG) || local.startsWith('#adr-')) out.push(local);
+    if (local.startsWith(LOG) || local.startsWith('#adr-') || relativeAdr.test(local)) out.push(local);
   }
   return out;
 }
@@ -30,6 +33,7 @@ export function decisionHrefs(html) {
  * @returns {string | undefined}
  */
 export function brokenDecisionLink(href, pages) {
+  if (relativeAdr.test(href)) return 'a relative link to an ADR page: write it absolute, /architecture/decisions/adr-NNNN/';
   const hash = href.indexOf('#');
   const path = hash < 0 ? href : href.slice(0, hash);
   const frag = hash < 0 ? '' : decodeURIComponent(href.slice(hash + 1));

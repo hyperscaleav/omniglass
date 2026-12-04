@@ -259,7 +259,7 @@ func adrRewriter(from, to string) func([]byte) []byte {
 		var out []byte
 		last := 0
 		for _, m := range mention.FindAllSubmatchIndex(b, -1) {
-			if suffixAfter.Match(b[m[1]:]) || bytes.HasSuffix(b[:m[0]], []byte("decisions/")) {
+			if suffixAfter.Match(b[m[1]:]) || bytes.HasSuffix(b[:m[0]], []byte("/architecture/decisions/")) {
 				continue
 			}
 			out = append(out, b[last:m[3]]...)

@@ -84,7 +84,7 @@ func writeRedirect(b *bytes.Buffer, groups []string) {
 		list[i] = strconv.Quote(g)
 	}
 	b.WriteString("<script is:inline>\n(function () {\n  var groups = [" + strings.Join(list, ", ") + "];\n")
-	b.WriteString("  var hash = decodeURIComponent(location.hash.slice(1)), best = '';\n")
+	b.WriteString("  var hash, best = '';\n  try { hash = decodeURIComponent(location.hash.slice(1)); } catch (e) { return; }\n")
 	b.WriteString("  groups.forEach(function (g) {\n")
 	b.WriteString("    var a = 'omniglass-' + g;\n")
 	b.WriteString("    if ((hash === a || hash.indexOf(a + '-') === 0) && g.length > best.length) best = g;\n")

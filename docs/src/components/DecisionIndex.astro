@@ -75,7 +75,13 @@ const folded = all.filter(({ data }) => isFolded(data.status));
 
   const numbers = [...document.querySelectorAll<HTMLElement>('[data-adr]')].map((el) => el.dataset.adr ?? '');
   const follow = () => {
-    const n = oldAnchorTarget(decodeURIComponent(location.hash), numbers);
+    let hash: string;
+    try {
+      hash = decodeURIComponent(location.hash);
+    } catch {
+      return;
+    }
+    const n = oldAnchorTarget(hash, numbers);
     if (n) location.replace(adrPath(n));
   };
   follow();

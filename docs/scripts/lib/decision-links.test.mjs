@@ -32,6 +32,13 @@ test('a link to a page that was not built, or an old anchor, is named', () => {
   assert.match(brokenDecisionLink('#adr-0001-a-title', pages) ?? '', /old one-page log/);
 });
 
+test('a relative link to an ADR page is refused, so every ADR link is absolute', () => {
+  const html = '<a href="../adr-1628-2/">a</a><a href="adr-0001/">b</a><a href="https://github.com/x/decisions/adr-0001-x.md">c</a>';
+  assert.deepEqual(decisionHrefs(html), ['../adr-1628-2/', 'adr-0001/']);
+  assert.match(brokenDecisionLink('../adr-1628-2/', pages) ?? '', /relative link to an ADR page/);
+  assert.match(brokenDecisionLink('adr-0001/', pages) ?? '', /relative link to an ADR page/);
+});
+
 test('brokenDecisionLinks lists each broken link with its reason', () => {
   const html = '<a href="/architecture/decisions/adr-0001/">ok</a><a href="/architecture/decisions/adr-0009/">bad</a>';
   assert.deepEqual(brokenDecisionLinks(html, pages), ['/architecture/decisions/adr-0009/ (no ADR page adr-0009 was built)']);
