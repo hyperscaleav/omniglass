@@ -94,7 +94,10 @@ func stateSeriesTrendSQL(s, where string) string {
 // stateFoldSQL folds each series of ser (owner_kind, owner_id,
 // property_type_id, instance, lo, hi) over the hours of its span [lo, hi)
 // into rollup rows, for each hour of the span something happened in (a
-// transition or the series' end) and for lo. A series' value at lo is the
+// transition or the series' end) and for lo. Only those hours are expanded:
+// each segment meets the event hours it overlaps, so a backdated transition
+// on a series steady for months costs its event hours, not every hour of
+// the span, under the announce lock. A series' value at lo is the
 // one its newest rollup hour before lo held at its end (none when that hour
 // ended it), else, with no rollup hour before lo, its newest transition
 // before lo. Its transitions in the span come from transitions, a join of
@@ -130,17 +133,18 @@ func stateFoldSQL(ser, transitions string) string {
 				lead(ts, 1, hi) over (partition by owner_kind, owner_id, property_type_id, instance order by ts, ord, id) as e
 			from ev),
 		held as (
-			select g.owner_kind, g.owner_id, g.property_type_id, g.instance, hr, g.value,
-				sum(extract(epoch from least(g.e, hr + interval '1 hour') - greatest(g.s, hr))) as seconds,
-				bool_or(g.e >= hr + interval '1 hour') as held_at_end
-			from seg g cross join lateral generate_series(date_bin('1 hour', g.s, ` + trendEpoch + `), g.e - interval '1 microsecond', interval '1 hour') hr
+			select g.owner_kind, g.owner_id, g.property_type_id, g.instance, v.hr, g.value,
+				sum(extract(epoch from least(g.e, v.hr + interval '1 hour') - greatest(g.s, v.hr))) as seconds,
+				bool_or(g.e >= v.hr + interval '1 hour') as held_at_end
+			from seg g join evh v on v.owner_id = g.owner_id and v.property_type_id = g.property_type_id and v.instance = g.instance
+				and g.s < v.hr + interval '1 hour' and g.e > v.hr
 			where g.e > g.s and g.value is not null
-			group by g.owner_kind, g.owner_id, g.property_type_id, g.instance, hr, g.value)
-		insert into property_state_trend (component_id, system_id, location_id, outpost_id, property_type_id, instance, hour, value, seconds, held_at_end)
+			group by g.owner_kind, g.owner_id, g.property_type_id, g.instance, v.hr, g.value)
+		insert into property_state_trend (component_id, system_id, location_id, outpost_id, property_type_id, instance, hour, value, value_hash, seconds, held_at_end)
 		select case when h.owner_kind = 'component' then h.owner_id end, case when h.owner_kind = 'system' then h.owner_id end,
 			case when h.owner_kind = 'location' then h.owner_id end, case when h.owner_kind = 'outpost' then h.owner_id end,
-			h.property_type_id, h.instance, h.hr, h.value, h.seconds, h.held_at_end
-		from held h join evh using (owner_id, property_type_id, instance, hr)
+			h.property_type_id, h.instance, h.hr, h.value, sha256(convert_to(h.value, 'UTF8')), h.seconds, h.held_at_end
+		from held h
 		where h.seconds > 0`
 }
 
@@ -389,6 +393,22 @@ func (p *PG) recomputeDirtyStateChunk(ctx context.Context) (int64, error) {
 	return tag.RowsAffected(), nil
 }
 
+// pruneStateTrendsSQL deletes at most $1 rollup rows of hours before the
+// first hour the rollup answers for (kept_from), oldest first, sparing each
+// series' newest hour before it (its carry). Whether a row has a newer hour
+// before kept_from is a per-row probe of the series' primary key, a scalar
+// subquery with an order and a limit rather than an EXISTS a planner may
+// flatten into a hash join over the table (as pruneSamplesSQL's), and the
+// outer delete finds the chosen rows by ctid.
+const pruneStateTrendsSQL = `delete from property_state_trend where ctid = any(array(
+		select r.ctid from property_state_trend r
+		where r.hour < (select kept_from from property_state_trend_mark)
+			and (select 1 from property_state_trend n
+				where n.owner_id = r.owner_id and n.property_type_id = r.property_type_id and n.instance = r.instance
+					and n.hour > r.hour and n.hour < (select kept_from from property_state_trend_mark)
+				order by n.hour limit 1) is not null
+		order by r.hour limit $1))`
+
 // PrunePropertyStateTrends deletes up to limit rollup rows of hours before
 // before (the trend window), and returns how many, and the series ends
 // before it. It first moves the first hour the rollup answers for (kept_from)
@@ -405,13 +425,7 @@ func (p *PG) PrunePropertyStateTrends(ctx context.Context, before time.Time, lim
 			compacted_through))`, before); err != nil {
 		return 0, fmt.Errorf("storage: prune property states: %w", err)
 	}
-	tag, err := p.pool.Exec(ctx, `with m as (select kept_from from property_state_trend_mark)
-		delete from property_state_trend where ctid = any(array(
-			select r.ctid from property_state_trend r, m
-			where r.hour < m.kept_from and exists (select 1 from property_state_trend n
-				where n.owner_id = r.owner_id and n.property_type_id = r.property_type_id and n.instance = r.instance
-					and n.hour > r.hour and n.hour < m.kept_from)
-			limit $1))`, limit)
+	tag, err := p.pool.Exec(ctx, pruneStateTrendsSQL, limit)
 	if err != nil {
 		return 0, fmt.Errorf("storage: prune property states: %w", err)
 	}
@@ -427,14 +441,24 @@ func (p *PG) PrunePropertyStateTrends(ctx context.Context, before time.Time, lim
 	return n, nil
 }
 
+// stateHoldMax bounds how far the rollup's compacted mark may hold the
+// property prune back: a rollup stuck on an hour (a fold that fails every
+// pass) delays property retention by at most this, never for good. Its
+// lagging compaction reads behind on every pass meanwhile.
+const stateHoldMax = 7 * 24 * time.Hour
+
 // propertyPruneHorizon caps a property prune's cutoff at the rollup's
 // compacted mark, so no transition of an hour the rollup has not closed is
-// removed. Before the rollup's first pass the cutoff stands: the first pass
-// starts a window back, past what such a prune removes.
+// removed, but never more than stateHoldMax before the cutoff. Before the
+// rollup's first pass the cutoff stands: the first pass starts at the oldest
+// transition kept, past what such a prune removes.
 func propertyPruneHorizon(ctx context.Context, q querier, before time.Time) (time.Time, error) {
 	marks, ok, err := propertyStateMarks(ctx, q)
 	if err != nil || !ok {
 		return before, err
+	}
+	if floor := before.Add(-stateHoldMax); marks.compacted.Before(floor) {
+		return floor, nil
 	}
 	if marks.compacted.Before(before) {
 		return marks.compacted, nil

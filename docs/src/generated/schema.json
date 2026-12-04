@@ -7136,6 +7136,11 @@
      {
       "name": "value",
       "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "value_hash",
+      "type": "bytea",
       "nullable": false,
       "pk": true
      },

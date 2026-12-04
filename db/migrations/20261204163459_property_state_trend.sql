@@ -10,8 +10,10 @@
 -- truth); a value carried into an hour counts from the hour's start. An hour
 -- with no row holds whole the value the series' previous row held as its hour
 -- ended (held_at_end): a state holds until it changes. value is the value's
--- text (value #>> '{}'), as calc reads it. seconds is exact to the
--- microsecond, the resolution of a transition's ts.
+-- text (value #>> '{}'), as calc reads it, of any length; the key holds its
+-- SHA-256 (value_hash, written by the fold), so a long value never meets the
+-- btree's row-size limit. seconds is exact to the microsecond, the resolution
+-- of a transition's ts.
 CREATE TABLE IF NOT EXISTS public.property_state_trend (
     component_id uuid REFERENCES public.component(id) ON DELETE CASCADE,
     system_id uuid REFERENCES public.system(id) ON DELETE CASCADE,
@@ -22,9 +24,10 @@ CREATE TABLE IF NOT EXISTS public.property_state_trend (
     instance text NOT NULL,
     hour timestamp with time zone NOT NULL,
     value text NOT NULL,
+    value_hash bytea NOT NULL,
     seconds numeric(10,6) NOT NULL,
     held_at_end boolean NOT NULL,
-    CONSTRAINT property_state_trend_pkey PRIMARY KEY (owner_id, property_type_id, instance, hour, value),
+    CONSTRAINT property_state_trend_pkey PRIMARY KEY (owner_id, property_type_id, instance, hour, value_hash),
     CONSTRAINT property_state_trend_owner_arc_check CHECK (num_nonnulls(component_id, system_id, location_id, outpost_id) = 1),
     CONSTRAINT property_state_trend_seconds_check CHECK (seconds > 0 AND seconds <= 3600)
 );

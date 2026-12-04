@@ -185,7 +185,7 @@ The same retention pass closes its hours behind the same horizon, with marks and
 its own that a statement trigger on `property` takes, so every write path marks the closed hour a late
 transition lands in. That hour folds again with every closed hour after it up to the one the series'
 next transition lands in: the late transition changed the held value until then, and no further. The
-property lane's prune never passes the rollup's compacted mark. The rows are kept
+property lane's prune waits at the rollup's compacted mark, by at most seven days, so a stuck hour delays property retention but never stops it. A row is keyed by the value's SHA-256, so a value of any length folds. The rows are kept
 `retention.trend_days`, so time in state outlives the 90-day transition window; the prune keeps each
 series' newest hour before its cutoff, whose end value is the carry into the first hour kept. The
 gateway read `PropertyStateHeld` answers, per value, the time held over a span's whole hours the

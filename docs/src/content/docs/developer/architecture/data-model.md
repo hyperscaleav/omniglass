@@ -462,7 +462,7 @@ telemetry: {
     instance: text {constraint: primary_key}
     owner_id: uuid {constraint: primary_key}
     property_type_id: uuid {constraint: primary_key}
-    value: text {constraint: primary_key}
+    value_hash: bytea {constraint: primary_key}
     component_id: uuid {constraint: foreign_key}
     location_id: uuid {constraint: foreign_key}
     outpost_id: uuid {constraint: foreign_key}

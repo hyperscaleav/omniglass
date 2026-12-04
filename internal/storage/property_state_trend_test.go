@@ -2,12 +2,15 @@ package storage_test
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest/accesspath"
 	"github.com/hyperscaleav/omniglass/internal/window"
 )
 
@@ -370,5 +373,113 @@ func TestThePropertyPruneWaitsForTheStateRollup(t *testing.T) {
 	}
 	if got := scalar(t, f.conn, `select string_agg(value #>> '{}', ',' order by ts) from property`); got != "on,off,on,off" {
 		t.Errorf("after the prune the transitions are %s, want only the closed hours' older than the newest before the mark gone", got)
+	}
+}
+
+// TestALongValueFoldsAndRetentionProceeds: a property value far longer than
+// a btree key may hold (#3169 review) folds like any other, keyed by its
+// digest, so the compacted mark moves on and the property prune behind it
+// proceeds.
+func TestALongValueFoldsAndRetentionProceeds(t *testing.T) {
+	t.Parallel()
+	f := newPruneFixtureAt(t, stateClock)
+	// Hex of random bytes: a value that does not compress, as a btree entry
+	// would otherwise squeeze a repeated one under its limit.
+	raw := make([]byte, 3500)
+	if _, err := rand.Read(raw); err != nil {
+		t.Fatal(err)
+	}
+	long := hex.EncodeToString(raw)
+	f.state(stateBase.Add(-30*time.Minute), "observed", long)
+	f.state(stateBase.Add(time.Hour), "observed", "on")
+	c := f.compactStates()
+	if !c.Through.Equal(stateTarget) {
+		t.Fatalf("compaction %+v, want it through %v past the long value", c, stateTarget)
+	}
+	if held := f.heldOver(stateBase, stateBase.Add(2*time.Hour)); held.Held[long] != time.Hour || held.Held["on"] != time.Hour {
+		t.Errorf("held %d values, want the long value's hour and on's", len(held.Held))
+	}
+	if _, err := f.gw.PruneSamples(f.ctx, "property", stateClock, 1000); err != nil {
+		t.Fatal(err)
+	}
+	if got := scalar(t, f.conn, `select count(*)::text from property where length(value #>> '{}') > 3000`); got != "0" {
+		t.Errorf("%s long transitions left, want the prune past them", got)
+	}
+}
+
+// TestTheRollupHoldsThePropertyPruneBackOnlySoFar: a rollup whose mark has
+// fallen behind (a failing hour) holds the property prune back by at most
+// PropertyStateHoldMax, so property retention never stalls for good.
+func TestTheRollupHoldsThePropertyPruneBackOnlySoFar(t *testing.T) {
+	t.Parallel()
+	f := newPruneFixtureAt(t, stateClock)
+	stuck := stateClock.Add(-30 * 24 * time.Hour).Truncate(time.Hour)
+	if err := f.gw.SetPropertyStateMark(f.ctx, stuck); err != nil {
+		t.Fatal(err)
+	}
+	f.state(stateClock.Add(-20*24*time.Hour), "observed", "on")
+	f.state(stateClock.Add(-10*24*time.Hour), "observed", "off")
+	f.state(stateClock.Add(-time.Hour), "observed", "on")
+	if _, err := f.gw.PruneSamples(f.ctx, "property", stateClock, 1000); err != nil {
+		t.Fatal(err)
+	}
+	if got := scalar(t, f.conn, `select string_agg(value #>> '{}', ',' order by ts) from property`); got != "off,on" {
+		t.Errorf("after the prune the transitions are %s, want the one older than the hold's floor gone", got)
+	}
+	if storage.PropertyStateHoldMax > 10*24*time.Hour {
+		t.Fatalf("the hold is %v, past what this test proves", storage.PropertyStateHoldMax)
+	}
+}
+
+// TestABackdatedTransitionOnALongSteadySeries: a transition backdated into a
+// closed hour of a series steady for over a year folds again that hour alone
+// (the hours after it read whole for the new value), so the refold's cost is
+// its event hours, not the year of hours it carries into.
+func TestABackdatedTransitionOnALongSteadySeries(t *testing.T) {
+	t.Parallel()
+	f := newPruneFixtureAt(t, stateClock)
+	start := stateClock.Add(-400 * 24 * time.Hour).Truncate(time.Hour)
+	f.state(start, "observed", "on")
+	mustExec(t, f.conn, `insert into property_state_trend (component_id, property_type_id, instance, hour, value, value_hash, seconds, held_at_end)
+		values ((select id from component where name = 'prune-c1'), (select id from property_type where name = 'prune-power'), '', $1,
+			'on', sha256(convert_to('on', 'UTF8')), 3600, true)`, start)
+	if err := f.gw.SetPropertyStateMarks(f.ctx, start, stateTarget); err != nil {
+		t.Fatal(err)
+	}
+	f.state(start.Add(20*time.Minute), "observed", "off")
+	c := f.compactStates()
+	if c.Recomputed != 2 {
+		t.Errorf("recomputed %d rows, want the backdated hour's two", c.Recomputed)
+	}
+	if got := f.stateHour(start); got != "off=2400* on=1200" {
+		t.Errorf("the backdated hour %q", got)
+	}
+	if got := scalar(t, f.conn, `select count(*)::text from property_state_trend`); got != "2" {
+		t.Errorf("%s rollup rows, want the backdated hour's two alone", got)
+	}
+	held := f.heldOver(start.Add(time.Hour), stateTarget)
+	if held.Held["off"] != stateTarget.Sub(start.Add(time.Hour)) || len(held.Held) != 1 {
+		t.Errorf("after the backdated hour held %v, want off throughout", held.Held)
+	}
+}
+
+// TestTheStateRollupPruneProbesItsSeriesKey: the rollup prune's newer-hour
+// probe is a per-row search of the rollup's primary key bound to the
+// candidate's series, not a scan of the table (#3169 review).
+func TestTheStateRollupPruneProbesItsSeriesKey(t *testing.T) {
+	t.Parallel()
+	f := newPruneFixtureAt(t, stateClock)
+	plan, err := accesspath.Explain(f.ctx, f.conn, storage.PruneStateTrendsSQL, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var probe []accesspath.Scan
+	for _, s := range plan.Scans("property_state_trend") {
+		if s.Alias == "n" {
+			probe = append(probe, s)
+		}
+	}
+	if len(probe) != 1 || probe[0].Index != "property_state_trend_pkey" || probe[0].Disabled || !strings.Contains(probe[0].Cond, "r.owner_id") {
+		t.Errorf("the newer-hour probe is not a per-row search of the series key:\n\t%s", plan)
 	}
 }
