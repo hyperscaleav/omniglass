@@ -34,7 +34,9 @@ type runLoop struct {
 	heartbeat <-chan time.Time
 	reconcile <-chan time.Time
 	housekeep <-chan time.Time
-	sessions  *sessionManager
+	// logs fires when the self-log buffer is deep enough to ship early (#3131).
+	logs     <-chan struct{}
+	sessions *sessionManager
 	// spool masks each task's secrets out of what it publishes; it takes a
 	// new worklist's masks before anything runs under it.
 	spool *telemetrySpool
@@ -43,6 +45,7 @@ type runLoop struct {
 	onDue       func()
 	onHeartbeat func(collection.WorklistReply)
 	onHousekeep func(collection.WorklistReply)
+	onLogs      func()
 	settle      func()
 }
 
@@ -75,6 +78,10 @@ func (l *runLoop) run(ctx context.Context, wl collection.WorklistReply) collecti
 		case <-l.heartbeat:
 			if l.onHeartbeat != nil {
 				l.onHeartbeat(wl)
+			}
+		case <-l.logs:
+			if l.onLogs != nil {
+				l.onLogs()
 			}
 		case <-l.housekeep:
 			if l.onHousekeep != nil {

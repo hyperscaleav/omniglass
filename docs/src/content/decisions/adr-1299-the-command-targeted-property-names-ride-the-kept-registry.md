@@ -6,7 +6,7 @@ summary: "The catalog fingerprint covers command_type, and the ingest consumer k
 refs: [1299, 1279, 1274, 1265]
 ---
 
-- **Date:** 2026-10-28 | **Status:** Accepted | **Pages:** [samples](/architecture/properties/)
+- **Date:** 2026-10-28 | **Status:** Accepted | **Pages:** [samples](/concepts/telemetry/properties/)
 - **Decision:** (#1299.)
   1. **The fingerprint covers `command_type`.** `registryTables` gains it, so creating, retargeting or deleting a command type moves the catalog fingerprint (ADR-1279), and the next batch rebuilds. The statement that reads the targeted names (`commandTargetedSQL`) joins the registry list statements, so both drift guards hold it to the covered tables: dropping `command_type` from the fingerprint fails them by name.
   2. **The consumer keeps the set beside the registry.** On a rebuild, `registryCache` also reads `CommandTargetedProperties`, and every batch carries the kept set as `IngestBatch.CommandTargeted`. `LandBatch` seeds its `batchTx` with it, and `commandTargetedProperties` answers from the batch, the same pattern ADR-1274 set for the owner and the clock. The set is read only, so one set is shared across batches.

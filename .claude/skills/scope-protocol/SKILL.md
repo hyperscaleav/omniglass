@@ -11,7 +11,7 @@ ask over a transport and how to read the answer. Getting the split wrong is expe
 driver built as a transport duplicates connection, session, and routing code; a transport
 smuggled into a driver spec leaves the session machinery (ADR-0150) and the inbound router
 (ADR-0151) unable to see it. The authority is the
-[collection page](../../../docs/src/content/docs/architecture/collection.mdx) and the
+[collection page](../../../docs/src/content/docs/concepts/collection/index.mdx) and the
 transport registry (`internal/transport/transport.go`, generated into the docs).
 
 ## Decide: transport, driver, or capability
@@ -28,7 +28,7 @@ Ask in order; the first yes decides.
    An endpoint is named by its transport and unique per component, so a variant a component
    can expose beside the plain one (a raw control port and a TLS one), or whose transport
    rung differs (the handshake rather than the connect), is **its own registry entry over a
-   shared primitive** ([ADR-0160](/architecture/decisions/adr-0160/)).
+   shared primitive** ([ADR-0160](/developer/architecture/decisions/adr-0160/)).
    Examples: `tls`, the line protocol over the TLS primitive in `internal/collection`, its
    rung the handshake; `https`, http over the same primitive (#902). File it as a new
    transport that consumes the primitive.

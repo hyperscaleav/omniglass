@@ -10,9 +10,15 @@ export function adrSlug(number) {
   return `adr-${number.replace('.', '-')}`;
 }
 
+/** The site path of the decision log; each decision's page sits under it. */
+export const LOG_PATH = '/developer/architecture/decisions/';
+
+/** Where the log lived before the nav restructure (#3145); its old URLs redirect. */
+export const OLD_LOG_PATH = '/architecture/decisions/';
+
 /** The site path of a decision's page. @param {string} number */
 export function adrPath(number) {
-  return `/architecture/decisions/${adrSlug(number)}/`;
+  return `${LOG_PATH}${adrSlug(number)}/`;
 }
 
 /**

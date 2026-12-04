@@ -52,6 +52,22 @@ func (p *PG) MakeMetricDays(ctx context.Context, at ...time.Time) error {
 // series id), for the test that plans it (#1275).
 func ExportMetricNewestSQL() string { return metricNewestRawSQL("$1::bigint") }
 
+// ExportMetricAsOfRawSQL is one metric series' newest raw row before an
+// instant ($1 the series id, $2 the instant), for the test that plans it.
+func ExportMetricAsOfRawSQL() string { return metricAsOfRawSQL("$1::bigint", "$2::timestamptz") }
+
+// ExportMetricAsOfSQL is the series' newest sample before an instant ($1 the
+// series id, $2 the instant) over the metric lane's days, and
+// ExportMetricReadBeforeSQL the series read of the same, newest first: the
+// two a test holds equal.
+func ExportMetricAsOfSQL(lane string) string {
+	return metricAsOfSQL("$1::bigint", "$2::timestamptz", lane) + ""
+}
+
+func ExportMetricReadBeforeSQL(lane string) string {
+	return `select r.ts, r.value from (` + metricReadSQL("$1::bigint", "'-infinity'::timestamptz", "$2::timestamptz", lane) + `) r order by ` + metricSampleOrder("r", true) + ` limit 1`
+}
+
 // ExportMetricCoverageGap is the check the roll refuses an uncovered day by
 // (#1527).
 func ExportMetricCoverageGap(parts []MetricPartition, from, to time.Time) (time.Time, bool) {

@@ -137,7 +137,7 @@ proto wire). CI fails the PR on any stale artifact;
 regenerate with the same pins (the SessionStart env check warns on a mismatch).
 
 Docs follow the surfaces (ship-slice gate 4): a route change lands in
-`architecture/api.md`; if `internal/cli/api_gen.go` moved, the CLI guide
+`developer/architecture/api.md`; if `internal/cli/api_gen.go` moved, the CLI guide
 (`guides/cli.md`) is in scope; a console surface change takes its guide and screenshots.
 
 ## RED -> GREEN

@@ -1,12 +1,12 @@
 ---
 title: "A series read takes a folded day from its blocks and the rest from raw rows"
 date: 2026-11-08
-status: "Folded into [Storage](/architecture/storage/)"
+status: "Folded into [Storage](/developer/architecture/storage/)"
 summary: "Every reader of a metric series' samples (the bucketed read at every resolution, the raw read, the series API and the CLI; from #1573 the calc window, the current value, settlement, the rule preview and backtest and the trend recompute, held there by a guard test) reads them through one Storage Gateway read over raw metric rows and unnested metric_block rows. A late sample lands raw and merges into its block, so a folded day holds it twice; the read takes each series-day of each lineage from one source: from its blocks when a block of its lineage covers the day (an hour or day block of the day, or its ISO week's block) and the day is intact (blockIntact, the merge's own test), else from its raw rows. Not chosen: stopping the raw insert of a merged sample. Samples come back by ts, then lineage, then landing order, which moves a bucket's last off the raw row id. Amends #1530's spec: ListMetricBuckets did not read unchanged, it read raw rows only."
 refs: [1530, 1572, 1529, 1528, 1534, 1566, 1573, 1574]
 ---
 
-- **Date:** 2026-11-08 | **Status:** Folded into [Storage](/architecture/storage/) | **Pages:** [storage](/architecture/storage/)
+- **Date:** 2026-11-08 | **Status:** Folded into [Storage](/developer/architecture/storage/) | **Pages:** [storage](/developer/architecture/storage/)
 - **Decision:** (#1572, the first slice of #1530.)
   1. **One series read.** `metricReadSQL` is a series' samples over a range: its raw `metric` rows
      unioned with its `metric_block` rows unnested, each sample with the lineage it was written under
@@ -16,7 +16,7 @@ refs: [1530, 1572, 1529, 1528, 1534, 1566, 1573, 1574]
      It is a union of arms, so `metric_pending` (#1574) is one more arm, and a bucket of closed whole
      hours can later be served from `metric_trend` (#1566) beside it.
   2. **A day of a lineage is read from one source.** A late sample for a folded day lands raw and
-     merges into its block ([ADR-1529](/architecture/decisions/adr-1529/)),
+     merges into its block ([ADR-1529](/developer/architecture/decisions/adr-1529/)),
      so the day holds it twice. The read takes a series-day of one lineage from its blocks when a block
      of that lineage covers the day, and from its raw rows otherwise. A block covers its own day, an
      hour or day block, or all seven days of its ISO week, a week block: the week fold takes the days

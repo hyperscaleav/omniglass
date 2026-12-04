@@ -1,11 +1,11 @@
 ---
 title: "A resource is one kebab-case noun; nesting means ownership"
 date: 2026-07-22
-status: "Folded into [API](/architecture/api/)"
+status: "Folded into [API](/developer/architecture/api/)"
 summary: "A resource is one kebab-case noun; nesting means ownership"
 ---
 
-- **Date:** 2026-07-22 | **Status:** Folded into [API](/architecture/api/) | **Pages:** [api-first](/contributing/api-first/), [API](/architecture/api/), [types](/guides/admin/types/)
+- **Date:** 2026-07-22 | **Status:** Folded into [API](/developer/architecture/api/) | **Pages:** [api-first](/contributing/api-first/), [API](/developer/architecture/api/), [types](/guides/admin/types/)
 - **Decision:** a resource is addressed by **one kebab-case noun**, and a nested path segment means the
   nested thing is **owned** by it. The `/types` umbrella is retired: `GET/POST /location-types`,
   `PATCH/DELETE /location-types/{namespace}/{id}`, `GET /secret-types`.
@@ -21,7 +21,7 @@ summary: "A resource is one kebab-case noun; nesting means ownership"
   (`location-type property`, `principal-group member`). Before this, the same registry used both, which
   is what made the rule unstateable.
 - **Found by asking what the rule was**, not by a failure. The CLI naming fix
-  ([ADR-0059](/architecture/decisions/adr-0059/)) made the two spellings sit next to
+  ([ADR-0059](/developer/architecture/decisions/adr-0059/)) made the two spellings sit next to
   each other in one command tree, where the contradiction was obvious. The generator was correct
   throughout; the routes disagreed with themselves.
 - **Addressing only.** Same handlers, same `<resource>:<action>` gates, same scope injection, no storage

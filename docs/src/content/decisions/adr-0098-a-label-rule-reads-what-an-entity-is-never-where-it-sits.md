@@ -1,12 +1,12 @@
 ---
 title: "A label rule reads what an entity IS, never where it sits"
 date: 2026-08-10
-status: "Accepted; the placement exclusion reversed by [ADR-0100](/architecture/decisions/adr-0100/), amended (#729)"
+status: "Accepted; the placement exclusion reversed by [ADR-0100](/developer/architecture/decisions/adr-0100/), amended (#729)"
 summary: "A label rule is Go `text/template` over a **closed `map[string]string`** AND a **closed grammar**: the sandbox is the data map (a secret is absent rather than filtered) plus an allowlist over the parsed tree (a closed set of node types and function names, so `printf` and friends are refused at rule-edit time; a length cap bounds output, which is not the same as bounding work). The map carries the entity's own columns and its resolved classification facts, and deliberately **no placement**: every input then changes on exactly five of the entity's own acts (create, rename, move, reclassify, reset), which is what makes the stored label's recompute-and-compare invariant provable. Exposing a location's name would put a location rename in that set and stale every label under it. The global tier is one row per entity kind with TWO columns, `default_template` (boot-seed space, authoritative) and `template` (operator space, nullable). **Amended (#729):** the key table in the entry is the map as of this decision; each kind's keys are now declared once in `internal/storage/label_keys.go` beside the accessor that produces each value, the map is built by ranging that declaration, and the docs render it from `docs/src/generated/labeldata.json`, so the taught set and the reachable set cannot disagree"
 ---
 
-- **Date:** 2026-08-10 | **Status:** Accepted | **Pages:** [core entities](/architecture/core-entities/),
-  [storage](/architecture/storage/), [glossary](/reference/glossary/)
+- **Date:** 2026-08-10 | **Status:** Accepted | **Pages:** [core entities](/concepts/fleet/core-entities/),
+  [storage](/developer/architecture/storage/), [glossary](/reference/glossary/)
 - **Decision:** A label rule is an operator-authored Go `text/template` evaluated over a **closed,
   flat `map[string]string`** and a **closed FuncMap** (`title`, `upper`, `lower`, `slug`). The map
   carries the entity's own columns and the facts resolved from its **classification** chain, and
@@ -73,7 +73,7 @@ summary: "A label rule is Go `text/template` over a **closed `map[string]string`
   One column could not be both. An authoritative boot seed over a single column stomps an operator's
   rule on the next restart; a seed-if-absent freezes the shipped default at whatever the first boot
   wrote and no release can improve it. That is the problem
-  [ADR-0095](/architecture/decisions/adr-0095/)
+  [ADR-0095](/developer/architecture/decisions/adr-0095/)
   solves for a shipped registry row, and this is the same answer at the smallest scale that expresses
   it: shipped values and operator values live apart and reads resolve one over the other. It is two
   columns rather than a `registry_shadow` row because this table is keyed on an entity kind rather
@@ -106,12 +106,12 @@ summary: "A label rule is Go `text/template` over a **closed `map[string]string`
   That is the pre-existing state of those registries rather than a new restriction, and the tier that
   matters most for components (`component_type`) is forkable now.
 - **Amended (#729):** the key table above is the map **as of this decision**, and it is a historical
-  snapshot rather than the live set: [ADR-0100](/architecture/decisions/adr-0100/)
+  snapshot rather than the live set: [ADR-0100](/developer/architecture/decisions/adr-0100/)
   added the placement keys and #686 gave a system its `Ordinal`. The map is no longer typed out
   anywhere. Each kind's keys are declared once in `internal/storage/label_keys.go`, beside the
   accessor that produces each value, `labelData` builds the map by ranging that declaration, and
   `docs/src/generated/labeldata.json` (`make gen`, via `cmd/labelgen`) renders the per-kind tables
-  [core entities](/architecture/core-entities/) publishes. So "the key set is pinned by a test" above
+  [core entities](/concepts/fleet/core-entities/) publishes. So "the key set is pinned by a test" above
   is now pinned by CONSTRUCTION, and what the tests hold is the artifact against the declaration and
   the two `label_rule` API descriptions against it too. That last one was already wrong: both
   enumerated the map as it stood before ADR-0100, so the console's field help and the CLI reference

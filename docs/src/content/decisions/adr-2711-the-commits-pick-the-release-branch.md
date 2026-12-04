@@ -1,15 +1,15 @@
 ---
 title: "The commits pick the release branch; the branch numbers the release"
 date: 2026-11-25
-status: "Superseded by [ADR-2652](/architecture/decisions/adr-2652/)"
+status: "Superseded by [ADR-2652](/developer/architecture/decisions/adr-2652/)"
 summary: "make release reads the conventional commits squash-merged on main since the newest release line branched and picks the next release branch: a feat, or a breaking change before 1.0, opens release/<major>.<minor+1>; a breaking change from 1.0 on opens the next major; a fix or perf is a patch, a cherry-pick onto the existing branch. It previews the notes and asks before creating the branch. The tag a dispatch cuts still comes from the branch name and the tags."
 refs: [2711, 2139, 2142]
 ---
 
-- **Date:** 2026-11-25 | **Status:** Superseded by [ADR-2652](/architecture/decisions/adr-2652/) | **Pages:** [release and CI](/contributing/release-ci/#cutting-a-release-manual)
-- **Superseded by** [ADR-2652](/architecture/decisions/adr-2652/): release-please reads the same conventional commits and cuts every release from `main`, with no release branch, so `make release` and the cherry-pick list are retired.
+- **Date:** 2026-11-25 | **Status:** Superseded by [ADR-2652](/developer/architecture/decisions/adr-2652/) | **Pages:** [release and CI](/contributing/release-ci/#cutting-a-release-manual)
+- **Superseded by** [ADR-2652](/developer/architecture/decisions/adr-2652/): release-please reads the same conventional commits and cuts every release from `main`, with no release branch, so `make release` and the cherry-pick list are retired.
 - **Decision:** (#2711, asked for by the architect: cutting a release should take no thought.) Refines item 4 of
-  [ADR-2139](/architecture/decisions/adr-2139/):
+  [ADR-2139](/developer/architecture/decisions/adr-2139/):
   1. **The commits pick the line.** `cmd/release` (`make release`) reads the remote's release branches and tags (a tag
      deleted on the remote no longer counts, a local-only one never does) and `main` since the newest release line
      branched (its `release/<major>.<minor>` branch, else its newest tag) as conventional commits, with the same

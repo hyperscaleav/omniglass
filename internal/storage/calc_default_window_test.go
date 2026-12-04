@@ -236,7 +236,7 @@ func TestCalcDefaultWindowRefusals(t *testing.T) {
 	}
 	_, err := r.create(foldSpec("avail-default", "default", "avail"))
 	if !errors.As(err, &ce) || ce.Field != "inputs[0].window" ||
-		!strings.Contains(err.Error(), "time_in_state over year (the default window, from the platform's calc-window) reaches 367 days") {
+		!strings.Contains(err.Error(), "time_in_state over year reaches 367 days; property transitions are kept 90 days (retention.property_days); the window is the default, from the platform's calc-window") {
 		t.Fatalf("default as a year: %v, want a tier refusal naming the default", err)
 	}
 	if err := r.rebindWindow(id, `{"window": "month"}`); err != nil {
@@ -261,7 +261,7 @@ func TestCalcDefaultWindowRefusals(t *testing.T) {
 		where c.name = 'avail-default' and s.component_id = $1`, r.comp).Scan(&msg); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(msg, "the default window from the component calc-target's calc-window") || !strings.Contains(msg, "reaches 367 days") {
+	if !strings.Contains(msg, "the window is the default, from the component calc-target's calc-window") || !strings.Contains(msg, "reaches 367 days") {
 		t.Fatalf("state error %q, want the shadowing window's tier named", msg)
 	}
 }

@@ -202,10 +202,12 @@ func TestCalcFoldRollsOver(t *testing.T) {
 	if math.Abs(rolling.value-2.0/6) > 1e-3 {
 		t.Fatalf("last_6h share %v, want 2 of 6 hours", rolling.value)
 	}
-	for name, s := range map[string]foldState{"previous(day)": prev, "last_6h": rolling} {
-		if d := s.due.Sub(s.computedAt); d <= 0 || d > time.Minute+time.Second {
-			t.Fatalf("%s due %v after it computed, want within a minute", name, d)
-		}
+	if d := rolling.due.Sub(rolling.computedAt); d <= 0 || d > time.Minute+time.Second {
+		t.Fatalf("last_6h due %v after it computed, want within a minute", d)
+	}
+	// A closed span changes only when its window rolls over.
+	if !prev.due.Equal(prev.end.Add(24 * time.Hour)) {
+		t.Fatalf("previous(day) due %v, want the next midnight %v", prev.due, prev.end.Add(24*time.Hour))
 	}
 	if n := r.drain(); n != 0 {
 		t.Fatalf("served %d before anything was due, want 0", n)
@@ -235,7 +237,8 @@ func TestCalcFoldRollsOver(t *testing.T) {
 }
 
 // TestFoldDue proves a calendar fold is due at its boundary when that comes
-// before a minute on, and a minute on otherwise; a rolling one a minute on.
+// before a minute on, and a minute on otherwise; a rolling one a minute on;
+// a previous(...) calendar one, whose span is closed, at its boundary alone.
 func TestFoldDue(t *testing.T) {
 	t.Parallel()
 	day, _ := window.Parse("day", "UTC")
@@ -250,6 +253,16 @@ func TestFoldDue(t *testing.T) {
 	}
 	if got := storage.ExportFoldDue(rolling, late); !got.Equal(late.Add(time.Minute)) {
 		t.Errorf("last_7d due %v, want a minute on", got)
+	}
+	// A previous(...) calendar span is closed: it changes only at the
+	// boundary, however far off. A previous rolling span still moves.
+	prevDay, _ := window.Parse("previous(day)", "UTC")
+	if got := storage.ExportFoldDue(prevDay, noon); !got.Equal(time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("previous(day) at noon due %v, want midnight, not a minute on", got)
+	}
+	prevRolling, _ := window.Parse("previous(last_7d)", "")
+	if got := storage.ExportFoldDue(prevRolling, noon); !got.Equal(noon.Add(time.Minute)) {
+		t.Errorf("previous(last_7d) due %v, want a minute on", got)
 	}
 }
 
@@ -311,5 +324,71 @@ func TestCalcFoldRefusedAtWrite(t *testing.T) {
 		if !errors.Is(err, storage.ErrCalcRuleInvalid) || !errors.As(err, &ce) || ce.Field != tc.field {
 			t.Errorf("%s: %v, want a refusal on %s", name, err, tc.field)
 		}
+	}
+}
+
+// TestCalcFoldSurvivesAPrune proves a retention pass keeps the value a fold
+// carries into its span (#3168 review): healthy since 200 days ago, down 3
+// days ago, a prune at 90 days keeps the healthy row (the newest at or before
+// the cutoff in its series), so time_in_state("healthy") over last_7d is 4 of
+// 7 days, covered from the span's start.
+func TestCalcFoldSurvivesAPrune(t *testing.T) {
+	t.Parallel()
+	r := newFoldRig(t)
+	now := time.Now().UTC()
+	day := 24 * time.Hour
+	r.statusAt(r.comp, "healthy", now.Add(-200*day))
+	r.statusAt(r.comp, "down", now.Add(-3*day))
+	if _, err := r.gw.PruneSamples(r.ctx, "property", now.Add(-90*day), 1000); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, r.conn, `select count(*) from property where component_id = '`+r.comp+`'
+		and property_type_id = (select id from property_type where name = 'link-status')`); n != 2 {
+		t.Fatalf("%d link-status rows after the prune, want both: the healthy row is the newest at the cutoff", n)
+	}
+	if _, err := r.create(foldSpec("avail-7d", "last_7d", "avail")); err != nil {
+		t.Fatal(err)
+	}
+	r.drain()
+	s := r.foldState("avail-7d", r.comp)
+	if !s.hasValue || math.Abs(s.value-4.0/7) > 1e-6 {
+		t.Fatalf("share %v, want 4/7: healthy carried in from before the cutoff", s.value)
+	}
+	if s.from == nil || !s.from.Equal(*s.start) {
+		t.Fatalf("covered from %v, want the span's start %v", s.from, s.start)
+	}
+}
+
+// TestCalcFoldTierCheckedAtCompute proves a fold whose window comes to reach
+// past its tier after the rule was written (the property type's retention
+// lowered under it) is refused where it computes (#3168 review): the owner's
+// state carries the error naming the fold and the new limit, and nothing is
+// written.
+func TestCalcFoldTierCheckedAtCompute(t *testing.T) {
+	t.Parallel()
+	r := newFoldRig(t)
+	r.statusAt(r.comp, "healthy", time.Now().Add(-time.Hour))
+	if _, err := r.create(foldSpec("avail-month", "month", "avail")); err != nil {
+		t.Fatal(err)
+	}
+	r.drain()
+	if got := r.calculated("availability"); len(got) != 1 {
+		t.Fatalf("availability rows %v, want one before retention is lowered", got)
+	}
+	days := 20
+	if _, err := r.gw.SetPropertyTypeRetention(r.ctx, "", "link-status", &days); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.conn.Exec(r.ctx, `update calc_rule_state set window_due_at = now() - interval '1 second', computed_at = now() - interval '2 seconds'`); err != nil {
+		t.Fatal(err)
+	}
+	r.drain()
+	got := scalar(t, r.conn, `select error || ' | ' || (value is null)::text from calc_rule_state`)
+	if !strings.Contains(got, "time_in_state over month reaches 32 days; property transitions are kept 20 days (the property type link-status's retention_days)") ||
+		!strings.HasSuffix(got, "| true") {
+		t.Fatalf("state %q, want the fold refused at compute naming the limit, and no value", got)
+	}
+	if got := r.calculated("availability"); len(got) != 1 {
+		t.Fatalf("availability rows %v, want still one: a refused fold writes nothing", got)
 	}
 }

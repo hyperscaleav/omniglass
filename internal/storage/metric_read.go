@@ -124,6 +124,45 @@ func metricNewestSQL(series, lane string) string {
 		order by n.ts desc limit 1`
 }
 
+// metricAsOfSQL is a metric series' newest sample before an instant
+// (before an SQL expression; series and lane as metricNewestSQL), the
+// series read's newest sample at that instant: metricNewestSQL bounded above.
+// The raw rows answer by an index probe of each day before the instant, newest
+// first (metricAsOfRawSQL), and the blocks are read only where one could hold
+// a newer sample still: those that end after that raw row and start before the
+// instant, or for a series with no raw row before it, its newest block start
+// before the instant and the blocks starting within a week before that. The
+// read never sorts a range: it is the same two-step shape as the newest read,
+// so reading a past instant costs no more than reading now.
+func metricAsOfSQL(series, before, lane string) string {
+	return `select n.ts, n.id, n.value, n.source_rule, n.source_rule_version, n.source_rule_id
+		from (select 1) o left join lateral (` + metricAsOfRawSQL(series, before) + `) nr on true
+		cross join lateral (
+			select nr.ts, nr.id, nr.value, nr.source_rule, nr.source_rule_version, nr.source_rule_id where nr.ts is not null
+			union all
+			(select nb.ts, nb.ord, nb.value, nb.source_rule, nb.source_rule_version, nb.source_rule_id from (
+				select nu.ts, nu.ord, nu.value, ` + blockLineage("nk") + `
+				from metric_block nk cross join ` + blockSamplesOf("nk") + ` nu
+				where nk.series_id = ` + series + ` and nk.span_start < ` + before + `
+					and nk.span_start > coalesce(nr.ts, (select max(nx.span_start) from metric_block nx
+						where nx.series_id = ` + series + ` and nx.span_start < ` + before + `)) - interval '168 hours'
+					and (nr.ts is null or ` + blockSpanEnd("nk") + ` > nr.ts)
+					and nu.ts > coalesce(nr.ts, '-infinity') and nu.ts < ` + before + `
+					and date_bin('1 day', nu.ts, ` + trendEpoch + `) >= ` + metricIntactFromSQL(series, lane) + `) nb
+			order by ` + metricSampleOrder("nb", true) + ` limit 1)) n
+		order by n.ts desc limit 1`
+}
+
+// metricAsOfRawSQL is a metric series' newest raw row before an instant
+// (series and before SQL expressions): metricNewestRawSQL below the bound, an
+// index probe of each day from the instant's back, stopping at the first that
+// holds one (TestMetricAsOfReadsTheDaysBeforeTheInstantNewestFirst).
+func metricAsOfRawSQL(series, before string) string {
+	return `select m.ts, m.id, m.value, m.source_rule, m.source_rule_version, m.source_rule_id
+		from metric m where m.series_id = ` + series + ` and m.ts < ` + before + `
+		order by m.ts desc, m.id desc limit 1`
+}
+
 // metricNewestRawSQL is a metric series' newest raw row (series an SQL
 // expression): an index probe of metric_series_ts_idx in each day, newest
 // day first, stopping at the first day that holds one

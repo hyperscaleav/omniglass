@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "An interface is a device **API** named by its protocol (not a NIC); `interface_type` = its **transport** (the reach gate), a **driver** = the collect layer (protocol handler + transports + normalized menu, what a device CAN do), a template **curates** (SHOULD), the instance holds what **IS** there; OIDs/commands live in the driver, not the template"
 ---
 
-- **Date:** 2026-07-08 | **Status:** Accepted | **Pages:** [collection](/architecture/collection/), [nodes](/architecture/nodes/)
+- **Date:** 2026-07-08 | **Status:** Accepted | **Pages:** [collection](/concepts/collection/), [nodes](/architecture/nodes/)
 - **Decision:** An `interface` is an **API endpoint we intend to call** on a component, identified by the
   **protocol it speaks** (`web`, `qrc`, `ttp`, `snmp`), not a network interface; a host or IP is a variable it
   consumes, not its identity. It is named by that protocol and is unique within its component
@@ -50,7 +50,7 @@ summary: "An interface is a device **API** named by its protocol (not a NIC); `i
   with a `web` (http) and a `qrc` (tcp) interface, the "two APIs on one device" story. The driver catalog,
   normalization, discovery, templates, versioning, and the shadow-resolved device pack are later slices of the
   [collection epic](https://github.com/hyperscaleav/omniglass/issues/113) (slices 2 to 4 realize this model).
-- **Refines:** [ADR-0038](/architecture/decisions/adr-0038/) (the reachability verdict is the
+- **Refines:** [ADR-0038](/developer/architecture/decisions/adr-0038/) (the reachability verdict is the
   first rung of the gate ladder this ADR names).
 - **Status note (2026-07-08):** the `interface = API` / `interface_type = transport` half is **built and stable**
   (this slice). The **driver / collect layer** (the separate `driver` entity, the normalized menu, and the

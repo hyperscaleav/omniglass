@@ -76,32 +76,29 @@ func resolveDefaultWindow(ctx context.Context, q querier, owner calcOwner) (defa
 
 // readOwnerFold is readCalcFold with an input naming the default window
 // resolved first, for the owner it is read on: the fold reads, and its state
-// records, the resolved window's span. A resolved window reaching further
-// back than the fold's tier keeps (a shadowing binding the platform check at
-// the rule's write never saw) is a calcValueError naming where it came from,
-// which the rule's state records.
+// records, the resolved window's span. readCalcFold checks the resolved
+// window against the fold's tier, as it does any window; a refusal (a
+// shadowing binding the platform check at the rule's write never saw, or a
+// retention lowered since) is a calcValueError the rule's state records, and
+// for the default it also names where the window came from.
 func (p *PG) readOwnerFold(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.TypedInput) (calcFold, error) {
-	if window.IsDefault(in.WindowExpr) {
-		dw, err := resolveDefaultWindow(ctx, tx, owner)
-		if err != nil {
-			var bad *calcValueError
-			if errors.As(err, &bad) {
-				return calcFold{}, &calcValueError{msg: fmt.Sprintf("input %s: %s", in.Alias, bad.msg)}
-			}
-			return calcFold{}, err
-		}
-		in = rules.ResolveDefault(in, dw.w)
-		probe := CalcRule{Inputs: []rules.CalcInput{{Alias: in.Alias, Key: in.Key, KeyID: in.KeyID, Lane: in.Lane,
-			Instance: in.Instance, WindowExpr: in.WindowExpr, Zone: in.Zone, Fold: in.Fold}}}
-		if err := p.checkFoldTiers(ctx, tx, probe); err != nil {
-			var ce *rules.CalcError
-			if !errors.As(err, &ce) {
-				return calcFold{}, err
-			}
-			return calcFold{}, &calcValueError{msg: fmt.Sprintf("input %s: the default window from %s: %v", in.Alias, dw.from, ce.Err)}
-		}
+	if !window.IsDefault(in.WindowExpr) {
+		return p.readCalcFold(ctx, tx, owner, in)
 	}
-	return readCalcFold(ctx, tx, owner, in)
+	dw, err := resolveDefaultWindow(ctx, tx, owner)
+	if err != nil {
+		var bad *calcValueError
+		if errors.As(err, &bad) {
+			return calcFold{}, &calcValueError{msg: fmt.Sprintf("input %s: %s", in.Alias, bad.msg)}
+		}
+		return calcFold{}, err
+	}
+	fold, err := p.readCalcFold(ctx, tx, owner, rules.ResolveDefault(in, dw.w))
+	var bad *calcValueError
+	if errors.As(err, &bad) {
+		return calcFold{}, &calcValueError{msg: bad.msg + "; the window is the default, from " + dw.from}
+	}
+	return fold, err
 }
 
 // checkDefaultWindowValue refuses a write of the calc-window variable that is

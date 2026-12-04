@@ -6,7 +6,7 @@ summary: "A property's observed_at is its interval end. Change-only storage reco
 refs: [3091, 3061, 455, 2877, 1282, 38]
 ---
 
-- **Date:** 2026-12-03 | **Status:** Accepted | **Pages:** [metrics and properties](/architecture/properties/#when-a-value-was-last-observed)
+- **Date:** 2026-12-03 | **Status:** Accepted | **Pages:** [metrics and properties](/concepts/telemetry/properties/#when-a-value-was-last-observed)
 - **Decision:** (#3091) `observed_at` is a property's **interval end**, part of the time-series
   model, not an extra. A property is stored change-only, so its row says "held since `ts`" (when it
   changed); the stamp says "confirmed at `observed_at`". Without the interval end a steady value and

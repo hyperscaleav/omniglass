@@ -6,7 +6,7 @@ summary: "The default window a fold input names with `window: default` is the `j
 refs: [3172, 3103]
 ---
 
-- **Date:** 2026-12-04 | **Status:** Accepted | **Pages:** [calculations](/architecture/calculations/#the-default-window), [variables](/architecture/variables/)
+- **Date:** 2026-12-04 | **Status:** Accepted | **Pages:** [calculations](/concepts/rules/calculations/#the-default-window), [variables](/concepts/values/variables/)
 - **Decision:** (#3172, slice 6 of #3103.)
   1. **The name is `calc-window`.** The #3103 design named the variable `calc_window`. A variable's
      name follows the entity name rule (lowercase letters, digits and hyphens), so `calc_window` could
