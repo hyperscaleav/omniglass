@@ -31,9 +31,10 @@ func resolveUniversity(t *testing.T, size int) *Plan {
 	return p
 }
 
-// teaching is the standards a university teaches in (#3052): the classroom,
+// teaching is the standards a university teaches in (#3052): the small and
+// medium classrooms,
 // the lecture hall, the active-learning room and the hybrid seminar room.
-var teaching = map[string]bool{"classroom": true, "auditorium": true, "training-room": true, "mr75": true}
+var teaching = map[string]bool{"small-classroom": true, "medium-classroom": true, "auditorium": true, "training-room": true, "mr75": true}
 
 func TestUniversityValidates(t *testing.T) {
 	m, cat := university(t)
@@ -219,7 +220,7 @@ func TestUniversityCalendarBooksTeachingSpacesByTheTimetable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w.Meetings["classroom"].Timetable == nil {
+	if w.Meetings["medium-classroom"].Timetable == nil || w.Meetings["small-classroom"].Timetable == nil {
 		t.Error("the main campus's world carries the classroom's knobs without their timetable")
 	}
 }
@@ -419,4 +420,47 @@ func shippedText(t *testing.T, name string) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+// A university's classrooms come in tiers by seats (#3052, the architect's
+// refinement): the small classroom a flat panel and touch control, the medium
+// one the projection room; together they are the bulk of the teaching spaces
+// at every size, the medium the most common.
+func TestUniversityClassroomsComeInSmallAndMediumTiers(t *testing.T) {
+	staffs := func(p *Plan, std string) map[string]int {
+		for _, sys := range p.allSystems() {
+			if sys.Standard == std {
+				got := map[string]int{}
+				for _, f := range sys.Slots {
+					got[f.Slot] = f.Count
+				}
+				return got
+			}
+		}
+		return nil
+	}
+	p := resolveUniversity(t, 20)
+	if got, want := staffs(p, "small-classroom"), map[string]int{"class-display": 1, "touch-control": 1}; !reflect.DeepEqual(got, want) {
+		t.Errorf("a small classroom staffs %v, want %v", got, want)
+	}
+	want := map[string]int{"projection": 1, "podium-mic": 1, "instructor-mic": 1, "speakers": 2, "amplifier": 1,
+		"video-switcher": 1, "control-system": 1, "touch-control": 1}
+	if got := staffs(p, "medium-classroom"); !reflect.DeepEqual(got, want) {
+		t.Errorf("a medium classroom staffs %v, want %v", got, want)
+	}
+	for _, size := range []int{20, 300, 1000} {
+		q := resolveUniversity(t, size)
+		taught, small, medium := 0, countOf(q.Totals.Standards, "small-classroom"), countOf(q.Totals.Standards, "medium-classroom")
+		for std := range teaching {
+			taught += countOf(q.Totals.Standards, std)
+		}
+		if 2*(small+medium) <= taught || medium <= small {
+			t.Errorf("at %d systems %d small and %d medium classrooms of %d teaching spaces, want the classrooms the bulk and the medium the most", size, small, medium, taught)
+		}
+		for std := range teaching {
+			if std != "medium-classroom" && countOf(q.Totals.Standards, std) >= medium {
+				t.Errorf("at %d systems %s (%d) is no rarer than the medium classroom (%d)", size, std, countOf(q.Totals.Standards, std), medium)
+			}
+		}
+	}
 }

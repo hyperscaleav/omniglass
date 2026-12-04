@@ -49,13 +49,33 @@ standards:
       control-system: newtron-core-3
       touch-control: newtron-panel-7
       camera: kestrel-gaze-p2
-  # The general-purpose classroom.
-  - name: classroom
+  # The classrooms, in tiers by seats as common published university AV
+  # standards band them, each tier adding to the one below: the small
+  # classroom (up to about thirty seats) a large flat panel and touch control,
+  # the panel's own audio and no voice lift; the medium classroom (about thirty
+  # to a hundred) a projector on a screen, a lectern gooseneck and the
+  # instructor's wireless lav for voice lift, two ceiling speakers on an
+  # amplifier, a presentation switcher, a control processor and the touch panel.
+  # The seminar room below is the under-twenty tier and the lecture hall above
+  # the largest. (A lectern PC, a document camera, wireless presentation and
+  # assistive listening are no catalog product yet, #3176.)
+  - name: small-classroom
+    system_type: class
+    room_name: Small Classroom
+    products:
+      class-display: boreal-edge-65
+      touch-control: newtron-panel-7
+  - name: medium-classroom
     system_type: class
     room_name: Classroom
     products:
-      class-display: boreal-edge-65
+      projection: boreal-beam-340
+      podium-mic: lyra-gn-12
       instructor-mic: lyra-hx-1
+      speakers: polaris-sky-c6
+      amplifier: polaris-amp-4100
+      video-switcher: meridian-mx-84
+      control-system: newtron-core-3
       touch-control: newtron-panel-7
   # The active-learning room: the pod displays and the teaching chain of the
   # training room, laid out for groups.
@@ -146,7 +166,8 @@ archetypes:
       - { name: administration, floors: 2 }
     systems:
       auditorium: 6
-      classroom: 40
+      medium-classroom: 25
+      small-classroom: 15
       training-room: 10
       mr75: 12
       huddle-room: 16
@@ -162,7 +183,8 @@ archetypes:
       - { name: commons, floors: 2 }
     systems:
       auditorium: 5
-      classroom: 45
+      medium-classroom: 28
+      small-classroom: 17
       training-room: 8
       mr75: 12
       huddle-room: 15
@@ -176,7 +198,8 @@ archetypes:
       - { name: field-lab, floors: 1 }
       - { name: extension-office, floors: 1 }
     systems:
-      classroom: 30
+      medium-classroom: 18
+      small-classroom: 12
       mr75: 30
       huddle-room: 25
       ds55: 15
@@ -217,15 +240,17 @@ lifecycle:
   wave: { new: 20, mid: 65, past: 15 }
   standards:
     auditorium: { refresh_years: 10 }
-    classroom: { refresh_years: 6 }
+    small-classroom: { refresh_years: 6 }
+    medium-classroom: { refresh_years: 7 }
     training-room: { refresh_years: 7 }
     mr75: { refresh_years: 6 }
     huddle-room: { refresh_years: 5 }
     divisible-conference: { refresh_years: 8 }
     ds55: { refresh_years: 6 }
   products:
-    # The lecture halls' projector line is retired: past its end of support
-    # and its end of life, so the faulted hall's refresh has a date to point at.
+    # The projector line the lecture halls and medium classrooms share is
+    # retired: past its end of support and its end of life, so the faulted
+    # hall's refresh has a date to point at, and every medium classroom's too.
     boreal-beam-340: { warranty_years: 3, end_of_support: "2024-06-30", end_of_life: "2025-12-31" }
     boreal-edge-98: { warranty_years: 3, end_of_support: "2029-12-31", end_of_life: "2031-12-31" }
     boreal-edge-86: { warranty_years: 3, end_of_support: "2029-06-30", end_of_life: "2031-06-30" }
@@ -254,7 +279,7 @@ lifecycle:
     # The lecture hall whose projector the campus scene faults is past its
     # refresh: the refresh conversation starts there.
     - { system: main-auditorium-1, band: past }
-    - { system: main-classroom-1, band: new }
+    - { system: main-medium-classroom-1, band: new }
     - { system: main-mr75-1, band: mid }
 
 # What every room acts out on the simulator's clock (#2757). Times are UTC.
@@ -286,16 +311,26 @@ calendar:
       walk_in_rate: 0.01
       hours: { start: 8, end: 18 }
       recording_rate: 0.85
-    classroom:
+    medium-classroom:
       timetable: semester
       booking_rate: 0.70
       no_show_rate: 0.02
       ended_early_rate: 0.10
       ended_late_rate: 0.05
-      attendance: { min: 12, max: 40 }
+      attendance: { min: 30, max: 90 }
       walk_in_rate: 0.02
       hours: { start: 8, end: 18 }
-      recording_rate: 0.10
+      recording_rate: 0.20
+    small-classroom:
+      timetable: semester
+      booking_rate: 0.70
+      no_show_rate: 0.02
+      ended_early_rate: 0.10
+      ended_late_rate: 0.05
+      attendance: { min: 8, max: 30 }
+      walk_in_rate: 0.02
+      hours: { start: 8, end: 18 }
+      recording_rate: 0.0
     training-room:
       timetable: semester
       booking_rate: 0.65

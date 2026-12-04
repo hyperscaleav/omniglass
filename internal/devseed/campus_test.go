@@ -192,18 +192,18 @@ func TestAProductsEndOfLifeReachesItsComponentsByInheritance(t *testing.T) {
 	}
 	ctx, gw, p := seedUniversity(t, 20, "", false, time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC))
 	all := scope.Set{All: true}
-	r, err := scenario.ParseRole("main/classroom/class-display")
+	r, err := scenario.ParseRole("main/medium-classroom/projection")
 	if err != nil {
 		t.Fatal(err)
 	}
 	display, ok := p.Pick(r)
 	if !ok {
-		t.Fatal("the plan places no classroom display")
+		t.Fatal("the plan places no medium classroom projector")
 	}
 	if err := gw.UpsertProductProperty(ctx, display.Product, storage.ProductPropertySpec{PropertyTypeName: "end-of-life", DefaultValue: json.RawMessage(`"2031-03-31"`)}); err != nil {
 		t.Fatal(err)
 	}
-	one, two := "main-classroom-1-class-display-1", "main-classroom-2-class-display-1"
+	one, two := "main-medium-classroom-1-projection-1", "main-medium-classroom-2-projection-1"
 	for _, c := range []string{one, two} {
 		if got := lifecycleOf(t, ctx, gw, c)["end-of-life"]; got != "2031-03-31 (product)" {
 			t.Errorf("%s reads end-of-life %q after the product moved it, want 2031-03-31 (product)", c, got)
