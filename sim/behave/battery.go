@@ -27,6 +27,9 @@ var DefaultBattery = BatteryParams{DrainPerMinute: 0.4, ChargePerMinute: 0.8, Wi
 type Span struct {
 	Start, End int64
 	Actual     int
+	// Recorded says the meeting is recorded (calendar.Meeting.Recorded): a
+	// capture appliance's schedule is the recorded spans (#3176).
+	Recorded bool
 }
 
 // SpansBetween is the room's meetings overlapping [from, to), in start order.
@@ -34,7 +37,7 @@ func SpansBetween(c *calendar.Calendar, room calendar.Room, from, to time.Time) 
 	var out []Span
 	for _, e := range c.Entries(room, from, to, calendar.MeetingKinds) {
 		m, _ := e.AsMeeting()
-		out = append(out, Span{Start: e.Start.Unix(), End: e.End.Unix(), Actual: m.Actual})
+		out = append(out, Span{Start: e.Start.Unix(), End: e.End.Unix(), Actual: m.Actual, Recorded: m.Recorded})
 	}
 	return out
 }

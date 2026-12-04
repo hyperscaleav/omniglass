@@ -544,6 +544,42 @@
    "description": "Whether a space is booked now (a meeting in progress) or free, as its scheduling service reports it."
   },
   {
+   "name": "lamp-state",
+   "data_type": "string",
+   "label": "Lamp State",
+   "description": "Whether a component's own light is lit, as it reports it (a document camera's stage lamp)."
+  },
+  {
+   "name": "camera-source",
+   "data_type": "string",
+   "label": "Camera Source",
+   "description": "What a document camera shows on its output, as it reports it, its own lens (camera) or the laptop on its HDMI input passed through (hdmi1)."
+  },
+  {
+   "name": "freeze-state",
+   "data_type": "string",
+   "label": "Freeze State",
+   "description": "Whether a camera holds the last frame it sent (frozen) or sends what it sees (live), as it reports it."
+  },
+  {
+   "name": "login-state",
+   "data_type": "string",
+   "label": "Login State",
+   "description": "Whether someone is signed in at a computer's console, as its management agent reports it."
+  },
+  {
+   "name": "recording-state",
+   "data_type": "string",
+   "label": "Recording State",
+   "description": "What a capture appliance reports it is doing: recording a session, processing one that just ended before it is handed on, or idle."
+  },
+  {
+   "name": "transmit-channel",
+   "data_type": "string",
+   "label": "Transmit Channel",
+   "description": "The channel number a transmitter reports it carries its audio on (an assistive listening transmitter's channel, which its listeners' receivers are tuned to)."
+  },
+  {
    "name": "platform-state",
    "data_type": "string",
    "label": "Platform State",
@@ -1632,6 +1668,19 @@
    "description": "The items a component reports waiting in its work queue, not yet picked up."
   },
   {
+   "name": "scheduled-recording-count",
+   "data_type": "int",
+   "label": "Scheduled Recording Count",
+   "description": "The recordings a component reports on its schedule, the one in progress included (a capture appliance's week ahead)."
+  },
+  {
+   "name": "heartbeat-age",
+   "data_type": "float",
+   "unit": "s",
+   "label": "Heartbeat Age",
+   "description": "Seconds since a component's management agent last completed its heartbeat, as the agent reports it."
+  },
+  {
    "name": "http-response-time",
    "data_type": "float",
    "unit": "ms",
@@ -2323,6 +2372,14 @@
    "icon": "speaker"
   },
   {
+   "id": "assistive-listening-transmitter",
+   "label": "Assistive Listening Transmitter",
+   "parent_id": "audio-device",
+   "stem": "als",
+   "abbrev": "als",
+   "icon": "speaker"
+  },
+  {
    "id": "video-device",
    "label": "Video Device",
    "stem": "video",
@@ -2357,6 +2414,14 @@
    "stem": "codec",
    "abbrev": "cdc",
    "icon": "video"
+  },
+  {
+   "id": "document-camera",
+   "label": "Document Camera",
+   "parent_id": "video-device",
+   "stem": "doccam",
+   "abbrev": "doc",
+   "icon": "camera"
   },
   {
    "id": "control-device",
@@ -2512,6 +2577,14 @@
    "stem": "network",
    "abbrev": "net",
    "icon": "network"
+  },
+  {
+   "id": "computer",
+   "label": "Computer",
+   "parent_id": "infrastructure-device",
+   "stem": "pc",
+   "abbrev": "pc",
+   "icon": "monitor"
   },
   {
    "id": "platform",
@@ -3390,9 +3463,238 @@
   },
   {
    "kind": "standard_template",
+   "name": "lecture-hall",
+   "label": "Lecture Hall",
+   "description": "The auditorium as a university teaches in it: the auditorium's chain, plus the lectern's PC and document camera, a lecture-capture appliance that records the timetable's recorded classes, and an assistive listening transmitter, which a hall of its size must carry. Create Auditorium from its template first.",
+   "standard": {
+    "parent": "auditorium",
+    "slots": [
+     {
+      "name": "projection",
+      "label": "Projection",
+      "accepted_types": [
+       "projector"
+      ]
+     },
+     {
+      "name": "confidence-display",
+      "label": "Confidence Display",
+      "accepted_types": [
+       "display"
+      ]
+     },
+     {
+      "name": "stage-mic",
+      "label": "Stage Microphone",
+      "quorum": 2,
+      "accepted_types": [
+       "wireless-mic"
+      ]
+     },
+     {
+      "name": "podium-mic",
+      "label": "Podium Microphone",
+      "accepted_types": [
+       "gooseneck-mic"
+      ]
+     },
+     {
+      "name": "dsp",
+      "label": "DSP",
+      "accepted_types": [
+       "dsp"
+      ]
+     },
+     {
+      "name": "amplifier",
+      "label": "Amplifier",
+      "quorum": 2,
+      "accepted_types": [
+       "amplifier"
+      ]
+     },
+     {
+      "name": "speakers",
+      "label": "Speakers",
+      "quorum": 4,
+      "accepted_types": [
+       "speaker"
+      ]
+     },
+     {
+      "name": "video-switcher",
+      "label": "Video Switcher",
+      "accepted_types": [
+       "presentation-switcher"
+      ]
+     },
+     {
+      "name": "control-system",
+      "label": "Control System",
+      "accepted_types": [
+       "control-processor"
+      ]
+     },
+     {
+      "name": "touch-control",
+      "label": "Touch Control",
+      "accepted_types": [
+       "touch-panel"
+      ]
+     },
+     {
+      "name": "camera",
+      "label": "Camera",
+      "quorum": 2,
+      "accepted_types": [
+       "camera"
+      ]
+     },
+     {
+      "name": "lectern-pc",
+      "label": "Lectern PC",
+      "accepted_types": [
+       "computer"
+      ]
+     },
+     {
+      "name": "document-camera",
+      "label": "Document Camera",
+      "accepted_types": [
+       "document-camera"
+      ]
+     },
+     {
+      "name": "capture-appliance",
+      "label": "Lecture Capture",
+      "accepted_types": [
+       "recorder"
+      ]
+     },
+     {
+      "name": "assistive-listening",
+      "label": "Assistive Listening",
+      "accepted_types": [
+       "assistive-listening-transmitter"
+      ]
+     }
+    ],
+    "metrics": [
+     {
+      "name": "room-temperature"
+     },
+     {
+      "name": "occupancy-count"
+     }
+    ],
+    "map": {
+     "aspect": 1.8,
+     "positions": [
+      {
+       "slot": "projection",
+       "position": 1,
+       "x": 0.5,
+       "y": 0.06
+      },
+      {
+       "slot": "confidence-display",
+       "position": 1,
+       "x": 0.85,
+       "y": 0.12
+      },
+      {
+       "slot": "podium-mic",
+       "position": 1,
+       "x": 0.2,
+       "y": 0.22
+      },
+      {
+       "slot": "stage-mic",
+       "position": 1,
+       "x": 0.4,
+       "y": 0.2
+      },
+      {
+       "slot": "stage-mic",
+       "position": 2,
+       "x": 0.6,
+       "y": 0.2
+      },
+      {
+       "slot": "speakers",
+       "position": 1,
+       "x": 0.15,
+       "y": 0.4
+      },
+      {
+       "slot": "speakers",
+       "position": 2,
+       "x": 0.85,
+       "y": 0.4
+      },
+      {
+       "slot": "speakers",
+       "position": 3,
+       "x": 0.15,
+       "y": 0.75
+      },
+      {
+       "slot": "speakers",
+       "position": 4,
+       "x": 0.85,
+       "y": 0.75
+      },
+      {
+       "slot": "camera",
+       "position": 1,
+       "x": 0.35,
+       "y": 0.94
+      },
+      {
+       "slot": "camera",
+       "position": 2,
+       "x": 0.65,
+       "y": 0.94
+      },
+      {
+       "slot": "touch-control",
+       "position": 1,
+       "x": 0.08,
+       "y": 0.3
+      },
+      {
+       "slot": "lectern-pc",
+       "position": 1,
+       "x": 0.08,
+       "y": 0.18
+      },
+      {
+       "slot": "document-camera",
+       "position": 1,
+       "x": 0.14,
+       "y": 0.12
+      },
+      {
+       "slot": "capture-appliance",
+       "position": 1,
+       "x": 0.5,
+       "y": 0.94
+      },
+      {
+       "slot": "assistive-listening",
+       "position": 1,
+       "x": 0.92,
+       "y": 0.94
+      }
+     ]
+    }
+   }
+  },
+  {
+   "kind": "standard_template",
    "name": "medium-classroom",
    "label": "Medium Classroom",
-   "description": "The classroom's projection tier, about thirty to a hundred seats: a projector, a lectern gooseneck and a wireless lav for voice lift, ceiling speakers on an amplifier, a presentation switcher, a control processor and touch control. Create Classroom from its template first.",
+   "description": "The classroom's projection tier, about thirty to a hundred seats: a projector, a lectern gooseneck and a wireless lav for voice lift, ceiling speakers on an amplifier, a presentation switcher, a control processor and touch control, and a lectern PC and document camera at the lectern. Create Classroom from its template first.",
    "standard": {
     "parent": "classroom",
     "slots": [
@@ -3451,6 +3753,20 @@
       "label": "Touch Control",
       "accepted_types": [
        "touch-panel"
+      ]
+     },
+     {
+      "name": "lectern-pc",
+      "label": "Lectern PC",
+      "accepted_types": [
+       "computer"
+      ]
+     },
+     {
+      "name": "document-camera",
+      "label": "Document Camera",
+      "accepted_types": [
+       "document-camera"
       ]
      }
     ],
@@ -3518,6 +3834,18 @@
        "position": 1,
        "x": 0.14,
        "y": 0.6
+      },
+      {
+       "slot": "lectern-pc",
+       "position": 1,
+       "x": 0.08,
+       "y": 0.3
+      },
+      {
+       "slot": "document-camera",
+       "position": 1,
+       "x": 0.08,
+       "y": 0.42
       }
      ]
     }
@@ -3858,7 +4186,7 @@
    "kind": "standard_template",
    "name": "small-classroom",
    "label": "Small Classroom",
-   "description": "The classroom's flat-panel tier, up to about thirty seats: a large flat panel and touch control, the panel's own audio, no voice lift. Create Classroom from its template first.",
+   "description": "The classroom's flat-panel tier, up to about thirty seats: a large flat panel and touch control, the panel's own audio, no voice lift, and a lectern PC and document camera at the lectern. Create Classroom from its template first.",
    "standard": {
     "parent": "classroom",
     "slots": [
@@ -3874,6 +4202,20 @@
       "label": "Touch Control",
       "accepted_types": [
        "touch-panel"
+      ]
+     },
+     {
+      "name": "lectern-pc",
+      "label": "Lectern PC",
+      "accepted_types": [
+       "computer"
+      ]
+     },
+     {
+      "name": "document-camera",
+      "label": "Document Camera",
+      "accepted_types": [
+       "document-camera"
       ]
      }
     ],
@@ -3899,6 +4241,18 @@
        "position": 1,
        "x": 0.14,
        "y": 0.6
+      },
+      {
+       "slot": "lectern-pc",
+       "position": 1,
+       "x": 0.14,
+       "y": 0.3
+      },
+      {
+       "slot": "document-camera",
+       "position": 1,
+       "x": 0.26,
+       "y": 0.3
       }
      ]
     }
@@ -4265,6 +4619,12 @@
  ],
  "vendors": [
   {
+   "id": "basalt",
+   "label": "Basalt",
+   "kind": "manufacturer",
+   "website": "https://basalt.example"
+  },
+  {
    "id": "boreal",
    "label": "Boreal",
    "kind": "manufacturer",
@@ -4441,6 +4801,13 @@
    "polls": 2
   },
   {
+   "id": "kestrel-folio-api",
+   "label": "Kestrel Folio API",
+   "version": "1.0.0",
+   "transport": "http",
+   "polls": 2
+  },
+  {
    "id": "kestrel-ws",
    "label": "Kestrel Control Socket",
    "version": "1.0.0",
@@ -4540,6 +4907,27 @@
    "transport": "https",
    "polls": 3,
    "listeners": 1
+  },
+  {
+   "id": "shinra-capture-api",
+   "label": "Shinra Capture API",
+   "version": "1.0.0",
+   "transport": "https",
+   "polls": 3
+  },
+  {
+   "id": "basalt-agent-api",
+   "label": "Basalt Agent API",
+   "version": "1.0.0",
+   "transport": "http",
+   "polls": 3
+  },
+  {
+   "id": "lyra-assist-api",
+   "label": "Lyra Assist API",
+   "version": "1.0.0",
+   "transport": "http",
+   "polls": 2
   },
   {
    "id": "newtron-panel-web",
@@ -4732,6 +5120,14 @@
    "kind": "device"
   },
   {
+   "id": "kestrel-folio-d4",
+   "label": "Kestrel Folio D4",
+   "vendor_id": "kestrel",
+   "driver_id": "kestrel-folio-api",
+   "component_type": "document-camera",
+   "kind": "device"
+  },
+  {
    "id": "lyra-arc-a2",
    "label": "Lyra Arc A2",
    "vendor_id": "lyra",
@@ -4752,6 +5148,14 @@
    "label": "Lyra GN-12",
    "vendor_id": "lyra",
    "component_type": "gooseneck-mic",
+   "kind": "device"
+  },
+  {
+   "id": "lyra-assist-t1",
+   "label": "Lyra Assist T1",
+   "vendor_id": "lyra",
+   "driver_id": "lyra-assist-api",
+   "component_type": "assistive-listening-transmitter",
    "kind": "device"
   },
   {
@@ -4880,6 +5284,22 @@
    "driver_id": "scheduling-service-api",
    "component_type": "generic-service",
    "kind": "service"
+  },
+  {
+   "id": "shinra-capture-c2",
+   "label": "Shinra Capture C2",
+   "vendor_id": "shinra-cloud",
+   "driver_id": "shinra-capture-api",
+   "component_type": "recorder",
+   "kind": "device"
+  },
+  {
+   "id": "basalt-lectern-l2",
+   "label": "Basalt Lectern L2",
+   "vendor_id": "basalt",
+   "driver_id": "basalt-agent-api",
+   "component_type": "computer",
+   "kind": "device"
   },
   {
    "id": "omniglass-outpost",

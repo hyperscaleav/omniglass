@@ -111,6 +111,15 @@ component_types:
     stem: amp
     abbrev: amp
     icon: speaker
+  # An assistive listening system's transmitter (FM, infrared or an induction
+  # loop): it carries the room's program audio to listeners' receivers, and a
+  # large teaching space must have one by its seat count (#3176).
+  - id: assistive-listening-transmitter
+    label: Assistive Listening Transmitter
+    parent_id: audio-device
+    stem: als
+    abbrev: als
+    icon: speaker
   # ── Video devices (OAVC 2.3) ────────────────────────────────────────────
   - id: video-device
     label: Video Device
@@ -138,6 +147,16 @@ component_types:
     stem: codec
     abbrev: cdc
     icon: video
+  # A document camera at the lectern: a camera looking down at what the
+  # instructor lays on its stage, a video source of its own beside the PC
+  # (#3176). Not a kind of camera: a slot that takes a room camera never takes
+  # one.
+  - id: document-camera
+    label: Document Camera
+    parent_id: video-device
+    stem: doccam
+    abbrev: doc
+    icon: camera
   # ── Control systems (OAVC 2.4) ──────────────────────────────────────────
   - id: control-device
     label: Control Device
@@ -258,6 +277,14 @@ component_types:
     stem: network
     abbrev: net
     icon: network
+  # A room's own computer, the lectern PC a teaching space presents from
+  # (#3176), watched through the management agent it runs.
+  - id: computer
+    label: Computer
+    parent_id: infrastructure-device
+    stem: pc
+    abbrev: pc
+    icon: monitor
   # The platform's own parts (#1094): what Omniglass itself runs as, each one a
   # component in the reserved platform system. An outpost is the first; the server
   # joins in a later slice.

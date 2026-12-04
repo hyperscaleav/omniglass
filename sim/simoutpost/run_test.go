@@ -51,7 +51,9 @@ func simulatedProduct(t *testing.T, ctx context.Context, conn *pgx.Conn) (string
 	for _, n := range names {
 		if r, ok := cat.ForProduct(n); ok {
 			for _, iface := range r.Definition.Surfaces() {
-				if iface.Protocol == "http" && !iface.TLS {
+				// The shift lifts a privileged port only
+				// (sim.PrivilegedPortShift), so the face must be one.
+				if iface.Protocol == "http" && !iface.TLS && iface.Port < 1024 {
 					return n, iface.Port
 				}
 			}

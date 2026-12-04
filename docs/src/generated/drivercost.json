@@ -23,7 +23,10 @@
       "kind": "http",
       "interval": "30s",
       "polled_by": [
+        "basalt-agent-api",
         "boreal-cast-api",
+        "kestrel-folio-api",
+        "lyra-assist-api",
         "tessellate-census-http"
       ],
       "drivers": [
@@ -57,9 +60,46 @@
     },
     {
       "kind": "http",
+      "interval": "1m0s",
+      "polled_by": [
+        "basalt-agent-api"
+      ],
+      "drivers": [
+        "boreal-cast-api",
+        "tessellate-census-http"
+      ],
+      "memory_per_task_kib": {
+        "median": 5.983750000000001,
+        "min": 5.96875,
+        "max": 5.99875,
+        "n": 2
+      },
+      "memory_per_endpoint_kib": {
+        "median": 11.967500000000001,
+        "min": 11.9375,
+        "max": 11.9975,
+        "n": 2
+      },
+      "cpu_per_run_ms": {
+        "median": 3.591217469721508,
+        "min": 3.1210220205046753,
+        "max": 4.06141291893834,
+        "n": 2
+      },
+      "millicores_per_task": {
+        "median": 0.05985362449535846,
+        "min": 0.05201703367507792,
+        "max": 0.067690215315639,
+        "n": 2
+      }
+    },
+    {
+      "kind": "http",
       "interval": "5m0s",
       "polled_by": [
         "boreal-cast-api",
+        "kestrel-folio-api",
+        "lyra-assist-api",
         "tessellate-census-http"
       ],
       "drivers": [
@@ -100,6 +140,7 @@
         "kestrel-relay-api",
         "recording-service-api",
         "scheduling-service-api",
+        "shinra-capture-api",
         "ucc-rooms"
       ],
       "drivers": [
@@ -133,11 +174,47 @@
     },
     {
       "kind": "https",
+      "interval": "1m0s",
+      "polled_by": [
+        "shinra-capture-api"
+      ],
+      "drivers": [
+        "kestrel-gaze-api",
+        "kestrel-relay-api"
+      ],
+      "memory_per_task_kib": {
+        "median": 5.030625000000001,
+        "min": 3.47375,
+        "max": 6.5875,
+        "n": 2
+      },
+      "memory_per_endpoint_kib": {
+        "median": 13.535,
+        "min": 13.175,
+        "max": 13.895,
+        "n": 2
+      },
+      "cpu_per_run_ms": {
+        "median": 6.027651143525384,
+        "min": 5.0743377372085,
+        "max": 6.980964549842269,
+        "n": 2
+      },
+      "millicores_per_task": {
+        "median": 0.10046085239208974,
+        "min": 0.08457229562014167,
+        "max": 0.11634940916403781,
+        "n": 2
+      }
+    },
+    {
+      "kind": "https",
       "interval": "5m0s",
       "polled_by": [
         "kestrel-api",
         "kestrel-gaze-api",
-        "kestrel-relay-api"
+        "kestrel-relay-api",
+        "shinra-capture-api"
       ],
       "drivers": [
         "kestrel-gaze-api",
@@ -370,6 +447,18 @@
   ],
   "drivers": [
     {
+      "driver": "basalt-agent-api",
+      "kind": "http",
+      "product": "basalt-lectern-l2",
+      "polls": [
+        "30s",
+        "1m0s",
+        "30s"
+      ],
+      "measured": false,
+      "reason": "not yet measured"
+    },
+    {
       "driver": "boreal-beam-snmp",
       "build": "3284c96e8",
       "kind": "snmp",
@@ -476,6 +565,17 @@
       "reason": "its polls changed since the sweep; not yet measured at its polls"
     },
     {
+      "driver": "kestrel-folio-api",
+      "kind": "http",
+      "product": "kestrel-folio-d4",
+      "polls": [
+        "5m0s",
+        "30s"
+      ],
+      "measured": false,
+      "reason": "not yet measured"
+    },
+    {
       "driver": "kestrel-gaze-api",
       "kind": "https",
       "product": "kestrel-gaze-p2",
@@ -537,6 +637,17 @@
       "cpu_per_run_ms": 2.818029385553562,
       "thread_cpu_per_run_ms": 0.3997052385416658,
       "thread_share": 0.1418385630010559
+    },
+    {
+      "driver": "lyra-assist-api",
+      "kind": "http",
+      "product": "lyra-assist-t1",
+      "polls": [
+        "5m0s",
+        "30s"
+      ],
+      "measured": false,
+      "reason": "not yet measured"
     },
     {
       "driver": "lyra-hx-snmp",
@@ -720,6 +831,18 @@
       "product": "scheduling-service",
       "polls": [
         "30s"
+      ],
+      "measured": false,
+      "reason": "not yet measured"
+    },
+    {
+      "driver": "shinra-capture-api",
+      "kind": "https",
+      "product": "shinra-capture-c2",
+      "polls": [
+        "5m0s",
+        "30s",
+        "1m0s"
       ],
       "measured": false,
       "reason": "not yet measured"

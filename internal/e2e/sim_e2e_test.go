@@ -282,7 +282,10 @@ func e2eSimulatedProduct(t *testing.T, ctx context.Context, conn *pgx.Conn, also
 		port := 0
 		for _, iface := range p.Surfaces() {
 			served[iface.Protocol] = true
-			if iface.Protocol == "http" && !iface.TLS && port == 0 {
+			// The shift lifts a privileged port only (sim.PrivilegedPortShift),
+			// so the face must be one: a high port binds unshifted (#3176's
+			// lectern agent on 8085 sorted first and was never reached).
+			if iface.Protocol == "http" && !iface.TLS && iface.Port < 1024 && port == 0 {
 				port = iface.Port
 			}
 		}

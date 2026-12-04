@@ -43,6 +43,15 @@ const (
 	// FerriteLoginSecret is the simulated Ferrite PDU's control login
 	// (ferrite / ferrite), the basic auth its switching face demands (#2915).
 	FerriteLoginSecret = "sim-ferrite-login"
+	// CaptureKeySecret is the simulated Shinra Capture appliance's key
+	// (#3176), sent in the header its API demands.
+	CaptureKeySecret = "sim-capture-key"
+	// BasaltAgentKeySecret is the simulated Basalt lectern computer's agent
+	// key (#3176), sent in the header its agent's API demands.
+	BasaltAgentKeySecret = "sim-basalt-agent-key"
+	// LyraLoginSecret is the simulated Lyra Assist transmitter's control
+	// login (lyra / lyra), the basic auth its API demands (#3176).
+	LyraLoginSecret = "sim-lyra-login"
 )
 
 // AttachSecret is the platform secret each driver's simulated attach
@@ -75,6 +84,12 @@ var AttachSecret = map[string]string{
 	"meridian-xl-snmp":       CommunitySecret,
 	"boreal-edge-web":        BorealLoginSecret,
 	"ferrite-pdu-api":        FerriteLoginSecret,
+	// The teaching-space products (#3176): the document camera answers
+	// behind the login Kestrel's cameras share.
+	"kestrel-folio-api":  KestrelLoginSecret,
+	"shinra-capture-api": CaptureKeySecret,
+	"basalt-agent-api":   BasaltAgentKeySecret,
+	"lyra-assist-api":    LyraLoginSecret,
 	// The bar's control socket answers behind the login its https API does
 	// (#2754).
 	"kestrel-ws": KestrelLoginSecret,
@@ -259,6 +274,26 @@ var Attach = map[string]func(addr string, shift func(int) int) map[string]string
 	// second face (Control): the band that answers COUNT?. 5000 needs no lift.
 	"tessellate-census-feed": func(addr string, shift func(int) int) map[string]string {
 		return map[string]string{"host": addr, "port": strconv.Itoa(shift(5000))}
+	},
+	// The Kestrel Folio document camera's http API on 80, behind the Kestrel
+	// login (#3176).
+	"kestrel-folio-api": func(addr string, shift func(int) int) map[string]string {
+		return map[string]string{"host": addr, "port": strconv.Itoa(shift(80)), "login": KestrelLoginSecret}
+	},
+	// The Shinra Capture appliance's https API on 443, its key pinned on
+	// first use, its key in the header it demands (#3176).
+	"shinra-capture-api": func(addr string, shift func(int) int) map[string]string {
+		return map[string]string{"host": addr, "port": strconv.Itoa(shift(443)), "key": CaptureKeySecret}
+	},
+	// The Basalt lectern computer's agent API on 8085, its key in a header
+	// (#3176).
+	"basalt-agent-api": func(addr string, shift func(int) int) map[string]string {
+		return map[string]string{"host": addr, "port": strconv.Itoa(shift(8085)), "key": BasaltAgentKeySecret}
+	},
+	// The Lyra Assist transmitter's control API on 80, behind its basic
+	// login (#3176).
+	"lyra-assist-api": func(addr string, shift func(int) int) map[string]string {
+		return map[string]string{"host": addr, "port": strconv.Itoa(shift(80)), "login": LyraLoginSecret}
 	},
 	// The Ferrite PDU's switching API on 80, behind its basic login: its
 	// control face (Control, #2915), never a product's own driver.

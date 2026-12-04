@@ -113,6 +113,14 @@ products:
     driver_id: kestrel-gaze-api
     kind: device
     component_type: ptz-camera
+  # The lectern's document camera (#3176): its stage under a lamp, a magnifying lens
+  # and freeze, and an HDMI input it passes through, over a JSON API.
+  - id: kestrel-folio-d4
+    label: Kestrel Folio D4
+    vendor_id: kestrel
+    driver_id: kestrel-folio-api
+    kind: device
+    component_type: document-camera
   # Lyra: microphones, by form factor.
   - id: lyra-arc-a2
     label: Lyra Arc A2
@@ -131,6 +139,14 @@ products:
     vendor_id: lyra
     kind: device
     component_type: gooseneck-mic
+  # Assistive listening (#3176): an FM transmitter carrying a hall's program
+  # audio on its channel to the listeners' receivers.
+  - id: lyra-assist-t1
+    label: Lyra Assist T1
+    vendor_id: lyra
+    driver_id: lyra-assist-api
+    kind: device
+    component_type: assistive-listening-transmitter
   # Meridian: switching and extension.
   - id: meridian-mx-84
     label: Meridian MX 84
@@ -246,6 +262,23 @@ products:
     driver_id: scheduling-service-api
     kind: service
     component_type: generic-service
+  # The recording platform's lecture-capture appliance (#3176): a box in the
+  # room that records the sessions its schedule names, beside the account's
+  # recording service, which ingests what it records.
+  - id: shinra-capture-c2
+    label: Shinra Capture C2
+    vendor_id: shinra-cloud
+    driver_id: shinra-capture-api
+    kind: device
+    component_type: recorder
+  # Basalt: the lectern PC (#3176), watched through the management agent it
+  # runs.
+  - id: basalt-lectern-l2
+    label: Basalt Lectern L2
+    vendor_id: basalt
+    driver_id: basalt-agent-api
+    kind: device
+    component_type: computer
   # The platform's own parts (#1094). Every outpost's platform component is one
   # of these; outpost registration creates it, never an operator.
   - id: omniglass-outpost

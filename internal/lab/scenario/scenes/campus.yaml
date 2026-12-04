@@ -8,7 +8,7 @@
 # class is on, a lamp near the end of its life, a filter due a clean. Every
 # place it names is a ROLE (internal/lab/scenario/role.go), never a name
 # somebody typed: "main@engineering" is the main campus's engineering
-# building, "main/auditorium/projection" the projector of the main campus's
+# building, "main/lecture-hall/projection" the projector of the main campus's
 # first lecture hall, which the scenario places on the engineering building's
 # first floor and pins past its refresh in the refresh wave. The learner's
 # 20 systems hold all of it. A lab layers it on with --scene campus.
@@ -48,7 +48,7 @@ users:
 # impairment, lifted from the Simulation page; with no outpost (--no-outpost),
 # the reading an outpost would have landed.
 faults:
-  - component: main/auditorium/projection
+  - component: main/lecture-hall/projection
     why: the lecture hall's projector stopped answering before the first class of the day, its network link down
     impairment: { unplugged: true }
     reading: { key: endpoint-reachable, instance: snmp, value: down, source: reachability }
