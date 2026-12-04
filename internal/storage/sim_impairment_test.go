@@ -57,18 +57,23 @@ func TestSimImpairment(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got, err := gw.GetSimImpairment(ctx, id); err != nil || got != (impair.Impairment{}) {
+	if got, err := gw.GetSimImpairment(ctx, id); err != nil || !got.IsZero() {
 		t.Fatalf("a fresh device: %+v (%v), want healthy", got, err)
 	}
-	want := impair.Impairment{LatencyMs: 250, JitterMs: 50, LossPct: 2.5}
-	if got, err := gw.SetSimImpairment(ctx, "", id, want); err != nil || got != want {
+	want := impair.Impairment{LatencyMs: 250, JitterMs: 50, LossPct: 2.5,
+		Faults: []impair.DeviceFault{{Name: "lamp-near-end"}, {Name: "no-sync", Input: "hdmi2"}}}
+	// Faults are stored by name, so what is set in another order reads back
+	// sorted (#3175).
+	set := want
+	set.Faults = []impair.DeviceFault{want.Faults[1], want.Faults[0]}
+	if got, err := gw.SetSimImpairment(ctx, "", id, set); err != nil || !got.Equal(want) {
 		t.Fatalf("set returned %+v (%v), want %+v", got, err, want)
 	}
-	if got, err := gw.GetSimImpairment(ctx, id); err != nil || got != want {
+	if got, err := gw.GetSimImpairment(ctx, id); err != nil || !got.Equal(want) {
 		t.Fatalf("read back %+v (%v), want %+v", got, err, want)
 	}
 	devs, err := gw.OutpostSimDevices(ctx, "edge", all)
-	if err != nil || len(devs) != 1 || devs[0].Impairment == nil || *devs[0].Impairment != want {
+	if err != nil || len(devs) != 1 || devs[0].Impairment == nil || !devs[0].Impairment.Equal(want) {
 		t.Fatalf("device list = %+v (%v), want the impairment carried", devs, err)
 	}
 	// The list says when the impairment was set, for the console's chip age (#2462).

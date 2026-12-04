@@ -162,7 +162,11 @@ drivers:
       # The Boreal projector's state over v2c (#899), from the projector's
       # branch of the Boreal enterprise arc (1.3.6.1.4.1.55520.6): the
       # light-source hours a projector is serviced by, the shutter and the
-      # input, beside the device power every Boreal agent keeps at .1.1.1.0.
+      # input, beside the device power every Boreal agent keeps at .1.1.1.0;
+      # and what an AV team services it for (#3175): the light source's rated
+      # life and the share of it left (a whole percent, stored as the ratio),
+      # the filter's hours since its clean and whether a clean is due, and the
+      # signal on the selected input.
       # Its identity sits at .5, sysDescr and sysUpTime are MIB-II's. Power,
       # the shutter and the input are set over the projector's web admin, a
       # control face this driver does not speak.
@@ -182,13 +186,19 @@ drivers:
         - name: status
           schedule: { every: 30s }
           request:
-            get: ["1.3.6.1.2.1.1.3.0", "1.3.6.1.4.1.55520.1.1.1.0", "1.3.6.1.4.1.55520.6.1.0", "1.3.6.1.4.1.55520.6.2.0", "1.3.6.1.4.1.55520.6.3.0"]
+            get: ["1.3.6.1.2.1.1.3.0", "1.3.6.1.4.1.55520.1.1.1.0", "1.3.6.1.4.1.55520.6.1.0", "1.3.6.1.4.1.55520.6.2.0", "1.3.6.1.4.1.55520.6.3.0",
+              "1.3.6.1.4.1.55520.6.5.0", "1.3.6.1.4.1.55520.6.6.0", "1.3.6.1.4.1.55520.6.7.0", "1.3.6.1.4.1.55520.6.8.0", "1.3.6.1.4.1.55520.6.9.0"]
           emits:
             - { name: uptime, extract: { oid: "1.3.6.1.2.1.1.3.0" }, transform: { scale: 0.01 } }
             - { name: power-state, extract: { oid: "1.3.6.1.4.1.55520.1.1.1.0" } }
             - { name: light-source-hours, extract: { oid: "1.3.6.1.4.1.55520.6.1.0" } }
             - { name: shutter-state, extract: { oid: "1.3.6.1.4.1.55520.6.2.0" } }
             - { name: video-input, extract: { oid: "1.3.6.1.4.1.55520.6.3.0" } }
+            - { name: light-source-rated-hours, extract: { oid: "1.3.6.1.4.1.55520.6.5.0" } }
+            - { name: light-source-life, extract: { oid: "1.3.6.1.4.1.55520.6.6.0" }, transform: { scale: 0.01 } }
+            - { name: filter-hours, extract: { oid: "1.3.6.1.4.1.55520.6.7.0" } }
+            - { name: filter-state, extract: { oid: "1.3.6.1.4.1.55520.6.8.0" } }
+            - { name: signal-state, extract: { oid: "1.3.6.1.4.1.55520.6.9.0" } }
   - id: boreal-edge-snmp
     label: Boreal Edge SNMP
     version: "1.0.0"
@@ -216,11 +226,13 @@ drivers:
         - name: status
           schedule: { every: 30s }
           request:
-            get: ["1.3.6.1.2.1.1.3.0", "1.3.6.1.4.1.55520.1.1.1.0", "1.3.6.1.4.1.55520.2.2.0"]
+            get: ["1.3.6.1.2.1.1.3.0", "1.3.6.1.4.1.55520.1.1.1.0", "1.3.6.1.4.1.55520.2.2.0", "1.3.6.1.4.1.55520.2.5.0"]
           emits:
             - { name: uptime, extract: { oid: "1.3.6.1.2.1.1.3.0" }, transform: { scale: 0.01 } }
             - { name: power-state, extract: { oid: "1.3.6.1.4.1.55520.1.1.1.0" } }
             - { name: video-input, extract: { oid: "1.3.6.1.4.1.55520.2.2.0" } }
+            # The signal on the selected input (#3175), at .2.5.0.
+            - { name: signal-state, extract: { oid: "1.3.6.1.4.1.55520.2.5.0" } }
   - id: polaris-amp-snmp
     label: Polaris Amp SNMP
     version: "1.0.0"

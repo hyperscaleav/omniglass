@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"strconv"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/sim/spec"
@@ -104,12 +105,77 @@ func TestSNMPServesTheBoreal6BranchAndTheIdentityArc(t *testing.T) {
 	for oid, want := range map[string]any{
 		"1.3.6.1.4.1.55520.6.1.0": "12480.5", "1.3.6.1.4.1.55520.6.2.0": "open", "1.3.6.1.4.1.55520.6.3.0": "hdmi1",
 		"1.3.6.1.4.1.55520.6.4.0": 36, "1.3.6.1.4.1.55520.5.1.0": "1.12.0", "1.3.6.1.2.1.1.1.0": "Beam 340",
+		// The rated life, the life left (37.6% of 20,000 hours, whole
+		// percent), the filter's hours since its last clean and whether a clean
+		// is due, and the signal on the selected input (#3175).
+		"1.3.6.1.4.1.55520.6.5.0": 20000, "1.3.6.1.4.1.55520.6.6.0": 38, "1.3.6.1.4.1.55520.6.7.0": "412.5",
+		"1.3.6.1.4.1.55520.6.8.0": "clean", "1.3.6.1.4.1.55520.6.9.0": "present",
 	} {
 		if o, ok := got[oid]; !ok || o.Get() != want {
 			t.Errorf("OID %s = %v (served %v), want %v", oid, o.Get(), ok, want)
 		}
 	}
-	if len(got) != 9 {
-		t.Errorf("serves %d OIDs, want 9", len(got))
+	if len(got) != 14 {
+		t.Errorf("serves %d OIDs, want 14", len(got))
+	}
+}
+
+// The faults a projector suffers inside itself (#3175), declared as data: a
+// lamp near the end of its rated life, a filter past its clean interval, and no
+// signal on an input, the selected one unless named. Each held, the projector
+// reads it on its own SNMP face; a healthy projector reads none of them.
+func TestTheProjectorsFaultsReadOnItsOwnFace(t *testing.T) {
+	oids := func(f *spectest.Fake) map[string]any {
+		out := map[string]any{}
+		for _, o := range surfaceOf(f).OIDs {
+			out[o.OID] = o.Get()
+		}
+		return out
+	}
+	faults := map[string]spec.Fault{}
+	for _, f := range Spec().Faults {
+		faults[f.Name] = f
+	}
+	plant := func(f *spectest.Fake, name, input string) {
+		t.Helper()
+		pins, err := faults[name].Resolve(input, f.Read)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range pins {
+			var v any = p.Value
+			if n, err := strconv.ParseFloat(p.Value, 64); err == nil {
+				v = n
+			}
+			_ = f.Write(p.Path, v)
+		}
+	}
+	const remaining, filter, signal = "1.3.6.1.4.1.55520.6.6.0", "1.3.6.1.4.1.55520.6.8.0", "1.3.6.1.4.1.55520.6.9.0"
+
+	lamp := spectest.NewFake(Spec(), "boreal-beam-340")
+	plant(lamp, "lamp-near-end", "")
+	if got := oids(lamp)[remaining]; got.(int) >= 10 {
+		t.Errorf("a lamp near its end has %v%% life left, want under 10", got)
+	}
+	dirty := spectest.NewFake(Spec(), "boreal-beam-340")
+	plant(dirty, "filter-due", "")
+	if got := oids(dirty)[filter]; got != "due" {
+		t.Errorf("a filter past its interval reads %v, want due", got)
+	}
+	dark := spectest.NewFake(Spec(), "boreal-beam-340")
+	plant(dark, "no-sync", "")
+	if got := oids(dark)[signal]; got != "absent" {
+		t.Errorf("no sync on the selected input reads %v, want absent", got)
+	}
+	// Named on the input the projector is not showing, it reads nothing until
+	// the projector switches to it.
+	other := spectest.NewFake(Spec(), "boreal-beam-340")
+	plant(other, "no-sync", "hdmi2")
+	if got := oids(other)[signal]; got != "present" {
+		t.Errorf("no sync on hdmi2 while showing hdmi1 reads %v, want present", got)
+	}
+	_ = other.Write(pathInput, "hdmi2")
+	if got := oids(other)[signal]; got != "absent" {
+		t.Errorf("switched to the input with no sync, it reads %v, want absent", got)
 	}
 }

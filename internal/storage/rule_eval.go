@@ -55,8 +55,9 @@ type ruleOwner struct {
 	// typeName is the component's type by name, "" when its product names
 	// none: the criteria's component.type (#957).
 	typeName string
-	// ports is the criteria's component.dependent_ports (#2895).
-	ports []string
+	// ctx is the criteria's component.dependent_ports (#2895) and the room
+	// it serves (#3175).
+	ctx ruleContext
 }
 
 // newRuleEvaluator loads the enabled rules reading any of keys; nil when no
@@ -139,9 +140,9 @@ func (e *ruleEvaluator) ownerFacts(ctx context.Context, tx pgx.Tx, componentID s
 	}
 	o := &ruleOwner{comp: Component{ID: componentID}}
 	var typeID *string
-	if err := tx.QueryRow(ctx, `select c.name, p.component_type_id::text, coalesce(ct.name, ''), `+dependentPortsSQL("c.id")+` from component c
+	if err := tx.QueryRow(ctx, `select c.name, p.component_type_id::text, coalesce(ct.name, ''), `+ruleContextSQL("c.id")+` from component c
 		left join product p on p.id = c.product_id left join component_type ct on ct.id = p.component_type_id
-		where c.id = $1::uuid`, componentID).Scan(&o.comp.Name, &typeID, &o.typeName, &o.ports); err != nil {
+		where c.id = $1::uuid`, componentID).Scan(append([]any{&o.comp.Name, &typeID, &o.typeName}, o.ctx.scan()...)...); err != nil {
 		return nil, fmt.Errorf("storage: rule owner %s: %w", componentID, err)
 	}
 	if typeID != nil {
@@ -1483,7 +1484,7 @@ type ruleCandidate struct {
 	pending   *string
 	// The component's name and type, which the criteria may read.
 	componentName, componentType string
-	componentPorts               []string
+	componentCtx                 ruleContext
 }
 
 // drifted reports whether the rule's state on the series disagrees with
@@ -1500,7 +1501,7 @@ func (p *PG) drifted(c ruleCandidate) bool {
 	action, rank := rules.Hold, -1
 	for _, ov := range c.observers {
 		a, err := p.decideSample(c.rule, rules.Sample{Value: ov.value, Key: c.rule.SampleKey, Instance: c.instance, Source: ov.source,
-			Component: rules.Component{Name: c.componentName, Type: c.componentType, DependentPorts: c.componentPorts}})
+			Component: c.componentCtx.component(c.componentName, c.componentType)})
 		if err != nil {
 			continue
 		}
@@ -1698,6 +1699,13 @@ func (p *PG) ReconcileEventRules(ctx context.Context, st *RuleReconcileState) er
 			}
 		}
 	}
+	if to.Property > from.Property {
+		room, err := p.roomTouched(ctx, from.Property, to.Property)
+		if err != nil {
+			return err
+		}
+		rejudge = append(rejudge, room...)
+	}
 	drifted, err = p.watched(ctx, drifted)
 	if err != nil {
 		return err
@@ -1724,6 +1732,70 @@ func (p *PG) ReconcileEventRules(ctx context.Context, st *RuleReconcileState) er
 	return nil
 }
 
+// roomTouched is the series a pass judges again because their component's
+// room changed (#3175, ADR-3175): a system took a booking or an occupancy
+// sample with an id in (from, to], which sends its members' series no sample
+// of their own, so every enabled rule whose criteria read the room is judged
+// again on each instance of its key on each slot-bound member of the system.
+// A sync lost before class then raises when the booking arrives and clears
+// when it lifts.
+func (p *PG) roomTouched(ctx context.Context, from, to int64) ([]ruleCandidate, error) {
+	rows, err := p.pool.Query(ctx, `select `+eventRuleCols+` from event_rule where enabled order by id`)
+	if err != nil {
+		return nil, fmt.Errorf("storage: rule reconcile room rules: %w", err)
+	}
+	all, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (EventRule, error) { return scanEventRule(r) })
+	if err != nil {
+		return nil, fmt.Errorf("storage: rule reconcile room rules: %w", err)
+	}
+	var reading []EventRule
+	for _, r := range all {
+		if j, err := p.judges.judge(r); err == nil && j.ReadsRoom() {
+			reading = append(reading, r)
+		}
+	}
+	if len(reading) == 0 {
+		return nil, nil
+	}
+	rows, err = p.pool.Query(ctx, `select distinct ra.component_id::text
+		from (select distinct p.system_id from property p
+			where p.id > $1 and p.id <= $2 and p.system_id is not null
+			and p.property_type_id in (select id from property_type_in_effect() property_type where name = any($3))) sy
+		join system s on s.id = sy.system_id
+		join system_slot_assignment ra on ra.system_id = s.id
+		join system_slot r on r.id = ra.slot_id and `+slotOfSystemSQL("r", "s")+`
+		order by 1`, from, to, []string{RoomBookingKey, RoomOccupancyKey})
+	if err != nil {
+		return nil, fmt.Errorf("storage: rule reconcile room members: %w", err)
+	}
+	members, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || len(members) == 0 {
+		return nil, err
+	}
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("storage: begin rule reconcile room series: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var out []ruleCandidate
+	for _, r := range reading {
+		for _, comp := range members {
+			series, err := p.newestSamplesOfComponent(ctx, tx, r.SampleLane, r.SampleKey, comp)
+			if err != nil {
+				return nil, err
+			}
+			seen := map[string]bool{}
+			for _, s := range series {
+				if !seen[s.instance] {
+					seen[s.instance] = true
+					out = append(out, ruleCandidate{rule: r, component: comp, instance: s.instance})
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
 // ruleMarksSQL reads a pass's upper marks ($1 the metric lane's lower one):
 // the newest committed sample id on each lane.
 const ruleMarksSQL = `select coalesce((select max(id) from property), 0),
@@ -1743,7 +1815,8 @@ func ruleCandidates(ctx context.Context, q querier, lane rules.Lane, from, to in
 	for rows.Next() {
 		var c ruleCandidate
 		var raw []byte
-		r, err := scanEventRuleTrailing(rows, &c.component, &c.instance, &raw, &c.inForce, &c.pending, &c.componentName, &c.componentType, &c.componentPorts)
+		r, err := scanEventRuleTrailing(rows, append([]any{&c.component, &c.instance, &raw, &c.inForce, &c.pending, &c.componentName, &c.componentType},
+			c.componentCtx.scan()...)...)
 		if err != nil {
 			return nil, err
 		}
@@ -1787,7 +1860,7 @@ func ruleCandidatesSQL(lane rules.Lane, days string) string {
 				and c.instance = tc.instance)
 			or exists (select 1 from alarm a where a.component_id = tc.component_id and a.cleared_at is null
 				and %[5]s)),
-			st.pending, comp.name, coalesce(ct.name, ''), `+dependentPortsSQL("comp.id")+`
+			st.pending, comp.name, coalesce(ct.name, ''), `+ruleContextSQL("comp.id")+`
 		from touched tc
 		join component comp on comp.id = tc.component_id
 		left join product pr on pr.id = comp.product_id

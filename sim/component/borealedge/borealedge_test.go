@@ -220,3 +220,41 @@ func TestRoutesOfferThePanelsPowerAndInputs(t *testing.T) {
 		t.Fatalf("quick sets = %v", sets)
 	}
 }
+
+// A display reports the signal on its selected input over SNMP at .2.5.0
+// (#3175): present while the source cabled to it sends, and the no-sync fault,
+// on the selected input unless one is named, takes it away.
+func TestTheSelectedInputsSignalAndTheNoSyncFault(t *testing.T) {
+	read := func(f *spectest.Fake) any {
+		for _, o := range surfaceOf(f).OIDs {
+			if o.OID == "1.3.6.1.4.1.55520.2.5.0" {
+				return o.Get()
+			}
+		}
+		return nil
+	}
+	f := spectest.NewFake(Spec(), "boreal-edge-86")
+	if got := read(f); got != "present" {
+		t.Fatalf("hdmi1 at rest reads %v, want present", got)
+	}
+	var noSync spec.Fault
+	for _, x := range Spec().Faults {
+		if x.Name == "no-sync" {
+			noSync = x
+		}
+	}
+	pins, err := noSync.Resolve("", f.Read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range pins {
+		_ = f.Write(p.Path, p.Value)
+	}
+	if got := read(f); got != "absent" {
+		t.Errorf("no sync on the selected input reads %v, want absent", got)
+	}
+	_ = f.Write(pathInput, "dp1")
+	if got := read(f); got != "absent" {
+		t.Errorf("dp1, with nothing cabled to it, reads %v, want absent", got)
+	}
+}

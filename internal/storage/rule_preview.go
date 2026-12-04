@@ -80,7 +80,7 @@ type RulePreview struct {
 // previewCandidate is a component the candidate selects, in scope.
 type previewCandidate struct {
 	id, name, typeName string
-	ports              []string
+	ctx                ruleContext
 }
 
 // previewSample is one sample a preview judges: id its arrival order, unless
@@ -185,7 +185,7 @@ func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible
 	for _, k := range all {
 		c := byID[k.component]
 		sample := func(v any) rules.Sample {
-			return rules.Sample{Value: v, Key: r.SampleKey, Instance: k.instance, Component: rules.Component{Name: c.name, Type: c.typeName, DependentPorts: c.ports}}
+			return rules.Sample{Value: v, Key: r.SampleKey, Instance: k.instance, Component: c.ctx.component(c.name, c.typeName)}
 		}
 		decide := func(v any) rules.Action {
 			a, err := judge.Decide(sample(v))
@@ -329,7 +329,7 @@ func previewCandidates(ctx context.Context, q querier, sel EventRuleSelector, id
 		with = f.With + ", " + sub + " "
 	}
 	everyone := len(sel.Components) == 0 && len(sel.ComponentTypes) == 0
-	rows, err := q.Query(ctx, with+`select c.id::text, c.name, coalesce(ct.name, ''), `+dependentPortsSQL("c.id")+`
+	rows, err := q.Query(ctx, with+`select c.id::text, c.name, coalesce(ct.name, ''), `+ruleContextSQL("c.id")+`
 		from component c left join product pr on pr.id = c.product_id left join component_type ct on ct.id = pr.component_type_id
 		where `+f.Pred("c.id")+` and ($1 or c.id = any($3::uuid[]) or pr.component_type_id in (select id from sub))
 		order by c.id`, append([]any{everyone, sel.ComponentTypes, ids}, f.Args...)...)
@@ -340,7 +340,7 @@ func previewCandidates(ctx context.Context, q querier, sel EventRuleSelector, id
 	var out []previewCandidate
 	for rows.Next() {
 		var c previewCandidate
-		if err := rows.Scan(&c.id, &c.name, &c.typeName, &c.ports); err != nil {
+		if err := rows.Scan(append([]any{&c.id, &c.name, &c.typeName}, c.ctx.scan()...)...); err != nil {
 			return nil, err
 		}
 		out = append(out, c)

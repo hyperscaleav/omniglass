@@ -169,7 +169,7 @@ func (f *Family) nativeOIDs() map[string]string {
 }
 
 func (f *Family) Handlers() Handlers {
-	return Handlers{HTTP: f.s.HTTP, Commands: f.s.Commands, Animate: f.s.Animate, Surface: f.s.Surface, Ticks: f.s.Ticks, Push: f.s.Push, Outlets: f.s.Outlets}
+	return Handlers{HTTP: f.s.HTTP, Commands: f.s.Commands, Animate: f.s.Animate, Surface: f.s.Surface, Ticks: f.s.Ticks, Push: f.s.Push, Outlets: f.s.Outlets, Faults: f.s.Faults}
 }
 
 // Products lists the products the family simulates, its model rows in order.

@@ -18,7 +18,19 @@ type Component struct {
 	// DependentPorts is what a switch's port rule reads (#2895): the ports
 	// a dependent is declared on, so a port nothing uses raises nothing.
 	DependentPorts []string `expr:"dependent_ports" doc:"The component's ports that a declared path dependency names (a switch port a codec is plugged into), sorted; empty when none. instance in component.dependent_ports judges only the ports something depends on"`
+	// RoomBooking and RoomOccupancy are the room the component serves (#3175):
+	// the systems it is a slot-bound member of, so a rule judges a sample only
+	// while the room is in use. Shared gear in several systems reads booked
+	// (occupied) when any of them does (ADR-3175).
+	RoomBooking   string `expr:"room_booking" doc:"Whether the room the component serves is booked now: booked when any system it is a slot-bound member of reads booking-state booked, free when they report and none is, empty when none reports a booking. A rule reading it is judged again when the room's booking changes"`
+	RoomOccupancy string `expr:"room_occupancy" doc:"Whether the room the component serves reads occupied: occupied when any system it is a slot-bound member of reads occupancy-state occupied, vacant when they report and none is, empty when none reports an occupancy. A rule reading it is judged again when the room's occupancy changes"`
 }
+
+// The component's room fields, as the criteria name them.
+const (
+	roomBookingField   = "room_booking"
+	roomOccupancyField = "room_occupancy"
+)
 
 // MetricInput is the criteria site's prepared input on the metric lane.
 type MetricInput struct {
@@ -219,6 +231,19 @@ func (j *Judge) ReadsWindow() bool { return j.reads(windowBinding) }
 // ReadsAge reports whether either criterion reads the series' age, so a
 // store reads one only for a rule that asks for it.
 func (j *Judge) ReadsAge() bool { return j.reads(ageBinding) }
+
+// ReadsRoom reports whether either criterion reads the room the component
+// serves (component.room_booking or component.room_occupancy), so a store
+// judges its series again when the room's booking or occupancy changes,
+// which sends the series no sample of its own (#3175).
+func (j *Judge) ReadsRoom() bool {
+	for _, f := range []string{roomBookingField, roomOccupancyField} {
+		if j.fireProg.ReadsMember("component", f) || (j.clearProg != nil && j.clearProg.ReadsMember("component", f)) {
+			return true
+		}
+	}
+	return false
+}
 
 func (j *Judge) reads(binding string) bool {
 	return j.fireProg.Reads(binding) || (j.clearProg != nil && j.clearProg.Reads(binding))
