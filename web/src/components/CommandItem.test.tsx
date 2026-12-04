@@ -57,7 +57,7 @@ const settledReply = command({
 });
 
 const catalog: CommandTypeRow[] = [
-  { name: "set-volume", label: "Set Volume", settle_window_seconds: 15, target_metric_type: "volume", official: true },
+  { name: "set-volume", label: "Set Volume", settle_window_seconds: 15, target_metric_type: "volume", namespace: "builtin", official: true },
   {
     name: "set-outlet",
     label: "Set Outlet",
@@ -66,7 +66,7 @@ const catalog: CommandTypeRow[] = [
     value_param: "state",
     instance_param: "outlet",
     value_map: { reboot: { intended: "on", through: "off", settle_after_seconds: 10 } },
-    official: true,
+    namespace: "builtin", official: true,
   },
 ];
 

@@ -130,7 +130,7 @@ describe("an observed property's origin", () => {
 describe("driverIntervals", () => {
   it("reads each emitted key's fastest poll from the drivers this component runs", () => {
     const d = (name: string, polls: { every: string; emits: string[] }[]): Driver => ({
-      id: name, name, label: name, official: true,
+      id: name, name, label: name, namespace: "builtin", official: true,
       spec: { version: 1, transport: "snmp", polls: polls.map((p, i) => ({ name: `p${i}`, schedule: { every: p.every }, request: {}, emits: p.emits.map((n) => ({ name: n })) })) },
     });
     const m = driverIntervals([d("sw", [{ every: "30s", emits: ["cpu", "link-state[ge1]"] }, { every: "10s", emits: ["cpu"] }]), d("other", [{ every: "1s", emits: ["cpu"] }])], ["sw"]);
