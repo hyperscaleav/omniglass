@@ -10,9 +10,9 @@ These are the terms the rest of the docs use, in the order data moves through Om
 ## Your fleet
 
 - A **component** is one thing you manage: a display, a codec, a DSP, a switch, an app or a cloud service.
-- A **system** is a group of components that does one job together, such as a meeting room or a lecture hall. Health is reported for the whole system, because that is what your users feel.
-- A **standard** is a repeatable design for a kind of system: for example, every medium meeting room has one display, one video bar and two microphones. It lists a **slot** for each part, how many components each slot needs, and what happens to the system's health if a slot falls short.
-- A **location** is where systems and components live, in a tree as deep as you need. You define the kinds of location you use, such as site, building and room.
+- A **system** is a group of components that does one job together, such as an auditorium's sound system, a video conferencing system or a building's access control. Health is reported for the whole system, because that is what your users feel.
+- A **standard** is a repeatable design for a kind of system: for example, every small video conferencing system has one display, one video bar and two microphones. It lists a **slot** for each part, how many components each slot needs, and what happens to the system's health if a slot falls short.
+- A **location** is where systems and components live, in a tree as deep as you need. You define the kinds of location you use, such as region, site and building.
 
 More in [Locations, systems and components](/concepts/fleet/core-entities/).
 
@@ -30,7 +30,7 @@ See [how collection works](/concepts/collection/).
 
 ## Health, rules and alarms
 
-- An **event rule** watches values and fires when its conditions are met, such as a device that stops answering. A **calc rule** computes a new value from others, such as an average across a room.
+- An **event rule** watches values and fires when its conditions are met, such as a device that stops answering. A **calc rule** computes a new value from others, such as an average across a system.
 - When an event rule with a severity fires, it raises an **alarm** on the component: a record that something is wrong, which stays open until the condition clears.
 - A component's **health** comes from its open alarms: a High or Disaster alarm puts it in **outage**, a Warning or Average alarm makes it **degraded**, and an Info alarm has no effect.
 - A system's health comes from its slots. A component in outage no longer counts toward its slot. When a slot has fewer working components than it needs, the system takes that slot's impact: outage or degraded. A slot that was never filled makes the system **incomplete**, which means it is not finished, not that it is broken.
