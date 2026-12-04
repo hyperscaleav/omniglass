@@ -19,14 +19,14 @@ Most monitoring tools were built for servers. Integrated systems differ in three
 - **There is no common interface.** Each vendor, and often each product, has its own protocol and its own names for the same reading. A driver for each product turns its readings into common signals, so a display from one vendor reads like a display from another.
 - **What matters is the system, and you have many.** Omniglass groups devices into systems, such as an auditorium's AV system, a building's PA system or a hospital's nurse call system, and shows the health of each system and of each location they are in.
 
-A system's design says which devices it needs. Losing a required device is an outage. Losing a redundant one, such as a backup microphone, leaves the system degraded but working:
+A system's design says what losing each device means. Losing the main display is an outage. Losing a backup microphone the design marks as less critical leaves the system degraded: the people using it notice nothing, but you can see it needs attention:
 
 ```d2
 direction: up
 classes: { node: { style.border-radius: 8 }; warn: { style: { border-radius: 8; bold: true } }; down: { style: { border-radius: 8; bold: true } } }
 c1: "Display: up" { class: node }
 c2: "Video bar: up" { class: node }
-c3: "Backup mic: down\n(redundant)" { class: down }
+c3: "Backup mic: down\n(less critical)" { class: down }
 system: "Conference room AV system\ndegraded" { class: warn }
 floor: "Floor 3\ndegraded" { class: warn }
 c1 -> system

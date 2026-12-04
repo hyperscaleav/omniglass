@@ -1,12 +1,14 @@
 ---
 title: Overview
-description: "How health is decided, and how alarms and actions raise, clear and notify."
+description: "How Omniglass turns a problem on one device into an alarm, the health of each system and location, and a response."
 sidebar:
   order: 200
 ---
 
 import GroupPages from '../../../../components/GroupPages.astro';
 
-An alarm says something is wrong on a component. Health rolls alarms up through the systems and locations a component serves, and an action tells people and tools.
+When a device fails, you need to know two things: what it means for the people using the system, and whether someone is dealing with it. An alarm records that something is wrong on one component. Health turns open alarms into what each system and location is right now: healthy, incomplete, degraded or in outage. An action rule decides what Omniglass does when an alarm opens or clears: send notifications, issue commands, or both.
 
 <GroupPages />
+
+Start with [Health](/concepts/health-and-alarms/health/), which shows why one failed device can take a system down while another leaves it working.

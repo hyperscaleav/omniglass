@@ -1,329 +1,43 @@
 ---
 title: Commands
-description: "How commands are built: the command type catalog, the issue that records want and told in one transaction, actuation over each outpost's queue, settlement against what the device reports, and the command read."
+description: "A command tells a component to do something, such as switch input or reboot, and Omniglass checks the device actually did it."
 sidebar:
   order: 303
 ---
 
-import SchemaTable from '../../../../components/SchemaTable.astro';
+Sending a device an instruction is the easy part. Knowing it worked is harder: a display can accept "switch to input 2" and do nothing, or take twenty seconds to get there. A **command** is an instruction to a component together with what came of it. Omniglass records what it told the device, then checks that against what the device reports next.
 
-A **command** is one instruction sent to a component and its outcome: the "do" beside a
-[metric or property](/concepts/telemetry/properties/) ("know") and an [event](/concepts/telemetry/events/)
-("happen"). It records what a component was **told**, and settles against what the component then
-reports. To issue and read commands, see [commands](/user-guide/daily-work/commands/); to manage the catalog, see
-[command types](/admin-guide/catalog/commands/).
+## Command types
 
-## The command_type catalog
+The catalog lists what a component can be told to do, such as set its input, power, volume or mute, switch a PDU outlet, or reboot. Each type says which settings it takes, and a command with the wrong settings is refused before anything is sent. Values use the same units as the [metric or property](/concepts/telemetry/properties/) the command sets, so a volume is a fraction from 0 to 1, and the driver converts it for the device. Admins manage types on the [Command types](/admin-guide/catalog/commands/) page.
 
-A **command type** is something a component can be told to do. It sits beside the sample and event
-catalogs on the same shipped-and-local pattern (`/command-types`, gated by `command_type:*`), and
-carries what the abstract signal does not:
+## Sending a command
 
-- **`params_schema`**: the JSON Schema an issue's params must satisfy; a violation is a 422 before
-  anything is recorded.
-- **The target**: a **settleable** command names the value it sets in exactly one lane,
-  `target_property_type_id` (`set-input` sets `video-input`) **or** `target_metric_type_id` (a
-  volume), never both. A command with no target is **fire-and-forget** (`reboot`): its outpost's
-  execution report decides it.
-- **`settle_window_seconds`**: how long the device takes to act (a projector warms up in twenty
-  seconds), so a difference from the reported value is not called a failure before then. At least 0.
-- **The disruption**: a **disruptive** type takes its device down. It carries a `quiet_seconds`, during
-  which nothing runs against a held endpoint, and a `hold_seconds` backstop after which a held
-  endpoint reopens anyway, counted as `hold-expiry-count`
-  ([ADR-1651](/developer/architecture/decisions/adr-1651/)).
-  `reboot` is seeded disruptive (quiet 15 s, hold 300 s); a CHECK refuses a quiet or hold on a type
-  that is not.
-- **`power_outlet_param`**: marks a power command, naming the param that carries the outlet. The
-  seeded `set-outlet` is disruptive and power-marked, holding only when it cuts the outlet
-  (`disruptive_when`, below: off or reboot); it requires `outlet` as a whole number from 1 (no fixed
-  upper bound: the outlet table's rows say which a PDU has, below) and a state of on, off or reboot. **BREAKING (#2891):** it replaced `outlet-off` and `outlet-on`, which are no longer shipped; a
-  one-time migration rewrote every command an install issued of either to `set-outlet` with the
-  state it switched to, its history kept and the rewrite audited, then deleted the two types,
-  except where an operator's own driver still binds one, which keeps it and its commands.
-- **`instance_param`**: names the param that carries the
-  [instance](/concepts/telemetry/properties/#the-instance-dimension-many-values-of-one-name-on-one-owner)
-  a command acts on, for a command that sets one value of many on its component (a PDU's outlet)
-  ([ADR-2877](/developer/architecture/decisions/adr-2877/)).
-  It must be a param the `params_schema` declares and requires, typed a string or an integer; the
-  create, the patch (on the merged row, so a schema patch that drops the param is refused too) and
-  the seed refuse anything else (422). The seeded `set-outlet` names `outlet`. **At issue the
-  instance is checked against the table's rows, not a fixed range** (the architect's ruling of
-  2026-11-30 on #2910): when a table read of the component emits the command's target, the instance
-  must name a row that table holds, live or missing (a missing outlet is the one to switch back on);
-  an unknown row, or one ended, is refused (422, naming the target and the rows the table holds, the
-  first 20 then how many more), and a later read that sees an ended row revives it. Before any
-  complete read of the table has landed the rows are unknown, so nothing is refused; a target no
-  table read emits (a static instance, a pushed one) is not checked. The console's issue form offers
-  the instance as those rows, live then missing (marked), named by the table's row noun.
-- **`disruptive_when`**: makes a disruptive type hold only for some issues (#2891),
-  `{"param": <name>, "in": [<values>]}`: a delivery holds when the issue's param is one of the
-  values, compared as JSON values. The param must be one the `params_schema` declares and requires,
-  each value one that param's own schema allows, and the type disruptive; a disruptive type without
-  one holds on every issue, as `reboot` does.
-- **`value_param`** and **`intended_value`**: where the intended value comes from when it is not the
-  issue's body (below).
+A person sends a command from the console, the CLI or the API, and an [AI agent](/developer/integration/agents/) can send one too. Either needs permission to issue commands on that component, which can be limited to part of the fleet: someone granted commands at one location can command only the components there. To turn off outlet 2 on a PDU:
 
 ```bash
 omniglass component command issue power-1 --command-type set-outlet --params '{"outlet": 2, "state": "off"}'
 ```
 
-A command intends its value in the canonical unit (`set-volume` intends a ratio, `0.41`), and the
-driver's command binding scales it to the device's own range on the way out.
+Add `--wait` to wait for the outcome, for up to two minutes. The command goes to the [outpost](/concepts/collection/outposts/) that reaches the device, which runs it through the product's driver and reports back the device's reply. [Commands](/user-guide/daily-work/commands/) in the User Guide shows how to send one from the console.
 
-### The hold set follows dependency edges
+## Did it work?
 
-A disruptive delivery carries a **hold set**: the endpoints the command takes down. The outpost
-closes each one's [gate](/concepts/collection/outposts/#implicit-reachability) with reason `disrupted`
-before it sends. The server computes the set with one pure function over the
-[dependency edges](/concepts/fleet/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits):
+Most commands set one value: setting the input sets the component's video input property. Omniglass records the value it expects, then watches for it, either in the device's reply or in the next reading, depending on the driver. Each type has a settle window: how long the device may take before a difference counts. Each command ends in one of these outcomes, and each writes an [event](/concepts/telemetry/events/):
 
-- **A reboot** holds the target's in-band endpoints and those of every component it **hosts**,
-  transitively. An **out-of-band** endpoint (a BMC, a management port) answers through a reboot, so
-  its gate stays open.
-- **A power command** holds every endpoint of each component fed from that outlet, out-of-band ones
-  included, and the in-band endpoints of what those host. The PDU's own endpoints stay open.
-- **Containment holds nothing**: a child is not held because its parent rebooted, and a `path`
-  dependent is held by the `upstream` gate reason, not by the disruption.
+- **settled**: the device reported the expected value in time.
+- **failed**: the device reported an error, or a different value.
+- **timed out**: the window closed with no word from the device.
 
-After quiet, each endpoint reopens on its own first up reading that began after quiet. The walk keeps
-a visited set, so a cycle cannot loop it. In the lab a simulated outlet really darkens what it feeds
-until its boot is done ([simulation](/concepts/collection/simulation/#an-outlet-powers-what-it-feeds)), so a
-fed component's hold outlasts the outlet's cycle by its boot. Its reachability alarm waits out the same
-hold: the probe's downs through the boot land, and the reachability rule fires on them only if the hold
-ends with the endpoint still down
-([alarms and actions](/concepts/health-and-alarms/alarms-actions/#judged-as-samples-land)).
+A command with no value to check, such as a reboot, settles when the outpost reports it ran, and fails if the outpost reports an error. Reading a command shows what was asked for, each step from issued to settled, which outpost and driver carried it, the device's reply and who sent it. Any secrets in the reply are masked before it is stored.
 
-Only endpoints served by the delivering outpost are sent.
+## Commands that take a device down
 
-## Issuing a command composes the whole model
-
-`POST /components/{name}/commands:issue`, gated by `command:issue`, writes three things in one
-transaction:
-
-1. the **`command`** row: owner, type, params, actor, `status = 'issued'`;
-2. a **caused event**, `command-issued`, on the component's timeline. Its writer class is
-   `command-lifecycle`, so nothing but a command writes one
-   ([writer class](/concepts/telemetry/properties/#who-writes-a-key-the-writer-class));
-3. for a settleable command, an **intended** row in the target lane naming the command as its
-   lineage: the **told** of want, told, is.
-
-All three sit at the command's **instance**. A type with an `instance_param` takes it from that
-param alone, as the series names it (outlet `3` is instance `3`), so `set-outlet` for outlet 3 is
-recorded at instance `3`; an issue that also sends `instance` is refused (422) saying where the
-instance goes, since the param is the one way to name it. Any other type takes the issue's
-`instance`, empty for the component's own value.
-
-**The intended value has one source** (#2891). By default it is the issue's `value`. A type
-naming a `value_param` takes it from that param (a switch's on or off), and a type carrying an
-`intended_value` opens that one value on every issue (a fixed command, `lamp-off` intending
-`off`). An issue sending `value` to either is refused (422) saying where the value comes from. The
-two are exclusive, each needs a target, and each is held to the target's schema at every write
-(the create, the seed, and the patch on the merged row): a value param enumerates its values, each
-one the target accepts (or, on a target with no validation, is typed as its data type), and a
-fixed value is one the target accepts, so an issue can never intend a value its target refuses.
-
-The fence is the **issue scope**, not the read scope:
-a user with a wide component read and a room-scoped command grant commands that room and no more. A
-component outside the caller's read scope is a non-disclosing 404; one it can see but not command is
-a 403 ([the three-way split](/concepts/access/identity-access/#the-three-way-status-split)).
-
-**An issue may wait.** With `wait`, the issue holds until the command is terminal or `wait_timeout`
-(1 to 120 s, 30 by default) passes, and answers with the command as it stands. At most 64 waits run
-per server and 4 per user; a wait past either is a 429 refused before anything is issued.
-
-Commands are issued by an operator or an agent.
-
-## Actuation: the wire to the device
-
-The issue records; the wire actuates
-([ADR-0136](/developer/architecture/decisions/adr-0136/)):
-
-- **A per-outpost pull.** An outpost asks `og.v1.command.<outpost>` (request-reply) and receives the
-  commands still `issued` on components that carry an endpoint it serves, whose driver **binds** the
-  command's type. A command no driver binds is never delivered. Exactly one actuating endpoint is
-  chosen per command, so it reaches one outpost. The pull reads only its own components' commands,
-  through an index holding only deliverable rows.
-- **Rendered at dispatch.** The server resolves the binding's request template at delivery:
-  `${value}` is the intended value, `${arg.key}` an issue param. A substituted value carrying a
-  control character is refused, so an operator's value can never smuggle a second line onto the
-  device. The outpost receives a finished instruction, never a template; a binding that cannot
-  render is recorded terminal in `exec_error`.
-- **At-least-once, idempotent.** Each take stamps `dispatched_at`, the first `first_dispatched_at`,
-  and counts `delivery_count`. A take whose report never lands is redelivered after 30 s of silence,
-  and after ten minutes is no longer delivered. The outpost remembers each command's outcome by id,
-  so a redelivery repeats the **report**, never the actuation.
-- **The report is confined.** The outpost reports on `og.v1.commandstatus.<outpost>` with the
-  device's reply; `executed_at` stamps once, and only from the outpost serving the dispatched
-  endpoint. A report from any other outpost is rejected and logged.
-
-An outpost pulls its queue once a heartbeat, so a settle window shorter than the heartbeat can
-time a command out before any outpost takes it.
-
-### Queue health: each outpost's command queue, measured
-
-Every outpost's command queue reports as platform metrics on the outpost's
-[platform component](/developer/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself):
-
-- `command-dispatch-latency` (issue to first take) and `command-execution-latency` (first take to
-  report), one sample per command, written in the transaction of the stamp they derive from;
-- every 15 s, from one fleet-wide statement sharing the pull's candidate resolution:
-  `command-pending-count` and `command-pending-age`, `command-stuck-count`, and per window
-  `command-redelivery-count` and `command-expired-count` (instance `undelivered` or `unexecuted`);
-- from the outpost, `command-pull-failure-count`, the pulls that got no usable answer.
-
-Each is a count or a delay, 0 when healthy, and the loss ratios derive from them. Expiry keys on
-`executed_at` and age, not status, so a fire-and-forget command no outpost took counts as expired.
-
-## Settlement: the settlement is computed, the outcome is recorded
-
-A command's effect is a pure function of the intended value, the observation and the window:
-
-- **none**: nothing was told (fire-and-forget); the recorded status carries the outcome.
-- **settled**: an observation at or after the intent matches it, as soon as one arrives.
-- **pending**: within the window, no match yet.
-- **failed**: past the window, the latest observation does not match, or there is none.
-
-The window bounds how long a command waits for its evidence, not when it may settle
-([ADR-0141](/developer/architecture/decisions/adr-0141/)).
-**Where the evidence comes from is the driver's to declare**, per binding:
-
-- `settle: { from: response, extract: { regex: ... } }`: the reply carries the new value
-  (`SET INPUT hdmi3` answers `INPUT hdmi3`). The server settles or fails on it, and for a property
-  target records the value as an observation, unless the device has already reported a newer one
-  ([ADR-1606](/developer/architecture/decisions/adr-1606/)).
-- `settle: { from: response, success: { regex: ... } }`: the reply only confirms (`OK`).
-- `settle: { from: observe }`, the default: the next observation of the target decides.
-
-An execution error fails a response-settled command at once, and a sweep every few seconds judges
-each command whose window has passed, so one nothing settles reaches `timed-out` on its own.
-
-**Which observation judges it** follows its
-[instance](/concepts/telemetry/properties/#the-instance-dimension-many-values-of-one-name-on-one-owner): a
-named instance is judged on that instance's observed series from whichever endpoint observes it, so
-a command switched over one endpoint settles on the instance another reads (the PDU switches an
-outlet over http and reads it over snmp). Only a live instance counts
-([ADR-2877](/developer/architecture/decisions/adr-2877/)
-point 6): a command on a table row a complete read no longer sees is still issued and delivered,
-but the row's last reading is not evidence, so it settles only when the row returns and agrees.
-Past its window (at once for a zero window) it times out, its reason naming the instance and since
-when it is missing ("instance 3 missing since 2026-11-29 14:02 UTC"), or when it ended. One with no
-instance on what the endpoint carrying it
-observes of the component's own value (the empty instance, that endpoint its `source`, #2885), where
-its reply is recorded too; one no endpoint can carry on every live instance of its target, settled
-when any agrees. A command
-still queued when its window closes is a timeout that says where it stopped, never a failure.
-
-**The PDU's outlet settles on its walk** (#2891): `set-outlet {"outlet": 3, "state": "off"}` intends
-`off` at `outlet-state[3]` and is switched over the PDU's http API, and it settles when the PDU's snmp
-walk next reads outlet 3 off; on an outlet the walk no longer finds it times out naming it.
-
-**A settle delay and a through value** (#2891, the architect's rulings of 2026-11-29). A type's
-`settle_after_seconds` (below its window) counts an observation only once a **complete table read
-confirms** the instance at or after issue plus the delay: a property is stored only when it changes,
-so the row of a value that held is not rewritten, and the table's last complete read
-(`table_instance.last_observed_at`, stamped on arrival by the database clock the issue time comes
-from) is what says it still held. So a delay is refused on a target no driver reads as a table (an
-snmp walk or a records poll with no identity); on any other key settlement is as it was. A
-`value_map` maps a value param's value to the value it intends, one it must be observed **passing
-through** since issue, and its own delay: `set-outlet`'s `reboot` intends `on` through `off`, a 10 s
-delay past the PDU's 5 s cycle. Such a command settles only when its value matches, the instance was
-confirmed after the delay and the through value was seen; it never settles on a reading from before
-it, and past its window it times out naming what was missing (`no "off" observed since issue, so the
-cycle it passes through was not seen`).
-
-**A settle watch reads fast while a command is unsettled** (#2891). A delivered command with a target
-and a window carries a watch: each poll that emits its target on the component's endpoints on the
-delivering outpost, which the outpost reads every second (never faster than the poll's
-`min_interval`) beside its own cadence until the command's window closes, then the poll returns to
-its schedule. One watch reads a poll however many commands ask for it, the later end and the faster
-interval holding, and a watch read and a scheduled one never fall at one instant: a slot that comes
-while a watch read runs is read the moment it ends, never skipped for it, and a poll its gate holds
-waits for the gate as it would with no watch. The window is delivered as the time left when the server
-answers the pull, never a timestamp, so the outpost counts it on its own clock and a clock that is minutes
-away from the server's neither ends the watch before it starts nor lets it run past its window (#2912). An emit carrying a static instance (`key[x]`) is
-watched as its key. Its reads are
-complete reads like any other, landing through the same batch, so the shipped 30 s walk sees a 5 s
-reboot's off and settles it within seconds. The outpost learns nothing of settlement, so a watch
-reads to its window's end. A delay needs an `instance_param` (a complete read confirms one row),
-only a read of a table that emits the target confirms it (not another table's row of the same
-name), the through value counts when its row was written after the command's intended row (the
-database's order, not the observer's clock) or is the value the instance held at issue (a reboot of
-an outlet already off writes no new off, a property being stored only when it changes), and a driver edit or delete that would leave a custom
-type's delayed target read by no table is refused naming the type.
-
-**A zero window is terminal by construction**, never consulting a timestamp, and the comparison reads
-one clock, the database's.
-
-Beside the computed settlement the row **records its lifecycle**: `status` is `issued` until a
-terminal `settled`, `failed` or `timed-out`, and a CHECK ties it to `settled_at`. Each terminal status
-writes a `command-settled`, `command-failed` or `command-timed-out` event on the component's timeline
-in the same transaction, linked as `settled_event_id`.
-
-## Reading a command: from issue to settlement
-
-`GET /components/{name}/commands/{id}` reads one command whole; `GET /components/{name}/commands`
-lists them newest first, narrowed by `status`, `since`, `until` and `limit`. Both need
-`command:read`, on the same three-way split as the issue. Each command carries:
-
-- **what it was told**: the type, params, intended value and target;
-- **its timeline**: `issued_at`, `delivered_at`, `executed_at`, `settled_at`, and its delivery
-  history (`first_delivered_at`, `delivery_count`);
-- **where it is now** (`phase`, derived on read): `queued`, `delivered`, `awaiting-reply`,
-  `awaiting-observation`, or its terminal status, with the `deadline` its window closes at;
-- **how it settles** (`settle_mode`) and **what carried it**: endpoint, outpost and driver;
-- **the evidence and the why**: the `reply`, the observation that decided it, `settled_by`
-  (reply, observation or window), the execution error, and a `reason` in words;
-- **who issued it**, by name and uuid.
-
-**The reply is masked before it is stored**
-([ADR-1155](/developer/architecture/decisions/adr-1155/)).
-A reply comes from a device the operator does not control, so the report's reply and error are masked
-of the dispatched endpoint's secret fields in the forms a device commonly echoes them (raw, url-,
-JSON-, html- and base64-encoded) and of anything the text labels a credential, then capped at 4 KiB.
-The masking (`internal/redact`) fails closed: a server that cannot read the endpoint's secrets keeps
-neither reply nor error.
-
-## Storage
-
-<SchemaTable
-  table="command_type"
-  notes={{
-    params_schema: 'The JSON Schema an issue&#39;s params must satisfy',
-    settle_window_seconds: 'How long settlement waits for agreeing evidence',
-    target_property_type_id: 'One arm of the target: the property it sets',
-    target_metric_type_id: 'The other arm: the metric it sets; never both',
-    disruptive: 'Whether it takes its device down, closing its hold set&#39;s gates',
-    quiet_seconds: 'Nothing runs against a held endpoint for this long',
-    hold_seconds: 'The backstop: a held endpoint with no up reading by then reopens',
-    power_outlet_param: 'The param naming the outlet, on a power command',
-    instance_param: 'The param naming the instance the command acts on',
-    value_param: 'The param carrying the intended value, when the body does not',
-    intended_value: 'The one value every issue intends, on a fixed command',
-    disruptive_when: 'The param values a disruptive type holds for; null holds on every issue',
-    settle_after_seconds: 'Seconds after issue a complete table read must confirm the value; table-read targets only',
-    value_map: 'A value param value to its intended value, a value it passes through, and its own delay',
-  }}
-/>
-
-<SchemaTable
-  table="command"
-  notes={{
-    command_type_id: 'What the component was told to do',
-    params: 'The issue&#39;s arguments, validated against the type&#39;s schema',
-    actor: 'Who told it',
-    status: 'issued until a terminal settled, failed or timed-out',
-    settled_at: 'The terminal moment; null exactly while issued',
-    caused_event_id: 'The command-issued event',
-    dispatched_endpoint_id: 'The endpoint chosen to actuate over; anchors the report&#39;s confinement',
-    reply: 'The device&#39;s answer, masked and capped',
-    settled_by: 'What decided it: reply, observation or window',
-    settled_event_id: 'The event its terminal status wrote',
-  }}
-/>
+Rebooting a device, or turning off the outlet that powers it, takes things offline on purpose. Omniglass holds back reachability alarms for what goes down: the rebooted device and anything running on it, or everything powered from that outlet according to its [dependencies](/concepts/fleet/core-entities/). After a short quiet period, each one is watched again as soon as it answers, or after five minutes at most.
 
 ## Limits today
 
-- **No cross-outpost holds.** A hold set holds only endpoints served by the delivering outpost; an endpoint served by a second outpost is not held there. Tracked in [#1655](https://github.com/hyperscaleav/omniglass/issues/1655).
-- **Operator and agent issue only.** A rule cannot issue a command as a step in an action rule's flow, and a command cannot run on a schedule. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344) and [#419](https://github.com/hyperscaleav/omniglass/issues/419).
-- **Heartbeat-paced delivery.** An outpost pulls its command queue once a heartbeat, so a settle window shorter than the heartbeat can time a command out before any outpost takes it. Tracked in [#1635](https://github.com/hyperscaleav/omniglass/issues/1635).
-- **Commands are not pruned.** The `command` table is not aged out; a terminal command stays until retention gains a command lane. Tracked in [#1684](https://github.com/hyperscaleav/omniglass/issues/1684).
+- People and agents send commands. An action rule cannot issue one yet, and none run on a schedule or as a step in a multi-step flow. [#3189](https://github.com/hyperscaleav/omniglass/issues/3189), [#419](https://github.com/hyperscaleav/omniglass/issues/419), [#1344](https://github.com/hyperscaleav/omniglass/issues/1344)
+- A reboot or power command holds back alarms only for devices reached by the same outpost. [#1655](https://github.com/hyperscaleav/omniglass/issues/1655)
+- An outpost picks up commands at its check-in, so a settle window shorter than that interval can time out first. [#1635](https://github.com/hyperscaleav/omniglass/issues/1635)
+- Old commands are kept forever, with no retention window. [#1684](https://github.com/hyperscaleav/omniglass/issues/1684)
