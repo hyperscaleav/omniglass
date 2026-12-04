@@ -208,7 +208,9 @@ the values the platform already recorded, so two surfaces cannot disagree about 
 
 A read nobody could write a route for in advance (a dashboard widget pointed at anything, an agent's
 question) goes through a [view binding](/developer/architecture/views/) instead: `POST /views:run` for history
-and `GET /views:watch` for the live tail, the one scoped read of the sample store.
+and `GET /views:watch` for the live tail, the scoped reads of the sample store, beside one more:
+`GET /views/windowed-value`, one key on one owner this period against the last
+([a value, period over period](/developer/architecture/views/#a-value-period-over-period)).
 
 The same stream is how the console stays current without polling
 ([ADR-2731](/developer/architecture/decisions/adr-2731/)):

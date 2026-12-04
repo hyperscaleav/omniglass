@@ -30100,13 +30100,13 @@ paths:
               - room-temperature
             maxLength: 200
             type: string
-        - description: "A standard window: last_<N><m|h|d>, day, week, week(<weekday>), month, quarter or year, optionally inside over(...) or previous(...)"
+        - description: "A standard window: last_<N><m|h|d>, day, week, week(<weekday>), month, quarter or year, optionally inside over(...) or previous(...). default is refused: it is a rule owner's default window, resolved per owner, not here"
           explode: false
           in: query
           name: window
           required: true
           schema:
-            description: "A standard window: last_<N><m|h|d>, day, week, week(<weekday>), month, quarter or year, optionally inside over(...) or previous(...)"
+            description: "A standard window: last_<N><m|h|d>, day, week, week(<weekday>), month, quarter or year, optionally inside over(...) or previous(...). default is refused: it is a rule owner's default window, resolved per owner, not here"
             examples:
               - month
             maxLength: 100

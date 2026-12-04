@@ -255,8 +255,8 @@ and a reduce of `avail * 100`.
   hour's first and last samples, [ADR-3170](/developer/architecture/decisions/adr-3170/)), then by series, lineage
   and landing order, so two samples at one instant resolve as the series read orders them. `rate` with
   one instant in the span is missing.
-- **Percentiles and `time_above` read the samples alone**: an hourly trend cannot rebuild them (#3166
-  adds per-hour partials). `time_above` holds each sample's value until the next, the last until the read's
+- **Percentiles and `time_above` read the samples alone**: an hourly trend cannot rebuild them (per-hour
+  partials are tracked in [#3166](https://github.com/hyperscaleav/omniglass/issues/3166)). `time_above` holds each sample's value until the next, the last until the read's
   end, and carries the newest sample in the day before the span in from its start, as `time_in_state`
   carries a transition.
 - **Calculated series** are not compacted, so a fold over one reads its samples alone, as far back as
@@ -297,7 +297,8 @@ A fold is written from the CLI or the API: the console has no fold field.
 
 #### The default window
 
-An input naming `window: default` reads its owner's **default window** (#3172), so one window is set for
+An input naming `window: default` reads its owner's **default window** (#3172,
+[ADR-3172](/developer/architecture/decisions/adr-3172/)), so one window is set for
 the platform and overridden where it differs, and nobody edits every rule to change it. The default is
 a [variable](/concepts/values/variables/), `calc-window`, of type `json`:
 
@@ -325,9 +326,10 @@ location's, then the platform's. With none bound anywhere, the default is the bu
   unknown window, an unknown zone, an unknown field), is refused at the variable write with a 422 saying
   what a default window is.
 - **The tier.** A rule naming the default is checked at write against the platform's default (the
-  window every owner without its own binding reads): `time_in_state over year reaches 367 days; property
-  transitions are kept 90 days (retention.property_days); the window is the default, from the
-  platform's calc-window`. A platform `calc-window` that a rule reading the
+  window every owner without its own binding reads): a `p95` fold over the built-in `last_30d` with
+  samples kept the default 14 days is `p95 over last_30d reaches 30 days; metric samples are kept 14 days
+  (retention.metric_days); the window is the default, from the built-in fallback (no calc-window is
+  bound)`. A platform `calc-window` that a rule reading the
   default could not read over its fold's tier is refused at the variable write (a 422 naming the rule),
   and so is deleting the platform's `calc-window` when the `last_30d` fallback it leaves is past such a
   rule's tier. A binding at a lower rung is not refused at its write (which rules read it depends on

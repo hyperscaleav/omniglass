@@ -113,6 +113,12 @@ func TestViewsWindowedValue(t *testing.T) {
 	if status, _ := f.c.send(f.ownerTok, http.MethodGet, windowedPath("codec-a", "room-temperature", "fortnight"), nil); status != http.StatusUnprocessableEntity {
 		t.Fatalf("bad window: %d, want 422", status)
 	}
+	// default names a rule owner's default window, resolved per owner: the
+	// read refuses it in the caller's terms, not the parser's.
+	if status, body := f.c.send(f.ownerTok, http.MethodGet, windowedPath("codec-a", "room-temperature", "default"), nil); status != http.StatusUnprocessableEntity ||
+		!strings.Contains(string(body), "the windowed read takes a standard window; default is resolved per rule owner, not here") || !strings.Contains(string(body), "query.window") {
+		t.Fatalf("window default: %d %s, want a 422 at query.window saying default is resolved per rule owner", status, body)
+	}
 	zone := "/views/windowed-value?" + url.Values{"kind": {"component"}, "ref": {"codec-a"}, "key": {"room-temperature"}, "window": {"month"}, "zone": {"Mars/Olympus"}}.Encode()
 	if status, body := f.c.send(f.ownerTok, http.MethodGet, zone, nil); status != http.StatusUnprocessableEntity || !strings.Contains(string(body), "query.zone") || strings.Contains(string(body), "query.window") {
 		t.Fatalf("bad zone: %d %s, want a 422 at query.zone", status, body)
