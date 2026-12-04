@@ -6,7 +6,7 @@ summary: "Accepted: a driver spec stars whole keys it emits on the metric or pro
 refs: [3069, 3159, 3160, 3161, 3162, 3163, 3097, 3061]
 ---
 
-- **Date:** 2026-12-04 | **Status:** Accepted | **Pages:** [the driver spec](/developer/driver-spec/#stars), [drivers](/admin/drivers/), [explore your fleet](/operator/fleet/#at-a-glance)
+- **Date:** 2026-12-04 | **Status:** Accepted | **Pages:** [the driver spec](/developer/integration/driver-spec/#stars), [drivers](/admin-guide/catalog/drivers/), [explore your fleet](/user-guide/basics/fleet/#at-a-glance)
 - **Decision:** (#3069, the architect's rulings of 2026-12-04.)
   1. **The star is the driver's.** A spec's `stars` lists whole keys, each spelled as its emits spell it,
      with no lane of its own (metrics, properties and events share one name space) and no cap. The write

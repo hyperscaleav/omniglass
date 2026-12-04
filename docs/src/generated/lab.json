@@ -327,6 +327,13 @@
       ]
     },
     {
+      "id": "read-a-component-at-a-glance",
+      "title": "Read a component at a glance",
+      "description": "Open a video bar and read its driver's starred values on Overview, see the same keys open its Timeline's lanes, then read every member's starred values on its system's Overview.",
+      "lab": [],
+      "setup": []
+    },
+    {
       "id": "read-a-multi-endpoint-vital",
       "title": "Read a value several endpoints collect",
       "description": "Open the conference room's touch panel on Telemetry, read how many endpoints measure its TCP connect time, and point at the row for each endpoint's latest value.",

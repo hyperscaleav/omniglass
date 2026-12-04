@@ -339,7 +339,7 @@ Timeline; Overview repeats only the starred ones.
 
 **At a glance** sits below Why and shows the values worth seeing first: the keys the drivers the
 component runs (the drivers its endpoints were attached with, not its product's suggestion)
-**star**, in the order they star them ([stars](/developer/driver-spec/#stars)). A display's star
+**star**, in the order they star them ([stars](/developer/integration/driver-spec/#stars)). A display's star
 might be its power and its input, a codec's its call state and participant count. Each is its
 Telemetry row, with the same value, last observed, stale and default markers, trend over the page's
 range and row menu (Source, History, Alarm on this), and a key with instances is one row with its
