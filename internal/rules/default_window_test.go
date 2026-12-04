@@ -16,7 +16,7 @@ func TestCompileCalcDefaultWindow(t *testing.T) {
 	if p == nil {
 		t.Fatal("no program")
 	}
-	if doc := foldDoc(x); !strings.Contains(doc, "the owner's default window ("+DefaultWindowVariable+")") {
+	if doc := foldDoc(OwnerComponent, x); !strings.Contains(doc, "the owner's default window ("+DefaultWindowVariable+")") {
 		t.Errorf("doc %q, want it to name the default window's variable", doc)
 	}
 }
