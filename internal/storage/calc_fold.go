@@ -183,6 +183,17 @@ const metricFoldSeries = `s.owner_id = $1::uuid and s.metric_type_id = $2::uuid 
 // fold of the samples. A series without trends (a calculated one) reads the
 // series read for the whole span.
 //
+// The old edge: when the span starts inside an hour whose samples are past
+// the series' raw retention (its type's retention_days, else the lane's),
+// the samples of [span start, lo) are pruned or about to be, so the read
+// starts at that hour's start instead (read_from) and takes the hour whole
+// from its trend, provided the trend holds it (closed, not dirty, inside
+// the trend window). The fold is then the fold of the samples from that
+// hour's start, and the coverage (the last column, c0 of each piece: a
+// sample's instant, a trend hour's first sample, the edge hour's start)
+// says so: it starts at that hour's start, before the span's. The newest
+// edge is never past raw retention, so it is always read from its samples.
+//
 // A trend hour's first and last are placed by when they fell (first_ts and
 // last_ts, #3170; the hour's start and end for a row folded before them), so
 // first and last are the span's first and last samples across every series:
@@ -190,30 +201,40 @@ const metricFoldSeries = `s.owner_id = $1::uuid and s.metric_type_id = $2::uuid 
 // series read orders one instant's samples (metricLineageOrder).
 func combinableFoldSQL(lane string) string {
 	read := func(from, to string) string { return metricReadSQL("b.id", from, to, lane) }
-	const sample = `r.ts as k0, r.ts as k1, 1::bigint as n, r.value as sm, r.value as mn, r.value as mx, r.value as fv, r.value as lv,
+	const sample = `r.ts as k0, r.ts as k1, r.ts as c0, 1::bigint as n, r.value as sm, r.value as mn, r.value as mx, r.value as fv, r.value as lv,
 			b.id as sid, r.source_rule, r.source_rule_version, r.source_rule_id, r.ord`
-	return `with b as (
-			select s.id, x.lo, greatest(x.lo, least(date_bin('1 hour', $5::timestamptz, ` + trendEpoch + `),
-				coalesce((select tm.compacted_through from metric_trend_mark tm), '-infinity'),
-				coalesce((select min(td.hour) from metric_trend_dirty td where td.series_id = s.id and td.hour >= x.lo), 'infinity'))) as hi
-			from metric_series s
-			cross join lateral (select case when ` + trendedSeries("s") + ` then least($5::timestamptz,
-				date_bin('1 hour', greatest($4::timestamptz, now() - make_interval(days => $6::int)) - interval '1 microsecond', ` + trendEpoch + `)
-					+ interval '1 hour')
-				else $5::timestamptz end as lo) x
+	edge := `date_bin('1 hour', $4::timestamptz, ` + trendEpoch + `)`
+	return `with e as (
+			select s.id, s.provenance, case when ` + trendedSeries("s") + ` and $4::timestamptz > ` + edge + `
+					and $4::timestamptz < now() - make_interval(days => coalesce(mt.retention_days, ` + lane + `::int))
+					and ` + edge + ` >= now() - make_interval(days => $6::int)
+					and ` + edge + ` + interval '1 hour' <= coalesce((select tm.compacted_through from metric_trend_mark tm), '-infinity')
+					and not exists (select 1 from metric_trend_dirty td where td.series_id = s.id and td.hour = ` + edge + `)
+				then ` + edge + ` else $4::timestamptz end as read_from
+			from metric_series s join metric_type mt on mt.id = s.metric_type_id
 			where ` + metricFoldSeries + `),
+		b as (
+			select e.id, e.read_from, x.lo, greatest(x.lo, least(date_bin('1 hour', $5::timestamptz, ` + trendEpoch + `),
+				coalesce((select tm.compacted_through from metric_trend_mark tm), '-infinity'),
+				coalesce((select min(td.hour) from metric_trend_dirty td where td.series_id = e.id and td.hour >= x.lo), 'infinity'))) as hi
+			from e
+			cross join lateral (select case when ` + trendedSeries("e") + ` then least($5::timestamptz,
+				date_bin('1 hour', greatest(e.read_from, now() - make_interval(days => $6::int)) - interval '1 microsecond', ` + trendEpoch + `)
+					+ interval '1 hour')
+				else $5::timestamptz end as lo) x),
 		p as (
-			select ` + sample + ` from b cross join lateral (` + read("$4::timestamptz", "b.lo") + `) r
+			select ` + sample + ` from b cross join lateral (` + read("b.read_from", "b.lo") + `) r
 			union all
 			select ` + sample + ` from b cross join lateral (` + read("b.hi", "$5::timestamptz") + `) r
 			union all
 			select coalesce(t.first_ts, t.hour), coalesce(t.last_ts, t.hour + interval '1 hour' - interval '1 microsecond'),
+				case when t.hour < $4::timestamptz then t.hour else coalesce(t.first_ts, t.hour) end,
 				t.count::bigint, t.sum, t.min, t.max, t.first, t.last,
 				b.id, null::text, null::bigint, null::uuid, null::bigint
 			from b join metric_trend t on t.series_id = b.id and t.hour >= b.lo and t.hour < b.hi)
 		select coalesce(sum(p.n), 0)::bigint, sum(p.sm)::float8, min(p.mn)::float8, max(p.mx)::float8,
 			(array_agg(p.fv order by p.k0, p.sid, ` + metricLineageOrder("p", false) + `))[1]::float8, min(p.k0),
-			(array_agg(p.lv order by p.k1 desc, p.sid desc, ` + metricLineageOrder("p", true) + `))[1]::float8, max(p.k1)
+			(array_agg(p.lv order by p.k1 desc, p.sid desc, ` + metricLineageOrder("p", true) + `))[1]::float8, max(p.k1), min(p.c0)
 		from p`
 }
 
@@ -291,15 +312,15 @@ func foldMetric(ctx context.Context, tx pgx.Tx, ownerID string, in rules.TypedIn
 	}
 	var n int64
 	var sum, lo, hi, first, last *float64
-	var firstAt, lastAt *time.Time
+	var firstAt, lastAt, coveredFrom *time.Time
 	if err := tx.QueryRow(ctx, combinableFoldSQL(lane), ownerID, in.KeyID, in.Instance, from, to, trendDays).
-		Scan(&n, &sum, &lo, &hi, &first, &firstAt, &last, &lastAt); err != nil {
+		Scan(&n, &sum, &lo, &hi, &first, &firstAt, &last, &lastAt, &coveredFrom); err != nil {
 		return out, wrap(err)
 	}
-	if n == 0 || firstAt == nil {
+	if n == 0 || firstAt == nil || coveredFrom == nil {
 		return out, nil
 	}
-	out.ok, out.from = true, *firstAt
+	out.ok, out.from = true, *coveredFrom
 	switch f.Kind {
 	case rules.FoldAvg:
 		out.value = *sum / float64(n)

@@ -108,11 +108,24 @@ func sameFold(fold string, got, want float64) bool {
 // from the same fold over the samples.
 func (r *evalRig) checkFolds(when string, ss []foldSample, from, to time.Time) {
 	r.t.Helper()
+	r.checkFoldsReadFrom(when, ss, from, from, to)
+}
+
+// checkFoldsReadFrom is checkFolds over a span whose read starts at readFrom
+// (the old edge's hour, read whole from its trend once its samples are past
+// raw retention): each fold equals the fold over the samples in
+// [readFrom, to), and the coverage starts no earlier than readFrom.
+func (r *evalRig) checkFoldsReadFrom(when string, ss []foldSample, from, readFrom, to time.Time) {
+	r.t.Helper()
 	for _, fold := range combinableFolds {
 		got, ok, covered, err := r.gw.FoldMetricOver(r.ctx, r.comp, "fold-rtt", "", fold, from, to)
 		if err != nil {
 			r.t.Fatalf("%s: %s: %v", when, fold, err)
 		}
+		if readFrom.Before(from) && ok && !covered.Equal(readFrom) {
+			r.t.Errorf("%s: %s covered from %v, want the edge hour's start %v", when, fold, covered, readFrom)
+		}
+		from := readFrom
 		want, wantOK := rawFold(ss, fold, from, to)
 		if ok != wantOK || (ok && !sameFold(fold, got, want)) {
 			r.t.Errorf("%s: %s over [%s, %s) = %v (ok %v), want %v (ok %v) as over the samples", when, fold,
@@ -193,6 +206,20 @@ func TestCalcFoldMetricCombinableEqualsTheSamples(t *testing.T) {
 		"from a whole hour to now": {mark.Add(-6 * time.Hour), end},
 	} {
 		r.checkFolds("raw purged: "+name, ss, s[0], s[1])
+	}
+
+	// The old edge past raw retention: a span starting inside an hour whose
+	// samples are past it reads that hour whole from its trend, so the fold
+	// is the samples' from that hour's start, and the coverage says so.
+	if _, err := r.gw.UpsertSettingBinding(r.ctx, "", "platform", "retention", map[string]any{"metric_days": 5}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for name, s := range map[string][2]time.Time{
+		"a mid-hour start to now":             {base.Add(3*time.Hour + 17*time.Minute + 5*time.Second), end},
+		"a mid-hour start, compacted":         {base.Add(26*time.Hour + 3*time.Minute), base.Add(5 * 24 * time.Hour)},
+		"a start just after the first sample": {base.Add(2*time.Minute + time.Second), end},
+	} {
+		r.checkFoldsReadFrom("raw past retention: "+name, ss, s[0], s[0].Truncate(time.Hour), s[1])
 	}
 
 	// On the calc tick: avg over last_30d, from the trends and the recent

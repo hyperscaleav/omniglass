@@ -181,7 +181,7 @@ peak, and `count(rtt, .value > 50)` how many samples crossed 50.
   owner whose due time has passed. An empty window is a missing input.
 - **Preview** weighs a windowed input as a range read, so a windowed candidate previews fewer owners.
 
-A windowed rule is written from the CLI or the API: the console has no window field. A window is set by hand, with no cap derived from the key's declared cadence, and a windowed rule has no backtest. A sample's outcome (a lost probe) and `rate` are not windowed inputs, and a system rule has no windows.
+A windowed rule is written from the CLI or the API: the console has no window field. A window is set by hand, with no cap derived from the key's declared cadence, and a windowed rule has no backtest. A sample's outcome (a lost probe) and `rate` are not `window_seconds` inputs (a fold over a standard window has `rate`, below), and a system rule has no windows.
 
 ### Windows and folds
 
@@ -230,10 +230,13 @@ and a reduce of `avail * 100`.
   closed, and its samples (through the series read, so a folded day reads as its raw rows did) for the
   partial hours at each edge and the hours not yet closed; an hour a late sample has dirtied, and every
   hour after it, reads its samples until the recompute folds it again. Each hour is read once, from one
-  tier, so the fold **equals the same fold over the samples**, and a window outlives the samples' own
-  retention: its older hours fold from the trends after their samples are pruned. When the samples of the
-  span's first partial hour are already gone, that part reads nothing and coverage starts at the first
-  hour read. `first` and `last` are placed by when they fell (a trend row records the instants of its
+  tier, so the fold **equals the same fold over the samples in the span read**, and a window outlives the
+  samples' own retention: its older hours fold from the trends after their samples are pruned. The span
+  read is the window's span, except at its old edge: when the span starts inside an hour (every rolling
+  window, and a calendar window in a zone off the hour) whose samples are past the metric's raw retention,
+  that hour is read whole from its trend, so the read starts at the hour's start, and `covered_from` is
+  that hour's start, before `window_start`. The newest edge is never past raw retention and is always
+  read from its samples. `first` and `last` are placed by when they fell (a trend row records the instants of its
   hour's first and last samples, [ADR-3170](/developer/architecture/decisions/adr-3170/)), then by series, lineage
   and landing order, so two samples at one instant resolve as the series read orders them. `rate` with
   one instant in the span is missing.
@@ -242,9 +245,12 @@ and a reduce of `avail * 100`.
   end, and carries the newest sample in the day before the span in from its start, as `time_in_state`
   carries a transition.
 - **Calculated series** are not compacted, so a fold over one reads its samples alone, as far back as
-  they are kept.
+  they are kept. A calculated key is written only when it changes, so `avg`, `sum`, `count` and the
+  percentiles over one weigh each change once, not by how long it held; `time_above` is the fold weighted
+  by time.
 - **Coverage** of a metric fold starts at its first sample in the span (the span's start for
-  `time_above` with a value carried in). An empty span is a missing input.
+  `time_above` with a value carried in, the old edge's hour start when that hour is read from its
+  trend). An empty span is a missing input.
 - **Rollover.** A fold moves with no new sample: as its covered part grows, and when a calendar window
   rolls over. Each computation sets `window_due_at` to the sooner of the window's next boundary and a
   minute on, and the tick re-marks the owner then, as it does for an aging window. A `previous(...)`
@@ -358,7 +364,7 @@ pins a rule version is a later additive widening.
 
 ## Limits today
 
-- **Windowed inputs are partial.** A window cannot read a sample's outcome (a lost probe) or `rate`, cannot sit on a system rule, has no console field, and has no cap derived from the key's cadence or a backtest. Tracked in [#1143](https://github.com/hyperscaleav/omniglass/issues/1143).
+- **Windowed inputs are partial.** A `window_seconds` input cannot read a sample's outcome (a lost probe) or `rate`, cannot sit on a system rule, has no console field, and has no cap derived from the key's cadence or a backtest. Tracked in [#1143](https://github.com/hyperscaleav/omniglass/issues/1143).
 - **A system rule cannot alarm.** Event rules judge component samples only, so a system rule's calculated value cannot raise an alarm. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002).
 - **Few calc expressions.** A calc rule has no per-input filters and no `worst` fold. Tracked in [#1023](https://github.com/hyperscaleav/omniglass/issues/1023).
 - **Folds are partial.** `time_in_state` reads a property's transitions (so its reach is bounded by property retention, with no hourly rollup yet); there is no fold on a system rule or over a system's own key, no default window, and the state records the first fold input's span only. Tracked under [#3103](https://github.com/hyperscaleav/omniglass/issues/3103).
