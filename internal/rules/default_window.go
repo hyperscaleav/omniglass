@@ -18,8 +18,10 @@ import (
 // it. The storage layer resolves it at compute time; this is its pure half.
 
 // DefaultWindowVariable is the variable that holds the default window: json,
-// {"window": "<window>", "zone": "<IANA zone>"}.
-const DefaultWindowVariable = "calc_window"
+// {"window": "<window>", "zone": "<IANA zone>"}. Hyphenated, not
+// calc_window: a variable's name is an entity name (lowercase letters,
+// digits and hyphens).
+const DefaultWindowVariable = "calc-window"
 
 // defaultWindowShape says what a default window's value may be.
 const defaultWindowShape = `a default window is a json object, {"window": "<window>", "zone": "<IANA zone>"} (zone optional, UTC when absent)`

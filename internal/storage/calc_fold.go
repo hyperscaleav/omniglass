@@ -164,6 +164,16 @@ func (p *PG) checkFoldTiers(ctx context.Context, q querier, r CalcRule) error {
 		if in.Fold == "" {
 			continue
 		}
+		via := ""
+		if window.IsDefault(in.WindowExpr) {
+			// The default window is checked as the platform resolves it, the
+			// window an owner reads with no shadowing binding (#3172).
+			dw, err := platformDefaultWindow(ctx, q)
+			if err != nil {
+				return invalidCalc(fmt.Sprintf("inputs[%d].window", i), "%v", err)
+			}
+			in.WindowExpr, in.Zone, via = dw.w.String(), dw.w.Zone(), " (the default window, from "+dw.from+")"
+		}
 		w, f, err := rules.FoldInput(rules.TypedInput{WindowExpr: in.WindowExpr, Zone: in.Zone, Fold: in.Fold})
 		if err != nil {
 			return invalidCalc(fmt.Sprintf("inputs[%d].window", i), "%v", err)
@@ -177,8 +187,8 @@ func (p *PG) checkFoldTiers(ctx context.Context, q querier, r CalcRule) error {
 			continue
 		}
 		days := int(math.Ceil(reach.Hours() / 24))
-		return invalidCalc(fmt.Sprintf("inputs[%d].window", i), "%s over %s reaches %d days; %s are kept %d days (%s)",
-			f.Kind, w, days, t.what, t.days, t.setting)
+		return invalidCalc(fmt.Sprintf("inputs[%d].window", i), "%s over %s%s reaches %d days; %s are kept %d days (%s)",
+			f.Kind, w, via, days, t.what, t.days, t.setting)
 	}
 	return nil
 }
