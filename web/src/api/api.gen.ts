@@ -7205,6 +7205,8 @@ export type MetricSeriesOutputBody = {
   instance?: string;
   /** The series' metric_type name */
   metric: string;
+  /** On a range read (from set) whose page came back full, the cursor of the next, older page; absent on the last page, so a caller pages until it is gone and has every sample of the range exactly once */
+  next_cursor?: string;
   /** The owner's name */
   owner: string;
   /** The bucket width applied: the one asked for, raised to whole hours over a window of more than 48 hours or past the series' retention (ADR-1566); present only on a bucketed read */
@@ -10882,6 +10884,12 @@ export type ListComponentMetricSeriesParams = {
   resolution?: number;
   /** The instance a bucketed read aggregates. Unset, the one instance with measured samples in the window; when more than one has them the read is refused with a 422 listing them. Ignored without a resolution */
   instance?: string;
+  /** The start of an explicit range (RFC 3339), inclusive, of any age within the series' retention. Set, the raw read serves [from, to] newest first instead of the hours-back window, and pages by cursor; hours and from together are refused with a 422. Ignored with a resolution */
+  from?: string;
+  /** The end of the explicit range (RFC 3339), inclusive; now when unset. Needs from */
+  to?: string;
+  /** Resumes a range read where the previous page ended: the next_cursor of that page, passed back with the same from and to. Needs from */
+  cursor?: string;
 };
 
 export type ListComponentPropertySeriesParams = {
@@ -11115,6 +11123,12 @@ export type ListSystemMetricSeriesParams = {
   resolution?: number;
   /** The instance a bucketed read aggregates. Unset, the one instance with measured samples in the window; when more than one has them the read is refused with a 422 listing them. Ignored without a resolution */
   instance?: string;
+  /** The start of an explicit range (RFC 3339), inclusive, of any age within the series' retention. Set, the raw read serves [from, to] newest first instead of the hours-back window, and pages by cursor; hours and from together are refused with a 422. Ignored with a resolution */
+  from?: string;
+  /** The end of the explicit range (RFC 3339), inclusive; now when unset. Needs from */
+  to?: string;
+  /** Resumes a range read where the previous page ended: the next_cursor of that page, passed back with the same from and to. Needs from */
+  cursor?: string;
 };
 
 export type ListSystemPropertySeriesParams = {
@@ -15855,7 +15869,7 @@ export const getListComponentMetricSeriesUrl = (name: string,
 }
 
 /**
- * The samples behind the effective read's latest value for one series, newest first, windowed (hours) and capped (limit, newest kept). With a resolution (seconds) it answers instead with every regular bucket of the window, oldest first, each with count, min, max, avg and last (null when empty), and covered_from, the earliest instant retention leaves data for. A bucket aggregates one instance's measured samples (observed and calculated, never declared or intended): instance names it, and unset it is the one instance with measured samples in the window, or a 422 listing them when there are several. Over more than 48 hours, or past the series' retention, the resolution is raised to whole hours, and resolution_seconds is the width applied. At whole hours a series with hourly trends (an observed one) takes every hour the trend fold has closed from its trend, so the read reaches back as far as the trends are kept, and its open hours from the samples; any other series, or a finer resolution, reads its samples, within their retention (ADR-1566). Gated by component:read; an out-of-scope owner is a non-disclosing 404.
+ * The samples behind the effective read's latest value for one series, newest first, windowed (hours) and capped (limit, newest kept), or, with from (and to), over an explicit range of any age within retention, paged by cursor: a full page carries next_cursor, and walking it to its absence returns every sample of the range exactly once. With a resolution (seconds) it answers instead with every regular bucket of the window, oldest first, each with count, min, max, avg and last (null when empty), and covered_from, the earliest instant retention leaves data for. A bucket aggregates one instance's measured samples (observed and calculated, never declared or intended): instance names it, and unset it is the one instance with measured samples in the window, or a 422 listing them when there are several. Over more than 48 hours, or past the series' retention, the resolution is raised to whole hours, and resolution_seconds is the width applied. At whole hours a series with hourly trends (an observed one) takes every hour the trend fold has closed from its trend, so the read reaches back as far as the trends are kept, and its open hours from the samples; any other series, or a finer resolution, reads its samples, within their retention (ADR-1566). Gated by component:read; an out-of-scope owner is a non-disclosing 404.
  * @summary Read one metric series' samples
  */
 export const listComponentMetricSeries = async (name: string,
@@ -25455,7 +25469,7 @@ export const getListSystemMetricSeriesUrl = (name: string,
 }
 
 /**
- * The samples behind the effective read's latest value for one series, newest first, windowed (hours) and capped (limit, newest kept). With a resolution (seconds) it answers instead with every regular bucket of the window, oldest first, each with count, min, max, avg and last (null when empty), and covered_from, the earliest instant retention leaves data for. A bucket aggregates one instance's measured samples (observed and calculated, never declared or intended): instance names it, and unset it is the one instance with measured samples in the window, or a 422 listing them when there are several. Over more than 48 hours, or past the series' retention, the resolution is raised to whole hours, and resolution_seconds is the width applied. At whole hours a series with hourly trends (an observed one) takes every hour the trend fold has closed from its trend, so the read reaches back as far as the trends are kept, and its open hours from the samples; any other series, or a finer resolution, reads its samples, within their retention (ADR-1566). Gated by system:read; an out-of-scope owner is a non-disclosing 404.
+ * The samples behind the effective read's latest value for one series, newest first, windowed (hours) and capped (limit, newest kept), or, with from (and to), over an explicit range of any age within retention, paged by cursor: a full page carries next_cursor, and walking it to its absence returns every sample of the range exactly once. With a resolution (seconds) it answers instead with every regular bucket of the window, oldest first, each with count, min, max, avg and last (null when empty), and covered_from, the earliest instant retention leaves data for. A bucket aggregates one instance's measured samples (observed and calculated, never declared or intended): instance names it, and unset it is the one instance with measured samples in the window, or a 422 listing them when there are several. Over more than 48 hours, or past the series' retention, the resolution is raised to whole hours, and resolution_seconds is the width applied. At whole hours a series with hourly trends (an observed one) takes every hour the trend fold has closed from its trend, so the read reaches back as far as the trends are kept, and its open hours from the samples; any other series, or a finer resolution, reads its samples, within their retention (ADR-1566). Gated by system:read; an out-of-scope owner is a non-disclosing 404.
  * @summary Read one metric series' samples
  */
 export const listSystemMetricSeries = async (name: string,

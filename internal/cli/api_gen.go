@@ -3061,10 +3061,13 @@ func generatedCommands() []*cobra.Command {
 						var qLimit int
 						var qResolution int
 						var qInstance string
+						var qFrom string
+						var qTo string
+						var qCursor string
 						cmd := &cobra.Command{
 							Use:     "list <name> <metric>",
 							Short:   "Read one metric series' samples",
-							Long:    "The samples behind the effective read's latest value for one series, newest first, windowed (hours) and capped (limit, newest kept). With a resolution (seconds) it answers instead with every regular bucket of the window, oldest first, each with count, min, max, avg and last (null when empty), and covered_from, the earliest instant retention leaves data for. A bucket aggregates one instance's measured samples (observed and calculated, never declared or intended): instance names it, and unset it is the one instance with measured samples in the window, or a 422 listing them when there are several. Over more than 48 hours, or past the series' retention, the resolution is raised to whole hours, and resolution_seconds is the width applied. At whole hours a series with hourly trends (an observed one) takes every hour the trend fold has closed from its trend, so the read reaches back as far as the trends are kept, and its open hours from the samples; any other series, or a finer resolution, reads its samples, within their retention (ADR-1566). Gated by component:read; an out-of-scope owner is a non-disclosing 404.",
+							Long:    "The samples behind the effective read's latest value for one series, newest first, windowed (hours) and capped (limit, newest kept), or, with from (and to), over an explicit range of any age within retention, paged by cursor: a full page carries next_cursor, and walking it to its absence returns every sample of the range exactly once. With a resolution (seconds) it answers instead with every regular bucket of the window, oldest first, each with count, min, max, avg and last (null when empty), and covered_from, the earliest instant retention leaves data for. A bucket aggregates one instance's measured samples (observed and calculated, never declared or intended): instance names it, and unset it is the one instance with measured samples in the window, or a 422 listing them when there are several. Over more than 48 hours, or past the series' retention, the resolution is raised to whole hours, and resolution_seconds is the width applied. At whole hours a series with hourly trends (an observed one) takes every hour the trend fold has closed from its trend, so the read reaches back as far as the trends are kept, and its open hours from the samples; any other series, or a finer resolution, reads its samples, within their retention (ADR-1566). Gated by component:read; an out-of-scope owner is a non-disclosing 404.",
 							Example: "  omniglass component metric sample list <name> <metric>",
 							Args:    pathArgs(2),
 							RunE: func(cmd *cobra.Command, args []string) error {
@@ -3082,6 +3085,15 @@ func generatedCommands() []*cobra.Command {
 								if cmd.Flags().Changed("instance") {
 									q.Set("instance", fmt.Sprintf("%v", qInstance))
 								}
+								if cmd.Flags().Changed("from") {
+									q.Set("from", fmt.Sprintf("%v", qFrom))
+								}
+								if cmd.Flags().Changed("to") {
+									q.Set("to", fmt.Sprintf("%v", qTo))
+								}
+								if cmd.Flags().Changed("cursor") {
+									q.Set("cursor", fmt.Sprintf("%v", qCursor))
+								}
 								if enc := q.Encode(); enc != "" {
 									path += "?" + enc
 								}
@@ -3092,6 +3104,9 @@ func generatedCommands() []*cobra.Command {
 						cmd.Flags().IntVar(&qLimit, "limit", 0, "The row cap, newest kept; 500 when unset. Ignored when a resolution is set")
 						cmd.Flags().IntVar(&qResolution, "resolution", 0, "The bucket width in seconds, at most 30 days. Set, the read answers with every regular bucket of the window (buckets) instead of raw rows; unset, the raw samples. Over a window of more than 48 hours, or one past the series' retention, it is raised to whole hours, at least one, and resolution_seconds says the width applied. A window of more than 5000 buckets is refused")
 						cmd.Flags().StringVar(&qInstance, "instance", "", "The instance a bucketed read aggregates. Unset, the one instance with measured samples in the window; when more than one has them the read is refused with a 422 listing them. Ignored without a resolution")
+						cmd.Flags().StringVar(&qFrom, "from", "", "The start of an explicit range (RFC 3339), inclusive, of any age within the series' retention. Set, the raw read serves [from, to] newest first instead of the hours-back window, and pages by cursor; hours and from together are refused with a 422. Ignored with a resolution")
+						cmd.Flags().StringVar(&qTo, "to", "", "The end of the explicit range (RFC 3339), inclusive; now when unset. Needs from")
+						cmd.Flags().StringVar(&qCursor, "cursor", "", "Resumes a range read where the previous page ended: the next_cursor of that page, passed back with the same from and to. Needs from")
 						return cmd
 					}()
 					return cmd
@@ -9535,10 +9550,13 @@ func generatedCommands() []*cobra.Command {
 						var qLimit int
 						var qResolution int
 						var qInstance string
+						var qFrom string
+						var qTo string
+						var qCursor string
 						cmd := &cobra.Command{
 							Use:     "list <name> <metric>",
 							Short:   "Read one metric series' samples",
-							Long:    "The samples behind the effective read's latest value for one series, newest first, windowed (hours) and capped (limit, newest kept). With a resolution (seconds) it answers instead with every regular bucket of the window, oldest first, each with count, min, max, avg and last (null when empty), and covered_from, the earliest instant retention leaves data for. A bucket aggregates one instance's measured samples (observed and calculated, never declared or intended): instance names it, and unset it is the one instance with measured samples in the window, or a 422 listing them when there are several. Over more than 48 hours, or past the series' retention, the resolution is raised to whole hours, and resolution_seconds is the width applied. At whole hours a series with hourly trends (an observed one) takes every hour the trend fold has closed from its trend, so the read reaches back as far as the trends are kept, and its open hours from the samples; any other series, or a finer resolution, reads its samples, within their retention (ADR-1566). Gated by system:read; an out-of-scope owner is a non-disclosing 404.",
+							Long:    "The samples behind the effective read's latest value for one series, newest first, windowed (hours) and capped (limit, newest kept), or, with from (and to), over an explicit range of any age within retention, paged by cursor: a full page carries next_cursor, and walking it to its absence returns every sample of the range exactly once. With a resolution (seconds) it answers instead with every regular bucket of the window, oldest first, each with count, min, max, avg and last (null when empty), and covered_from, the earliest instant retention leaves data for. A bucket aggregates one instance's measured samples (observed and calculated, never declared or intended): instance names it, and unset it is the one instance with measured samples in the window, or a 422 listing them when there are several. Over more than 48 hours, or past the series' retention, the resolution is raised to whole hours, and resolution_seconds is the width applied. At whole hours a series with hourly trends (an observed one) takes every hour the trend fold has closed from its trend, so the read reaches back as far as the trends are kept, and its open hours from the samples; any other series, or a finer resolution, reads its samples, within their retention (ADR-1566). Gated by system:read; an out-of-scope owner is a non-disclosing 404.",
 							Example: "  omniglass system metric sample list <name> <metric>",
 							Args:    pathArgs(2),
 							RunE: func(cmd *cobra.Command, args []string) error {
@@ -9556,6 +9574,15 @@ func generatedCommands() []*cobra.Command {
 								if cmd.Flags().Changed("instance") {
 									q.Set("instance", fmt.Sprintf("%v", qInstance))
 								}
+								if cmd.Flags().Changed("from") {
+									q.Set("from", fmt.Sprintf("%v", qFrom))
+								}
+								if cmd.Flags().Changed("to") {
+									q.Set("to", fmt.Sprintf("%v", qTo))
+								}
+								if cmd.Flags().Changed("cursor") {
+									q.Set("cursor", fmt.Sprintf("%v", qCursor))
+								}
 								if enc := q.Encode(); enc != "" {
 									path += "?" + enc
 								}
@@ -9566,6 +9593,9 @@ func generatedCommands() []*cobra.Command {
 						cmd.Flags().IntVar(&qLimit, "limit", 0, "The row cap, newest kept; 500 when unset. Ignored when a resolution is set")
 						cmd.Flags().IntVar(&qResolution, "resolution", 0, "The bucket width in seconds, at most 30 days. Set, the read answers with every regular bucket of the window (buckets) instead of raw rows; unset, the raw samples. Over a window of more than 48 hours, or one past the series' retention, it is raised to whole hours, at least one, and resolution_seconds says the width applied. A window of more than 5000 buckets is refused")
 						cmd.Flags().StringVar(&qInstance, "instance", "", "The instance a bucketed read aggregates. Unset, the one instance with measured samples in the window; when more than one has them the read is refused with a 422 listing them. Ignored without a resolution")
+						cmd.Flags().StringVar(&qFrom, "from", "", "The start of an explicit range (RFC 3339), inclusive, of any age within the series' retention. Set, the raw read serves [from, to] newest first instead of the hours-back window, and pages by cursor; hours and from together are refused with a 422. Ignored with a resolution")
+						cmd.Flags().StringVar(&qTo, "to", "", "The end of the explicit range (RFC 3339), inclusive; now when unset. Needs from")
+						cmd.Flags().StringVar(&qCursor, "cursor", "", "Resumes a range read where the previous page ended: the next_cursor of that page, passed back with the same from and to. Needs from")
 						return cmd
 					}()
 					return cmd
