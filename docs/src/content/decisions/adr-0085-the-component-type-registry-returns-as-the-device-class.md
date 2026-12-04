@@ -1,12 +1,12 @@
 ---
 title: "The `component_type` registry returns as the device-class genus"
 date: 2026-08-07
-status: "Accepted; partially reverses [ADR-0047](#adr-0047-the-fields-fold-product_property-and-property_value)"
+status: "Accepted; partially reverses [ADR-0047](/developer/architecture/decisions/adr-0047/)"
 summary: "The `component_type` registry returns as a nested taxonomy classifying the product, not the component: it carries the identity facts that span products (naming stem, display name, icon, abbrev, default tags), inheriting down the tree with override at any node"
 ---
 
-- **Date:** 2026-08-07 | **Status:** Accepted | **Pages:** [core entities](/architecture/core-entities/),
-  [storage](/architecture/storage/), [Products guide](/admin/products/)
+- **Date:** 2026-08-07 | **Status:** Accepted | **Pages:** [core entities](/concepts/fleet/core-entities/),
+  [storage](/developer/architecture/storage/), [Products guide](/admin-guide/catalog/products/)
 - **Decision:** The **`component_type`** registry returns: a seeded-plus-custom device-class taxonomy
   (`display`, `projector`, `screen`, `presentation-switcher`, `video-bar`, `dsp`, `amplifier`, `mic`,
   `camera`, `codec`, `control-processor`, `touch-panel`, ...) that **nests by `parent_id`** (`mic` over

@@ -1,12 +1,12 @@
 ---
 title: "Where work is lost is a composed read of the delivery keys, hop by hop"
 date: 2026-11-10
-status: "Accepted"
+status: "Folded into [Platform health](/user-guide/platform/platform-health/)"
 summary: "Accepted: Platform health draws the pipeline as the hops a declared table in storage names (node, then ingest), each read from the three delivery keys on the platform components of its class, its loss (in - out) / in over the summed counts and the end to end 1 - prod(1 - loss). A node's Loss is a composed view field over the hops its own component records, not a key group. The schedule hop (#1693) and the node's causes (#1692) are not drawn until their figures are written. The walkthrough lab's seed sets the report window to 10s."
 refs: [1646, 1659, 1641, 1644, 1623, 1692, 1693]
 ---
 
-- **Date:** 2026-11-10 | **Status:** Accepted | **Pages:** [Platform health](/operator/platform-health/#where-work-is-lost), [messaging](/architecture/messaging/#measuring-the-pipeline), [api](/architecture/api/)
+- **Date:** 2026-11-10 | **Status:** Folded into [Platform health](/user-guide/platform/platform-health/) | **Pages:** [Platform health](/user-guide/platform/platform-health/#where-work-is-lost), [messaging](/developer/architecture/messaging/#measuring-the-pipeline), [api](/developer/architecture/api/)
 - **Decision:** (#1646, under #1623.)
   1. **The hops are a declared table, read from one key set.** `storage.PlatformPipelineHops`
      names each hop in pipeline order with its label, what counts as out and lost there, the class of
@@ -38,6 +38,6 @@ refs: [1646, 1659, 1641, 1644, 1623, 1692, 1693]
      new hidden `lab seed --report-seconds`, so the first delivery and poll figures land well inside
      a minute's recording. A learner's lab and a lab with no node (the docs shots) keep the
      platform's 60 s.
-- **Consequences:** the [lab topology](/developer/lab/) table gains the report window column. The
+- **Consequences:** the [lab topology](/developer/contributing/lab/) table gains the report window column. The
   server ingest hop's small nonzero loss on a fresh lab was the dev seed's unassigned identity,
   which ADR-1659 decision 7 counts as accounted for (#1641), so on the lab every hop reads 0.

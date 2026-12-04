@@ -132,7 +132,7 @@ func matchExplicit(pat, path []string) bool {
 // pairs like action:login out of scope.
 var permToken = regexp.MustCompile(`^([a-z_*]+):([a-z,*-]+)(?::([a-z]+))?$`)
 
-// labelFamilies are the prefixes of the label taxonomy (contributing/labels.md):
+// labelFamilies are the prefixes of the label taxonomy (.claude/skills/contribute/references/labels.md):
 // a span under one is a label, never a permission claim.
 var labelFamilies = map[string]bool{"area": true, "run": true}
 
@@ -195,7 +195,7 @@ func scanPermissionsIn(line string, stamps [][]string, resources, actions map[st
 				single += ":" + tok[3]
 			}
 			if !gatesAny(single, stamps) {
-				out = append(out, "permission "+single+" gates no route: the stamp universe has no match (design goes in a fence; a drifted mention names the real permission)")
+				out = append(out, "permission "+single+" gates no route: the stamp universe has no match (an unbuilt permission is not named on a page; a drifted mention names the real permission)")
 			}
 		}
 	}

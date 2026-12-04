@@ -5,7 +5,7 @@ status: "Accepted, amended (#1582, #1625)"
 summary: "Every metric, property and event type has exactly one **writer class** (`node-probe`, `platform`, `calc`, `collected`), resolved from code and the catalogs, never stored, and the Storage Gateway refuses any sample or event write whose writer the class does not admit: an invariant beside scope injection, not a per-route check. The reserved system family (`node-probe`, `platform`) is declared in code and closed to operator-created types by name; a node-probe key reads only as the node's observed series, its time capped at the database's clock, and health only as the rollup's; fusion reconciles sources within the `collected` class; no reserved prefix (#1094 decides one for its platform keys). **Amended (#1582):** the writer is per task group inside one batch. **Amended (#1625):** the platform keys take no prefix either; a platform key is reserved by its declaration in the code map, and a node lands its own platform keys on its platform component"
 ---
 
-- **Date:** 2026-10-24 | **Status:** Accepted | **Pages:** [storage](/architecture/storage/), [identity and access](/architecture/identity-access/), [metrics and properties](/architecture/properties/), [collection](/architecture/collection/), [calculations](/architecture/calculations/), [api](/architecture/api/), [glossary](/reference/glossary/)
+- **Date:** 2026-10-24 | **Status:** Accepted | **Pages:** [storage](/developer/architecture/storage/), [identity and access](/concepts/access/identity-access/), [metrics and properties](/concepts/telemetry/properties/), [collection](/concepts/collection/), [calculations](/concepts/rules/calculations/), [api](/developer/architecture/api/), [glossary](/reference/glossary/)
 - **Decision:** The architect's ruling of 2026-10-24 (#1084, #1085, #1086): there is no path by which
   anything but the node writes what the console reads as the node's observation, and the rule is
   structural rather than a check each route remembers.
@@ -21,7 +21,7 @@ summary: "Every metric, property and event type has exactly one **writer class**
      `platform`, which takes its keys without restructuring. **Amended (#1100):** a third reserved
      class, `command-lifecycle` (`command-issued`, a command's alone), joins the family, and what
      was stored before this ruling is held to it
-     ([ADR-1100](#adr-1100-legacy-rows-and-stored-declarations-honor-the-one-writer-ruling)).
+     ([ADR-1100](/developer/architecture/decisions/adr-1100/)).
   2. **Each class admits a fixed set of writers**, the entry point a write comes through, each
      fixing the provenance it writes. `node-probe` admits the node lane alone, bound to the
      endpoint whose task the node ran; `platform` the process alone; `calc` the rule that outputs
@@ -71,7 +71,7 @@ summary: "Every metric, property and event type has exactly one **writer class**
   shipped drivers emit `video-input` while a push may write it too, a command targets it, and the
   properties page's fusion exists to reconcile exactly that.
 - **Amended (#1582): the writer is per group, inside one batch.** A node now lands one batch per tick
-  carrying a group per task ([ADR-0311](#adr-0311-a-telemetry-batch-lands-once-in-one-transaction-under-its-receipt)),
+  carrying a group per task ([ADR-0311](/developer/architecture/decisions/adr-0311/)),
   so the writer the gateway holds a row to is no longer one per batch. Each group is bound to its own
   writer: the component and the endpoint of the task that produced it (point 2, "bound to the endpoint
   whose task the node ran"), with the node shared by every group of the batch. The gateway admits each
@@ -88,5 +88,5 @@ summary: "Every metric, property and event type has exactly one **writer class**
   a new platform key decides then whether its seed refuses the collision. The platform class gains a
   second writer path beside the process's own: a node's self-report, admitted only for the declared
   node-self keys and only on the node's own platform component
-  ([ADR-1625](#adr-1625-a-node-reports-itself-on-its-platform-component-and-platform-keys-take-no-prefix)).
+  ([ADR-1625](/developer/architecture/decisions/adr-1625/)).
   A platform key in any task group, push, command or calc is refused as before.

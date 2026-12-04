@@ -256,7 +256,7 @@ func TestAgentReviewLensesFilterByDiff(t *testing.T) {
 // mixed diff (#2216): `invariants` takes the code outside web/src, and
 // `invariants-web` takes web/src and carries the solidjs skill. A lens whose
 // area the diff does not touch is not dealt, and the neighbor lens greps the
-// docs pages and the decision files, never the build log or generated files.
+// docs pages and the decision files, never the generated files.
 func TestAgentReviewLensesSplitInvariantsByArea(t *testing.T) {
 	dir := catalog(t, "a-entry.md", "b-entry.md")
 	names := func(diff string) (map[string]string, string) {
@@ -314,15 +314,14 @@ func TestAgentReviewLensesSplitInvariantsByArea(t *testing.T) {
 		t.Errorf("no diff: lenses %s, want both invariants lenses", all)
 	}
 	// The neighbor lens greps the docs pages and the decision files (an ADR can
-	// still state behavior a diff flips), and skips only the build log and the
-	// generated pages.
-	for _, want := range []string{"docs/src/content/docs", "docs/src/content/decisions", "not the build log or the generated pages", "advisory"} {
+	// still state behavior a diff flips), and skips only the generated pages.
+	for _, want := range []string{"docs/src/content/docs", "docs/src/content/decisions", "not the generated pages", "advisory"} {
 		if !strings.Contains(both["neighbor"], want) {
 			t.Errorf("neighbor task lacks %q: %s", want, both["neighbor"])
 		}
 	}
-	if strings.Contains(both["neighbor"], "not the build log, the decision files") {
-		t.Errorf("neighbor task still skips the decision files: %s", both["neighbor"])
+	if strings.Contains(both["neighbor"], "build log") {
+		t.Errorf("neighbor task names the retired build log: %s", both["neighbor"])
 	}
 }
 

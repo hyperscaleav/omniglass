@@ -6,7 +6,7 @@ summary: "The scale plan labels every place it seeds, generated from the plan: a
 refs: [2934, 2863, 2757]
 ---
 
-- **Date:** 2026-12-02 | **Status:** Accepted | **Pages:** [the lab](/developer/lab/), [simulation](/architecture/simulation/)
+- **Date:** 2026-12-02 | **Status:** Accepted | **Pages:** [the lab](/developer/contributing/lab/), [simulation](/concepts/collection/simulation/)
 - **Decision:** (#2934, the architect's rulings for the docs on the one world.) The scale plan labels
   every place it seeds, generated from the plan and never listed by hand: a building by its manifest
   name in words ("Tower", "Annex", "Main"), a floor by its number ("Floor 12"), and a room by what its
@@ -21,7 +21,7 @@ refs: [2934, 2863, 2757]
   room's members' series as their outpost would have, so the room rules compute the room's values.
 - **Context:** The docs on the one world read a room as "Hq Tower 12 01" and a building as "Hq Tower",
   labels the server rendered from the address, so Explore told an address twice and no room held two
-  systems. [ADR-2757.2](/architecture/decisions/#adr-27572-rooms-are-named-the-way-companies-name-them-and-the-console-shows-the-name-with-its-address)
+  systems. [ADR-2757.2](/developer/architecture/decisions/adr-2757-2/)
   kept the location's label the address and the system's the name; the architect ruled that a place
   reads as its site calls it, the address staying in its name. A component's health still needs an
   endpoint that has delivered (or an alarm), so a lab with no outpost reads its unfaulted components

@@ -15,7 +15,7 @@ summary: "A console control carries **no** `required`, `min`, `max`, `pattern` o
   `textarea`.
 - **Context:** the browser enforces a constraint attribute on a real form **submission**, and this
   console performs none on the paths an operator uses. A Drawer's action rail is drawn by the shell
-  and portaled outside the `<form>` ([ADR-0054](#adr-0054-the-shell-owns-a-panels-action-rail-the-body-registers-and-never-draws)),
+  and portaled outside the `<form>` ([ADR-0054](/developer/architecture/decisions/adr-0054/)),
   a blade has no `<form>` at all, and the inline editors (RoleEditor, ContractEditor) save from an
   `onClick`. **The audit is what decided it:** 21 attributes on 24 rendered controls, of which 17
   sites are on a surface with no form submission at all, and the remaining four (three on Login, one

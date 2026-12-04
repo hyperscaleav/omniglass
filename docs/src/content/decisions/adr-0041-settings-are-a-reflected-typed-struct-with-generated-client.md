@@ -1,11 +1,11 @@
 ---
 title: "settings are a reflected typed struct with generated client and server validation"
 date: 2026-07-19
-status: "Accepted"
+status: "Folded into [Settings](/concepts/values/settings/)"
 summary: "A setting is declared **once**, as a tagged field on a canonical `Settings` Go struct; reflection produces the `code` defaults layer and the namespace registry, Huma reflects the struct into the OpenAPI schema so the typed client `values` is a `Settings` struct, and both the server PATCH and the generated client validate against that **same reflected schema**. Closes the slice-0 write-validation thin cut; retires the hand-kept `defaults.yaml` and `Namespaces()` slice"
 ---
 
-- **Date:** 2026-07-19 | **Status:** Accepted | **Pages:** [settings](/architecture/settings/)
+- **Date:** 2026-07-19 | **Status:** Folded into [Settings](/concepts/values/settings/) | **Pages:** [settings](/concepts/values/settings/)
 - **Decision:** A setting is declared **once**, as a tagged field on a canonical `Settings` Go struct
   (`internal/settings/schema.go`), and that single declaration is the whole source of truth. Reflection over the
   struct produces the `code` defaults layer (`Defaults()`, from each leaf's `default:` tag) and the namespace

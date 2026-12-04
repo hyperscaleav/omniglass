@@ -1,0 +1,9 @@
+screenshots:
+  - id: grant-builder
+    path: /web/users
+    alt: "A user's edit blade with the grant builder: a role @ scope chip and the field to stage another."
+    steps:
+      - action: click
+        selector: "text=Operator"
+      - action: click
+        selector: "role=button[name=/edit/i]"

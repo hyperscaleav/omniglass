@@ -28,37 +28,34 @@ that commits the agents' own config. Then work through the list for what it cann
    non-empty diff means the committed spec or clients drifted from the Go; commit the regen.
 3. **House style.** No em dashes in any changed file (grep the diff; scan the commit messages
    and the PR body).
-4. **Docs with everything, status, and decisions.** The teaching docs ship in this PR, and the
-   architecture-of-record stays consistent. Three status surfaces move with the code, never
-   silently: the build-log entry is added as **its own file**,
-   `docs/src/content/build-log/<YYYY-MM-DD>-<slug>.md` (frontmatter `title`, `date`, `refs`;
-   the body is the entry's prose, the title becomes its heading); **each rebuilt page the slice
-   advances has its status badge flipped to its new floor** (`Design` to `Partial` to `Built`; the
-   old pages carry none and leave as their section is rebuilt, ADR-2087.2); and
-   if the build diverges from a page's present-tense design, the page carries an inline note **and**
-   a [decision-log](/architecture/decisions/) entry (an ADR) lands in the same PR, as its own file
-   via `/record-decision`. Never append to `build-log.md` or `decisions.md`: they hold no entries,
-   and one file per entry is what keeps two PRs from conflicting (#1095). A page that
-   gained a built capability but kept a `Design` badge is a red gate.
+4. **Docs with everything and decisions.** The teaching docs ship in this PR, and every page
+   describes only what is built (ADR-3115): a capability the slice ships is written into its page
+   as fact, a `Limits today` bullet the slice lifts is deleted, and a limit it leaves that a reader
+   would hit is a `Limits today` bullet linking its issue. If the build diverges from what a page
+   says, the page is corrected **and** a [decision-log](/developer/architecture/decisions/) entry (an ADR)
+   lands in the same PR, as its own file via `/record-decision`. Never append to `decisions.mdx`:
+   its index is generated from the files, and one file per entry is what keeps two PRs from
+   conflicting (#1095). A
+   page that still states a lifted limit, or a plan as fact, is a red gate.
    Beyond status, **every operator surface the diff moves takes its guide in the same PR**. Grep
-   the diff and walk the surfaces, mapping each to its home in the audience section of whoever
-   does the task (Operator, Admin, Developer, Deployment); until that section is rebuilt (#2153),
-   its old page under **Being rebuilt** is the home. A surface that moved while its guide did not
-   is a red gate:
+   the diff and walk the surfaces, mapping each to its home in the section of whoever does the
+   task (User Guide, Admin Guide, Deployment Guide, Developer Guide), and a changed concept to its
+   Core Concepts page. A surface that moved while its guide did not is a red gate:
    - a new or changed **API route / Huma op** (`internal/api`, `api/openapi.*`) to the API
-     reference (`architecture/api.md`) and the Developer section;
-   - a new or changed **CLI command** to the CLI guide (`guides/cli.md` until Developer is
-     rebuilt), **including a generated command**: if `make gen` touched
+     design page (`developer/architecture/api.md`) and the Developer Guide's API page
+     (`developer/integration/api.md`);
+   - a new or changed **CLI command** to the CLI guide (`developer/integration/cli.md`),
+     **including a generated command**: if `make gen` touched
      `internal/cli/api_gen.go`, the CLI guide is in scope (this is how the password and profile
      commands shipped undocumented);
-   - a changed **console surface** (`web/src`) to its Operator or Admin page (`operator/` or
-     `admin/`; a catalog or automation surface to `guides/admin/` until #2190 and #2191 land) plus the live screenshots (item 9).
+   - a changed **console surface** (`web/src`) to its User Guide or Admin Guide page
+     (`user-guide/` or `admin-guide/`) plus the live screenshots (item 9).
 
    Mechanically, run the docs lint suite; it must be green:
-   `go test ./internal/docslint/ ./internal/cli/ -run 'TestVocabulary|TestDecisionsFormat|TestBuildLogFormat|TestLogsStayFragments|TestDocsOnlyNameRealCommands|TestBadgeFence' -count=1`.
-   Then sweep the pages the slice touches for `Still Design`, `later slice`,
-   `not yet`, `soon`, and `deferred` fences and confirm none of them describes what the slice
-   just built; a fence still hedging a shipped capability is a red gate. And if the slice
+   `go test ./internal/docslint/ ./internal/cli/ -run 'TestVocabulary|TestDecisionsFormat|TestLogsStayFragments|TestDocsOnlyNameRealCommands|TestBuiltOnly|TestLabels' -count=1`.
+   Then sweep the pages the slice touches for `Limits today` bullets, `not yet`, `soon` and
+   `deferred` and confirm none of them describes what the slice just built; a limit the slice
+   lifted that still reads as a limit is a red gate. And if the slice
    renames or retires an identifier, the `internal/docslint` denylist entry and the docs sweep
    land in the same PR (the rename ripple, like `/storage-schema-change`'s gateway ripple).
 5. **The neighbor check.** A slice that flips a behavior greps the docs for the claim it
@@ -83,7 +80,7 @@ that commits the agents' own config. Then work through the list for what it cann
    findings addressed. Add a `security-review` lens if the slice touches authz, secrets, the
    edge, or an invariant. Verify behavior to the outcome line, not just call sites.
    Once the PR is ready, the `agent-review` check
-   ([agents in CI](../../../docs/src/content/docs/contributing/agents-in-ci.md#review-on-every-pr))
+   ([agents in CI](../contribute/references/agents-in-ci.md#review-on-every-pr))
    is its verdict; its findings are addressed like any other.
 8. **Scope honesty.** Every thin cut is documented; every deferral is a filed issue.
 9. **Evidence in the PR.** Paste the *actual* fresh test output (the tail of `make test`, plus
@@ -114,19 +111,19 @@ that commits the agents' own config. Then work through the list for what it cann
    reviewable where uploaded attachments are neither.
 
    **Docs screenshots are a generated resource, in two renders.** The images embedded *on
-   the docs pages* are declared in each page's `screenshots` frontmatter and captured by
+   the docs pages* are declared in each page's `screenshots` sidecar (`docs/src/content/shots/`) and captured by
    `make docs-shots` from the real console, never hand-added; each capture writes the CLEAN
    shot (`docs/public/screenshots/`, every region live) and its masked BASELINE twin
    (`docs/screenshots/baseline/`), and `make docs-shots-check` recaptures and diffs the
    baselines at zero tolerance, the visual sibling of the `make gen` drift check. **Main runs it,
    not the PR (#2561):** after a merge the `recapture` job recaptures both sets and opens one
    "docs: recapture the docs screenshots" PR, so a slice does **not** re-run `make docs-shots`
-   or touch an existing shot. Adding a new shot is a frontmatter entry plus a
+   or touch an existing shot. Adding a new shot is a sidecar entry plus a
    `::screenshot{#id}` directive in the prose, not a code change. **PR bodies, comments, and
    issues embed the clean renders, never the baselines** (a masked strip teaches nothing);
    the baselines exist only for the gate.
 10. **Demo, for every PR.** Every PR demos its feature live, as a recording on the PR the
-   architect watches rather than a transcript (#1132, the [demos](/contributing/demos/) page). A
+   architect watches rather than a transcript (#1132, the [demos](references/demos.md) page). A
    demo is one concept with two recorders; decide which from the diff, not from intent:
    - **CLI or API behavior** (a new or changed route, command, flag or answer) takes a **terminal
      demo**: a VHS tape, `scripts/demo/<id>.tape`, that drives it through the CLI.
@@ -198,7 +195,7 @@ that commits the agents' own config. Then work through the list for what it cann
    numbers moved (a deliberate cost, a measured improvement, a new host, a resized scenario) and
    where it was generated (a test VM, 8 cores and 16 GiB, for every rung; ADR-1787). A baseline is generated by `make perf-baseline`, never edited by hand, and a moved
    baseline with no why line is a red gate: it is the one change that can quietly loosen the perf
-   gate ([ADR-1640](/architecture/decisions/#adr-1640-a-scale-lab-measured-end-to-end-gates-against-a-committed-baseline)).
+   gate ([ADR-1640](/developer/architecture/decisions/adr-1640/)).
 
 ## The ship-review (emit this, in chat and as the PR body)
 
@@ -225,8 +222,7 @@ Dev seed:  <new-entity example rows added to internal/devseed | n/a>
 
 Docs:      <what shipped; arch-of-record consistent | divergence note; lint: green;
             neighbor-check hits and how resolved | none>
-Status:    <pages advanced (page: Design->Partial); build-log entry file; ADR-#### file if diverged;
-            fences swept: <pages | n/a>>
+Status:    <pages updated; Limits today bullets added/removed | n/a; ADR-#### file if diverged>
 Review:    <reviewer findings + how addressed; agent-review: ship | findings addressed; security: n/a | note>
 
 Decisions I made (your veto window): <judgment calls that bound the design>
@@ -262,7 +258,7 @@ that is expected, not a failure. The board's own "Pull request linked to issue" 
 the same move as the PR opens; the call is the backstop, and writing a status the item already
 has changes nothing. Never set Done by hand: with "Auto-close issue" on, Done closes the issue,
 and merging closes it anyway, which moves it to Done. The script never touches Priority, which is the architect's
-([the board](../../../docs/src/content/docs/contributing/labels.md#the-board)). Where it cannot
+([the board](../contribute/references/labels.md#the-board)). Where it cannot
 run (no `gh`, or a token without the `project` scope; it says which), say so in the ship-review.
 
 ## After approval

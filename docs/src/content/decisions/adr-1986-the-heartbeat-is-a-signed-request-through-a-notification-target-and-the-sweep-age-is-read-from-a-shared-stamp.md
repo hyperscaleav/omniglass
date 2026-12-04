@@ -6,7 +6,7 @@ summary: "Accepted: a stalled rule sweep is a platform gauge, `rule-sweep-age`, 
 refs: [1986, 1623, 1625, 1628]
 ---
 
-- **Date:** 2026-11-15 | **Status:** Accepted | **Pages:** [collection](/architecture/collection/), [alarms and actions](/architecture/alarms-actions/), [workers](/architecture/workers/)
+- **Date:** 2026-11-15 | **Status:** Accepted | **Pages:** [collection](/concepts/collection/), [alarms and actions](/concepts/health-and-alarms/alarms-actions/), [workers](/developer/architecture/workers/)
 - **Decision:**
   1. **The sweep age is independent of the sweep.** A server's own `rule-sweep-age` is read from an
      in-memory clock the sweep sets after each completed pass and that begins at server start, so a
@@ -24,7 +24,7 @@ refs: [1986, 1623, 1625, 1628]
      never comes back to clear it). A clean stop releases both stamps, so a rolling deploy does not
      alarm. A dead server, and a lone one, is the gap the heartbeat exists for, and the docs say so.
   4. **The threshold is 30 s, six sweep periods, high, no sustain.** The age is already a duration, as
-     `checkin-age` is ([ADR-1707](/architecture/decisions/#adr-1707-a-silent-node-alarms-through-a-seeded-rule-over-its-checkin-age-not-a-node-liveness-sweep)).
+     `checkin-age` is ([ADR-1707](/developer/architecture/decisions/adr-1707/)).
   5. **The heartbeat is a notification, not a second sender.** It is a `heartbeat` transition built and
      signed by `notify.Build`, sent by the egress client under the allow list, to a webhook
      notification target the `heartbeat.target` platform setting names, with `heartbeat.interval_seconds`

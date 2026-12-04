@@ -6,9 +6,9 @@ summary: "Every write that names a row on another tier, or reaches one through a
 refs: [3040, 510, 1964, 3032]
 ---
 
-- **Date:** 2026-12-03 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/#the-three-way-status-split), [tags](/architecture/tags/)
+- **Date:** 2026-12-03 | **Status:** Accepted | **Pages:** [identity and access](/concepts/access/identity-access/#the-three-way-status-split), [tags](/concepts/values/tags/)
 - **Decision:** (#3040) The three-way split of
-  [ADR-1964](#adr-1964-every-parent-a-write-names-takes-the-three-way-split) reaches every write that
+  [ADR-1964](/developer/architecture/decisions/adr-1964/) reaches every write that
   resolves a reference on another tier, not only the parent a write names. The read set is the
   caller's own read on the referenced row's tier; it only picks the refusal, never admits the write.
   1. **A member or an occupant resolves within read first.** `RemoveMember`, `SetPrimaryMember` and
@@ -28,7 +28,7 @@ refs: [3040, 510, 1964, 3032]
   4. **`?system=` resolves within `system:read`.** The effective tags' system reference resolves in
      the caller's `system:read`, so a system it cannot read resolves the empty band one that does not
      exist does. The primary membership's band, asked without `?system=`, is unchanged. This amends
-     [ADR-0093](#adr-0093-the-tag-cascade-follows-the-component-it-resolves-for), which declined
+     [ADR-0093](/developer/architecture/decisions/adr-0093/), which declined
      #641 for reasons that do not reach this change: the set is resolved for the system tier, so the
      tier mismatch #627 reverted cannot recur, and the values that cascade onto the component still
      reach its reader through the primary seed. What changes is only whether naming a system the
@@ -40,7 +40,7 @@ refs: [3040, 510, 1964, 3032]
   band against an empty one. So a holder of `system:update`, `secret:create`, `variable:create` or
   `component:read` could learn whether a row it cannot read exists, is bound to a system, or fills a
   position, by asking a write. The rule is the one the creates, drafts, moves and `:checkName`
-  advisories already follow ([ADR-3008](#adr-3008-a-checkname-advisory-resolves-its-reference-within-read)).
+  advisories already follow ([ADR-3008](/developer/architecture/decisions/adr-3008/)).
 - **Not chosen:** keeping the 403 for a related component and filtering only the reads. The reads
   now hide the row (#3032), so a 403 naming it would be the only place the caller learned of it.
 - **Accepted, not changed:** a conduit's identity bound to an owner the caller cannot read refuses a

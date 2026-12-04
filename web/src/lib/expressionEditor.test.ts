@@ -273,6 +273,6 @@ describe("toEditorDiagnostics' severities and fixes", () => {
   });
 
   it("links a code to its entry in the generated docs table", () => {
-    expect(diagnosticHref("sum-of-bools")).toBe("https://docs.omniglass.hyperscaleav.com/architecture/expressions/#diagnostic-sum-of-bools");
+    expect(diagnosticHref("sum-of-bools")).toBe("https://docs.omniglass.hyperscaleav.com/concepts/rules/expressions/#diagnostic-sum-of-bools");
   });
 });

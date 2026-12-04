@@ -7,7 +7,7 @@ refs: [1272, 1265, 651]
 ---
 
 - **Date:** 2026-10-27 | **Status:** Accepted | **Pages:** [test-driven](/contributing/test-driven/)
-- **Decision:** (#1272, extending [ADR-0094](#adr-0094-benchmarks-are-the-second-performance-instrument-and-they-gate-nothing).)
+- **Decision:** (#1272, extending [ADR-0094](/developer/architecture/decisions/adr-0094/).)
   1. **What one node batch costs the database is counted.** `TestIngestFootprint`
      (`internal/bus/footprint_test.go`) seeds the dev scenario's fleet and delivers a standard
      workload through `handleTelemetry`, the real ingest handler, with only the JetStream

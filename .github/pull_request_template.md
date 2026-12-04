@@ -86,7 +86,7 @@ regression-test: none (reason)
 - [ ] Tests failed before, pass after; `make test` green run fresh, **output pasted above**
 - [ ] **Screenshots** of any operator-facing change, driven live (or "n/a")
 - [ ] **Demo** tagged (`demo: <id>`) and its clip in the body from `run:demo`: a terminal demo for CLI or API behavior, a walkthrough for a console flow (or `demo: none (<reason>)`)
-- [ ] Docs ship in this PR (or a one-line justification on the Docs line); status build-progress noted
+- [ ] Docs ship in this PR (or a one-line justification on the Docs line); pages describe only what is built
 - [ ] Operator-facing surface teaches its concept (learning-tool), if applicable
 - [ ] `make gen` clean; no em dashes
 - [ ] Linked to a feature issue under an epic

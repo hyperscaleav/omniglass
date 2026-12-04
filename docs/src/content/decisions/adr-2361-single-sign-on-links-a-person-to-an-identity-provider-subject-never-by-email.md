@@ -6,9 +6,9 @@ summary: "A person signs in through one OIDC identity provider (authorization co
 refs: [2361, 527, 2362, 2363, 2364, 2365, 81]
 ---
 
-- **Date:** 2026-11-23 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/#credentials)
+- **Date:** 2026-11-23 | **Status:** Accepted | **Pages:** [identity and access](/concepts/access/identity-access/#credentials)
 - **Decision:** (#2361, reversing the `oidc` deferral in
-  [ADR-0004](#adr-0004-credentials-ship-bearer-only); the slices that build it are
+  [ADR-0004](/developer/architecture/decisions/adr-0004/); the slices that build it are
   [#2362](https://github.com/hyperscaleav/omniglass/issues/2362) (OIDC sign-in for linked persons),
   [#2363](https://github.com/hyperscaleav/omniglass/issues/2363) (group mapping),
   [#2364](https://github.com/hyperscaleav/omniglass/issues/2364) (provisioning and enforce mode) and
@@ -20,7 +20,7 @@ refs: [2361, 527, 2362, 2363, 2364, 2365, 81]
      no hash. A unique index on `(kind, identifier)` where the identifier is set makes one identity
      one person. The identifier is `iss|sub`: the id_token's `iss` exactly as the provider sends it
      and its `sub` verbatim, never normalized, since `sub` is unique only within its issuer. The row
-     is a link, not a session: it holds no Omniglass secret, so it carries no expiry ([ADR-0019](#adr-0019-every-credential-is-time-bounded-token-purpose-not-expiry-shape)'s time bound is
+     is a link, not a session: it holds no Omniglass secret, so it carries no expiry ([ADR-0019](/developer/architecture/decisions/adr-0019/)'s time bound is
      on the credentials that are bearer secrets) and no `purpose`. It does hold the provider's latest
      refresh token, sealed with the install's encryption key as every stored secret is, and the time
      the provider last accepted it (point 9). A sign-in through it mints the ordinary 12-hour
@@ -75,11 +75,11 @@ refs: [2361, 527, 2362, 2363, 2364, 2365, 81]
   6. **One `sso` settings namespace, the secret by name.** A platform-domain `sso` namespace holds
      the one provider, named `default`: `issuer` (empty turns SSO off), `client_secret` (the name of a `$platform` secret of the seeded
      `oauth2-client` type, settable from the environment per
-     [ADR-2223.2](#adr-22232-a-platform-secret-may-be-declared-by-the-servers-environment)),
+     [ADR-2223.2](/developer/architecture/decisions/adr-2223-2/)),
      `scopes` (default `openid email profile offline_access`), `groups_claim` (default `groups`),
      point 9's `recheck_minutes` (default 15) and `recheck_grace_minutes` (default 60), and #2364's
      `provision` and `enforce`, each settable from the environment layer of
-     [ADR-2223](#adr-2223-settings-read-an-env-layer-between-the-settings-file-and-the-console). The
+     [ADR-2223](/developer/architecture/decisions/adr-2223/). The
      client id is the secret's `client_id` field, not a second setting, so the pair rotates together.
      Naming the secret from the console or API takes `secret:bind` on it, as omnibot's `key_secret`
      does, and so does moving `issuer` while a secret is bound, as moving omnibot's `base_url` does:
@@ -88,7 +88,7 @@ refs: [2361, 527, 2362, 2363, 2364, 2365, 81]
   7. **Every provider call goes through egress, under the install's allow list.** Discovery, JWKS
      and the token exchange use `internal/egress`, so TLS is verified, redirects are not followed and
      each call is bounded. Unlike a client metadata document
-     ([ADR-2074](#adr-2074-an-mcp-client-may-name-itself-by-a-metadata-document-url-fetched-through-egress)),
+     ([ADR-2074](/developer/architecture/decisions/adr-2074/)),
      whose URL an anonymous caller names, the issuer is configuration an admin set, so the install's
      `notification.egress_allow` list applies: an on-premises provider is reached only when it names it.
   8. **One token verifier for SSO and Cloudflare Access.** The JWKS-backed JWT verifier (a key set

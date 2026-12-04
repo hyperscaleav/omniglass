@@ -6,7 +6,7 @@ summary: "The simulator has a clock of its own, real time plus an offset, which 
 refs: [2800, 2757, 1362]
 ---
 
-- **Date:** 2026-11-27 | **Status:** Accepted | **Pages:** [simulation](/architecture/simulation/), [the lab](/developer/lab/)
+- **Date:** 2026-11-27 | **Status:** Accepted | **Pages:** [simulation](/concepts/collection/simulation/), [the lab](/developer/contributing/lab/)
 - **Decision:** `sim.Clock` is the simulated world's clock: real time plus an `Offset`. The engine holds
   one (`Engine.SetClock`, real time when none is set) and every device it builds reads it
   (`Device.clock`), as do the scripted-problem executor and the pushers' engine. A lab test names the

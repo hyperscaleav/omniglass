@@ -5,8 +5,8 @@ status: "Accepted"
 summary: "The acronym dictionary `title` consults is ONE key, `label.acronyms`, in a new `platform,client` settings namespace; an operator's list REPLACES the shipped one and provenance tells them apart, rather than a union of shipped plus additions (which would give one key a merge rule no other setting has, make the wire value a fragment rather than the effective dictionary, and make a shipped entry unremovable). The engine resolves the dictionary at render time and caches the compiled engine against the dictionary ITSELF, so a change builds a replacement rather than mutating one and no writer has a generation counter to forget; validation uses a dictionary-less engine, since whether a rule parses is a fact about the rule alone"
 ---
 
-- **Date:** 2026-08-10 | **Status:** Accepted | **Pages:** [settings](/architecture/settings/),
-  [core entities](/architecture/core-entities/), [glossary](/reference/glossary/)
+- **Date:** 2026-08-10 | **Status:** Accepted | **Pages:** [settings](/concepts/values/settings/),
+  [core entities](/concepts/fleet/core-entities/), [glossary](/reference/glossary/)
 - **Decision:** The acronym dictionary a label rule's `title` consults is **one key**,
   `label.acronyms`, in a new `platform,client` settings namespace. An operator's list **replaces**
   the shipped one; the two are told apart by the settings engine's existing **provenance**

@@ -6,7 +6,7 @@ summary: "Locations, systems and components each take an AIP-233 batch create (P
 refs: [2368, 827, 2369]
 ---
 
-- **Date:** 2026-11-23 | **Status:** Accepted | **Pages:** [the CLI](/developer/cli/#creating-in-batches)
+- **Date:** 2026-11-23 | **Status:** Accepted | **Pages:** [the CLI](/developer/integration/cli/#creating-in-batches)
 - **Decision:** (#2368)
   1. **A batch create per collection.** `POST /locations:batchCreate`, `POST /systems:batchCreate`
      and `POST /components:batchCreate` follow [AIP-233](https://google.aip.dev/233). The body is

@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "Every credential is time-bounded (reverses tokens-never-expire): session 12h, token / bootstrap 90d default with a `--ttl` capped at 365d; a `credential.purpose` column, not the expiry shape, tells session from token"
 ---
 
-- **Date:** 2026-07-11 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/)
+- **Date:** 2026-07-11 | **Status:** Accepted | **Pages:** [identity and access](/concepts/access/identity-access/)
 - **Decision:** All credentials are time-bounded (reverses the earlier tokens-never-expire choice). A
   web-login session keeps a 12h absolute lifetime; CLI/API tokens and the bootstrap token get a 90-day
   default expiry with a `--ttl` override capped at 365 days; nothing is issued without an expiry. Sessions
@@ -14,7 +14,7 @@ summary: "Every credential is time-bounded (reverses tokens-never-expire): sessi
   only live credentials. Deferred: a sliding idle timeout, a housekeeping sweep of long-expired rows, and
   nearing-expiry notifications.
 - **Amended (#2361):** the bound is on credentials that are bearer secrets. An identity provider link
-  (an `oidc` or `saml` row, [ADR-2361](#adr-2361-single-sign-on-links-a-person-to-an-identity-provider-subject-never-by-email)) holds no secret and carries no expiry; the session a
+  (an `oidc` or `saml` row, [ADR-2361](/developer/architecture/decisions/adr-2361/)) holds no secret and carries no expiry; the session a
   sign-in through it mints is the ordinary 12h one.
 - **Context:** The credential-expiry slice ([#157](https://github.com/hyperscaleav/omniglass/issues/157))
   bounded only the web-login session and left the CLI/API token unbounded (`expires_at` null), overloading

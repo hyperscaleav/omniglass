@@ -7,7 +7,7 @@ refs: [2034, 2028, 2067]
 ---
 
 - **Date:** 2026-11-16 | **Status:** Accepted | **Pages:** [glossary](/reference/glossary/),
-  [core entities](/architecture/core-entities/)
+  [core entities](/concepts/fleet/core-entities/)
 - **Decision:** (#2034.) **Type** means one thing: the registry row that says what kind of thing
   an instance is. A component is a `display`, a system is a `class`, a sample is `cpu_load`, an
   event is `link-down`; what differs is only whether the instance is an entity or a signal, and
@@ -18,7 +18,7 @@ refs: [2034, 2028, 2067]
   `cpu_load`, not its metric type. **Genus** retires from operator surfaces and joins the docs
   denylist; ADR titles and anchors keep it as history. **System type survives** beside standard,
   as kind against build, the way component type sits beside product: one estate holds ten signage
-  standards under one `sign` type ([ADR-0096](/architecture/decisions/#adr-0096-the-system_type-name-returns-as-the-coarse-space-taxonomy)
+  standards under one `sign` type ([ADR-0096](/developer/architecture/decisions/adr-0096/)
   stands). It names what a system is **for** (meeting, teaching, signage), never the space it sits
   in: space is the location's word, and location types are the operator's. The seed's `room`
   node and its children's room-suffixed labels change accordingly. The rewording is #2067.

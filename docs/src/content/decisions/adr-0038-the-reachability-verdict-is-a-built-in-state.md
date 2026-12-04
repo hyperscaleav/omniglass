@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "The per-interface reachability verdict `interface.reachable` is a built-in **state** (not a metric); availability is `time_in_state` over it; readiness is interface-type-defaulted and interface-overridable, node-executed, not a `calc_rule`"
 ---
 
-- **Date:** 2026-07-07 | **Status:** Accepted | **Pages:** [datapoints](/architecture/properties/), [collection](/architecture/collection/)
+- **Date:** 2026-07-07 | **Status:** Accepted | **Pages:** [datapoints](/concepts/telemetry/properties/), [collection](/concepts/collection/)
 - **Decision:** The per-interface reachability verdict `interface.reachable` (value domain `up` / `down`) is a
   first-class **state** datapoint, not a metric, seeded as an official `datapoint_type` at `kind=state`,
   `value_type=text`, `validation: {values:[up,down]}`. It is gated **per interface**: the verdict is the AND of
@@ -18,7 +18,7 @@ summary: "The per-interface reachability verdict `interface.reachable` is a buil
   interface and emits only on a flip or first observation, and the ingest side re-guards by skipping a write whose
   value equals the latest stored value (the net for a node restart). **Amended (#3091):** the outpost now sends
   the verdict on every probe run, not only on a flip, so a value's last-observed time stays true
-  ([ADR-3091](#adr-3091-a-value-is-last-observed-when-its-series-last-delivered-it)); the ingest guard
+  ([ADR-3091](/developer/architecture/decisions/adr-3091/)); the ingest guard
   still keeps a repeat out of the stored series, which stays change-only, and only the stamp moves. Availability is `time_in_state` over this
   state (health's primitive one tier down), a later slice; the raw probe metrics (`tcp.open`, `icmp.reachable`,
   the rtts) keep emitting unchanged. Readiness config (an ssh command + regex, an snmp OID) is an

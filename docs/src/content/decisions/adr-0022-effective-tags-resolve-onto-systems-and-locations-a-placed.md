@@ -1,11 +1,11 @@
 ---
 title: "effective tags resolve onto systems and locations; a placed system inherits its location"
 date: 2026-07-13
-status: "Accepted"
+status: "Folded into [Tags](/concepts/values/tags/)"
 summary: "Directory rows carry batch-resolved effective tags; effective resolution extends to systems and locations, and a placed system inherits its location's tags"
 ---
 
-- **Date:** 2026-07-13 | **Status:** Accepted | **Pages:** [tags](/architecture/tags/)
+- **Date:** 2026-07-13 | **Status:** Folded into [Tags](/concepts/values/tags/) | **Pages:** [tags](/concepts/values/tags/)
 - **Decision:** The directory **Tags column** shows a row's **effective** (resolved-cascade) tags, not its direct
   bindings, so the list routes (`GET /components`, `/systems`, `/locations`) carry an **`effective_tags`** map (key to
   winning value, winners only) per row, resolved for the whole page in **one batched query per kind**

@@ -76,6 +76,11 @@ describe("collectRenderInputs", () => {
     );
   });
 
+  it("reads every sidecar recipe file, so a recipe edit forces a render", () => {
+    expect(names).toContain("docs/src/content/shots/user-guide/daily-work/alarms.yaml");
+    expect(names).toContain("docs/src/plugins/shot-recipes.mjs");
+  });
+
   it("lists a walkthrough's files, so a video added or removed changes the digest", () => {
     const listing = collectRenderInputs(repo).find((i) => i.name === "docs/public/walkthroughs/sample-simulation/");
     expect(String(listing?.bytes).split("\n")).toContain("walkthrough.json");

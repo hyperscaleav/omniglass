@@ -29,7 +29,7 @@ while IFS= read -r f; do
     scripts/*)
       all=true ;;
     # Generated documentation is checked by gen-drift, so it is not docs only.
-    docs/src/generated/* | docs/src/content/docs/reference/* | docs/src/content/docs/architecture/data-model.md)
+    docs/src/generated/* | docs/src/content/docs/reference/* | docs/src/content/docs/developer/architecture/data-model.md)
       docs=true gen=true ;;
     docs/* | *.md | .github/screenshots/* | .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE* | .github/CODEOWNERS | .claude/* | LICENSE | NOTICE)
       docs=true ;;

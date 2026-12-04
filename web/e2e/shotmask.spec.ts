@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test, expect, type Page } from "@playwright/test";
-import matter from "gray-matter";
+import { load } from "js-yaml";
 import { normalizeMask, paintedBoxes, pinMasks, planMasks, planStandingMasks, shootBaseline, withCaptureRetry, type MaskEntry } from "./shotmasklib.mjs";
 
 // The mask-geometry contract behind the docs screenshot gate (#773, #1081).
 //
-// docs-shots.mjs paints each `mask` frontmatter entry into the baseline, and a
+// docs-shots.mjs paints each `mask` sidecar entry into the baseline, and a
 // selector mask is painted at the bounding box of the element it RESOLVES to. So
 // a mask that names the element holding a value paints a box the size of that
 // value. The console does not render every capture-relative value at one width
@@ -27,14 +27,15 @@ import { normalizeMask, paintedBoxes, pinMasks, planMasks, planStandingMasks, sh
 // which cannot reach a single-digit day on most days of the month. No server
 // needed, so this spec runs wherever Playwright does.
 //
-// The masks are READ from the docs pages' frontmatter, never copied here, so the
+// The masks are READ from the docs pages' sidecar recipes, never copied here, so the
 // tests judge the masks the capture actually uses: a page that loosens a mask back
 // onto its text fails this spec.
 //
 // The comparison is BYTE equality, the property a mask owes the gate: the gate's
 // compareShot is exact too (#774), and byte equality is its fast path.
 
-const DOCS = fileURLToPath(new URL("../../docs/src/content/docs/", import.meta.url));
+// A page's recipes: docs/src/content/shots/<page path>.yaml (e2e/shotrecipes.mjs).
+const SHOTS = fileURLToPath(new URL("../../docs/src/content/shots/", import.meta.url));
 
 type Shot = { id: string; mask?: MaskEntry[] };
 const selectorOf = (m: MaskEntry) => (typeof m === "string" ? m : m.selector);
@@ -42,7 +43,7 @@ const selectorOf = (m: MaskEntry) => (typeof m === "string" ? m : m.selector);
 // The mask a page declares for one value: the entry whose selector is the value's
 // own, alone or followed by ` >> ` and the hop to its container.
 function declaredMask(page: string, shotId: string, valueSelector: string): MaskEntry {
-  const { data } = matter(readFileSync(`${DOCS}/${page}`, "utf8"));
+  const data = load(readFileSync(`${SHOTS}/${page.replace(/\.mdx?$/, ".yaml")}`, "utf8")) as { screenshots?: unknown[] };
   const shot = ((data.screenshots ?? []) as Shot[]).find((s) => s.id === shotId);
   if (!shot) throw new Error(`${page} declares no screenshot "${shotId}"`);
   const mask = (shot.mask ?? []).find((m) => {
@@ -66,7 +67,7 @@ const baseStyle = `
 // see through and what fixes the box, the way the console fixes it. The type is
 // small and the boxes generous so a value fits on any font stack; the declared
 // widths' own margin over the console's widest capture text is measured in the
-// pages' frontmatter comments.
+// pages' sidecar comments.
 
 // The audit trail and the files directory: the value in its own <span> inside a
 // cell whose column declares its width (Audit.tsx's `when` column declares
@@ -125,12 +126,12 @@ const cases: {
   markup: (value: string) => string;
   narrow: string;
   wide: string;
-  pinned?: number; // the box width the layout or the frontmatter fixes
+  pinned?: number; // the box width the layout or the sidecar fixes
   keeps?: string[]; // what the shot exists to show, which the mask must leave live
 }[] = [
   {
     name: "audit's When column (a relative age that counts up)",
-    page: "admin/audit.md",
+    page: "admin-guide/access/audit.md",
     shot: "audit",
     value: "text=/\\d+[smhd] ago/",
     markup: tableRow(190),
@@ -140,7 +141,7 @@ const cases: {
   },
   {
     name: "files' Added column (a relative age that counts up)",
-    page: "admin/files.md",
+    page: "admin-guide/values/files.md",
     shot: "files",
     value: "text=/\\d+[smhd] ago/",
     markup: tableRow(170),
@@ -150,7 +151,7 @@ const cases: {
   },
   {
     name: "the entity blade's since-line",
-    page: "operator/entities.md",
+    page: "user-guide/fleet-setup/entities.md",
     shot: "entity-blade",
     value: "[data-testid=since-line]",
     markup: bladeRow,
@@ -162,9 +163,9 @@ const cases: {
   // header every one of them renders.
   ...(
     [
-      ["the entity edit face's since-line", "operator/entities.md", "entity-edit-face"],
-      ["the location view's since-line", "operator/fleet.md", "fleet-location"],
-      ["the location view's since-line beside its system cards", "operator/fleet.md", "fleet-location-systems"],
+      ["the entity edit face's since-line", "user-guide/fleet-setup/entities.md", "entity-edit-face"],
+      ["the location view's since-line", "user-guide/basics/fleet.md", "fleet-location"],
+      ["the location view's since-line beside its system cards", "user-guide/basics/fleet.md", "fleet-location-systems"],
     ] as const
   ).map(([name, page, shot]) => ({
     name,
@@ -178,7 +179,7 @@ const cases: {
   })),
   {
     name: "a system summary card's since-line",
-    page: "operator/fleet.md",
+    page: "user-guide/basics/fleet.md",
     shot: "fleet-location-systems",
     value: "[data-testid=summary-since]",
     markup: summaryCard,
@@ -434,7 +435,7 @@ test.describe("docs screenshot masks", () => {
   <a><span style="flex: 1">${label}</span><span data-testid="catalog-entry-count" class="count">${count}</span></a>
 </nav>`;
 
-  test("the rail's counts are masked on every shot that renders them, without a frontmatter entry", async ({ page }) => {
+  test("the rail's counts are masked on every shot that renders them, without a sidecar entry", async ({ page }) => {
     await page.setContent(railRow("Drivers", "9"));
     const narrow = await valueBox(page, "[data-testid=catalog-entry-count]");
     const [narrowBox] = paintedBoxes(await planStandingMasks(page));

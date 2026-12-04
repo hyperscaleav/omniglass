@@ -1,5 +1,5 @@
 // remarkWalkthroughs renders a `::walkthrough{#id}` leaf directive from the
-// page's `walkthroughs` frontmatter (#926), exactly as `::screenshot` resolves
+// page's `walkthroughs` sidecar recipe (#926), exactly as `::screenshot` resolves
 // against `screenshots` (the shared frontmatterDirective). The content comes from
 // the recorder's manifest, copied with the stills into public/walkthroughs/<id>/
 // by `make docs-walkthroughs`: the page never restates a caption, so a

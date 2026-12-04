@@ -1,12 +1,12 @@
 ---
 title: "The simulator's outlet wiring is the platform's power dependency"
 date: 2026-11-30
-status: Accepted
+status: "Folded into [Simulation](/concepts/collection/simulation/)"
 summary: "Accepted: the simulator is handed each component's power dependencies on its device list and darkens it by them, rather than reading a second copy of the wiring from the world file. A fed component is unplugged, derived by the impairment arbiter on every settle, while every outlet feeding it is off and for its product's boot delay after one returns. A lab standard's feeds are the one declaration the seed turns into those dependencies."
 refs: [2915, 2649, 1648]
 ---
 
-- **Date:** 2026-11-30 | **Status:** Accepted | **Pages:** [simulation](/architecture/simulation/#an-outlet-powers-what-it-feeds), [lab](/developer/lab/#the-manifest-format), [commands](/architecture/commands/#the-hold-set-follows-dependency-edges)
+- **Date:** 2026-11-30 | **Status:** Folded into [Simulation](/concepts/collection/simulation/) | **Pages:** [simulation](/concepts/collection/simulation/#an-outlet-powers-what-it-feeds), [lab](/developer/contributing/lab/manifest/#the-manifest-format), [commands](/concepts/telemetry/commands/#the-hold-set-follows-dependency-edges)
 - **Decision:**
   1. **One fact, read twice.** Which outlet feeds which component is a `power` dependency
      (ADR-1648) on the fed component. The server's simulator device list carries, for each

@@ -1,12 +1,12 @@
 ---
 title: "A probe's state is a transition-only property, not a metric row"
 date: 2026-11-08
-status: Accepted
+status: "Folded into [Metrics and properties](/concepts/telemetry/properties/)"
 summary: "Accepted: the two probe states (icmp-reachable, tcp-open) leave the metric lane for the property lane, written only when they flip and encoded as words (up/down, open/closed); the probe timings stay metrics, every tick. Liveness is untouched because it never read these rows. No node-side guard; the ingest insert's guard is the one place a repeat is dropped. Landing the property lane in one statement is #1593, camera-preset is #1594."
 refs: [1592, 1265, 1591, 1593, 1594, 1274, 1273]
 ---
 
-- **Date:** 2026-11-08 | **Status:** Accepted | **Pages:** [properties](/architecture/properties/), [collection](/architecture/collection/), [nodes](/architecture/nodes/), [scaling](/architecture/scaling/)
+- **Date:** 2026-11-08 | **Status:** Folded into [Metrics and properties](/concepts/telemetry/properties/) | **Pages:** [properties](/concepts/telemetry/properties/), [collection](/concepts/collection/), [nodes](/architecture/nodes/), [scaling](/developer/architecture/scaling/)
 - **Decision:**
   1. **The probe states are properties.** `icmp-reachable` and `tcp-open` leave the `metric_type`
      catalog for the `property_type` catalog, `data_type: string` with a closed enum each

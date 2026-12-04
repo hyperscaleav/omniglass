@@ -5,8 +5,8 @@ status: "Accepted"
 summary: "Placement (parent, location) leaves the component/system/location PATCH body and becomes its own `:move` custom method under its own `<resource>:move` permission, closing the gap where clearing parent_id to root via PATCH needed no scope check while creating the same root already required an all-scoped grant; MoveLocation deliberately gains no clear-to-root capability"
 ---
 
-- **Date:** 2026-08-08 | **Status:** Accepted | **Pages:** [core entities](/architecture/core-entities/),
-  [API](/architecture/api/), [identity and access](/architecture/identity-access/)
+- **Date:** 2026-08-08 | **Status:** Accepted | **Pages:** [core entities](/concepts/fleet/core-entities/),
+  [API](/developer/architecture/api/), [identity and access](/concepts/access/identity-access/)
 - **Decision:** `parent` and `location` leave the `PATCH` body of `component`, `system`, and `location`
   entirely (both the API input structs and the storage `Patch` structs) and become a new `POST
   /<collection>/{ref}:move` custom method, carrying `{location?, parent?}` on component and system
@@ -73,7 +73,7 @@ summary: "Placement (parent, location) leaves the component/system/location PATC
   reason rename earned its own act: a placement change is an authorization act, not a label edit, so
   it deserves its own grant and its own audit trail entry rather than riding along with whatever else
   a PATCH happened to touch.
-- **Amended by [ADR-0092](#adr-0092-a-location-move-recomputes-both-ancestor-chains):** the
+- **Amended by [ADR-0092](/developer/architecture/decisions/adr-0092/):** the
   known-and-tracked second gap this entry records (a location move leaving both ancestor chains'
   recorded verdicts stale, [#642](https://github.com/hyperscaleav/omniglass/issues/642)) is closed.
   The ruling is unchanged in principle and gains a second member of the same exception class it

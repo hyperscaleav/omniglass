@@ -1,22 +1,22 @@
 ---
 title: "A location move recomputes both ancestor chains"
 date: 2026-08-09
-status: "Accepted"
+status: "Folded into [Health](/concepts/health-and-alarms/health/)"
 summary: "`MoveLocation` recomputes health over both ancestor chains (joined and left) inside its own transaction, the second and last member of the exception class ADR-0088 carved out for a system's relocate; one named row per side seeds the recursive ancestry walk the query already performs, and a no-op move recomputes nothing"
 ---
 
-- **Date:** 2026-08-09 | **Status:** Accepted | **Pages:** [health](/architecture/health/),
-  [API](/architecture/api/)
+- **Date:** 2026-08-09 | **Status:** Folded into [Health](/concepts/health-and-alarms/health/) | **Pages:** [health](/concepts/health-and-alarms/health/),
+  [API](/developer/architecture/api/)
 - **Decision:** `MoveLocation` recomputes health when it changes a location's `parent`, inside the
   transaction the move already opens, over BOTH ancestor chains: the one the location joined and the
   one it left. This is the second and last member of the exception class
-  [ADR-0088](#adr-0088-a-placement-change-is-an-authorization-act-so-a-move-is-its-own-verb) carved
+  [ADR-0088](/developer/architecture/decisions/adr-0088/) carved
   out for a system's relocate, not a reversal of its "a placement move never recomputes health"
   ruling: `:move` recomputes exactly where the rollup genuinely depends on the placement being
   changed, which is a system's `location` and a location's `parent`, and nowhere else (a component's
   or a system's `parent` stays health-inert, and so does a component's `location`, since a
   component's own verdict is purely its active alarms per
-  [ADR-0087](#adr-0087-capability-gated-staffing-retires-an-alarm-impairs-its-component-not-a-named-capability)).
+  [ADR-0087](/developer/architecture/decisions/adr-0087/)).
   The trigger names ONE row per side, the moved location and the parent it left, not a walked chain:
   `locationsOver` already takes its named locations as the seed of a recursive ancestry CTE, so each
   named row carries every ancestor above it, and walking either chain in Go first would reimplement

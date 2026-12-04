@@ -5,9 +5,9 @@ status: "Accepted"
 summary: "A positional name is **allocation order**, never a claim about the world, and the entry first kept the dev estate's divergence (a floor named `1` labelled Level 2) on the argument that a name is an address and a label is what a human reads. **Amended (#657) and REVERSED for `floor`:** a floor's designation is not an integer at all (B2, LG, G, M, 12A), so an ordinal is the wrong KIND of value for it rather than an imprecise one, and the basement objection dissolves with it, since nobody signs a floor `-1`, they sign it `B1`, already a legal name. `floor` becomes nominal, the dev estate's floors are named `level-2` and `level-1` for their real designations so ADR-0105's rule renders those labels and the two pins are released, and the cost is stated rather than hidden: NO shipped location type carries a rule, so location name generation ships **dormant**, kept covered by a positional type the tests create rather than by a fifth seeded type invented to keep the demo alive. Removing a shipped rule reaches new estates only (insert-when-absent), and no `PATCH` can clear one, so an estate that already seeded it keeps it. What survives: a stem-less positional name is right where the position is an arbitrary disambiguator (a parking deck, a rack row) and wrong where the number is a real-world fact"
 ---
 
-- **Date:** 2026-08-11 | **Status:** Accepted | **Pages:** [core entities](/architecture/core-entities/),
-  [location types](/admin/location-types/)
-- **Context:** [ADR-0102](#adr-0102-a-name-rule-is-a-declaration-a-type-opts-in-with-and-a-rule-change-renames-nothing)
+- **Date:** 2026-08-11 | **Status:** Accepted | **Pages:** [core entities](/concepts/fleet/core-entities/),
+  [location types](/admin-guide/catalog/location-types/)
+- **Context:** [ADR-0102](/developer/architecture/decisions/adr-0102/)
   shipped `floor` as the one auto-nameable location type, positional and stem-less, on the argument
   that "a floor has a name the platform can know". The dev estate is the first real data to meet
   that argument, and it falsifies the sentence as written: the West Building's only seeded floor is
@@ -46,7 +46,7 @@ summary: "A positional name is **allocation order**, never a claim about the wor
   a location's label is operator space by design, and the two floors are where that stops being an
   abstraction. It also means a positional name is not safe to read as a designation anywhere in the
   product, so a console surface that shows a floor must show its label. (The empty half of this is
-  superseded by [ADR-0105](#adr-0105-a-rule-reads-a-name-as-words-and-the-location-tier-ships-the-restatement-it-once-refused),
+  superseded by [ADR-0105](/developer/architecture/decisions/adr-0105/),
   which ships a global location rule; the operator-space half stands.)
 - **Amended (#657), and REVERSED for `floor`:** the architect rejected the divergence on this type,
   taking the option listed as rejected-on-cost above. Two arguments, and the second is the one this

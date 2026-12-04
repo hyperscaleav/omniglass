@@ -6,8 +6,8 @@ summary: "Refines ADR-2361 point 4 where it is silent. One membership row per gr
 refs: [2363, 2361]
 ---
 
-- **Date:** 2026-11-23 | **Status:** Accepted | **Pages:** [roles, groups, and grants](/admin/access/#identity-provider-groups), [identity and access](/architecture/identity-access/#credentials)
-- **Decision:** (#2363, refining [ADR-2361](#adr-2361-single-sign-on-links-a-person-to-an-identity-provider-subject-never-by-email)
+- **Date:** 2026-11-23 | **Status:** Accepted | **Pages:** [roles, groups, and grants](/admin-guide/access/roles/#identity-provider-groups), [identity and access](/concepts/access/identity-access/#credentials)
+- **Decision:** (#2363, refining [ADR-2361](/developer/architecture/decisions/adr-2361/)
   points 4 and 9 where they are silent.)
   1. **One row per group and user.** `user_group_member` keeps its `(group_id, user_id)` key and gains
      `source` and `issuer`. An admin's add of a member the provider brought turns the row `local`,

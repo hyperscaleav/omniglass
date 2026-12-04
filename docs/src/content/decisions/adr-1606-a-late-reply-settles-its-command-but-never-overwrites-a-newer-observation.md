@@ -6,8 +6,8 @@ summary: "A response-settled command's reply is recorded as an observation of it
 refs: [1606, 1176, 141, 108]
 ---
 
-- **Date:** 2026-11-15 | **Status:** Accepted | **Pages:** [commands](/architecture/commands/)
-- **Decision:** (#1606, amending [ADR-0141](#adr-0141-a-command-settles-when-its-evidence-arrives-from-its-reply-first-and-observation-second)'s
+- **Date:** 2026-11-15 | **Status:** Accepted | **Pages:** [commands](/concepts/telemetry/commands/)
+- **Decision:** (#1606, amending [ADR-0141](/developer/architecture/decisions/adr-0141/)'s
   recording of the reply.) A reply read through a `from: response` binding is evidence for the command
   and is always judged against its intent. It is also recorded as an observation of a property target
   only when the target's latest observation is not newer than the command's first delivery to a node

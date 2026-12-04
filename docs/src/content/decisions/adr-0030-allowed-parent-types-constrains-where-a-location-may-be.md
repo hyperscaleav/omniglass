@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "`allowed_parent_types` constrains where a location may be placed"
 ---
 
-- **Date:** 2026-07-14 | **Status:** Accepted | **Pages:** [core-entities](/architecture/core-entities/), [Types guide](/guides/admin/types/), [Work with an entity](/operator/entities/)
+- **Date:** 2026-07-14 | **Status:** Accepted | **Pages:** [core-entities](/concepts/fleet/core-entities/), [Types guide](/guides/admin/types/), [Work with an entity](/user-guide/fleet-setup/entities/)
 - **Decision:** `location_type` gains `allowed_parent_types` (`text[]`, default `{}`): a set whose
   members are `location_type` ids and/or the reserved `root` sentinel (a placement at the top,
   no parent). An empty set is unconstrained (the default, and every existing custom type until an
@@ -21,7 +21,7 @@ summary: "`allowed_parent_types` constrains where a location may be placed"
   #240's inventory edit model (the same `Show when={editing()}` field/fact split every other
   editable field on the accordion uses), narrowed to the set and excluding the location's own
   subtree; moving back to root is not offered (the move primitive does not support it this slice).
-- **Context:** `rank` ([ADR-0028](/architecture/decisions/#adr-0028-rank-retired-from-the-type-registries-sort-is-alphabetical))
+- **Context:** `rank` ([ADR-0028](/developer/architecture/decisions/adr-0028/))
   was sort-only and never expressed the estate's real hierarchy rule (a floor does not belong
   above a room). A `child.level > parent.level` rule was rejected: it does not generalize past
   locations (systems and components have no total order), while a type-level allowed-parent set

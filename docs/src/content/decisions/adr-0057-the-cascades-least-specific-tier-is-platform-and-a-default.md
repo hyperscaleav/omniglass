@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "The cascade's least-specific **binding** tier is renamed `global` to **`platform`** on both axes (same rung, no precedence change); a **`default`** is off the axis entirely, a column on a type declaration rather than a tier; there is **no root location**; a write at the tier needs its own **`platform:<action>`** permission. **Breaking:** a secret sealed at the old tier can no longer be decrypted (the AEAD binds the owner kind)"
 ---
 
-- **Date:** 2026-07-21 | **Status:** Accepted | **Pages:** [cascade](/architecture/cascade/), [settings](/architecture/settings/), [config, secrets, and variables](/architecture/variables/), [tags](/architecture/tags/), [identity and access](/architecture/identity-access/), [scaling and deployment](/architecture/scaling/)
+- **Date:** 2026-07-21 | **Status:** Accepted | **Pages:** [cascade](/concepts/values/cascade/), [settings](/concepts/values/settings/), [config, secrets, and variables](/concepts/values/variables/), [tags](/concepts/values/tags/), [identity and access](/concepts/access/identity-access/), [scaling and deployment](/developer/architecture/scaling/)
 - **Decision:** Six calls, one vocabulary.
   1. **`global` becomes `platform`** as the cascade's least-specific **binding** tier, on **both** axes: the
      estate arc (`owner_kind` on `variable`, `secret`, and `tag_binding`) and the settings level
@@ -19,7 +19,7 @@ summary: "The cascade's least-specific **binding** tier is renamed `global` to *
      setting has one (its struct tag) and a property has one on its classifier's contract
      (`product_property.default_value` and its `standard_property` / `location_type_property` siblings, read as
      `coalesce(the instance's set value, the contract default)` by `EffectiveProperties`,
-     [ADR-0047](#adr-0047-the-fields-fold-product_property-and-property_value)), while a variable, a secret,
+     [ADR-0047](/developer/architecture/decisions/adr-0047/)), while a variable, a secret,
      and a tag have none. Absent means absent. Note the property default sits on the **contract**, not on the
      `property` catalog entry: the catalog declares what a name means, a classifier declares what it is for
      the things that conform to it. That is a narrower claim than the one this ADR was drafted against, when
@@ -36,14 +36,14 @@ summary: "The cascade's least-specific **binding** tier is renamed `global` to *
      change the value that applies to the whole install. `platform:*` is seeded to `admin` (and reaches
      `owner` through `>`); `operator` and `deploy` hold no `platform` write, and nothing implies one.
      "Nothing implies one" is enforced by putting `platform` in the **sensitive-resource set** beside
-     `secret` and `settings` ([ADR-0025](#adr-0025-secret-is-a-sensitive-resource-a-per-secret-admin_sensitive-flag-flips-a-secret-to-the-admin-tier)),
+     `secret` and `settings` ([ADR-0025](/developer/architecture/decisions/adr-0025/)),
      so a bare single-token `*` never names it: a custom role carrying `*:update` holds every estate write
      and still no install-wide authority. Only a literal, a `platform:*`, or a `>` names the tier.
   6. **`root` is not used as a tier name**, so `location_type.allowed_parent_types` keeps its reserved `"root"`
      sentinel meaning "top, no parent", unchanged.
 - **Context:** One word named two unrelated things, in two engines, with three spellings. On the estate axis
   `global` was both a **tier** an operator writes at and, in the prose, a **floor** where ship-with policy
-  supposedly lived: [cascade](/architecture/cascade/) read "Ship-with default policy lives at `global`, the
+  supposedly lived: [cascade](/concepts/values/cascade/) read "Ship-with default policy lives at `global`, the
   floor of the chain", three lines under a heading that says the registry is **outside** the cascade. That was
   drift, not design: `internal/seed/` writes eight YAML files and every one defines a **type**; none writes a
   **binding**, and there has never been a ship-with row at the tier. Meanwhile the settings engine had already
@@ -64,10 +64,10 @@ summary: "The cascade's least-specific **binding** tier is renamed `global` to *
   (freezing the AAD at the legacy string, a Go-side re-seal backfill, or a reveal-time fallback) buys
   compatibility nothing currently needs at the price of a permanent legacy branch. Recorded here rather than
   discovered later by a reader.
-- **Amends:** [ADR-0033](#adr-0033-settings-persist-only-the-override-level-base-layers-are-recomputed-in-memory),
-  [ADR-0034](#adr-0034-the-settings-gateway-is-unscoped-only-the-permission-gates-it),
-  [ADR-0035](#adr-0035-settings-resolve-as-a-cascade-over-principals-with-a-broader-wins-lock), and
-  [ADR-0042](#adr-0042-field-cascade-and-the-type-default-floor), and
-  [ADR-0047](#adr-0047-the-fields-fold-product_property-and-property_value). Each keeps its model; only the
+- **Amends:** [ADR-0033](/developer/architecture/decisions/adr-0033/),
+  [ADR-0034](/developer/architecture/decisions/adr-0034/),
+  [ADR-0035](/developer/architecture/decisions/adr-0035/), and
+  [ADR-0042](/developer/architecture/decisions/adr-0042/), and
+  [ADR-0047](/developer/architecture/decisions/adr-0047/). Each keeps its model; only the
   level names and the default's place in the vocabulary move.
 - **Closes:** issue [#316](https://github.com/hyperscaleav/omniglass/issues/316).

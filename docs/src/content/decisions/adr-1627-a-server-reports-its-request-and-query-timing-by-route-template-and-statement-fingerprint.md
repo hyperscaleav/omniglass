@@ -1,12 +1,12 @@
 ---
 title: "A server reports its request and query timing by route template and statement fingerprint"
 date: 2026-11-09
-status: Accepted
+status: "Folded into [Self-monitoring](/developer/architecture/self-monitoring/)"
 summary: "Accepted: each server boot ensures one `omniglass-server` platform component for its identity (`OMNIGLASS_SERVER_NAME`, else the hostname), named in a new `platform_server` table, and lands its request counts and durations, slow-query count and database pool figures there once a report window through a general window recorder in `internal/platformmetric`. A request's instance is its method, route template and status class, never its path; a slow query is logged by its statement's fingerprint, never its arguments. The pool's wait time is the exhausted-acquire wait, and the recorder's flush yields platform rows, not sample writes."
 refs: [1627, 1094, 1625, 1628, 1629, 1293, 1342, 1672]
 ---
 
-- **Date:** 2026-11-09 | **Status:** Accepted | **Pages:** [collection](/architecture/collection/), [settings](/architecture/settings/)
+- **Date:** 2026-11-09 | **Status:** Folded into [Self-monitoring](/developer/architecture/self-monitoring/) | **Pages:** [collection](/concepts/collection/), [settings](/concepts/values/settings/)
 - **Decision:**
   1. **An instance is the route template, never the path.** The request recorder reads the pattern
      chi matched after the router has run (`GET /api/v1/components/{name} 2xx`), so the series a

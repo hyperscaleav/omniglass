@@ -6,7 +6,7 @@ summary: "Each of the seven profiles has its own wire API, so each is a family, 
 refs: [2836, 2826, 2832, 2833]
 ---
 
-- **Date:** 2026-11-28 | **Status:** Accepted | **Pages:** [simulation](/architecture/simulation/)
+- **Date:** 2026-11-28 | **Status:** Accepted | **Pages:** [simulation](/concepts/collection/simulation/)
 - **Decision:** One package per wire API (ruling 1 of #2826). The seven profiles share no API (a people
   counter, a PDU, an SNMP box and four cloud services behind different headers and routes), so there are seven
   families of one row. Each is named for its product, which the family table now allows (a model row may carry

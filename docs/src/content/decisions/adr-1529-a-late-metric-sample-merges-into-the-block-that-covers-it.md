@@ -1,15 +1,15 @@
 ---
 title: "A late metric sample merges into the block that covers it"
 date: 2026-11-07
-status: Accepted
+status: "Folded into [Storage](/developer/architecture/storage/)"
 summary: "A late observed sample for a day the block fold has passed merges into its covering block (the hour block of its hour, the day block of its day, else its ISO week's block once the week has folded) in its own batch's transaction, each block rewritten once a batch from the block alone, never from the raw rows. The fold and the merge are ordered by a block advisory lock of their own, which only late batches take, not by the trend lock. The block keeps the span it was folded at. The raw row still lands until #1530. A sample older than its series' window is dropped and logged, the rest of its batch landing. A dirtied trend hour of a folded day recomputes from its block while the day is intact (the merge's own test, `blockIntact`) and the merge did not skip one of its samples (`raw_only`), else from its raw rows. A late batch waits for a fold with no timeout, held by an `InProgress` heartbeat against the 150 s redelivery bound. #1528's dirtied-day rebuild is removed."
 refs: [1529, 1528, 1265, 1276, 1530, 1546, 1560]
 ---
 
-- **Date:** 2026-11-07 | **Status:** Accepted | **Pages:** [storage](/architecture/storage/)
-- **Decision:** (#1529, amended by #1546 in decisions 1, 7, 8 and 9, and by #1560 in decisions 7 and 9; amends [ADR-1528](#adr-1528-observed-metric-samples-fold-into-lossless-blocks-sized-by-their-sample-count)'s decision 9, the dirtied-day rebuild.)
+- **Date:** 2026-11-07 | **Status:** Folded into [Storage](/developer/architecture/storage/) | **Pages:** [storage](/developer/architecture/storage/)
+- **Decision:** (#1529, amended by #1546 in decisions 1, 7, 8 and 9, and by #1560 in decisions 7 and 9; amends [ADR-1528](/developer/architecture/decisions/adr-1528/)'s decision 9, the dirtied-day rebuild.)
   1. **The covering block.** A late observed sample (one landing in an hour the trend compaction has
-     announced, [ADR-1276](#adr-1276-hourly-trends-close-an-hour-a-day-after-it-ends-and-hold-back-the-prune))
+     announced, [ADR-1276](/developer/architecture/decisions/adr-1276/))
      whose UTC day the day fold has passed for its series, and which is still inside its series' window,
      is covered by: the hour block of its hour when the day was cut into hour blocks (a new hour block
      when its hour had none); else the day's block; else, once the week fold has passed the series' ISO

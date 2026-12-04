@@ -6,7 +6,7 @@ summary: "Each console tab holds one /views:watch stream. Beside the view bindin
 refs: [2731, 2724, 1830, 2732]
 ---
 
-- **Date:** 2026-11-26 | **Status:** Accepted | **Pages:** [UI](/architecture/ui/), [API](/architecture/api/), [views](/architecture/views/)
+- **Date:** 2026-11-26 | **Status:** Accepted | **Pages:** [UI](/developer/architecture/ui/), [API](/developer/architecture/api/), [views](/developer/architecture/views/)
 - **Context:** The console polled: 48 `refetchInterval` reads across 27 files, every 1 to 60 s. A
   component page made about 90 requests a minute, each an auth query and a data query, nearly all
   answering "nothing changed", and showed data up to 5 s old. ADR-1830 had already given each tab one

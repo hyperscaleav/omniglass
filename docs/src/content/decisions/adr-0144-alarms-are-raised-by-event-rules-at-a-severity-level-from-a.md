@@ -5,7 +5,7 @@ status: "Accepted; amended (#977): the dedup key names the rule by uuid, and a r
 summary: "Alarms are raised by event rules (one table per rule kind, `rule:*` authoring, `raised_by_rule_id`, one alarm per endpoint) at a severity level from a ranked registry referenced by name; `critical` became `high`, the outage floor"
 ---
 
-- **Date:** 2026-10-18 | **Status:** Accepted | **Pages:** [alarms and actions](/architecture/alarms-actions/), [health](/architecture/health/), [glossary](/reference/glossary/)
+- **Date:** 2026-10-18 | **Status:** Accepted | **Pages:** [alarms and actions](/concepts/health-and-alarms/alarms-actions/), [health](/concepts/health-and-alarms/health/), [glossary](/reference/glossary/)
 - **Decision:** The detection half of ADR-0050 is built (epic #819), on five rulings the architect took
   at approval:
   1. **One table per rule kind:** `event_rule` now; `calc_rule` and `action_rule` join as siblings.
@@ -19,14 +19,14 @@ summary: "Alarms are raised by event rules (one table per rule kind, `rule:*` au
      floor of the ranked levels, so no verdict moved; a component's own verdict now reads the rank
      (`high` and above is an outage). The reference is added `NOT VALID` because the levels are
      boot-seeded after migrations run; it is enforced on every write. An official level never takes
-     over an operator's (a clash stops the boot naming it; **amended by [ADR-0318](/architecture/decisions/#adr-0318-every-catalog-key-is-a-namespace-and-a-key) (#1431):** a name clash now leaves the operator's level alone and the boot goes on, and only a rank a differently named operator level holds still stops it), and re-ranking a level recomputes the
+     over an operator's (a clash stops the boot naming it; **amended by [ADR-0318](/developer/architecture/decisions/adr-0318/) (#1431):** a name clash now leaves the operator's level alone and the boot goes on, and only a rank a differently named operator level holds still stops it), and re-ranking a level recomputes the
      health of every component with an open alarm at it.
   5. **One alarm per endpoint** for a per-endpoint input: the dedup key is the rule name plus the
      sample's instance, so a component with several endpoints holds an alarm per endpoint.
      **Amended 2026-10-21 (#977):** the dedup key names the rule by its uuid, not its name
      (`rule:<uuid>[:<instance>]`), since an event rule's name became renameable (as
-     [ADR-0062](#adr-0062-a-registry-takes-a-uuid-primary-key-and-a-renameable-handle) and
-     [ADR-0076](#adr-0076-a-renameable-human-typed-identifier-stays-in-the-url-and-the-write-returns-the-uuid)
+     [ADR-0062](/developer/architecture/decisions/adr-0062/) and
+     [ADR-0076](/developer/architecture/decisions/adr-0076/)
      require of a registry; the rules shipped create-only in #918). A rename keeps every open alarm,
      condition and streak attached; an event's `source_rule` stays the historical name; an official
      rule keeps its name. A one-time data migration rewrote existing keys, open and cleared.

@@ -3,8 +3,8 @@
 
 # Architecture and doctrine docs, the hook configuration, and CI get maintainer
 # eyes specifically so a rename or restructure does not silently drop ownership.
-/docs/src/content/docs/architecture/ @hyperscaleav/maintainers
-/docs/src/content/docs/contributing/ @hyperscaleav/maintainers
+/docs/src/content/docs/concepts/     @hyperscaleav/maintainers
+/docs/src/content/docs/developer/architecture/ @hyperscaleav/maintainers
 /CLAUDE.md                           @hyperscaleav/maintainers
 /.claude/                            @hyperscaleav/maintainers
 /.github/                            @hyperscaleav/maintainers

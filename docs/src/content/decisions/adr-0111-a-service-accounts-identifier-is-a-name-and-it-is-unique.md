@@ -1,11 +1,11 @@
 ---
 title: "A service account's identifier is a name, and it is unique"
 date: 2026-08-13
-status: "Accepted"
+status: "Folded into [Identity and access](/concepts/access/identity-access/)"
 summary: "`service.label` becomes **`service.name`**: it is the username analogue for `kind=service`, the only handle the row has, so under the identity triad it is a name and it was the one place in the schema where `label` meant an identifier. The uniqueness question is answered rather than inherited: **unique**, matching `human_username_key` and `node_name_key`, because the string is denormalized as bare text into `audit_log.actor_username` and into an alarm's acknowledgement, where a duplicate is unresolvable after the fact. The table's declared identity shape moves from `ShapeIDOnly` to `ShapeHumanNotAKey`, and a new guard refuses any `ShapeIDOnly` table that carries a `name`. **Breaking wire change:** `svcBody.label` becomes `name`, and the group roster's mixed `coalesce(h.display_name, s.label, '')` splits into `name` and `display_name`, two fields each meaning one thing"
 ---
 
-- **Date:** 2026-08-13 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/), [audit](/architecture/audit/)
+- **Date:** 2026-08-13 | **Status:** Folded into [Identity and access](/concepts/access/identity-access/) | **Pages:** [identity and access](/concepts/access/identity-access/), [audit](/concepts/access/audit/)
 - **Context:** `service` has exactly two columns, `principal_id` and `label`, and the second one is
   what IDENTIFIES a service principal: it is the username analogue for `kind=service`, the only
   operator-visible handle the row has. It was also on the wire as `svcBody.Label`, three lines from

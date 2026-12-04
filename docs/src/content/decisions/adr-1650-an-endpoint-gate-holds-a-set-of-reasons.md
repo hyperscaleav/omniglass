@@ -6,9 +6,9 @@ summary: "Accepted: ADR-0158's one refusal per endpoint becomes a set of reasons
 refs: [1650, 1624, 1651, 1652, 1655, 1249, 1657]
 ---
 
-- **Date:** 2026-11-09 | **Status:** Accepted | **Pages:** [collection](/architecture/collection/#the-connection-fingerprint-and-the-layered-gate), [nodes](/architecture/nodes/#implicit-reachability)
+- **Date:** 2026-11-09 | **Status:** Accepted | **Pages:** [collection](/concepts/collection/#the-connection-fingerprint-and-the-layered-gate), [nodes](/architecture/nodes/#implicit-reachability)
 - **Decision:**
-  1. **The gate is a set of reasons.** [ADR-0158](/architecture/decisions/#adr-0158-one-connection-fingerprint-gates-every-connection-on-a-ladder-the-driver-declares)
+  1. **The gate is a set of reasons.** [ADR-0158](/developer/architecture/decisions/adr-0158/)
      held one refusal per endpoint. The node now holds a set, keyed by kind, and one table names
      each kind's rank, scope and release rule: `refused` (rung-scoped, released when the
      connection fingerprint changes or the rung passes) and `unreachable` (the whole host,

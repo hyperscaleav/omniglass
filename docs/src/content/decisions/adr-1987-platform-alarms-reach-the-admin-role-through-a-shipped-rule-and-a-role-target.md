@@ -6,13 +6,13 @@ summary: "A notification target of kind role reaches every person holding the ro
 refs: [1987, 1341, 1623, 2016, 2017]
 ---
 
-- **Date:** 2026-11-18 | **Status:** Accepted | **Pages:** [alarms and actions](/architecture/alarms-actions/#role-targets-and-the-shipped-platform-routing), [identity and access](/architecture/identity-access/)
+- **Date:** 2026-11-18 | **Status:** Accepted | **Pages:** [alarms and actions](/concepts/health-and-alarms/alarms-actions/#role-targets-and-the-shipped-platform-routing), [identity and access](/concepts/access/identity-access/)
 - **Decision:** (#1987, part of the self-alarming epic under #1623.)
   1. **A role is a target kind.** `role` joins `webhook`, `email`, `user_group` and `user`, with its own
      `role_id` column (ON DELETE RESTRICT) and an arm of the kind CHECK. It is expanded at the transition
      from the grant table, as a group is from its membership: every active, unarchived person holding the
      role through a direct grant or a grant to one of their user groups. The match is on the role alone,
-     whatever the grant's scope; the per-person read-scope check ([ADR-1341](#adr-1341-a-person-is-told-about-an-alarm-only-while-they-can-read-it-groups-expand-at-queue-time-scope-is-checked-there-and-again-at-delivery))
+     whatever the grant's scope; the per-person read-scope check ([ADR-1341](/developer/architecture/decisions/adr-1341/))
      still decides which alarms each holder hears about. Someone holding the role twice, or reached by two
      targets on one rule, is told once. A queued email is judged again at send and fails once its recipient
      no longer holds the role. Opt-out applies as it does to a group.
@@ -34,7 +34,7 @@ refs: [1987, 1341, 1623, 2016, 2017]
      targets. The API refuses an edit of those, or a delete, with a 409 (`ErrNotificationTargetOfficial`,
      `ErrActionRuleOfficial`). What the operator owns survives a restart: `enabled` on each row, a target's
      label, the rule's `opt_out_allowed`, and targets an operator adds to the rule. Carrying `official`
-     makes `notification_target` a namespaced catalog ([ADR-0318](/architecture/decisions/#adr-0318-every-catalog-key-is-a-namespace-and-a-key)):
+     makes `notification_target` a namespaced catalog ([ADR-0318](/developer/architecture/decisions/adr-0318/)):
      a name is unique per namespace and a bare name resolves along the search path, so an operator's
      `local` target of a shipped name shadows it rather than failing the boot, and the seed links the
      shipped rule to the `og` targets, never to the operator's.

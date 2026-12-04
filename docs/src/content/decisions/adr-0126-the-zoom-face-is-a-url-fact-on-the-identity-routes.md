@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "The deeper zooms render at the identity routes behind a query param (`/locations/{id}?zoom=1`), the inventory detail staying the default face: ADR-0120's mode-rides-the-URL precedent applied to the fork where \"the zoom is a function of which entity the URL names\" and \"the four tables stay live and untouched\" collided at one address. The param may become the default later, and the table face may retire once the medium is judged"
 ---
 
-- **Date:** 2026-08-15 | **Status:** Accepted | **Pages:** [ui](/architecture/ui/)
+- **Date:** 2026-08-15 | **Status:** Accepted | **Pages:** [ui](/developer/architecture/ui/)
 - **Decision:** the location, system and component zooms render at the identity routes the epic
   already ruled (`/locations/{id}`, `/systems/{id}`, `/components/{id}`) behind a query param
   (`?zoom=1`), with the inventory detail remaining each route's default face. A fleet-canvas

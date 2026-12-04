@@ -6,12 +6,12 @@ summary: "A system's Activity tab reads its health history bar, stretch list, al
 refs: [2741, 2304, 2425, 2722, 2735]
 ---
 
-- **Date:** 2026-11-26 | **Status:** Accepted | **Pages:** [explore your fleet](/operator/fleet/), [alarms](/operator/alarms/), [the visualization inventory](/contributing/visualization-inventory/)
+- **Date:** 2026-11-26 | **Status:** Accepted | **Pages:** [explore your fleet](/user-guide/basics/fleet/), [alarms](/user-guide/daily-work/alarms/), [the visualization inventory](/contributing/visualization-inventory/)
 - **Decision:** (#2741, the default ruled by the architect.) The system page's time range (#2304)
   governs Activity too: Activity reads the system's health report a second time over the range, with
   its `since` (and `until` for a custom range), while the current report (header, Why, slots) stays the
   one unranged, polled read on every tab. Uptime is not ranged: it is the availability KPI over a fixed
-  rolling 30 days (the service levels in [health](/architecture/health/), #2607), read from the current
+  rolling 30 days (the service levels in [health](/concepts/health-and-alarms/health/), #2607), read from the current
   report whatever the picker holds ("since ..." for a younger system). The history bar opens at the range's start in
   the health carried in (`carried_in`), and the alarm rows and markers read the same window (a custom
   range also reads its alarms with `since` and `until`, since the default alarm read covers only the

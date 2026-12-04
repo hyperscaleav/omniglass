@@ -7,7 +7,7 @@ package docslint
 // `make adr-renumber FROM=NNNN.2 TO=NNNN.3`, which renames the decision file and
 // rewrites every reference to the number across the repository: the ADR-NNNN.2
 // mentions in docs, code comments, and skills, the adr-NNNN.2-<slug>.md file
-// names, and the #adr-NNNN2-<slug> anchors.
+// names, and the links to its page, /developer/architecture/decisions/adr-NNNN-2/.
 //
 // Before main is merged in, the number means only the branch's decision and
 // every reference is rewritten. Once both decisions are in the tree (after the
@@ -78,9 +78,9 @@ func parseADRNumber(arg string) (string, error) {
 
 // RenumberADR moves decision `fromArg` to number `toArg` under the repository
 // root, returning the repo-relative paths it changed, sorted. A number is
-// written as a heading writes it (0160, 1108, 1108.2); a suffixed number's
-// anchor drops the dot (#adr-NNNN2-<slug>), so mentions and file names take the
-// dot form and anchors the dotless one.
+// written as a heading writes it (0160, 1108, 1108.2); a suffixed number's page
+// takes a dash for the dot (/developer/architecture/decisions/adr-NNNN-2/), so mentions
+// and file names take the dot form and page links the dashed one.
 func RenumberADR(root, fromArg, toArg string, opt RenumberOptions) ([]string, error) {
 	from, err := parseADRNumber(fromArg)
 	if err != nil {
@@ -242,23 +242,24 @@ func rewriteBlamed(root, rel string, b []byte, rewrite func([]byte) []byte, mine
 // adrRewriter rewrites one decision's references from number `from` to `to`
 // (both as headings write them). Two forms:
 //
-//   - an anchor, #adr-<number without its dot>-, which is what a heading's slug
-//     makes of ADR-NNNN.2 (#adr-NNNN2-<slug>);
+//   - a link to its page, /developer/architecture/decisions/adr-<number, dot as dash>/,
+//     which is where ADR-NNNN.2 lives (adr-NNNN-2/);
 //   - a mention or a file name, ADR-<number> or adr-<number>-<slug>.md, its
 //     prefix keeping its case. The word boundaries keep a longer number out,
 //     and a plain number followed by a suffix (ADR-NNNN in ADR-NNNN.2) is
-//     another decision, left alone.
+//     another decision, left alone, as is a page path (decisions/adr-NNNN-2/
+//     is ADR-NNNN.2's page, not ADR-NNNN's).
 func adrRewriter(from, to string) func([]byte) []byte {
-	anchor := regexp.MustCompile(`#adr-` + strings.ReplaceAll(from, ".", "") + `-`)
-	anchorTo := []byte("#adr-" + strings.ReplaceAll(to, ".", "") + "-")
+	page := regexp.MustCompile(`/developer/architecture/decisions/adr-` + regexp.QuoteMeta(adrPageSlug(from)) + `/`)
+	pageTo := []byte("/developer/architecture/decisions/adr-" + adrPageSlug(to) + "/")
 	mention := regexp.MustCompile(`(?i)\b(adr-)` + regexp.QuoteMeta(from) + `\b`)
 	suffixAfter := regexp.MustCompile(`^\.\d`)
 	return func(b []byte) []byte {
-		b = anchor.ReplaceAll(b, anchorTo)
+		b = page.ReplaceAll(b, pageTo)
 		var out []byte
 		last := 0
 		for _, m := range mention.FindAllSubmatchIndex(b, -1) {
-			if suffixAfter.Match(b[m[1]:]) || (m[0] > 0 && b[m[0]-1] == '#') {
+			if suffixAfter.Match(b[m[1]:]) || bytes.HasSuffix(b[:m[0]], []byte("/developer/architecture/decisions/")) {
 				continue
 			}
 			out = append(out, b[last:m[3]]...)
@@ -271,3 +272,6 @@ func adrRewriter(from, to string) func([]byte) []byte {
 		return append(out, b[last:]...)
 	}
 }
+
+// adrPageSlug is a number as its page path writes it: 1108, 1108-2 for 1108.2.
+func adrPageSlug(n string) string { return strings.ReplaceAll(n, ".", "-") }

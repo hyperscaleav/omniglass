@@ -17,9 +17,9 @@ It is two things at once, on purpose:
 > reached 1.0. Until it does, breaking changes can land in any release, at any time,
 > without notice.
 >
-> It is being rebuilt in the open, one vertical slice at a time, and the architecture is
-> published ahead of the code at
-> [docs.omniglass.hyperscaleav.com](https://docs.omniglass.hyperscaleav.com).
+> It is built in the open, one vertical slice at a time. The docs at
+> [docs.omniglass.hyperscaleav.com](https://docs.omniglass.hyperscaleav.com) describe what is
+> built today, and the plans live in the GitHub epics.
 
 ## Design principles
 
@@ -48,9 +48,9 @@ make                      # builds bin/omniglass and the omniglass:dev image, wi
 `make lab` is the short form of the last two. With a
 [release binary](https://github.com/hyperscaleav/omniglass/releases), run `omniglass lab run`.
 The console is at `http://127.0.0.1:8080/web`, signed in as `dev` / `dev`.
-[Your first ten minutes](https://docs.omniglass.hyperscaleav.com/start/first-ten-minutes/) is the guide:
+[Your first ten minutes](https://docs.omniglass.hyperscaleav.com/getting-started/first-ten-minutes/) is the guide:
 bring the lab up, then break a device in the console in ten steps. What a lab runs, and why Docker is
-required, is on [the lab page](https://docs.omniglass.hyperscaleav.com/developer/lab/).
+required, is on [the lab page](https://docs.omniglass.hyperscaleav.com/developer/contributing/lab/).
 
 ## Repository layout
 
@@ -74,7 +74,7 @@ web/              the operator SPA
 
 The architecture, concepts, and contributor guide live in [`docs/`](docs/) and are
 published at [docs.omniglass.hyperscaleav.com](https://docs.omniglass.hyperscaleav.com).
-Start with [Start here](https://docs.omniglass.hyperscaleav.com/start/).
+Start with [Getting Started](https://docs.omniglass.hyperscaleav.com/getting-started/).
 
 ## Contributing
 

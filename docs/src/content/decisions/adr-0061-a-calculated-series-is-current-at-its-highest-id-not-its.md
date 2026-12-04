@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "A calculated series is current at its highest id, not its newest timestamp"
 ---
 
-- **Date:** 2026-07-22 | **Status:** Accepted | **Pages:** [datapoints](/architecture/properties/)
+- **Date:** 2026-07-22 | **Status:** Accepted | **Pages:** [datapoints](/concepts/telemetry/properties/)
 - **Decision:** for a **calculated** series (health, and anything else the engine derives), the current
   value is the row with the **highest id**. `ts` records when the value was computed and is for display
   and history; it does not decide which row is current. For an **observed** series, `ts` still orders,

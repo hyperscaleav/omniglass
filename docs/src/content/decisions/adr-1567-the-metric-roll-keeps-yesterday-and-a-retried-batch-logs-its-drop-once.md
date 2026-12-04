@@ -6,8 +6,8 @@ summary: "Amends ADR-1527 point 3: the roll keeps yesterday through three days a
 refs: [1567, 1527, 1528, 1529]
 ---
 
-- **Date:** 2026-11-08 | **Status:** Accepted | **Pages:** [storage](/architecture/storage/)
-- **Decision:** (#1567, amending [ADR-1527](#adr-1527-the-metric-lane-is-partitioned-by-utc-day) point 3.)
+- **Date:** 2026-11-08 | **Status:** Accepted | **Pages:** [storage](/developer/architecture/storage/)
+- **Decision:** (#1567, amending [ADR-1527](/developer/architecture/decisions/adr-1527/) point 3.)
   1. **The roll keeps yesterday.** The server keeps a partition for yesterday, today and the next
      three days, and refuses unless they cover every instant from the start of yesterday through the
      end of the third day ahead. A sample stamped a minute before midnight, landing raw a minute

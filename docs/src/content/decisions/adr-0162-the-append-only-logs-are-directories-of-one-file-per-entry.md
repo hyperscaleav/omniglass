@@ -1,12 +1,12 @@
 ---
 title: "The append-only logs are directories of one file per entry, spliced into their pages"
 date: 2026-10-24
-status: "Accepted; numbering amended by [ADR-1108](#adr-1108-an-adrs-number-is-the-number-of-the-issue-it-was-decided-under)"
+status: "Accepted; numbering amended by [ADR-1108](/developer/architecture/decisions/adr-1108/); the splice replaced by [ADR-3118](/developer/architecture/decisions/adr-3118/)"
 summary: "The build log, the decision log and the adversarial-review anti-pattern catalog keep one file per entry (`docs/src/content/build-log/<YYYY-MM-DD>-<slug>.md`, `docs/src/content/decisions/adr-NNNN-<slug>.md`, `references/anti-patterns/<id>.md`) instead of one shared file every PR appends to (#1095, the architect's request). The docs build splices the entries into the page where a directive sits (`::build-log`, `::decision-index`, `::decision-log`), before the parse, so the page renders as one document; the decision index is generated from the files' frontmatter. ADR numbers stay sequential: a collision fails the decisions lint naming both files, and `make adr-renumber` moves one and rewrites every reference. The generated OpenAPI JSON is written pretty-printed with sorted keys"
 ---
 
 - **Date:** 2026-10-24 | **Status:** Accepted | **Pages:** [docs with everything](/contributing/docs-with-everything/),
-  [build log](/architecture/build-log/), [decision log](/architecture/decisions/)
+  [build log](/architecture/build-log/), [decision log](/developer/architecture/decisions/)
 - **Decision:** An append-only log is a **fragment directory**: one file per entry, frontmatter for
   the entry's metadata (a small line grammar both the docs build and `internal/docslint` read, not
   YAML), and a page that holds no entries but a directive line where the docs build splices them in.
@@ -32,5 +32,9 @@ summary: "The build log, the decision log and the adversarial-review anti-patter
   logged order under a four-digit sequence prefix (`0001-` to `0398-`) rather than a date, since
   their landing dates do not run in log order.
 - **Amended (#1108):** past ADR-0163 an ADR is no longer the next number in sequence but the
-  number of the issue it was decided under ([ADR-1108](#adr-1108-an-adrs-number-is-the-number-of-the-issue-it-was-decided-under)), so the collision this entry's
+  number of the issue it was decided under ([ADR-1108](/developer/architecture/decisions/adr-1108/)), so the collision this entry's
   renumber tool repairs narrows to two PRs adding one issue's next suffix.
+- **Amended (#3118):** the decision log is no longer spliced into one page. Each decision file
+  renders as its own page and the log page is an index generated from the files
+  ([ADR-3118](/developer/architecture/decisions/adr-3118/)); the directives, the remark plugin, the cache-keying
+  loader and their checks are gone. One file per entry stands.

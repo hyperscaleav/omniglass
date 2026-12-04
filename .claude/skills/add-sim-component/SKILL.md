@@ -7,7 +7,7 @@ description: "Use when asked to simulate a product (\"simulate X\", \"add a sim 
 
 A simulated component is a **Go family**: a package `sim/component/<family>` exporting
 `func Spec() spec.Spec`. The authority is the
-[simulation page](../../../docs/src/content/docs/architecture/simulation.mdx) ("What a family is made of",
+[simulation page](../../../docs/src/content/docs/concepts/collection/simulation.mdx) ("What a family is made of",
 "Adding a component") and [sim/README.md](../../../sim/README.md); this skill is the order of work and the
 traps. Read `sim/component/borealedge` (SNMP, HTTP, a web page, ticks) and one family of one
 (`sim/component/ferritepdu`, `sim/component/tessellatecensus`) before writing.
@@ -33,7 +33,7 @@ Under `internal/seed/`:
 2. `products.yaml`: the product (`vendor_id`, `driver_id`, `kind`, `component_type`, copy a neighbor).
 3. `component_types.yaml`: only if no existing type fits; its `parent_id` must appear earlier in the list.
 4. `drivers.yaml`: a driver per face, shape in
-   [driver-spec.md](../../../docs/src/content/docs/developer/driver-spec.md). Reuse one when the API is the
+   [driver-spec.md](../../../docs/src/content/docs/developer/integration/driver-spec.md). Reuse one when the API is the
    same (`snmp-generic` reads sysDescr and uptime only). Each emit names a signal that must exist in
    `metric_types.yaml` (numeric, `unit`), `property_types.yaml` (string/bool/json, `validation` enum) or
    `event_types.yaml`; add the type there. The seed validates the spec against the catalogs, so
@@ -147,20 +147,19 @@ Write each test before the code it needs; watch it fail for the right reason.
 3. **Place it in a room.** Add the product to a standard's `products:` slot in
    `internal/lab/scenario/manifests/corporate.yaml` (the slot must be one the standard's template in
    `internal/template/catalog/standards.yaml` declares, else validation says `standard "x" declares no
-   slot`; `control:` lists slots that also get a second face). Lab layout reference: [lab.mdx](../../../docs/src/content/docs/developer/lab.mdx).
+   slot`; `control:` lists slots that also get a second face). Lab layout reference: [lab-manifest.mdx](../../../docs/src/content/docs/developer/contributing/lab/manifest.mdx).
    Prefer a product class an existing slot already accepts. **Placing in a shared standard:** a new slot
    on a shared standard makes every system of it incomplete until it is filled, so also:
    - add the slot to the plan's expectations in `internal/devseed/plan_test.go`;
    - move the lab component counts: `TestLabRunScenarioPlanPreflight` in `internal/cli/lab_test.go` and the
-     preflight numbers in `docs/src/content/docs/developer/lab.mdx`.
+     preflight numbers in `docs/src/content/docs/developer/contributing/lab/running.mdx` and `developer/contributing/lab/scale.mdx`.
 4. **Live pass.** `make lab`, find the component in its room, hit each route and command, watch a tick
    move it, read every capture you take before offering the PR. `/assess-ui` applies only if a console
    surface changed. Seed rows move docs shots: `make docs-shots-verify` is the structural check and builds no image; run it
    even with no `web/` diff. `make docs-shots-check` depends on `all` and builds the image: leave it to
    whoever runs the live pass.
-5. **Docs with everything.** Advance the simulation page only where it teaches something new; add a
-   fragment `docs/src/content/build-log/<date>-<slug>.md` (`title`, `date`, `refs`); record a
-   divergence from a page's design as an ADR (`/record-decision`).
+5. **Docs with everything.** Advance the simulation page only where it teaches something new, stating
+   only what is built (ADR-3115); record a divergence from a page as an ADR (`/record-decision`).
 6. `make test`, then `/ship-slice`. PR only; never merge.
 
 ## Gotchas this codebase hit

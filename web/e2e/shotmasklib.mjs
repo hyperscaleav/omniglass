@@ -1,7 +1,7 @@
 // The docs capture's masks, extracted from docs-shots.mjs so the code that paints
 // a baseline is the code web/e2e/shotmask.spec.ts tests (#773, #1081).
 //
-// A mask entry in a page's `screenshots` frontmatter is one of two things:
+// A mask entry in a page's `screenshots` sidecar recipe is one of two things:
 //
 //   "<selector>"                  painted at the bounding box of every element the
 //                                 selector resolves to.
@@ -31,7 +31,7 @@
 // layout pins (a table cell, `>> xpath=ancestor::td[1]`). Where the only pinned
 // container also holds what the shot is there to show (a since-line beside the
 // verdict it qualifies), the box is declared instead: the value's left edge is
-// deterministic, its width is not, so the frontmatter fixes the width. That holds
+// deterministic, its width is not, so the sidecar fixes the width. That holds
 // only for a value whose LEFT edge stays put as its width changes (it starts its
 // own run of the line and ends it): a right-aligned or centered value moves its
 // left edge with its text, and a top-left declared box over it moves too. A
@@ -56,7 +56,7 @@
 // human still reads as a block placed over a value.
 export const MASK_COLOR = '#1a2336';
 
-// Masks every shot gets wherever the element renders, with no frontmatter entry.
+// Masks every shot gets wherever the element renders, with no sidecar entry.
 // They cover console chrome that shows a count of the catalog's rows: a value
 // that belongs to the seed, not to the page being photographed, so a release that
 // adds a driver or a type moves it on every page that wears the chrome, and
@@ -142,7 +142,7 @@ export async function planMasks(page, entries) {
 }
 
 // The standing masks the settled page renders: only those whose element is on it,
-// since a page without the chrome has nothing to mask (unlike a frontmatter entry,
+// since a page without the chrome has nothing to mask (unlike a sidecar entry,
 // whose selector matching nothing is a mistake).
 export async function planStandingMasks(page) {
   const present = [];

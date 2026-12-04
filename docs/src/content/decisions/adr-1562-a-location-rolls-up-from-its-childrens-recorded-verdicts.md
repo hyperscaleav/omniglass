@@ -1,13 +1,13 @@
 ---
 title: "A location rolls up from its children's recorded verdicts"
 date: 2026-11-07
-status: Accepted
+status: "Folded into [Health](/concepts/health-and-alarms/health/)"
 summary: "The health recompute records a location's verdict as the worst of its direct children's latest recorded verdicts (its placed systems and its child locations), not the worst over every system in its subtree. A recompute locks its whole location chain in id order first, then rolls it up bottom-up. The verdicts and the recorded transitions are unchanged; a write's recompute costs its chain's length, not its subtree's size."
 refs: [1562, 1555, 670, 642]
 ---
 
-- **Date:** 2026-11-07 | **Status:** Accepted | **Pages:** [health](/architecture/health/)
-- **Decision:** (#1562; amends how [ADR-0092](#adr-0092-a-location-move-recomputes-both-ancestor-chains)'s
+- **Date:** 2026-11-07 | **Status:** Folded into [Health](/concepts/health-and-alarms/health/) | **Pages:** [health](/concepts/health-and-alarms/health/)
+- **Decision:** (#1562; amends how [ADR-0092](/developer/architecture/decisions/adr-0092/)'s
   context describes `locationVerdict`.)
   1. **Children, not the subtree.** `locationVerdict` reads one latest recorded verdict for each
      system placed in the location and each child location under it, each a `limit 1` read on its
