@@ -19,6 +19,15 @@ export function laneDefault(starred: readonly string[], all: readonly string[]):
   return all.filter((k) => s.has(k));
 }
 
+// ownedPicks keeps the picked keys the owner has, in the lane's own order: an
+// address names keys by hand, so one the owner lacks (a stale link) is dropped
+// rather than read. No pick stays no pick.
+export function ownedPicks(picked: readonly string[] | undefined, all: readonly string[]): string[] | undefined {
+  if (!picked) return undefined;
+  const s = new Set(picked);
+  return all.filter((k) => s.has(k));
+}
+
 // addAll is the "add all" quick-add: the shown keys plus the suggested ones the
 // owner has, in the lane's own order.
 export function addAll(shown: readonly string[], suggested: readonly string[], all: readonly string[]): string[] {

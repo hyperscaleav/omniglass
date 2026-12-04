@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addAll, laneDefault, parsePicks, serializePicks, starredKeys } from "./lane_picks";
+import { addAll, ownedPicks, laneDefault, parsePicks, serializePicks, starredKeys } from "./lane_picks";
 
 describe("lane defaults", () => {
   it("starts empty while no driver stars a key", () => {
@@ -36,5 +36,13 @@ describe("picks in the address", () => {
 
   it("takes the first of a repeated param and ignores blanks", () => {
     expect(parsePicks(["a,,b", "c"])).toEqual(["a", "b"]);
+  });
+});
+
+describe("picks from an address", () => {
+  it("drops a key the owner does not have, keeps lane order, and leaves no pick alone", () => {
+    expect(ownedPicks(["ghost", "volume", "power"], ["power", "input", "volume"])).toEqual(["power", "volume"]);
+    expect(ownedPicks([], ["power"])).toEqual([]);
+    expect(ownedPicks(undefined, ["power"])).toBeUndefined();
   });
 });

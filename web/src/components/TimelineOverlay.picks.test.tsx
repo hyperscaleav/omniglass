@@ -151,6 +151,14 @@ describe("picks in the address", () => {
     await waitFor(() => expect(screen.getAllByTestId("timeline-property-row")).toHaveLength(2));
   });
 
+  it("ignores a key in the address the component does not have", async () => {
+    window.history.replaceState(null, "", "/?properties=ghost,power");
+    stub();
+    mount("page");
+    await waitFor(() => expect(screen.getAllByTestId("timeline-property-row")).toHaveLength(1));
+    expect(screen.getByTestId("timeline-property-row").textContent).toContain("power");
+  });
+
   it("keeps a blade's picks to itself, the page's address untouched", async () => {
     stub();
     mount("blade");

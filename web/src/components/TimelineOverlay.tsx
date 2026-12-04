@@ -9,7 +9,7 @@ import IssueCommand, { NoReach, createCommandReach, type CommandTarget } from ".
 import AlarmTimeline from "./AlarmTimeline";
 import { ChevronDown, ChevronRight, Sliders } from "./icons";
 import { useCursor } from "../lib/cursor";
-import { addAll, createLanePicks, laneDefault, starredKeys } from "../lib/lane_picks";
+import { addAll, createLanePicks, laneDefault, ownedPicks, starredKeys } from "../lib/lane_picks";
 import { createClock } from "../lib/clock";
 import { fmtClock, fmtDay, fmtTime } from "../lib/format";
 import { durationText } from "../lib/timeline";
@@ -292,7 +292,7 @@ export default function TimelineOverlay(props: {
   const propertySeries = createMemo(() => propsQ.data ?? []);
   const picks = createLanePicks(props.host ?? "blade");
   const starred = starredKeys();
-  const shownProps = createMemo(() => picks.properties() ?? laneDefault(starred.properties, propertyKeys()), [], { equals: (a, b) => a.join() === b.join() });
+  const shownProps = createMemo(() => ownedPicks(picks.properties(), propertyKeys()) ?? laneDefault(starred.properties, propertyKeys()), [], { equals: (a, b) => a.join() === b.join() });
   // What changed in range (a first observation is no change), for Pick's quick-adds.
   const changedProps = createMemo(() => changedPropertyKeys(propertySeries(), win(), now()).filter((k) => propertyKeys().includes(k)), [], { equals: (a, b) => a.join() === b.join() });
   const propertyRows = createMemo(() =>
@@ -309,7 +309,7 @@ export default function TimelineOverlay(props: {
   );
 
   const metricNames = createMemo(() => [...new Set([...(metricsListQ.data ?? []).filter((m) => m.from_contract || m.is_sampled).map((m) => m.metric_type_name), ...inputs().metrics])]);
-  const shownMetrics = createMemo(() => picks.metrics() ?? laneDefault(starred.metrics, metricNames()), [], {
+  const shownMetrics = createMemo(() => ownedPicks(picks.metrics(), metricNames()) ?? laneDefault(starred.metrics, metricNames()), [], {
     equals: (a, b) => a.join() === b.join(),
   });
   const alarmedMetrics = createMemo(() => inputs().metrics.filter((k) => metricNames().includes(k)));
