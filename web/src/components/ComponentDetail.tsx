@@ -373,7 +373,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 reporter={component() ? entityLabel(component()!) : "the component"}
                 canRemove={canUpdate()}
                 onRemove={removeRow}
-                onHistory={() => tabState.select("timeline")}
+                onTimeline={() => tabState.select("timeline")}
                 range={range()}
               />
             </Show>

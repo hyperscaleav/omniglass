@@ -1,15 +1,16 @@
-import { For, Match, Show, Switch, createMemo, createSignal, onCleanup, type JSX } from "solid-js";
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, type JSX } from "solid-js";
 import { useNavigate, useSearchParams } from "@solidjs/router";
 import { useQuery } from "@tanstack/solid-query";
 import FlatTable, { type FlatColumn } from "./FlatTable";
 import { TrendCell, TrendHeader } from "./TelemetryTrend";
 import InfoTip from "./InfoTip";
-import Time from "./Time";
+import { KindIcon, Observed, ValueCell } from "./TelemetryValue";
+import ValueDrawer from "./ValueDrawer";
 import Menu, { type MenuGroupDef } from "./ui/Menu";
 import Popover from "./ui/Popover";
 import SegmentedControl from "./ui/SegmentedControl";
 import Tooltip from "./ui/Tooltip";
-import { ActivityIcon, ChevronRight, Clock, MoreHorizontal, Search, ToggleIcon } from "./icons";
+import { ChevronRight, MoreHorizontal, Search } from "./icons";
 import { can, canFleet, useMe } from "../lib/auth";
 import { CursorProvider } from "../lib/cursor";
 import { liveQuery } from "../lib/live";
@@ -23,10 +24,9 @@ import { effectiveMetrics, effectiveMetricsKey } from "../lib/component_metrics"
 import { effectiveProperties, effectivePropertiesKey } from "../lib/component_properties";
 import { systemMetrics, systemMetricsKey } from "../lib/system_metrics";
 import { ownerProperties, ownerPropertiesKey } from "../lib/owner_properties";
-import { componentInstances, componentInstancesKey, missingWords } from "../lib/component_instances";
+import { componentInstances, componentInstancesKey } from "../lib/component_instances";
 import { instanceName, type ProbeRow } from "../lib/component_leaf";
 import { DRIVERS_KEY, listDrivers } from "../lib/drivers";
-import { rel } from "../lib/format";
 import { nounWords, removeWords, type InstanceGroup } from "../lib/instance_groups";
 import { alarmOnThisHref } from "../lib/rule_form";
 import { calcRuleHref } from "../lib/calc_rules";
@@ -40,17 +40,16 @@ import {
   listEntries,
   parseGroup,
   parseKind,
-  spanWords,
   staleness,
   telemetryItems,
   type GroupBy,
   type KeyRow,
   type KindFilter,
-  type Lane,
   type TelemetryEntry,
   type TelemetryItem,
 } from "../lib/telemetry";
 import { displayUnit, formatValue, valueWords } from "../lib/value_format";
+import { addressOf, parseValueAddress, resolveAddress, valueAddress, type DrawerTarget, type ValueAddress } from "../lib/value_drawer";
 
 // TelemetryTab (#3093, the #3061 design): every value a component holds in
 // one quiet list on FlatTable, grouped by key (the default), instance, kind or
@@ -60,20 +59,26 @@ import { displayUnit, formatValue, valueWords } from "../lib/value_format";
 // only by exception (a stale age, a default tag), each marker after its
 // value. A key with instances shows them as one line of chips fading off,
 // every one a hover or an Enter away in a popover. Each row's ⋯ menu offers
-// what the viewer may do with the value: its Source, its History on the
-// Timeline, a rule on it, and Remove on a missing instance.
+// what the viewer may do with the value: its Source, its History, a rule on
+// it, and Remove on a missing instance.
 //
 // Trend (#3094) takes the spare width: each value over the page's range, on
 // one cursor shared by every row (components/TelemetryTrend). The Value
 // column always reads the current value; the hovered row's readout reads the
 // cursor's instant.
+//
+// Clicking a row, or its menu's History, opens the value's drawer (#3095,
+// components/ValueDrawer), addressed by ?value=key or ?value=key:instance (a
+// blade's in its own state). Closing it closes the dialog first, then clears
+// the address, and the focus lands back on the row's ⋯.
 
 const telemetryHint = (system: boolean) =>
   `Every value this ${system ? "system" : "component"} holds now: a property (a state it is in) or a metric (a measurement), with when collection last observed it and its trend over the page's range. Point at any trend to read every row at that instant. A key read from a table lists its instances inline, and its trend runs across all of them; open it for a row each, or point at the chips to see every one. A stale age means collection has not seen the value for three of its polls; a default tag means the contract's default stands in for a value the ${system ? "system" : "component"} never reported. Each row's menu says where the value came from, opens its history${system ? "" : ", or starts a rule on it"}.`;
 
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
-// The list's state: the page's address (?group=, ?kind=, ?q=), the default
+// The list's state: the page's address (?group=, ?kind=, ?q=, and the open
+// drawer's ?value=), the default
 // carrying no param; a blade's own signals, so a blade never rewrites the
 // page's address.
 function createListState(host: DetailHost) {
@@ -86,12 +91,15 @@ function createListState(host: DetailHost) {
       setKind: (k: KindFilter) => setSearch({ kind: k === "all" ? undefined : k }),
       text: () => first(search.q) ?? "",
       setText: (t: string) => setSearch({ q: t || undefined }, { replace: true }),
+      value: () => first(search.value),
+      setValue: (v: string | undefined) => setSearch({ value: v }),
     };
   }
   const [group, setGroup] = createSignal<GroupBy>(DEFAULT_GROUP);
   const [kind, setKind] = createSignal<KindFilter>("all");
   const [text, setText] = createSignal("");
-  return { group, setGroup, kind, setKind, text, setText };
+  const [value, setValue] = createSignal<string>();
+  return { group, setGroup, kind, setKind, text, setText, value, setValue };
 }
 
 export type TelemetryTabProps = {
@@ -110,8 +118,8 @@ export type TelemetryTabProps = {
   reporter: string;
   canRemove: boolean;
   onRemove: (instance: string, reads: { endpoint: string; poll: string }[]) => Promise<unknown>;
-  // History: today, the Timeline tab (#3095 opens the value's drawer).
-  onHistory: () => void;
+  // The value drawer's Show on Timeline: the page's Timeline tab.
+  onTimeline: () => void;
   // The page's time range, which the trends draw over.
   range: TimeRange;
 };
@@ -175,12 +183,52 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
   const trendOf = (e: TelemetryEntry): RowTrend | undefined => (e.kind === "key" ? keyTrend(trendsQ.data, e.row) : e.kind === "item" ? itemTrend(trendsQ.data, e.item) : undefined);
   const trendWindow = () => trendsQ.data && { from: trendsQ.data.from, to: trendsQ.data.to, stepMs: trendsQ.data.stepMs };
 
+  // The value drawer (#3095): its address, the value it names (none while
+  // the reads load, or for a value this list does not hold), and whether its
+  // dialog is open. The drawer is kept by its row's id, never by the row
+  // object a poll rebuilds, so its range, toggle and cursor survive a poll
+  // and a move between the key and one of its instances.
+  const address = createMemo(() => parseValueAddress(state.value()));
+  const drawerTarget = createMemo<DrawerTarget | undefined>((prev) => {
+    const a = address();
+    if (!a) return undefined;
+    return resolveAddress(items(), a) ?? (pending() ? prev : undefined);
+  });
+  const [drawerOpen, setDrawerOpen] = createSignal(true);
+  createEffect(on(() => state.value(), (v) => v && setDrawerOpen(true)));
+  // A row's ⋯ is where the focus returns: it takes it before the drawer
+  // opens (the dialog restores whatever had it), and again on close when
+  // nothing had it (a drawer a link opened).
+  const rowMenu = (a: ValueAddress) =>
+    document.querySelector<HTMLElement>(`[data-value="${CSS.escape(valueAddress(a))}"] [data-testid=row-menu]`) ??
+    document.querySelector<HTMLElement>(`[data-value="${CSS.escape(a.key)}"] [data-testid=row-menu]`);
+  const openValue = (a: ValueAddress, opener?: HTMLElement | null) => {
+    (opener ?? rowMenu(a))?.focus();
+    state.setValue(valueAddress(a));
+  };
+  const closeDrawer = (after?: () => void) => {
+    const a = address();
+    setDrawerOpen(false);
+    setTimeout(() => {
+      state.setValue(undefined);
+      if (a && (!document.activeElement || document.activeElement === document.body)) rowMenu(a)?.focus();
+      after?.();
+    }, 0);
+  };
+  const onRowClick = (e: TelemetryEntry, ev: MouseEvent) => {
+    if (e.kind === "group") return;
+    // A control of the row's own (its ⋯, its chips, its expand) keeps its click.
+    if ((ev.target as Element | null)?.closest("button, a, input, [role=menuitem]")) return;
+    const a = e.kind === "item" ? addressOf(e.item) : e.row.probe && e.row.own ? addressOf(e.row.own) : { key: e.row.key };
+    openValue(a, (ev.currentTarget as HTMLElement).querySelector<HTMLElement>("[data-testid=row-menu]"));
+  };
+
   const ctx: RowCtx = {
     now,
     componentId: () => props.componentId,
     canAlarm: () => !ofSystem() && canFleet(me.data, "rule", "create"),
     canRemove: () => props.canRemove,
-    onHistory: () => props.onHistory(),
+    onHistory: (a, opener) => openValue(a, opener),
     remove: (g, instance) => {
       const w = removeWords(g.noun, instanceName(instance), props.reporter);
       void confirmAction({ title: w.title, body: w.body, confirmLabel: w.confirm, tone: "danger", run: () => props.onRemove(instance, g.reads) });
@@ -295,8 +343,9 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
               rows={entries()}
               rowKey={(e) => e.id}
               heading={(e) => (e.kind === "group" ? { label: e.label, level: e.level } : undefined)}
-              rowProps={(e) => ({ "data-testid": rowTestId(e) })}
-              rowClass={() => "hover:bg-base-200/40"}
+              rowProps={(e) => ({ "data-testid": rowTestId(e), "data-value": rowAddress(e) })}
+              rowClass={(e) => (e.kind === "group" ? "" : "cursor-pointer hover:bg-base-200/40")}
+              onRowClick={onRowClick}
               trailingLabel="Actions"
               trailingAt={(e) => {
                 const key = () => {
@@ -321,6 +370,29 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
           Nothing collected yet: no property or metric has a value here. {ofSystem() ? "Once the system has a value of its own, it lands in this list." : "Once an endpoint is collecting from this component, its values land in this list."}
         </p>
       </Show>
+      <Show when={drawerTarget()?.row.id} keyed>
+        {(_) => (
+          <Show when={drawerTarget()}>
+            {(t) => (
+              <ValueDrawer
+                target={t()}
+                owner={props.owner ?? "components"}
+                id={props.id}
+                componentId={props.componentId}
+                range={props.range}
+                now={now()}
+                colorOf={colorOf}
+                canAlarm={ctx.canAlarm()}
+                canViews={canTrend()}
+                open={drawerOpen()}
+                onClose={() => closeDrawer()}
+                onFocus={(instance) => state.setValue(valueAddress({ key: t().row.key, instance }))}
+                onTimeline={() => closeDrawer(() => props.onTimeline())}
+              />
+            )}
+          </Show>
+        )}
+      </Show>
     </section>
   );
 }
@@ -343,29 +415,18 @@ function observedItem(e: TelemetryEntry): TelemetryItem | undefined {
   return [...all].sort((a, b) => (b.observed.at ?? "").localeCompare(a.observed.at ?? ""))[0];
 }
 
+// rowAddress is the value a row opens, where its ⋯ is found again on close.
+function rowAddress(e: TelemetryEntry): string | undefined {
+  if (e.kind === "item") return valueAddress(addressOf(e.item));
+  if (e.kind === "key") return e.row.probe && e.row.own ? valueAddress(addressOf(e.row.own)) : e.row.key;
+  return undefined;
+}
+
 function rowTestId(e: TelemetryEntry): string {
   if (e.kind === "group") return `group-head-${e.id}`;
   if (e.kind === "key") return `key-row-${e.row.id}`;
   const base = `${e.item.probe ? e.item.id : e.item.key}${e.item.instance ? `-${e.item.instance}` : ""}`;
   return e.variant === "sub" ? `sub-row-${base}` : `item-row-${base}`;
-}
-
-// The kind icon: a property's toggle, a metric's pulse. A hover names the
-// kind; a screen reader reads it as text, so the icon is no tab stop.
-export function KindIcon(p: { lane: Lane; probe?: boolean }): JSX.Element {
-  const word = () => (p.probe ? "property, a probe's result" : p.lane);
-  return (
-    <Tooltip
-      as="span"
-      data-testid="kind-icon"
-      data-kind={p.lane}
-      class="inline-flex flex-none items-center text-faint"
-      content={p.lane === "property" ? "Property: a state it is in, recorded when it changes" : "Metric: a measurement, sampled on every poll"}
-    >
-      <span aria-hidden="true" class="inline-flex">{p.lane === "property" ? <ToggleIcon size={13} /> : <ActivityIcon size={13} />}</span>
-      <span class="sr-only">{word()}</span>
-    </Tooltip>
-  );
 }
 
 function NameLabel(p: { label: string; unit?: string; keyName: string }): JSX.Element {
@@ -452,80 +513,6 @@ function ItemName(p: { entry: Extract<TelemetryEntry, { kind: "item" }>; group: 
         </span>
       </Match>
     </Switch>
-  );
-}
-
-// A value as the console reads it (lib/value_format): no freshness dot (Last
-// observed says that); a muted "default" tag after it where the contract's
-// default stands in; dimmed while its instance is missing.
-export function ValueCell(p: { item: TelemetryItem }): JSX.Element {
-  const f = () => formatValue(p.item.value, p.item.unit);
-  const raw = () => (typeof p.item.value === "number" && f().text !== String(p.item.value) ? String(p.item.value) : undefined);
-  return (
-    <span data-testid="value" class="inline-flex items-baseline gap-1.5 whitespace-nowrap font-data text-xs" classList={{ "opacity-50": p.item.presence === "missing" }}>
-      {/* A rounded number keeps its raw value one hover or focus away (#1550). */}
-      <Show when={raw()} fallback={<span class="tabular-nums">{f().text}<Show when={f().unit === "%"}>%</Show></span>}>
-        {(r) => (
-          <Tooltip as="span" tabIndex={0} data-testid="value-raw" class="tabular-nums" content={r()}>
-            {f().text}<Show when={f().unit === "%"}>%</Show>
-          </Tooltip>
-        )}
-      </Show>
-      <Show when={f().unit && f().unit !== "%"}>
-        <span class="text-faint">{f().unit}</span>
-      </Show>
-      <Show when={p.item.isDefault}>
-        <Tooltip as="span" tabIndex={0} data-testid="default-tag" class="font-sans text-[10px] text-faint" content="The component has not reported this; its contract's default stands in.">
-          default
-        </Tooltip>
-      </Show>
-    </span>
-  );
-}
-
-// The Last observed cell: the age, plain while fresh; warning-toned with a
-// trailing clock once stale; muted, with a note, where the read carries only
-// when the value was stored; a trailing "missing" for a missing instance.
-export function Observed(p: { item?: TelemetryItem; now: number }): JSX.Element {
-  const st = () => (p.item ? staleness(p.item, p.now) : undefined);
-  // A fresh observation can land a moment ahead of the page's clock tick.
-  const iso = () => {
-    const r = p.item?.observed.at;
-    return r && Date.parse(r) > p.now ? new Date(p.now).toISOString() : r;
-  };
-  return (
-    <Show when={iso()} fallback={<span data-testid="observed-none" class="text-faint">-</span>}>
-      {(at) => (
-        <span class="inline-flex items-center gap-1.5">
-          <Show
-            when={st()}
-            fallback={
-              <Show when={p.item!.observed.exact} fallback={
-                <Tooltip as="span" tabIndex={0} data-testid="observed-inexact" class="text-faint" content={`Last changed ${spanWords(p.now - Date.parse(at()))} ago; this read does not say when it was last observed.`}>
-                  {rel(at(), p.now)}
-                </Tooltip>
-              }>
-                <Time iso={at()} now={p.now} />
-              </Show>
-            }
-          >
-            {(s) => (
-              <Tooltip as="span" tabIndex={0} data-testid="stale-marker" class="inline-flex items-center gap-1 text-warning" aria-label={`${rel(at(), p.now)}, stale. ${s().why}`} content={s().why}>
-                {rel(at(), p.now)}
-                <Clock size={12} />
-              </Tooltip>
-            )}
-          </Show>
-          <Show when={p.item!.presence === "missing" && p.item!.cell}>
-            {(c) => (
-              <Tooltip as="span" tabIndex={0} data-testid="missing-tag" class="text-[10px] text-faint" content={missingWords(c(), p.now)}>
-                missing
-              </Tooltip>
-            )}
-          </Show>
-        </span>
-      )}
-    </Show>
   );
 }
 
@@ -655,7 +642,7 @@ type RowCtx = {
   componentId: () => string;
   canAlarm: () => boolean;
   canRemove: () => boolean;
-  onHistory: () => void;
+  onHistory: (a: ValueAddress, opener?: HTMLElement | null) => void;
   remove: (g: InstanceGroup, instance: string) => void;
 };
 
@@ -702,6 +689,8 @@ export function rowMenuGroups(t: Target, c: { canAlarm: boolean; canRemove: bool
 function RowActions(p: { entry: TelemetryEntry; ctx: RowCtx; active?: TelemetryItem; onMenuClosed: () => void }): JSX.Element {
   const navigate = useNavigate();
   const target = () => targetOf(p.entry, p.active);
+  // The ⋯ itself: History hands it the focus before the drawer opens.
+  let host: HTMLSpanElement | undefined;
   return (
     <Show when={target()}>
       {(t) => {
@@ -710,13 +699,14 @@ function RowActions(p: { entry: TelemetryEntry; ctx: RowCtx; active?: TelemetryI
           rowMenuGroups(t(), {
             canAlarm: p.ctx.canAlarm(),
             canRemove: p.ctx.canRemove(),
-            onHistory: p.ctx.onHistory,
+            onHistory: () => p.ctx.onHistory(t().item ? addressOf(t().item!) : { key: t().key }, host?.querySelector<HTMLElement>("[data-testid=row-menu]")),
             onAlarm: () => navigate(alarmOnThisHref(t().key, p.ctx.componentId())),
             onRule: (href) => navigate(href),
             onRemove: () => t().item?.group && p.ctx.remove(t().item!.group!, t().instance ?? ""),
           });
         return (
           <Show when={groups().some((g) => g.items.length > 0)}>
+            <span ref={host} class="contents">
             <Menu
               testid="row-menu"
               label={`Actions for ${name()}`}
@@ -727,6 +717,7 @@ function RowActions(p: { entry: TelemetryEntry; ctx: RowCtx; active?: TelemetryI
             >
               <MoreHorizontal size={14} />
             </Menu>
+            </span>
           </Show>
         );
       }}
