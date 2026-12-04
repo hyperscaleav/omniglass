@@ -162,8 +162,9 @@ the parent is held only briefly. `property` is not partitioned: its rows are tra
 construction.
 
 **Hourly trends.** `metric_trend` holds one row per observed series per UTC hour (count, minimum,
-maximum, sum, first, last), so a chart beyond the hot window still draws every hour
-([ADR-1276](/architecture/decisions/adr-1276/)).
+maximum, sum, first, last, and when the first and last fell), so a chart beyond the hot window still draws every hour
+([ADR-1276](/architecture/decisions/adr-1276/)), and a calc fold over a long window reads its whole hours
+exactly ([ADR-3170](/architecture/decisions/adr-3170/)).
 The retention pass closes each hour a day after it ends, behind two marks (announced, then
 compacted) and an advisory lock that every metric insert reads, so a pass interrupted anywhere skips
 no hour and a late sample recomputes its hour. A read wider than 48 hours is raised to whole hours and
