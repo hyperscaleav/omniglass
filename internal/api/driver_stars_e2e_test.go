@@ -103,6 +103,15 @@ func TestDriverStarsAPI(t *testing.T) {
 		t.Fatal("list does not carry starry")
 	}
 
+	// A shipped driver's stars are seeded with it (#3160): the boot seed upserts
+	// them and they read back resolved against the builtin catalog.
+	if err := json.Unmarshal(c.do(tok, http.MethodGet, "/drivers/builtin/kestrel-api", nil, http.StatusOK), &got); err != nil {
+		t.Fatalf("decode shipped: %v", err)
+	}
+	if len(got.Stars) == 0 || got.Stars[0]["key"] != "call-state" || got.Stars[0]["namespace"] != "builtin" {
+		t.Fatalf("kestrel-api stars = %v, want call-state first, builtin", got.Stars)
+	}
+
 	// An update to the stars is held to the same rules, and the read follows it.
 	status, body = c.send(tok, http.MethodPatch, "/drivers/local/starry", map[string]any{"spec": spec("uptime", "uptime")})
 	if status != http.StatusUnprocessableEntity || !strings.Contains(string(body), "twice") {

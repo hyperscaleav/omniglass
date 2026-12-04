@@ -93,7 +93,9 @@ spec is a stub and cannot be attached. A spec declares:
 - **command bindings**: how a `command_type` actuates over this protocol
   ([commands](/architecture/commands/));
 - optionally a **session** block (a login, a credential scheme, the replies that are terminal) and a
-  **ladder** (which rung each layer runs), both defaulted from the transport.
+  **ladder** (which rung each layer runs), both defaulted from the transport;
+- optionally its **stars**: the keys it emits that are worth seeing at a glance, in display order
+  ([stars](/developer/driver-spec/#stars)). A component's page reads its running drivers' stars.
 
 <SeededSet kind="drivers" />
 
