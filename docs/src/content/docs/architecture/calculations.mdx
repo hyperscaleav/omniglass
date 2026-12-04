@@ -319,3 +319,15 @@ pins a rule version is a later additive widening.
 - **A system rule cannot alarm.** Event rules judge component samples only, so a system rule's calculated value cannot raise an alarm. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002).
 - **Few calc expressions.** A calc rule has no per-input filters and no `worst` fold. Tracked in [#1023](https://github.com/hyperscaleav/omniglass/issues/1023).
 - **Folds are partial.** The one fold is `time_in_state` on a property, over its transitions (so its reach is bounded by property retention, with no hourly rollup yet); there are no metric folds, no fold on a system rule or over a system's own key, no default window, and the state records the first fold input's span only. Tracked under [#3103](https://github.com/hyperscaleav/omniglass/issues/3103).
+
+## Reading an output period over period
+
+A calculated output is read against its previous period without a second rule. `GET /views/windowed-value`
+resolves a standard window (`month`, `last_30d`, `previous(week)`, ...) at the database clock and returns
+the output's value as of the end of the window's current span (or now, while it runs) and as of the
+end of the previous span, with their change, both taken from the recorded output series at read time. The
+output key is not duplicated and the rule does not run again. A rule writes its output only when it changes, so the value in force at a span's end is the newest sample before
+it, of any age. A calculated output is not trended, so a window whose spans reach past the output's raw
+retention is refused, naming the limit; within it, an absent previous is told from a pruned one by the
+`covered_from` the read returns. The route and its scope are on the
+[views page](/architecture/views/).

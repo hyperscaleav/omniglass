@@ -1235,6 +1235,10 @@ type Gateway interface {
 	// history typed by primitive, and the tail cursor the snapshot was taken
 	// at.
 	ReadViews(ctx context.Context, bindings []ViewBinding) (ViewSnapshot, error)
+	// ReadWindowedValue reads one key on one owner period over period (#3173):
+	// the value as of the end of a standard window's current and previous
+	// spans, from the recorded series, the owner resolved in in.Read.
+	ReadWindowedValue(ctx context.Context, in WindowedRead) (*WindowedValue, error)
 	// ResolveViewEntities resolves one binding's selector alone, in scope.
 	ResolveViewEntities(ctx context.Context, b ViewBinding) ([]ViewEntity, error)
 	// ViewTail is the published tail of landed rows a views watch follows;
