@@ -22,7 +22,7 @@ and its enrollment identity, so it has no `:rename` (moving it would move a live
 Its optional **location** is descriptive, not a scope: an outpost serves the whole fleet, and the
 location clears if that location is deleted. The create and update still resolve the location within
 the caller's own `location:read` scope, so a location outside it is refused as absent
-([ADR-0089](/architecture/decisions/#adr-0089-a-uuid-is-the-address-a-dotted-path-is-a-positional-lookup)).
+([ADR-0089](/architecture/decisions/adr-0089/)).
 
 An outpost is a **taggable owner**: [tags](/architecture/tags/) whose `applies_to` includes `outpost`
 bind to it directly, with no cascade. Creating an outpost (`outpost:create`) does not enroll it;
@@ -42,7 +42,7 @@ task is dropped, warned about once per outpost per minute and counted on the out
 in the outpost's own process: every component placed on the outpost whose product a profile simulates
 is served on its own `127.60.0.x` loopback address, and the outpost collects from it as it would from
 hardware. The simulator holds the outpost's identity, so there is no second enrollment
-([ADR-0142](/architecture/decisions/#adr-0142-the-simulator-is-a-run-mode-beside-its-node-holding-that-nodes-identity)).
+([ADR-0142](/architecture/decisions/adr-0142/)).
 `--impairments`, `--port-offset` and `--poll` belong to the simulator and are refused without
 `--simulate`; `--impairments` needs `NET_ADMIN`. The [lab](/developer/lab/) runs its outpost this way.
 
@@ -51,13 +51,13 @@ hardware. The simulator holds the outpost's identity, so there is no second enro
 The **worklist** is everything placed on the outpost, resolved by the server: each task with its
 driver function baked (its request, schedule and emits, each emit's lane fixed at attach), its
 driver's `session` block and ladder, its inputs, and the secrets that cascade onto its component
-([ADR-0135](/architecture/decisions/#adr-0135-a-drivers-spec-is-data-one-engine-interprets-it)). The
+([ADR-0135](/architecture/decisions/adr-0135/)). The
 outpost never sees a driver spec, and keeps no endpoint config apart from its last worklist.
 
 A reply travels **grouped by endpoint**: an endpoint's fields (params, ladder, learned pin, last
 rejection, connection fingerprint) ride once however many tasks run over it, and the task specs,
 session blocks and credentials tasks share ride once in dictionaries a task names by index
-([ADR-1583](/architecture/decisions/#adr-1583-a-nodes-worklist-travels-grouped-by-endpoint)). The
+([ADR-1583](/architecture/decisions/adr-1583/)). The
 reply also carries a `config_generation`, the newest `updated_at` among the outpost's endpoints, which
 moves at operator pace, never at telemetry pace.
 
@@ -68,13 +68,13 @@ A poll's interval is its driver's `schedule.every`.
 The pull runs on its own goroutine and interval, apart from the heartbeat (`--worklist-every`, 30 s by
 default, each wait jittered within 10%), over request-reply on `og.v1.worklist.<outpost>`. A pull
 that fails never stops the outpost
-([ADR-1577](/architecture/decisions/#adr-1577-a-nodes-worklist-is-compressed-served-by-a-bounded-responder-and-retried-without-exiting)):
+([ADR-1577](/architecture/decisions/adr-1577/)):
 
 - **Retried, never fatal.** Every pull, the first included, retries on a jittered backoff from 1 s to
   a 30 s cap, each failure logged at WARN. After the first success a failed pull keeps the last good
   worklist, every task and session of it. Before it, the outpost still heartbeats and reports itself,
   so an outpost refused from the start reads as up with its pulls refused
-  ([ADR-1882](/architecture/decisions/#adr-1882-a-node-heartbeats-and-counts-its-pulls-before-its-first-worklist)).
+  ([ADR-1882](/architecture/decisions/adr-1882/)).
 - **Counted, so a stale worklist reads as loss.** Keeping the last worklist hides the failure, so the
   outpost reports `worklist-pull-loss-ratio` every report window, and the seeded `worklist-stale` rule
   warns when it holds at 1 ([self-monitoring](/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself)).
@@ -100,7 +100,7 @@ can run: on the 3,000-system corporate seed, headquarters is about 463 KB gzippe
 
 A scheduled pull alone leaves an edit waiting up to one interval. Instead, the commit of any write
 that changes an outpost's worklist **nudges** that outpost, and it pulls at once
-([ADR-1945](/architecture/decisions/#adr-1945-a-worklist-change-nudges-its-node-through-a-postgres-notify-on-commit)):
+([ADR-1945](/architecture/decisions/adr-1945/)):
 
 - **The write announces, in its transaction.** It issues a Postgres `NOTIFY` naming each outpost it
   touched, which Postgres delivers only on commit, once per outpost. The writers are an endpoint's
@@ -142,7 +142,7 @@ subject carrying its own name, which its credential alone is permitted:
 
 The credential is a shared secret: the enrollment token is exchanged for the outpost's bus password.
 The decentralized nkey and JWT model is deferred
-([ADR-0036](/architecture/decisions/#adr-0036-a-node-is-a-kindnode-principal-with-an-interim-bearer-credential-and-static-per-connection-nats-subject-permissions)).
+([ADR-0036](/architecture/decisions/adr-0036/)).
 
 ### Commands: a durable server queue, a stateless edge
 
@@ -150,14 +150,14 @@ A command is issued server-side and queued in the database; the edge holds nothi
 pulls its pending commands, rendered for it over the driver's binding, on its heartbeat, actuates them
 one at a time through each endpoint's lane, and reports each outcome. The pull itself marks a command
 dispatched, and one never reported is redelivered or expires, so a restarted outpost loses nothing
-([ADR-0136](/architecture/decisions/#adr-0136-actuation-is-a-per-node-pull-rendered-at-dispatch),
+([ADR-0136](/architecture/decisions/adr-0136/),
 [queue health](/architecture/commands/#queue-health-each-outposts-command-queue-measured)).
 
 ### Delivery: a batch lands once
 
 The outpost publishes **at-least-once** and the platform lands each batch **once**
-([ADR-0453](/architecture/decisions/#adr-0453-telemetry-is-published-through-jetstream-with-an-ack-a-minted-nats-msg-id-and-a-bounded-spool),
-[ADR-0311](/architecture/decisions/#adr-0311-a-telemetry-batch-lands-once-in-one-transaction-under-its-receipt)).
+([ADR-0453](/architecture/decisions/adr-0453/),
+[ADR-0311](/architecture/decisions/adr-0311/)).
 
 - **One spool.** Every telemetry publish (a task's samples, a collection failure, a session
   transition, the self-logs) goes through one spool. A task's result joins as a **group**, and the
@@ -194,7 +194,7 @@ read names that boot unshipped and reads it as far as it landed, but cannot coun
 ### On-demand runs: asked, answered once
 
 The server can ask an outpost to run work now on `og.v1.run.<outpost>`, a request the outpost answers
-once ([ADR-1163](/architecture/decisions/#adr-1163-a-poll-runs-once-on-demand-through-its-node-as-a-preview-that-stores-nothing-or-a-run-now-that-lands)).
+once ([ADR-1163](/architecture/decisions/adr-1163/)).
 Nothing is queued: an outpost not connected is an answer (the API's 503), one that does not answer in
 the run's budget another (504), and a run past the operator queue's cap is refused at once (429).
 
@@ -208,7 +208,7 @@ the run's budget another (504), and a run past the operator queue's cap is refus
 The server resolves an endpoint's secrets down the cascade into the worklist, so device secrets
 travel to the outpost, confined to the components placed on it. The outpost holds them in memory only
 and never writes them; a rotated secret moves the connection fingerprint and recycles the session
-([ADR-0158](/architecture/decisions/#adr-0158-one-connection-fingerprint-gates-every-connection-on-a-ladder-the-driver-declares)).
+([ADR-0158](/architecture/decisions/adr-0158/)).
 
 ### Enrollment
 
@@ -219,7 +219,7 @@ An outpost is created server-side first. Pressing **Enroll** mints a per-outpost
 ## Placement
 
 A listener runs where its transport puts it
-([ADR-1024](/architecture/decisions/#adr-1024-omniglass-receives-webhooks-on-the-server-and-a-webhook-token-is-a-sealed-secret)).
+([ADR-1024](/architecture/decisions/adr-1024/)).
 A **webhook** is received by the **server**, which a cloud sender reaches over public HTTPS and an
 outpost behind NAT cannot, so a webhook endpoint takes no outpost and its URL is the server's
 (`/api/v1/webhooks/<token>`).
@@ -239,7 +239,7 @@ each emit at the edge and lands a `collection-failed` event for anything that do
 
 Each kind of work runs on its own timer and its own bounded pool, so a slow device holds only its own
 endpoint's lane, never the heartbeat or another endpoint's work
-([ADR-1637](/architecture/decisions/#adr-1637-a-node-runs-each-kind-of-work-on-its-own-timer-and-pool-one-request-per-endpoint-at-a-time)):
+([ADR-1637](/architecture/decisions/adr-1637/)):
 
 | Kind | When it runs | Where it runs |
 |---|---|---|
@@ -260,10 +260,10 @@ operate, recover, teardown), its states and its backoff are on
 are there too ([auth and rejection](/architecture/collection/#auth-and-rejection)). There is no session
 table: each transition lands as the `session-state` property on the endpoint's component, with
 `session-reason` and an outpost self-log
-([ADR-0150](/architecture/decisions/#adr-0150-a-held-sessions-state-is-a-property-series-and-node-logs-not-a-session-table)).
+([ADR-0150](/architecture/decisions/adr-0150/)).
 
 How the outpost runs its sessions
-([ADR-1636](/architecture/decisions/#adr-1636-held-sessions-reconcile-on-arrival-are-supervised-and-dial-through-node-wide-slots)):
+([ADR-1636](/architecture/decisions/adr-1636/)):
 
 - **Reconcile on arrival.** A worklist reconciles the held sessions and datagram sockets the moment it
   lands: added, removed, re-addressed or re-keyed endpoints are started, torn down or recycled then. A
@@ -285,21 +285,21 @@ delivers, forgotten when the worklist withdraws it (the ssh host key likewise)
 
 A held session's reconnect, backoff and keepalive are fixed. The held transports are the line protocol
 over tcp, the http stream and the websocket
-([ADR-0153](/architecture/decisions/#adr-0153-the-held-session-proof-is-the-line-protocol-over-tcp-other-held-transports-are-their-own-issues)).
+([ADR-0153](/architecture/decisions/adr-0153/)).
 
 ## Inbound handling on a shared connection
 
 One reader per held connection routes every inbound message: **listeners first**, then the exchange in
 flight by its declared reply shape (or, with none declared, the first unclaimed message), then
 unclaimed, counted once a report window as the endpoint's `push-unclaimed-count`
-([ADR-0151](/architecture/decisions/#adr-0151-a-held-line-session-routes-every-inbound-line-listeners-first-answers-by-reply-shape),
+([ADR-0151](/architecture/decisions/adr-0151/),
 [listeners over a held session](/architecture/collection/#listeners-over-a-held-session)). A websocket
 exchange is matched by an id the outpost mints into it instead.
 
 ## The endpoint lane
 
 Every discrete request an outpost makes rides **its endpoint's lane** on one bounded worker pool
-([ADR-1249](/architecture/decisions/#adr-1249-the-endpoint-lane-runs-one-request-at-a-time-operator-work-first)).
+([ADR-1249](/architecture/decisions/adr-1249/)).
 A lane is the unit of exclusion: one request in flight per endpoint, while two endpoints, of one
 component or of fifty, run side by side.
 
@@ -323,7 +323,7 @@ spool, each batch landing once by its receipt.
 ### Sizing the pool
 
 With `--lane-workers auto`, the default, an outpost sizes its pool from the CPU and memory it may use
-([ADR-1869](/architecture/decisions/#adr-1869-a-node-sizes-its-lane-pool-from-its-cpu-and-memory)).
+([ADR-1869](/architecture/decisions/adr-1869/)).
 The CPU count alone is the wrong measure, because a run spends most of its time waiting on its device.
 The outpost reads its limits from its cgroup (`cpu.max`, `memory.max`, the tightest up the tree) and its
 host (`GOMAXPROCS`, `MemTotal`), takes the tighter of each, and then the tighter of two bounds:
@@ -350,7 +350,7 @@ or for udp and snmp a request answered) is the gate, and the session rung is the
 
 The probe feeds the endpoint's **gate**, which holds a **set of reasons** and is open only when the
 set is empty
-([ADR-1650](/architecture/decisions/#adr-1650-an-endpoint-gate-holds-a-set-of-reasons)):
+([ADR-1650](/architecture/decisions/adr-1650/)):
 
 | Reason | Added by | Released by |
 |---|---|---|
@@ -369,17 +369,17 @@ set is empty
   each of those gates before it sends. For the type's quiet period nothing runs against them; then each
   reopens on its own first up reading, and the type's `hold_seconds` backstop reopens the rest, counted
   as `hold-expiry-count`, so a device that never came back is seen
-  ([ADR-1651](/architecture/decisions/#adr-1651-a-disruptive-command-closes-its-endpoints-gates)).
+  ([ADR-1651](/architecture/decisions/adr-1651/)).
   The server reads the published reason too: while it stands, the endpoint's reachability rule does
   not fire on the downs its boot reads
-  ([ADR-2927](/architecture/decisions/#adr-2927-a-planned-disruption-holds-the-reachability-fire-not-the-probe)).
+  ([ADR-2927](/architecture/decisions/adr-2927/)).
 - **Upstream.** A component reached through another (a `path`
   [dependency edge](/architecture/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits))
   is held while any endpoint of its upstream has a closed gate, so a gateway going down raises one
   root cause, not a storm behind it. The reason names the root of the closure, derived by one pure
   function whenever any reason set moves, and a path cycle never holds itself up. An out-of-band
   endpoint is never held
-  ([ADR-1652](/architecture/decisions/#adr-1652-a-path-upstream-holds-its-dependents-on-the-node)).
+  ([ADR-1652](/architecture/decisions/adr-1652/)).
 
 The gate is published as `endpoint-rejection` and carried back on the worklist, so a restarted outpost
 adopts a refusal and an upstream hold rather than retrying against an unchanged fingerprint; it does
@@ -405,7 +405,7 @@ and lands it under the outpost's confinement. Batches are held and retried until
 Each poll and probe runs on **its own interval**, from a dispatcher with a timer of its own, not on the
 heartbeat. Every task sits once in a due-time heap; the dispatcher sleeps until the earliest due, hands
 it to its endpoint's lane, and books its next due
-([ADR-1634](/architecture/decisions/#adr-1634-each-poll-and-probe-runs-on-its-own-interval-from-a-dispatcher-of-its-own)). A driver
+([ADR-1634](/architecture/decisions/adr-1634/)). A driver
 poll's interval is its `schedule.every` (the heartbeat interval when it declares none); a probe's is
 `--probe-every`.
 

@@ -170,7 +170,7 @@ How soon a refusal comes depends on the provider (as each one's documentation st
 
 The model, and what is deferred (SCIM deprovisioning, several providers at once, provisioning
 and an enforce mode for everyone but owners), is
-[ADR-2361](/architecture/decisions/#adr-2361-single-sign-on-links-a-person-to-an-identity-provider-subject-never-by-email).
+[ADR-2361](/architecture/decisions/adr-2361/).
 Mapping a provider's groups to Omniglass groups is built: see
 [identity provider groups](/admin/access/#identity-provider-groups).
 

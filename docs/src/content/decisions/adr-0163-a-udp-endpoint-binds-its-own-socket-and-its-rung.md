@@ -22,7 +22,7 @@ summary: "`udp` is the line protocol as datagrams, built and stateless, its tran
      from any source but the endpoint's component is counted, self-logged once per tick and dropped,
      never published. A shared node port routed by source address was rejected: it cannot tell
      apart two endpoints behind one address, the IP-to-serial gateway shape
-     [ADR-0153](#adr-0153-the-held-session-proof-is-the-line-protocol-over-tcp-other-held-transports-are-their-own-issues)
+     [ADR-0153](/architecture/decisions/adr-0153/)
      sends serial gear through.
      *Amended 2026-11-13 (#1103):* the component is an address, not an address and port. A datagram
      from the component's address on any port is the component's; any other address is foreign.
@@ -41,7 +41,7 @@ summary: "`udp` is the line protocol as datagrams, built and stateless, its tran
      responsive rung, no `tcp-open` lands, and the ping stays informational. Each answered probe
      lands one `udp-response-time` (decision 7a; folded into `rtt` by #1063), an error-shaped
      answer included, timed from the first send, since a reply may answer any send, a `node-probe` key
-     ([ADR-0161](#adr-0161-every-key-has-one-writer-class-held-at-the-storage-gateway)).
+     ([ADR-0161](/architecture/decisions/adr-0161/)).
   5. **Retries are declared, and a command is sent once.** `request.retries` (udp only, 0 to 5)
      re-sends a lost datagram, the attempts sharing the endpoint's one timeout: 2 by default for a
      poll and the request rung, none for a command unless its binding declares them, since a lost

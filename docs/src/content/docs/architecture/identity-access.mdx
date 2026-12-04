@@ -34,7 +34,7 @@ gateway requires.
 ## Users and credentials
 
 A **user** is who a role is granted to, identified by an opaque uuid, never an email or a name
-([ADR-2036](/architecture/decisions/#adr-2036-the-iam-subject-is-a-user-a-person-or-a-machine)).
+([ADR-2036](/architecture/decisions/adr-2036/)).
 `users.kind` is one of two:
 
 | kind | is | signs in with |
@@ -44,7 +44,7 @@ A **user** is who a role is granted to, identified by an opaque uuid, never an e
 
 Each kind has a one-to-one detail table holding its own identifier, each unique, since each is the
 only handle its user has and each is copied into the audit trail
-([ADR-0111](/architecture/decisions/#adr-0111-a-service-accounts-identifier-is-a-name-and-it-is-unique)):
+([ADR-0111](/architecture/decisions/adr-0111/)):
 a person's `username`, a machine user's `name`, an outpost's `name` on its `outpost` row.
 
 An AI is not a third kind. It acts as a person through an [agent token](#agent-tokens) that person
@@ -65,7 +65,7 @@ and `purpose` tells a `session` from a `token`:
 - **A bearer token** is `ogp_<locator>_<secret>`: a prefix for secret scanners, a non-secret
   locator, and a 192-bit random secret. The server stores only its `sha256` and returns the token
   once, at mint. Every credential expires
-  ([ADR-0019](/architecture/decisions/#adr-0019-every-credential-is-time-bounded-token-purpose-not-expiry-shape)),
+  ([ADR-0019](/architecture/decisions/adr-0019/)),
   checked at authentication.
 - **A password** is at least 12 characters, not on a common-password list, and does not contain the
   username (`auth.ValidatePassword`). Five consecutive misses lock the person for 15 minutes, refused
@@ -75,18 +75,18 @@ and `purpose` tells a `session` from a `token`:
 - **Every bearer credential carries identifying metadata**: a description, the user agent and client
   address that created it, and when it was last used. The client address believes a forwarded header
   only from a configured trusted proxy (`OMNIGLASS_TRUSTED_PROXIES`)
-  ([ADR-1185](/architecture/decisions/#adr-1185-the-client-address-believes-a-forwarded-header-only-from-a-configured-proxy)).
+  ([ADR-1185](/architecture/decisions/adr-1185/)).
 
 ### Single sign-on
 
 A person can sign in through an OpenID Connect provider
-([ADR-2361](/architecture/decisions/#adr-2361-single-sign-on-links-a-person-to-an-identity-provider-subject-never-by-email)).
+([ADR-2361](/architecture/decisions/adr-2361/)).
 An `oidc` credential is a **link** from the person to the provider's subject: it holds no Omniglass
 secret, only the provider's sealed refresh token, and a sign-in through it mints the ordinary
 session. A link is made explicitly, by an admin under the takeover guard or by the person after
 confirming their current password, never by matching an email. The sign-in is the code flow with
 PKCE and a nonce derived from the browser binding rather than stored
-([ADR-2362](/architecture/decisions/#adr-2362-a-sign-ins-pkce-verifier-and-nonce-are-derived-from-its-browser-binding-not-stored)),
+([ADR-2362](/architecture/decisions/adr-2362/)),
 and every call to the provider goes through the egress allow list. A sweep redeems each link's
 refresh token every `sso.recheck_minutes` (15 by default) and revokes the sessions and tokens made
 through it once the provider refuses. Owners keep password sign-in as break-glass.
@@ -97,12 +97,12 @@ maps to a `user_group` (`/user-groups/{group}/idp-mappings`, gated `user_group`)
 re-check refresh whose id_token carries the claim sync that issuer's `idp` memberships in their own
 transaction, audited. The owner guard refuses both a mapping to a group with an owner grant and an
 owner grant on a mapped group
-([ADR-2363](/architecture/decisions/#adr-2363-an-admins-add-makes-an-idp-membership-local-and-a-groups-last-mapping-takes-its-idp-members-with-it)).
+([ADR-2363](/architecture/decisions/adr-2363/)).
 
 ### Agent tokens
 
 An **agent token** is a token type on the person's own credential, not a user of its own
-([ADR-1179](/architecture/decisions/#adr-1179-an-agent-token-is-a-token-type-on-its-persons-credential-and-never-reveals)).
+([ADR-1179](/architecture/decisions/adr-1179/)).
 `POST /auth/me/tokens` with an `agent` name mints one; it always expires, and two fields narrow it:
 
 - **`roles`**: the agent's own grant, **intersected** with its person's current permissions on every
@@ -115,7 +115,7 @@ An **agent token** is a token type on the person's own credential, not a user of
 roles: authentication strips them (`rbac.Set.Without`), so even an owner's `>` loses them, and the
 same applies to any token used through MCP. An agent works with a credential only through routes that
 use it server-side. Everything else its person may do, it may do
-([ADR-2047](/architecture/decisions/#adr-2047-an-agent-may-do-what-its-person-may-except-take-a-credential-out-in-plaintext)),
+([ADR-2047](/architecture/decisions/adr-2047/)),
 including binding a secret to a target, which takes `secret:bind` for any caller. An agent token is
 refused minting a token, changing a password, and impersonation. Every write it makes records its
 person as the actor and the agent's name in the audit row's `agent`.
@@ -124,7 +124,7 @@ person as the actor and the agent's name in the audit row's `agent`.
 
 An MCP client gets an agent token without its person minting one, through the OAuth 2.1
 authorization code flow the MCP authorization spec names
-([ADR-2048](/architecture/decisions/#adr-2048-an-mcp-client-signs-in-with-oauth-21-for-an-agent-token-linked-to-it)).
+([ADR-2048](/architecture/decisions/adr-2048/)).
 Omniglass is both the resource server and the authorization server:
 
 - **Discovery.** `/mcp` answers a request with no token with a challenge naming
@@ -133,13 +133,13 @@ Omniglass is both the resource server and the authorization server:
 - **Registration.** `POST /oauth/register` is open dynamic registration of a public client, with
   https or loopback redirect URIs. A client may instead name itself by an https URL serving its
   metadata, fetched through the egress contract and never from a private address
-  ([ADR-2074](/architecture/decisions/#adr-2074-an-mcp-client-may-name-itself-by-a-metadata-document-url-fetched-through-egress)).
+  ([ADR-2074](/architecture/decisions/adr-2074/)).
 - **Consent.** `GET /oauth/authorize` (code flow, S256 PKCE, the `/mcp` resource) leads to a console
   consent page where the signed-in person approves roles they cover. An agent token cannot consent.
 - **Exchange and refresh.** `POST /oauth/token` spends the five-minute code and mints an agent token
   on the `mcp` channel only, good for an hour, with a refresh token good for 30 days that rotates on
   every use; a spent refresh token presented again ends the grant
-  ([ADR-2073](/architecture/decisions/#adr-2073-an-oauth-client-refreshes-a-one-hour-token-with-a-rotating-refresh-token)).
+  ([ADR-2073](/architecture/decisions/adr-2073/)).
 
 The token is an ordinary agent token from then on.
 
@@ -150,7 +150,7 @@ outpost presents it to `POST /outposts:claim`, the one public route that takes a
 body, in exchange for its bus connection details. The embedded NATS server authenticates each
 connection in process and grants it publish and subscribe only on that outpost's own subjects, so an
 outpost cannot publish or pull as another
-([ADR-0036](/architecture/decisions/#adr-0036-a-node-is-a-kindnode-principal-with-an-interim-bearer-credential-and-static-per-connection-nats-subject-permissions)).
+([ADR-0036](/architecture/decisions/adr-0036/)).
 What an outpost's batch may write is then held at the gateway: every row lands on the component its
 task collects for, under the [writer class](/architecture/storage/#every-key-has-one-writer) its keys
 admit.
@@ -161,7 +161,7 @@ The enrollment token doubles as the outpost's bus password.
 
 A **role** is a named bundle of permissions, which may inherit another role's. Permissions are topic
 patterns matched like NATS subjects
-([ADR-0015](/architecture/decisions/#adr-0015-permissions-are-topic-patterns-single-token-and-tail-wildcards)):
+([ADR-0015](/architecture/decisions/adr-0015/)):
 colon-separated tokens, where `*` matches exactly one token and `>` matches one or more and must be
 last.
 
@@ -176,10 +176,10 @@ audit:read:admin            an admin-tier permission, three tokens
 
 - **The admin tier is a deeper token.** Because `*` matches one token, `*:read` cannot reach
   `audit:read:admin`. The directories of users, roles and user groups read at this tier
-  ([ADR-0023](/architecture/decisions/#adr-0023-the-iam-directory-reads-principal-role-principal_group-are-admin-tier)).
+  ([ADR-0023](/architecture/decisions/adr-0023/)).
 - **Sensitive resources.** A bare `*` never names `secret`, `settings`, `platform` or
   `notification_target`; only a literal grant, a resource wildcard (`secret:*`) or `>` does
-  ([ADR-0025](/architecture/decisions/#adr-0025-secret-is-a-sensitive-resource-a-per-secret-admin_sensitive-flag-flips-a-secret-to-the-admin-tier)).
+  ([ADR-0025](/architecture/decisions/adr-0025/)).
 - **The read floor.** Any permission on a resource implies reading it, evaluated in the matcher on
   every call (`rbac.Set.Allows`) rather than expanded ahead.
 - **Additive only.** Inheritance composes by union, and there is no negative permission; to narrow,
@@ -246,18 +246,18 @@ everything structurally beneath it. `scope_op` says how the root matches:
 Operators combine by union across grants, an inclusive grant winning over an excluding one.
 
 **A location grant reads and creates what is placed in it**
-([ADR-1498](/architecture/decisions/#adr-1498-a-location-grant-reads-and-creates-the-systems-and-components-placed-in-it)).
+([ADR-1498](/architecture/decisions/adr-1498/)).
 A subtree location grant carrying `system:read` or `component:read` also reaches the systems and
 components whose placement is in that subtree, and their create. Every read derived from a
 component's scope (its alarms, notifications, dependencies) follows through the same filter. The
 same reach covers the **endpoints** on those components, for read and create, so the device a
 location grant creates can be commissioned to collect
-([ADR-2687](/architecture/decisions/#adr-2687-a-location-grant-attaches-the-endpoints-of-the-components-placed-in-it));
+([ADR-2687](/architecture/decisions/adr-2687/));
 editing, retrying or running an endpoint stays on the component tier.
 
 A read through a location names only the systems its caller's own `system:read` admits, whatever
 grant shape admitted the location
-([ADR-2487](/architecture/decisions/#adr-2487-a-locations-health-drill-down-names-only-the-systems-its-reader-can-open)).
+([ADR-2487](/architecture/decisions/adr-2487/)).
 A `self` location grant reads the location and no system placed in it, so its location health lists
 no system, while the health itself is still the location's own, over every system beneath it.
 
@@ -270,7 +270,7 @@ relation's own, over every row: a slot's `assigned` and `understaffed`, and a me
 the same filter.
 
 Every field that names a row beside the one a read serves holds the same line
-([ADR-3040.2](/architecture/decisions/#adr-30402-a-read-names-a-related-row-only-where-its-reader-can-open-it)):
+([ADR-3040.2](/architecture/decisions/adr-3040-2/)):
 a component's primary `system`, its `location` and its `parent`, a system's `location` and `parent`,
 a location's `parent`, a cascade band's owner, an alarm's location and a search hit's system each
 carry the row's name and id only where the caller's read on that row's tier admits it, and are absent
@@ -295,7 +295,7 @@ The modify actions stay on their own tier, and the schema refuses a `group` scop
 
 The [cascade](/architecture/cascade/)'s least-specific tier is `platform`, the value for the whole
 install. A write there needs **two** permissions, the resource's own and `platform:<action>`
-([ADR-0057](/architecture/decisions/#adr-0057-the-cascades-least-specific-tier-is-platform-and-a-default-is-not-a-tier)):
+([ADR-0057](/architecture/decisions/adr-0057/)):
 
 ```
 variable:update + platform:update   change the install-wide value of a variable
@@ -319,14 +319,14 @@ revoking the second-to-last owner.
 
 A grant is refused (403) unless the granter's own **all-scope** permissions cover the role it confers
 (`rbac.Set.Covers`, pattern subsumption)
-([ADR-0013](/architecture/decisions/#adr-0013-a-grant-cannot-confer-capabilities-the-granter-lacks)).
+([ADR-0013](/architecture/decisions/adr-0013/)).
 No partial wildcard covers `>`, so an admin cannot grant owner, and a capability held only through a
 narrower grant cannot be conferred fleet-wide. The role measured is the exact row the grant stores,
 however the grant names it (by name, or by uuid), with what that row inherits; a role that names no
 row is refused (422) before anything is measured. Users, roles and grants are governed only by all-scope
 grants: a scoped admin gets no IAM.
 
-A grant names its role exactly ([ADR-0318](/architecture/decisions/#adr-0318-every-catalog-key-is-a-namespace-and-a-key)):
+A grant names its role exactly ([ADR-0318](/architecture/decisions/adr-0318/)):
 a bare role name reaches the one row `local` or `builtin` holds, and a name both hold is refused with a
 409 that names both rows and their uuids, never a grant of either. Name the one you mean by its uuid.
 
@@ -383,15 +383,15 @@ One primitive makes the split for every route that has one (`resolveScoped`, and
 action, exists in one place. An action resolves on **its own** permission, never the target entity's
 write: acknowledging an alarm resolves on `alarm:acknowledge`, issuing a command on `command:issue`,
 pushing telemetry on `telemetry:push`
-([ADR-0117](/architecture/decisions/#adr-0117-an-actuation-is-fenced-by-the-permission-that-authorizes-it)).
+([ADR-0117](/architecture/decisions/adr-0117/)).
 The read set is always the caller's own `<resource>:read`, because the truthful 403 names a row and
 may only reach someone who could have read it.
 
 A **create** has no target yet, so the split is made on the row it is placed under, and a
 `:renderLabel` draft and a `:move` make it on the parent they name the same way, on every tier: a
 parent the caller cannot read answers the same 404 as a parent that does not exist, byte for byte
-([ADR-1343](/architecture/decisions/#adr-1343-a-location-create-resolves-its-parent-under-read-before-create),
-[ADR-1964](/architecture/decisions/#adr-1964-every-parent-a-write-names-takes-the-three-way-split)).
+([ADR-1343](/architecture/decisions/adr-1343/),
+[ADR-1964](/architecture/decisions/adr-1964/)).
 The read set only picks the refusal; it never admits the write. Where the caller can read what it
 named, the 403 says what is wrong and what to do next rather than a bare `forbidden`:
 
@@ -412,14 +412,14 @@ which resolves the row being renamed in the rename's own scopes and writes nothi
 row alone gets an answer even where it cannot read the row's placement. The
 availability behind it stays bucket-wide, a sibling the caller cannot read still taking the name,
 because the unique constraint it predicts does
-([ADR-3008](/architecture/decisions/#adr-3008-a-checkname-advisory-resolves-its-reference-within-read)).
+([ADR-3008](/architecture/decisions/adr-3008/)).
 
 An endpoint create makes the same split on the component it names, through the same resolver: a
 component the caller cannot read answers the 422 a component that does not exist gets, word for word,
 and one it can read but may not attach an endpoint to is a 403 naming `endpoint:create` (#3022).
 
 The same holds for every write that names, or reaches through a relation, a row on another tier
-([ADR-3040](/architecture/decisions/#adr-3040-a-refusal-answers-a-row-outside-read-as-it-answers-no-row)).
+([ADR-3040](/architecture/decisions/adr-3040/)).
 A secret's or variable's owner resolves within the caller's read on the owner's tier, so an owner it
 cannot read is the 422 a missing owner gets. Removing, re-defaulting or unassigning a component a
 system already holds resolves it among the members or occupants the caller's `component:read` admits:
@@ -430,20 +430,20 @@ the empty position's 404.
 ### A reference resolves within a scope
 
 A location, system or component may be addressed by uuid, bare name or dotted address
-([ADR-0089](/architecture/decisions/#adr-0089-a-uuid-is-the-address-a-dotted-path-is-a-positional-lookup)),
+([ADR-0089](/architecture/decisions/adr-0089/)),
 and every form goes through one resolver before the decision above: **scope decides before ambiguity
 does**. A bare name is narrowed to the caller's scope first, then judged ambiguous only within it, so
 an operator scoped to one room can say `display-1` while an unrelated room holds the same name, and an
 ambiguity refusal lists only candidates the caller can read. The same rule reaches every resource
 whose name is unique only inside something else: an endpoint (`<component>/<name>`), a secret or a
 variable (`<owner>/<name>`), a file, a user group and its members
-([ADR-1133](/architecture/decisions/#adr-1133-every-operator-resource-answers-to-its-name-and-an-endpoint-is-its-component-and-its-name)).
+([ADR-1133](/architecture/decisions/adr-1133/)).
 
 A bind costs a write on both of its ends. A component created into a system writes that system's
 membership, so it needs `system:update`
-([ADR-0107](/architecture/decisions/#adr-0107-a-create-that-writes-a-membership-costs-what-the-membership-route-costs));
+([ADR-0107](/architecture/decisions/adr-0107/));
 a membership or slot write naming a component needs `component:update` on it
-([ADR-0510](/architecture/decisions/#adr-0510-a-membership-or-a-role-assignment-costs-a-write-on-both-of-its-ends)).
+([ADR-0510](/architecture/decisions/adr-0510/)).
 
 ### Resources with no owner
 
@@ -456,7 +456,7 @@ scope by:
   entries without IAM. A shipped row is forked, never written
   ([storage](/architecture/storage/#conventions)).
 - **Settings**: the permission alone gates them, a recorded carve-out
-  ([ADR-0034](/architecture/decisions/#adr-0034-the-settings-gateway-is-unscoped-only-the-permission-gates-it),
+  ([ADR-0034](/architecture/decisions/adr-0034/),
   [settings](/architecture/settings/)).
 
 ### Coverage grows with the surface, by test
@@ -467,7 +467,7 @@ scope by:
 - `TestEveryRouteIsGated` holds the route invariant above. Its allow-list is the public routes (the
   liveness probe, sign-in and its status, the outpost claim, and the webhook receiver, whose token
   names one endpoint and whose driver's scheme authenticates the sender,
-  [ADR-1024](/architecture/decisions/#adr-1024-omniglass-receives-webhooks-on-the-server-and-a-webhook-token-is-a-sealed-secret))
+  [ADR-1024](/architecture/decisions/adr-1024/))
   and the self-scoped `/auth/me` family and `GET /settings/me`, which act only on the caller.
 
 ## User groups
@@ -485,7 +485,7 @@ A user group, a person or a role is also an **audience** for alarm notifications
 The scope invariant holds for what a person is told, not only what they query: each member is told
 only when their own component read scope admits the alarm's component, judged at the transition and
 again when they read their inbox, so a revoked grant empties the entry at once
-([ADR-1341](/architecture/decisions/#adr-1341-a-person-is-told-about-an-alarm-only-while-they-can-read-it-groups-expand-at-queue-time-scope-is-checked-there-and-again-at-delivery)).
+([ADR-1341](/architecture/decisions/adr-1341/)).
 A person subscribes themselves with `notification:subscribe`, which `viewer` carries.
 
 ## Impersonation
@@ -516,7 +516,7 @@ A user's lifecycle is reversible until the end: `:disable` and `:enable`; the so
 `:undelete`, which archive the account (hidden, sign-in blocked) and bring it back, both gated by
 `user:archive`; and `:purge`, which removes it permanently, needs the soft delete first and
 `user:purge:admin`, and keeps the audit trail by the actor's name copied onto each row
-([ADR-2916](/architecture/decisions/#adr-2916-one-removal-vocabulary-delete-soft-or-hard-undelete-and-purge-declared-on-every-route)).
+([ADR-2916](/architecture/decisions/adr-2916/)).
 **BREAKING (#2916):** `POST /users/{id}:archive` and `POST /users/{id}:restore` are deprecated
 aliases of `DELETE /users/{id}` and `POST /users/{id}:undelete`; they still work, and a later release
 retires them.
@@ -524,7 +524,7 @@ retires them.
 A profile picture is normalized on the server (JPEG, PNG or WebP in, at most 8 MiB and 8000 pixels a
 side, cropped and re-encoded to a 256 pixel square JPEG) and read back as JSON, not raw bytes, so its
 route stays behind the same middleware as every other
-([ADR-0018](/architecture/decisions/#adr-0018-the-avatar-read-endpoint-is-json-not-raw-image-bytes)).
+([ADR-0018](/architecture/decisions/adr-0018/)).
 
 ## Bootstrap and break-glass
 

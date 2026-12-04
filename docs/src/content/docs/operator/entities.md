@@ -242,7 +242,7 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
   field's **(i)** carries the **rule** that produced it, so the value is traceable rather than arriving from
   nowhere; the hint under the field says the label is rendered, not the template itself.
   Nothing is created to work either of them out: it is a render, not a draft row
-  ([ADR-0104](/architecture/decisions/)).
+  ([ADR-0104](/architecture/decisions/adr-0104/)).
 
   Where **no label rule applies** to what you picked, the field says so and shows the **name** instead,
   because that is what an operator will actually read on the row. You reach that state by clearing the
@@ -295,7 +295,7 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
 - **Renaming is a separate act from an update, and separately granted.** It is its own call,
   `<resource>:rename` rather than `<resource>:update`, and **Save** patches the other fields first
   and sends the rename last: an operator holding update but not rename keeps the rest of the edit
-  and leaves the name where it was ([ADR-0076](/architecture/decisions/)). A **group**'s name is
+  and leaves the name where it was ([ADR-0076](/architecture/decisions/adr-0076/)). A **group**'s name is
   read-only in the console and moves from the API or the CLI. Renaming changes the entity's URL, so
   bookmarks, runbooks, and integration config holding the old name stop resolving. Nothing inside
   Omniglass breaks: every reference holds the entity's `id`, so its tags, grants, alarms, and

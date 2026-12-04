@@ -122,7 +122,7 @@ A field with no scalar type of its own (an object, an array, or a free-shape val
 string flag parsed as JSON**, which is a deliberate choice rather than a leftover. A nested value has
 no shell-native flag type, and the alternatives (repeated `key=value` pairs, or a flag per leaf) can
 express neither an array member nor `null`, which is the value that clears a field named in an
-`update_mask` ([ADR-0106](/architecture/decisions/#adr-0106-a-location-type-is-platform-owned-and-a-nullable-object-clears-under-the-mask)):
+`update_mask` ([ADR-0106](/architecture/decisions/adr-0106/)):
 
 ```sh
 omniglass location-type create --name wing --label Wing \
@@ -137,11 +137,11 @@ A bare word that is not valid JSON falls back to itself, so the common case need
 A name is renameable, and a rename is its own command rather than a flag on `update`: `component`,
 `system`, `location`, and `user-group` each carry one, and so do the catalogs `vendor`,
 `driver`, `product`, `standard`, and `location-type`
-([ADR-0555](/architecture/decisions/#adr-0555-a-registry-row-renames-through-its-own-rename-custom-method)),
+([ADR-0555](/architecture/decisions/adr-0555/)),
 each gated by `<resource>:rename`, which is granted separately because moving a name breaks the
 references stored outside Omniglass (bookmarks, runbooks, integration config). Inside it nothing
 breaks, since every reference holds the entity's `id`, which every write returns
-([ADR-0076](/architecture/decisions/)). A taken name is a 409, an illegal or uuid-shaped one a 422,
+([ADR-0076](/architecture/decisions/adr-0076/)). A taken name is a 409, an illegal or uuid-shaped one a 422,
 and an official catalog row keeps the name it ships with (422):
 
 ```sh
@@ -151,7 +151,7 @@ omniglass vendor rename acme --name acme-av        # needs vendor:rename (admin)
 ### Every command takes a name, never only a uuid
 
 Every resource you type the name of answers to it, so a script or a runbook never has to look a uuid
-up first ([ADR-1133](/architecture/decisions/#adr-1133-every-operator-resource-answers-to-its-name-and-an-endpoint-is-its-component-and-its-name)).
+up first ([ADR-1133](/architecture/decisions/adr-1133/)).
 The uuid each command prints keeps working as well, and it is what to store when you need a handle
 that survives a rename:
 
@@ -280,7 +280,7 @@ normalizes it to a 256x256 JPEG. An administrator manages **any** user's picture
 
 `omniglass location batchCreate`, `omniglass system batchCreate` and `omniglass component
 batchCreate` create many rows of one collection in one write (`POST /locations:batchCreate` and its
-siblings, [ADR-2368](/architecture/decisions/#adr-2368-fleet-entities-are-created-in-batches-one-collection-per-call)).
+siblings, [ADR-2368](/architecture/decisions/adr-2368/)).
 `--requests` is a JSON list, each entry exactly the body the single create takes, so rows kept in a
 file go in with `jq`. Dry-run first, then write:
 

@@ -16,7 +16,7 @@ summary: "`snmp` is v2c, built and stateless (`held: true` was honoured by no co
      covers). A driver may name another standard OID; a rung request that names a line or a path, or
      an OID that is not a numeric one, is refused at write and by the boot seed. The get plugs into
      the request-rung dispatch by transport that udp added
-     ([ADR-0163](#adr-0163-a-udp-endpoint-binds-its-own-socket-and-its-rung-is-a-request-answered)),
+     ([ADR-0163](/architecture/decisions/adr-0163/)),
      beside it: the existing `snmp-generic` poll path is unchanged and shares the getter.
   3. **The probe carries the community.** v2c has no unauthenticated request, so the worklist
      delivers the reachability probe the one credential its rung sends, the secret its driver's

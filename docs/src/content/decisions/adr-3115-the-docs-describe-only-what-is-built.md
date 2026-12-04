@@ -7,7 +7,7 @@ refs: [3115, 3116, 3117, 2087, 434, 482]
 ---
 
 - **Date:** 2026-12-04 | **Status:** Accepted | **Pages:** [docs with everything](/contributing/docs-with-everything/#pages-describe-what-is-built), [architecture overview](/architecture/)
-- **Decision:** (#3115, amending [ADR-2087](#adr-2087-the-rewritten-pages-are-the-architecture-of-record-the-architecture-pages-archive) and [ADR-2087.2](#adr-20872-the-docs-site-is-rebuilt-by-audience-the-old-pages-leave-as-their-section-lands).)
+- **Decision:** (#3115, amending [ADR-2087](/architecture/decisions/adr-2087/) and [ADR-2087.2](/architecture/decisions/adr-2087-2/).)
   1. **A page states what is built, in the present tense.** The premise that the pages describe the
      target model, with build state carried beside the prose, is retired. A reader never has to work
      out whether a sentence is real.

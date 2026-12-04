@@ -35,7 +35,7 @@ summary: "Effective tags are scoped by the component the cascade resolves FOR, n
 - **Amended (#3040):** `?system=` now resolves within the caller's `system:read`, so a system it
   cannot read resolves the empty band one that does not exist does; the values that cascade onto the
   component, the primary seed and the ancestor walk are unchanged
-  ([ADR-3040](#adr-3040-a-refusal-answers-a-row-outside-read-as-it-answers-no-row)).
+  ([ADR-3040](/architecture/decisions/adr-3040/)).
 - **Amended (#3040):** a band whose owner the caller cannot read on that owner's tier still
   carries its value, without `owner_id` or `owner_name`
-  ([ADR-3040.2](#adr-30402-a-read-names-a-related-row-only-where-its-reader-can-open-it)).
+  ([ADR-3040.2](/architecture/decisions/adr-3040-2/)).

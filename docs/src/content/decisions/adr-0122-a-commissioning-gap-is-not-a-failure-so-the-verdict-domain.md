@@ -16,7 +16,7 @@ summary: "The verdict domain gains a fourth value: a role short because its hard
   choice whose alternate did not win contributes nothing at all, `incomplete` included. No
   migration: the enum lives in `internal/health` and the value persists as a string, so the only
   storage-side change is the `health` property type's seeded `validation.enum`, which is boot-seed
-  reference data. Amends [ADR-0050](#adr-0050-health-is-a-recorded-transition-computed-from-the-alarm-capability-role-chain)'s
+  reference data. Amends [ADR-0050](/architecture/decisions/adr-0050/)'s
   three-value domain; its transition-only recording, pure-package judgement, and worst-wins rollup
   stand unrevised.
 - **Context:** the estate canvas ([#630](https://github.com/hyperscaleav/omniglass/issues/630))

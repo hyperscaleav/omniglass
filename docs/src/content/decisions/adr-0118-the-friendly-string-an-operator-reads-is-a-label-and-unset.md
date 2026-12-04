@@ -14,7 +14,7 @@ summary: "`display_name` becomes **`label`** on all twenty-three tables that car
   keeps a plain string, because every read projection coalesces.
 - **The rename finishes a word rather than introducing one.** When it was first proposed, "label"
   was a candidate. It is now the system's vocabulary everywhere except the column it named:
-  `internal/label/` is the rule engine ([ADR-0098](#adr-0098-a-label-rule-reads-what-an-entity-is-never-where-it-sits)),
+  `internal/label/` is the rule engine ([ADR-0098](/architecture/decisions/adr-0098/)),
   `label_rule` is a column on five tables plus a table of its own, the API says `:renderLabel`,
   `:previewLabels` and `:recomputeLabels`, and forty console files say `entityLabel`, `labelPen` or
   `labelGenerated`. Until this decision a route called `:recomputeLabels` wrote a column called
@@ -38,7 +38,7 @@ summary: "`display_name` becomes **`label`** on all twenty-three tables that car
   recurs.** It ran: collapsing "unset" on a nullable column needs a `CHECK`, and
   [#570](https://github.com/hyperscaleav/omniglass/issues/570) is already filed against that
   pattern, therefore the empty string. But this repository puts that class of rule **in Go at the
-  gateway write path**, which is exactly where [ADR-0110](#adr-0110-a-principals-identifier-is-the-gateways-answer-not-a-stored-functions)
+  gateway write path**, which is exactly where [ADR-0110](/architecture/decisions/adr-0110/)
   had just moved `principal_label` out of the database. Once the normalization is in Go it can map
   empty to NULL as cheaply as to `''`, so the choice was never "a CHECK or the empty string": the
   premise smuggled in the assumption that the rule had to live in the schema.
@@ -57,7 +57,7 @@ summary: "`display_name` becomes **`label`** on all twenty-three tables that car
   `coalesce($n, label)` cannot express them. Each statement now carries a **set flag beside the
   value**, appended to the parameter list so no existing placeholder is renumbered. The empty string
   keeps its wire meaning ("clear it", the house convention
-  [ADR-0114](#adr-0114-an-inherited-registry-fact-clears-with-the-empty-string-and-the-pattern-is-what-admits-it)
+  [ADR-0114](/architecture/decisions/adr-0114/)
   settled for every other nullable string); what changed is that it is translated in Go rather than
   stored.
 - **The read side keeps a plain Go string.** Every read struct's `Label` is a `string` and every
@@ -77,7 +77,7 @@ summary: "`display_name` becomes **`label`** on all twenty-three tables that car
   of under the official row's label. The console re-sorts every registry list client-side, so the
   rule is written twice and both halves are pinned: `byLabel` in `web/src/lib/entities.ts`.
 - **`stem` and `abbrev` are deliberately NOT swept.** Their `NULL` means *inherit from the nearest
-  ancestor that sets one* ([ADR-0114](#adr-0114-an-inherited-registry-fact-clears-with-the-empty-string-and-the-pattern-is-what-admits-it)),
+  ancestor that sets one* ([ADR-0114](/architecture/decisions/adr-0114/)),
   a third state with real content, and it is a different question from whether a row has a label.
 - **One place the old word survived as DATA rather than as an identifier.** `registry_shadow.image`
   is an operator's forked copy of a shipped registry row, stored as jsonb keyed by column name, and

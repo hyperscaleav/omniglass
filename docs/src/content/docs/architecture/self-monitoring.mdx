@@ -33,7 +33,7 @@ operator may relabel the system and its components but not reshape them: a renam
 reparent or delete, or another component joining the system, is a 409 naming the reservation.
 Decommissioning an outpost removes its component. The system is placed at no location, so only an
 all-scope read sees it, and a location-scoped operator sees no platform rows
-([ADR-1625](/architecture/decisions/#adr-1625-a-node-reports-itself-on-its-platform-component-and-platform-keys-take-no-prefix)).
+([ADR-1625](/architecture/decisions/adr-1625/)).
 
 Every platform metric key, rendered from the writer-class ruling and the seed:
 
@@ -68,7 +68,7 @@ The figures that matter most:
   counts the part it has run. `lane-worker-count` lands beside it, both under the one instance `lane`,
   since the outpost runs one pool for every kind of discrete work
   ([sizing the pool](/architecture/outposts/#sizing-the-pool),
-  [ADR-1686](/architecture/decisions/#adr-1686-a-node-reads-one-busy-fraction-for-its-one-lane-pool)).
+  [ADR-1686](/architecture/decisions/adr-1686/)).
 - **Delivery, per hop.** `delivery-in-count`, `delivery-out-count` and `delivery-loss-ratio`
   (`(in - out) / in`, 0 when nothing came in), per item kind as the instance. On the outpost hop an
   item is in when it settles at the spool and out when the stream acks its batch; a batch dropped at a
@@ -89,7 +89,7 @@ it leaves out a held session's reader, the HTTP client's connection goroutines a
 collector's background workers: read it as a floor on a poll's cost, the process CPU as the ceiling,
 and compare drivers on it only within one transport. A platform with no per-thread clock lands
 nothing rather than a false zero
-([ADR-1870](/architecture/decisions/#adr-1870-a-polls-cpu-cost-is-its-threads-kernel-clock-cross-checked-by-the-cgroup);
+([ADR-1870](/architecture/decisions/adr-1870/);
 the cross-transport comparison is
 [what a driver costs an outpost](/architecture/scaling/#what-a-driver-costs-an-outpost)).
 
@@ -99,7 +99,7 @@ Some outpost figures are the server's, because they must keep moving when the ou
   heartbeat (or since its claim, before the first). It grows while an outpost is silent, and the
   seeded `outpost-silent` rule opens a `high` alarm on the outpost's component past 90 s, three missed
   heartbeats, cleared by the next one
-  ([ADR-1707](/architecture/decisions/#adr-1707-a-silent-node-alarms-through-a-seeded-rule-over-its-checkin-age-not-a-node-liveness-sweep)).
+  ([ADR-1707](/architecture/decisions/adr-1707/)).
   The seeded `worklist-stale` rule likewise opens a warning when `worklist-pull-loss-ratio` holds at 1
   for two minutes.
 - **The command queue.** Every 15 s the server reads each outpost's queue and writes its depth, oldest
@@ -127,7 +127,7 @@ window:
   0 off). Each also logs a `slow query` WARN with its statement's fingerprint (the text, whitespace
   collapsed, bounded at 200 characters) and never its arguments, which carry operator data and
   secrets
-  ([ADR-1627](/architecture/decisions/#adr-1627-a-server-reports-its-request-and-query-timing-by-route-template-and-statement-fingerprint)).
+  ([ADR-1627](/architecture/decisions/adr-1627/)).
 - **The pool**: `db-pool-acquired`, `db-pool-idle`, `db-pool-total` and `db-pool-max` at the
   window's close, and `db-pool-acquire-count`, `db-pool-wait-count` and `db-pool-wait-duration` over
   it. The waits read as a share of the acquires.
@@ -154,12 +154,12 @@ window:
 A read that fails writes nothing for that window, and the other figures still land. A boot whose
 ensure fails logs a WARN and serves anyway, reporting none of this until a boot whose ensure succeeds:
 self-monitoring never keeps the server down
-([ADR-1671](/architecture/decisions/#adr-1671-a-server-whose-platform-component-cannot-be-ensured-boots-and-reports-nothing)).
+([ADR-1671](/architecture/decisions/adr-1671/)).
 
 The bus, the database pool and the background ticks have no components of their own: their figures
 land on the server's component, told apart by key and instance, since each is one server's own view.
 Two servers report two pools, never one merged figure
-([ADR-1628.2](/architecture/decisions/#adr-16282-the-servers-platform-component-carries-the-bus-database-and-worker-pool-figures)).
+([ADR-1628.2](/architecture/decisions/adr-1628-2/)).
 
 ### What an alarm inside the platform cannot see
 
@@ -172,7 +172,7 @@ egress allow list and audit as a notification (a target with no `hmac-key` secre
 carrying the server's name, build and count of open platform alarms. A receiver outside the install
 alarms on its absence. It is off by default, and hosting the receiver is out of scope
 ([the heartbeat](/architecture/alarms-actions/#the-heartbeat-what-an-alarm-inside-the-platform-cannot-see),
-[ADR-1986](/architecture/decisions/#adr-1986-the-heartbeat-is-a-signed-request-through-a-notification-target-and-the-sweep-age-is-read-from-a-shared-stamp)).
+[ADR-1986](/architecture/decisions/adr-1986/)).
 
 ## Which figures alarm
 

@@ -33,16 +33,16 @@ refs: [1634, 1624, 1637, 822, 1273, 1249, 1625, 1649]
      failure, capped at the interval, never reading the heartbeat; a `Retry-After` is a floor (#902).
      A refused poll waits its interval unless its session reads up first, and a poll its endpoint's
      gate holds is decided in the pass without taking a lane
-     ([ADR-1650](/architecture/decisions/#adr-1650-an-endpoint-gate-holds-a-set-of-reasons)).
+     ([ADR-1650](/architecture/decisions/adr-1650/)).
   7. **The dispatcher keeps its own account.** Per heartbeat window: the longest pass
      (`tick-duration`), dues that met their run in flight (`tick-overrun-count`), dues passed over
      (`schedule-skip-count`), the latest dispatch past its due (`dispatch-late-ms`), and the busy and
      waiting high-water marks of the pool (`worker-busy-count`, `dispatch-queue-depth`). Today it says
      them in a `dispatch window` self-log line, only for a window that passed a due over; landing them
      as the node's platform metrics is #1625.
-- **Amends:** [ADR-0152](/architecture/decisions/#adr-0152-a-driver-poll-runs-on-its-declared-schedule-at-heartbeat-granularity)
+- **Amends:** [ADR-0152](/architecture/decisions/adr-0152/)
   (heartbeat granularity, the heartbeat-based backoff, a no-schedule poll on every tick) and
-  [ADR-1273](/architecture/decisions/#adr-1273-a-reachability-probe-runs-on-the-nodes-probe-interval-not-every-heartbeat)
+  [ADR-1273](/architecture/decisions/adr-1273/)
   (probe-every unset as every tick, the half-heartbeat due tolerance, the walkthrough lab probing on
   every check-in, which now probes every 2s by its own flag).
 - **Context:** At heartbeat granularity a poll's interval rounded up to a heartbeat multiple (a 45s

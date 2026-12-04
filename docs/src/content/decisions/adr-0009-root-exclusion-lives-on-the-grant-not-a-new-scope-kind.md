@@ -1,7 +1,7 @@
 ---
 title: "Root exclusion lives on the grant, not a new scope kind"
 date: 2026-07-06
-status: "Superseded by [ADR-0011](#adr-0011-grant-scope-is-an-operator-not-a-boolean-modifier)"
+status: "Superseded by [ADR-0011](/architecture/decisions/adr-0011/)"
 summary: "The deploy \"act on the subtree but not the root\" capability is an `exclude_root` grant modifier, not a new scope kind"
 ---
 

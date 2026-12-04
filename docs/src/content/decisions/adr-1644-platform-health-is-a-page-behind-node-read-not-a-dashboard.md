@@ -46,7 +46,7 @@ refs: [1644, 1643, 523, 1625, 1627, 1646]
      `storage.PlatformWindowKeys` names the window keys, held to the catalog's "reported only when
      nonzero" by test.
      Since the 2026-11-10 ruling every windowed platform count is written every window, zero when
-     quiet ([ADR-1625](/architecture/decisions/#adr-1625-a-node-reports-itself-on-its-platform-component-and-platform-keys-take-no-prefix)),
+     quiet ([ADR-1625](/architecture/decisions/adr-1625/)),
      so no grouped key ages out any more: the window key set is empty and stays as the guard for a
      count written only when nonzero. The instance sum still holds.
   8. **A node opens two ways.** A row opens the node's platform component, the ordinary component

@@ -7,7 +7,7 @@ Three workflows run Claude Code agents (Anthropic's `claude-code-action`) on Git
 runners, the same runners the [test gate](/contributing/release-ci/) uses, so testcontainers work
 and no self-hosted runner ever runs code from a public repo. They are the only builder: the
 homelab harness dispatcher they replace is retired. None of them changes a required check or a
-ruleset, and none can merge ([ADR-2175](/architecture/decisions/#adr-2175-agent-work-runs-in-github-actions-picked-by-label)).
+ruleset, and none can merge ([ADR-2175](/architecture/decisions/adr-2175/)).
 
 | Workflow | Starts on | Does |
 | --- | --- | --- |

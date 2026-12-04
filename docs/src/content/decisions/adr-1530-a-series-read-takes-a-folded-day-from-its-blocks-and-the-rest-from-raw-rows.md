@@ -16,7 +16,7 @@ refs: [1530, 1572, 1529, 1528, 1534, 1566, 1573, 1574]
      It is a union of arms, so `metric_pending` (#1574) is one more arm, and a bucket of closed whole
      hours can later be served from `metric_trend` (#1566) beside it.
   2. **A day of a lineage is read from one source.** A late sample for a folded day lands raw and
-     merges into its block ([ADR-1529](#adr-1529-a-late-metric-sample-merges-into-the-block-that-covers-it)),
+     merges into its block ([ADR-1529](/architecture/decisions/adr-1529/)),
      so the day holds it twice. The read takes a series-day of one lineage from its blocks when a block
      of that lineage covers the day, and from its raw rows otherwise. A block covers its own day, an
      hour or day block, or all seven days of its ISO week, a week block: the week fold takes the days

@@ -12,7 +12,7 @@ point-in-time occurrence the action layer reacts to, owned through the same excl
 It is not a sample ([the has-a-value-now razor](/architecture/properties/#the-has-a-value-now-razor-sample-vs-event)):
 samples are what rules read, and events are what event rules produce. To operate event types, see
 [the admin Events page](/admin/events/). The model is
-[ADR-0063](/architecture/decisions/#adr-0063-the-telemetry-model-is-typed-registries-over-bare-noun-data-tables).
+[ADR-0063](/architecture/decisions/adr-0063/).
 
 ## The event_type catalog
 
@@ -46,9 +46,9 @@ two consecutive sample rows):
 4. **scheduled**: the clock fired a schedule. Nothing writes it: there is no clock, and no derivation rule turns a raw log line into a registered event.
 
 Raw log lines are a separate ingest lane, not events
-([ADR-0066](/architecture/decisions/#adr-0066-logs-are-a-raw-ingest-lane-not-events)): the
+([ADR-0066](/architecture/decisions/adr-0066/)): the
 component-only `log_line` table and the outpost-owned `outpost_log` self-log table
-([ADR-0079](/architecture/decisions/#adr-0079-five-telemetry-lanes-and-property-stops-being-the-genus)).
+([ADR-0079](/architecture/decisions/adr-0079/)).
 
 ## Storage
 

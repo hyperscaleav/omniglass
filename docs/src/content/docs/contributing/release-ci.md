@@ -290,7 +290,7 @@ release-please cuts the tag and the Release; `release.yml` then builds and pushe
 multi-platform release image to GHCR, and [GoReleaser](https://goreleaser.com/) fills the
 Release with the cross-platform binaries, each stamped with that image's digest so a release
 binary's `omniglass lab run` pulls exactly the image it was released with
-([ADR-1257](/architecture/decisions/#adr-1257-a-release-binary-pulls-its-lab-image-by-the-digest-stamped-at-release)).
+([ADR-1257](/architecture/decisions/adr-1257/)).
 release-please owns the version and the notes, GoReleaser only builds artifacts and attaches
 them (its `release.mode: keep-existing` leaves the notes untouched). The matrix is `linux/amd64`,
 `linux/arm64`, `darwin/amd64`, `darwin/arm64`, and `windows/amd64`, plus a `checksums.txt`

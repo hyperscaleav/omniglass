@@ -8,7 +8,7 @@ summary: "The variable member ships plaintext, typed inline against a `value_typ
 - **Date:** 2026-07-11 | **Status:** Accepted | **Pages:** [config, secrets, and variables](/architecture/variables/)
 - **Decision:** The **variable** member of the trio ships its first slice: a typed, cascade-resolved **plaintext**
   value owned on the exclusive arc and resolved most-specific-wins down the [cascade](/architecture/cascade/), with a
-  Variables directory and a per-component effective-variables panel, mirroring the [secret](#adr-0017-credential-is-renamed-secret-the-cascade-is-the-reuse-mechanism)
+  Variables directory and a per-component effective-variables panel, mirroring the [secret](/architecture/decisions/adr-0017/)
   member minus crypto, masking, and the reveal. `variable:create,update` is granted to **operators** (delete stays
   admin and owner), the same split secret got. Three parts of the written design are deferred to keep the slice one
   vertical cut. First, **typing is inline**: a `value_type` enum (`string | int | float | bool | json`) on the row

@@ -42,6 +42,6 @@ refs: [503, 504, 443]
   one was accepted; staffing it landed on the standard's role; a component that exactly matched the
   ad-hoc role was refused naming requirements it never had; and the shadowed slot, unstaffable,
   held the system's health at its worst impact for good. The rule also makes
-  [ADR-0506](#adr-0506-changing-a-systems-standard-carries-its-staffing-onto-the-roles-that-still-exist)'s
+  [ADR-0506](/architecture/decisions/adr-0506/)'s
   match by name sound: a name that means one role on each side of a standard change cannot restaff
   onto the wrong one.

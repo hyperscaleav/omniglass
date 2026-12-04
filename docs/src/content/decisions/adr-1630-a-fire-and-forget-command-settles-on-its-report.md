@@ -41,7 +41,7 @@ refs: [1630, 1155, 1675]
      failing and once at Info when a pull succeeds again, so a down server writes two lines rather
      than one each heartbeat, and logs each report it cannot marshal or publish.
 - **Divergences and follow-ups:** amends
-  [ADR-1155](#adr-1155-a-command-is-read-whole-its-evidence-kept-and-masked-and-an-issue-may-wait)
+  [ADR-1155](/architecture/decisions/adr-1155/)
   point 5, which said a fire-and-forget command, settled by its issue, writes no second event, and
   point 4's `issue` value of `settled_by`. The console's phase hint and arc still word a delivered
   fire-and-forget command as awaiting an observation; that is filed as its own UI slice, #1711. Counting

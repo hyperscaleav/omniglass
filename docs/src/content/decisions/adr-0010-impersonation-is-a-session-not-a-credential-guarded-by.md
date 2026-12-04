@@ -27,7 +27,7 @@ summary: "Impersonation ships view-as + act-as as an `impersonation_session` (no
   claim; act-as threads the real actor through the audit writer via a request-scoped context value
   (`storage.WithRealActor`), so no mutating gateway signature changes. `authn` tries the impersonation session
   on a bearer-hash miss, so the same `Authorization: Bearer` path serves both. Disabling either party kills
-  the session via the per-request `active` re-read ([ADR-0008](#adr-0008-disable-is-hard-revocation-no-token-version-column)).
+  the session via the per-request `active` re-read ([ADR-0008](/architecture/decisions/adr-0008/)).
   The console ships an Impersonate action (view-as / act-as) and an acting-as banner. Deferred: re-checking
   the escalation guard on every request (bounded instead by a short TTL plus revoke), and act-as within a
   scoped admin's own scope by intersecting the target's scope with the caller's ([#101](https://github.com/hyperscaleav/omniglass/issues/101)),

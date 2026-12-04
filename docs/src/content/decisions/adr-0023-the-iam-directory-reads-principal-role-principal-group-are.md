@@ -18,7 +18,7 @@ summary: "The IAM directory reads (principal, role, principal_group) move to the
   wildcard. Because `*` matches exactly one token, `*:read` matched `principal:read`/`role:read`/`principal_group:read`,
   and the read floor shares that reach, so a field tech could enumerate every user, role, and group over the API (a
   real 200, not just a visible menu). Promoting the directory reads reuses
-  [ADR-0015](/architecture/decisions/#adr-0015-permissions-are-topic-patterns-single-token-and-tail-wildcards)'s
+  [ADR-0015](/architecture/decisions/adr-0015/)'s
   deeper-token rule rather than adding a matcher special case: admin-sensitivity is a third token `*` cannot reach.
   Secrets are a separate concern (an operator legitimately reads device secrets in scope), handled by a forthcoming
   slice that combines placement scope with a per-secret admin-sensitive flag; this ADR is the IAM directories only.

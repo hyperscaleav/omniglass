@@ -23,19 +23,19 @@ source. To read it, see [the admin Audit page](/admin/audit/).
   moved fields in both images and enough of the subject to name it; a delete carries the whole subject
   in `old`. Images are read under the row's lock, so they are the state the write replaced. Where there is no row to lock, an advisory lock stands in: an append-only series (property values) has no single row, and a create-or-update path (settings) may not have its row yet. A secret's
   image is its metadata and a digest of the sealed value, never the plaintext, and the password verbs
-  carry no field images ([ADR-1442](/architecture/decisions/#adr-1442-an-audit-row-outlives-its-subject-both-images-and-a-string-reference)).
+  carry no field images ([ADR-1442](/architecture/decisions/adr-1442/)).
 - **The actor** is a person, machine user or outpost, resolved by the [Storage Gateway](/architecture/storage/#the-storage-gateway-and-tiering), the one layer every database read and write passes through, to its identifier and
   snapshotted on the row (`actor_username`), so the trail stays attributable after the actor is purged
-  ([ADR-0016](/architecture/decisions/#adr-0016-a-principal-can-be-purged-and-the-audit-trail-is-denormalized-to-survive-it),
-  [ADR-0110](/architecture/decisions/#adr-0110-a-principals-identifier-is-the-gateways-answer-not-a-stored-functions)).
+  ([ADR-0016](/architecture/decisions/adr-0016/),
+  [ADR-0110](/architecture/decisions/adr-0110/)).
   An impersonated action records both actors.
 - **How it arrived rides beside the actor.** A row carries `channel` and `client`: an
   [MCP](/architecture/api/#also-an-mcp-surface) call reads `channel = 'mcp'` with the client the caller
   declared, and an [omnibot](/architecture/ai/) run reads `omnibot`, stamped from the credential and
-  never claimed by the caller ([ADR-1162](/architecture/decisions/#adr-1162-the-mcp-server-is-a-generated-client-of-the-operations-stamped-for-it-run-as-the-callers-token)).
+  never claimed by the caller ([ADR-1162](/architecture/decisions/adr-1162/)).
 - **An agent token names its agent.** A row written with an
   [agent token](/architecture/identity-access/#agent-tokens) carries `agent` beside the person, on
-  every channel ([ADR-1179](/architecture/decisions/#adr-1179-an-agent-token-is-a-token-type-on-its-persons-credential-and-never-reveals)).
+  every channel ([ADR-1179](/architecture/decisions/adr-1179/)).
 - **A token is audited.** Minting and revoking write rows carrying the prefix, purpose and expiry,
   never the token or its hash.
 

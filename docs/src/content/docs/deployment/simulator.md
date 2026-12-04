@@ -62,7 +62,7 @@ alias for each simulated address it serves (the lab's fleet uses `127.60.0.0/16`
 ## Seed a different world
 
 The lab and `omniglass seed-dev` both seed the one simulated world by default
-([ADR-2863](/architecture/decisions/#adr-2863-one-simulated-world-the-scale-plan-seeds-every-lab-the-dev-fleets-lessons-join-corporate-as-the-training-scene)):
+([ADR-2863](/architecture/decisions/adr-2863/)):
 the `corporate` scenario at 20 systems with the training scene, its simulated endpoints on an outpost
 per site (`seed-dev` makes `edge-hq`, `edge-regional-01` and `edge-branch-01` when they are missing).
 `--systems` sizes the world and `--scene` names the scene (empty for none). `--scenario <name>` stands

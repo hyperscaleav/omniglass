@@ -1,7 +1,7 @@
 ---
 title: "Five telemetry lanes, and property stops being the genus"
 date: 2026-08-05
-status: "Accepted; the collective noun revised to signal lanes by [ADR-0084](#adr-0084-the-catalog-shell-and-five-signal-lanes)"
+status: "Accepted; the collective noun revised to signal lanes by [ADR-0084](/architecture/decisions/adr-0084/)"
 summary: "five telemetry lanes with five names: the catalog splits on data_type, state renames to property, the value store folds into the series (tombstone unset, current values derived), the wire goes per-lane, logs split by origin, and a command records its status; reverses the property-as-genus half of ADR-0063/0065"
 ---
 

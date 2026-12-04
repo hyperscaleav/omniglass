@@ -13,7 +13,7 @@ summary: "Non-retryable errors are defined in drivers (#1049, the architect's ru
      `certificate`, `protocol`), refused at write when unknown, grown in code as transports need.
   2. A rule applies to every line the component sends the session's way: the login's lines, every
      exchange's answer and declared refusal, and every arm reply. A match fails that exchange with
-     the refusal and rejects the session ([ADR-0155](#adr-0155-auth-is-a-layer-that-gates-a-held-session-and-a-terminal-refusal-reads-rejected)).
+     the refusal and rejects the session ([ADR-0155](/architecture/decisions/adr-0155/)).
   3. A transport classifies its own protocol-level refusals into the same classes (an ssh auth
      failure is `auth`, a changed host key `host-key`), so a driver need not declare what the
      protocol already says.

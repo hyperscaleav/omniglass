@@ -15,7 +15,7 @@ A **lab** is a working omniglass on your own machine, brought up by one command,
 runs the real server and console, its own Postgres, and an edge outpost per site, each running the
 simulator in its own process, serving a world of simulated components and collecting from them for
 real. A bare `omniglass lab run` seeds the one simulated world
-([ADR-2863](/architecture/decisions/#adr-2863-one-simulated-world-the-scale-plan-seeds-every-lab-the-dev-fleets-lessons-join-corporate-as-the-training-scene)):
+([ADR-2863](/architecture/decisions/adr-2863/)):
 the `corporate` scenario at 20 systems, three sites, with the [training scene](#scenes-the-training-scene)
 layered on, so it holds the people, rules and faults to find that a learner's lab carries. Break a
 component on purpose and watch the platform notice. The only thing it needs is Docker, on Linux,
@@ -346,7 +346,7 @@ health storyline (the `health_history` block of its manifest), so every system r
 the 30 days before the lab started and the showcase rooms carry the stretches the storyline names,
 each with the alarm that explained it, raised and cleared at the time. Every row it lands is labelled
 `devseed`, and the seeded past ends before the lab's own record begins, which follows it
-([ADR-2726](/architecture/decisions/#adr-2726-a-throwaway-labs-seed-lands-past-health-and-alarms-labelled-as-seeded)).
+([ADR-2726](/architecture/decisions/adr-2726/)).
 It needs a throwaway scale lab (a kept one refuses it, as the empty install's lab does), so the perf
 labs, which never pass it, measure a fleet with no made-up past. The seed checks the storyline against
 the fleet before it lands anything: a room, component or endpoint the lab does not have is refused.
@@ -458,7 +458,7 @@ wrote into the data volume it shares, so no setting carries it; a lab without a 
 
 A scenario is the world: its sites, rooms and what fills them. A **scene** is content layered onto
 that world, and `--scene <name>` layers one on as the lab seeds its plan
-([ADR-2863](/architecture/decisions/#adr-2863-one-simulated-world-the-scale-plan-seeds-every-lab-the-dev-fleets-lessons-join-corporate-as-the-training-scene)).
+([ADR-2863](/architecture/decisions/adr-2863/)).
 Scenes are one set, a file each under
 [`internal/lab/scenario/scenes/`](https://github.com/hyperscaleav/omniglass/tree/main/internal/lab/scenario/scenes),
 each naming the scenario it layers onto. One ships, `training`, on `corporate`: what the dev fleet
@@ -503,7 +503,7 @@ filling no slot (`members`), as it did in the dev fleet.
 A figure from one lab level compares with a figure from the next only when both read the same fleet
 shape, so **every lab level that measures runs the `corporate` scenario at a stated size**, and a size's
 figures are compared only with the same size
-([ADR-1719](/architecture/decisions/#adr-1719-every-measuring-lab-runs-the-corporate-fleet-at-a-stated-size)). The learner's lab, the
+([ADR-1719](/architecture/decisions/adr-1719/)). The learner's lab, the
 corporate world at 20 systems with the training scene, is the showcase: the `make lab` default, the
 docs screenshots, the demos and the console end-to-end tests. The scene carries broken devices on
 purpose, so a lab with it is never a measurement basis: a measuring lab seeds the plan bare.
@@ -1028,7 +1028,7 @@ push lane that is keeping up from one whose pushers queue behind each other:
   Healthy is a few milliseconds; a p99 that climbs toward 5,000 is the push lane about to refuse.
   A corporate 3,000 lab pushes about 5 times a second and reads a p99 near 0.01 ms with no
   refusals, the measurement the one publish turn stands on
-  ([ADR-1746.2](/architecture/decisions/#adr-17462-the-push-lanes-single-publisher-holds-at-the-corporate-3000-push-load)).
+  ([ADR-1746.2](/architecture/decisions/adr-1746-2/)).
 
 Platform health shows all four on the server's [Ingest panel](/operator/platform-health/#ingest),
 the refusals as a share of the publishes. The CLI reads the same panel:
@@ -1061,7 +1061,7 @@ make scale-measure SYSTEMS=1000                            # or bring one up, me
 #### Checking against the baseline
 
 `omniglass lab perf` turns the measurement into a regression gate
-([ADR-1640](/architecture/decisions/#adr-1640-a-scale-lab-measured-end-to-end-gates-against-a-committed-baseline)):
+([ADR-1640](/architecture/decisions/adr-1640/)):
 it measures fresh throwaway labs of a named size and compares them with that size's committed baseline,
 so a change that makes the fleet costlier to run fails before it merges.
 
@@ -1168,7 +1168,7 @@ pinned baseline refuses it; sample a lab to watch it, and check against a baseli
 
 The gate never runs in CI and is never a required check: a run takes a scale lab for the better part of
 an hour, and its times and usage gate only on the baseline's host class, which a GitHub runner is not
-([ADR-1787](/architecture/decisions/#adr-1787-the-perf-gate-runs-on-a-test-vm-not-in-ci)). Run it by hand
+([ADR-1787](/architecture/decisions/adr-1787/)). Run it by hand
 on a test VM before a change that could move a figure. Every flag is in the [CLI reference](/reference/cli/#omniglass-lab-perf-check).
 
 #### Measuring each driver's cost
@@ -1529,7 +1529,7 @@ PDU's 5 s cycle and each one's boot delay after (20 s, 30 s and 40 s), and the c
 endpoints until each reads up again. None of them raises **Reachability lost**: the bar and the codec,
 dark past `set-outlet`'s 15 s quiet, are read down once it ends, but the rule does not fire while the
 command's hold stands, and each one's own up reading ends it
-([ADR-2927](/architecture/decisions/#adr-2927-a-planned-disruption-holds-the-reachability-fire-not-the-probe)). The `calendar` block is optional: each of its
+([ADR-2927](/architecture/decisions/adr-2927/)). The `calendar` block is optional: each of its
 `meetings` names a standard of the scenario, with its knobs checked at load (a rate between 0 and 1, a
 slot mix of 15, 30 and 60 minutes, an attendance range from at least one, hours inside the day); a
 refusal names the field, as `calendar.meetings.mr65.booking_rate`. What the knobs produce is the

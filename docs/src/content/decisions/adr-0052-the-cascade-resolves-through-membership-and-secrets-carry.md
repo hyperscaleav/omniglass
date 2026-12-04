@@ -6,7 +6,7 @@ summary: "The cascade resolves through membership, and secrets carry no system b
 ---
 
 - **Date:** 2026-07-21 | **Status:** Accepted | **Pages:** [cascade](/architecture/cascade/)
-- **Context:** [ADR-0051](#adr-0051-membership-is-the-attachment-and-a-role-is-what-it-does) made
+- **Context:** [ADR-0051](/architecture/decisions/adr-0051/) made
   membership explicit but deliberately left resolution alone: the tag, variable, and secret cascades
   still seeded their system band from `component.system_id`, the write-once pointer. That left the
   pointer alive for one reason only, and left the "config differs per system" case unanswerable.

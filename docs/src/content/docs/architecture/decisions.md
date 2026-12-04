@@ -10,7 +10,7 @@ sidebar:
 ---
 
 The pages describe what Omniglass does today
-([ADR-3115](#adr-3115-the-docs-describe-only-what-is-built)). They carry no **history**: why a call was
+([ADR-3115](/architecture/decisions/adr-3115/)). They carry no **history**: why a call was
 made, when it was reversed, or why the shipped code differs from what an earlier page said. That is what
 this log is for.
 

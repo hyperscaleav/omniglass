@@ -14,7 +14,7 @@ summary: "Health is **recorded as a transition** and **recomputed at the write**
   **1. Capability is the routing key, and an alarm is how a component loses one.** An **`alarm`** is
   **component-local** (`component_id`, a `severity` of `info` / `warning` / `critical`, a `message`, a
   `raised_at`, and a **nullable `cleared_at`**), and **`alarm_capability`** names the
-  [capabilities](#adr-0044-the-component-classification-catalogs) it degrades. Clearing **keeps the row**, so
+  [capabilities](/architecture/decisions/adr-0044/) it degrades. Clearing **keeps the row**, so
   the record of what was wrong and when survives the fix. The chain from there is one sentence per hop: a
   component **satisfies** a role only when it provides **every** required capability and **none of those is
   currently degraded**; a role with fewer satisfying components than its **quorum** is **impaired**; an
@@ -93,7 +93,7 @@ summary: "Health is **recorded as a transition** and **recomputed at the write**
   interaction with **operational mode** (maintenance suppressing a contribution), and **dependency
   suppression**.
 - **Supersedes:** three earlier calls on [health](/architecture/health/). (a) **The value vocabulary**:
-  [ADR-0003](#adr-0003-health-reads-ok-not-up) named the healthy state `ok` over an ordered
+  [ADR-0003](/architecture/decisions/adr-0003/) named the healthy state `ok` over an ordered
   `ok < degraded < down`; the built domain is **`healthy` < `degraded` < `outage`**, keeping that entry's
   reasoning (name the verdict, not the ping) and changing only the words, since `outage` says what a broken
   room means to the people in it. (b) **Where impact is declared**: the design hung an optional `health`
@@ -104,13 +104,13 @@ summary: "Health is **recorded as a transition** and **recomputed at the write**
   `informational` member tag on a `system_template_member` is superseded by **quorum plus impact** on a
   `system_role`, which expresses the same three cases without a fourth vocabulary (required is quorum 1 with
   impact `outage`, redundant is a quorum below the number assigned, informational is impact `none`). It also
-  closes [ADR-0049](#adr-0049-the-system-role-capability-gated-staffing-and-the-resolved-capability-set)'s
+  closes [ADR-0049](/architecture/decisions/adr-0049/)'s
   deferral of `impact` and its "quorum ships without health" note.
 - **Tracked under** epic [#266](https://github.com/hyperscaleav/omniglass/issues/266). This is **PR8** of the
   estate-model shift toward property / event / command plus vendor / product / driver / capability / standard /
   role / health, and the slice that **closes the epic**: it is the one that consumes what the previous seven
   built.
-- **Amended by [ADR-0087](#adr-0087-capability-gated-staffing-retires-an-alarm-impairs-its-component-not-a-named-capability):**
+- **Amended by [ADR-0087](/architecture/decisions/adr-0087/):**
   chain item 1 above (capability as the routing key: an alarm names the capabilities it degrades, a component
   satisfies a role only when it provides every required one) retires with the whole capability registry
   ([#626](https://github.com/hyperscaleav/omniglass/issues/626)). An alarm now impairs its component's own

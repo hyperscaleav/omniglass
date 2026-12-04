@@ -20,10 +20,10 @@ The telemetry consumer is the one consumer built
 triple: the stream deduplicates a batch's `Nats-Msg-Id`, the
 consumer double-acks, and the sink is idempotent, a batch's receipt written in the batch's own
 transaction
-([ADR-0311](/architecture/decisions/#adr-0311-a-telemetry-batch-lands-once-in-one-transaction-under-its-receipt)).
+([ADR-0311](/architecture/decisions/adr-0311/)).
 It runs as one durable per partition of the outpost's name, each holding one batch in flight, so an
 outpost's batches land in order while the partitions land side by side
-([ADR-1896](/architecture/decisions/#adr-1896-ingest-lands-on-a-lane-per-partition-of-the-nodes-name-in-order-per-node)).
+([ADR-1896](/architecture/decisions/adr-1896/)).
 Order matters for the property lane, whose transition guard compares a value with the series' latest:
 a lock per series stops two batches writing one value twice, but cannot reorder them. A transient
 failure is redelivered after a growing delay, up to five deliveries; the consumer then gives the batch
@@ -34,9 +34,9 @@ pass of one never delays another:
 
 | Tick | Every | What it drains |
 | --- | --- | --- |
-| calc | 1 s | up to 500 pending calc marks a pass, each in its own transaction, oldest first ([ADR-0148](/architecture/decisions/#adr-0148-calc-rules-run-on-a-durable-pending-set-and-a-server-tick-not-a-jetstream-consumer)) |
-| notification | 2 s | the queued `notification` rows an alarm transition wrote, and the snoozes past their deadline ([ADR-0618](/architecture/decisions/#adr-0618-notifications-are-postgres-rows-drained-by-a-server-tick-not-cdc-to-a-jetstream-sender), [ADR-1318](/architecture/decisions/#adr-1318-a-snooze-is-a-fact-about-an-alarms-condition-its-notifications-are-written-suppressed-and-its-end-tells-people-again)) |
-| settlement | 5 s | commands past their settle window, then event rule streaks held for their sustain ([ADR-0144](/architecture/decisions/#adr-0144-alarms-are-raised-by-event-rules-at-a-severity-level-from-a-ranked-registry)) |
+| calc | 1 s | up to 500 pending calc marks a pass, each in its own transaction, oldest first ([ADR-0148](/architecture/decisions/adr-0148/)) |
+| notification | 2 s | the queued `notification` rows an alarm transition wrote, and the snoozes past their deadline ([ADR-0618](/architecture/decisions/adr-0618/), [ADR-1318](/architecture/decisions/adr-1318/)) |
+| settlement | 5 s | commands past their settle window, then event rule streaks held for their sustain ([ADR-0144](/architecture/decisions/adr-0144/)) |
 | rule reconcile | 1 min | event rule state against the newest samples, healing a rare race; once at start too |
 | check-in age | 15 s | every claimed outpost's `checkin-age` |
 | orphan flush | 1 min | the orphaned-batch counts on each outpost row |
@@ -46,7 +46,7 @@ pass of one never delays another:
 A silent outpost produces no message, so its liveness is read rather than drained: the check-in age
 timer writes the seconds since each outpost last spoke, and the seeded `outpost-silent` rule reads that
 series like any other
-([ADR-1707](/architecture/decisions/#adr-1707-a-silent-node-alarms-through-a-seeded-rule-over-its-checkin-age-not-a-node-liveness-sweep)).
+([ADR-1707](/architecture/decisions/adr-1707/)).
 
 There is no projector stage: a current value is read from the latest series row
 ([storage](/architecture/storage/)), and `alarm` holds its own state. Two pieces of work are
@@ -62,7 +62,7 @@ The axis that decides how a piece of work is written:
   snapshot. Order does not matter, and the write is an append.
 - **Stateful** (the alarm lifecycle): state persists across inputs, so order matters. The alarm
   transition serializes per alarm identity, the raiser's `dedup_key`
-  ([ADR-0075](/architecture/decisions/#adr-0075-an-alarms-condition-identity-is-a-raiser-supplied-dedup-key)),
+  ([ADR-0075](/architecture/decisions/adr-0075/)),
   and the write is a guarded upsert with a partial unique index as the backstop: `alarm_open_identity_key`
   allows one open alarm per component and `dedup_key`.
 
@@ -90,7 +90,7 @@ attempts, so a loss reads as a ratio where 0 is healthy.
   [Platform health](/operator/platform-health/) reads each sweep's failures against its passes.
 
 These read the server's clock against its own database, so unlike ingest lag no outpost clock is in
-them ([ADR-1628](/architecture/decisions/#adr-1628-ingest-lag-is-the-commit-time-minus-the-sample-ts-read-on-the-server)).
+them ([ADR-1628](/architecture/decisions/adr-1628/)).
 The rules that alarm on the server itself, `rule-sweep-stalled` among them, are on
 [self-monitoring](/architecture/self-monitoring/#self-monitoring-the-servers-account-of-itself).
 

@@ -7,7 +7,7 @@ refs: [2109, 2121, 1166]
 ---
 
 - **Date:** 2026-11-18 | **Status:** Accepted | **Pages:** [AI](/architecture/ai/), [settings](/architecture/settings/), [connect an agent](/developer/agents/#pointing-omnibot-at-a-model)
-- **Decision:** (#2109, on the server-run loop of [ADR-2121](/architecture/decisions/#adr-2121-the-server-runs-omnibot-as-the-person-streaming-ag-ui).)
+- **Decision:** (#2109, on the server-run loop of [ADR-2121](/architecture/decisions/adr-2121/).)
   1. **One adapter, chosen by URL.** OpenAI-compatible chat completions with tool calls, OpenRouter
      by default; OpenAI, Ollama, vLLM and LM Studio are the same adapter at another `base_url`. The
      call leaves through the egress guard like any outbound call.
@@ -15,14 +15,14 @@ refs: [2109, 2121, 1166]
      `mail_secret` names the mail relay's. The server unseals it at the start of each run and sends it
      only as the model call's bearer; a provider error that echoes it is redacted before it reaches
      an event or a log line. **Amended (#2223):** the secret may also be one the server's
-     environment declares (`OMNIGLASS_SECRET__<NAME>`, [ADR-2223.2](/architecture/decisions/#adr-22232-a-platform-secret-may-be-declared-by-the-servers-environment));
+     environment declares (`OMNIGLASS_SECRET__<NAME>`, [ADR-2223.2](/architecture/decisions/adr-2223-2/));
      it is still a `$platform` secret by name, behind the same `secret:bind`.
   3. **Chosen per run.** A configured provider whose key resolves; else `OMNIGLASS_OMNIBOT_REPLAY`;
      else 503. A provider configured with a key that no longer resolves is a 503 naming the secret,
      not a silent fall back to a recording.
   4. **The CLI runs on the server.** `omniglass omnibot` drives `{name}:run` and renders its AG-UI
      stream, confirming an ask on the terminal and answering it with a resume run. `--replay` keeps
-     the local loop of [ADR-1166](/architecture/decisions/#adr-1166-omnibot-is-an-mcp-client-on-its-own-agent-token-confirming-in-its-client)
+     the local loop of [ADR-1166](/architecture/decisions/adr-1166/)
      for tests and tapes.
 - **Context:** #2109 first specified a relay route that would forward a client's model calls with
   the install's key added. ADR-2121 then put the loop on the server, where the key is already in

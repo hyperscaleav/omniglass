@@ -43,7 +43,7 @@ commands are queued to it. Postgres is never used as a message bus.
 The ingest stream is consumed in **lanes**: each outpost's batches are filed under a partition of its
 name, and each partition is a durable consumer with one batch in flight, so an outpost's batches land
 in the order it sent them while the partitions land side by side
-([ADR-1896](/architecture/decisions/#adr-1896-ingest-lands-on-a-lane-per-partition-of-the-nodes-name-in-order-per-node)).
+([ADR-1896](/architecture/decisions/adr-1896/)).
 There are four by default, `OMNIGLASS_INGEST_PARTITIONS` sets from 1 to 64, and each lane confines
 and persists inline.
 
@@ -53,7 +53,7 @@ What an outpost costs the server is set by how many transactions its telemetry m
 sample count. An outpost publishes **one batch a tick**, a group per task
 ([outposts](/architecture/outposts/#delivery-a-batch-lands-once)), and the batch lands in one
 transaction under its receipt
-([ADR-0311](/architecture/decisions/#adr-0311-a-telemetry-batch-lands-once-in-one-transaction-under-its-receipt)).
+([ADR-0311](/architecture/decisions/adr-0311/)).
 That transaction costs a fixed dozen or so statements, plus a term for each series the batch carries
 twice, each judged sample that fires a rule, each settled targeted property, and each conduit group
 carrying identified samples; with none of those, a batch of one group and a batch of fifty cost the
@@ -64,7 +64,7 @@ same ([storage](/architecture/storage/#ingest-lands-a-batch-in-one-transaction))
 | Samples per batch | 40 or more |
 | Statements per sample | about 0.5 |
 | Batches a second, all outposts | 18 or fewer (one flush a second per outpost) |
-| Receipts a day | under 1.2 GiB ([ADR-1699](/architecture/decisions/#adr-1699-the-receipt-packs-its-accounting-and-its-target-is-12-gib-a-day)) |
+| Receipts a day | under 1.2 GiB ([ADR-1699](/architecture/decisions/adr-1699/)) |
 | Ingest lag p99 | under 5 s |
 
 These are targets. `omniglass lab measure` prints the measured figures for a scale lab (batches,
@@ -104,7 +104,7 @@ Read them together:
 - **The lag is not the server's.** `ingest-lag` high while the lanes are idle and the backlog near 0:
   samples arrive late (a spool replaying after an outage, a slow WAN) or the outpost's clock is
   behind. The lag is commit time minus the sample's timestamp, two clocks subtracted
-  ([ADR-1628](/architecture/decisions/#adr-1628-ingest-lag-is-the-commit-time-minus-the-sample-ts-read-on-the-server)).
+  ([ADR-1628](/architecture/decisions/adr-1628/)).
 - **A tick is the ceiling.** `calc-pending-depth` growing while `calc-pass-duration` nears its
   interval, or `outbox-due-age` growing: that tick, not ingest, has fallen behind.
 
@@ -117,7 +117,7 @@ An outpost's size is the sum of what its tasks cost it, and that differs by driv
 JSON answer, walking an SNMP table and asking a held session a short question are different work. The
 lab's [driver cost sweep](/developer/lab/#measuring-each-drivers-cost) measures each shipped driver
 on an outpost with no simulator in its process, and `make gen` renders the result below
-([ADR-1871](/architecture/decisions/#adr-1871-a-drivers-cost-is-a-slope-on-a-node-of-its-own-committed-and-rendered)).
+([ADR-1871](/architecture/decisions/adr-1871/)).
 
 - **By kind and interval.** The first table rolls drivers up by the transport they speak at a poll
   interval. A run costs what its kind costs whatever its interval, so **millicores per task** at an

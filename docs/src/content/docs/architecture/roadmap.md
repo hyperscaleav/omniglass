@@ -6,7 +6,7 @@ sidebar:
 ---
 
 The pages describe only what is built
-([ADR-3115](/architecture/decisions/#adr-3115-the-docs-describe-only-what-is-built)), so this page is the
+([ADR-3115](/architecture/decisions/adr-3115/)), so this page is the
 **readable index of direction**: the epics in flight and the big architectural arc still ahead.
 
 - **[Release notes](https://github.com/hyperscaleav/omniglass/releases)** carry what shipped.
@@ -35,7 +35,7 @@ modes over a BYO Postgres, and the tiers below are shipped, tested, and live in 
 - **The collection vertical.** The [outpost](/architecture/outposts/) runtime with enrollment and claim,
   embedded NATS/JetStream with per-outpost subject isolation, the transition-only reachability
   and its panel, endpoint and task authoring, and the raw-log lane with outpost self-logs
-  ([ADR-0066](/architecture/decisions/#adr-0066-logs-are-a-raw-ingest-lane-not-events)). The
+  ([ADR-0066](/architecture/decisions/adr-0066/)). The
   stateless arc of [#603](https://github.com/hyperscaleav/omniglass/issues/603) (#824) made transports
   code and completed the layer-7 ladder: an `http` probe draws a real response and an `ssh` probe runs a
   real key exchange and tries the endpoint credential, so an endpoint reports reached, responsive, and
@@ -48,15 +48,15 @@ modes over a BYO Postgres, and the tiers below are shipped, tested, and live in 
   catalogs, the sample lanes (`metric`, `property`, `event`, `log_line`), current values derived
   from the series, and the
   [command](/architecture/commands/) pillar with computed settlement
-  ([ADR-0063](/architecture/decisions/#adr-0063-the-telemetry-model-is-typed-registries-over-bare-noun-data-tables)).
+  ([ADR-0063](/architecture/decisions/adr-0063/)).
 - **Expressions and rules.** The [expression engine](/architecture/expressions/) (#975,
-  [ADR-0146](/architecture/decisions/#adr-0146-expressions-run-on-pinned-expr-with-an-allowlist-and-per-site-budgets-and-rule-criteria-are-expressions))
+  [ADR-0146](/architecture/decisions/adr-0146/))
   is the one language the rules share. [Event rules](/architecture/alarms-actions/#the-event_rule) judge
   it on the ingest path and raise alarms at a severity level (#936,
-  [ADR-0144](/architecture/decisions/#adr-0144-alarms-are-raised-by-event-rules-at-a-severity-level-from-a-ranked-registry)),
+  [ADR-0144](/architecture/decisions/adr-0144/)),
   recording each edge as a derived event, with or without an alarm (#955). [Calc rules](/architecture/calculations/)
   derive samples from samples (#1017,
-  [ADR-0148](/architecture/decisions/#adr-0148-calc-rules-run-on-a-durable-pending-set-and-a-server-tick-not-a-jetstream-consumer)).
+  [ADR-0148](/architecture/decisions/adr-0148/)).
 - **Delivery and the pipeline.** `make gen` emits the OpenAPI document, the cobra CLI, the typed SPA
   client, the CLI reference, and the generated ERD; goreleaser builds the release matrix and the
   multi-arch image; the Helm chart deploys production and powers per-PR preview environments.

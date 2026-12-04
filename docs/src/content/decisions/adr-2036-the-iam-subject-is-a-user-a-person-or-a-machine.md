@@ -19,7 +19,7 @@ refs: [2036, 2028, 2075, 2076]
   `machine`, and **service account** becomes **machine user**. An **outpost** is a machine user
   its outpost row points at, so `kind = 'node'` retires and code that needs to know reads the
   outpost row. The `agent` kind reserved by
-  [ADR-0001](/architecture/decisions/#adr-0001-ai-acts-as-a-user-the-agent-principal-is-deferred)
+  [ADR-0001](/architecture/decisions/adr-0001/)
   is dropped: until a first-class agent is built (and decides its own kind), an AI acts as a person
   or a machine user. A set of users granted together is a **user group**; IAM gives up the bare
   word **group**, so the design-stage entity group (#10) qualifies itself when it is built, and
@@ -37,7 +37,7 @@ refs: [2036, 2028, 2075, 2076]
   from service accounts was the counter-example, rejected because the console already merges them.
   Considered and rejected: keeping principal and renaming the console page Principals (exact, but
   the word an operator does not say); user on surfaces only with principal in schema and Go (two
-  words for one row, what [ADR-2035](/architecture/decisions/#adr-2035-the-catalog-is-what-the-fleet-is-typed-by-a-registry-is-compiled-in)
+  words for one row, what [ADR-2035](/architecture/decisions/adr-2035/)
   rejected); `account` as the table (a second noun beside user) and a quoted `"user"` table
   (quoting forever). For kinds, person, service and outpost 1:1 with the detail tables was
   considered; it kept `service`, which collides with a product's `service` kind, and kept a kind

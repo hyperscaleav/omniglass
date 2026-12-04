@@ -9,7 +9,7 @@ through a fixed lifecycle so quality is a process, not a hope. When several rela
 as one approved body of work through an agent loop, the PR granularity changes (one rollup PR
 per approved definition) while this lifecycle holds inside each slice: see
 [feature loops](/contributing/feature-loops/) and
-[ADR-0074](/architecture/decisions/#adr-0074-an-approved-definition-rolls-up-to-one-pr-slices-cascade-on-an-integration-branch).
+[ADR-0074](/architecture/decisions/adr-0074/).
 
 ## The lifecycle
 
@@ -40,7 +40,7 @@ Not a vibe at each gate, a check:
   at review. The PreToolUse hook (`.claude/hooks/guard-main-branch.sh`) enforces the branch rule
   mechanically: `git commit`, `merge`, `rebase`, and `push` on `main`, and any force push
   targeting `main`, are blocked with a redirect message. The one carve-out is the [autopilot](/contributing/autopilot/)
-  ([ADR-0138](/architecture/decisions/#adr-0138-the-autopilot-ships-a-daily-slice-and-pr-review-is-its-approval-gate)):
+  ([ADR-0138](/architecture/decisions/adr-0138/)):
   a slice it scopes for itself files the marked definition and proceeds, and the architect's
   approval is paid at the PR instead; what it may self-scope is bounded on that page.
 - **Tests are tiered and fresh.** Unit (pure, fast), integration (real Postgres via

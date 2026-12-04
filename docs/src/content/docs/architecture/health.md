@@ -43,7 +43,7 @@ an alarm on a component
   the worst contribution; a location takes the worst across its subtree.
 
 A component's own health is the only thing that travels from the device that broke to the slot that
-cares ([ADR-0050](/architecture/decisions/#adr-0050-health-is-a-recorded-transition-computed-from-the-alarm-capability-role-chain)).
+cares ([ADR-0050](/architecture/decisions/adr-0050/)).
 A component that fills no slot still records its own health, and moves nothing above it.
 
 ### A component nothing has observed
@@ -89,7 +89,7 @@ healthy  <  incomplete  <  degraded  <  outage
 ```
 
 The order gives "worst" a meaning. `outage`, not `down`: a device is down, a room has an outage
-([ADR-0003](/architecture/decisions/#adr-0003-health-reads-ok-not-up)).
+([ADR-0003](/architecture/decisions/adr-0003/)).
 
 **`incomplete` is a commissioning gap, not a fault.** A slot can be short of its quorum two ways. Its
 assigned hardware can be failing, which is what `impact` describes and what an alarm fires for. Or the
@@ -139,7 +139,7 @@ One instance writes health history it did not derive: a throwaway lab seeded wit
 lands 30 days of past edges (and the alarms that explain them) so it reads like a fleet that had been
 running. Those rows carry `source='devseed'`, go before each owner's own record (never after or
 over it, so the newest row is still the platform's own), and exist on no other instance
-([ADR-2726](/architecture/decisions/#adr-2726-a-throwaway-labs-seed-lands-past-health-and-alarms-labelled-as-seeded)).
+([ADR-2726](/architecture/decisions/adr-2726/)).
 
 Computing health on read would keep no history at all. Computing on read and writing the result through
 is worse: the history looks real but is sampled by whoever opens a page, so a room that broke on Friday
@@ -148,7 +148,7 @@ night and was opened on Monday reads as breaking on Monday.
 ### Health carries its cause
 
 Health is severity plus a structured **cause** (#3102,
-[ADR-2895](/architecture/decisions/#adr-2895-a-parents-outage-explains-its-dependents-alarms-along-every-kind-of-dependency)).
+[ADR-2895](/architecture/decisions/adr-2895/)).
 Each recorded transition gains `cause` and `root_alarm_id`: `impacted` when everything holding the owner at
 its health is a [consequence of an upstream outage](/architecture/alarms-actions/#a-parents-outage-explains-its-dependents-alarms),
 `own` otherwise, and the earliest root alarm it sits under (its id, the component read through it), set on an impacted row and on a mixed one. A healthy row carries neither. The worst-wins order is
@@ -187,9 +187,9 @@ health commit together or not at all:
 | declare or withdraw a slot | a system gains or loses a slot it can be short of |
 | change a slot's quorum or impact | the same staffing crosses a different line |
 | create a system | its opening health starts its history |
-| change the standard a system conforms to | its inherited slot set is swapped, its staffing carried onto the slots that remain ([ADR-0506](/architecture/decisions/#adr-0506-changing-a-systems-standard-carries-its-staffing-onto-the-roles-that-still-exist)) |
+| change the standard a system conforms to | its inherited slot set is swapped, its staffing carried onto the slots that remain ([ADR-0506](/architecture/decisions/adr-0506/)) |
 | move a system to another location | the contribution moves, so both locations recompute |
-| move a location under another parent | its subtree's contribution moves, so both ancestor chains recompute ([ADR-0092](/architecture/decisions/#adr-0092-a-location-move-recomputes-both-ancestor-chains)) |
+| move a location under another parent | its subtree's contribution moves, so both ancestor chains recompute ([ADR-0092](/architecture/decisions/adr-0092/)) |
 | delete a system | the location it sat in may have just improved |
 
 The location a system or a location **left** is named explicitly, because a recovery is an edge as real
@@ -218,7 +218,7 @@ both be `415a`, and an order that can tie is no order at all.
 
 A location's recorded health is the worst of its **direct children's recorded health**: the systems in
 it and the locations under it, one latest row each
-([ADR-1562](/architecture/decisions/#adr-1562-a-location-rolls-up-from-its-childrens-recorded-verdicts)).
+([ADR-1562](/architecture/decisions/adr-1562/)).
 That equals the worst over its whole subtree, because the rollup is worst-wins and each child location
 already holds the worst of its own. A write pays for the chain it touches, not for the fleet under each
 location. It holds only while every child is current, so a recompute locks its whole chain first, then
@@ -262,7 +262,7 @@ an alarm and never moves health
 
 It also lists `members`: every component bound into the system, with its own health, its open alarms and
 the slot it fills, or `outside_slot`. A member outside every slot is **shown, not rolled up**
-([ADR-2459](/architecture/decisions/#adr-2459-an-alarm-on-a-member-outside-a-slot-is-shown-on-its-system-not-rolled-up)):
+([ADR-2459](/architecture/decisions/adr-2459/)):
 its alarms appear on the system so nothing is hidden, and they move nothing above the component, since
 the slot and its impact are the system's health rule.
 
@@ -275,13 +275,13 @@ impaired rather than never installed, and its `hidden` count says how many assig
 reader may not open: a number, never a name or an id, so the console draws those occupants as "N not
 visible to you" rather than as empty (#3021, #3033; the rule a
 location's explanation follows for the systems beneath it,
-[ADR-2487](/architecture/decisions/#adr-2487-a-locations-health-drill-down-names-only-the-systems-its-reader-can-open)).
+[ADR-2487](/architecture/decisions/adr-2487/)).
 
 **A location's explanation** is its health plus every system beneath it with its own health: a map, not
 a duplicated explanation. The map follows the caller's system read scope, so it names exactly the
 systems the caller can list and open, while the health is the same for everyone who may read the
 location, folded over every system beneath it
-([ADR-2487](/architecture/decisions/#adr-2487-a-locations-health-drill-down-names-only-the-systems-its-reader-can-open)). **A component's** is the same envelope with no slots and no systems.
+([ADR-2487](/architecture/decisions/adr-2487/)). **A component's** is the same envelope with no slots and no systems.
 
 All three carry the **recorded transitions**, oldest first, one entry per change: the availability
 strip's data and the answer to "since when". The range is `since` and `until` (RFC 3339), defaulting to
@@ -292,7 +292,7 @@ has no start, carries none. `first_recorded_at` says when the owner was first re
 The console renders health as **HealthBadge**, **HealthHistory** and **AlarmsPanel** on the component,
 system and location detail views. Healthy reads green, and a muted green in the outline, so it never
 reads as the grey of an unknown health
-([ADR-0154](/architecture/decisions/#adr-0154-healthy-reads-green-tiered-so-a-calm-fleet-stays-calm)).
+([ADR-0154](/architecture/decisions/adr-0154/)).
 
 ## Limits today
 

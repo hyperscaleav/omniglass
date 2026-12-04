@@ -23,19 +23,19 @@ refs: [456, 430, 1020]
      conduit fans out to another owner is observed at the empty instance, its observer named in
      `source` as `<conduit component>/<endpoint>`, since the conduit's endpoint is no endpoint of
      that owner and would read as a retired observer
-     ([ADR-1282](#adr-1282-a-conduit-fans-each-identified-value-out-to-the-owner-its-binding-names-and-a-binding-costs-a-write-on-both-of-its-ends)).
+     ([ADR-1282](/architecture/decisions/adr-1282/)).
      **Amended (#2877):** an observed value's observer moves out of `instance`
      into `source` on every lane, the instance naming the row (a port, an outlet) and a plain driver
      value landing at the empty instance by a one-time backfill. Built (#2884): the property lane
      keys an observed series on `source`, and the push lane's check moved from the instance to the
      batch's source (a source naming a transport must name an endpoint of the owner); the move of
      plain values and the backfill are design under #2885
-     ([ADR-2877](#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)). *Declared*: the operator. Every
+     ([ADR-2877](/architecture/decisions/adr-2877/)). *Declared*: the operator. Every
      shipped route (a component's, a system's and a location's properties) declares owner-level,
      the empty instance, and a per-instance declaration waits for a surface that addresses
      instances; the one declared row already written under an endpoint is a key pin
-     ([ADR-0157](#adr-0157-telnet-and-ssh-are-held-line-transports-their-login-is-the-drivers-and-the-ssh-host-key-is-pinned-on-first-use),
-     [ADR-0160](#adr-0160-tls-is-its-own-transport-over-a-shared-primitive-and-its-pin-is-the-public-key)).
+     ([ADR-0157](/architecture/decisions/adr-0157/),
+     [ADR-0160](/architecture/decisions/adr-0160/)).
      *Intended*: the command's instance, empty for an owner-level intent. *Calculated*: empty, since
      a calc output is aggregate. *Health*: empty, always and deliberately. An entity has exactly one
      health, so a health row never carries an instance, and no reader or writer should give it one.
@@ -45,7 +45,7 @@ refs: [456, 430, 1020]
      one, names an endpoint the owner has now, or names no transport (a series a push wrote before
      the push lane required an endpoint, which nothing now extends). One that names a transport the owner has no endpoint
      of is a **retired observer**: an endpoint's name is its transport
-     ([ADR-1133](#adr-1133-every-operator-resource-answers-to-its-name-and-an-endpoint-is-its-component-and-its-name)),
+     ([ADR-1133](/architecture/decisions/adr-1133/)),
      so it names an endpoint since deleted (a changed transport is a delete and a new endpoint), and
      its last reading is frozen, since nothing prunes a series' latest row. An owner-level read
      leaves it out; its rows stay readable on their own series. Age cannot be the test, because a
@@ -59,7 +59,7 @@ refs: [456, 430, 1020]
      the key, and the conduit's binding for the owner exists), and a table row's instance when
      complete reads of its table still see it; one missing from a complete read is missing, and it
      ends after its table's expiry, by an audited operator end, or with its endpoint or table
-     ([ADR-2877](#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)).
+     ([ADR-2877](/architecture/decisions/adr-2877/)).
   4. **Reconciliation** (want, told, is): `is` resolves across every observed instance,
      worst-case. Drift is any observed instance disagreeing with want; `is` is then the newest
      disagreeing value, else the newest agreeing one, and the read names the instance it came from
@@ -68,7 +68,7 @@ refs: [456, 430, 1020]
   5. **Settlement.** A command with an instance is judged on that series alone. An un-instanced
      command is judged on the endpoint that carries it, where that driver's observations of the
      target land: the one it was dispatched over (#900,
-     [ADR-0141](#adr-0141-a-command-settles-when-its-evidence-arrives-from-its-reply-first-and-observation-second),
+     [ADR-0141](/architecture/decisions/adr-0141/),
      kept), or, before a node takes it, the one queued to carry it (the first endpoint, by name,
      whose driver binds its type, the one a node is handed). Only an un-instanced command no
      endpoint can carry is an owner-level intent, judged any-instance-agrees over the live

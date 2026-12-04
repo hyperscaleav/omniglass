@@ -23,7 +23,7 @@ summary: "`cmd/cligen` derives each body flag's TYPE from the OpenAPI property: 
   which can express neither nesting nor an array member, or a flag per leaf, which would make the flag
   NAMES depend on how a `$ref` happens to nest and rename them when it changes. Above both,
   **`null` has to stay sendable**: a nullable object is cleared by naming it in `update_mask` and
-  sending null ([ADR-0106](#adr-0106-a-location-type-is-platform-owned-and-a-nullable-object-clears-under-the-mask)),
+  sending null ([ADR-0106](/architecture/decisions/adr-0106/)),
   and a typed flag has no null, so `--name-rule null` is the only spelling of that clear. That is why
   a nullable number or boolean keeps the JSON spelling too, though the spec carries none today.
 - **The one nullable exception:** a nullable **string** stays a plain string flag. This API clears a

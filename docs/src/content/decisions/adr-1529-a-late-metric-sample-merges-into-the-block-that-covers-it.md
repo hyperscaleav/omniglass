@@ -7,9 +7,9 @@ refs: [1529, 1528, 1265, 1276, 1530, 1546, 1560]
 ---
 
 - **Date:** 2026-11-07 | **Status:** Accepted | **Pages:** [storage](/architecture/storage/)
-- **Decision:** (#1529, amended by #1546 in decisions 1, 7, 8 and 9, and by #1560 in decisions 7 and 9; amends [ADR-1528](#adr-1528-observed-metric-samples-fold-into-lossless-blocks-sized-by-their-sample-count)'s decision 9, the dirtied-day rebuild.)
+- **Decision:** (#1529, amended by #1546 in decisions 1, 7, 8 and 9, and by #1560 in decisions 7 and 9; amends [ADR-1528](/architecture/decisions/adr-1528/)'s decision 9, the dirtied-day rebuild.)
   1. **The covering block.** A late observed sample (one landing in an hour the trend compaction has
-     announced, [ADR-1276](#adr-1276-hourly-trends-close-an-hour-a-day-after-it-ends-and-hold-back-the-prune))
+     announced, [ADR-1276](/architecture/decisions/adr-1276/))
      whose UTC day the day fold has passed for its series, and which is still inside its series' window,
      is covered by: the hour block of its hour when the day was cut into hour blocks (a new hour block
      when its hour had none); else the day's block; else, once the week fold has passed the series' ISO

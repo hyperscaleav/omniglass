@@ -9,7 +9,7 @@ decision once at the end, and everything between runs against gates that are mec
 not conversational. The [slice workflow](/contributing/slice-workflow/) is unchanged
 *inside* each slice; what a loop changes is the PR granularity (one PR per approved
 definition, not per slice) and who drives the lifecycle between the two human touchpoints
-([ADR-0074](/architecture/decisions/#adr-0074-an-approved-definition-rolls-up-to-one-pr-slices-cascade-on-an-integration-branch)).
+([ADR-0074](/architecture/decisions/adr-0074/)).
 
 ## The lifecycle
 

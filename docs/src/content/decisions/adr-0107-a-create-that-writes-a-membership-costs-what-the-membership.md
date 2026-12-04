@@ -71,7 +71,7 @@ summary: "`POST /components` accepts a `system` and INSERTS that system's primar
   nothing either, since that caller can read the row.
 - **What this does NOT change:** the LOCATION reference on the same create still resolves in
   `location:read`, because a location is read and rendered into the label rather than written
-  ([ADR-0100](#adr-0100-a-label-cascades-where-the-blast-radius-is-a-placement-and-waits-for-the-verb-where-it-is-the-estate),
+  ([ADR-0100](/architecture/decisions/adr-0100/),
   #700). The two references are deliberately not symmetric: what decides the action a placement
   reference resolves for is what the write DOES with it.
 

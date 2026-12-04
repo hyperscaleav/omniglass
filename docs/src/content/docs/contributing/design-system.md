@@ -37,7 +37,7 @@ and only ever reached through the console's own wrappers in `web/src/components/
 The typed client is generated, never hand-written: `orval` turns `openapi.json` into `api.gen.ts`
 (every schema as a type, one typed function per operation), and `scripts/gen-api-paths.mjs` indexes
 those operations by route into `paths.gen.ts`, which types the path-keyed `api.GET(route, ...)`
-client in `client.ts` ([ADR-1619](/architecture/decisions/)). A route or shape change surfaces as a
+client in `client.ts` ([ADR-1619](/architecture/decisions/adr-1619/)). A route or shape change surfaces as a
 TypeScript error in the SPA. The cobra
 CLI is generated the same way. `make gen` regenerates all of it; a non-empty diff fails the slice.
 
@@ -373,7 +373,7 @@ The console's interactive primitives are its own components in `web/src/componen
 house-styled wrapper over a Kobalte primitive with a component test for its keyboard contract
 (open, move, select, dismiss, and where the focus goes after), and **only that directory imports
 `@kobalte/core`**: `web/src/kobalte-guard.test.ts` fails any other import, tests included
-([ADR-2485](/architecture/decisions/)). So one pattern has one component, every surface gets the
+([ADR-2485](/architecture/decisions/adr-2485/)). So one pattern has one component, every surface gets the
 same keys and focus, and the library underneath is swappable in one directory.
 
 | Need | Wrapper | Notes |
@@ -438,7 +438,7 @@ not the control's name: it vanishes once there is a value, and a screen reader c
 **A read-only field renders as a fact, never as a box.** A bordered input that rejects typing reads
 as broken rather than as read-only, and an official-row blade rendered five of them at once, directly
 below three plain facts, so the same read-only state had two appearances on one panel
-([ADR-0078](/architecture/decisions/)). A blade the operator cannot edit now contains nothing shaped
+([ADR-0078](/architecture/decisions/adr-0078/)). A blade the operator cannot edit now contains nothing shaped
 like a control. Both states label with the eyebrow, so the label does not change style when the
 pencil is clicked.
 
@@ -475,13 +475,13 @@ defect: a description that would not wrap was one bug in 24 fields.
 **A control in this console carries no `required`, `min`, `max`, `pattern` or `step`.** The rule is a
 pure function over the typed value, the surface renders its message inline beside the field, and the
 binding's `problems` refuses the submit and names each field (`disabled` is only for in-flight and permission states)
-([ADR-0113](/architecture/decisions/#adr-0113-a-validation-rule-is-typescript-and-a-native-constraint-attribute-is-not-one)).
+([ADR-0113](/architecture/decisions/adr-0113/)).
 `readSettleWindow` in `lib/command_types.ts` is the worked example and `lib/validate.ts` holds the
 shared ones (a handle, an email, a password floor, a token lifetime).
 
 The reason is structural rather than stylistic. The browser enforces a constraint attribute on a real
 form **submission**, and this console performs none on the paths an operator uses: a Drawer's action
-rail is drawn by the shell and portaled outside the `<form>` ([ADR-0054](/architecture/decisions/)), a
+rail is drawn by the shell and portaled outside the `<form>` ([ADR-0054](/architecture/decisions/adr-0054/)), a
 blade has no `<form>` at all, and the inline editors save from an `onClick`. An audit found 21 such
 attributes on 24 rendered controls and **not one could ever fire**, the four on genuine form paths
 included, because those forms disable their submit button in exactly the states native validation
@@ -529,7 +529,7 @@ whichever lands second; the effect is created in the ref callback, so it belongs
 rendered the control and dies with the edit face, and it runs after the `<For>` that fills the
 control because user effects flush after the render effects that insert the options. At least one
 option source is required by the signature, since a binding that tracks none is the defect itself
-([ADR-0133](/architecture/decisions/)).
+([ADR-0133](/architecture/decisions/adr-0133/)).
 
 Two shapes are **exempt**, and the exemption is the reason this is not a blanket conversion. A
 select over a **hard-coded or generated list** (`PRODUCT_KINDS`, a settings field's enum) has no
@@ -574,7 +574,7 @@ incompatible idioms, which is why the header word for one fact used to be "Name"
 
 **Who chose the label decides the second line.** On component, system and location a label
 can be one the platform rendered from a **label rule**
-([ADR-0098](/architecture/decisions/#adr-0098-a-label-rule-reads-what-an-entity-is-never-where-it-sits)),
+([ADR-0098](/architecture/decisions/adr-0098/)),
 and the row says which through the pen `label_generated`. So the cell reads three states, not
 two: a row with no label shows its name once in the data face; a row an operator labelled shows the
 label with the name beneath it; a row the platform labelled shows the label alone, with no second
@@ -602,7 +602,7 @@ comes from somewhere that is not this row. And the **hint** says the one thing n
 in the one state where neither of them is on screen: while the box holds a value of its own, it says
 that emptying it returns the field to inheriting, and names what it would inherit.
 All of it comes off the listing the server already sends
-([ADR-0115](/architecture/decisions/#adr-0115-an-inherited-fact-is-served-with-the-value-it-inherits-and-the-ancestor-it-came-from));
+([ADR-0115](/architecture/decisions/adr-0115/));
 no type chain is walked in TypeScript, which is what #695 deleted.
 
 **In a FIELD, a mark about a value goes beside the LABEL, not beside the value.** The dot is present or absent
@@ -727,7 +727,7 @@ everything else.
 custom method goes last, because the rename is separately gated by `<resource>:rename` and is the
 one call that can be refused on its own. Last means a refusal leaves the rest of the edit saved and
 the name unchanged, rather than the reverse. On success the page navigates to the entity's new
-address, since the old one no longer resolves ([ADR-0076](/architecture/decisions/)).
+address, since the old one no longer resolves ([ADR-0076](/architecture/decisions/adr-0076/)).
 
 ## Typefaces
 
@@ -735,7 +735,7 @@ Two families: **IBM Plex Sans** for UI text and **JetBrains Mono** for data, IDs
 by `--og-font-ui` and `--og-font-data` in `web/src/app.css`. Both are **self-hosted**. The console
 loads no stylesheet and preconnects to no host off its own origin, because a console that needs a
 third party to render is a console that renders wrong on the closed campus and AV networks this
-product is deployed into ([ADR-0121](/architecture/decisions/)).
+product is deployed into ([ADR-0121](/architecture/decisions/adr-0121/)).
 
 The data face renders **without ligatures**: the `.font-data` rule in `app.css` sets
 `font-variant-ligatures: none`, once, for every code and expression rendering. JetBrains Mono's

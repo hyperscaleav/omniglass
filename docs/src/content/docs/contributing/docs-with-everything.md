@@ -85,7 +85,7 @@ touches neither and states its one-line justification in the PR body.
 ## Pages describe what is built
 
 A page states what Omniglass does today, in the present tense
-([ADR-3115](/architecture/decisions/#adr-3115-the-docs-describe-only-what-is-built)). A plan is not
+([ADR-3115](/architecture/decisions/adr-3115/)). A plan is not
 written into a page, not even marked off as future: it lives in its GitHub epic or issue, and the
 [roadmap](/architecture/roadmap/) indexes the epics. The docs lint suite fails a page that carries a
 status badge or a `:::design` fence, the two devices the site used to keep target design beside

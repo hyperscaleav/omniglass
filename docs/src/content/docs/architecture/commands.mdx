@@ -30,7 +30,7 @@ carries what the abstract signal does not:
 - **The disruption**: a **disruptive** type takes its device down. It carries a `quiet_seconds`, during
   which nothing runs against a held endpoint, and a `hold_seconds` backstop after which a held
   endpoint reopens anyway, counted as `hold-expiry-count`
-  ([ADR-1651](/architecture/decisions/#adr-1651-a-disruptive-command-closes-its-endpoints-gates)).
+  ([ADR-1651](/architecture/decisions/adr-1651/)).
   `reboot` is seeded disruptive (quiet 15 s, hold 300 s); a CHECK refuses a quiet or hold on a type
   that is not.
 - **`power_outlet_param`**: marks a power command, naming the param that carries the outlet. The
@@ -43,7 +43,7 @@ carries what the abstract signal does not:
 - **`instance_param`**: names the param that carries the
   [instance](/architecture/properties/#the-instance-dimension-many-values-of-one-name-on-one-owner)
   a command acts on, for a command that sets one value of many on its component (a PDU's outlet)
-  ([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)).
+  ([ADR-2877](/architecture/decisions/adr-2877/)).
   It must be a param the `params_schema` declares and requires, typed a string or an integer; the
   create, the patch (on the merged row, so a schema patch that drops the param is refused too) and
   the seed refuse anything else (422). The seeded `set-outlet` names `outlet`. **At issue the
@@ -76,7 +76,7 @@ A disruptive delivery carries a **hold set**: the endpoints the command takes do
 closes each one's [gate](/architecture/outposts/#implicit-reachability) with reason `disrupted`
 before it sends. The server computes the set with one pure function over the
 [dependency edges](/architecture/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits)
-([ADR-1648](/architecture/decisions/#adr-1648-a-disruptive-commands-hold-set-follows-dependency-edges)):
+([ADR-1648](/architecture/decisions/adr-1648/)):
 
 - **A reboot** holds the target's in-band endpoints and those of every component it **hosts**,
   transitively. An **out-of-band** endpoint (a BMC, a management port) answers through a reboot, so
@@ -93,7 +93,7 @@ fed component's hold outlasts the outlet's cycle by its boot. Its reachability a
 hold: the probe's downs through the boot land, and the reachability rule fires on them only if the hold
 ends with the endpoint still down
 ([alarms and actions](/architecture/alarms-actions/#judged-as-samples-land),
-[ADR-2927](/architecture/decisions/#adr-2927-a-planned-disruption-holds-the-reachability-fire-not-the-probe)).
+[ADR-2927](/architecture/decisions/adr-2927/)).
 
 Only endpoints served by the delivering outpost are sent.
 
@@ -125,7 +125,7 @@ one the target accepts (or, on a target with no validation, is typed as its data
 fixed value is one the target accepts, so an issue can never intend a value its target refuses.
 
 The fence is the **issue scope**, not the read scope
-([ADR-0117](/architecture/decisions/#adr-0117-an-actuation-is-fenced-by-the-permission-that-authorizes-it)):
+([ADR-0117](/architecture/decisions/adr-0117/)):
 a user with a wide component read and a room-scoped command grant commands that room and no more. A
 component outside the caller's read scope is a non-disclosing 404; one it can see but not command is
 a 403 ([the three-way split](/architecture/identity-access/#the-three-way-status-split)).
@@ -139,7 +139,7 @@ Commands are issued by an operator or an agent.
 ## Actuation: the wire to the device
 
 The issue records; the wire actuates
-([ADR-0136](/architecture/decisions/#adr-0136-actuation-is-a-per-node-pull-rendered-at-dispatch)):
+([ADR-0136](/architecture/decisions/adr-0136/)):
 
 - **A per-outpost pull.** An outpost asks `og.v1.command.<outpost>` (request-reply) and receives the
   commands still `issued` on components that carry an endpoint it serves, whose driver **binds** the
@@ -166,7 +166,7 @@ time a command out before any outpost takes it.
 
 Every outpost's command queue reports as platform metrics on the outpost's
 [platform component](/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself)
-([ADR-1626](/architecture/decisions/#adr-1626-command-queue-expiry-keys-on-the-execution-stamp-not-the-status)):
+([ADR-1626](/architecture/decisions/adr-1626/)):
 
 - `command-dispatch-latency` (issue to first take) and `command-execution-latency` (first take to
   report), one sample per command, written in the transaction of the stamp they derive from;
@@ -188,13 +188,13 @@ A command's effect is a pure function of the intended value, the observation and
 - **failed**: past the window, the latest observation does not match, or there is none.
 
 The window bounds how long a command waits for its evidence, not when it may settle
-([ADR-0141](/architecture/decisions/#adr-0141-a-command-settles-when-its-evidence-arrives-from-its-reply-first-and-observation-second)).
+([ADR-0141](/architecture/decisions/adr-0141/)).
 **Where the evidence comes from is the driver's to declare**, per binding:
 
 - `settle: { from: response, extract: { regex: ... } }`: the reply carries the new value
   (`SET INPUT hdmi3` answers `INPUT hdmi3`). The server settles or fails on it, and for a property
   target records the value as an observation, unless the device has already reported a newer one
-  ([ADR-1606](/architecture/decisions/#adr-1606-a-late-reply-settles-its-command-but-never-overwrites-a-newer-observation)).
+  ([ADR-1606](/architecture/decisions/adr-1606/)).
 - `settle: { from: response, success: { regex: ... } }`: the reply only confirms (`OK`).
 - `settle: { from: observe }`, the default: the next observation of the target decides.
 
@@ -206,7 +206,7 @@ each command whose window has passed, so one nothing settles reaches `timed-out`
 named instance is judged on that instance's observed series from whichever endpoint observes it, so
 a command switched over one endpoint settles on the instance another reads (the PDU switches an
 outlet over http and reads it over snmp). Only a live instance counts
-([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)
+([ADR-2877](/architecture/decisions/adr-2877/)
 point 6): a command on a table row a complete read no longer sees is still issued and delivered,
 but the row's last reading is not evidence, so it settles only when the row returns and agrees.
 Past its window (at once for a zero window) it times out, its reason naming the instance and since
@@ -257,7 +257,7 @@ type's delayed target read by no table is refused naming the type.
 
 **A zero window is terminal by construction**, never consulting a timestamp, and the comparison reads
 one clock, the database's
-([ADR-0108](/architecture/decisions/#adr-0108-settlement-reads-one-clock-and-a-zero-window-is-a-statement-of-intent)).
+([ADR-0108](/architecture/decisions/adr-0108/)).
 
 Beside the computed settlement the row **records its lifecycle**: `status` is `issued` until a
 terminal `settled`, `failed` or `timed-out`, and a CHECK ties it to `settled_at`. Each terminal status
@@ -281,7 +281,7 @@ lists them newest first, narrowed by `status`, `since`, `until` and `limit`. Bot
 - **who issued it**, by name and uuid.
 
 **The reply is masked before it is stored**
-([ADR-1155](/architecture/decisions/#adr-1155-a-command-is-read-whole-its-evidence-kept-and-masked-and-an-issue-may-wait)).
+([ADR-1155](/architecture/decisions/adr-1155/)).
 A reply comes from a device the operator does not control, so the report's reply and error are masked
 of the dispatched endpoint's secret fields in the forms a device commonly echoes them (raw, url-,
 JSON-, html- and base64-encoded) and of anything the text labels a credential, then capped at 4 KiB.

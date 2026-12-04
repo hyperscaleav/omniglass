@@ -7,7 +7,7 @@ refs: [1534, 1528, 1529, 1276, 1530, 1531, 61]
 ---
 
 - **Date:** 2026-11-07 | **Status:** Accepted | **Pages:** [storage](/architecture/storage/)
-- **Decision:** (#1534; amends [ADR-1528](#adr-1528-observed-metric-samples-fold-into-lossless-blocks-sized-by-their-sample-count)'s decision 1, under which only observed series blocked.)
+- **Decision:** (#1534; amends [ADR-1528](/architecture/decisions/adr-1528/)'s decision 1, under which only observed series blocked.)
   1. **Calculated series block, with their lineage.** `metric_block` gains the raw row's lineage
      columns, `source_rule text`, `source_rule_id uuid` and `source_rule_version bigint`, null for an
      observed series' block and the calc rule's for a calculated one's. One block holds one lineage:
@@ -30,7 +30,7 @@ refs: [1534, 1528, 1529, 1276, 1530, 1531, 61]
      exactly as before.
   4. **A late calculated sample merges by its lineage.** A batch is written by one writer, so it
      carries one lineage, and the merge
-     ([ADR-1529](#adr-1529-a-late-metric-sample-merges-into-the-block-that-covers-it)) looks for the
+     ([ADR-1529](/architecture/decisions/adr-1529/)) looks for the
      covering block of that lineage only: the hour block, else the day block, else the week block,
      where a calculated sample of a version its day never folded starts the week's block of its own
      lineage. A calculated sample landing in an announced hour is now late as an observed one is, so
@@ -42,7 +42,7 @@ refs: [1534, 1528, 1529, 1276, 1530, 1531, 61]
      raw rows' order within a lineage. `VerifyMetricBlocks` pairs each block with its own lineage's raw
      rows, so a sample read back under any lineage but its raw row's fails the check. A full join
      cannot match null lineage, so the check numbers the blocks for the pass and joins on that.
-  6. **Calculated series stay out of the trends.** [ADR-1276](#adr-1276-hourly-trends-close-an-hour-a-day-after-it-ends-and-hold-back-the-prune)
+  6. **Calculated series stay out of the trends.** [ADR-1276](/architecture/decisions/adr-1276/)
      excluded them with no reason beyond lineage, and "sparse already", the storage page's gloss, does
      not hold for a dense calculated series. Lineage is the reason, and it is recorded here: a trend
      row is one per series per hour with no place for a rule version, so an hour spanning an edit would

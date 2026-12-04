@@ -7,7 +7,7 @@ summary: "Bearer shipped first; `password` credentials (argon2id) landed in iden
 
 - **Date:** 2026-06-27 | **Status:** Resolved (identity slices 1-2) | **Pages:** [identity and access](/architecture/identity-access/)
 - **Resolved:** Password credentials shipped in identity slice 1 ([#35](https://github.com/hyperscaleav/omniglass/pull/35)) and slice 2 ([#70](https://github.com/hyperscaleav/omniglass/pull/70)): `credential.kind` now allows `bearer` or `password` (argon2id, PHC-encoded, one password per principal), and a human signs in with a username and password behind an httpOnly session cookie. The `oidc` / `nats` methods and the full `(method, identifier)` lookup key remain deferred (future slices).
-- **Reversed in part (#2361):** [ADR-2361](#adr-2361-single-sign-on-links-a-person-to-an-identity-provider-subject-never-by-email) ends the `oidc` deferral: single sign-on through
+- **Reversed in part (#2361):** [ADR-2361](/architecture/decisions/adr-2361/) ends the `oidc` deferral: single sign-on through
   an identity provider is decided (an `oidc` credential keyed `iss|sub`, then `saml`), built by
   [#2362](https://github.com/hyperscaleav/omniglass/issues/2362) onward. The `nats` method stays deferred.
 - **Decision (divergence):** The shipped `credential` table carries `kind = 'bearer'` only, stored as the

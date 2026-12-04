@@ -9,7 +9,7 @@ refs: [1566, 1269, 1276, 1530, 1534, 1531]
 - **Date:** 2026-11-15 | **Status:** Accepted | **Pages:** [storage](/architecture/storage/),
   [metrics and properties](/architecture/properties/), [API](/architecture/api/)
 - **Decision:** (#1566, amending the coverage floor of
-  [ADR-1269](#adr-1269-a-bucketed-series-read-returns-the-whole-grid-and-names-where-retention-ends).)
+  [ADR-1269](/architecture/decisions/adr-1269/).)
   1. **The clamp.** A metric bucketed read whose window is longer than 48 hours
      (`BucketClampSpan`), or reaches past its series' hot window (the type's effective retention),
      has its resolution raised to whole hours: at least one, and a longer one rounded up to the next

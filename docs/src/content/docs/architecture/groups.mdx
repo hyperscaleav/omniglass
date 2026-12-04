@@ -21,12 +21,12 @@ attached to the group reaches its members. It is not yet an access scope, and `s
 refused with a 422.
 
 - A group's name is an ordinary entity name, checked by the [Storage Gateway](/architecture/storage/#the-storage-gateway-and-tiering), the one layer every database read and write passes through, on create and rename
-  ([ADR-0077](/architecture/decisions/#adr-0077-a-group-name-obeys-the-entity-name-rule-tightening-a-pattern-the-code-had-excused)).
+  ([ADR-0077](/architecture/decisions/adr-0077/)).
 - Renaming is the `:rename` custom method, gated by `user_group:rename`; the PATCH body carries no
-  name ([ADR-0076](/architecture/decisions/#adr-0076-a-renameable-human-typed-identifier-stays-in-the-url-and-the-write-returns-the-uuid)).
+  name ([ADR-0076](/architecture/decisions/adr-0076/)).
   Membership and grants key on the group's uuid, so a rename moves nothing.
 - Every route takes the group by name or uuid, and a member by username, machine user name or
-  uuid ([ADR-1133](/architecture/decisions/#adr-1133-every-operator-resource-answers-to-its-name-and-an-endpoint-is-its-component-and-its-name)),
+  uuid ([ADR-1133](/architecture/decisions/adr-1133/)),
   resolved only after the all-scope check so a scoped caller learns nothing about which names exist.
 
 <SchemaTable table="user_group" />

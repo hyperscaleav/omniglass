@@ -16,7 +16,7 @@ summary: "A **`location_type.name_rule`** (nullable jsonb) is a type's opt-in to
   This entry shipped saying "of the shipped place vocabulary only **floor** is genuinely
   auto-nameable, and it ships positional", so three of the four shipped types stayed on the opt-out.
   **Amended (#657): that is now false in both halves.**
-  [ADR-0103](#adr-0103-a-positional-name-is-allocation-order-and-the-real-world-designation-is-a-label)
+  [ADR-0103](/architecture/decisions/adr-0103/)
   was reversed for `floor` and the rule was dropped from the seed, on the argument that a floor's
   designation (B2, LG, G, M, 12A) is not an integer at all, so **all four** shipped types are on the
   opt-out and no shipped type is auto-nameable. The opt-in itself is unchanged, and it is reached by
@@ -24,13 +24,13 @@ summary: "A **`location_type.name_rule`** (nullable jsonb) is a type's opt-in to
   seeded to replace it, is recorded on ADR-0103 rather than repeated here.
 - **Decision (a declaration, not a template):** The rule is `{"stem": "...", "bare_first": <bool>}`,
   decoded straight into the `nameMint`
-  [ADR-0101](#adr-0101-the-first-of-its-stem-in-a-bucket-carries-no-ordinal-and-the-mint-that-says-so-is-the-one-allocation-tests)
+  [ADR-0101](/architecture/decisions/adr-0101/)
   already made the one place a generated name's shape lives. An empty stem is a **positional** type,
   whose ordinal genuinely is its name (a floor called `1`).
 
   The alternative, and it was the more consistent-looking one, was the `label_rule` template beside
   it on the same table: the same `text/template` engine, the same allowlist
-  ([ADR-0098](#adr-0098-a-label-rule-reads-what-an-entity-is-never-where-it-sits)), reusing a parser
+  ([ADR-0098](/architecture/decisions/adr-0098/)), reusing a parser
   rather than growing a second dialect. It was rejected on three counts, and the first is decisive.
 
   **A name has no safe failure.** A label rule that fails to render degrades: the row keeps the pen,
@@ -52,7 +52,7 @@ summary: "A **`location_type.name_rule`** (nullable jsonb) is a type's opt-in to
   sample row, which is a different and weaker promise.
 
   **The expressiveness would have bought nothing here.** A location's data map
-  ([ADR-0098](#adr-0098-a-label-rule-reads-what-an-entity-is-never-where-it-sits)) carries `Name` and
+  ([ADR-0098](/architecture/decisions/adr-0098/)) carries `Name` and
   `TypeName`. `Name` is what a name rule is producing, so it is circular; `TypeName` is the type's
   display name, whose slug IS the stem. The one useful template a location could write is the
   declaration, spelled longer. The FuncMap would have diverged too (`slug` and `lower` matter,
@@ -83,7 +83,7 @@ summary: "A **`location_type.name_rule`** (nullable jsonb) is a type's opt-in to
   is display, the pen says who owns it, and the preview shows the blast radius before the apply. A
   bulk rename is not: it breaks bookmarks, runbooks and integration config outside this system,
   which is the entire reason a rename is its own verb under its own permission
-  ([ADR-0088](#adr-0088-a-placement-change-is-an-authorization-act-so-a-move-is-its-own-verb)).
+  ([ADR-0088](/architecture/decisions/adr-0088/)).
   `:resetName` is the deliberate, one-row-at-a-time way to bring a row onto a new rule, and it is
   gated by `location:rename` because it IS a rename.
 - **Decision (a positional type at root is legal):** `allowed_parent_types` can permit a positional
@@ -98,7 +98,7 @@ summary: "A **`location_type.name_rule`** (nullable jsonb) is a type's opt-in to
   The real consequence is not allocation, it is ADDRESSING: a positional type makes a bare name
   ambiguous by design, since every building has a floor `1`. That is answered by machinery this epic
   did not have to build, the dotted address
-  ([ADR-0062](#adr-0062-a-registry-takes-a-uuid-primary-key-and-a-renameable-handle)'s addressing and
+  ([ADR-0062](/architecture/decisions/adr-0062/)'s addressing and
   `#627`'s placement-scoped uniqueness): `boi.17c.1` resolves where `1` cannot, and an ambiguous bare
   name is already a named refusal listing its candidates rather than a silent first match.
 - **Consequence (two limits recorded rather than papered over):** A rule cannot be CLEARED on the
@@ -129,7 +129,7 @@ summary: "A **`location_type.name_rule`** (nullable jsonb) is a type's opt-in to
   rule for the same reason.
 - **Consequence (the fork primitive does not reach this registry, and does not need to):**
   [#655](https://github.com/hyperscaleav/omniglass/issues/655)'s `registry_shadow`
-  ([ADR-0095](#adr-0095-an-operator-forks-a-shipped-registry-row-instead-of-the-platform-writing-it))
+  ([ADR-0095](/architecture/decisions/adr-0095/))
   has exactly one adopter, `component_type`, so an operator cannot fork a rule onto an official
   `location_type` row. They do not have to: the shipped location types are seeded
   `official: false` and inserted only when absent, so they are ordinary operator-owned rows the

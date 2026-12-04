@@ -22,7 +22,7 @@ refs: [2487, 1774, 2459]
   and because the report's recorded transitions and `carried_in` trace that same whole health: a
   verdict over the shown systems alone would contradict the history printed beside it. It is the
   rule a system's report already follows for its members
-  ([ADR-2459](/architecture/decisions/#adr-2459-an-alarm-on-a-member-outside-a-slot-is-shown-on-its-system-not-rolled-up)).
+  ([ADR-2459](/architecture/decisions/adr-2459/)).
 - **Not chosen:**
   - **The verdict over the shown systems only.** It would hide an impaired system's effect, but the
     location's recorded transitions would still show the edge, so the report would disagree with
@@ -32,4 +32,4 @@ refs: [2487, 1774, 2459]
     filter closes without widening anything, and leaves the next grant shape that reads a location
     without its systems open to the same leak.
 - **Amended (#3040):** the rule reaches every field that names a related row, on every read
-  ([ADR-3040.2](#adr-30402-a-read-names-a-related-row-only-where-its-reader-can-open-it)).
+  ([ADR-3040.2](/architecture/decisions/adr-3040-2/)).

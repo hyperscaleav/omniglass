@@ -8,7 +8,7 @@ refs: [318, 1431, 1432, 1433, 1434, 1307, 144, 1447]
 
 - **Date:** 2026-10-29 | **Status:** Accepted | **Pages:** [storage](/architecture/storage/), [properties](/architecture/properties/), [API](/architecture/api/),
   [alarms and actions](/architecture/alarms-actions/)
-- **Decision:** (#318, approved 2026-10-29; amends [ADR-0144](/architecture/decisions/#adr-0144-alarms-are-raised-by-event-rules-at-a-severity-level-from-a-ranked-registry)'s clash rule.)
+- **Decision:** (#318, approved 2026-10-29; amends [ADR-0144](/architecture/decisions/adr-0144/)'s clash rule.)
   1. **The identity is the pair.** The 18 catalogs carrying `official` (the signal vocabulary, the
      types, the alarm and notification registries, the catalog, and roles) gain a `namespace`
      column beside `name`. A namespace is one kebab segment, like a name.
@@ -19,7 +19,7 @@ refs: [318, 1431, 1432, 1433, 1434, 1307, 144, 1447]
      `official` who stands behind it.
   3. **A bare name resolves `local`, then `builtin`** (the search path, #1432), in every reader, and
      across catalogs: an operator's key shadows a shipped one of the same name, and the shipped one
-     stays reachable by its qualified name. It generalizes [ADR-1307](/architecture/decisions/)'s
+     stays reachable by its qualified name. It generalizes [ADR-1307](/architecture/decisions/adr-1307/)'s
      rule rather than adding a second.
   4. **Nothing parses a key.** Storage, the telemetry wire (#1433) and API bodies carry the pair as
      two fields. `namespace/name` is the rendering for display, the CLI and docs, and a URL carries
