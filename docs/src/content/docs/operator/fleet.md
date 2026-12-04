@@ -432,7 +432,9 @@ collapsible:
   it and whether anyone acknowledged it; click it to open its own history below.
 - **Properties** and **Metrics**: the properties and metrics you pick (**Pick** on the lane). Until
   you pick, the timeline shows what the alarming rules watch and every property that changed in
-  range, so the signal that crossed the threshold sits right above the span it raised.
+  range, so the signal that crossed the threshold sits right above the span it raised. A property's
+  bands draw in the same colours as its Telemetry trend and value drawer, so a value is one colour in all three
+  (the Timeline draws a steady value in its colour too; only the Telemetry list greys it).
 - **Events**, **Logs** and **Commands**: a marker each at its time. Markers too close to tell
   apart become one counted marker; click any marker to list its rows, and a command's row opens in place to its arc, with a link to it.
   A lane with nothing in range folds to its header and a count; its chevron opens it. Logs show lines at the severity you choose and worse.

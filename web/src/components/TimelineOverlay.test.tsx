@@ -49,6 +49,7 @@ function stub(reads: Read[], permissions: string[] = ["*:*"]) {
       if (path === "/auth/me") return json({ username: "dev", permissions });
       if (path === "/event-rules") return json({ event_rules: [{ id: uuidFor("tl-rule-1"), name: "reachability-lost", sample_lane: "property", sample_key: "endpoint-reachable" }] });
       if (path === "/components/disp/properties") return json({ properties: [{ property_type_name: "power", property_type_id: "p", data_type: "string", from_contract: true, is_set: false, required: false }] });
+      if (path === "/property-types") return json({ properties: [{ name: "power", data_type: "string", validation: { enum: ["off", "on"] } }] });
       if (path === "/components/disp/metrics") return json({ metrics: [] });
       if (path === "/severity-levels") return json({ severity_levels: [{ name: "high", label: "High", color: "red", rank: 4, outage: true }] });
       if (path === "/views:run") {
@@ -128,6 +129,21 @@ describe("TimelineOverlay", () => {
     expect(reach.textContent).toContain("endpoint-reachable [snmp]");
     expect([...reach.querySelectorAll("title")].map((t) => t.textContent?.split(" ")[0])).toEqual(["up", "down", "up"]);
     expect([...power.querySelectorAll("title")].map((t) => t.textContent?.split(" ")[0])).toEqual(["on", "off", "on"]);
+  });
+
+  // #3098: a value has one colour everywhere. The Properties lane draws a band
+  // in lib/state_palette: a declared value at its place in the catalog's values,
+  // an undeclared key's values alphabetically, never the old alternating grey.
+  it("draws the Properties lane's bands in the state palette, a value one colour in every row", async () => {
+    stub([]);
+    mount(() => hour);
+    await waitFor(() => expect(screen.getAllByTestId("timeline-property-row")).toHaveLength(2));
+    const fills = (row: HTMLElement) => [...row.querySelectorAll("rect")].map((r) => (r as unknown as SVGElement).style.fill).filter(Boolean);
+    const [reach, power] = screen.getAllByTestId("timeline-property-row");
+    await waitFor(() => expect(fills(power)).toEqual(["rgb(198, 117, 68)", "rgb(54, 144, 227)", "rgb(198, 117, 68)"]));
+    // power declares off then on: off is the first hue (blue), on the second (copper).
+    // endpoint-reachable declares nothing: down sorts before up.
+    expect(fills(reach)).toEqual(["rgb(198, 117, 68)", "rgb(54, 144, 227)", "rgb(198, 117, 68)"]);
   });
 
   it("opens a command's arc and an alarm's history from their marks", async () => {

@@ -7,7 +7,6 @@
   "components/IdentitiesPanel.tsx",
   "components/IssueCommandForm.tsx",
   "components/LocationDetail.tsx",
-  "components/MetricsGrid.tsx",
   "components/OccurrenceList.tsx",
   "components/RecentNotifications.tsx",
   "components/Sidebar.tsx",

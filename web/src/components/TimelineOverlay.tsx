@@ -19,6 +19,8 @@ import { can, useMe } from "../lib/auth";
 import { EVENT_RULES_KEY, listEventRules } from "../lib/event_rules";
 import { effectiveMetrics, effectiveMetricsKey } from "../lib/component_metrics";
 import { systemMetrics, systemMetricsKey } from "../lib/system_metrics";
+import { PROPERTIES_KEY, listProperties } from "../lib/properties";
+import { declaredValues, stateFill, valueColorIndex } from "../lib/state_palette";
 import { ownerProperties, ownerPropertiesKey } from "../lib/owner_properties";
 import { systemMembers, systemMembersKey } from "../lib/members";
 import { metricBucketsBetween, metricBucketsBetweenKey } from "../lib/series";
@@ -231,6 +233,10 @@ export default function TimelineOverlay(props: {
     queryKey: ownerPropertiesKey(isComponent() ? "component" : "system", props.id),
     queryFn: () => ownerProperties(isComponent() ? "component" : "system", props.id),
   }));
+  // The catalog's declared values give a band its colour (lib/state_palette),
+  // the same one the Telemetry list and the value drawer draw it in.
+  const typesQ = useQuery(() => ({ queryKey: PROPERTIES_KEY, queryFn: listProperties, enabled: can(me.data, "property", "read"), staleTime: 300_000 }));
+  const declared = createMemo(() => declaredValues(typesQ.data ?? []));
   const metricsListQ = useQuery(() => ({
     queryKey: isComponent() ? effectiveMetricsKey(props.id) : systemMetricsKey(props.id),
     queryFn: () => (isComponent() ? effectiveMetrics(props.id) : systemMetrics(props.id)),
@@ -703,7 +709,15 @@ export default function TimelineOverlay(props: {
                   spans={r.bands}
                   height={16}
                   labels
-                  fill={(v) => `color-mix(in oklch, var(--color-base-content) ${r.bands.findIndex((b) => b.value === v) % 2 ? 16 : 8}%, transparent)`}
+                  fill={(v) =>
+                    stateFill(
+                      valueColorIndex(
+                        declared().get(r.key),
+                        v,
+                        propertySeries().filter((s) => s.key === r.key).flatMap((s) => (s.points ?? []).map((p) => String(p.value))),
+                      ),
+                    )
+                  }
                 />
               </Row>
             )}
