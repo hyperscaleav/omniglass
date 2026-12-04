@@ -335,7 +335,9 @@ func (p *PG) ResolveSampleKey(ctx context.Context, ref string) (SampleKeyRef, er
 // resolveCalcInputs resolves each input's key (by its id once held, else by
 // the name or id the author gave) to the catalog row it reads, setting its
 // name, id and lane and the rule's input value types. health is refused by
-// its name; a key neither catalog holds is refused on its field.
+// its name as a plain input (a fold of it is the compile check's to judge:
+// a system rule's, ADR-3171); a key neither catalog holds is refused on its
+// field.
 func resolveCalcInputs(ctx context.Context, q querier, r *CalcRule) error {
 	r.inputTypes = make([]string, len(r.Inputs))
 	for i, in := range r.Inputs {
@@ -350,8 +352,8 @@ func resolveCalcInputs(ctx context.Context, q querier, r *CalcRule) error {
 		if !ok {
 			return invalidCalc(fmt.Sprintf("inputs[%d].key", i), "%q is not a registered property or metric", in.Key)
 		}
-		if k.name == healthKey {
-			return invalidCalc(fmt.Sprintf("inputs[%d].key", i), "%s may not be an input: an alarm moves it, so a rule reading it could feed back through an event rule", healthKey)
+		if k.name == healthKey && in.Fold == "" {
+			return invalidCalc(fmt.Sprintf("inputs[%d].key", i), "%s may not be an input: an alarm moves it, so a rule reading it could feed back through an event rule; a system rule may fold it (time_in_state over a window)", healthKey)
 		}
 		r.Inputs[i] = rules.CanonicalFoldInput(rules.CalcInput{Alias: in.Alias, Key: k.name, KeyID: k.id, Lane: k.lane, Window: in.Window,
 			Instance: in.Instance, WindowExpr: in.WindowExpr, Zone: in.Zone, Fold: in.Fold})

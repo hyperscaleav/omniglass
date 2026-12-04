@@ -57,7 +57,8 @@ func foldDue(w window.Window, now time.Time) time.Time {
 }
 
 // timeInStateSQL folds a property series into the seconds it held a value
-// over a read span [$4, $5): the owner's rows of the key ($1 owner, $2 type,
+// over a read span [$4, $5): the owner's own rows of the key (on the owner's
+// arc column col, a component's or a system's own; $1 owner, $2 type,
 // $3 instance), observed and calculated as a current-value read takes them,
 // in the span, and the newest row at or before the span's start (the value
 // carried in), counted from the start. Each row holds its value until the
@@ -65,18 +66,22 @@ func foldDue(w window.Window, now time.Time) time.Time {
 // first instant covered (null when no row is in or carried into the span) and
 // the seconds the value equalled $6. One range read of the series index
 // (property_series_idx: owner, type, instance, ts), bounded by the span's
-// transitions; nothing is loaded into Go but the two figures.
-const timeInStateSQL = `with s as (
+// transitions; nothing is loaded into Go but the two figures. A system's
+// series is read by property_system_owner_idx (type, system), a health
+// series holding its transitions alone.
+func timeInStateSQL(col string) string {
+	return `with s as (
 		select p.value #>> '{}' as v, p.ts, p.id from property p
-		where p.component_id = $1::uuid and p.property_type_id = $2::uuid and p.instance = $3
+		where p.` + col + ` = $1::uuid and p.property_type_id = $2::uuid and p.instance = $3
 			and p.provenance in ('observed', 'calculated') and p.ts > $4 and p.ts < $5
 		union all
 		(select p.value #>> '{}', $4::timestamptz, p.id from property p
-		where p.component_id = $1::uuid and p.property_type_id = $2::uuid and p.instance = $3
+		where p.` + col + ` = $1::uuid and p.property_type_id = $2::uuid and p.instance = $3
 			and p.provenance in ('observed', 'calculated') and p.ts <= $4
 		order by p.ts desc, p.id desc limit 1)),
 	t as (select v, ts, lead(ts, 1, $5::timestamptz) over (order by ts, id) as until from s)
 	select min(ts), coalesce(sum(extract(epoch from until - ts)) filter (where v = $6), 0)::float8 from t`
+}
 
 // readCalcFold folds an input's key on an owner over its window, the span
 // resolved at the database clock's now: the read covers [span start, the
@@ -85,6 +90,8 @@ const timeInStateSQL = `with s as (
 // span's start when a value is carried in, else at the key's first row in
 // the span (an owner created mid-window covers less). An input naming an
 // instance reads that instance, else the aggregate instance ”.
+// The series is the owner's own: a component's, or a system's own (#3171),
+// never a system's members'.
 //
 // A metric fold reads the owner's series of the key the same way
 // (foldMetric): plan is the rule's plan, whose days the series read takes and
@@ -128,7 +135,7 @@ func (p *PG) readCalcFold(ctx context.Context, tx pgx.Tx, owner calcOwner, in ru
 	case rules.FoldTimeInState:
 		var from *time.Time
 		var held float64
-		if err := tx.QueryRow(ctx, timeInStateSQL, owner.id, in.KeyID, in.Instance, span.Start, end, f.Value).Scan(&from, &held); err != nil {
+		if err := tx.QueryRow(ctx, timeInStateSQL(owner.col()), owner.id, in.KeyID, in.Instance, span.Start, end, f.Value).Scan(&from, &held); err != nil {
 			return calcFold{}, fmt.Errorf("storage: calc fold %s %s: %w", in.Name(), f, err)
 		}
 		if from == nil {
