@@ -304,7 +304,8 @@ push lane's follow, its publish row ahead of its ingest rows:
   the items it handed to the stream (`shipped`). Its causes are the outpost's own: `spool-overflow` (the
   spool dropped its oldest batch at the count or byte cap, usually a bus outage outlasting the
   spool), `spool-expired` (a batch aged out at 12 hours), `bus-refused` (the bus refused the batch for
-  good, too large or a bad subject), `self-log-overflow` (the outpost's self-log buffer dropped lines
+  good, too large or a bad subject; the spool cuts a big task's group to fit, so at any lab size this
+  reads 0 unless one sample alone passes the bus's payload), `self-log-overflow` (the outpost's self-log buffer dropped lines
   before it could ship them) and `encode-failed`.
 - The **ingest** row is what was shipped against what the server accounted for. On the outpost lane its
   **in** is exactly the outpost row's **out**; on the push lane it is the items the server minted as it
