@@ -124,8 +124,7 @@ two are exclusive, each needs a target, and each is held to the target's schema 
 one the target accepts (or, on a target with no validation, is typed as its data type), and a
 fixed value is one the target accepts, so an issue can never intend a value its target refuses.
 
-The fence is the **issue scope**, not the read scope
-([ADR-0117](/architecture/decisions/adr-0117/)):
+The fence is the **issue scope**, not the read scope:
 a user with a wide component read and a room-scoped command grant commands that room and no more. A
 component outside the caller's read scope is a non-disclosing 404; one it can see but not command is
 a 403 ([the three-way split](/architecture/identity-access/#the-three-way-status-split)).
@@ -256,8 +255,7 @@ an outlet already off writes no new off, a property being stored only when it ch
 type's delayed target read by no table is refused naming the type.
 
 **A zero window is terminal by construction**, never consulting a timestamp, and the comparison reads
-one clock, the database's
-([ADR-0108](/architecture/decisions/adr-0108/)).
+one clock, the database's.
 
 Beside the computed settlement the row **records its lifecycle**: `status` is `issued` until a
 terminal `settled`, `failed` or `timed-out`, and a CHECK ties it to `settled_at`. Each terminal status

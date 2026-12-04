@@ -187,7 +187,7 @@ health commit together or not at all:
 | declare or withdraw a slot | a system gains or loses a slot it can be short of |
 | change a slot's quorum or impact | the same staffing crosses a different line |
 | create a system | its opening health starts its history |
-| change the standard a system conforms to | its inherited slot set is swapped, its staffing carried onto the slots that remain ([ADR-0506](/architecture/decisions/adr-0506/)) |
+| change the standard a system conforms to | its inherited slot set is swapped, its staffing carried onto the slots that remain |
 | move a system to another location | the contribution moves, so both locations recompute |
 | move a location under another parent | its subtree's contribution moves, so both ancestor chains recompute |
 | delete a system | the location it sat in may have just improved |

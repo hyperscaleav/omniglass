@@ -186,8 +186,7 @@ or a component-built kit), each slot joining one alternate. Health folds only th
 alternate's slots, so the unbuilt alternate never takes the room down.
 
 A slot name means one slot in a system: a system declaring a name its standard already declares is
-refused with a 409, never shadowed
-([ADR-0503](/architecture/decisions/adr-0503/)).
+refused with a 409, never shadowed.
 Assignment is refused when the component cannot fill the slot, naming both parties:
 
 ```
@@ -195,8 +194,7 @@ component "panel-1" is a display; slot "table-mic" wants a video-bar
 ```
 
 Changing a system's standard carries each occupant onto the new standard's slot of the same name
-when it still fits, and releases the rest (they keep their membership), in one audited transaction
-([ADR-0506](/architecture/decisions/adr-0506/)).
+when it still fits, and releases the rest (they keep their membership), in one audited transaction.
 `EffectiveSlots(system)` is the one read: the standard's slots and the system's own, each with its
 guard, quorum, fillers and how understaffed it is.
 
@@ -214,8 +212,7 @@ is ordinary. `is_primary` marks the one membership that seeds the
 with no system in hand; the first membership takes it, and a partial unique index forbids a second.
 
 A membership writes onto both its ends, so binding, unbinding, re-defaulting or staffing costs
-`system:update` on the system and `component:update` on the component
-([ADR-0510](/architecture/decisions/adr-0510/)).
+`system:update` on the system and `component:update` on the component.
 A component create that names a system writes the same row, so it costs the same
 ([ADR-0107](/architecture/decisions/adr-0107/)).
 Membership is its own verb (`/systems/{name}/members`, `:setPrimary`), never a field on the
@@ -383,8 +380,7 @@ an `owner_kind` column, the matching typed foreign key (`component_id`, `system_
 `outpost_id`), and a CHECK that exactly the matching one is set. The sample lanes, `event` and
 `command` carry it, so a system and an outpost own telemetry as first-class owners: a
 system owns its health and what a push or a calc rule reports for it as a whole, an outpost its
-self-health. A location owns its declared properties and calculated health, and no observed sample
-([ADR-0422](/architecture/decisions/adr-0422/)).
+self-health. A location owns its declared properties and calculated health, and no observed sample.
 Alarms are component-owned ([alarms and actions](/architecture/alarms-actions/)).
 
 The config cells ride a sibling arc with a `platform` arm instead of `outpost`: a variable, secret
@@ -427,8 +423,7 @@ A **human identifier that is not a name** looks name-shaped and must never acqui
 
 <IdentityShapes shape="human identifier, not a name" />
 
-Everything else is id-only. Every table an operator names carries a label, or declares why not
-([ADR-0119](/architecture/decisions/adr-0119/)):
+Everything else is id-only. Every table an operator names carries a label, or declares why not:
 
 <UnlabelledTables />
 

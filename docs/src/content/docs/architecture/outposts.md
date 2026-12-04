@@ -39,8 +39,7 @@ task is dropped, warned about once per outpost per minute and counted on the out
 
 `omniglass outpost run --simulate` runs the [simulator](/architecture/simulation/#in-the-outposts-own-process)
 in the outpost's own process, and the outpost collects from it as it would from hardware. The
-simulator holds the outpost's identity, so there is no second enrollment
-([ADR-0142](/architecture/decisions/adr-0142/)).
+simulator holds the outpost's identity, so there is no second enrollment.
 Its flags, the privileges each needs and how to run it are on
 [running a simulator](/deployment/simulator/); the [lab](/developer/lab/) runs its outpost this way.
 
@@ -192,7 +191,7 @@ read names that boot unshipped and reads it as far as it landed, but cannot coun
 ### On-demand runs: asked, answered once
 
 The server can ask an outpost to run work now on `og.v1.run.<outpost>`, a request the outpost answers
-once ([ADR-1163](/architecture/decisions/adr-1163/)).
+once.
 Nothing is queued: an outpost not connected is an answer (the API's 503), one that does not answer in
 the run's budget another (504), and a run past the operator queue's cap is refused at once (429).
 
@@ -216,8 +215,7 @@ An outpost is created server-side first. Pressing **Enroll** mints a per-outpost
 
 ## Placement
 
-A listener runs where its transport puts it
-([ADR-1024](/architecture/decisions/adr-1024/)).
+A listener runs where its transport puts it.
 A **webhook** is received by the **server**, which a cloud sender reaches over public HTTPS and an
 outpost behind NAT cannot, so a webhook endpoint takes no outpost and its URL is the server's
 (`/api/v1/webhooks/<token>`).
@@ -257,8 +255,7 @@ operate, recover, teardown), its states and its backoff are on
 [collection](/architecture/collection/#sessions); auth and rejection, and the gate a refusal closes,
 are there too ([auth and rejection](/architecture/collection/#auth-and-rejection)). There is no session
 table: each transition lands as the `session-state` property on the endpoint's component, with
-`session-reason` and an outpost self-log
-([ADR-0150](/architecture/decisions/adr-0150/)).
+`session-reason` and an outpost self-log.
 
 How the outpost runs its sessions
 ([ADR-1636](/architecture/decisions/adr-1636/)):

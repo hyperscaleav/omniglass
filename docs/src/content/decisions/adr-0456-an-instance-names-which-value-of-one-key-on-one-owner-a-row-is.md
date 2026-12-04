@@ -1,12 +1,12 @@
 ---
 title: "An instance names which value of one key on one owner a row is, and an owner-level read reduces across every instance"
 date: 2026-10-26
-status: Accepted
+status: "Folded into [Metrics and properties](/architecture/properties/)"
 summary: "`instance` has one meaning on every lane: which one of several values of one key on one owner a row is. Each provenance has one stamper: the observer for observed (the node lane's task endpoint, the endpoint a webhook arrives at, an endpoint of the owner a push names, any other refused with a 422), the operator for declared (owner-level on every shipped route), the command for intended, and the empty instance for calculated and, deliberately, for health. A read asking about the owner reduces across every live instance of the key (a deleted endpoint's frozen reading left out); one naming an instance reads that series and never reduces. Reconciliation's is is worst-case and names its instance, told the newest intended; an un-instanced command is judged on the endpoint that carries it (dispatched or queued), else on any live instance agreeing, and one no node took times out rather than failing; a current-value display shows the newest across instances and names it (#1020)"
 refs: [456, 430, 1020]
 ---
 
-- **Date:** 2026-10-26 | **Status:** Accepted | **Pages:** [metrics and properties](/architecture/properties/), [commands](/architecture/commands/), [api](/architecture/api/), [glossary](/reference/glossary/)
+- **Date:** 2026-10-26 | **Status:** Folded into [Metrics and properties](/architecture/properties/) | **Pages:** [metrics and properties](/architecture/properties/), [commands](/architecture/commands/), [api](/architecture/api/), [glossary](/reference/glossary/)
 - **Decision:** (#456, the architect's ruling; a sub-issue of #430.)
   1. **One meaning.** `instance` names which one of several values of one key on one owner a row
      is. Series identity stays `(owner, type, instance, provenance)`, and the empty instance is the

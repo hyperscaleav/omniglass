@@ -69,8 +69,7 @@ to Explore rather than guess.
 
 `?edit=1` on a detail address lands Configure already editing, and on a blade's address opens it
 editing, behind the same `<resource>:update` permission as the Edit button
-([ADR-0120](/architecture/decisions/adr-0120/),
-[ADR-0132](/architecture/decisions/adr-0132/)). Leaving the edit
+([ADR-0132](/architecture/decisions/adr-0132/)). Leaving the edit
 strips the parameter with a history replace, so a refresh keeps the mode and Back never re-enters an
 edit someone left (`web/src/lib/editurl.ts`). Every state a URL reaches is one the
 [docs screenshot pipeline](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/docs-with-everything.md) can capture.
@@ -140,7 +139,7 @@ it leaves it out of one prompt
 ([ADR-2162](/architecture/decisions/adr-2162/)).
 Each turn's reasoning and tool calls fold into one collapsed block, a tool with a renderer shows its
 result the way the console shows that thing elsewhere, and a call waiting on the person is a confirm
-card ([ADR-1167](/architecture/decisions/adr-1167/)).
+card.
 
 ## Home
 

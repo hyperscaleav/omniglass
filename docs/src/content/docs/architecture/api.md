@@ -68,8 +68,7 @@ A row with a name carries two handles: a uuid `id`, which every foreign key stor
 every write returns it, so a client that must never drift stores the uuid
 ([ADR-0076](/architecture/decisions/adr-0076/)).
 
-Wherever a uuid is accepted, so is the name
-([ADR-1133](/architecture/decisions/adr-1133/)):
+Wherever a uuid is accepted, so is the name:
 
 | Resource | Accepts beside the uuid | Example |
 |---|---|---|
@@ -97,8 +96,7 @@ Rows without a name stay uuid-only: an alarm, an audit row, a grant, a session o
 Every catalog route that names a row (metric, property, event and command types, component, system
 and location types, severity levels, notification types, event, action and calc rules, vendors,
 products, drivers and standards; secret types and roles are listed whole and have no item route)
-addresses it as exactly two path segments, `/<collection>/{namespace}/{key}`
-([ADR-0318](/architecture/decisions/adr-0318/)): `builtin` for
+addresses it as exactly two path segments, `/<collection>/{namespace}/{key}`: `builtin` for
 the platform's shipped rows, `local` for the operator's. So `GET /metric-types/{namespace}/{name}`
 answers `builtin/rtt` and `local/rtt` each with its own row, even where the operator's `rtt` shadows the
 shipped one, and a child route reads each key in its own namespace:
@@ -246,8 +244,7 @@ route that cannot be additive is a breaking change, called out in its release no
 
 ## Also an MCP surface
 
-The same document generates the MCP server, one more client over the same routes
-([ADR-1162](/architecture/decisions/adr-1162/)).
+The same document generates the MCP server, one more client over the same routes.
 An operation becomes a tool when its registration carries the `x-omniglass-mcp` stamp; `cmd/mcpgen`
 turns every stamped operation into one, listed in the [MCP tools reference](/reference/mcp/). It is a
 chosen catalog, not one tool per route, and never a hand-kept list.

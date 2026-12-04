@@ -134,8 +134,7 @@ and components listed by id; empty, every component. Writing one, field by field
 A rule is **firing** on a component and instance while it holds a row in `event_rule_firing`, whether
 or not it raises an alarm; each such stretch is one **firing**. When a rule fires it writes the firing,
 opens its alarm when it has a severity, and writes its **fire event**; when it clears it deletes the
-firing, resolves the alarm, and writes its **clear event** if it names one
-([ADR-0145](/architecture/decisions/adr-0145/)).
+firing, resolves the alarm, and writes its **clear event** if it names one.
 Each happens once per edge, never per sample, in one transaction with the alarm transition and the health
 recompute.
 

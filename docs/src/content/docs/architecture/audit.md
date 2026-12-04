@@ -31,7 +31,7 @@ source. To read it, see [the admin Audit page](/admin/audit/).
 - **How it arrived rides beside the actor.** A row carries `channel` and `client`: an
   [MCP](/architecture/api/#also-an-mcp-surface) call reads `channel = 'mcp'` with the client the caller
   declared, and an [omnibot](/architecture/ai/) run reads `omnibot`, stamped from the credential and
-  never claimed by the caller ([ADR-1162](/architecture/decisions/adr-1162/)).
+  never claimed by the caller.
 - **An agent token names its agent.** A row written with an
   [agent token](/architecture/identity-access/#agent-tokens) carries `agent` beside the person, on
   every channel ([ADR-1179](/architecture/decisions/adr-1179/)).

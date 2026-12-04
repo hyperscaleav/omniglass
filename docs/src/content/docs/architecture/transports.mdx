@@ -64,8 +64,7 @@ listeners on one endpoint share its one connection
   keyboard-interactive answered by the login dialog. The probe runs a real key exchange and, when the
   params carry a credential, tries it once per fingerprint.
 
-**The ssh host key is pinned on first use**
-([ADR-0157](/architecture/decisions/adr-0157/)).
+**The ssh host key is pinned on first use**.
 The outpost trusts the first key it sees and publishes it as `ssh-host-key`; the server delivers it back
 as the pin on every worklist; a changed key reads `rejected`, class `host-key`, naming both
 fingerprints. An operator who trusts the new key (a replaced device) retries with it (`:retry` with
@@ -78,8 +77,7 @@ next key is trusted on first use again
 
 `tls` is the line protocol over a TLS connection, its own transport rather than an option on `tcp`,
 because an endpoint is named by its transport (a device may hold a raw port and a TLS one side by side)
-and its rung is the handshake
-([ADR-0160](/architecture/decisions/adr-0160/)).
+and its rung is the handshake.
 The handshake is one shared primitive that `https` and `wss` consume too. Each connection runs under the
 endpoint's **verification mode**, the driver's `tls-mode` input:
 
@@ -100,8 +98,7 @@ current. TLS 1.2 is the floor; there are no client certificates and no per-endpo
 
 ## http and https
 
-`http` is stateless: every poll and every command is a request of its own
-([ADR-0902](/architecture/decisions/adr-0902/)).
+`http` is stateless: every poll and every command is a request of its own.
 `https` is the same over the TLS primitive, its own entry by the same rule as `tls`, its certificate
 judged and pinned exactly as [tls](#tls) does.
 
@@ -149,8 +146,7 @@ The probe sends no credential, so a driver with commands and no polls has no ses
 
 Much gear's web API has no per-request credential: it has a sign-in, a form post that sets a cookie or
 a JSON login that answers a token. An http session declares it as `session.login`, the same login dialog
-a line session runs, each step a `request` rather than a prompt
-([ADR-1114](/architecture/decisions/adr-1114/)):
+a line session runs, each step a `request` rather than a prompt:
 
 ```yaml
 session:
@@ -186,8 +182,7 @@ one device never rides a request to another.
 ### A server-sent events stream
 
 Many devices' web pages update live from a server-sent events stream, so a driver can hold that stream
-and land each change the moment the page would, with no poll
-([ADR-1038](/architecture/decisions/adr-1038/)):
+and land each change the moment the page would, with no poll:
 
 ```yaml
 session:
@@ -219,8 +214,7 @@ fingerprint gate.
 ## websocket and wss
 
 A websocket carries a subscription's pushes and the answers to requests on one socket. `websocket` holds
-it, and `wss` holds it over the TLS primitive, pinned as `tls` is
-([ADR-1034](/architecture/decisions/adr-1034/)).
+it, and `wss` holds it over the TLS primitive, pinned as `tls` is.
 A message is a **text frame**, routed by the same precedence a line session uses, and a request is a
 frame: a `line` sent verbatim or a JSON `body` rendered injection-safe.
 
@@ -260,8 +254,7 @@ polls:
 ## udp
 
 `udp` is the line protocol as datagrams, one line each, and stateless: no connection, no
-`session-state`
-([ADR-0163](/architecture/decisions/adr-0163/)).
+`session-state`.
 
 - **Each endpoint binds its own socket** on the outpost, on its driver's `listen-port` input (unset, the
   kernel picks one), so the device's replies and pushes arrive on one socket with no table of sources.
@@ -285,8 +278,7 @@ transport rung, since nothing logs in over udp.
 
 ## snmp
 
-`snmp` is v2c and stateless
-([ADR-0821](/architecture/decisions/adr-0821/)).
+`snmp` is v2c and stateless.
 Its rung is a **get of a standard OID answered** (`ladder.transport.request.get`, by default
 `1.3.6.1.2.1.1.3.0`, sysUpTime.0) carrying the endpoint's community, a secret the driver's `community`
 input references. Any response is an answer, `noSuchObject` included: the rung reads responsive, lands
@@ -320,8 +312,7 @@ Each transport lands a timing under its own name (`udp-response-time`, `snmp-res
 
 ## Push ingress: webhooks on the server
 
-A **push endpoint** is one a sender pushes to rather than one an outpost dials
-([ADR-1024](/architecture/decisions/adr-1024/)).
+A **push endpoint** is one a sender pushes to rather than one an outpost dials.
 `webhook` is the first: hosted by the server (it takes no outpost), naming one component, with no probe
 and no ladder (one declared on it is refused at write). In place of a reachability it reads **last
 heard**, stamped by every post that lands, and it is never shown down for silence.

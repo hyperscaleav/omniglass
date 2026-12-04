@@ -1,12 +1,12 @@
 ---
 title: "Every operator resource answers to its name, and an endpoint is its component and its name"
 date: 2026-10-25
-status: "Accepted"
+status: "Folded into [API](/architecture/api/)"
 summary: "Every route that takes a uuid takes the resource's name too (#1133): an endpoint as <component>/<endpoint name> on the existing top-level /endpoints/{endpoint} (not a nested route, since a server-hosted endpoint has no component and a resource gets one canonical name), a secret or variable as <name> or <owner>/<name> with $platform for the install-wide tier, a file by filename, a principal group by name, a member or principal by username or service account name, and a grant's scope root by name or dotted address. Scope narrows the candidates before ambiguity is judged; a name no visible row answers to, or several do, is a 404 naming the reference and listing each visible match in a spelling that resolves. The uuid is tried first and every response still returns it. A docslint guard refuses a hard-coded uuid in the docs and the demos"
 refs: [1133]
 ---
 
-- **Date:** 2026-10-25 | **Status:** Accepted | **Pages:** [api](/architecture/api/),
+- **Date:** 2026-10-25 | **Status:** Folded into [API](/architecture/api/) | **Pages:** [api](/architecture/api/),
   [identity and access](/architecture/identity-access/), [groups](/architecture/groups/),
   [files](/architecture/files/), [glossary](/reference/glossary/),
   [API first](/contributing/api-first/), [CLI](/developer/cli/)
