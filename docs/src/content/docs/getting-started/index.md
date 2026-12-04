@@ -5,7 +5,9 @@ sidebar:
   order: 0
 ---
 
-Omniglass helps operators monitor and manage integrated systems: AV, security, fire, or anything else built from many devices and services working together. The people who rely on a system care whether it works, not whether one device in it answered. Omniglass watches every device and service, and tells you whether each system is working as a whole.
+Omniglass helps operators monitor and manage integrated systems: AV, security, fire, or anything else built from many devices and services working together.
+
+The people who use a system care about the system, not the devices in it. A professor teaching a class does not care that the switcher, the DSP and the control system are all fine if the projector lamp has gone out: for them, the system is broken. The opposite happens too. A backup device can fail and nobody using the system notices. Omniglass watches every device and service, and tells you what each failure means for the system and the people using it.
 
 It is open source and self-hosted: one server over a PostgreSQL database you run, with a web console, an API and a CLI over the same data.
 
@@ -15,7 +17,7 @@ Most monitoring tools were built for servers. Integrated systems differ in three
 
 - **You usually cannot install software on the device.** Most devices are firmware appliances. Omniglass reaches each device from the outside, from an [outpost](/concepts/collection/outposts/) on your network, over whatever the device offers: SNMP, a web API, SSH, Telnet, or raw TCP or UDP.
 - **There is no common interface.** Each vendor, and often each product, has its own protocol and its own names for the same reading. A driver for each product turns its readings into common signals, so a display from one vendor reads like a display from another.
-- **What matters is the system, not the device.** An auditorium's sound system, a video conferencing system or a building's access control works only when its parts work together, and you run many systems. Omniglass groups devices into systems and shows the health of each system and each location.
+- **What matters is the system, and you have many.** Omniglass groups devices into systems, such as an auditorium's sound system or a building's access control, and shows the health of each system and of each location they are in.
 
 A system's design says which devices it needs. Losing a required device is an outage. Losing a redundant one, such as a backup microphone, leaves the system degraded but working:
 
