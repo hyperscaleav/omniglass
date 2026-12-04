@@ -1,11 +1,11 @@
 ---
 title: "the IAM directory reads (principal, role, principal_group) are admin-tier"
 date: 2026-07-13
-status: "Accepted"
+status: "Folded into [Identity and access](/architecture/identity-access/)"
 summary: "The IAM directory reads (principal, role, principal_group) move to the admin tier (`<resource>:read:admin`), so viewer's `*:read` floor no longer reaches Users, Roles, and Groups"
 ---
 
-- **Date:** 2026-07-13 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/)
+- **Date:** 2026-07-13 | **Status:** Folded into [Identity and access](/architecture/identity-access/) | **Pages:** [identity and access](/architecture/identity-access/)
 - **Decision:** The **read** (list and get) of `principal`, `role`, and `principal_group` moves from a two-token
   `<resource>:read` to the admin-sensitive **`<resource>:read:admin`**, so the `viewer` read floor (`*:read`) no
   longer reaches the Users, Roles, and Groups directories. `admin` carries an explicit `principal:read:admin`,

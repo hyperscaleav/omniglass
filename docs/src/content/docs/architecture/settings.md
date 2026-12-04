@@ -15,8 +15,7 @@ To change one, see [the admin Settings page](/admin/settings/).
 ## Declared once, as a typed struct
 
 Every setting is a tagged field on one Go struct, `Settings` in `internal/settings/schema.go`, one
-field per **namespace**
-([ADR-0041](/architecture/decisions/adr-0041/)):
+field per **namespace**:
 
 ```go
 type Settings struct {

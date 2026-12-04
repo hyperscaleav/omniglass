@@ -28,8 +28,7 @@ so a client can discover the contract of the version it is talking to.
 
 ## Shape: resources and `:verb` methods
 
-Paths are derivable, not special-cased
-([ADR-0060](/architecture/decisions/adr-0060/)):
+Paths are derivable, not special-cased:
 
 - **A resource is one plural kebab-case noun**, and nesting means ownership: `/components/{name}/alarms`
   are a component's alarms. Each catalog is its own collection (`/metric-types`, `/event-types`).
@@ -82,8 +81,7 @@ Wherever a uuid is accepted, so is the name
 | user | a username or a machine user's name | `alice` |
 
 The slash in an endpoint, secret or variable reference is one path segment, so a URL percent-encodes
-it; the generated CLI does that for you. A dotted address is a positional lookup resolved by structure
-([ADR-0089](/architecture/decisions/adr-0089/)).
+it; the generated CLI does that for you. A dotted address is a positional lookup resolved by structure.
 
 **Scope decides before ambiguity does.** A name is matched only against the rows the caller may read,
 so a row out of scope never makes an in-scope name ambiguous, and an absent row and a hidden one give
@@ -142,7 +140,7 @@ opaque `page_token` and `next_page_token`, and `GET /audit-log` backward with `b
 
 A `PATCH` writes the fields its body populated and leaves the rest alone. To clear a field that has no
 empty value of its own (an integer, a list, a nullable object), the body names it in `update_mask`,
-AIP-134 exactly ([ADR-0091](/architecture/decisions/adr-0091/)):
+AIP-134 exactly:
 
 - **No mask**: the implied mask, the fields the body populated.
 - **A mask**: exactly the named fields change, so one the body leaves empty is cleared.

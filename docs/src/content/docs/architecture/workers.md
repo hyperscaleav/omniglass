@@ -61,8 +61,7 @@ The axis that decides how a piece of work is written:
 - **Stateless** (owner resolution, calc): the output is a function of the input, the rules and a
   snapshot. Order does not matter, and the write is an append.
 - **Stateful** (the alarm lifecycle): state persists across inputs, so order matters. The alarm
-  transition serializes per alarm identity, the raiser's `dedup_key`
-  ([ADR-0075](/architecture/decisions/adr-0075/)),
+  transition serializes per alarm identity, the raiser's `dedup_key`,
   and the write is a guarded upsert with a partial unique index as the backstop: `alarm_open_identity_key`
   allows one open alarm per component and `dedup_key`.
 

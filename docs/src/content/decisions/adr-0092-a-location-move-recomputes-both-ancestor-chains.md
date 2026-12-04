@@ -1,11 +1,11 @@
 ---
 title: "A location move recomputes both ancestor chains"
 date: 2026-08-09
-status: "Accepted"
+status: "Folded into [Health](/architecture/health/)"
 summary: "`MoveLocation` recomputes health over both ancestor chains (joined and left) inside its own transaction, the second and last member of the exception class ADR-0088 carved out for a system's relocate; one named row per side seeds the recursive ancestry walk the query already performs, and a no-op move recomputes nothing"
 ---
 
-- **Date:** 2026-08-09 | **Status:** Accepted | **Pages:** [health](/architecture/health/),
+- **Date:** 2026-08-09 | **Status:** Folded into [Health](/architecture/health/) | **Pages:** [health](/architecture/health/),
   [API](/architecture/api/)
 - **Decision:** `MoveLocation` recomputes health when it changes a location's `parent`, inside the
   transaction the move already opens, over BOTH ancestor chains: the one the location joined and the

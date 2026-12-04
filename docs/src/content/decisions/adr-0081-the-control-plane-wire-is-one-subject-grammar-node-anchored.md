@@ -1,11 +1,11 @@
 ---
 title: "The control-plane wire is one subject grammar, node-anchored and batch-granular"
 date: 2026-08-06
-status: "Accepted"
+status: "Folded into [Messaging](/architecture/messaging/)"
 summary: "the control-plane wire is one subject grammar, og.v1.verb.node with the node name exactly one token: the api.telemetry lane sits in its own segment, per-record subjects are rejected, and the core-NATS consumers (worklist, heartbeat) are singletons by construction with their HA fork named and deferred"
 ---
 
-- **Date:** 2026-08-06 | **Status:** Accepted | **Pages:** [messaging](/architecture/messaging/),
+- **Date:** 2026-08-06 | **Status:** Folded into [Messaging](/architecture/messaging/) | **Pages:** [messaging](/architecture/messaging/),
   [scaling](/architecture/scaling/)
 - **Decision:** every control-plane subject is `og.v1.<verb>.<node>`, the node name the last token
   and **exactly one token**, so the server subscribes per-verb single-token wildcards and a node's

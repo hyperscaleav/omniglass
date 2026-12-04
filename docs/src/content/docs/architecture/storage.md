@@ -78,8 +78,7 @@ lane, id and reason, so no read serves it and its record survives.
 - **A location, system or component name is unique within its placement**, not across the fleet: a
   set of partial unique indexes, one per placement bucket, so a dotted address resolves one hop per
   segment
-  ([ADR-0089](/architecture/decisions/adr-0089/);
-  scope then narrows a bare name, see
+  (scope then narrows a bare name, see
   [a reference resolves within a scope](/architecture/identity-access/#a-reference-resolves-within-a-scope)).
 - **No `tenant_id`.** A tenant is a database: there is no tenant column anywhere
   ([scaling](/architecture/scaling/#multi-tenancy-per-database-per-account-per-deployment)).
@@ -248,8 +247,7 @@ shared band while unset
 ([ADR-1350](/architecture/decisions/adr-1350/)).
 The pass runs at server start and hourly after, or a minute later while a lane is behind.
 
-Every sample prune goes through **`PruneSamples`**, which carries the floor
-([ADR-0080](/architecture/decisions/adr-0080/)):
+Every sample prune goes through **`PruneSamples`**, which carries the floor:
 it never deletes a declared or intended row (an operator's assertion is the whole truth however old),
 and on the property lane never the latest row of a series, since a transition-only series still
 measured may hold one row for months. On the metric lane the floor is the latest row within the

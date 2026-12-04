@@ -1,11 +1,11 @@
 ---
 title: "Permissions are topic patterns (single-token and tail wildcards)"
 date: 2026-07-07
-status: "Accepted"
+status: "Folded into [Identity and access](/architecture/identity-access/)"
 summary: "Permissions match like NATS subjects (`*` one token, `>` tail); admin-sensitivity is a deeper `:admin` token no partial wildcard reaches; owner is `>`"
 ---
 
-- **Date:** 2026-07-07 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/)
+- **Date:** 2026-07-07 | **Status:** Folded into [Identity and access](/architecture/identity-access/) | **Pages:** [identity and access](/architecture/identity-access/)
 - **Decision:** Permissions match like **NATS subjects** (which the node path already uses, so the stack shares
   one wildcard convention): a colon-delimited token path where a literal matches itself, **`*` matches exactly
   one token**, and **`>` matches one or more tokens and must be last**. A normal permission is

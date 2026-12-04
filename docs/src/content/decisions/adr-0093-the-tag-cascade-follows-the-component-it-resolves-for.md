@@ -1,11 +1,11 @@
 ---
 title: "The tag cascade follows the component it resolves for"
 date: 2026-08-09
-status: "Accepted"
+status: "Folded into [Tags](/architecture/tags/)"
 summary: "Effective tags are scoped by the component the cascade resolves FOR, not per band: a caller who can read the component sees every value that cascades onto it, including from systems and locations it could not list directly; the `?system=` seed is a filter over that answer, never a widening of it"
 ---
 
-- **Date:** 2026-08-09 | **Status:** Accepted | **Pages:** [tags](/architecture/tags/),
+- **Date:** 2026-08-09 | **Status:** Folded into [Tags](/architecture/tags/) | **Pages:** [tags](/architecture/tags/),
   [identity and access](/architecture/identity-access/)
 - **Decision:** Effective tags are authorized by the **component the cascade resolves for**, and by
   nothing else. A caller who can read that component sees every value that cascades onto it,

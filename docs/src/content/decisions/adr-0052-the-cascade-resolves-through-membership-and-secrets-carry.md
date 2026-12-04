@@ -1,11 +1,11 @@
 ---
 title: "The cascade resolves through membership, and secrets carry no system band"
 date: 2026-07-21
-status: "Accepted"
+status: "Folded into [Cascade](/architecture/cascade/)"
 summary: "The cascade resolves through membership, and secrets carry no system band"
 ---
 
-- **Date:** 2026-07-21 | **Status:** Accepted | **Pages:** [cascade](/architecture/cascade/)
+- **Date:** 2026-07-21 | **Status:** Folded into [Cascade](/architecture/cascade/) | **Pages:** [cascade](/architecture/cascade/)
 - **Context:** [ADR-0051](/architecture/decisions/adr-0051/) made
   membership explicit but deliberately left resolution alone: the tag, variable, and secret cascades
   still seeded their system band from `component.system_id`, the write-once pointer. That left the

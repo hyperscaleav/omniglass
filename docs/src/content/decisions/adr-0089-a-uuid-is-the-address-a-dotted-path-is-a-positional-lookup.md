@@ -1,11 +1,11 @@
 ---
 title: "A uuid is the address, a dotted path is a positional lookup"
 date: 2026-08-08
-status: "Accepted"
+status: "Folded into [Core entities](/architecture/core-entities/)"
 summary: "A uuid is the address the platform generates; a dotted path (location segments, a `$comp`/`$sys`/`$role` accessor, plane-local segments) is a human-typed positional lookup, resolved by an allowlist name rule that renders as a CLI argument, a REST path, or a NATS subject with no escaping; dash and bare renders are display-only and never accepted back. Extends ADR-0062, amends ADR-0076 in justification"
 ---
 
-- **Date:** 2026-08-08 | **Status:** Accepted | **Pages:** [core entities](/architecture/core-entities/),
+- **Date:** 2026-08-08 | **Status:** Folded into [Core entities](/architecture/core-entities/) | **Pages:** [core entities](/architecture/core-entities/),
   [storage](/architecture/storage/), [identity and access](/architecture/identity-access/),
   [API](/architecture/api/), [glossary](/reference/glossary/)
 - **Decision:** An entity has two resolvable references, different guarantees, both legitimate and

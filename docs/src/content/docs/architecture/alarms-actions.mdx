@@ -27,8 +27,7 @@ The `alarm` row holds its state directly rather than being rebuilt from a log: a
 explicit miss, not a silent success.
 
 An alarm is raised by a caller (an operator or an API client, on a component) or by an
-[event rule](#the-event_rule). Its identity is `(component, dedup_key)`
-([ADR-0075](/architecture/decisions/adr-0075/)):
+[event rule](#the-event_rule). Its identity is `(component, dedup_key)`:
 at most one alarm per identity is open at a time, enforced by a partial unique index, and a re-raise of
 an open alarm returns the one already open. A hand-raised alarm's key defaults to its message; a key
 beginning `rule:` is reserved for rules and refused (a 422).
