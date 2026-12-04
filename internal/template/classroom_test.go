@@ -69,12 +69,13 @@ func TestTheClassroomTemplateIsAFlatPanelOrAProjectionRoom(t *testing.T) {
 // classroom is a flat panel and touch control with the display's own audio
 // and no voice lift; a medium classroom is the projection room. Each is a
 // variant of the classroom, staffing one of its alternates with no choice
-// left open.
+// left open, and each has a lectern PC and a document camera at its lectern
+// (#3176), which the corporate classroom does not.
 func TestTheClassroomTiersAreVariantsOfTheClassroom(t *testing.T) {
 	cat := template.Shipped()
 	for name, want := range map[string][]string{
-		"small-classroom":  {"class-display", "touch-control"},
-		"medium-classroom": {"amplifier", "control-system", "instructor-mic", "podium-mic", "projection", "speakers", "touch-control", "video-switcher"},
+		"small-classroom":  {"class-display", "document-camera", "lectern-pc", "touch-control"},
+		"medium-classroom": {"amplifier", "control-system", "document-camera", "instructor-mic", "lectern-pc", "podium-mic", "projection", "speakers", "touch-control", "video-switcher"},
 	} {
 		tm, err := cat.GetKind(name, template.KindStandard)
 		if err != nil {
@@ -92,5 +93,53 @@ func TestTheClassroomTiersAreVariantsOfTheClassroom(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("%s declares slots %v, want %v", name, got, want)
 		}
+	}
+}
+
+// The university's lecture hall is a variant of the auditorium (#3176): the
+// auditorium's whole chain, every slot accepting what it accepts, plus the
+// lectern's PC and document camera, a lecture-capture appliance and an
+// assistive listening transmitter. The auditorium itself, which the corporate
+// world staffs, keeps exactly the slots it had.
+func TestTheLectureHallIsTheAuditoriumWithItsTeachingGear(t *testing.T) {
+	cat := template.Shipped()
+	aud, err := cat.GetKind("auditorium", template.KindStandard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hall, err := cat.GetKind("lecture-hall", template.KindStandard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hall.Standard.Parent != "auditorium" || len(hall.Standard.Choices) != 0 {
+		t.Fatalf("the lecture hall hangs off %q with choices %v, want a variant of the auditorium with none", hall.Standard.Parent, hall.Standard.Choices)
+	}
+	var audSlots []string
+	for _, r := range aud.Standard.Slots {
+		audSlots = append(audSlots, r.Name)
+	}
+	if want := []string{"projection", "confidence-display", "stage-mic", "podium-mic", "dsp", "amplifier", "speakers", "video-switcher", "control-system", "touch-control", "camera"}; !slices.Equal(audSlots, want) {
+		t.Errorf("the auditorium's slots are %v, want %v unchanged", audSlots, want)
+	}
+	bySlot := map[string]template.Slot{}
+	for _, r := range hall.Standard.Slots {
+		bySlot[r.Name] = r
+	}
+	for _, r := range aud.Standard.Slots {
+		got, ok := bySlot[r.Name]
+		if !ok || !slices.Equal(got.AcceptedTypes, r.AcceptedTypes) || got.Quorum != r.Quorum {
+			t.Errorf("the lecture hall's %s is %+v, want the auditorium's %+v", r.Name, got, r)
+		}
+		delete(bySlot, r.Name)
+	}
+	added := map[string]string{"document-camera": "document-camera", "lectern-pc": "computer", "capture-appliance": "recorder", "assistive-listening": "assistive-listening-transmitter"}
+	for name, accepts := range added {
+		if r, ok := bySlot[name]; !ok || !slices.Equal(r.AcceptedTypes, []string{accepts}) {
+			t.Errorf("the lecture hall's %s slot is %+v, want one accepting %s", name, r, accepts)
+		}
+		delete(bySlot, name)
+	}
+	if len(bySlot) != 0 {
+		t.Errorf("the lecture hall declares slots beyond the auditorium's and the teaching gear: %v", bySlot)
 	}
 }

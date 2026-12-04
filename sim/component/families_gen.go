@@ -5,6 +5,7 @@ package component
 import (
 	"github.com/hyperscaleav/omniglass/sim/spec"
 
+	fam_basaltlectern "github.com/hyperscaleav/omniglass/sim/component/basaltlectern"
 	fam_bookingservice "github.com/hyperscaleav/omniglass/sim/component/bookingservice"
 	fam_borealbeam "github.com/hyperscaleav/omniglass/sim/component/borealbeam"
 	fam_borealcast "github.com/hyperscaleav/omniglass/sim/component/borealcast"
@@ -12,10 +13,12 @@ import (
 	fam_ferritepdu "github.com/hyperscaleav/omniglass/sim/component/ferritepdu"
 	fam_gantrypoe "github.com/hyperscaleav/omniglass/sim/component/gantrypoe"
 	fam_genericcomponent "github.com/hyperscaleav/omniglass/sim/component/genericcomponent"
+	fam_kestrelfolio "github.com/hyperscaleav/omniglass/sim/component/kestrelfolio"
 	fam_kestrelgaze "github.com/hyperscaleav/omniglass/sim/component/kestrelgaze"
 	fam_kestrelrelay "github.com/hyperscaleav/omniglass/sim/component/kestrelrelay"
 	fam_kestrelvroom "github.com/hyperscaleav/omniglass/sim/component/kestrelvroom"
 	fam_lyraarc "github.com/hyperscaleav/omniglass/sim/component/lyraarc"
+	fam_lyraassist "github.com/hyperscaleav/omniglass/sim/component/lyraassist"
 	fam_lyrahx "github.com/hyperscaleav/omniglass/sim/component/lyrahx"
 	fam_meridianextender "github.com/hyperscaleav/omniglass/sim/component/meridianextender"
 	fam_meridianswitcher "github.com/hyperscaleav/omniglass/sim/component/meridianswitcher"
@@ -26,6 +29,7 @@ import (
 	fam_polarisdsp "github.com/hyperscaleav/omniglass/sim/component/polarisdsp"
 	fam_recordingservice "github.com/hyperscaleav/omniglass/sim/component/recordingservice"
 	fam_schedulingservice "github.com/hyperscaleav/omniglass/sim/component/schedulingservice"
+	fam_shinracapture "github.com/hyperscaleav/omniglass/sim/component/shinracapture"
 	fam_tessellatecensus "github.com/hyperscaleav/omniglass/sim/component/tessellatecensus"
 	fam_uccplatform "github.com/hyperscaleav/omniglass/sim/component/uccplatform"
 )
@@ -33,6 +37,7 @@ import (
 // families is every Go component family under sim/component, by directory.
 func families() []spec.Spec {
 	return []spec.Spec{
+		fam_basaltlectern.Spec(),
 		fam_bookingservice.Spec(),
 		fam_borealbeam.Spec(),
 		fam_borealcast.Spec(),
@@ -40,10 +45,12 @@ func families() []spec.Spec {
 		fam_ferritepdu.Spec(),
 		fam_gantrypoe.Spec(),
 		fam_genericcomponent.Spec(),
+		fam_kestrelfolio.Spec(),
 		fam_kestrelgaze.Spec(),
 		fam_kestrelrelay.Spec(),
 		fam_kestrelvroom.Spec(),
 		fam_lyraarc.Spec(),
+		fam_lyraassist.Spec(),
 		fam_lyrahx.Spec(),
 		fam_meridianextender.Spec(),
 		fam_meridianswitcher.Spec(),
@@ -54,6 +61,7 @@ func families() []spec.Spec {
 		fam_polarisdsp.Spec(),
 		fam_recordingservice.Spec(),
 		fam_schedulingservice.Spec(),
+		fam_shinracapture.Spec(),
 		fam_tessellatecensus.Spec(),
 		fam_uccplatform.Spec(),
 	}
@@ -63,6 +71,7 @@ func families() []spec.Spec {
 // families lists them: where a family's package is, for the docs generated from it.
 func familyDirs() []string {
 	return []string{
+		"basaltlectern",
 		"bookingservice",
 		"borealbeam",
 		"borealcast",
@@ -70,10 +79,12 @@ func familyDirs() []string {
 		"ferritepdu",
 		"gantrypoe",
 		"genericcomponent",
+		"kestrelfolio",
 		"kestrelgaze",
 		"kestrelrelay",
 		"kestrelvroom",
 		"lyraarc",
+		"lyraassist",
 		"lyrahx",
 		"meridianextender",
 		"meridianswitcher",
@@ -84,6 +95,7 @@ func familyDirs() []string {
 		"polarisdsp",
 		"recordingservice",
 		"schedulingservice",
+		"shinracapture",
 		"tessellatecensus",
 		"uccplatform",
 	}

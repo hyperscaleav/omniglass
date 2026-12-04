@@ -327,6 +327,41 @@ property_types:
     validation: { enum: [booked, free] }
     label: Booking State
     description: Whether a space is booked now (a meeting in progress) or free, as its scheduling service reports it.
+  # The teaching-space products (#3176): a document camera's lamp and freeze,
+  # a lectern PC's signed-in user, a capture appliance's recording, and an
+  # assistive listening transmitter's channel.
+  - name: lamp-state
+    data_type: string
+    validation: { enum: ["on", "off"] }
+    label: Lamp State
+    description: Whether a component's own light is lit, as it reports it (a document camera's stage lamp).
+  - name: camera-source
+    data_type: string
+    validation: { enum: [camera, hdmi1] }
+    label: Camera Source
+    description: What a document camera shows on its output, as it reports it, its own lens (camera) or the laptop on its HDMI input passed through (hdmi1).
+  - name: freeze-state
+    data_type: string
+    validation: { enum: [frozen, live] }
+    label: Freeze State
+    description: Whether a camera holds the last frame it sent (frozen) or sends what it sees (live), as it reports it.
+  - name: login-state
+    data_type: string
+    validation: { enum: [logged-in, logged-out] }
+    label: Login State
+    description: Whether someone is signed in at a computer's console, as its management agent reports it.
+  - name: recording-state
+    data_type: string
+    validation: { enum: [idle, recording, processing] }
+    label: Recording State
+    description: >-
+      What a capture appliance reports it is doing: recording a session,
+      processing one that just ended before it is handed on, or idle.
+  - name: transmit-channel
+    data_type: string
+    validation: { pattern: "^[0-9]{1,2}$" }
+    label: Transmit Channel
+    description: The channel number a transmitter reports it carries its audio on (an assistive listening transmitter's channel, which its listeners' receivers are tuned to).
   - name: platform-state
     data_type: string
     validation: { enum: [online, offline] }

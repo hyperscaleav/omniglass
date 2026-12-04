@@ -136,11 +136,12 @@ each college's own tech. Teaching spaces are the bulk of every size: classrooms 
 as common university AV standards band them (`small-classroom`: a large flat panel and touch control,
 no voice lift; `medium-classroom`, the most common: a projector, a lectern gooseneck and a wireless lav,
 two ceiling speakers on an amplifier, a presentation switcher, a control processor and a touch panel),
-lecture halls with
-lecture capture (`auditorium`), active-learning rooms with pod displays (the training room's chain,
-system type `collaboration`) and hybrid seminar rooms with a video bar (`mr75`), beside library study
-rooms (`huddle-room`), divisible event spaces and lobby signage. Every standard is an existing
-template and every product one the simulator serves. Every size holds the breadth: at the learner's
+each with a lectern PC and a document camera at its lectern; lecture halls (`lecture-hall`, the
+auditorium's chain as a university teaches in it) with the same lectern gear, a lecture-capture
+appliance and an assistive listening transmitter; active-learning rooms with pod displays (the
+training room's chain, system type `collaboration`) and hybrid seminar rooms with a video bar
+(`mr75`), beside library study rooms (`huddle-room`), divisible event spaces and lobby signage. Every
+standard is a template from the catalog and every product one the simulator serves. Every size holds the breadth: at the learner's
 20 systems the main campus holds 16 (a room on every floor of every building), a satellite campus 3
 and a research station 1, and each grows with `--systems`; more satellites and stations join once the
 size passes the main campus's typical 300 systems, up to nine sites. It runs the same booking pusher and the same
@@ -151,7 +152,9 @@ Friday on the hour from 08:00, 75-minute periods Tuesday and Thursday every hour
 a spring term from the first to the last day of classes, and a recess in each. A period on a day of
 classes is booked at the standard's `booking_rate`; a weekend, a recess or the stretch between terms
 holds nothing, so the teaching spaces go quiet. The lecture halls record most sessions (`recording_rate`
-0.85), which the recording service reports; the study rooms book by the hour and take walk-ins into the
+0.85): the hall's capture appliance records each recorded class while it runs and lists the recorded
+classes in the week ahead as its schedule, and the recording service, which ingests them, counts the
+same recordings for the room; the study rooms book by the hour and take walk-ins into the
 evening; the event spaces follow corporate's conference room knobs. The timetable is a calendar
 primitive the manifest declares once by name, [in the manifest format](/developer/contributing/lab/manifest/#the-manifest-format), and any standard of any
 scenario may book by it.

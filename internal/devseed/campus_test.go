@@ -54,7 +54,7 @@ func TestCampusSceneResolvesWholeAtTheLearnersSize(t *testing.T) {
 			t.Errorf("%s is scoped %q, want %q", u, scoped[u], w)
 		}
 	}
-	if len(k.Doc.Faults) != 1 || k.Doc.Faults[0].Component != "main-auditorium-1-projection-1" {
+	if len(k.Doc.Faults) != 1 || k.Doc.Faults[0].Component != "main-lecture-hall-1-projection-1" {
 		t.Fatalf("the scene's faults are %+v, want the first lecture hall's projector", k.Doc.Faults)
 	}
 }
@@ -286,7 +286,7 @@ func TestCampusProjectorFaultRaisesItsAlarmAndDegradesItsRoom(t *testing.T) {
 	}
 	ctx, gw, _ := seedUniversity(t, 20, "campus", false, time.Time{})
 	all := scope.Set{All: true}
-	const projector, hall = "main-auditorium-1-projection-1", "main-auditorium-1"
+	const projector, hall = "main-lecture-hall-1-projection-1", "main-lecture-hall-1"
 	judge := func() {
 		t.Helper()
 		if err := gw.SweepEventRules(ctx, time.Now().Add(time.Hour)); err != nil {
@@ -340,7 +340,7 @@ func TestCampusProjectorFaultIsTheSimulatorsImpairment(t *testing.T) {
 		t.Skip("needs Postgres")
 	}
 	ctx, gw, _ := seedUniversity(t, 20, "campus", true, time.Time{})
-	c, err := gw.GetComponent(ctx, "main-auditorium-1-projection-1", scope.Set{All: true})
+	c, err := gw.GetComponent(ctx, "main-lecture-hall-1-projection-1", scope.Set{All: true})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,8 +7,13 @@
 # brands come from the omniglass-lab universe (Boreal displays, Kestrel video,
 # Newtron control, Polaris audio processing, Tessellate sensing, Shinra Cloud
 # services) plus three in-universe specialists (Lyra microphones, Meridian
-# signal distribution, Ferrite rack power). Websites are reserved example domains.
+# signal distribution, Ferrite rack power) and a computer maker (Basalt, the
+# lectern PC, #3176). Websites are reserved example domains.
 vendors:
+  - id: basalt
+    label: Basalt
+    kind: manufacturer
+    website: https://basalt.example
   - id: boreal
     label: Boreal
     kind: manufacturer

@@ -85,7 +85,7 @@ func TestOmnibotCampusTriagesTheProjector(t *testing.T) {
 	if !ok {
 		t.Fatal("no triage-alarm skill")
 	}
-	prompt, err := sk.Prompt(map[string]string{"component": "main-auditorium-1-projection-1"})
+	prompt, err := sk.Prompt(map[string]string{"component": "main-lecture-hall-1-projection-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
