@@ -16,7 +16,7 @@ export default defineConfig({
   site: 'https://docs.omniglass.hyperscaleav.com',
   // remark-directive parses `::screenshot{#id}` and `::walkthrough{#id}`;
   // remarkScreenshots and remarkWalkthroughs render the embeds from the page's
-  // screenshots and walkthroughs frontmatter (the latter reading the recorder's
+  // screenshots and walkthroughs sidecar recipes (the latter reading the recorder's
   // manifest under public/walkthroughs/). remarkFragments splices the decision
   // log's entries (one file each under src/content/decisions/) into its page
   // before the parse (#1095).

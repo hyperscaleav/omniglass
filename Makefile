@@ -583,7 +583,7 @@ dev: all
 
 # Capture the docs screenshots against the real console (a throwaway lab with
 # no node, #1267, and Playwright in the pinned container), writing PNGs into
-# docs/public/screenshots/ from each page's `screenshots` frontmatter. Main runs
+# docs/public/screenshots/ from each page's `screenshots` sidecar recipe. Main runs
 # this after every merge and opens the recapture PR (#2561): a PR does not commit
 # re-rendered existing shots (a guard fails it), only a new shot for a new id.
 docs-shots: all
@@ -592,7 +592,7 @@ docs-shots: all
 # Freshness gate for the screenshots, the visual sibling of `make gen`: recapture
 # and diff the masked BASELINES only (#398/#623/#789): the nondeterministic
 # regions a capture renders (v7-uuid text, seed-time stamps, strip weights) are
-# masked in the baseline through each page's frontmatter, so the pinned
+# masked in the baseline through each page's sidecar, so the pinned
 # browser's rasters are byte-stable and a nonzero diff is a real,
 # un-recaptured UI change. The clean shots the docs embed are not diffed;
 # their masked regions legitimately move every capture. The comparison is
@@ -606,7 +606,7 @@ docs-shots-check: all
 	  rc=$$?; if [ $$rc -eq 0 ]; then rm -f $$tmp/clean/*.png $$tmp/baseline/*.png; rmdir $$tmp/clean $$tmp/baseline $$tmp 2>/dev/null || true; fi; exit $$rc
 
 # Structural gate for the screenshots (no browser, fully deterministic): every
-# `screenshots` frontmatter entry has a committed PNG, every PNG is declared, and
+# `screenshots` sidecar entry has a committed PNG, every PNG is declared, and
 # ids are unique. Fast enough to run on every PR (see .github/workflows/docs-shots.yml).
 docs-shots-verify:
 	node web/e2e/docs-shots-verify.mjs
@@ -622,7 +622,7 @@ lockfile-check:
 	echo "lockfile remains stable with pnpm install --frozen-lockfile"
 
 # Walkthroughs in the docs (#926): copy each walkthrough a page declares in its
-# `walkthroughs` frontmatter (manifest, per-step stills and the mp4 the embed
+# `walkthroughs` sidecar recipe (manifest, per-step stills and the mp4 the embed
 # plays, #939; not the animated preview, which is PR evidence only) from web/e2e/walkthroughs/out/<id>/ into
 # docs/public/walkthroughs/<id>/, committed like the screenshots. Record first
 # (make walkthroughs ID=<id>).

@@ -13,17 +13,20 @@ import (
 // an embed.
 func TestScanWalkthroughPage(t *testing.T) {
 	scripts := map[string]bool{"sample-simulation": true}
-	page := func(fm, body string) string { return "---\ntitle: X\n" + fm + "---\n\n" + body + "\n" }
+	// A page and its sidecar: the declared walkthroughs live in the sidecar,
+	// never in the page's frontmatter.
+	type pg struct{ content, sidecar string }
+	page := func(sidecar, body string) pg { return pg{"---\ntitle: X\n---\n\n" + body + "\n", sidecar} }
 	cases := []struct {
 		name    string
-		content string
+		content pg
 		want    []string // substrings, one per expected finding
 	}{
 		{"declared, scripted and used", page("walkthroughs:\n  - id: sample-simulation\n", "::walkthrough{#sample-simulation}"), nil},
 		{"no walkthroughs at all", page("", "prose"), nil},
 		{"declared with no script", page("walkthroughs:\n  - id: ghost\n", "::walkthrough{#ghost}"), []string{"web/e2e/walkthroughs/ghost.yaml"}},
 		{"declared, never embedded", page("walkthroughs:\n  - id: sample-simulation\n", "prose"), []string{"no ::walkthrough{#sample-simulation}"}},
-		{"embedded, never declared", page("", "::walkthrough{#sample-simulation}"), []string{"no walkthroughs frontmatter entry"}},
+		{"embedded, never declared", page("", "::walkthrough{#sample-simulation}"), []string{"no walkthroughs entry in this page's sidecar"}},
 		{"a directive with no id", page("", "::walkthrough"), []string{"has no id"}},
 		{"quoted in an inline span", page("", "write `::walkthrough{#sample-simulation}` to embed"), nil},
 		{"quoted in a code block", page("", "```markdown\n::walkthrough{#sample-simulation}\n```"), nil},
@@ -31,7 +34,7 @@ func TestScanWalkthroughPage(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			_, got := scanWalkthroughPage(c.content, scripts)
+			_, got := scanWalkthroughPage(c.content.content, c.content.sidecar, scripts)
 			if len(got) != len(c.want) {
 				t.Fatalf("findings = %v, want %d matching %v", got, len(c.want), c.want)
 			}
@@ -45,10 +48,10 @@ func TestScanWalkthroughPage(t *testing.T) {
 }
 
 // TestScanWalkthroughPageDeclared pins what the page scan hands the asset
-// check: the declared ids, in frontmatter order.
+// check: the declared ids, in sidecar order.
 func TestScanWalkthroughPageDeclared(t *testing.T) {
-	content := "---\ntitle: X\nwalkthroughs:\n  - id: b\n  - id: a\n---\n\n::walkthrough{#a}\n::walkthrough{#b}\n"
-	declared, findings := scanWalkthroughPage(content, map[string]bool{"a": true, "b": true})
+	content := "---\ntitle: X\n---\n\n::walkthrough{#a}\n::walkthrough{#b}\n"
+	declared, findings := scanWalkthroughPage(content, "walkthroughs:\n  - id: b\n  - id: a\n", map[string]bool{"a": true, "b": true})
 	if len(findings) != 0 || strings.Join(declared, ",") != "b,a" {
 		t.Fatalf("declared = %v, findings = %v; want [b a] and none", declared, findings)
 	}

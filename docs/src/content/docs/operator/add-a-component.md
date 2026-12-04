@@ -4,8 +4,6 @@ description: "Adding a device in one flow: its product and name, the system it s
 sidebar:
   label: Add a component
   order: 3
-walkthroughs:
-  - id: add-a-component
 ---
 
 Adding a device is one flow that ends with data. **Add a component** walks six steps on one page:

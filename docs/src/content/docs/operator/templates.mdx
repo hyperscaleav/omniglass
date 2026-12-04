@@ -4,32 +4,6 @@ description: "The Templates page: the examples Omniglass ships, what each one cr
 sidebar:
   label: Templates
   order: 7
-screenshots:
-  - id: templates
-    path: /web/templates?kind=standard_template,system_template
-    alt: "The Templates page filtered to the Systems group's kinds: every standard and system template, each row naming its kind and what it creates, with the rail's note that a template is an example you clone, then own."
-  - id: templates-dialog
-    path: /web/standards
-    steps:
-      - action: click
-        selector: "role=button[name='New standard']"
-      - action: click
-        selector: "role=radio[name='From a template']"
-      # Focus the picker and type ahead to Meeting Room, the first standard
-      # template whose label starts with an m.
-      - action: click
-        selector: "role=combobox[name='Template']"
-      - action: press
-        value: m
-      - action: press
-        value: Enter
-    alt: "The New standard drawer on From a template: the standard templates to choose from, what the chosen one creates read from the template, and only the name and label it needs."
-  - id: templates-system
-    path: /web/templates?kind=system_template
-    steps:
-      - action: click
-        selector: "text=Meeting Room 55, staffed"
-    alt: "A system template's panel: the standard it is built to, its system type, and a component for each slot with the component template that fills it, above the Start from this template action."
 ---
 
 import SeededSet from '../../../components/SeededSet.astro';

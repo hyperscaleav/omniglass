@@ -3,7 +3,7 @@
 // The tolerance is zero (#398, #623): every nondeterministic region a capture
 // can render (v7-uuid text, now-relative timestamps, the history strip's
 // weights) is masked in the baseline through the page's `screenshots`
-// frontmatter, painted as constant-color boxes, so byte-stable rasters from
+// sidecar recipe, painted as constant-color boxes, so byte-stable rasters from
 // the pinned browser container leave no legitimate residual diff. The CLEAN
 // shots under docs/public/screenshots are what the docs embed and are not
 // diffed: their masked-region pixels legitimately differ every capture (#789

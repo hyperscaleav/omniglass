@@ -1,6 +1,6 @@
 ## text-sized-mask (fixed by #1081; first met as #773, watch for regressions)
 
-- **Cue:** a `mask:` entry in a page's `screenshots:` frontmatter that is a bare selector
+- **Cue:** a `mask:` entry in a page's `screenshots:` sidecar recipe (`docs/src/content/shots/`) that is a bare selector
   resolving to the element holding a value whose width varies: a `text=/…/` selector, or a
   `data-testid` hook on the value's own span (a since-line, an age, a timestamp), with neither a
   `>> xpath=ancestor::…` hop to a container the layout pins nor a declared `width`. In the

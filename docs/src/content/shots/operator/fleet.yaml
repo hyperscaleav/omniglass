@@ -1,0 +1,188 @@
+screenshots:
+  # The component is reached the way an operator reaches it: from the
+  # degraded Hall's view (the headquarters' auditorium, where the training
+  # scene unplugs the DSP) through its Why to the component the alarm names.
+  # The dispatch walk, exactly.
+  - id: fleet-component
+    path: /web/systems/hq-auditorium-1
+    steps:
+      - action: click
+        selector: "[data-testid=alarm-strip] button"
+      # The alarm now opens the component's blade (#799); Expand promotes the
+      # walk to the component view this shot teaches.
+      - action: click
+        selector: "aside[data-blade] button[aria-label=Expand]"
+    alt: "A component's view: the health with its since-line, why, what it is, the systems it serves with its slot in each, collection, and its dependencies."
+    # The since-line and the alarm ages count from the capture's own clock.
+    #
+    # A mask is painted at the size of what it resolves to, and a since-line
+    # or an age changes width with the clock (#773, #1081), so no mask on this
+    # page names the text alone. The header row is masked whole
+    # (`xpath=ancestor::div[1]`, stretched to its card) because the standard and
+    # the size follow the since-line on the same line and move when it does.
+    # The alarm's controls follow its age the same way, and their buttons cast
+    # a shadow below the row's own box, so the Why card is masked whole: a row
+    # mask left that sliver live, moving with the age (#2117). Activity's
+    # health history entries carry a stamp or a duration on every line and are masked
+    # whole (`xpath=ancestor::li[1]`), as are its logs and the charts. The summary
+    # card declares a box instead, since its since line ends its row.
+    mask:
+      - "[data-testid=since-line] >> xpath=ancestor::div[1]"
+      - "[data-testid=leaf-alarms]"
+  # The conference room's power conditioner is the world's worked dependency
+  # example (#2915): the rack's PDU feeds the room outlet by outlet, and each
+  # outlet is a power dependency the seed records on what it feeds. Reached
+  # from its system, since the room also holds the sign that shares it.
+  - id: fleet-component-dependencies
+    path: /web/systems/hq-divisible-conference-1
+    steps:
+      - action: click
+        selector: "button:has([data-label]:text-is('Power Device'))"
+      - action: click
+        selector: "aside[data-blade] button[aria-label=Expand]"
+      - action: wait
+        selector: "[data-testid=dep-downstream]"
+    alt: "A power conditioner's view with its Dependencies card: nothing upstream, and seven downstream components it powers, each on the outlet that feeds it (the displays, the video bar and the codec on outlet 1, the DSP and the control processor on outlet 2, the amplifier on outlet 3) with its health."
+    # The docs lab collects nothing, so the conditioner has no since-line or
+    # alarm age, and nothing on the page moves with the clock.
+  - id: fleet-configure
+    path: /web/systems/hq-huddle-room-1?tab=configure
+    alt: "A sole system's Configure tab: the room's own form first (identity, type, parent, properties, tags, its own Edit), then the system's (identity with the label pen and the name precheck, classification, slots, properties, tags)."
+    mask:
+      - "[data-testid=since-line] >> xpath=ancestor::div[1]"
+  - id: fleet-system
+    path: /web/systems/hq-huddle-room-1
+    alt: "A system's view: the location as a card of context, the system's header (health, since, standard, size), then Overview: its components as rows naming each one's slot, slots grouped only where they say something."
+    # The since-line ages with the capture; the history strip is Activity's
+    # now (#872). The map is cropped to its members (#2465), so the metrics
+    # grid rises into the frame; the docs lab collects nothing, so its cards
+    # read No data in range and hold still.
+    mask:
+      - "[data-testid=since-line] >> xpath=ancestor::div[1]"
+  # The training room's standard declares the richest layout: displays,
+  # speakers, ceiling microphones and cameras. The map sits below its
+  # components, so the hover brings it into the frame.
+  - id: fleet-map
+    path: /web/systems/hq-training-room-1
+    steps:
+      - action: hover
+        selector: "[data-testid=system-map]"
+    alt: "The map inside Overview: the standard's declared layout rendered top-down, one marker per slot position, each the type icon of the component holding it, in its health colour, with its label under it."
+    # The header's since-line ages with the capture. The cropped map (#2465)
+    # lifts the metrics grid into the frame, whose cards chart the room's
+    # worked series and move with the clock.
+    mask:
+      - "[data-testid=since-line] >> xpath=ancestor::div[1]"
+      - "[data-testid=metrics-grid] article"
+  # The Hall (the headquarters' auditorium) carries the fleet's live
+  # high-severity alarm, so the history tab has something real to say. Its
+  # room holds that one system, so the room's address lands on it.
+  - id: fleet-history
+    path: /web/locations/hq-tower-1-01
+    steps:
+      - action: click
+        selector: "role=tab[name='Activity']"
+      - action: click
+        selector: "[data-testid=stretch-0] button"
+      # The lab opens with the room commissioning for about a second before
+      # it reads healthy, a stretch the list keeps or drops by whether it
+      # outlasted half a second (stretchesOf), which follows the host's speed,
+      # so the list held one row on a fast host and two on a slow one and
+      # everything below it moved with that (#2707). Only the ongoing stretch
+      # (stretch-0, ongoing first) is the shot, so the rest are taken out of
+      # both renders, and the capture refuses a list that still shows other
+      # than one row.
+      - action: hide
+        selector: "[data-testid=stretch-list] > li:not([data-testid=stretch-0])"
+      - action: expect-count
+        selector: "[data-testid=stretch-list] > li"
+        count: 1
+    alt: "The Activity tab, statuspage style: the 30-day uptime, the timeline, the ongoing unhealthy stretch expanded to the alarm that explains it, then the events and the logs."
+    mask:
+      - "[data-testid=since-line] >> xpath=ancestor::div[1]"
+      - "[data-testid=uptime-kpi]"
+      - "text=/ongoing/ >> xpath=ancestor::li[1]"
+      - "text=/\\u2192/ >> xpath=ancestor::li[1]"
+      - ".og-statestrip"
+      # The alarm markers under the strip sit at the raise's share of the
+      # window, which runs from the lab's first record to now, so the
+      # marker's x follows the lab's age at capture (#2802). The row holds
+      # still (full width, fixed height), the markers inside it do not.
+      - "[aria-label='Alarm raises on this timeline']"
+      # The logs under the health history render seed-run stamps.
+      - "[data-testid=logs-tab]"
+      # A rule's event lands when its sustain passes after the seed (#2434),
+      # so its stamp is the capture's own; its left edge holds, so the box
+      # is declared wide enough for any stamp.
+      - selector: "[data-testid=events-tab] li span.tabular-nums"
+        width: 130
+  - id: fleet-data
+    path: /web/systems/hq-training-room-1
+    # The training scene lands the training room's worked series on its
+    # members with no outpost (its people counter's count, its control
+    # processor's temperature), and the room rules compute the room's own
+    # from them, so the grid charts a value once the server's first calc tick
+    # has run.
+    steps:
+      - action: wait
+        selector: "[data-testid=metrics-grid] [data-testid=chart-end-dot]"
+        message: no metric on the training room system was sampled in range
+      - action: hover
+        selector: "[data-testid=metrics-grid] [data-testid=chart-end-dot] >> nth=0"
+    alt: "The metrics grid inside Overview: a card per declared metric with its latest value and its chart over the page's range, the pointer on one chart and the crosshair standing at the same instant on every other."
+    # The since-line ages with the capture. Each metric card masks whole in
+    # the BASELINE while the docs embed it live (the two-render pipeline): a
+    # chart's x-positions divide seed-to-shoot latency by the window.
+    mask:
+      - "[data-testid=since-line] >> xpath=ancestor::div[1]"
+      - "[data-testid=metrics-grid] article"
+  - id: fleet-location
+    path: /web/locations/hq
+    alt: "A campus holding no system of its own: its card with its type, health, since-when and tags, its tabs, and the outline of what is beneath it, counted by systems."
+    # The header's since line ages with the capture (#2423): its box is
+    # declared and pinned, as the blade's is (#2827), so the clock never moves
+    # the baseline and the tag pill after it holds still.
+    mask:
+      - selector: "[data-testid=since-line]"
+        width: 240
+        pin: true
+  # A room holding two systems keeps a view of its own: a brief card per
+  # system. The headquarters' divisible conference room holds its AV system
+  # and the wayfinding sign that shares it (ds55's shares_room_with).
+  - id: fleet-location-systems
+    path: /web/locations/hq-tower-12-01
+    alt: "A room holding two systems, the conference room's AV and the sign that shares it: its card, then a brief card per system with its health, standard and size, each opening that system's view."
+    # Each card's since line ages with the capture. The mask DECLARES its
+    # box (`width`): painted at the since span's top-left, as tall as the span
+    # and 208px wide, whatever the line reads. A mask on the span alone is the
+    # size of its text, and the text moves with the clock (`fmtTime` prints
+    # a short absolute, "Nov 23, 01:56 PM", whose width follows the month name and
+    # the day's digits; the age reads 9s or 17s; the Time component's relative
+    # "4m ago" counts the same way), so the box moved with it (#1081). The card's header row holds still (the grid
+    # track pins its width, and the since line always wraps to its second
+    # line) but also holds the system's name and health, which the baseline
+    # keeps gating. The widest line a capture renders ("since May 28, 12:59 AM
+    # · 59m") is 186px in the console's face; a line wider than 208px fails
+    # the capture by name.
+    mask:
+      - selector: "[data-testid=since-line]"
+        width: 240
+        pin: true
+      - selector: "[data-testid=summary-since]"
+        width: 208
+  # Opened down to one room so the shot shows every rule at once: folded
+  # chains, contents lines, health counts, and a location wearing its system
+  # with the components beneath it.
+  - id: fleet
+    path: /web/explore
+    steps:
+      # The branch office holds one building, and each of its floors one
+      # room, so both chains fold to a row.
+      - action: click
+        selector: "role=button[name='Expand Main in Branch Office 01']"
+      - action: click
+        selector: "role=button[name=/^Expand Huddle( in .*)?$/]"
+    alt: "Explore: the outline of locations, Branch Office 01 and its one building, Main, folded into one row and opened down to Floor 1 / Huddle, the huddle room folded with its floor, which wears its system with the components beneath it; every collapsed location says what it holds and counts its systems by health."
+walkthroughs:
+  - id: find-and-fix-a-location
+  - id: add-a-dependency

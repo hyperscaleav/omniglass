@@ -1,0 +1,4 @@
+screenshots:
+  - id: variables
+    path: /web/variables
+    alt: "The Variables directory: type badges and the value shown in the clear, the plaintext sibling of Secrets."

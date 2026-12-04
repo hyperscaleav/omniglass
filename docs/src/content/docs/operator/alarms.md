@@ -4,38 +4,6 @@ description: "An alarm's life on a component (raise, acknowledge, snooze, clear)
 sidebar:
   label: Alarms and health
   order: 4
-walkthroughs:
-  - id: find-a-cleared-alarm
-screenshots:
-  - id: alarm-troubleshoot
-    path: /web/systems/hq-auditorium-1
-    alt: "The Hall's DSP blade (the headquarters' auditorium), its detail page in a side panel: the Why strip holds the high alarm the reachability rule raised, Reachability lost, with Acknowledge, Snooze, the bot button that asks omnibot to troubleshoot it and its timeline, then what it is, the systems it serves, its vitals and collection."
-    # The Hall is degraded on its DSP's high alarm; the alarm's component
-    # opens the DSP's blade, whose Why row carries the troubleshoot button.
-    steps:
-      - action: click
-        selector: "[data-testid=alarm-strip] button:has-text('hq-auditorium-1-dsp-1')"
-      - action: wait
-        selector: "aside[data-blade] [data-testid=leaf-alarms] button[aria-label*='with omnibot']"
-    # The blade's since line and alarm ages, its collection
-    # ages, and behind it the system's since line and its alarm strip, all
-    # count from the capture's own clock.
-    mask:
-      - "[data-testid=since-line] >> xpath=ancestor::div[1]"
-      - "[data-testid=alarm-strip]"
-      - "[data-testid=leaf-alarms]"
-      - "aside[data-blade] [data-testid=leaf-collection]"
-  - id: alarm-queue
-    path: /web/alarms?state=active
-    alt: "The Alarms page: the fleet's active alarms, worst first, one row each with its component, system, location, when it was raised and whether it is acknowledged or snoozed, and the Acknowledge, Snooze and omnibot buttons on each row."
-    steps:
-      - action: wait
-        selector: "[data-testid=alarm-queue] tbody tr td:nth-child(5)"
-    # The raised column counts from the capture's own clock, and the count line
-    # follows from the seed's alarms.
-    mask:
-      - "[data-testid=alarm-queue] td:nth-child(5)"
-      - "[data-testid=alarm-queue] td:nth-child(6)"
 ---
 
 An **alarm** says what is wrong with one component. **Health** is what that means for the systems the

@@ -1,5 +1,5 @@
 // The steps a docs shot runs between loading its page and settling it (the
-// `steps` frontmatter list), shared by the capture (docs-shots.mjs) and the spec
+// `steps` sidecar list), shared by the capture (docs-shots.mjs) and the spec
 // that tests them (shotsteps.spec.ts), so the test judges the steps the capture
 // really runs.
 //

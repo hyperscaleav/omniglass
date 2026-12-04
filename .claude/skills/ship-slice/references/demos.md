@@ -386,8 +386,8 @@ line is a fix to the feature or the demo, then a re-record and a second look.
 
 ## Embed a walkthrough in the docs
 
-A docs page embeds a walkthrough the way it embeds a screenshot: it declares the id in
-`walkthroughs` frontmatter and places it with a directive. (A terminal demo is PR evidence only, for
+A docs page embeds a walkthrough the way it embeds a screenshot: it declares the id in the
+`walkthroughs:` list of the page's sidecar (`docs/src/content/shots/<page path>.yaml`) and places it with a directive. (A terminal demo is PR evidence only, for
 now.)
 
 ```markdown

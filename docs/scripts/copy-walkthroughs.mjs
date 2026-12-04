@@ -1,5 +1,5 @@
 // copy-walkthroughs brings the walkthroughs the docs declare into the site
-// (#926): for every id under a page's `walkthroughs` frontmatter, it copies the
+// (#926): for every id under a page's `walkthroughs` sidecar recipe, it copies the
 // recorder's manifest, per-step stills and video (<id>.mp4, #939) from
 // web/e2e/walkthroughs/out/<id>/
 // (written by `make walkthroughs`) into public/walkthroughs/<id>/, which is
@@ -27,14 +27,15 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkId } from '../../web/e2e/walkthroughcore.mjs';
 import { walkthroughAssets } from '../src/plugins/walkthrough-embed.mjs';
-import { declaredIds, walkPages } from './lib/frontmatter-ids.mjs';
+import { walkPages } from './lib/frontmatter-ids.mjs';
+import { declaredRecipeIds } from '../src/plugins/shot-recipes.mjs';
 
 const OUT = fileURLToPath(new URL('../../web/e2e/walkthroughs/out', import.meta.url));
 const DEST = fileURLToPath(new URL('../public/walkthroughs', import.meta.url));
 
 const ids = new Set();
 for (const path of walkPages()) {
-  for (const id of declaredIds(readFileSync(path, 'utf8').split('\n'), 'walkthroughs')) ids.add(id);
+  for (const id of declaredRecipeIds(path, 'walkthroughs')) ids.add(id);
 }
 
 const failedFile = join(OUT, 'failed.txt');
@@ -92,7 +93,7 @@ for (const id of [...ids].sort()) {
 
 const orphans = existsSync(DEST) ? readdirSync(DEST).filter((d) => !ids.has(d)) : [];
 for (const d of orphans) {
-  errors.push(`public/walkthroughs/${d}/ is declared by no page; git rm it, or declare it in a page's walkthroughs frontmatter`);
+  errors.push(`public/walkthroughs/${d}/ is declared by no page; git rm it, or declare it in a page's walkthroughs sidecar`);
 }
 
 if (errors.length) {

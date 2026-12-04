@@ -157,7 +157,7 @@ architect reviews there.
 2. **The docs-shots ripple.** If the change moves pixels on any page the docs
    photograph, do **not** re-render the existing shots: main recaptures both renders
    after the merge and opens the recapture PR (#2561), and a guard fails a PR that
-   edits an existing shot. A new docs screenshot is a `screenshots:` frontmatter entry plus a
+   edits an existing shot. A new docs screenshot is a `screenshots:` entry in the page's sidecar (`docs/src/content/shots/`) plus a
    `::screenshot{#id}` directive, never a hand-added image.
 3. Paste the verdict block into the ship-review's Visual line:
 

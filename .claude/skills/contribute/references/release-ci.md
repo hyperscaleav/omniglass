@@ -51,7 +51,7 @@ on GitHub-hosted runners and have a page of their own, [Agents in CI](https://gi
 - **`docs-shots.yml`** (path-filtered to `docs/**` and `web/**`) gates the generated docs
   screenshots: every declared shot has a committed PNG, and a recapture against the real
   console fails on any unmasked pixel difference (nondeterministic regions are masked in
-  each page's frontmatter, so the pinned browser's captures are byte-stable and the
+  each page's sidecar, so the pinned browser's captures are byte-stable and the
   tolerance is zero).
 
 Three more PR workflows: **`image.yml`** publishes the multi-arch container image on `main`

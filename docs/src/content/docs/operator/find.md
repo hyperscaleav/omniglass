@@ -4,20 +4,6 @@ description: "The command palette (Ctrl-K or Cmd-K): type a name and jump to the
 sidebar:
   label: Find anything
   order: 11
-screenshots:
-  - id: palette-find
-    path: /web/explore
-    steps:
-      - action: press
-        value: Control+k
-      - action: fill
-        selector: "role=combobox[name='Search the console']"
-        value: amp
-      - action: wait
-        selector: "[data-group-start='Components']"
-    alt: "The command palette with amp typed: a Components group listing the fleet's amplifiers, each followed by the location path it sits under and its system, a Catalog group with a product, a driver and a metric, and Ask omnibot as the last row."
-walkthroughs:
-  - id: find-a-device-from-the-keyboard
 ---
 
 The palette is the console's one search box. Press **Ctrl-K** (**Cmd-K** on a Mac), or click

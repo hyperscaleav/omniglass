@@ -1,13 +1,15 @@
 import { docsLoader } from '@astrojs/starlight/loaders';
 import { docsSchema } from '@astrojs/starlight/schema';
+import { glob } from 'astro/loaders';
 import { defineCollection, z } from 'astro:content';
 import { withFragments } from './plugins/fragments-loader.mjs';
 
-// A page declares the screenshots it teaches with, right beside its prose. This
-// frontmatter is the single source: the generator (web/e2e/docs-shots.mjs) reads
-// it to know what to capture, and the `::screenshot{#id}` directive renders the
-// image from the same entry, so the capture list and the embed can never drift
-// apart. The PNGs themselves are a generated resource (see `make docs-shots`).
+// A page declares the screenshots it teaches with in its sidecar,
+// src/content/shots/<page path>.yaml (the recipes would bury the prose in its
+// frontmatter; the page keeps its `::screenshot{#id}` directives). The sidecar is
+// the single source: the generator (web/e2e/docs-shots.mjs) reads it to know what
+// to capture, and the directive renders the image from the same entry, so the
+// capture list and the embed can never drift apart. The PNGs themselves are a generated resource (see `make docs-shots`).
 const screenshotStep = z.object({
   action: z.enum(['wait', 'click', 'hover', 'fill', 'press', 'hide', 'expect-count']),
   selector: z.string().optional(),
@@ -52,7 +54,7 @@ const screenshot = z.object({
     .default([]),
 });
 
-// A page declares the walkthroughs it embeds the same way (#926). The script is
+// A page declares the walkthroughs it embeds the same way, in the same sidecar (#926). The script is
 // web/e2e/walkthroughs/<id>.yaml and everything the embed shows (title,
 // captions, poster, stills) comes from the recorder's manifest, copied into
 // public/walkthroughs/<id>/ by `make docs-walkthroughs`, so the declaration is
@@ -66,12 +68,18 @@ const walkthrough = z.object({
 // decision log) re-renders when an entry file is added or changed (#1095).
 const docs = defineCollection({
   loader: withFragments(docsLoader()),
-  schema: docsSchema({
-    extend: z.object({
-      screenshots: z.array(screenshot).optional(),
-      walkthroughs: z.array(walkthrough).optional(),
-    }),
+  schema: docsSchema(),
+});
+
+// The sidecars, validated by the schemas above at every build. No page renders
+// from this collection: the directive plugins and the capture read the same files
+// directly (src/plugins/shot-recipes.mjs, web/e2e/shotrecipes.mjs).
+const shots = defineCollection({
+  loader: glob({ pattern: '**/*.yaml', base: './src/content/shots' }),
+  schema: z.object({
+    screenshots: z.array(screenshot).optional(),
+    walkthroughs: z.array(walkthrough).optional(),
   }),
 });
 
-export const collections = { docs };
+export const collections = { docs, shots };

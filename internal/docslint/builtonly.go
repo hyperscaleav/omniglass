@@ -1,6 +1,7 @@
 package docslint
 
 import (
+	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -11,8 +12,16 @@ import (
 // status badge (there is nothing to grade) and no `:::design` fence (there is
 // no target prose to set apart). Either one coming back reintroduces the second
 // axis the site retired.
+//
+// The same scan keeps a page's frontmatter free of screenshot and walkthrough
+// recipes (#3121): they are selectors and step lists that bury the prose, so they
+// live in the page's sidecar.
 
 var sidebarBadge = regexp.MustCompile(`^\s+badge:`)
+
+// recipeKey is a screenshot or walkthrough recipe declared in a page's
+// frontmatter: those live in the page's sidecar (#3121).
+var recipeKey = regexp.MustCompile(`^(screenshots|walkthroughs):`)
 
 // frontmatterEnd returns the byte offset of the end of the leading YAML
 // frontmatter block (just past its closing `---`), or -1 when the document has
@@ -36,6 +45,9 @@ func scanBuiltOnly(rel, content string) []Finding {
 		for i, line := range strings.Split(content[:end], "\n") {
 			if sidebarBadge.MatchString(line) {
 				findings = append(findings, Finding{rel, i + 1, "a page carries no status badge: the docs describe only what is built (#3115)"})
+			}
+			if m := recipeKey.FindStringSubmatch(line); m != nil {
+				findings = append(findings, Finding{rel, i + 1, "a page's frontmatter carries no `" + m[1] + ":` recipe: it lives in the sidecar " + filepath.ToSlash(sidecarRel(rel)) + " (#3121)"})
 			}
 		}
 	}

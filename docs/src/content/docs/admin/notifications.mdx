@@ -3,19 +3,6 @@ title: Notifications
 description: "Send an alarm to a chat channel, a group's inbox or email: the targets, the action rule that sends to them, the message it carries, and how a delivery reads on the alarm's timeline."
 sidebar:
   order: 22
-screenshots:
-  - id: notification-target-new
-    path: /web/notification-targets
-    steps:
-      - action: click
-        selector: "button:has-text('New target')"
-    alt: "A new notification target: its kind (webhook, email, group or person), its label and name, the webhook URL it posts to, and the platform secret it signs with."
-  - id: action-rule-new
-    path: /web/action-rules
-    steps:
-      - action: click
-        selector: "button:has-text('New action rule')"
-    alt: "A new action rule: the transitions it sends on, its when written in the expression editor with the alarm facts it may name, the targets it sends to, and the message it sends."
 ---
 
 import SeededSet from '../../../components/SeededSet.astro';
