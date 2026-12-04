@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/db"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest/querycount"
 )
@@ -225,5 +226,133 @@ func TestAnObservedStampIsRewrittenInPlace(t *testing.T) {
 	}
 	if !slices.Contains(opts, "fillfactor=70") {
 		t.Errorf("property_observed options = %v, want fillfactor=70", opts)
+	}
+}
+
+// TestPropertyObservedIsUnlogged (#3127): the stamp writes no WAL, so the
+// table and every index on it are unlogged. A crash empties it, which
+// TestALostStampRecoversWithinOnePoll shows is harmless.
+func TestPropertyObservedIsUnlogged(t *testing.T) {
+	t.Parallel()
+	f := newGroupFixture(t)
+	rows, err := f.conn.Query(context.Background(), `select c.relname, c.relpersistence::text from pg_class c
+		where c.oid = 'property_observed'::regclass
+		   or c.oid in (select indexrelid from pg_index where indrelid = 'property_observed'::regclass)
+		order by c.relname`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		var name, persistence string
+		if err := rows.Scan(&name, &persistence); err != nil {
+			t.Fatal(err)
+		}
+		n++
+		if persistence != "u" {
+			t.Errorf("%s persistence = %q, want unlogged (u)", name, persistence)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if n < 2 {
+		t.Fatalf("read %d relations, want the table and its indexes", n)
+	}
+}
+
+// The unlogged migration round-trips (#3127): its up is a no-op on a
+// migrated database, its down logs the table again, and the up again unlogs it.
+func TestPropertyObservedUnloggedMigrationRoundTrips(t *testing.T) {
+	t.Parallel()
+	f := newGroupFixture(t)
+	ctx := context.Background()
+	raw, err := db.FS.ReadFile("migrations/20261204140111_property_observed_unlogged.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, down, ok := strings.Cut(string(raw), "-- migrate:down")
+	if !ok {
+		t.Fatal("the migration has no -- migrate:down")
+	}
+	for _, step := range []struct{ name, sql, want string }{{"up again", up, "u"}, {"down", down, "p"}, {"up", up, "u"}} {
+		if _, err := f.conn.Exec(ctx, step.sql); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		var got string
+		if err := f.conn.QueryRow(ctx, `select relpersistence::text from pg_class where oid = 'property_observed'::regclass`).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != step.want {
+			t.Fatalf("after %s property_observed persistence = %q, want %q", step.name, got, step.want)
+		}
+	}
+}
+
+// TestALostStampRecoversWithinOnePoll (#3127): a crash truncates the unlogged
+// stamp table. Until the next poll a read keeps the value and its ts and
+// reports no observed time, as for a series never stamped; the next poll that
+// delivers the series, its value unchanged, restamps it, and the read is
+// whole again without a new sample row.
+func TestALostStampRecoversWithinOnePoll(t *testing.T) {
+	t.Parallel()
+	f := newGroupFixture(t)
+	ctx := context.Background()
+	all := scope.Set{All: true}
+	land := func(id string, ts time.Time) {
+		t.Helper()
+		res, err := f.gw.LandBatch(ctx, storage.IngestBatch{BatchID: id, Writer: storage.OutpostWriter("", ""),
+			Groups: []storage.IngestGroup{taskGroup("task-a", f.disp1, f.outpost, "on", ts)}})
+		if err != nil || !res.Landed {
+			t.Fatalf("land %s = %+v, %v", id, res, err)
+		}
+	}
+	// The latest-property read and the properties read, the one the
+	// console's Last observed comes from.
+	read := func() (*storage.PropertySample, *storage.EffectiveProperty) {
+		t.Helper()
+		latest, err := f.gw.LatestProperty(ctx, f.disp1, "power-state", "")
+		if err != nil || latest == nil {
+			t.Fatalf("latest property = %+v, %v", latest, err)
+		}
+		effs, err := f.gw.EffectiveProperties(ctx, "component", "disp-1", all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range effs {
+			if effs[i].PropertyTypeName == "power-state" {
+				return latest, &effs[i]
+			}
+		}
+		t.Fatalf("the properties read has no power-state in %d rows", len(effs))
+		return nil, nil
+	}
+
+	ts := time.Now().UTC().Add(-time.Minute).Truncate(time.Microsecond)
+	land("lost-1", ts)
+	if latest, cv := read(); latest.ObservedAt == nil || !latest.ObservedAt.Equal(ts) || cv.ObservedAt == nil || !cv.ObservedAt.Equal(ts) {
+		t.Fatalf("before the crash: observed %v and %v, want %v", latest.ObservedAt, cv.ObservedAt, ts)
+	}
+
+	if _, err := f.conn.Exec(ctx, `truncate property_observed`); err != nil {
+		t.Fatal(err)
+	}
+	latest, cv := read()
+	if latest.ObservedAt != nil || cv.ObservedAt != nil {
+		t.Errorf("after the crash: observed %v and %v, want none until the next poll", latest.ObservedAt, cv.ObservedAt)
+	}
+	if !latest.TS.Equal(ts) || cv.Reconciliation == nil || string(cv.Reconciliation.Is) != `"on"` {
+		t.Errorf("after the crash: changed at %v (%+v), want on, changed at %v", latest.TS, cv.Reconciliation, ts)
+	}
+
+	next := ts.Add(30 * time.Second)
+	land("lost-2", next)
+	latest, cv = read()
+	if latest.ObservedAt == nil || !latest.ObservedAt.Equal(next) || cv.ObservedAt == nil || !cv.ObservedAt.Equal(next) {
+		t.Errorf("after the next poll: observed %v and %v, want %v", latest.ObservedAt, cv.ObservedAt, next)
+	}
+	if !latest.TS.Equal(ts) {
+		t.Errorf("after the next poll: changed at %v, want still %v (no new sample row)", latest.TS, ts)
 	}
 }
