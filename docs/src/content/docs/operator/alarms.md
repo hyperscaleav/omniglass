@@ -4,41 +4,6 @@ description: "An alarm's life on a component (raise, acknowledge, snooze, clear)
 sidebar:
   label: Alarms and health
   order: 4
-  badge:
-    text: Partial
-    variant: note
-walkthroughs:
-  - id: find-a-cleared-alarm
-screenshots:
-  - id: alarm-troubleshoot
-    path: /web/systems/hq-auditorium-1
-    alt: "The Hall's DSP blade (the headquarters' auditorium), its detail page in a side panel: the Why strip holds the high alarm the reachability rule raised, Reachability lost, with Acknowledge, Snooze, the bot button that asks omnibot to troubleshoot it and its timeline, then what it is, the systems it serves and collection."
-    # The Hall is degraded on its DSP's high alarm; the alarm's component
-    # opens the DSP's blade, whose Why row carries the troubleshoot button.
-    steps:
-      - action: click
-        selector: "[data-testid=alarm-strip] button:has-text('hq-auditorium-1-dsp-1')"
-      - action: wait
-        selector: "aside[data-blade] [data-testid=leaf-alarms] button[aria-label*='with omnibot']"
-    # The blade's since line and alarm ages, its collection
-    # ages, and behind it the system's since line and its alarm strip, all
-    # count from the capture's own clock.
-    mask:
-      - "[data-testid=since-line] >> xpath=ancestor::div[1]"
-      - "[data-testid=alarm-strip]"
-      - "[data-testid=leaf-alarms]"
-      - "aside[data-blade] [data-testid=leaf-collection]"
-  - id: alarm-queue
-    path: /web/alarms?state=active
-    alt: "The Alarms page: the fleet's active alarms, worst first, one row each with its component, system, location, when it was raised and whether it is acknowledged or snoozed, and the Acknowledge, Snooze and omnibot buttons on each row."
-    steps:
-      - action: wait
-        selector: "[data-testid=alarm-queue] tbody tr td:nth-child(5)"
-    # The raised column counts from the capture's own clock, and the count line
-    # follows from the seed's alarms.
-    mask:
-      - "[data-testid=alarm-queue] td:nth-child(5)"
-      - "[data-testid=alarm-queue] td:nth-child(6)"
 ---
 
 An **alarm** says what is wrong with one component. **Health** is what that means for the systems the
@@ -134,6 +99,12 @@ omniglass component alarm snooze display-1 <alarm-id> --duration 1h
 omniglass component alarm unsnooze display-1 <alarm-id>
 ```
 
+Over the CLI or the API a snooze takes any duration from `1m` to `7d`, run from now; longer is refused
+(a 422), since that is a maintenance window or a paused rule. It may be set from any row of the alarm,
+a cleared one included (silencing one that has just cleared is the usual case for a flapping alarm), and
+is not ended by a clear. Snoozing again replaces the deadline; unsnoozing an alarm that is not snoozed
+changes nothing and is not an error.
+
 ### Reading an alarm's timeline
 
 The **clock** button on an alarm row (in the **Why** strip at the top of a component's or a system's
@@ -208,6 +179,8 @@ reading **consequence of switch-1** (a link to the switch). Nothing is lost: eac
 alarm with its own timeline, acknowledgement and snooze. What the dependency changes is who is told: a
 consequence's raise is never sent on its own, so the switch pages once, and its timeline shows its
 notification as **held back** (suppression by design: written, never sent, because it is a consequential alarm).
+A consequence whose root is not on the page (filtered out, or past the rows loaded) lists after every
+root, naming its root as far as you may see it.
 
 Deal with the parent first. When the switch's alarm clears, a consequence whose device came back with it
 closes quietly. One still failing once its rule's own sustain has run since the switch came back is
@@ -327,11 +300,10 @@ Once, in order, on a real system:
    degraded, with the edge at the moment the alarm went up rather than the moment you opened this page.
    That is the whole point: come back in three weeks and the answer is still exact.
 
-:::design[Target design, tracked in #1344 and #1345]
-An alarm runs a flow: remediate, wait, check again, and escalate only if the fix did not hold (#1344).
-Alarms sharing an owner, a tag or a correlation roll up by location into one dispatch (#1345).
-:::
-
 An alarm storm behind one dead switch already pages once: the alarms of everything that depends on the
 switch are its consequences, grouped under it and written suppressed
 ([a parent's outage explains its dependents' alarms](/architecture/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)).
+
+## Limits today
+
+- **No remediation flow or rollup.** An alarm notifies through its action rules but does not run a flow (remediate, wait, check again, escalate), and alarms sharing an owner, a tag or a correlation are not rolled up by location into one dispatch (a consequence of an upstream outage has its notification suppressed, not merged). Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344) and [#1345](https://github.com/hyperscaleav/omniglass/issues/1345).

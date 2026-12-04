@@ -21,7 +21,7 @@ refs: [2086, 2029, 2038, 2030, 2102, 2103, 2104]
     component, system or location), and it is an **input** to health, reaching it only through
     the alarm the `reachability-lost` rule raises. One word for both would put "the endpoint's
     health is down" beside "the component's health is degraded", two scales under one name, and
-    undo the distinction [ADR-0050](/architecture/decisions/#adr-0050-health-is-a-recorded-transition-computed-from-the-alarm-capability-role-chain)
+    undo the distinction [ADR-0050](/architecture/decisions/adr-0050/)
     drew between them (a device is down, a room has an outage). The reach section, the
     reachability panel and the `endpoint-reachable` key already say reachability.
   - **A command's settlement verdict is its settlement.** The field is already `settlement`
@@ -75,7 +75,7 @@ refs: [2086, 2029, 2038, 2030, 2102, 2103, 2104]
   word in the health model; the operator's own phrasing is "the room's health is degraded", the
   page is Health, the routes end in `/health`, the stored property is `og.health`, the console's
   badge, history and panel are `HealthBadge`, `HealthHistory` and Health history
-  ([ADR-2038](/architecture/decisions/#adr-2038-a-rule-fires-an-alarm-raises-incident-is-the-itsms)),
+  ([ADR-2038](/architecture/decisions/adr-2038/)),
   and the outline already names the field `health`. Every surface already says health for the
   concept and verdict only for its value, so the rename removes a word rather than adding one.
   Counted case-insensitive at the outpost sweep's head (lines, keyword-classified by sense, so
@@ -89,6 +89,6 @@ refs: [2086, 2029, 2038, 2030, 2102, 2103, 2104]
   API: storage 528, the outpost 297 (mostly reach), health 79, collection 115, vocab 24.
   Considered and rejected for the health value: **status** (it collides with a decision's,
   the board's, HTTP's, a command's and an alarm's status), **state** (too generic, and desired
-  state is [ADR-2037](/architecture/decisions/#adr-2037-desired-device-state-is-a-declared-value-override-is-the-catalogs)'s),
+  state is [ADR-2037](/architecture/decisions/adr-2037/)'s),
   **condition** (retired by ADR-2038). For reach, **health** (above) and **status** (the same
   collision) were rejected in favor of the word its section already uses.

@@ -11,7 +11,7 @@ summary: "A label rule reads its entity's PLACEMENT (a component's location labe
 - **Decision (placement is in the data map):** A component's label rule reads `LocationLabel` (the
   label of the location it sits at) and `SystemTypeLabel` (the label of its primary system's type); a
   system's reads `LocationLabel`. This **reverses the narrowing in
-  [ADR-0098](#adr-0098-a-label-rule-reads-what-an-entity-is-never-where-it-sits)**, whose title is now
+  [ADR-0098](/architecture/decisions/adr-0098/)**, whose title is now
   false of the code and is left standing as the record of what was believed. The worked example is
   `{{.SystemTypeLabel}} {{.LocationLabel}} {{.TypeName}}` rendering `Boardroom 204B Display`.
 - **The keys are flat, never dotted,** because the map is a closed `map[string]string` and that

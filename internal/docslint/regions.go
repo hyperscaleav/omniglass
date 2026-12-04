@@ -6,12 +6,11 @@ import (
 )
 
 // Region is a contiguous run of lines that is either inside a `:::design`
-// container (Fenced, markers included) or outside every one. The fence is the
-// machine-readable boundary between built fact and target design (#434): the
-// vocabulary lint runs over every region because future design must still use
-// current nouns, while the existence lints (routes, permissions, tables,
-// commands; #429) run only over unfenced regions, where prose claims to
-// describe something that exists.
+// container (Fenced, markers included) or outside every one. The fence once set
+// target design apart from built fact (#434); the docs now describe only what
+// is built (ADR-3115), so the built-only lint fails any fenced region, and the
+// existence lints (routes, permissions, tables, commands; #429), which skip
+// fenced regions, read the whole of every page.
 type Region struct {
 	Fenced    bool
 	StartLine int // 1-indexed line of the region's first line

@@ -6,7 +6,7 @@ description: "Use when a scheduled session wakes to be Omniglass's synthetic use
 # The synthetic user's day
 
 A scheduled Routine fires a fresh session; this skill is everything it does. The program and
-its contract are [synthetic user](../../../docs/src/content/docs/contributing/synthetic-user.md).
+its contract are [synthetic user](references/synthetic-user.md).
 Every decision that needs no judgment is made by `web/e2e/explorer.mjs` (pure logic in
 `explorerlib.mjs`, tested); spend tokens only where judgment is the point.
 

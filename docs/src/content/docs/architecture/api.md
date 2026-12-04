@@ -3,9 +3,6 @@ title: API
 description: "How the API is built: Huma operations that generate the OpenAPI document and every client, AIP-style resources and :verb methods, one error shape, and a permission stamped on every route."
 sidebar:
   order: 50
-  badge:
-    text: Partial
-    variant: note
 ---
 
 The API is the one way into Omniglass. The console, the CLI, the [MCP server](#also-an-mcp-surface),
@@ -24,22 +21,20 @@ An operation is a Go struct registered with [Huma](https://huma.rocks/) on a chi
 client (`web/src/api/api.gen.ts`), the cobra CLI (`internal/cli`), the MCP tool catalog
 (`internal/mcp`), and the reference pages. The live server and the spec dump register through the one
 function, so the routed surface and the document cannot disagree, and CI fails a PR whose generated
-files are stale. The doctrine and the generator table are [API first](/contributing/api-first/).
+files are stale. The doctrine and the generator table are [API first](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/api-first.md).
 
 A running server also serves its own document at `/api/v1/openapi.json` and `/api/v1/openapi.yaml`,
 so a client can discover the contract of the version it is talking to.
 
 ## Shape: resources and `:verb` methods
 
-Paths are derivable, not special-cased
-([ADR-0060](/architecture/decisions/#adr-0060-a-resource-is-one-kebab-case-noun-nesting-means-ownership)):
+Paths are derivable, not special-cased:
 
 - **A resource is one plural kebab-case noun**, and nesting means ownership: `/components/{name}/alarms`
   are a component's alarms. Each catalog is its own collection (`/metric-types`, `/event-types`).
 - **Standard methods** are `POST` to create, `GET` to read, `PATCH` to update part of a row, `DELETE`
   to remove. There is no upsert.
-- **Removal has one verb per kind**
-  ([ADR-2916](/architecture/decisions/#adr-2916-one-removal-vocabulary-delete-soft-or-hard-undelete-and-purge-declared-on-every-route)).
+- **Removal has one verb per kind.**
   `DELETE` is soft where the row is kept (an alarm clear, an instance end, a property clear's
   tombstone, a user's archive) and hard where it is not; `:undelete` brings a soft-deleted resource
   back; `:purge` removes one permanently, and exists only beside a soft `DELETE`. A custom verb never
@@ -57,11 +52,10 @@ Paths are derivable, not special-cased
 - **A rename and a move are their own verbs**, never `PATCH` fields. `:rename` breaks every reference
   someone stored outside Omniglass, and `:move` changes what scope a row falls under, so each is an act
   a grant can withhold on its own
-  ([ADR-0088](/architecture/decisions/#adr-0088-a-placement-change-is-an-authorization-act-so-a-move-is-its-own-verb)).
+  ([ADR-0088](/architecture/decisions/adr-0088/)).
   A component's, system's, location's or user group's `:rename` takes `validate_only`, as the batch
   creates do: it runs every check the rename runs and writes nothing, so a form checks a typed name in
-  the rename's own permission and scopes. The collection's `:checkName` serves a create form only
-  ([ADR-3008](/architecture/decisions/#adr-3008-a-checkname-advisory-resolves-its-reference-within-read)).
+  the rename's own permission and scopes. The collection's `:checkName` serves a create form only.
 - **`/auth/me` is the self-service family**: it resolves its target from the session, never a path
   id, so it needs no permission beyond being signed in. Its admin counterparts on `/users/{id}` do.
 
@@ -70,10 +64,9 @@ Paths are derivable, not special-cased
 A row with a name carries two handles: a uuid `id`, which every foreign key stores, and a renameable
 `name`, which an operator reads and types. A create takes the name, the database mints the uuid, and
 every write returns it, so a client that must never drift stores the uuid
-([ADR-0076](/architecture/decisions/#adr-0076-a-renameable-human-typed-identifier-stays-in-the-url-and-the-write-returns-the-uuid)).
+([ADR-0076](/architecture/decisions/adr-0076/)).
 
-Wherever a uuid is accepted, so is the name
-([ADR-1133](/architecture/decisions/#adr-1133-every-operator-resource-answers-to-its-name-and-an-endpoint-is-its-component-and-its-name)):
+Wherever a uuid is accepted, so is the name:
 
 | Resource | Accepts beside the uuid | Example |
 |---|---|---|
@@ -85,8 +78,7 @@ Wherever a uuid is accepted, so is the name
 | user | a username or a machine user's name | `alice` |
 
 The slash in an endpoint, secret or variable reference is one path segment, so a URL percent-encodes
-it; the generated CLI does that for you. A dotted address is a positional lookup resolved by structure
-([ADR-0089](/architecture/decisions/#adr-0089-a-uuid-is-the-address-a-dotted-path-is-a-positional-lookup)).
+it; the generated CLI does that for you. A dotted address is a positional lookup resolved by structure.
 
 **Scope decides before ambiguity does.** A name is matched only against the rows the caller may read,
 so a row out of scope never makes an in-scope name ambiguous, and an absent row and a hidden one give
@@ -102,8 +94,7 @@ Rows without a name stay uuid-only: an alarm, an audit row, a grant, a session o
 Every catalog route that names a row (metric, property, event and command types, component, system
 and location types, severity levels, notification types, event, action and calc rules, vendors,
 products, drivers and standards; secret types and roles are listed whole and have no item route)
-addresses it as exactly two path segments, `/<collection>/{namespace}/{key}`
-([ADR-0318](/architecture/decisions/#adr-0318-every-catalog-key-is-a-namespace-and-a-key)): `builtin` for
+addresses it as exactly two path segments, `/<collection>/{namespace}/{key}`: `builtin` for
 the platform's shipped rows, `local` for the operator's. So `GET /metric-types/{namespace}/{name}`
 answers `builtin/rtt` and `local/rtt` each with its own row, even where the operator's `rtt` shadows the
 shipped one, and a child route reads each key in its own namespace:
@@ -137,23 +128,15 @@ which.
 ## Lists: filter, order, page
 
 Every list runs through the scoped gateway, so it never returns a row outside the caller's visible
-set, and any count is over visible rows only. Lists take their own typed filters today (a severity, a
+set, and any count is over visible rows only. Lists take their own typed filters (a severity, a
 location subtree, `include_cleared`). Those that can grow without bound page: `GET /alarms` with an
 opaque `page_token` and `next_page_token`, and `GET /audit-log` backward with `before` and `limit`, and `GET /components` by `limit` with the same opaque `page_token` and `next_page_token`.
-
-:::design[The AIP list parameters and the read mask, tracked in #522 and #1011]
-Every list takes `filter`, `order_by`, `page_size` and `page_token`, and every read takes a `fields`
-mask. Pages are cursors, never offsets, so a concurrent insert neither skips nor repeats a row. The
-`filter` is one [Omniglass expression](/architecture/expressions/) over the resource's fields, and every
-field any of the three names resolves through the gateway's allow-list, with values bound as
-parameters, so none of them can inject SQL.
-:::
 
 ## Writes: the update mask
 
 A `PATCH` writes the fields its body populated and leaves the rest alone. To clear a field that has no
 empty value of its own (an integer, a list, a nullable object), the body names it in `update_mask`,
-AIP-134 exactly ([ADR-0091](/architecture/decisions/#adr-0091-an-update_mask-says-which-fields-a-patch-writes)):
+AIP-134 exactly:
 
 - **No mask**: the implied mask, the fields the body populated.
 - **A mask**: exactly the named fields change, so one the body leaves empty is cleared.
@@ -164,13 +147,13 @@ The mask rides in the body, top-level names only, resolved by one primitive (`in
 A nullable string keeps the older three-state convention instead: omitted leaves it, `""` clears it, a
 value sets it. A nullable object always clears through the mask, since `{}` is a value and a decoded
 `null` looks like an omitted key
-([ADR-0106](/architecture/decisions/#adr-0106-a-location-type-is-platform-owned-and-a-nullable-object-clears-under-the-mask)).
+([ADR-0106](/architecture/decisions/adr-0106/)).
 
 ## Errors: one problem+json shape
 
 Every error is RFC 9457 `application/problem+json` in Huma's stock shape: `title`, `status`, `detail`,
 and for validation an `errors` array of `{location, message, value}`
-([ADR-0068](/architecture/decisions/#adr-0068-the-api-error-model-is-the-stock-rfc-9457-shape)).
+([ADR-0068](/architecture/decisions/adr-0068/)).
 
 | Status | Meaning |
 |---|---|
@@ -197,7 +180,7 @@ Each operation declares its permission at registration, and the stamp lands in t
 `x-omniglass-permission`. A route whose write lands on the install-wide tier carries a second,
 `x-omniglass-platform-permission`; one whose second check depends on the body (a component create that
 names a system also writes a membership) carries `x-omniglass-conditional-permission`
-([ADR-0107](/architecture/decisions/#adr-0107-a-create-that-writes-a-membership-costs-what-the-membership-route-costs)).
+([ADR-0107](/architecture/decisions/adr-0107/)).
 So the document is a machine-readable map of the authorization contract, and the set of stamps is the
 [permission universe](/architecture/identity-access/#the-permission-universe-published-per-route) the
 Roles page shows.
@@ -215,16 +198,6 @@ it. A caller that would rather wait passes `wait` and a `wait_timeout` of at mos
 answered with the row as it stands when it settles or the wait runs out
 ([commands](/architecture/commands/)).
 
-:::design[Idempotency keys, optimistic concurrency, and one handle for every long operation, tracked in #522]
-- **`Idempotency-Key`** on a `POST` or a state-changing custom method: a retry with the same key
-  returns the original success rather than doing it twice. Only a success is remembered, and a replay
-  runs authorization again first, so a revoked grant is never bypassed by a replay.
-- **Optimistic concurrency**: a conditional update carries the row's version, and a write against a
-  stale one is a 409 rather than a silent last writer wins.
-- **Every long operation returns a handle** the way a command does, so a reconcile or a rotation is
-  followed the same way.
-:::
-
 ## Reads shaped for a surface
 
 A typed `GET` answers "what is this row". A few reads answer "what does this screen need" instead,
@@ -238,7 +211,7 @@ question) goes through a [view binding](/architecture/views/) instead: `POST /vi
 and `GET /views:watch` for the live tail, the one scoped read of the sample store.
 
 The same stream is how the console stays current without polling
-([ADR-2731](/architecture/decisions/#adr-2731-the-console-follows-state-over-its-one-live-stream-and-polling-is-guarded-out)):
+([ADR-2731](/architecture/decisions/adr-2731/)):
 beside its bindings a watch names `topics` (`system:<ref>`, `component:<ref>`), and a `changed` event
 says a write moved one. A notice is an invalidation, not the data: the client refetches the route it
 already reads, so authorization, redaction and the answer's shape stay on that route. Each topic
@@ -259,7 +232,7 @@ each system beneath it; each carries the recorded transitions in its range. The 
 the rows served beside it and no read writes anything, so a report can never disagree with its own
 evidence. Raising or clearing an alarm recomputes health in the same transaction as the write
 ([health](/architecture/health/),
-[ADR-0050](/architecture/decisions/#adr-0050-health-is-a-recorded-transition-computed-from-the-alarm-capability-role-chain)).
+[ADR-0050](/architecture/decisions/adr-0050/)).
 
 ## Versioning and evolution
 
@@ -269,8 +242,7 @@ route that cannot be additive is a breaking change, called out in its release no
 
 ## Also an MCP surface
 
-The same document generates the MCP server, one more client over the same routes
-([ADR-1162](/architecture/decisions/#adr-1162-the-mcp-server-is-a-generated-client-of-the-operations-stamped-for-it-run-as-the-callers-token)).
+The same document generates the MCP server, one more client over the same routes.
 An operation becomes a tool when its registration carries the `x-omniglass-mcp` stamp; `cmd/mcpgen`
 turns every stamped operation into one, listed in the [MCP tools reference](/reference/mcp/). It is a
 chosen catalog, not one tool per route, and never a hand-kept list.
@@ -283,18 +255,15 @@ idempotent) so a client can hold a write for its person's confirmation, and its 
 install's [agent policy](/developer/agents/#what-an-agent-may-do) may refuse outright.
 
 The catalog is **credential-blind**
-([ADR-2025](/architecture/decisions/#adr-2025-the-mcp-catalog-is-credential-blind-and-reads-the-fleets-alarms-in-one-call)):
+([ADR-2025](/architecture/decisions/adr-2025/)):
 an operation whose request or answer carries a credential in plaintext is stamped
 `x-omniglass-plaintext`, and the generator never makes a tool of it. Beside the tools the server serves
 embedded **skills** as MCP prompts, workflows such as triaging an alarm, listed in the
 [MCP skills reference](/reference/mcp/skills/)
-([ADR-2026](/architecture/decisions/#adr-2026-the-mcp-server-serves-embedded-skills-as-prompts)). How
+([ADR-2026](/architecture/decisions/adr-2026/)). How
 an agent signs in and what it may do: [connect an agent](/developer/agents/) and [AI](/architecture/ai/).
 
-:::design[The fleet query tool over the binding, tracked in #2050]
-An agent's fleet query tool, and the analytics skill over it, call the view binding with no read path
-of their own. Today the binding's generated tool, `run-views`, is the only way in.
-:::
+An agent reaches the view binding through its generated tool, `run-views`, beside the per-resource list tools; there is no dedicated fleet query tool.
 
 ## The outpost path is the NATS contract
 
@@ -302,3 +271,9 @@ An outpost calls the API once, to claim its enrollment (`POST /outposts:claim`),
 where to reach the bus. Everything after that, telemetry up and commands down, rides NATS subjects on
 JetStream, typed and versioned like this document: see [messaging](/architecture/messaging/) and
 [outposts](/architecture/outposts/).
+
+## Limits today
+
+- **No generic list parameters.** Lists take their own typed filters and only a few page (alarms, the audit log, components). There is no common `filter`, `order_by` or `page_size`, and no `fields` read mask. Tracked in [#522](https://github.com/hyperscaleav/omniglass/issues/522) and [#1011](https://github.com/hyperscaleav/omniglass/issues/1011).
+- **No idempotency or optimistic concurrency.** A `POST` has no `Idempotency-Key`, so a retry can repeat the act, and a conditional update carries no version, so concurrent writers last-write-win. A long operation returns a handle only where it is a command. Tracked in [#522](https://github.com/hyperscaleav/omniglass/issues/522).
+- **No fleet query tool.** An agent reads the view binding through its generated `run-views` tool and the per-resource list tools, with no dedicated fleet query tool or analytics skill over the binding. Tracked in [#2050](https://github.com/hyperscaleav/omniglass/issues/2050).

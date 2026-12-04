@@ -1,11 +1,11 @@
 ---
 title: "The system role: capability-gated staffing and the resolved capability set"
 date: 2026-07-21
-status: "Superseded by [ADR-0087](#adr-0087-capability-gated-staffing-retires-an-alarm-impairs-its-component-not-a-named-capability)"
+status: "Superseded by [ADR-0087](/architecture/decisions/adr-0087/)"
 summary: "A **`system_role`** is a slot a system needs filled (a table microphone, a main display), declared on a **standard** (inherited live by every conforming system) or on one **system** (ad-hoc) over the same exclusive arc `property_value` uses, requiring a **conjunctive** `role_capability` set and carrying a **`quorum`**. A component's capabilities become a **resolved set** (`EffectiveCapabilities` = its product's, plus its own `component_capability` `present=true` rows, minus its `present=false` ones), because `product` is optional and a strict guard over a product-only fact would lock a productless component out of every role. `AssignRole` **refuses (422) and names the missing capabilities**, joining the location placement constraint as a refusal on modeled grounds that names the parties. **Quorum** ships here (staffing is visible without health); **impact** and the SLI rollup land in PR8. Supersedes the `system_template_member` role-requirement design. PR7 of the estate-model shift"
 ---
 
-- **Date:** 2026-07-21 | **Status:** Superseded by [ADR-0087](#adr-0087-capability-gated-staffing-retires-an-alarm-impairs-its-component-not-a-named-capability) | **Pages:** [core entities](/architecture/core-entities/),
+- **Date:** 2026-07-21 | **Status:** Superseded by [ADR-0087](/architecture/decisions/adr-0087/) | **Pages:** [core entities](/architecture/core-entities/),
   [API](/architecture/api/), [glossary](/reference/glossary/), [templates](/architecture/templates/),
   [health](/architecture/health/),
   [Standards](/admin/standards/), [Work with an entity](/operator/entities/)
@@ -20,7 +20,7 @@ summary: "A **`system_role`** is a slot a system needs filled (a table microphon
   DISTINCT would let duplicates through the NULL arm). A role carries a **`quorum`**: how many components
   should fill it, at least one, because a role no component need fill is not a role.
 
-  **2. `role_capability` is conjunctive.** A role requires a set of [`capability`](#adr-0044-the-component-classification-catalogs)
+  **2. `role_capability` is conjunctive.** A role requires a set of [`capability`](/architecture/decisions/adr-0044/)
   rows, and a component must provide **every** one of them. Requiring nothing admits anything, which is the
   honest reading of an empty requirement, not a special case.
 
@@ -55,12 +55,12 @@ summary: "A **`system_role`** is a slot a system needs filled (a table microphon
   caller's scope first**, so an out-of-scope target is a non-disclosing **404**. The shipped `meeting-room`
   standard declares `room-mic` (microphone + speaker, quorum 2) and `main-display` (flat-panel-display, chosen
   so the shipped Samsung QM55 can actually fill it), **seeded if absent** on the
-  [operator-owned lane](#adr-0048-the-standard-blueprint-and-the-template-fork-seed-model), so an operator's
+  [operator-owned lane](/architecture/decisions/adr-0048/), so an operator's
   quorum retune survives a re-seed.
 - **Context:** The strict refusal was decided first: a role that names a requirement and then lets anything
   fill it is decoration. But a component's capabilities came **only from its product**, and `product` is
   deliberately **optional** on a component
-  ([ADR-0047](#adr-0047-the-fields-fold-product_property-and-property_value)), so under a strict guard a
+  ([ADR-0047](/architecture/decisions/adr-0047/)), so under a strict guard a
   **productless component could have filled no role at all**. Three ways out, and only one of them keeps both
   halves: make product mandatory (reverses a call made one slice ago for good reasons), soften the guard to a
   warning (throws away the point of the model), or let a **component declare its own capabilities over its
@@ -85,8 +85,8 @@ summary: "A **`system_role`** is a slot a system needs filled (a table microphon
   commands do not), and records the assignment in **`role_assignment`**. Templates and their frozen BOM stay
   `Design`; the two models are reconciled when template pinning is built, and until then the built role model
   is the one on [core entities](/architecture/core-entities/). Also supersedes the reading, running through
-  [ADR-0044](#adr-0044-the-component-classification-catalogs) and
-  [ADR-0045](#adr-0045-the-product-catalog), that **a capability is a product-only fact**: a capability is now
+  [ADR-0044](/architecture/decisions/adr-0044/) and
+  [ADR-0045](/architecture/decisions/adr-0045/), that **a capability is a product-only fact**: a capability is now
   a fact about a **component**, which its product supplies a default for.
 - **Tracked under** epic [#266](https://github.com/hyperscaleav/omniglass/issues/266). This is **PR7** of the
   estate-model shift toward property / event / command plus vendor / product / driver / capability / standard /

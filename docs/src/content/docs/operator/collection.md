@@ -4,16 +4,6 @@ description: "Enrolling a collection outpost, adding a transport-named endpoint 
 sidebar:
   label: Outposts and reachability
   order: 8
-  badge:
-    text: Built
-    variant: success
-walkthroughs:
-  - id: set-up-monitoring
-  - id: fix-an-endpoint-in-place
-  - id: fix-a-rejected-session
-  - id: trust-a-changed-host-key
-  - id: fix-a-refused-probe
-  - id: test-an-endpoints-poll
 ---
 
 Collection is how the fleet learns whether a device is reachable and what it reports. An **edge
@@ -162,6 +152,9 @@ sections fold under a one-line summary.
   name of the secret it authenticates with), edited in place and checked against the driver, with
   no re-attach. The transport (and so the name) is fixed at creation.
 - With `endpoint:delete`, deleting an endpoint removes it and **cascades its derived task**.
+- Deleting an endpoint also clears, at once, the alarms on the values only it observed, each
+  recording that its endpoint was deleted; a value another endpoint still observes keeps its alarm,
+  judged by that endpoint ([alarms](/operator/alarms/)).
 
 Setting up monitoring on a component nothing collects from yet is both faces in turn: the SNMP
 driver for what the component reports, then a probe for reachability, each placed on an outpost, with
@@ -444,7 +437,7 @@ The **Events** lane marks the typed **events**: discrete things that *happened* 
 that a component published natively, its driver mapped from what it read, or a rule derived.
 Clicking a marker lists the events it stands for, each with its **time**, the **event type** it is
 typed by, and its **message**. The **Logs** lane marks the component's raw **log lines** (the
-ingest lane, [ADR-0066](/architecture/decisions/#adr-0066-logs-are-a-raw-ingest-lane-not-events)):
+ingest lane, [ADR-0066](/architecture/decisions/adr-0066/)):
 untyped text a rule may later derive events from, what its driver read as a log line and what its
 listeners left unclaimed ([an emit lands on any lane](/architecture/collection/#an-emit-lands-on-any-lane)),
 each marker coloured by its worst **severity** (one of RFC 5424's eight levels). The lane reads the

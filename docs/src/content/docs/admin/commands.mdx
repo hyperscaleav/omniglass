@@ -3,9 +3,6 @@ title: Commands
 description: "The Commands catalog and the invocations behind it: the canonical names for what a component can be told, the two-armed target and settle window each carries, and the recorded status an issued command earns."
 sidebar:
   order: 14
-  badge:
-    text: Built
-    variant: success
 ---
 
 import SeededSet from '../../../components/SeededSet.astro';
@@ -53,8 +50,7 @@ visible to every reader; the write gates decide who may change it.
   a legitimate answer there, and the field says what it
   does before you commit to it (the command is judged at the moment it is issued, settling only
   if the target already reports what it was told, and failing if it does not); it is an answer
-  you give rather than one the form gives for you
-  ([ADR-0108](/architecture/decisions/#adr-0108-settlement-reads-one-clock-and-a-zero-window-is-a-statement-of-intent)).
+  you give rather than one the form gives for you.
   A **fire-and-forget** type has nothing for a window to judge, so leave the field blank: the type
   records a window of 0 and nothing ever consults it. Its outpost's execution report decides it
   instead, within a ten minute delivery window. That is `reboot`'s shape.

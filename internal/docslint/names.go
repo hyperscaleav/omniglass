@@ -1,7 +1,6 @@
 package docslint
 
 import (
-	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -57,18 +56,16 @@ var (
 )
 
 // exampleNameAllowed lists files exempt from this lint: historical records where
-// an illegal name was the vocabulary at the time it was written. The log pages'
-// entries are their own files now (#1095), exempt the same way.
+// an illegal name was the vocabulary at the time it was written. The decision
+// log's entries are their own files (#1095, #3118), exempted by isFragmentFile;
+// none other is listed today.
 //
 // The generated CLI reference is deliberately NOT here, unlike in
 // vocabularyAllowed. An illegal name in it is a real defect with a real fix (the
 // Huma `doc:` tag it renders from), not a historical artifact, and the whole
 // argument of the audit is that the generated artifacts are the ones worth
 // trusting.
-var exampleNameAllowed = map[string]bool{
-	filepath.Join("architecture", "decisions.md"): true,
-	filepath.Join("architecture", "build-log.md"): true,
-}
+var exampleNameAllowed = map[string]bool{}
 
 // isNamePlaceholder reports whether v is a stand-in rather than a name. A
 // documented example is full of them, and every one would otherwise be a false

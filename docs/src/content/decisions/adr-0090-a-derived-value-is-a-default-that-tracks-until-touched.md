@@ -52,18 +52,18 @@ summary: "A derivable value fills at create, tracks live while the platform hold
   (`web/src/lib/entities.ts`) already ran clauses 2 and 3 client-side for a catalog entity, deriving a
   slug from a display name live and freezing it on first edit, before this decision gave the
   server-side pattern a name. The product classification floor
-  ([ADR-0086](#adr-0086-the-product-classification-floor-and-the-kind-split)) is the contrapositive's
+  ([ADR-0086](/architecture/decisions/adr-0086/)) is the contrapositive's
   own evidence: a silent schema default on `product.kind` let a mislabeled cloud service read as
   correct forever, exactly the failure clause 1's explicit fill and clause 3's no-silent-default guard
   against, which is why `kind` is required at create rather than defaulted. A system's own
   `location_id` (`internal/storage/systems.go`) is a live counterexample to clause 2, worth naming
   because a reader could otherwise assume every platform-computable field tracks live: it is authored
-  at create and changed only through `:move` ([ADR-0088](#adr-0088-a-placement-change-is-an-authorization-act-so-a-move-is-its-own-verb)),
+  at create and changed only through `:move` ([ADR-0088](/architecture/decisions/adr-0088/)),
   never derived from `system_member` rows, so clause 2's live tracking is confirmed here as a per-field
   policy choice this decision's own build makes differently for a system's placement and a component's
   name, not a mandate every derived field must take. The boot-seed reconcile-and-delete carve-out
   (`choice_alternate`,
-  [ADR-0087](#adr-0087-capability-gated-staffing-retires-an-alarm-impairs-its-component-not-a-named-capability),
+  [ADR-0087](/architecture/decisions/adr-0087/),
   [storage](/architecture/storage/#migrations-three-buckets-kept-separate)) is a related but distinct
   pattern, about which seeded rows a reboot may remove rather than who holds the pen on an
   operator-facing value; it is cross-referenced here, not restated.

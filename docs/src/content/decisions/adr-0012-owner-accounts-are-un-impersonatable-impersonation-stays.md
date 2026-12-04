@@ -22,7 +22,7 @@ summary: "Owner accounts are un-impersonatable by anyone; impersonate stays swep
   role-name branching. Scope intersection (a scoped admin acting-as within its own subtree by intersecting two
   scope Sets per row) was dropped as complexity for a narrow case; the tier model plus all-scope-only act-as is
   simpler and safe. The impersonated-vs-direct distinction an operator needs in the audit trail is already
-  recorded by `audit_log.real_actor_principal_id` ([ADR-0010](#adr-0010-impersonation-is-a-session-not-a-credential-guarded-by-capability-cover));
+  recorded by `audit_log.real_actor_principal_id` ([ADR-0010](/architecture/decisions/adr-0010/));
   surfacing it is a later auth-event audit slice.
-- **Refines:** [ADR-0010](#adr-0010-impersonation-is-a-session-not-a-credential-guarded-by-capability-cover).
+- **Refines:** [ADR-0010](/architecture/decisions/adr-0010/).
 - **Closes the gap:** issue [#106](https://github.com/hyperscaleav/omniglass/issues/106); closes [#101](https://github.com/hyperscaleav/omniglass/issues/101) as dropped.

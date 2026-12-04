@@ -1,0 +1,4 @@
+screenshots:
+  - id: users
+    path: /web/users
+    alt: "The Users directory: each user with its avatar, kind badge, and grant count, plus New user and Show archived."

@@ -3,9 +3,6 @@ title: Expressions
 description: "How expressions are built: one sandboxed engine on Expr, declared per site with its bindings, builtins and budget, and a registry of diagnostics that explain a mistake where it is."
 sidebar:
   order: 43
-  badge:
-    text: Partial
-    variant: note
 ---
 
 import ExpressionSites from '../../../components/ExpressionSites.astro';
@@ -59,7 +56,7 @@ failed compile included.
 ## Safety
 
 Expressions are **sandboxed**: no I/O, no network, no unbounded loops, bounded execution
-([ADR-0146](/architecture/decisions/#adr-0146-expressions-run-on-pinned-expr-with-an-allowlist-and-per-site-budgets-and-rule-criteria-are-expressions)).
+([ADR-0146](/architecture/decisions/adr-0146/)).
 
 - **An allowlist of builtins.** Every Expr builtin is off, and each site declares the builtins it admits.
   A builtin is admitted only once vetted: its cost linear in what the run is charged for, its output no
@@ -149,42 +146,14 @@ hold it to:
 
 ## Not every input is an expression
 
-No driver evaluates an expression today. A [driver spec](/architecture/collection/#drivers-the-declarative-menu)
+No driver evaluates an expression. A [driver spec](/architecture/collection/#drivers-the-declarative-menu)
 locates and transforms values with declared selectors and a `cast`, `scale` or enum `map`, and its
 configuration values are typed **inputs** supplied at attach, a secret input a reference resolved under
 the caller's own secret scope. So an operator's value is always data the interpreter reads, never text
 it runs.
 
-:::design[Driver transforms, guards and Omniglass functions, tracked in #1331]
-A driver emit gains an expression **transform** (`raw / 100.0`, `int(groups[1])`) beyond the built
-`cast`, `scale` and `map`, and a driver function gains a **guard** (a false guard skips the poll or the
-step it gates). On top of Expr ride **Omniglass functions** that binary and raw-TCP protocols need: frame
-`encode` and `decode`, and hex, ascii and base64 helpers, each vetted into the sites that need it. A
-driver site binds `$var:<name>` (a variable through the cascade), `$prop.<key>` (a property, readable for
-branching), `$event` (a listener's payload) and the extractor's own inputs (`raw`, `groups`, `outpost`,
-`item`). Configuration values stay data in the environment, never spliced into text, and a secret field
-rendered into a request is masked at interpolation and never surfaces in a log or an error. The engine is
-not pluggable: one dialect everyone authors in.
-:::
+## Limits today
 
-:::design[The remaining sites, tracked in #1023]
-| Site | What it evaluates |
-|---|---|
-| rule `scope` | which components or instances a rule applies to, beside the built type-and-id selector |
-| views and lists `filter` | the predicate a structured query composes |
-| dynamic group membership | which entities a group holds, recomputed |
-| calc `filter`, `worst`, `time_in_state` | per-input filters, a fold by a property's declared order, and the windowed time in a state that service levels need |
-:::
-
-:::design[Unit conversion and divergence, tracked in #2609]
-**`convert(value, "<unit>")`** lets an operator write against a unit other than the key's canonical one:
-`convert(value, "fahrenheit") > 100` reads in Fahrenheit while storage stays in canonical Celsius. The
-source unit is inferred from the bound key, the target must be a registered unit of the same family (a
-compile error otherwise), and the transform comes from the
-[unit catalog](/architecture/properties/#units-one-canonical-unit-per-metric).
-
-**`disagree(A, B)`** compares two provenances or sources of one key, one operator for drift from a
-declared value, a reconcile conflict and cross-source disagreement: divergence, the universal anomaly
-signal. It reads both sides as inputs and never writes back into either, which keeps the pipeline
-acyclic.
-:::
+- **No expressions in drivers.** A driver emit transforms with `cast`, `scale` and enum `map` only, and a driver function has no guard, so a driver cannot compute a value (`raw / 100.0`) or skip a step on a condition. Binary and raw-TCP protocols have no frame `encode` or `decode` helpers. Tracked in [#1331](https://github.com/hyperscaleav/omniglass/issues/1331).
+- **Few expression sites.** Rule `scope`, views and lists `filter`, dynamic group membership and calc `filter`, `worst` and `time_in_state` are not expression sites, so an operator cannot write those as expressions. Tracked in [#1023](https://github.com/hyperscaleav/omniglass/issues/1023).
+- **No unit conversion or divergence.** An expression reads a key in its canonical unit only (no `convert`), and there is no `disagree` for comparing two sources of one key. Tracked in [#2609](https://github.com/hyperscaleav/omniglass/issues/2609).

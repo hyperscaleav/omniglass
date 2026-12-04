@@ -24,7 +24,7 @@ var (
 
 // docsSitePrefixes are site sections, not API routes; a code span holding one
 // is a docs link, and firing on it would make every cross-reference illegal.
-var docsSitePrefixes = []string{"/architecture", "/guides", "/contributing", "/reference", "/llms"}
+var docsSitePrefixes = []string{"/architecture", "/guides", "/reference", "/llms"}
 
 // normalizeRoutePath maps a documented path onto the spec's shape: the server
 // prefix goes, every placeholder collapses to {} (the name is prose, the arity
@@ -84,7 +84,7 @@ func checkRoute(method, path string, routes map[string]map[string]bool) []string
 		methods, ok = protocolRoutes[norm]
 	}
 	if !ok {
-		return []string{"route " + path + " is not in the OpenAPI document: the route is design (fence it) or the mention drifted"}
+		return []string{"route " + path + " is not in the OpenAPI document: the route is not built (its plan lives in an issue) or the mention drifted"}
 	}
 	if method != "" && !methods[strings.ToLower(method)] {
 		return []string{"route " + path + " exists but has no " + method + " operation"}

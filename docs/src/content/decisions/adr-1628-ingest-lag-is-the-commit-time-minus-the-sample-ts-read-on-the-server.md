@@ -32,7 +32,7 @@ refs: [1628, 1094, 1625, 1627, 419, 1517, 1577, 1630, 1641, 1659]
      `bus-request-failure-count`, and a new `sweep-count` per sweep for `sweep-failure-count`. The
      worklist outcomes are their own denominator (every outcome but `served` over the sum).
      Amended (#1659): `bus-telemetry-drop-count` is retired; the server hop's drops read as its
-     `delivery-loss-ratio` per item kind, items rather than batches, [ADR-1659](/architecture/decisions/#adr-1659-a-hop-writes-its-delivery-in-out-and-loss-ratio-per-kind-every-window).
+     `delivery-loss-ratio` per item kind, items rather than batches, [ADR-1659](/architecture/decisions/adr-1659/).
   5. **A fourth drop reason, `malformed`.** The spec named `refused`, `metadata` and `max-deliver`. A
      batch that will never land as sent (undecodable, an API push with no usable owner, a node batch
      naming an owner or a top-level task) was terminated silently too, so it counts as `malformed`

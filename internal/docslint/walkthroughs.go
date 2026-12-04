@@ -12,8 +12,10 @@ import (
 )
 
 // The walkthrough lint (#926). A docs page declares the walkthroughs it embeds
-// in `walkthroughs` frontmatter and embeds each with `::walkthrough{#id}`, the
-// way it declares and embeds screenshots. Four things must hold, all
+// in its sidecar (docs/src/content/shots/<page path>.yaml, a top-level
+// `walkthroughs` list; a page's frontmatter carries none, see scanBuiltOnly) and
+// embeds each with `::walkthrough{#id}`, the way it declares and embeds
+// screenshots. Four things must hold, all
 // deterministic, so they run in `go test` rather than waiting for a recording:
 //
 //   - a declared id has its script, web/e2e/walkthroughs/<id>.yaml;
@@ -41,23 +43,29 @@ var (
 	walkthroughAssetDir  = filepath.Join("docs", "public", "walkthroughs")
 )
 
-// pageWalkthroughIDs returns the ids under the page's `walkthroughs`
-// frontmatter, in order.
-func pageWalkthroughIDs(content string) ([]string, error) {
-	end := frontmatterEnd(content)
-	if end < 0 {
-		return nil, nil
-	}
-	var fm struct {
+// shotRecipeDir is the repo-relative directory of the sidecars: one yaml file
+// per page that declares screenshots or walkthroughs.
+var shotRecipeDir = filepath.Join("docs", "src", "content", "shots")
+
+// sidecarRel is the sidecar of the docs page at rel (relative to DocsRoot),
+// relative to the repo root: the page's path with its extension made .yaml.
+func sidecarRel(rel string) string {
+	return filepath.Join(shotRecipeDir, strings.TrimSuffix(rel, filepath.Ext(rel))+".yaml")
+}
+
+// pageWalkthroughIDs returns the ids under the sidecar's `walkthroughs` list,
+// in order. An empty sidecar (the page has none) declares nothing.
+func pageWalkthroughIDs(sidecar string) ([]string, error) {
+	var recipes struct {
 		Walkthroughs []struct {
 			ID string `yaml:"id"`
 		} `yaml:"walkthroughs"`
 	}
-	if err := yaml.Unmarshal([]byte(content[4:end-len("\n---")]), &fm); err != nil {
+	if err := yaml.Unmarshal([]byte(sidecar), &recipes); err != nil {
 		return nil, err
 	}
-	ids := make([]string, 0, len(fm.Walkthroughs))
-	for _, w := range fm.Walkthroughs {
+	ids := make([]string, 0, len(recipes.Walkthroughs))
+	for _, w := range recipes.Walkthroughs {
 		ids = append(ids, w.ID)
 	}
 	return ids, nil
@@ -127,16 +135,14 @@ func directiveLines(content, name string) map[string]int {
 	return found
 }
 
-// scanWalkthroughPage checks one page: every declared id has a script and a
-// directive, every directive a declaration. It returns the declared ids for
+// scanWalkthroughPage checks one page, given its sidecar's text ("" when it has
+// none): every declared id has a script and a directive, every directive a declaration. It returns the declared ids for
 // the asset check.
-func scanWalkthroughPage(content string, scripts map[string]bool) ([]string, []Finding) {
+func scanWalkthroughPage(content, sidecar string, scripts map[string]bool) ([]string, []Finding) {
 	var findings []Finding
-	declared, err := pageWalkthroughIDs(content)
+	declared, err := pageWalkthroughIDs(sidecar)
 	if err != nil {
-		if strings.Contains(content, "\nwalkthroughs:") {
-			findings = append(findings, Finding{Line: 1, Text: "the frontmatter declaring walkthroughs does not parse: " + err.Error()})
-		}
+		findings = append(findings, Finding{Line: 1, Text: "the sidecar declaring walkthroughs does not parse: " + err.Error()})
 		return nil, findings
 	}
 	directives := directiveLines(content, "walkthrough")
@@ -161,7 +167,7 @@ func scanWalkthroughPage(content string, scripts map[string]bool) ([]string, []F
 		case id == "":
 			findings = append(findings, Finding{Line: directives[id], Text: "::walkthrough has no id (write ::walkthrough{#some-id})"})
 		case !isDeclared[id]:
-			findings = append(findings, Finding{Line: directives[id], Text: "::walkthrough{#" + id + "} has no walkthroughs frontmatter entry on this page"})
+			findings = append(findings, Finding{Line: directives[id], Text: "::walkthrough{#" + id + "} has no walkthroughs entry in this page's sidecar"})
 		}
 	}
 	return declared, findings
@@ -293,7 +299,7 @@ func scanWalkthroughAssets(dir, scriptDir string, declared map[string]string) []
 	for _, e := range entries {
 		if _, ok := declared[e.Name()]; !ok {
 			findings = append(findings, Finding{File: filepath.ToSlash(walkthroughAssetDir), Line: 1,
-				Text: filepath.ToSlash(filepath.Join(walkthroughAssetDir, e.Name())) + " is declared by no page's walkthroughs frontmatter (an orphan copy)"})
+				Text: filepath.ToSlash(filepath.Join(walkthroughAssetDir, e.Name())) + " is declared by no page's walkthroughs sidecar (an orphan copy)"})
 		}
 	}
 	return findings
@@ -314,7 +320,11 @@ func ScanWalkthroughs() ([]Finding, error) {
 	var findings []Finding
 	declared := map[string]string{}
 	err = walkDocs(func(rel, content string) error {
-		ids, page := scanWalkthroughPage(content, scripts)
+		var sidecar string
+		if b, err := os.ReadFile(filepath.Join(repoRoot, sidecarRel(rel))); err == nil {
+			sidecar = string(b)
+		}
+		ids, page := scanWalkthroughPage(content, sidecar, scripts)
 		for _, f := range page {
 			f.File = rel
 			findings = append(findings, f)

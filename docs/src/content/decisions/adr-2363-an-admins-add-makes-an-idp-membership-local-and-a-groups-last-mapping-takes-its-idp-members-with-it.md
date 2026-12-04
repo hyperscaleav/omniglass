@@ -7,7 +7,7 @@ refs: [2363, 2361]
 ---
 
 - **Date:** 2026-11-23 | **Status:** Accepted | **Pages:** [roles, groups, and grants](/admin/access/#identity-provider-groups), [identity and access](/architecture/identity-access/#credentials)
-- **Decision:** (#2363, refining [ADR-2361](#adr-2361-single-sign-on-links-a-person-to-an-identity-provider-subject-never-by-email)
+- **Decision:** (#2363, refining [ADR-2361](/architecture/decisions/adr-2361/)
   points 4 and 9 where they are silent.)
   1. **One row per group and user.** `user_group_member` keeps its `(group_id, user_id)` key and gains
      `source` and `issuer`. An admin's add of a member the provider brought turns the row `local`,

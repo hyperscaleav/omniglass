@@ -7,7 +7,7 @@ refs: [1527, 1275, 1276, 420]
 ---
 
 - **Date:** 2026-11-06 | **Status:** Accepted | **Pages:** [storage](/architecture/storage/)
-- **Decision:** (#1527, amending [ADR-1275](#adr-1275-the-metric-lane-is-narrow-rows-on-a-series-dimension-partitioned-by-month) points 2, 5 and 6.)
+- **Decision:** (#1527, amending [ADR-1275](/architecture/decisions/adr-1275/) points 2, 5 and 6.)
   1. **A day, not a month.** `metric` is range partitioned by UTC calendar day on `ts`, each
      partition named `metric_pYYYYMMDD`. Its three indexes, the series dimension and
      `metric_declared` (a plain table) are unchanged.
@@ -25,7 +25,7 @@ refs: [1527, 1275, 1276, 420]
      miss (SQLSTATE 23514 naming no constraint) is still made and retried, never refused.
   4. **Retention by the day.** A day is dropped whole (detached `CONCURRENTLY`, then dropped) once
      it lies wholly before the lane's window and the trend's compacted mark
-     ([ADR-1276](#adr-1276-hourly-trends-close-an-hour-a-day-after-it-ends-and-hold-back-the-prune)),
+     ([ADR-1276](/architecture/decisions/adr-1276/)),
      unless it holds a sample of a type whose own `retention_days` window still reaches into it. A
      held day stays, and the chunked prune keeps each window exact inside it. Where ADR-1275 held
      every month back to the longest type window installed, a day is held only by a series that

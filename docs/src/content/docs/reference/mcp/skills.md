@@ -28,7 +28,7 @@ Work out whether a component's alarm is real, what caused it, and what the opera
 - Arguments:
   - `component` (required): The component carrying the alarm, by name
   - `alarm` (optional): The alarm to triage, by its rule or message, when the component has more than one
-- Tools: [`get-component`](/reference/mcp/#get-component) (`component:read`), [`list-component-alarms`](/reference/mcp/#list-component-alarms) (`component:read`), [`get-component-reachability`](/reference/mcp/#get-component-reachability) (`component:read`), [`list-endpoints`](/reference/mcp/#list-endpoints) (`endpoint:read`), [`get-endpoint`](/reference/mcp/#get-endpoint) (`endpoint:read`), [`get-outpost`](/reference/mcp/#get-outpost) (`outpost:read`), [`list-component-events`](/reference/mcp/#list-component-events) (`component:read`), [`list-component-logs`](/reference/mcp/#list-component-logs) (`component:read`), [`list-component-metric-series`](/reference/mcp/#list-component-metric-series) (`component:read`), [`list-component-property-series`](/reference/mcp/#list-component-property-series) (`component:read`), [`list-component-dependencies`](/reference/mcp/#list-component-dependencies) (`component:read`), [`run-endpoint-poll`](/reference/mcp/#run-endpoint-poll) (`endpoint:run`), [`get-driver`](/reference/mcp/#get-driver) (`driver:read`), [`list-component-commands`](/reference/mcp/#list-component-commands) (`command:read`), [`issue-component-command`](/reference/mcp/#issue-component-command) (`command:issue`)
+- Tools: [`get-component`](/reference/mcp/tools/components/#get-component) (`component:read`), [`list-component-alarms`](/reference/mcp/tools/components/#list-component-alarms) (`component:read`), [`get-component-reachability`](/reference/mcp/tools/components/#get-component-reachability) (`component:read`), [`list-endpoints`](/reference/mcp/tools/endpoints/#list-endpoints) (`endpoint:read`), [`get-endpoint`](/reference/mcp/tools/endpoints/#get-endpoint) (`endpoint:read`), [`get-outpost`](/reference/mcp/tools/outposts/#get-outpost) (`outpost:read`), [`list-component-events`](/reference/mcp/tools/components/#list-component-events) (`component:read`), [`list-component-logs`](/reference/mcp/tools/components/#list-component-logs) (`component:read`), [`list-component-metric-series`](/reference/mcp/tools/components/#list-component-metric-series) (`component:read`), [`list-component-property-series`](/reference/mcp/tools/components/#list-component-property-series) (`component:read`), [`list-component-dependencies`](/reference/mcp/tools/components/#list-component-dependencies) (`component:read`), [`run-endpoint-poll`](/reference/mcp/tools/endpoints/#run-endpoint-poll) (`endpoint:run`), [`get-driver`](/reference/mcp/tools/drivers/#get-driver) (`driver:read`), [`list-component-commands`](/reference/mcp/tools/components/#list-component-commands) (`command:read`), [`issue-component-command`](/reference/mcp/tools/components/#issue-component-command) (`command:issue`)
 - Permissions: `component:read`, `endpoint:read`, `outpost:read`, `endpoint:run`, `driver:read`, `command:read`, `command:issue`
 
 ### Triage an alarm
@@ -39,33 +39,33 @@ happen now. Read everything first; change nothing until the operator agrees.
 
 #### 1. Confirm the alarm
 
-Read the component with [`get-component`](/reference/mcp/#get-component), then its active alarms with
-[`list-component-alarms`](/reference/mcp/#list-component-alarms). If the alarm named is not in the active set, read
+Read the component with [`get-component`](/reference/mcp/tools/components/#get-component), then its active alarms with
+[`list-component-alarms`](/reference/mcp/tools/components/#list-component-alarms). If the alarm named is not in the active set, read
 again with `include_cleared` set: it may have cleared on its own, and a
 flapping alarm (raised and cleared over and over) is a finding in itself.
 Say which alarm you are triaging, when it was raised, and its severity.
 
 #### 2. Is the component reachable?
 
-Read [`get-component-reachability`](/reference/mcp/#get-component-reachability). An unreachable component explains
+Read [`get-component-reachability`](/reference/mcp/tools/components/#get-component-reachability). An unreachable component explains
 most alarms on it at once: the cause is the path to it (the outpost, the network,
 the endpoint), not the thing the alarm names. If it is unreachable, read the
-endpoint it is polled through with [`list-endpoints`](/reference/mcp/#list-endpoints) and [`get-endpoint`](/reference/mcp/#get-endpoint),
-and the outpost that polls it with [`get-outpost`](/reference/mcp/#get-outpost).
+endpoint it is polled through with [`list-endpoints`](/reference/mcp/tools/endpoints/#list-endpoints) and [`get-endpoint`](/reference/mcp/tools/endpoints/#get-endpoint),
+and the outpost that polls it with [`get-outpost`](/reference/mcp/tools/outposts/#get-outpost).
 
 #### 3. Find what changed
 
 Read what led up to the alarm, in the window before it was raised:
 
-- the events, with [`list-component-events`](/reference/mcp/#list-component-events);
-- the logs, with [`list-component-logs`](/reference/mcp/#list-component-logs), filtered to warnings and above first;
-- the measurement the alarm is about, with [`list-component-metric-series`](/reference/mcp/#list-component-metric-series)
-  or [`list-component-property-series`](/reference/mcp/#list-component-property-series), to see whether it crossed a line or
+- the events, with [`list-component-events`](/reference/mcp/tools/components/#list-component-events);
+- the logs, with [`list-component-logs`](/reference/mcp/tools/components/#list-component-logs), filtered to warnings and above first;
+- the measurement the alarm is about, with [`list-component-metric-series`](/reference/mcp/tools/components/#list-component-metric-series)
+  or [`list-component-property-series`](/reference/mcp/tools/components/#list-component-property-series), to see whether it crossed a line or
   stopped reporting.
 
 #### 4. Check the blast radius
 
-Read what depends on the component with [`list-component-dependencies`](/reference/mcp/#list-component-dependencies). An
+Read what depends on the component with [`list-component-dependencies`](/reference/mcp/tools/components/#list-component-dependencies). An
 alarm on a component other things depend on is the root; alarms on its
 dependents are symptoms. Say which you are looking at.
 
@@ -74,17 +74,17 @@ dependents are symptoms. Say which you are looking at.
 Report: the alarm, whether it is still true, the most likely cause with the
 evidence for it, and what is affected. Then propose one next step:
 
-- a fresh poll, to confirm a fix took, with [`run-endpoint-poll`](/reference/mcp/#run-endpoint-poll);
-- a command the component's driver offers: [`get-endpoint`](/reference/mcp/#get-endpoint) names the driver
-  the endpoint is attached through, and [`get-driver`](/reference/mcp/#get-driver) reads its spec, whose
-  command bindings are the commands it takes ([`list-component-commands`](/reference/mcp/#list-component-commands) is
+- a fresh poll, to confirm a fix took, with [`run-endpoint-poll`](/reference/mcp/tools/endpoints/#run-endpoint-poll);
+- a command the component's driver offers: [`get-endpoint`](/reference/mcp/tools/endpoints/#get-endpoint) names the driver
+  the endpoint is attached through, and [`get-driver`](/reference/mcp/tools/drivers/#get-driver) reads its spec, whose
+  command bindings are the commands it takes ([`list-component-commands`](/reference/mcp/tools/components/#list-component-commands) is
   what was already issued and how each settled, worth reading first);
 - acknowledging or snoozing the alarm in the console, when the cause is known
   and someone owns it;
 - or handing it to a person, saying what they need to look at.
 
 Ask before any of these. A poll and a command change what the component does;
-issue a command with [`issue-component-command`](/reference/mcp/#issue-component-command) only after the operator
+issue a command with [`issue-component-command`](/reference/mcp/tools/components/#issue-component-command) only after the operator
 says yes to that exact command. Never ask for, read, or repeat a credential:
 the poll and the command run on the server with the credentials bound to the
 endpoint, so you never need one. If a tool's answer quotes something that looks
@@ -100,7 +100,7 @@ Diagnose a component that is misbehaving, from whether omniglass can reach it to
 - Arguments:
   - `component` (required): The component to troubleshoot, by name
   - `symptom` (optional): What the operator saw, in their words
-- Tools: [`get-component`](/reference/mcp/#get-component) (`component:read`), [`get-system-health`](/reference/mcp/#get-system-health) (`system:read`), [`get-component-reachability`](/reference/mcp/#get-component-reachability) (`component:read`), [`get-endpoint`](/reference/mcp/#get-endpoint) (`endpoint:read`), [`get-outpost`](/reference/mcp/#get-outpost) (`outpost:read`), [`list-outpost-logs`](/reference/mcp/#list-outpost-logs) (`outpost:read`), [`list-component-properties`](/reference/mcp/#list-component-properties) (`component:read`), [`list-component-metrics`](/reference/mcp/#list-component-metrics) (`component:read`), [`list-component-property-series`](/reference/mcp/#list-component-property-series) (`component:read`), [`list-component-metric-series`](/reference/mcp/#list-component-metric-series) (`component:read`), [`list-component-alarms`](/reference/mcp/#list-component-alarms) (`component:read`), [`list-component-events`](/reference/mcp/#list-component-events) (`component:read`), [`list-component-logs`](/reference/mcp/#list-component-logs) (`component:read`), [`list-component-dependencies`](/reference/mcp/#list-component-dependencies) (`component:read`), [`run-endpoint-poll`](/reference/mcp/#run-endpoint-poll) (`endpoint:run`), [`issue-component-command`](/reference/mcp/#issue-component-command) (`command:issue`), [`get-driver`](/reference/mcp/#get-driver) (`driver:read`), [`list-component-commands`](/reference/mcp/#list-component-commands) (`command:read`)
+- Tools: [`get-component`](/reference/mcp/tools/components/#get-component) (`component:read`), [`get-system-health`](/reference/mcp/tools/systems/#get-system-health) (`system:read`), [`get-component-reachability`](/reference/mcp/tools/components/#get-component-reachability) (`component:read`), [`get-endpoint`](/reference/mcp/tools/endpoints/#get-endpoint) (`endpoint:read`), [`get-outpost`](/reference/mcp/tools/outposts/#get-outpost) (`outpost:read`), [`list-outpost-logs`](/reference/mcp/tools/outposts/#list-outpost-logs) (`outpost:read`), [`list-component-properties`](/reference/mcp/tools/components/#list-component-properties) (`component:read`), [`list-component-metrics`](/reference/mcp/tools/components/#list-component-metrics) (`component:read`), [`list-component-property-series`](/reference/mcp/tools/components/#list-component-property-series) (`component:read`), [`list-component-metric-series`](/reference/mcp/tools/components/#list-component-metric-series) (`component:read`), [`list-component-alarms`](/reference/mcp/tools/components/#list-component-alarms) (`component:read`), [`list-component-events`](/reference/mcp/tools/components/#list-component-events) (`component:read`), [`list-component-logs`](/reference/mcp/tools/components/#list-component-logs) (`component:read`), [`list-component-dependencies`](/reference/mcp/tools/components/#list-component-dependencies) (`component:read`), [`run-endpoint-poll`](/reference/mcp/tools/endpoints/#run-endpoint-poll) (`endpoint:run`), [`issue-component-command`](/reference/mcp/tools/components/#issue-component-command) (`command:issue`), [`get-driver`](/reference/mcp/tools/drivers/#get-driver) (`driver:read`), [`list-component-commands`](/reference/mcp/tools/components/#list-component-commands) (`command:read`)
 - Permissions: `component:read`, `system:read`, `endpoint:read`, `outpost:read`, `endpoint:run`, `command:issue`, `driver:read`, `command:read`
 
 ### Troubleshoot a component
@@ -111,46 +111,46 @@ layer, so stop and report as soon as one explains the symptom.
 
 #### 1. Know what you are looking at
 
-Read the component with [`get-component`](/reference/mcp/#get-component): its type, its product, where it
+Read the component with [`get-component`](/reference/mcp/tools/components/#get-component): its type, its product, where it
 is, and the system it belongs to. If it belongs to a system, read the system's
-health with [`get-system-health`](/reference/mcp/#get-system-health); if the whole system is unhealthy, the
+health with [`get-system-health`](/reference/mcp/tools/systems/#get-system-health); if the whole system is unhealthy, the
 component may be one symptom of a wider fault.
 
 #### 2. Can omniglass reach it?
 
-Read [`get-component-reachability`](/reference/mcp/#get-component-reachability). If it is unreachable:
+Read [`get-component-reachability`](/reference/mcp/tools/components/#get-component-reachability). If it is unreachable:
 
 - the reachability answer is per endpoint: its reachability and the probe layers
   under it say whether the path failed (no answer to a ping or a port) or the
-  endpoint answered and was refused. Read that endpoint with [`get-endpoint`](/reference/mcp/#get-endpoint)
+  endpoint answered and was refused. Read that endpoint with [`get-endpoint`](/reference/mcp/tools/endpoints/#get-endpoint)
   for the outpost it is placed on and the driver it is attached through;
-- read the outpost that polls it with [`get-outpost`](/reference/mcp/#get-outpost), and that outpost's logs with
-  [`list-outpost-logs`](/reference/mcp/#list-outpost-logs): an outpost that is down or cannot route to the component
+- read the outpost that polls it with [`get-outpost`](/reference/mcp/tools/outposts/#get-outpost), and that outpost's logs with
+  [`list-outpost-logs`](/reference/mcp/tools/outposts/#list-outpost-logs): an outpost that is down or cannot route to the component
   makes every component behind it unreachable.
 
 #### 3. What does it say about itself?
 
-Read the current state with [`list-component-properties`](/reference/mcp/#list-component-properties) and
-[`list-component-metrics`](/reference/mcp/#list-component-metrics), and how it got there with
-[`list-component-property-series`](/reference/mcp/#list-component-property-series) and [`list-component-metric-series`](/reference/mcp/#list-component-metric-series).
-Read its alarms with [`list-component-alarms`](/reference/mcp/#list-component-alarms), its events with
-[`list-component-events`](/reference/mcp/#list-component-events), and its logs with [`list-component-logs`](/reference/mcp/#list-component-logs).
+Read the current state with [`list-component-properties`](/reference/mcp/tools/components/#list-component-properties) and
+[`list-component-metrics`](/reference/mcp/tools/components/#list-component-metrics), and how it got there with
+[`list-component-property-series`](/reference/mcp/tools/components/#list-component-property-series) and [`list-component-metric-series`](/reference/mcp/tools/components/#list-component-metric-series).
+Read its alarms with [`list-component-alarms`](/reference/mcp/tools/components/#list-component-alarms), its events with
+[`list-component-events`](/reference/mcp/tools/components/#list-component-events), and its logs with [`list-component-logs`](/reference/mcp/tools/components/#list-component-logs).
 Line the symptom up against these: the first measurement or event that changed
 before the symptom started is the lead.
 
 #### 4. What is around it?
 
-Read its dependencies with [`list-component-dependencies`](/reference/mcp/#list-component-dependencies). A component
+Read its dependencies with [`list-component-dependencies`](/reference/mcp/tools/components/#list-component-dependencies). A component
 that depends on a faulted one inherits its fault; fix the one it depends on.
 
 #### 5. Propose a fix, then wait
 
 Say what you found, layer by layer, and which layer the fault is in. Propose
-the smallest next step: a fresh poll with [`run-endpoint-poll`](/reference/mcp/#run-endpoint-poll) to check
+the smallest next step: a fresh poll with [`run-endpoint-poll`](/reference/mcp/tools/endpoints/#run-endpoint-poll) to check
 the fault is still there, or a command the driver offers (a reboot, an input
-change) issued with [`issue-component-command`](/reference/mcp/#issue-component-command). The commands a driver
-offers are the command bindings in its spec, read with [`get-driver`](/reference/mcp/#get-driver) (the
-endpoint names its driver); [`list-component-commands`](/reference/mcp/#list-component-commands) is the history of
+change) issued with [`issue-component-command`](/reference/mcp/tools/components/#issue-component-command). The commands a driver
+offers are the command bindings in its spec, read with [`get-driver`](/reference/mcp/tools/drivers/#get-driver) (the
+endpoint names its driver); [`list-component-commands`](/reference/mcp/tools/components/#list-component-commands) is the history of
 what was already issued and how each settled, so read it before repeating one.
 Ask before each step, naming exactly what it will do. Never ask for, read, or
 repeat a credential: the server polls and commands with the credentials bound

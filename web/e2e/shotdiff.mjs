@@ -5,7 +5,7 @@ import { PNG } from 'pngjs';
 // shipped default tolerance is ZERO. The old 0.5% ceiling existed to absorb
 // dev-seed jitter (v7 uuids, now-relative timestamps) leaking into rendered
 // pixels; those regions are masked at capture instead (each page's
-// `screenshots` frontmatter, painted as constant-color boxes in the PNG), so a
+// `screenshots` sidecar recipe, painted as constant-color boxes in the PNG), so a
 // nonzero diff is a real UI change by construction and the gate that used to
 // pass a renamed label (0.033%, #398) or a collapsed rail (0.13%, #623) now
 // fails on a single unmasked pixel. DOCS_SHOTS_MAX_RATIO stays as an escape

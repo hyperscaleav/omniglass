@@ -4,38 +4,6 @@ description: "Read the alarms you are told about in your inbox, and subscribe yo
 sidebar:
   label: Your inbox
   order: 6
-  badge:
-    text: Built
-    variant: success
-screenshots:
-  - id: notifications-inbox
-    path: /web/inbox
-    alt: "The inbox: the lab's silent outpost's Outpost silent alarm, told to the admins and through your Fleet alarms subscription, then the DSP's Reachability lost and the Response slow of the signage display and the Hall's amplifier, each with its subject, the component, the raised chip and the rule or subscription it came through, with Unread only and Mark all read above them."
-    # The capture waits for the dev user's inbox to hold the silent outpost's two
-    # entries and the training scene's three raises beside its healed alarm
-    # (capture.sh), so the page is the same populated one every time. Two regions of each entry move with the capture's clock and are masked, nothing
-    # else is (#2292): the message text (it quotes the raise time) and the meta
-    # line (the entry's relative age changes the width of the chips that follow
-    # it), each a box the layout pins. The title, the strip with the counts, the
-    # buttons, the entry's subject and its unread dot stay in the baseline, so a
-    # change to the inbox page's layout or labels fails the gate.
-    mask:
-      - "[data-testid=inbox-entry-text]"
-      - "[data-testid=inbox-entry-meta]"
-  - id: notifications-inbox-empty
-    path: /web/inbox
-    # The fleet viewer, signed in by the capture (capture.sh): no action rule tells them
-    # about the platform's alarms, so their inbox is genuinely empty, the same page every
-    # capture. Nothing on it moves, so nothing is masked: the empty state's text and its
-    # Subscribe to alarms button are gated, where the populated shot above gates the list (#2292).
-    as: viewer
-    alt: "The inbox of a person nothing has been told to: Your inbox is empty, what reaches it (a group notification or your own subscription), and the Subscribe to alarms button."
-  - id: notifications-subscribe
-    path: /web/profile/subscriptions
-    steps:
-      - action: click
-        selector: "button:has-text('New subscription')"
-    alt: "A new alarm subscription: its label, the transitions it fires on, the when it judges with the facts it may name, the channels it tells you on, and the test against your own recent alarms."
 ---
 
 Omniglass tells people about alarms in two ways, and both end up in the same place: **your inbox**.
@@ -102,6 +70,7 @@ omniglass auth me action-rule test my-boardroom --when 'severity_rank >= 50'
 component you can read at the moment it is raised or cleared, so it can never tell you about
 something your grants do not show you, even with a `when` of `true`. Subscribing takes
 `notification:subscribe`, which every viewer has unless an admin's custom role withholds it.
+A person owns at most 50 subscriptions.
 
 ## Opt out of a group page
 
@@ -114,4 +83,5 @@ omniglass action-rule optIn weekly-digest
 ```
 
 A rule that does not allow it refuses (an on-call page usually should not be opted out of), and a
-rule that names you directly still tells you.
+rule that names you directly still tells you. A rule allows it only when an admin says so (it is off by default), and
+an admin turning it off again withdraws every opt-out from that rule.

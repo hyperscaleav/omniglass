@@ -1,7 +1,7 @@
 // check-embeds fails the docs build when a generated-resource directive does not
 // resolve: every `::screenshot{#id}` must have a matching entry in its own page's
-// `screenshots` frontmatter, every `::walkthrough{#id}` one in its `walkthroughs`
-// frontmatter, and a directive with no id at all is equally broken. A declared
+// `screenshots` sidecar recipe, every `::walkthrough{#id}` one in its `walkthroughs`
+// sidecar recipe (src/content/shots/, see src/plugins/shot-recipes.mjs), and a directive with no id at all is equally broken. A declared
 // walkthrough also needs its copied manifest, public/walkthroughs/<id>/walkthrough.json,
 // because the embed renders from it (`make docs-walkthroughs`).
 //
@@ -10,7 +10,7 @@
 // is caught by the content loader, logged, and the page publishes empty with exit
 // zero, so the render-path check cannot gate. The remark plugins keep their
 // `file.fail` for the dev overlay; this script is what makes "a #id with no
-// frontmatter entry fails the build" true.
+// recipe entry fails the build" true.
 //
 // Scans source lines rather than the remark tree so .md and .mdx behave
 // identically. Only a leaf directive alone on its line embeds; a text
@@ -23,7 +23,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { scanDirectives } from './lib/embed-scan.mjs';
-import { contentRoot, declaredIds, walkPages } from './lib/frontmatter-ids.mjs';
+import { contentRoot, walkPages } from './lib/frontmatter-ids.mjs';
+import { declaredRecipeIds } from '../src/plugins/shot-recipes.mjs';
 
 const publicDir = fileURLToPath(new URL('../public', import.meta.url));
 
@@ -35,13 +36,13 @@ const embeds = [
 const failures = [];
 for (const path of walkPages()) {
   const lines = readFileSync(path, 'utf8').split('\n');
-  const declared = Object.fromEntries(embeds.map((e) => [e.name, declaredIds(lines, e.key)]));
+  const declared = Object.fromEntries(embeds.map((e) => [e.name, declaredRecipeIds(path, e.key)]));
   const page = relative(contentRoot, path);
   for (const { name, key } of embeds) {
     for (const { line, id } of scanDirectives(lines, name)) {
       if (!id) failures.push(`${page}:${line}: ::${name} has no id (write ::${name}{#some-id})`);
       else if (!declared[name].has(id)) {
-        failures.push(`${page}:${line}: ::${name}{#${id}} has no matching entry in this page's ${key} frontmatter`);
+        failures.push(`${page}:${line}: ::${name}{#${id}} has no matching entry in this page's ${key} sidecar (docs/src/content/shots/)`);
       }
     }
   }
@@ -57,7 +58,7 @@ for (const path of walkPages()) {
 
 if (failures.length > 0) {
   console.error(
-    `${failures.length} unresolved embed(s); each ::screenshot{#id} and ::walkthrough{#id} needs a frontmatter entry on its own page, and a walkthrough its copied manifest`,
+    `${failures.length} unresolved embed(s); each ::screenshot{#id} and ::walkthrough{#id} needs an entry in its own page's sidecar, and a walkthrough its copied manifest`,
   );
   for (const f of failures) console.error('  ' + f);
   process.exit(1);

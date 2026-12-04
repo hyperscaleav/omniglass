@@ -3,9 +3,6 @@ title: The API
 description: "Building against the Omniglass HTTP API: where its contract lives, how to call it, and the clients generated from it."
 sidebar:
   order: 1
-  badge:
-    text: Built
-    variant: success
 ---
 
 The API is the only way in. The console, the [CLI](/developer/cli/), the [MCP server](/developer/agents/)

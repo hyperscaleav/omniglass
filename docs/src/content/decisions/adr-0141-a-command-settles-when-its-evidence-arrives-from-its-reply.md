@@ -22,7 +22,7 @@ summary: "A command settles as soon as its evidence arrives: a matching observat
   un-instanced command not yet dispatched is judged on the endpoint queued to carry it, one no
   endpoint can carry on every live observed instance of its target, settled when any agrees, and a
   command no node has taken times out rather than failing on a reading
-  ([ADR-0456](#adr-0456-an-instance-names-which-value-of-one-key-on-one-owner-a-row-is-and-an-owner-level-read-reduces-across-every-instance)).
+  ([ADR-0456](/architecture/decisions/adr-0456/)).
 - **Context:** ADR-0063 held a command pending for its whole window and judged it only after,
   and the check ran only at issue and on reads. Run against the simulator (#888, #900), `set-input`
   to a panel actuated, the device switched, and the next poll saw it, yet the command stayed

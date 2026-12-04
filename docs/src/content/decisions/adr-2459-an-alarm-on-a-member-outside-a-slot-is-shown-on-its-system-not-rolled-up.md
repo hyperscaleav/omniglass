@@ -20,7 +20,7 @@ refs: [2459, 1002, 3021]
      components, the ones down and their alarms name only components the caller may read, as the
      members do; what is the same for everyone who may read the system is the verdict, the reason
      and each slot's counts, taken over every assigned component (the rule
-     [ADR-2487](/architecture/decisions/#adr-2487-a-locations-health-drill-down-names-only-the-systems-its-reader-can-open) sets for a
+     [ADR-2487](/architecture/decisions/adr-2487/) sets for a
      location's systems).
   2. **Not rolled up.** A system's health is still decided by its slots alone: an alarm on a member
      outside every slot moves nothing above the component, whatever its severity, exactly as the

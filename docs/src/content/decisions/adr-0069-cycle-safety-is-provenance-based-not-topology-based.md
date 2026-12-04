@@ -17,7 +17,7 @@ summary: "Cycle safety is provenance-based: consequence writes carry `provenance
   (`internal/storage/alarms.go`), and the rollup records the verdict transition as a
   calculated-provenance `state` row (`internal/storage/health.go`). That write is correct, it is the
   recorded-transition model of
-  [ADR-0050](#adr-0050-health-is-a-recorded-transition-computed-from-the-alarm-capability-role-chain);
+  [ADR-0050](/architecture/decisions/adr-0050/);
   the premise was too strong. The real invariant is lineage-based and survives future consequence
   writers (calculations, action side effects) that a topology rule would forbid.
 - **Supersedes** the terminal-upstream cycle-safety argument on

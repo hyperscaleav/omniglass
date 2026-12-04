@@ -17,9 +17,9 @@ It is two things at once, on purpose:
 > reached 1.0. Until it does, breaking changes can land in any release, at any time,
 > without notice.
 >
-> It is being rebuilt in the open, one vertical slice at a time, and the architecture is
-> published ahead of the code at
-> [docs.omniglass.hyperscaleav.com](https://docs.omniglass.hyperscaleav.com).
+> It is built in the open, one vertical slice at a time. The docs at
+> [docs.omniglass.hyperscaleav.com](https://docs.omniglass.hyperscaleav.com) describe what is
+> built today, and the plans live in the GitHub epics.
 
 ## Design principles
 

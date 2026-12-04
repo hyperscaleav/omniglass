@@ -57,7 +57,7 @@ name: agent-review
 # Never pull_request_target: fork PRs get no secrets and are not reviewed, so
 # code from outside the project never runs next to a token. Off until the repo
 # variable AGENT_CI_ENABLED is "true". The guide is
-# docs/contributing/agents-in-ci.md.
+# .claude/skills/contribute/references/agents-in-ci.md.
 
 on:
   pull_request:

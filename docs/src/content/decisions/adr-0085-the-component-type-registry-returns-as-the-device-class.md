@@ -1,7 +1,7 @@
 ---
 title: "The `component_type` registry returns as the device-class genus"
 date: 2026-08-07
-status: "Accepted; partially reverses [ADR-0047](#adr-0047-the-fields-fold-product_property-and-property_value)"
+status: "Accepted; partially reverses [ADR-0047](/architecture/decisions/adr-0047/)"
 summary: "The `component_type` registry returns as a nested taxonomy classifying the product, not the component: it carries the identity facts that span products (naming stem, display name, icon, abbrev, default tags), inheriting down the tree with override at any node"
 ---
 

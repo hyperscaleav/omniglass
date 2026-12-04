@@ -3,9 +3,6 @@ title: Cascade
 description: "How a value set once, high in the fleet, resolves onto every entity below it, and how the resolve view explains which binding won."
 sidebar:
   order: 6
-  badge:
-    text: Partial
-    variant: note
 ---
 
 The **cascade** lets an operator set a value once, high up, have it apply to everything below, shadow
@@ -28,7 +25,7 @@ band 3  component tree   chassis -> card                          (deepest wins,
 
 - **`platform` is a rung, not a floor.** It is an admin's decision for the whole install, written
   only with the install-wide `platform:<action>` permission on top of the resource's own
-  ([ADR-0057](/architecture/decisions/#adr-0057-the-cascades-least-specific-tier-is-platform-and-a-default-is-not-a-tier)).
+  ([ADR-0057](/architecture/decisions/adr-0057/)).
 - **There is no root location.** The location tree is a forest of tops, so a binding at one campus
   misses the next, and a top added next quarter starts uncovered. "Everything" is `platform`.
 - **Within a band, depth decides**: the nearest binding up the tree wins, weight-free.
@@ -55,13 +52,6 @@ What is resolved decides how bindings combine:
 - **Variables and secrets: scalar shadow.** One value per name; the most specific binding wins.
 - **Tags: union on key, shadow on value.** Keys accumulate down the chain; for each key the most
   specific binding's value wins ([tags](/architecture/tags/)).
-
-:::design[Rules on the cascade, additive with suppression, tracked in #10]
-Event and calc rules join the cascade with a third combinator, **additive accumulation with explicit
-suppression**: a component is governed by the union of rules bound at every rung, and a rung removes
-one by name with a suppression. A [group](/architecture/groups/) is how most such bindings would be
-placed.
-:::
 
 ## Bindings cascade; declarations do not
 
@@ -119,23 +109,8 @@ headquarters, a regional office and a branch office), and its training scene bin
 `environment` to `staging` at the regional office while the platform's `prod` covers the other two,
 so the rule is inspectable.
 
-:::design[Target design: the classifier bands, tracked in #1255 and #184]
-Classifier bands join the chain above the trees: a product's binding applies to every component of
-that product, a standard's to every conforming system, and the deployment still beats the classifier
-("Standard Huddle Room" polls codecs every 30 s, tighter than the codec product's 60 s). Ancestor
-entities contribute their instance bindings, never their classifiers. Property values resolve across
-owners this way in [#1255](https://github.com/hyperscaleav/omniglass/issues/1255); secrets and
-variables gain the bands in [#184](https://github.com/hyperscaleav/omniglass/issues/184).
-:::
+## Limits today
 
-::::design[Target design: groups placed by weight, tracked in #10]
-
-## Groups overlay the cascade, placed by weight
-
-A [group](/architecture/groups/) cuts across the trees by attribute or hand-picked set, and its
-weight is its specificity on the cascade's one scale. A high weight beats deployment (a fleet-wide
-firmware workaround), a low one loses to it (a policy floor a lab may override). The key becomes
-`(segment, depth, group_weight, creation_order)`, and the instance itself stays the ceiling. The
-resolve view then names a group and its weight as a winning source, and reports a fall-through to a
-declaration as its own provenance rather than as a shadowed entry.
-::::
+- **Rules do not cascade.** Event and calc rules are not bound on the cascade, so a rung cannot accumulate rules or suppress one by name. Tracked in [#10](https://github.com/hyperscaleav/omniglass/issues/10).
+- **No classifier bands.** A product's or a standard's binding does not apply to its components or conforming systems; the chain holds only the location, system, component and platform bands. Property values do not resolve across owners, and secrets and variables have no classifier bands. Tracked in [#1255](https://github.com/hyperscaleav/omniglass/issues/1255) and [#184](https://github.com/hyperscaleav/omniglass/issues/184).
+- **Groups do not overlay the cascade.** A group has no weight on the cascade, so a group cannot beat or lose to a deployment binding. Tracked in [#10](https://github.com/hyperscaleav/omniglass/issues/10).

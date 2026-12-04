@@ -1,12 +1,12 @@
 ---
 title: "Every operator resource answers to its name, and an endpoint is its component and its name"
 date: 2026-10-25
-status: "Accepted"
+status: "Folded into [API](/architecture/api/)"
 summary: "Every route that takes a uuid takes the resource's name too (#1133): an endpoint as <component>/<endpoint name> on the existing top-level /endpoints/{endpoint} (not a nested route, since a server-hosted endpoint has no component and a resource gets one canonical name), a secret or variable as <name> or <owner>/<name> with $platform for the install-wide tier, a file by filename, a principal group by name, a member or principal by username or service account name, and a grant's scope root by name or dotted address. Scope narrows the candidates before ambiguity is judged; a name no visible row answers to, or several do, is a 404 naming the reference and listing each visible match in a spelling that resolves. The uuid is tried first and every response still returns it. A docslint guard refuses a hard-coded uuid in the docs and the demos"
 refs: [1133]
 ---
 
-- **Date:** 2026-10-25 | **Status:** Accepted | **Pages:** [api](/architecture/api/),
+- **Date:** 2026-10-25 | **Status:** Folded into [API](/architecture/api/) | **Pages:** [api](/architecture/api/),
   [identity and access](/architecture/identity-access/), [groups](/architecture/groups/),
   [files](/architecture/files/), [glossary](/reference/glossary/),
   [API first](/contributing/api-first/), [CLI](/developer/cli/)
@@ -35,7 +35,7 @@ refs: [1133]
      carries it, and `<owner>/<name>` always does: the owner a location, system or component in any
      tree form, or `$platform` for the install-wide tier, which has no name of its own. The `$`
      sigil is the one the address grammar reserves for platform words
-     ([ADR-0089](#adr-0089-a-uuid-is-the-address-a-dotted-path-is-a-positional-lookup)), so it can
+     ([ADR-0089](/architecture/decisions/adr-0089/)), so it can
      never collide with a location named `platform`.
   3. **The rest of the operator surface.** A file answers to its filename where exactly one file the
      caller can see carries it, refusing with each candidate's uuid where several do (a filename is
@@ -69,13 +69,13 @@ refs: [1133]
   5. **The uuid is always first and always returned.** A uuid-shaped reference is used as the id
      before any name is tried, so an id never collides with a name, and every response body still
      carries the uuid
-     ([ADR-0076](#adr-0076-a-renameable-human-typed-identifier-stays-in-the-url-and-the-write-returns-the-uuid)).
+     ([ADR-0076](/architecture/decisions/adr-0076/)).
   6. **The docs and the demos type names.** `TestDocsCarryNoHardCodedUUIDs` (`internal/docslint`)
      fails a uuid in an address position on any docs page, excusing an id field a response returns,
      the generated CLI reference, the append-only log entries, and an explicit allowlist that is
      empty today; `TestDemoScriptsCarryNoHardCodedUUIDs` fails any uuid at all in a committed demo
      under `scripts/demo`, comments included, on the tape linter's own pattern
-     ([ADR-1132](#adr-1132-a-demo-is-one-concept-with-two-recorders-and-every-pr-demos-its-feature)), so whatever that linter
+     ([ADR-1132](/architecture/decisions/adr-1132/)), so whatever that linter
      refuses in typed text it refuses too. A path parameter's OpenAPI example renders in the generated CLI's examples, so the
      help teaches `omniglass endpoint retry 'boi.17c.415a.$comp.display-1/https'`, not `<id>`.
 - **Stated limits, recorded rather than hidden:**
