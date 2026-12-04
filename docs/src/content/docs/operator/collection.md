@@ -18,8 +18,8 @@ walkthroughs:
 
 Collection is how the fleet learns whether a device is reachable and what it reports. An **edge
 outpost** runs the probes, a component's **endpoint** is the API the outpost reaches for, the component's
-**Reachability** panel shows the reachability, and its **Events** and **Logs** panels show recent occurrences
-the outpost ships back. This page walks the console surfaces; the model behind them is
+**Reachability** panel shows the reachability, and the **Events** and **Logs** lanes of its Timeline mark the
+occurrences the outpost ships back. This page walks the console surfaces; the model behind them is
 [data collection](/architecture/collection/), and every action here has the same
 [scope](/operator/#what-you-see-is-your-scope) and permission checks as the rest of the console.
 
