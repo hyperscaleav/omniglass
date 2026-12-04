@@ -39,12 +39,11 @@ task is dropped, warned about once per outpost per minute and counted on the out
 ### Serving its own simulated components
 
 `omniglass outpost run --simulate` runs the [simulator](/architecture/simulation/#in-the-outposts-own-process)
-in the outpost's own process: every component placed on the outpost whose product a profile simulates
-is served on its own `127.60.0.x` loopback address, and the outpost collects from it as it would from
-hardware. The simulator holds the outpost's identity, so there is no second enrollment
+in the outpost's own process, and the outpost collects from it as it would from hardware. The
+simulator holds the outpost's identity, so there is no second enrollment
 ([ADR-0142](/architecture/decisions/#adr-0142-the-simulator-is-a-run-mode-beside-its-node-holding-that-nodes-identity)).
-`--impairments`, `--port-offset` and `--poll` belong to the simulator and are refused without
-`--simulate`; `--impairments` needs `NET_ADMIN`. The [lab](/developer/lab/) runs its outpost this way.
+Its flags, the privileges each needs and how to run it are on
+[running a simulator](/deployment/simulator/); the [lab](/developer/lab/) runs its outpost this way.
 
 ## Getting its instructions
 

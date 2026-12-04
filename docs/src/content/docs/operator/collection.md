@@ -159,6 +159,9 @@ sections fold under a one-line summary.
   name of the secret it authenticates with), edited in place and checked against the driver, with
   no re-attach. The transport (and so the name) is fixed at creation.
 - With `endpoint:delete`, deleting an endpoint removes it and **cascades its derived task**.
+- Deleting an endpoint also clears, at once, the alarms on the values only it observed, each
+  recording that its endpoint was deleted; a value another endpoint still observes keeps its alarm,
+  judged by that endpoint ([alarms](/operator/alarms/)).
 
 Setting up monitoring on a component nothing collects from yet is both faces in turn: the SNMP
 driver for what the component reports, then a probe for reachability, each placed on an outpost, with
