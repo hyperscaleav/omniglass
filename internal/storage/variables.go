@@ -22,7 +22,11 @@ var (
 	ErrVariableExists        = errors.New("storage: variable name already exists at this scope")
 	ErrVariableOwnerNotFound = errors.New("storage: variable owner not found")
 	ErrVariableValueInvalid  = errors.New("storage: variable value invalid for its type")
-	ErrUnknownValueType      = errors.New("storage: unknown value_type")
+	// ErrVariableRefused is a well-formed write the platform refuses for
+	// what it would do: a platform calc-window, or its delete, leaving the
+	// default window past what a rule reading it can read (#3172).
+	ErrVariableRefused  = errors.New("storage: variable write refused")
+	ErrUnknownValueType = errors.New("storage: unknown value_type")
 )
 
 // Variable is one cascaded, plaintext value: its name (the cascade key), its
@@ -97,8 +101,19 @@ const variableCols = `id, name, coalesce(label, ''), value_type, owner_kind, com
 // transaction. The calc-window variable is the default window (#3172): its
 // value must be one (checkDefaultWindowValue), and its write re-marks every
 // rule reading the default (defaultWindowWritten); UpdateVariable and
-// DeleteVariable do the same.
+// DeleteVariable do the same. That re-marking can cross a calc tick's locks
+// (a tick serving one rule marks a rule downstream of it), so a calc-window
+// write is retried whole on a deadlock abort (retryDeadlock); update and
+// delete, which learn the name inside the transaction, retry any write.
 func (p *PG) CreateVariable(ctx context.Context, actorID string, spec VariableSpec, create scope.Set) (*Variable, error) {
+	if spec.Name == rules.DefaultWindowVariable {
+		return retryDeadlock(ctx, func() (*Variable, error) { return p.createVariableOnce(ctx, actorID, spec, create) })
+	}
+	return p.createVariableOnce(ctx, actorID, spec, create)
+}
+
+// createVariableOnce is one attempt at CreateVariable's transaction.
+func (p *PG) createVariableOnce(ctx context.Context, actorID string, spec VariableSpec, create scope.Set) (*Variable, error) {
 	if err := ValidateName("variable", spec.Name); err != nil {
 		return nil, err
 	}
@@ -134,7 +149,7 @@ func (p *PG) CreateVariable(ctx context.Context, actorID string, spec VariableSp
 		return nil, mapVariableWriteErr(err)
 	}
 	if v.Name == rules.DefaultWindowVariable {
-		if err := p.defaultWindowWritten(ctx, tx, v.OwnerKind == "platform"); err != nil {
+		if err := p.defaultWindowWritten(ctx, tx, v.OwnerKind == "platform", false); err != nil {
 			return nil, err
 		}
 	}
@@ -194,6 +209,13 @@ func (p *PG) ListVariables(ctx context.Context, read scope.Set) ([]Variable, err
 // variable at the platform tier is install-wide, so an all-scoped caller without
 // it is ErrVariableForbidden.
 func (p *PG) UpdateVariable(ctx context.Context, actorID, ref string, patch VariablePatch, read, action scope.Set, canPlatform bool) (*Variable, error) {
+	return retryDeadlock(ctx, func() (*Variable, error) {
+		return p.updateVariableOnce(ctx, actorID, ref, patch, read, action, canPlatform)
+	})
+}
+
+// updateVariableOnce is one attempt at UpdateVariable's transaction.
+func (p *PG) updateVariableOnce(ctx context.Context, actorID, ref string, patch VariablePatch, read, action scope.Set, canPlatform bool) (*Variable, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin update variable: %w", err)
@@ -236,7 +258,7 @@ func (p *PG) UpdateVariable(ctx context.Context, actorID, ref string, patch Vari
 		return nil, err
 	}
 	if v.Name == rules.DefaultWindowVariable && patch.Value != nil {
-		if err := p.defaultWindowWritten(ctx, tx, v.OwnerKind == "platform"); err != nil {
+		if err := p.defaultWindowWritten(ctx, tx, v.OwnerKind == "platform", false); err != nil {
 			return nil, err
 		}
 	}
@@ -254,6 +276,14 @@ func (p *PG) UpdateVariable(ctx context.Context, actorID, ref string, patch Vari
 // is the non-disclosing ErrVariableNotFound. canPlatform is the caller's
 // platform:delete permission, required to remove a variable at the platform tier.
 func (p *PG) DeleteVariable(ctx context.Context, actorID, ref string, read, action scope.Set, canPlatform bool) error {
+	_, err := retryDeadlock(ctx, func() (struct{}, error) {
+		return struct{}{}, p.deleteVariableOnce(ctx, actorID, ref, read, action, canPlatform)
+	})
+	return err
+}
+
+// deleteVariableOnce is one attempt at DeleteVariable's transaction.
+func (p *PG) deleteVariableOnce(ctx context.Context, actorID, ref string, read, action scope.Set, canPlatform bool) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin delete variable: %w", err)
@@ -274,7 +304,7 @@ func (p *PG) DeleteVariable(ctx context.Context, actorID, ref string, read, acti
 		return fmt.Errorf("storage: delete variable: %w", err)
 	}
 	if before.Name == rules.DefaultWindowVariable {
-		if err := p.defaultWindowWritten(ctx, tx, before.OwnerKind == "platform"); err != nil {
+		if err := p.defaultWindowWritten(ctx, tx, before.OwnerKind == "platform", true); err != nil {
 			return err
 		}
 	}

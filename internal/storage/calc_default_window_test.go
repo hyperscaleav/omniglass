@@ -173,7 +173,7 @@ func TestCalcDefaultWindowShadows(t *testing.T) {
 		t.Fatal(err)
 	}
 	if w, z, from, err := gw.ExportDefaultWindowOf(r.ctx, rules.OwnerSystem, sys.ID); err != nil || w != "week" || z != "America/Denver" ||
-		!strings.Contains(from, "system dw-sys") {
+		!strings.Contains(from, "a system's calc-window") {
 		t.Fatalf("system default %q %q from %q, %v; want its own week in Denver", w, z, from, err)
 	}
 	r.bindWindow("location", strptr("dw-campus"), `{"window": "month", "zone": "Europe/Paris"}`)
@@ -247,7 +247,7 @@ func TestCalcDefaultWindowRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A platform default the rule could not read is refused at its write.
-	if err := r.rebindWindow(id, `{"window": "previous(quarter)"}`); !errors.Is(err, storage.ErrVariableValueInvalid) ||
+	if err := r.rebindWindow(id, `{"window": "previous(quarter)"}`); !errors.Is(err, storage.ErrVariableRefused) ||
 		!strings.Contains(err.Error(), "calc rule avail-default reads the default window") {
 		t.Fatalf("platform default past the tier: %v, want a refusal naming the rule", err)
 	}
@@ -261,7 +261,7 @@ func TestCalcDefaultWindowRefusals(t *testing.T) {
 		where c.name = 'avail-default' and s.component_id = $1`, r.comp).Scan(&msg); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(msg, "the window is the default, from the component calc-target's calc-window") || !strings.Contains(msg, "reaches 367 days") {
+	if !strings.Contains(msg, "the window is the default, from a component's calc-window") || !strings.Contains(msg, "reaches 367 days") {
 		t.Fatalf("state error %q, want the shadowing window's tier named", msg)
 	}
 }
@@ -310,5 +310,137 @@ func TestDefaultWindowWriteTakesTheRuleBeforeItsMarks(t *testing.T) {
 	}
 	if n := r.pending(); n != 1 {
 		t.Fatalf("%d marks after both writes, want the owner re-marked by the default's change", n)
+	}
+}
+
+// TestCalcDefaultWindowDeleteRefused proves deleting the platform's
+// calc-window is refused when the built-in fallback it leaves (last_30d)
+// reaches past the tier of a rule reading the default, and the refusal says
+// so as a delete, not as an invalid value (#3172).
+func TestCalcDefaultWindowDeleteRefused(t *testing.T) {
+	t.Parallel()
+	r := newFoldRig(t)
+	days := 10
+	if _, err := r.gw.SetPropertyTypeRetention(r.ctx, "", "link-status", &days); err != nil {
+		t.Fatal(err)
+	}
+	id := r.bindWindow("platform", nil, `{"window": "last_7d"}`)
+	if _, err := r.create(foldSpec("avail-week", "default", "avail")); err != nil {
+		t.Fatal(err)
+	}
+	err := r.gw.DeleteVariable(r.ctx, "", id, r.all, r.all, true)
+	if !errors.Is(err, storage.ErrVariableRefused) || errors.Is(err, storage.ErrVariableValueInvalid) ||
+		!strings.Contains(err.Error(), "deleting the platform's calc-window leaves the default window at the built-in last_30d, which calc rule avail-week reads and cannot") {
+		t.Fatalf("delete: %v, want a delete refusal naming the fallback and the rule", err)
+	}
+	if list, err := r.gw.ListVariables(r.ctx, r.all); err != nil || len(list) != 1 {
+		t.Fatalf("variables %v, %v; want the platform calc-window kept", list, err)
+	}
+}
+
+// TestDefaultWindowWriteRetriesADeadlock proves a calc-window write that
+// deadlocks with the tick is retried whole (#3172,
+// composed-transaction-breaks-lock-order): the tick serving the upstream
+// rule holds its own deleted mark and, writing its output, marks the
+// downstream rule, while the variable write marks the rules reading the
+// default in id order, the downstream one first. Postgres aborts the
+// variable write, which waited first; it runs again and lands.
+func TestDefaultWindowWriteRetriesADeadlock(t *testing.T) {
+	t.Parallel()
+	r := newFoldRig(t)
+	r.statusAt(r.comp, "healthy", time.Now().Add(-time.Hour))
+	id := r.bindWindow("platform", nil, `{"window": "month"}`)
+	// The downstream rule reads the upstream one's output; mark order is by
+	// rule id, so it is created first (uuidv7 ids sort by creation).
+	if _, err := r.create(storage.CalcRuleSpec{Name: "second", OwnerKind: rules.OwnerComponent,
+		Inputs: []rules.CalcInput{{Alias: "a", Key: "availability"},
+			{Alias: "s", Key: "link-status", WindowExpr: "default", Fold: `time_in_state("healthy")`}},
+		Reduce: rules.CalcReduce{Expr: "max(a) + s"}, OutputKey: "temp-twice", Enabled: ptrBool(false)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.create(foldSpec("first", "default", "avail")); err != nil {
+		t.Fatal(err)
+	}
+	on := true
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", "second", storage.CalcRulePatch{Enabled: &on}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 5 && r.pending() > 0; i++ {
+		r.drain()
+	}
+	// Leave only first's mark, then hold the tick mid-serve of it.
+	r.statusAt(r.comp, "down", time.Now())
+	if _, err := r.conn.Exec(r.ctx, `delete from calc_pending where rule_id = (select id from calc_rule where name = 'second')`); err != nil {
+		t.Fatal(err)
+	}
+	if n := r.pending(); n != 1 {
+		t.Fatalf("%d marks, want first's alone", n)
+	}
+	taken, resume := make(chan struct{}), make(chan struct{})
+	r.gw.SetCalcServeHook(func(stage string) error {
+		if stage == "taken" {
+			close(taken)
+			<-resume
+		}
+		return nil
+	})
+	drained := make(chan error, 1)
+	go func() { _, err := r.gw.DrainCalcPending(r.ctx, 1); drained <- err }()
+	<-taken
+	r.gw.SetCalcServeHook(nil)
+	written := make(chan error, 1)
+	go func() { written <- r.rebindWindow(id, `{"window": "week"}`) }()
+	waitForLockWait(t, r.ctx, r.dsn, "with recursive accepted")
+	close(resume)
+	if err := <-written; err != nil {
+		t.Fatalf("the variable write failed: %v (it retries a deadlock)", err)
+	}
+	if err := <-drained; err != nil && !strings.Contains(err.Error(), "deadlock") {
+		t.Fatalf("the drain: %v", err)
+	}
+	for i := 0; i < 5 && r.pending() > 0; i++ {
+		r.drain()
+	}
+	if start, _ := r.span("first", r.comp); time.Since(start) > 8*24*time.Hour {
+		t.Fatalf("first's span starts %v, want this week's", start)
+	}
+}
+
+// TestCalcDefaultWindowHealsAStructuralMove proves a fold over the default is
+// due on the one-minute refresh whatever its window, a previous(...) one
+// included (#3172): a move that changes which binding an owner resolves (it
+// joins a system that binds its own default) marks no rule, and the refresh
+// carries it into the figure.
+func TestCalcDefaultWindowHealsAStructuralMove(t *testing.T) {
+	t.Parallel()
+	r := newFoldRig(t)
+	r.statusAt(r.comp, "healthy", time.Now().Add(-70*24*time.Hour))
+	r.bindWindow("platform", nil, `{"window": "previous(month)"}`)
+	if _, err := r.create(foldSpec("avail-moves", "default", "avail")); err != nil {
+		t.Fatal(err)
+	}
+	r.drain()
+	if s := r.foldState("avail-moves", r.comp); s.due.IsZero() || s.due.Sub(s.computedAt) > time.Minute+time.Second {
+		t.Fatalf("a previous(month) default due %v after it computed, want within the minute's refresh", s.due.Sub(s.computedAt))
+	}
+	if _, err := r.gw.CreateSystem(r.ctx, "", storage.SystemSpec{Name: "dw-room"}, r.all, r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	r.bindWindow("system", strptr("dw-room"), `{"window": "day"}`)
+	r.drain()
+	if err := r.gw.AddMember(r.ctx, "", "dw-room", "calc-target", r.all, r.all, r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.gw.SetPrimaryMember(r.ctx, "", "dw-room", "calc-target", r.all, r.all, r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.conn.Exec(r.ctx, `update calc_rule_state set window_due_at = now() - interval '1 second', computed_at = now() - interval '2 seconds'`); err != nil {
+		t.Fatal(err)
+	}
+	if n := r.drain(); n != 1 {
+		t.Fatalf("served %d once the refresh was due, want the moved owner", n)
+	}
+	if start, end := r.span("avail-moves", r.comp); end.Sub(start) != 24*time.Hour || !start.Equal(time.Now().UTC().Truncate(24*time.Hour)) {
+		t.Fatalf("span %v to %v after the move, want today: the system's", start, end)
 	}
 }

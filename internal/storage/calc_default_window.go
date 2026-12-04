@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -21,16 +22,17 @@ import (
 
 // defaultWindowSQL resolves the calc-window variable for an owner (a
 // component $1 or a system $2, the other null; both null resolves the
-// platform alone): the winning binding's value, its owner's kind and name.
+// platform alone): the winning binding's value and its owner's kind. Not its
+// owner's name: the window's source is named in a rule's state and preview,
+// read by whoever may read the rule's owner, who may not be able to open the
+// location or system the binding sits on (related-row-named-by-its-own-rows-
+// scope), so the source is named by its rung alone.
 const defaultWindowSQL = variableCascadeCTE + `
-select v.value, v.owner_kind, coalesce(c.name, sy.name, l.name, '')
+select v.value, v.owner_kind
 from variable v
 join owners o
   on o.owner_kind = v.owner_kind
  and o.owner_id is not distinct from coalesce(v.component_id, v.system_id, v.location_id)
-left join component c on v.component_id = c.id
-left join system    sy on v.system_id = sy.id
-left join location  l on v.location_id = l.id
 where v.name = $3
 order by o.band desc, o.depth asc
 limit 1`
@@ -55,8 +57,8 @@ func resolveDefaultWindow(ctx context.Context, q querier, owner calcOwner) (defa
 		sys = owner.id
 	}
 	var raw []byte
-	var kind, name string
-	err := q.QueryRow(ctx, defaultWindowSQL, comp, sys, rules.DefaultWindowVariable).Scan(&raw, &kind, &name)
+	var kind string
+	err := q.QueryRow(ctx, defaultWindowSQL, comp, sys, rules.DefaultWindowVariable).Scan(&raw, &kind)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return defaultWindow{w: rules.FallbackWindow(), from: "the built-in fallback (no " + rules.DefaultWindowVariable + " is bound)"}, nil
 	}
@@ -65,7 +67,7 @@ func resolveDefaultWindow(ctx context.Context, q querier, owner calcOwner) (defa
 	}
 	from := "the platform's " + rules.DefaultWindowVariable
 	if kind != "platform" {
-		from = fmt.Sprintf("the %s %s's %s", kind, name, rules.DefaultWindowVariable)
+		from = fmt.Sprintf("a %s's %s", kind, rules.DefaultWindowVariable)
 	}
 	w, err := rules.ParseDefaultWindow(raw)
 	if err != nil {
@@ -98,7 +100,23 @@ func (p *PG) readOwnerFold(ctx context.Context, tx pgx.Tx, owner calcOwner, in r
 	if errors.As(err, &bad) {
 		return calcFold{}, &calcValueError{msg: bad.msg + "; the window is the default, from " + dw.from}
 	}
-	return fold, err
+	if err != nil {
+		return calcFold{}, err
+	}
+	// The resolved default moves without a write of the variable: an owner
+	// moved to another location or system, reparented, or a binding deleted
+	// with its owner marks no rule. So a fold over the default is due on the
+	// refresh, a minute on, whatever its window (a previous(...) span is
+	// otherwise due only at its boundary), and such a change reaches its
+	// figure within a minute.
+	var now time.Time
+	if err := tx.QueryRow(ctx, `select now()`).Scan(&now); err != nil {
+		return calcFold{}, fmt.Errorf("storage: calc fold clock: %w", err)
+	}
+	if refresh := now.Add(calcFoldRefresh); fold.due == nil || refresh.Before(*fold.due) {
+		fold.due = &refresh
+	}
+	return fold, nil
 }
 
 // checkDefaultWindowValue refuses a write of the calc-window variable that is
@@ -133,14 +151,18 @@ const defaultWindowRulesSQL = calcRuleSelect + ` where c.enabled and exists (sel
 // (fk-check-joins-lock-cycle). A serve holds a rule FOR SHARE too, which
 // this does not wait on.
 //
-// A write at the platform rung (platform true) also refuses a window that a
+// A write at the platform rung (platform true) also refuses, with
+// ErrVariableRefused, a window that a
 // rule reading the default could not read over its fold's tier
 // (checkFoldTiers on the rule's default inputs), as the rule's own write
 // would: every rule reading the default was admitted against the platform's
-// window, and this keeps it so. A lower rung's window is checked where it is
+// window, and this keeps it so, a delete (deleted true) included, whose
+// window is the built-in fallback. These refusals are best effort (a rule
+// written concurrently is not seen); the guarantee is the compute-time check
+// (readCalcFold). A lower rung's window is checked where it is
 // read, at compute time (readOwnerFold), because which rules read it is
 // which owners they select under that rung.
-func (p *PG) defaultWindowWritten(ctx context.Context, tx pgx.Tx, platform bool) error {
+func (p *PG) defaultWindowWritten(ctx context.Context, tx pgx.Tx, platform, deleted bool) error {
 	rows, err := tx.Query(ctx, defaultWindowRulesSQL)
 	if err != nil {
 		return fmt.Errorf("storage: find default window rules: %w", err)
@@ -172,7 +194,11 @@ func (p *PG) defaultWindowWritten(ctx context.Context, tx pgx.Tx, platform bool)
 				if !errors.As(err, &ce) {
 					return err
 				}
-				return fmt.Errorf("%w: calc rule %s reads the default window: %v", ErrVariableValueInvalid, r.Name, ce.Err)
+				if deleted {
+					return fmt.Errorf("%w: deleting the platform's %s leaves the default window at the built-in %s, which calc rule %s reads and cannot: %v",
+						ErrVariableRefused, rules.DefaultWindowVariable, rules.FallbackWindow(), r.Name, ce.Err)
+				}
+				return fmt.Errorf("%w: calc rule %s reads the default window and cannot read this one: %v", ErrVariableRefused, r.Name, ce.Err)
 			}
 		}
 		if err := markCalcRuleOwners(ctx, tx, r); err != nil {
