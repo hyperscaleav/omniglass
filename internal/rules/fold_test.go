@@ -112,14 +112,59 @@ func TestCompileCalcFoldRefusals(t *testing.T) {
 		"unknown zone":           {OwnerComponent, prop("month", "Mars/Olympus", tis), "inputs[0].zone", "IANA"},
 		"default window":         {OwnerComponent, prop("default", "", tis), "inputs[0].window", "not yet bound"},
 		"unknown fold":           {OwnerComponent, prop("month", "", "median"), "inputs[0].fold", "a fold is"},
-		"system rule":            {OwnerSystem, prop("month", "", tis), "inputs[0].fold", "component rule"},
+		"health on a component":  {OwnerComponent, folded("h", HealthKey, LaneProperty, ValueText, "month", "", tis), "inputs[0].fold", "system rule"},
 		"time_in_state a metric": {OwnerComponent, folded("s", "cpu", LaneMetric, ValueNumber, "month", "", tis), "inputs[0].fold", "property"},
+		"plain health on system": {OwnerSystem, in("h", HealthKey, ValueText), "inputs[0].key", "may not be an input"},
 	} {
 		_, err := CompileCalc(tc.owner, []TypedInput{tc.in}, CalcReduce{Expr: "1.0"}, ValueNumber)
 		var ce *CalcError
 		if !errors.As(err, &ce) || ce.Field != tc.field || !strings.Contains(err.Error(), tc.says) {
 			t.Errorf("%s: %v, want a refusal on %s saying %q", name, err, tc.field, tc.says)
 		}
+	}
+}
+
+// A fold on a system rule reads the system's own series of its key, so it
+// binds one number like a component's and is no part of a member's record;
+// a plain input beside it still reads every member's values (#3171). A fold
+// may read health on a system rule, whose output cannot alarm (ADR-3171).
+func TestCompileCalcSystemFold(t *testing.T) {
+	avail := folded("avail", HealthKey, LaneProperty, ValueText, "month", "UTC", `time_in_state("healthy")`)
+	c := mustCompile(t, OwnerSystem, []TypedInput{avail, in("t", "room-temperature", ValueNumber)},
+		CalcReduce{Expr: "avail * 100 + max(t) + len(members)"}, ValueNumber)
+	var typ, doc string
+	for _, b := range c.Env.Bindings() {
+		if b.Name == "avail" {
+			typ, doc = b.Type, b.Doc
+		}
+	}
+	if typ != "float64" || !strings.Contains(doc, "the system's own") {
+		t.Fatalf("avail binds %q (%q), want float64 documented as the system's own series", typ, doc)
+	}
+	members := []CalcMember{
+		{ID: "1", Name: "a", Values: [][]any{nil, {20.0}}, Record: []any{nil, 20.0}},
+		{ID: "2", Name: "b", Values: [][]any{nil, {30.0}}, Record: []any{nil, 30.0}},
+	}
+	v, err := c.ReduceSystemOwn([]any{0.5, nil}, members)
+	if err != nil || v != 82.0 {
+		t.Fatalf("avail * 100 + max(t) + len(members) = %v, %v; want 50 + 30 + 2", v, err)
+	}
+	// A member's record holds the plain inputs alone.
+	if _, err := CompileCalc(OwnerSystem, []TypedInput{avail, in("t", "room-temperature", ValueNumber)},
+		CalcReduce{Expr: "members[0].value.avail"}, ValueNumber); err == nil {
+		t.Error("members[0].value.avail compiled, want it unknown: a fold is the system's own, not a member's")
+	}
+	if v, err := mustCompile(t, OwnerSystem, []TypedInput{avail, in("t", "room-temperature", ValueNumber)},
+		CalcReduce{Expr: "members[1].value.t"}, ValueNumber).ReduceSystemOwn([]any{0.5, nil}, members); err != nil || v != 30.0 {
+		t.Errorf("members[1].value.t = %v, %v; want 30", v, err)
+	}
+	// A fold alone needs no member: it reads the system itself.
+	alone := mustCompile(t, OwnerSystem, []TypedInput{avail}, CalcReduce{Expr: "avail"}, ValueNumber)
+	if v, err := alone.ReduceSystemOwn([]any{0.25}, nil); err != nil || v != 0.25 {
+		t.Errorf("a fold alone with no members = %v, %v; want 0.25", v, err)
+	}
+	if _, err := alone.ReduceSystemOwn([]any{nil}, nil); !errors.Is(err, ErrMissingInput) {
+		t.Errorf("no share: %v, want a missing input", err)
 	}
 }
 

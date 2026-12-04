@@ -1,7 +1,6 @@
 package rules
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -119,12 +118,17 @@ func FoldInput(x TypedInput) (window.Window, Fold, error) {
 	return w, f, err
 }
 
-// checkFoldOwner refuses a fold on a system rule's input: a system rule reads
-// its members' current values, and a fold over a system's own key is #3171's.
-// The one place that refusal is made.
-func checkFoldOwner(ownerKind string) error {
-	if ownerKind == OwnerSystem {
-		return errors.New("a fold is a component rule's for now: a system rule's inputs read its members' current values (#3171)")
+// checkFoldOwner refuses a fold the rule's owner may not make. A fold reads
+// the owner's own series of its key (#3171): a component's, or a system's
+// own (never its members'; a system rule's plain inputs read those). health
+// is foldable on a system rule alone (ADR-3171): a system rule's output
+// cannot raise an alarm (#1002), so nothing it writes can move health again,
+// while a component rule's output can be judged by an event rule into an
+// alarm that moves the very health it folds. The one place that refusal is
+// made.
+func checkFoldOwner(ownerKind string, x TypedInput) error {
+	if x.Key == HealthKey && ownerKind != OwnerSystem {
+		return fmt.Errorf("%s is folded by a system rule only: a component rule's output can raise an alarm, which moves the component's %s, so the rule would feed back into its own input (ADR-3171)", HealthKey, HealthKey)
 	}
 	return nil
 }
@@ -160,7 +164,7 @@ func checkFold(ownerKind string, i int, x TypedInput) error {
 	if err != nil {
 		return &CalcError{Field: field("fold"), Err: err}
 	}
-	if err := checkFoldOwner(ownerKind); err != nil {
+	if err := checkFoldOwner(ownerKind, x); err != nil {
 		return &CalcError{Field: field("fold"), Err: err}
 	}
 	if err := f.checkLane(x.Lane); err != nil {
@@ -190,11 +194,16 @@ func CanonicalFoldInput(in CalcInput) CalcInput {
 	return in
 }
 
-// foldDoc says what a fold input's alias binds.
-func foldDoc(x TypedInput) string {
+// foldDoc says what a fold input's alias binds on an owner kind: a
+// component's series of the key, or the system's own.
+func foldDoc(ownerKind string, x TypedInput) string {
 	where := x.WindowExpr
 	if x.Zone != "" {
 		where += " in " + x.Zone
 	}
-	return fmt.Sprintf("%s: %s over %s, the share (0 to 1) of the window's span so far the key held the value, one number", x.Name(), x.Fold, where)
+	whose := "the component's"
+	if ownerKind == OwnerSystem {
+		whose = "the system's own"
+	}
+	return fmt.Sprintf("%s: %s over %s, the share (0 to 1) of the window's span so far %s series of the key held the value, one number", x.Name(), x.Fold, where, whose)
 }
