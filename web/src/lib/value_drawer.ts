@@ -14,6 +14,7 @@ import type { ValueSpan } from "./timeline_lanes";
 import { instanceName } from "./component_leaf";
 import { nounWords } from "./instance_groups";
 import { formatValue, unitGap } from "./value_format";
+import { rangeKey, type TimeRange } from "./time_range";
 
 export const HISTORY_PAGE = 50;
 
@@ -75,6 +76,13 @@ export function seriesHours(from: number, now: number): number {
 }
 
 export type Pt = { t: number; v: number };
+
+// The drawer's one read over its range: a metric's samples by instance, or a
+// property's stretches by instance, and the window it was read over.
+export type DrawerData = { from: number; to: number; points: Map<string, Pt[]>; spans: Map<string, ValueSpan[]>; capped: boolean };
+
+export const valueDrawerKey = (owner: "components" | "systems", id: string, key: string, lane: "metric" | "property", range: TimeRange) =>
+  ["value-drawer", owner, id, key, lane, rangeKey(range)] as const;
 
 // pointsBy splits a read's samples by instance (the owner-level series is
 // ""), keeping those inside [from, to], oldest first.
