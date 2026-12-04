@@ -1,12 +1,12 @@
 ---
 title: "A location's health drill-down names only the systems its reader can open"
 date: 2026-12-02
-status: Accepted
+status: "Folded into [Health](/architecture/health/)"
 summary: "GET /locations/{name}/health lists the systems beneath the location that the caller's system:read admits, so it names exactly what the system list and get serve, whatever grant shape admitted the location. The verdict stays the location's own, folded over every system beneath it, the same for everyone who may read the location."
 refs: [2487, 1774, 2459]
 ---
 
-- **Date:** 2026-12-02 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/#scopes-and-scope-operators), [health](/architecture/health/#reading-health)
+- **Date:** 2026-12-02 | **Status:** Folded into [Health](/architecture/health/) | **Pages:** [identity and access](/architecture/identity-access/#scopes-and-scope-operators), [health](/architecture/health/#reading-health)
 - **Decision:** A location's health read takes two scopes: its `location:read` admits the location,
   and its `system:read` decides the drill-down. A system beneath the location that the caller cannot
   list or open is never fetched, so never named. The verdict is the location's own health, folded

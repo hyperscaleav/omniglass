@@ -274,14 +274,12 @@ component at fault sees its slot impaired with no name in `down`, and the reason
 impaired rather than never installed, and its `hidden` count says how many assigned components the
 reader may not open: a number, never a name or an id, so the console draws those occupants as "N not
 visible to you" rather than as empty (#3021, #3033; the rule a
-location's explanation follows for the systems beneath it,
-[ADR-2487](/architecture/decisions/adr-2487/)).
+location's explanation follows for the systems beneath it).
 
 **A location's explanation** is its health plus every system beneath it with its own health: a map, not
 a duplicated explanation. The map follows the caller's system read scope, so it names exactly the
 systems the caller can list and open, while the health is the same for everyone who may read the
-location, folded over every system beneath it
-([ADR-2487](/architecture/decisions/adr-2487/)). **A component's** is the same envelope with no slots and no systems.
+location, folded over every system beneath it. **A component's** is the same envelope with no slots and no systems.
 
 All three carry the **recorded transitions**, oldest first, one entry per change: the availability
 strip's data and the answer to "since when". The range is `since` and `until` (RFC 3339), defaulting to

@@ -72,12 +72,10 @@ the override).
 A caller who can read the component sees every value that cascades onto it, including one owned by a
 system or location they could not list directly, because a resolved value is part of that component's
 configuration. Which row a value cascades from is that row's, though: a band whose owner the caller
-cannot read carries its value without the owner's name or id
-([ADR-3040.2](/architecture/decisions/adr-3040-2/)).
+cannot read carries its value without the owner's name or id.
 `?system=` narrows the answer and never widens it, and it resolves within the
 caller's `system:read`: a system the caller cannot read resolves the empty band a system that does
-not exist does, so naming one never tells it the component is bound there
-([ADR-3040](/architecture/decisions/adr-3040/)).
+not exist does, so naming one never tells it the component is bound there.
 
 :::caution[Open question]
 Whether a key may carry a typed value (int, bool, date) and normalize values on input, so `Prod` and

@@ -147,8 +147,7 @@ uuid minted by the database, the internal address the handle resolves to
   that a release must be able to correct the vocabulary it ships. Over the API, **Restore default**
   is `POST /location-types/{namespace}/{id}:restoreDefaults` (`omniglass location-type restoreDefaults <name>`).
   **BREAKING (#2916):** the released `POST /location-types/{namespace}/{id}:restore` is a deprecated alias of
-  `:restoreDefaults`; it still works, with the same permission, and a later release retires it
-  ([ADR-2916](/architecture/decisions/adr-2916/)).
+  `:restoreDefaults`; it still works, with the same permission, and a later release retires it.
 - **Delete** is refused (409) while a location still uses that type: reclassify or remove the
   referencing rows first.
 - A location type is **flat**: it has no parent, so it inherits nothing and every fact on it is its

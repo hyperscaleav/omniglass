@@ -136,8 +136,7 @@ switching API (`ferrite-pdu-api`) is wired beside its SNMP agent. Rebooting outl
 PDU's 5 s cycle and each one's boot delay after (20 s, 30 s and 40 s), and the command holds their
 endpoints until each reads up again. None of them raises **Reachability lost**: the bar and the codec,
 dark past `set-outlet`'s 15 s quiet, are read down once it ends, but the rule does not fire while the
-command's hold stands, and each one's own up reading ends it
-([ADR-2927](/architecture/decisions/adr-2927/)). The `calendar` block is optional: each of its
+command's hold stands, and each one's own up reading ends it. The `calendar` block is optional: each of its
 `meetings` names a standard of the scenario, with its knobs checked at load (a rate between 0 and 1, a
 slot mix of 15, 30 and 60 minutes, an attendance range from at least one, hours inside the day); a
 refusal names the field, as `calendar.meetings.mr65.booking_rate`. What the knobs produce is the

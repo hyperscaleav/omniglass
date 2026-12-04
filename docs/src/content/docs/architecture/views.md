@@ -61,7 +61,7 @@ The reader refetches what shows the topic once, its route answers why, and stops
 
 The tail holds the newest 4,096 commits or 64 MiB of rows, and nothing older than two minutes, whichever
 is least, so a burst cannot grow it without bound and a quiet hour does not fill it. The two minutes are the
-resume window ([ADR-2873](/architecture/decisions/adr-2873/)):
+resume window:
 the console's hub retries within 30 seconds and a watch that ends at its lifetime reconnects at once, so a
 stream that comes back inside the window resumes with no gap, and one that was away longer gets a `reset` and
 reads history again. The 64 MiB counts what the ring holds, each commit's slice at its capacity. It is the server's own ingest landing: a value a rule or a calc derives is not on it,
