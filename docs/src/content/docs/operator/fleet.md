@@ -598,10 +598,12 @@ The X on a bound row unbinds it after a confirm, and its next value waits under 
 again. The CLI does the same with `omniglass component identity-binding` (`list`, `update`, `delete`) and `omniglass component unbound-identity list`.
 
 **Dependencies** says what this component needs and what needs it, apart from where it sits. A
-dependency edge is one of three kinds: **power** (fed from an outlet of the upstream, a PDU),
-**host** (hosted by the upstream, a codec and the peripheral it reboots) or **path** (reached
-through the upstream, a gateway or a switch). **Upstream** lists what this component depends on,
-each linked, with its kind (and the outlet, on a power edge, or the port, on a path edge to a switch), its health, **port ge2 down** when
+dependency edge is one of four kinds: **power** (fed from an outlet of the upstream, a PDU),
+**host** (hosted by the upstream, a codec and the peripheral it reboots), **path** (reached
+through the upstream, a gateway or a switch) or **signal** (its function depends on the upstream, a
+decoder on a video server, a speaker on an amplifier, read with its role: media, audio or control).
+A signal edge holds nothing; it says whose outage explains this component's alarms. **Upstream** lists what this component depends on,
+each linked, with its kind (and the outlet, on a power edge, the port, on a path edge to a switch, or the role, on a signal edge), its health, **port ge2 down** when
 the switch reports that port down (no link and no PoE through it, which explains this component being
 dark), **ge2: no link reported** when the switch reports no link on that port (not read yet, or not
 a port it has: check the spelling), and **holding this** when
@@ -616,8 +618,8 @@ cannot see**), never named. A component with no edges says so in one line.
 
 **Add upstream** (with update on this component) opens a form in place: filter the fleet by label,
 name or product, pick the component it depends on (never the component itself), choose the kind,
-and for a power edge name the outlet that feeds it, or for a path edge to a switch, optionally, the
-port it is plugged into, as the switch names it (`ge2`). The server stays the authority and says why in
+and for a power edge name the outlet that feeds it, for a path edge to a switch, optionally, the
+port it is plugged into, as the switch names it (`ge2`), or for a signal edge its role. The server stays the authority and says why in
 the form when it refuses: an edge that would close a cycle (the upstream already depends on this
 component through edges of the same kind), a repeat of an edge already recorded, or a power edge
 with no outlet. The X on an upstream row removes that edge after a confirm. A downstream row is the

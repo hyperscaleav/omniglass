@@ -281,6 +281,7 @@ telemetry: {
     acknowledged_by: uuid {constraint: foreign_key}
     component_id: uuid {constraint: foreign_key}
     raised_by_rule_id: uuid {constraint: foreign_key}
+    root_alarm_id: uuid {constraint: foreign_key}
     severity: text {constraint: foreign_key}
   }
   alarm_snooze: {
@@ -371,6 +372,9 @@ telemetry: {
   event_type: {
     shape: sql_table
     id: uuid {constraint: primary_key}
+  }
+  health_recompute_due: {
+    shape: sql_table
   }
   log_line: {
     shape: sql_table
@@ -770,6 +774,7 @@ telemetry.action_rule_target.target_id -> telemetry.notification_target.id
 telemetry.alarm.acknowledged_by -> identity.users.id
 telemetry.alarm.component_id -> fleet.component.id
 telemetry.alarm.raised_by_rule_id -> telemetry.event_rule.id
+telemetry.alarm.root_alarm_id -> telemetry.alarm.id
 telemetry.alarm.severity -> telemetry.severity_level.name
 telemetry.alarm_snooze.component_id -> fleet.component.id
 telemetry.alarm_snooze.snoozed_by -> identity.users.id

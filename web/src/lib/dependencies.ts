@@ -8,8 +8,8 @@ import type { Reachability } from "./reachability";
 // over the generated client plus the pure derivations the panel renders.
 //
 // A dependency edge says a component needs another (its UPSTREAM) by power
-// (fed from one of the upstream's outlets), host (hosted by it) or path
-// (reached through it). It is a fact about the dependent, so a write costs
+// (fed from one of the upstream's outlets), host (hosted by it), path
+// (reached through it) or signal (its function depends on it, #3099). It is a fact about the dependent, so a write costs
 // component:update on it. The list answers both ways in one read: the
 // upstreams of the component and its dependents (the downstream).
 
@@ -21,6 +21,17 @@ export const DEPENDENCY_KINDS: { kind: DependencyKind; label: string; hint: stri
   { kind: "power", label: "Power", hint: "Fed from one of the upstream's outlets, so cycling that outlet holds this component." },
   { kind: "host", label: "Host", hint: "Hosted by the upstream, so a reboot of the upstream holds this component's endpoints too." },
   { kind: "path", label: "Path", hint: "Reached through the upstream (a gateway, or the network switch it is plugged into, at a port), so while the upstream's gate is closed this component's in-band endpoints are held, and a port the switch reports down explains it being dark." },
+  { kind: "signal", label: "Signal", hint: "Its function depends on the upstream (a decoder on a video server, a speaker on an amplifier, a touch panel on a control processor). It holds nothing: this component stays polled, and when the upstream is in outage its alarms read as consequences of that outage." },
+];
+
+export type SignalRole = NonNullable<Dependency["role"]>;
+
+// The roles a signal edge carries (#3099): what flows from the upstream. They
+// word the explanation and behave the same.
+export const SIGNAL_ROLES: { role: SignalRole; label: string }[] = [
+  { role: "media", label: "Media" },
+  { role: "audio", label: "Audio" },
+  { role: "control", label: "Control" },
 ];
 
 export function kindLabel(k: string): string {
@@ -36,10 +47,16 @@ export async function listDependencies(component: string): Promise<Dependencies>
   return data as Dependencies;
 }
 
-export async function addDependency(component: string, upstream: string, kind: DependencyKind, outlet?: string, port?: string): Promise<Dependency> {
+export async function addDependency(component: string, upstream: string, kind: DependencyKind, outlet?: string, port?: string, role?: SignalRole): Promise<Dependency> {
   const { data, error } = await api.POST("/components/{name}/dependencies", {
     params: { path: { name: component } },
-    body: { upstream, kind, ...(kind === "power" && outlet ? { outlet } : {}), ...(kind === "path" && port ? { port } : {}) },
+    body: {
+      upstream,
+      kind,
+      ...(kind === "power" && outlet ? { outlet } : {}),
+      ...(kind === "path" && port ? { port } : {}),
+      ...(kind === "signal" && role ? { role } : {}),
+    },
   });
   if (error) throw error;
   return data as Dependency;

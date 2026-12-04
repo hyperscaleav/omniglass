@@ -112,6 +112,15 @@ type HealthReport struct {
 	// every alarm in the system, the ones that move nothing above their
 	// component included (#2459).
 	Members []HealthMember
+	// Cause is why the verdict is what it is (#3102, ADR-2895): "impacted"
+	// when every alarm pulling the owner down is a consequence of an upstream
+	// outage, "own" otherwise, "" when healthy. RootAlarmID is the earliest
+	// root it sits under, impacted or mixed, its component beside it; the
+	// API names it only within the reader's component read.
+	Cause             string
+	RootAlarmID       string
+	RootComponentID   string
+	RootComponentName string
 }
 
 // HealthMember is one member of a system as its health report carries it.
@@ -210,6 +219,12 @@ func (r HealthRange) predicate(col string, args ...any) (string, []any) {
 type HealthTransition struct {
 	TS    time.Time
 	Value string
+	// The cause recorded with it (#3102): own or impacted, "" for healthy
+	// or a row recorded before causes were; and the root it names.
+	Cause             string
+	RootAlarmID       string
+	RootComponentID   string
+	RootComponentName string
 }
 
 // resolvedSlot is a system's slot with everything both the verdict and the report
@@ -297,11 +312,11 @@ func (p *PG) recomputeChain(ctx context.Context, q txQuerier, components, system
 		if err := lockHealthOwner(ctx, q, "component", c.ID); err != nil {
 			return err
 		}
-		effects, err := p.activeAlarmEffects(ctx, q, c.ID)
+		v, cause, err := p.componentHealthCause(ctx, q, c.ID)
 		if err != nil {
 			return err
 		}
-		if err := recordHealth(ctx, q, "component", c.ID, health.ComponentValue(effects)); err != nil {
+		if err := recordHealth(ctx, q, "component", c.ID, v, cause); err != nil {
 			return err
 		}
 		p.noteChange(q, "component", c.ID)
@@ -322,7 +337,7 @@ func (p *PG) recomputeChain(ctx context.Context, q txQuerier, components, system
 			return err
 		}
 		unconditional, choices, _ := splitHealthSlots(slots)
-		if err := recordHealth(ctx, q, "system", s.ID, health.SystemValueWith(unconditional, choices)); err != nil {
+		if err := recordHealth(ctx, q, "system", s.ID, health.SystemValueWith(unconditional, choices), health.SystemCause(unconditional, choices)); err != nil {
 			return err
 		}
 		// Every write that moves a system's health, slots or members
@@ -347,11 +362,11 @@ func (p *PG) recomputeChain(ctx context.Context, q txQuerier, components, system
 		}
 	}
 	for _, l := range bottomUp(affectedLocations, parents) {
-		v, err := p.locationHealth(ctx, q, l.ID)
+		v, cause, err := p.locationHealthCause(ctx, q, l.ID)
 		if err != nil {
 			return err
 		}
-		if err := recordHealth(ctx, q, "location", l.ID, v); err != nil {
+		if err := recordHealth(ctx, q, "location", l.ID, v, cause); err != nil {
 			return err
 		}
 	}
@@ -607,7 +622,7 @@ func (p *PG) recomputeMovedLocation(ctx context.Context, q txQuerier, moved owne
 // always has one, via ownerRef; SystemHealth and LocationHealth resolve their
 // own before calling healthTransitions below), a name for an outpost (unchanged;
 // outpost names stay globally unique). See ownerArcExprN.
-func recordHealth(ctx context.Context, q txQuerier, ownerKind, ownerID string, v health.Value) error {
+func recordHealth(ctx context.Context, q txQuerier, ownerKind, ownerID string, v health.Value, cause health.Cause) error {
 	col, err := ownerColumn(ownerKind)
 	if err != nil {
 		return fmt.Errorf("storage: record health %s/%s: %w", ownerKind, ownerID, err)
@@ -623,16 +638,30 @@ func recordHealth(ctx context.Context, q txQuerier, ownerKind, ownerID string, v
 	// event_id stays null. The CHECK enforces exactly that shape.
 	// The WHERE is the transition rule: no previous row (is distinct from null) or
 	// a different one writes; the same value writes nothing.
+	//
+	// The cause rides the same row (#3102): NULL on a healthy one, else own or
+	// impacted with the root it names, and a change of cause or root at one
+	// value is a transition too, so the series says when an outage stopped
+	// being the switch's and became the room's own.
+	var word, root *string
+	if v != health.Healthy {
+		w := cause.Word()
+		word = &w
+		if cause.Root != "" {
+			root = &cause.Root
+		}
+	}
 	owner := ownerArcExpr(ownerKind)
-	sql := fmt.Sprintf(`insert into property (ts, owner_kind, %[1]s, property_type_id, instance, value, provenance, source_rule)
-		select clock_timestamp(), $1::text, %[3]s, (select id from property_type_in_effect() property_type where name = $3::text), '', to_jsonb($4::text), 'calculated', $5::text
-		where $4::text is distinct from (
-			select value #>> '{}' from property
+	sql := fmt.Sprintf(`insert into property (ts, owner_kind, %[1]s, property_type_id, instance, value, provenance, source_rule, cause, root_alarm_id)
+		select clock_timestamp(), $1::text, %[3]s, (select id from property_type_in_effect() property_type where name = $3::text), '', to_jsonb($4::text), 'calculated', $5::text, $6::text, $7::uuid
+		where not exists (select 1 from (
+			select value #>> '{}' as v, cause as c, root_alarm_id as r from property
 			where %[1]s = %[3]s and property_type_id = (select id from property_type_in_effect() property_type where name = $3::text) and instance = ''
 			  and provenance = 'calculated'
 			order by id desc
-			limit 1)`, col, col, owner)
-	if _, err := q.Exec(ctx, sql, ownerKind, ownerID, healthKey, v.String(), healthRule); err != nil {
+			limit 1) last
+			where (last.v, last.c, last.r) is not distinct from ($4::text, $6::text, $7::uuid))`, col, col, owner)
+	if _, err := q.Exec(ctx, sql, ownerKind, ownerID, healthKey, v.String(), healthRule, word, root); err != nil {
 		return fmt.Errorf("storage: record health %s/%s: %w", ownerKind, ownerID, err)
 	}
 	return nil
@@ -719,6 +748,116 @@ func (p *PG) componentHealth(ctx context.Context, q txQuerier, componentID strin
 		return health.Healthy, err
 	}
 	return health.ComponentValue(effects), nil
+}
+
+// componentHealthCause is a component's own live verdict and its cause
+// (#3102), from its active alarms in one statement: each alarm's level's
+// effect, and its root while it is a consequence (named, not promoted), with
+// the root's start.
+func (p *PG) componentHealthCause(ctx context.Context, q txQuerier, componentID string) (health.Value, health.Cause, error) {
+	rows, err := q.Query(ctx, `
+		select l.health_effect, coalesce(case when a.promoted_at is null then a.root_alarm_id::text end, ''), r.raised_at
+		from alarm a join severity_level l on l.name = a.severity
+		left join alarm r on r.id = a.root_alarm_id and a.promoted_at is null
+		where a.component_id = $1::uuid and a.cleared_at is null`, componentID)
+	if err != nil {
+		return health.Healthy, health.Cause{}, fmt.Errorf("storage: component cause %q: %w", componentID, err)
+	}
+	var effects []string
+	var alarms []health.CauseAlarm
+	for rows.Next() {
+		var a health.CauseAlarm
+		var since *time.Time
+		if err := rows.Scan(&a.Effect, &a.Root, &since); err != nil {
+			rows.Close()
+			return health.Healthy, health.Cause{}, fmt.Errorf("storage: component cause %q: %w", componentID, err)
+		}
+		if since != nil {
+			a.RootSince = *since
+		} else {
+			a.Root = ""
+		}
+		effects = append(effects, a.Effect)
+		alarms = append(alarms, a)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return health.Healthy, health.Cause{}, fmt.Errorf("storage: component cause %q: %w", componentID, err)
+	}
+	return health.ComponentValue(effects), health.ComponentCause(alarms), nil
+}
+
+// locationHealthCause is locationHealth with its cause (#3102): the same
+// direct children's recorded rows, read with their recorded cause and root.
+func (p *PG) locationHealthCause(ctx context.Context, q txQuerier, locationID string) (health.Value, health.Cause, error) {
+	rows, err := q.Query(ctx, `
+		with health as (
+			select id from property_type_in_effect() property_type where name = $2
+		), kids as (
+			select (select sd.id from property sd
+			         where sd.property_type_id = (select id from health) and sd.system_id = s.id
+			           and sd.instance = '' and sd.provenance = 'calculated'
+			         order by sd.id desc limit 1) as row_id
+			from system s where s.location_id = $1::uuid
+			union all
+			select (select ld.id from property ld
+			         where ld.property_type_id = (select id from health) and ld.location_id = c.id
+			           and ld.instance = '' and ld.provenance = 'calculated'
+			         order by ld.id desc limit 1)
+			from location c where c.parent_id = $1::uuid
+		)
+		select pr.value #>> '{}', coalesce(pr.cause, ''), coalesce(pr.root_alarm_id::text, ''), r.raised_at
+		from kids join property pr on pr.id = kids.row_id
+		left join alarm r on r.id = pr.root_alarm_id`, locationID, healthKey)
+	if err != nil {
+		return health.Healthy, health.Cause{}, fmt.Errorf("storage: location cause %q: %w", locationID, err)
+	}
+	defer rows.Close()
+	var values []health.Value
+	var kids []health.Valued
+	for rows.Next() {
+		var value, cause, root string
+		var since *time.Time
+		if err := rows.Scan(&value, &cause, &root, &since); err != nil {
+			return health.Healthy, health.Cause{}, fmt.Errorf("storage: scan location cause %q: %w", locationID, err)
+		}
+		k := health.Valued{Value: health.ParseValue(value), Cause: health.Cause{Impacted: cause == "impacted"}}
+		if root != "" && since != nil {
+			k.Cause.Root, k.Cause.RootSince = root, *since
+		}
+		values = append(values, k.Value)
+		kids = append(kids, k)
+	}
+	if err := rows.Err(); err != nil {
+		return health.Healthy, health.Cause{}, fmt.Errorf("storage: iterate location cause %q: %w", locationID, err)
+	}
+	return health.RollUp(values), health.RollUpCause(kids), nil
+}
+
+// rootComponentOf names a root alarm's component (#3102), "" for none.
+func rootComponentOf(ctx context.Context, q querier, rootID string) (id, name string, err error) {
+	if rootID == "" {
+		return "", "", nil
+	}
+	err = q.QueryRow(ctx, `select c.id::text, c.name from alarm a join component c on c.id = a.component_id where a.id = $1::uuid`, rootID).Scan(&id, &name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", nil
+	}
+	if err != nil {
+		return "", "", fmt.Errorf("storage: root alarm %s: %w", rootID, err)
+	}
+	return id, name, nil
+}
+
+// setCause fills a report's live cause (#3102): "" when healthy.
+func (rep *HealthReport) setCause(ctx context.Context, q querier, v string, c health.Cause) error {
+	if v == health.Healthy.String() || v == "unknown" {
+		return nil
+	}
+	rep.Cause, rep.RootAlarmID = c.Word(), c.Root
+	var err error
+	rep.RootComponentID, rep.RootComponentName, err = rootComponentOf(ctx, q, c.Root)
+	return err
 }
 
 // systemsStaffedBy lists the systems this component fills a slot in, the systems
@@ -1040,11 +1179,11 @@ func (p *PG) resolveHealthSlots(ctx context.Context, q txQuerier, systemID strin
 			id := r.assignedIDs[i]
 			c, ok := resolved[id]
 			if !ok {
-				v, err := p.componentHealth(ctx, q, id)
+				v, cause, err := p.componentHealthCause(ctx, q, id)
 				if err != nil {
 					return nil, err
 				}
-				c = health.Component{Name: name, Value: v}
+				c = health.Component{Name: name, Value: v, Cause: cause}
 				resolved[id] = c
 			}
 			slot.Assigned = append(slot.Assigned, c)
@@ -1186,6 +1325,9 @@ func (p *PG) SystemHealth(ctx context.Context, systemName string, rng HealthRang
 	}
 	unconditional, choices, choicesByID := splitHealthSlots(slots)
 	rep.Verdict = health.SystemValueWith(unconditional, choices).String()
+	if err := rep.setCause(ctx, p.pool, rep.Verdict, health.SystemCause(unconditional, choices)); err != nil {
+		return nil, err
+	}
 	rep.Reason = health.SystemReason(unconditional, choices)
 	if rep.Members, err = p.healthMembers(ctx, p.pool, sys.ID, compRead); err != nil {
 		return nil, err
@@ -1384,6 +1526,11 @@ func (p *PG) LocationHealth(ctx context.Context, locationName string, rng Health
 		return nil, err
 	}
 	rep.Verdict, rep.Systems = verdict.String(), systems
+	if _, cause, err := p.locationHealthCause(ctx, p.pool, loc.ID); err != nil {
+		return nil, err
+	} else if err := rep.setCause(ctx, p.pool, rep.Verdict, cause); err != nil {
+		return nil, err
+	}
 	var carried string
 	if rep.Transitions, carried, err = healthTransitions(ctx, p.pool, "location", loc.ID, rng); err != nil {
 		return nil, err
@@ -1412,6 +1559,11 @@ func (p *PG) ComponentHealthReport(ctx context.Context, componentName string, rn
 	}
 	rep := &HealthReport{OwnerKind: "component", OwnerID: componentName, Slots: []HealthSlot{}, Systems: []HealthSystem{}}
 	if rep.Verdict, err = p.ComponentHealth(ctx, c.ID); err != nil {
+		return nil, err
+	}
+	if _, cause, err := p.componentHealthCause(ctx, p.pool, c.ID); err != nil {
+		return nil, err
+	} else if err := rep.setCause(ctx, p.pool, rep.Verdict, cause); err != nil {
 		return nil, err
 	}
 	var carried string
@@ -1645,14 +1797,14 @@ func healthTransitions(ctx context.Context, q txQuerier, ownerKind, ownerID stri
 			until = fmt.Sprintf(" and ts <= $%d", len(args))
 		}
 		sql = fmt.Sprintf(`with b as (select now() - make_interval(secs => $3) as since)
-			(select ts, value #>> '{}', false as carried, id from property, b where %[1]s and ts >= b.since%[2]s)
+			(select ts, value #>> '{}', false as carried, id, coalesce(cause, '') as cause, coalesce(root_alarm_id::text, '') as root from property, b where %[1]s and ts >= b.since%[2]s)
 			union all
-			(select ts, value #>> '{}', true, id from property, b where %[1]s and ts < b.since order by ts desc, id desc limit 1)
+			(select ts, value #>> '{}', true, id, coalesce(cause, ''), coalesce(root_alarm_id::text, '') from property, b where %[1]s and ts < b.since order by ts desc, id desc limit 1)
 			order by carried desc, ts asc, id asc`, owner, until)
 	} else {
 		var bound string
 		bound, args = rng.predicate("ts", ownerID, healthKey)
-		sql = fmt.Sprintf(`select ts, value #>> '{}', false, id from property where %s and %s order by ts asc, id asc`, owner, bound)
+		sql = fmt.Sprintf(`select ts, value #>> '{}', false, id, coalesce(cause, ''), coalesce(root_alarm_id::text, '') from property where %s and %s order by ts asc, id asc`, owner, bound)
 	}
 	rows, err := q.Query(ctx, sql, args...)
 	if err != nil {
@@ -1666,7 +1818,7 @@ func healthTransitions(ctx context.Context, q txQuerier, ownerKind, ownerID stri
 		var t HealthTransition
 		var isCarried bool
 		var id int64
-		if err := rows.Scan(&t.TS, &t.Value, &isCarried, &id); err != nil {
+		if err := rows.Scan(&t.TS, &t.Value, &isCarried, &id, &t.Cause, &t.RootAlarmID); err != nil {
 			return nil, "", fmt.Errorf("storage: scan health transition %s/%s: %w", ownerKind, ownerID, err)
 		}
 		if isCarried {
@@ -1675,7 +1827,29 @@ func healthTransitions(ctx context.Context, q txQuerier, ownerKind, ownerID stri
 		}
 		out = append(out, t)
 	}
-	return out, carried, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, "", err
+	}
+	rows.Close()
+	// Each named root's component, once per root (#3102).
+	names := map[string][2]string{}
+	for i := range out {
+		r := out[i].RootAlarmID
+		if r == "" {
+			continue
+		}
+		n, ok := names[r]
+		if !ok {
+			id, name, err := rootComponentOf(ctx, q, r)
+			if err != nil {
+				return nil, "", err
+			}
+			n = [2]string{id, name}
+			names[r] = n
+		}
+		out[i].RootComponentID, out[i].RootComponentName = n[0], n[1]
+	}
+	return out, carried, nil
 }
 
 // healthFirstRecorded is the timestamp of the owner's first recorded edge, nil

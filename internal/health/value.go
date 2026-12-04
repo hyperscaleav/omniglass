@@ -87,6 +87,8 @@ func ImpactValue(impact string) Value {
 type Component struct {
 	Name  string
 	Value Value
+	// Cause is why it is what it is (#3102): what SystemCause reads.
+	Cause Cause
 }
 
 // Occupies reports whether this component currently satisfies a slot it

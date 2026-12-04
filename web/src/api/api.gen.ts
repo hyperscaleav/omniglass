@@ -33,7 +33,7 @@ type NonReadonly<T> = [T] extends [UnionToIntersection<T>] ? {
 } : DistributeReadOnlyOverUnions<T>;
 
 /**
- * How it depends: power (fed from an outlet of the upstream, a PDU), host (hosted by the upstream, a codec and the peripheral it reboots, a chassis and its line card) or path (reached through the upstream, a gateway or the network switch it is plugged into)
+ * How it depends: power (fed from an outlet of the upstream, a PDU), host (hosted by the upstream, a codec and the peripheral it reboots, a chassis and its line card), path (reached through the upstream, a gateway or the network switch it is plugged into) or signal (its function depends on the upstream, a decoder on a video server, a speaker on an amplifier, a touch panel on a control processor; holds nothing)
  */
 export type ComponentDependencyBodyKind = typeof ComponentDependencyBodyKind[keyof typeof ComponentDependencyBodyKind];
 
@@ -42,6 +42,7 @@ export const ComponentDependencyBodyKind = {
   power: 'power',
   host: 'host',
   path: 'path',
+  signal: 'signal',
 } as const;
 
 /**
@@ -56,6 +57,18 @@ export const ComponentDependencyBodyPortState = {
   unknown: 'unknown',
 } as const;
 
+/**
+ * What flows from the upstream on a signal edge (media, audio or control), which words the explanation when the upstream's outage explains this component's alarms; set on a signal edge only
+ */
+export type ComponentDependencyBodyRole = typeof ComponentDependencyBodyRole[keyof typeof ComponentDependencyBodyRole];
+
+
+export const ComponentDependencyBodyRole = {
+  media: 'media',
+  audio: 'audio',
+  control: 'control',
+} as const;
+
 export type ComponentDependencyBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -65,7 +78,7 @@ export type ComponentDependencyBody = {
   component_id: string;
   /** When the edge was recorded */
   created_at: string;
-  /** How it depends: power (fed from an outlet of the upstream, a PDU), host (hosted by the upstream, a codec and the peripheral it reboots, a chassis and its line card) or path (reached through the upstream, a gateway or the network switch it is plugged into) */
+  /** How it depends: power (fed from an outlet of the upstream, a PDU), host (hosted by the upstream, a codec and the peripheral it reboots, a chassis and its line card), path (reached through the upstream, a gateway or the network switch it is plugged into) or signal (its function depends on the upstream, a decoder on a video server, a speaker on an amplifier, a touch panel on a control processor; holds nothing) */
   kind: ComponentDependencyBodyKind;
   /** The upstream's outlet that feeds the component; set on a power edge only */
   outlet?: string;
@@ -73,6 +86,8 @@ export type ComponentDependencyBody = {
   port?: string;
   /** The port's link as the upstream last reported it (its link-state of that port): down explains the component being dark, the way an outlet switched off does; unknown while the upstream reports none. Present when port is */
   port_state?: ComponentDependencyBodyPortState;
+  /** What flows from the upstream on a signal edge (media, audio or control), which words the explanation when the upstream's outage explains this component's alarms; set on a signal edge only */
+  role?: ComponentDependencyBodyRole;
   /** Name of the component it depends on */
   upstream: string;
   /** The upstream component's uuid */
@@ -617,6 +632,21 @@ export type AguiResumeInput = {
   [key: string]: unknown;
  };
 
+export type AlarmRootBody = {
+  /** When the root alarm cleared; absent while it is open */
+  cleared_at?: string;
+  /** The root alarm's component, by name */
+  component: string;
+  /** That component's uuid */
+  component_id: string;
+  /** The root alarm's id */
+  id: string;
+  /** The root alarm's message */
+  message: string;
+  /** When the root alarm was raised: the outage's start */
+  raised_at?: string;
+};
+
 /**
  * A raised problem on a component, with a severity, from the moment it raises until it clears.
  */
@@ -636,6 +666,8 @@ export type AlarmBody = {
   component: string;
   /** The component's uuid, the stable form of component */
   component_id: string;
+  /** Whether an upstream's outage explains this alarm (a component it depends on, by power, host, path or signal, directly or further up, is in outage): it is a consequence of root_alarm, grouped under it, and its notifications are written suppressed as a consequence of an upstream outage while it is one (its clear too, unless its raise was told). False for a root */
+  consequential?: boolean;
   /** What the alarm is about: one open alarm per (component, dedup_key) */
   dedup_key: string;
   id: string;
@@ -650,11 +682,15 @@ export type AlarmBody = {
   /** That location's dotted ancestor path, root first (for example boi.17c) */
   location_path?: string;
   message: string;
+  /** When this alarm stopped being a consequence and became a root of its own: its root cleared and it was still failing once its rule's fire sustain had run since. root_alarm still names the outage that once explained it. Absent otherwise */
+  promoted_at?: string;
   raised_at: string;
   /** The event rule that raised the alarm, by name; absent when an operator raised it */
   raised_by_rule?: string;
   /** The raising rule's uuid */
   raised_by_rule_id?: string;
+  /** The root alarm this one is (or, once promoted, was) a consequence of: the nearest upstream in outage, a chain of outages naming one root. Absent for a root, and when the root's component is outside the caller's component:read (consequential still says it is one) */
+  root_alarm?: AlarmRootBody;
   /** The severity level the alarm was raised at, by name (see /severity-levels) */
   severity: string;
   /** Who snoozed the alarm, by name; empty while it is not snoozed, or once that user has been purged (the audit log keeps the name) */
@@ -735,7 +771,7 @@ export type AlarmTimelineEntryBody = {
   target?: string;
   /** The alarm edge a notification is about: raised or cleared */
   transition?: string;
-  /** The event's type (e.g. rule-fired), the audit action (raise, acknowledge, clear, snooze, unsnooze, snooze-end when a snooze reached its deadline, hold when the instance a rule's alarm is about went missing, or resume when it returned), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed) */
+  /** The event's type (e.g. rule-fired), the audit action (raise, acknowledge, clear, snooze, unsnooze, snooze-end when a snooze reached its deadline, hold when the instance a rule's alarm is about went missing, resume when it returned, or promote when a consequence whose root cleared was still failing and became a root of its own), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed or is a consequence of an upstream outage) */
   what: string;
 };
 
@@ -2648,7 +2684,7 @@ export type CreateCommandTypeInputBody = {
 };
 
 /**
- * How it depends: power, host or path
+ * How it depends: power, host, path or signal
  */
 export type CreateComponentDependencyInputBodyKind = typeof CreateComponentDependencyInputBodyKind[keyof typeof CreateComponentDependencyInputBodyKind];
 
@@ -2657,12 +2693,13 @@ export const CreateComponentDependencyInputBodyKind = {
   power: 'power',
   host: 'host',
   path: 'path',
+  signal: 'signal',
 } as const;
 
 export type CreateComponentDependencyInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** How it depends: power, host or path */
+  /** How it depends: power, host, path or signal */
   kind: CreateComponentDependencyInputBodyKind;
   /**
      * The upstream's outlet that feeds this component: required on a power edge, refused on any other
@@ -2674,6 +2711,8 @@ export type CreateComponentDependencyInputBody = {
      * @maxLength 64
      */
   port?: string;
+  /** What flows from the upstream on a signal edge: media, audio or control. Required on a signal edge, refused on any other */
+  role?: string;
   /**
      * Name or uuid of the component this one depends on, or a dotted address
      * @minLength 1
@@ -2834,7 +2873,7 @@ export const CriteriaInputOp = {
 } as const;
 
 export type CriteriaInput = {
-  /** The criterion as an expression over the sample (value, key, instance, component.name, component.type), yielding true or false; give this or op and value */
+  /** The criterion as an expression over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports), yielding true or false; give this or op and value */
   expr?: string;
   /** The short form's comparison: a property compares text with eq or ne; a metric compares numbers with any of them */
   op?: CriteriaInputOp;
@@ -3884,7 +3923,7 @@ export type CreateVendorInputBody = {
 };
 
 export type CriteriaBody = {
-  /** The criterion, an expression over the sample (value, key, instance, component.name, component.type) that yields true or false, e.g. value > 80 && instance != "aux" */
+  /** The criterion, an expression over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) that yields true or false, e.g. value > 80 && instance != "aux" */
   expr: string;
 };
 
@@ -4749,6 +4788,17 @@ export type FleetDotBody = {
   shared: boolean;
 };
 
+/**
+ * Why the health is what it is: impacted when every alarm pulling the owner down is a consequence of an upstream outage (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102)
+ */
+export type FleetHealthOutputBodyCause = typeof FleetHealthOutputBodyCause[keyof typeof FleetHealthOutputBodyCause];
+
+
+export const FleetHealthOutputBodyCause = {
+  own: 'own',
+  impacted: 'impacted',
+} as const;
+
 export type HealthAlarmBody = {
   /** Whether anybody has recorded seeing this alarm; says nothing about whether it is still raised */
   acknowledged: boolean;
@@ -4760,11 +4810,15 @@ export type HealthAlarmBody = {
   component: string;
   /** The component's uuid */
   component_id: string;
+  /** Whether an upstream's outage explains this alarm: it is a consequence of root_alarm. False for a root */
+  consequential?: boolean;
   id: string;
   /** What a rule's alarm is about within its component: the instance of the sample its rule judged, such as the endpoint a reachability alarm names. Two alarms of one rule on one component differ only here. Absent for a hand-raised alarm and for a rule that judges one series per component */
   instance?: string;
   message: string;
   raised_at: string;
+  /** The root alarm this one is a consequence of; absent for a root, and when the root's component is outside the caller's component:read */
+  root_alarm?: AlarmRootBody;
   severity: string;
   /** Who snoozed the alarm, by name; empty while it is not snoozed, or once that user has been purged (the audit log keeps the name) */
   snoozed_by?: string;
@@ -4842,8 +4896,23 @@ export type HealthSystemBody = {
   path: string;
 };
 
+/**
+ * Why the health was what it was from this edge: impacted when every alarm pulling the owner down was a consequence of an upstream outage, own otherwise. Absent on a healthy edge and on one recorded before causes were
+ */
+export type HealthTransitionBodyCause = typeof HealthTransitionBodyCause[keyof typeof HealthTransitionBodyCause];
+
+
+export const HealthTransitionBodyCause = {
+  own: 'own',
+  impacted: 'impacted',
+} as const;
+
 export type HealthTransitionBody = {
+  /** Why the health was what it was from this edge: impacted when every alarm pulling the owner down was a consequence of an upstream outage, own otherwise. Absent on a healthy edge and on one recorded before causes were */
+  cause?: HealthTransitionBodyCause;
   health: string;
+  /** The earliest root alarm the owner sat under from this edge, impacted or mixed; absent for none, and when its component is outside the caller's component:read */
+  root_alarm?: AlarmRootBody;
   ts: string;
 };
 
@@ -4852,6 +4921,8 @@ export type FleetHealthOutputBody = {
   readonly $schema?: string;
   /** The health in force when the range opened: the last recorded edge before its start, whether the caller bounded the start (an explicit since, or the one derived from until) or the default window opened it. Absent when nothing was recorded before it. A timeline draws the stretch before the first transition from it, and uptime counts that stretch as it */
   carried_in?: string;
+  /** Why the health is what it is: impacted when every alarm pulling the owner down is a consequence of an upstream outage (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102) */
+  cause?: FleetHealthOutputBodyCause;
   /** When this owner's health was first recorded; absent if never. How long it has been watched, whatever the range */
   first_recorded_at?: string;
   /** healthy, incomplete, degraded, or outage: the rollup of the slots or systems served beside it. incomplete is a commissioning gap, a slot short because the hardware was never installed rather than because installed hardware is failing, and it ranks between healthy and degraded */
@@ -4865,6 +4936,8 @@ export type FleetHealthOutputBody = {
   owner_kind: string;
   /** A system's health in words: the slots behind it, worst first (for example: slot display is impaired (0 of 1 occupying)), or that no slot is impaired. It never names a member outside a slot. Absent for a location */
   reason?: string;
+  /** The earliest root alarm the owner sits under, impacted or mixed: the alarm whose outage explains it. Absent for none, and when its component is outside the caller's component:read (cause still says impacted) */
+  root_alarm?: AlarmRootBody;
   /**
      * The contributing slots; empty for a location
      * @nullable
@@ -5520,7 +5593,7 @@ export const NotificationBodyChannel = {
 } as const;
 
 /**
- * queued: on its way (its next attempt at next_attempt_at); sent: the receiver answered 2xx; failed: its last attempt failed, or it was refused before one; suppressed: written but never sent, because its alarm was snoozed (the reason in last_error)
+ * queued: on its way (its next attempt at next_attempt_at); sent: the receiver answered 2xx; failed: its last attempt failed, or it was refused before one; suppressed: written but never sent, because its alarm was snoozed or is a consequence of an upstream outage (the reason in last_error, and the root in root_alarm)
  */
 export type NotificationBodyStatus = typeof NotificationBodyStatus[keyof typeof NotificationBodyStatus];
 
@@ -5579,8 +5652,10 @@ export type NotificationBody = {
   recipient?: string;
   /** True when the row is addressed to a person whose name the caller may not see */
   recipient_withheld?: boolean;
+  /** On a row suppressed because its alarm is a consequence of an upstream's outage: the root alarm that notifies for it. Absent when the caller's component:read does not admit the root's component (last_error still says it is a consequence) */
+  root_alarm?: AlarmRootBody;
   sent_at?: string;
-  /** queued: on its way (its next attempt at next_attempt_at); sent: the receiver answered 2xx; failed: its last attempt failed, or it was refused before one; suppressed: written but never sent, because its alarm was snoozed (the reason in last_error) */
+  /** queued: on its way (its next attempt at next_attempt_at); sent: the receiver answered 2xx; failed: its last attempt failed, or it was refused before one; suppressed: written but never sent, because its alarm was snoozed or is a consequence of an upstream outage (the reason in last_error, and the root in root_alarm) */
   status: NotificationBodyStatus;
   /** The rendered subject */
   subject: string;
@@ -14847,7 +14922,7 @@ export const getListComponentDependenciesUrl = (name: string,) => {
 }
 
 /**
- * This component's dependency edges both ways: its upstreams (what it depends on) and its dependents (what depends on it), each of kind power (fed from an outlet of the upstream), host (hosted by it) or path (reached through it, at a port of it when the edge names one, with the port's link as the upstream last reported it). A disruptive command follows host edges down from its target and a power command follows the power edges from its outlet, so these edges are what a reboot or an outlet cycle holds; a path edge holds the dependent's in-band endpoints while its upstream's gate is closed. Containment (a component's parent) is a different fact and never appears here. An edge whose other end is outside the caller's component:read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404.
+ * This component's dependency edges both ways: its upstreams (what it depends on) and its dependents (what depends on it), each of kind power (fed from an outlet of the upstream), host (hosted by it), path (reached through it, at a port of it when the edge names one, with the port's link as the upstream last reported it) or signal (its function depends on it, with the role of what flows: media, audio or control). A disruptive command follows host edges down from its target and a power command follows the power edges from its outlet, so these edges are what a reboot or an outlet cycle holds; a path edge holds the dependent's in-band endpoints while its upstream's gate is closed; a signal edge holds nothing. Containment (a component's parent) is a different fact and never appears here. An edge whose other end is outside the caller's component:read is counted in hidden, never named. Gated by component:read; a component outside it is a non-disclosing 404.
  * @summary List what a component depends on and what depends on it
  */
 export const listComponentDependencies = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentDependenciesResponse> => {
@@ -14891,7 +14966,7 @@ export const getCreateComponentDependencyUrl = (name: string,) => {
 }
 
 /**
- * Records that this component depends on the upstream: power (fed from the named outlet of the upstream; the outlet is required on this kind and refused on the others), host (hosted by the upstream, so a reboot of the upstream holds this component's endpoints too) or path (reached through the upstream, so while the upstream's gate is closed on this component's outpost its in-band endpoints are held with an upstream reason naming it; a path edge may name the upstream's port it is plugged into, refused on any other kind). A component never depends on itself, one edge of a kind joins a pair once (a 409 for the second), and an edge whose upstream already depends on this component through edges of the same kind would close a cycle and is a 422. The edge is a fact about the dependent: gated by component:update on it (a dependent the caller reads but cannot write is a 403), with the upstream resolved in the caller's component:read (outside it, a non-disclosing 404).
+ * Records that this component depends on the upstream: power (fed from the named outlet of the upstream; the outlet is required on this kind and refused on the others), host (hosted by the upstream, so a reboot of the upstream holds this component's endpoints too) or path (reached through the upstream, so while the upstream's gate is closed on this component's outpost its in-band endpoints are held with an upstream reason naming it; a path edge may name the upstream's port it is plugged into, refused on any other kind) or signal (its function depends on the upstream, a decoder on a video server; it holds nothing, and names its role, media, audio or control, required on this kind and refused on the others). A component never depends on itself, one edge of a kind joins a pair once (a 409 for the second), and an edge whose upstream already depends on this component through edges of the same kind would close a cycle and is a 422. The edge is a fact about the dependent: gated by component:update on it (a dependent the caller reads but cannot write is a 403), with the upstream resolved in the caller's component:read (outside it, a non-disclosing 404).
  * @summary Record that a component depends on another
  */
 export const createComponentDependency = async (name: string,
@@ -14928,7 +15003,7 @@ export type deleteComponentDependencyResponseError = (deleteComponentDependencyR
 export type deleteComponentDependencyResponse = (deleteComponentDependencyResponseSuccess | deleteComponentDependencyResponseError)
 
 export const getDeleteComponentDependencyUrl = (name: string,
-    kind: 'power' | 'host' | 'path',
+    kind: 'power' | 'host' | 'path' | 'signal',
     upstream: string,) => {
 
 
@@ -14942,7 +15017,7 @@ export const getDeleteComponentDependencyUrl = (name: string,
  * @summary Remove a component's dependency on another
  */
 export const deleteComponentDependency = async (name: string,
-    kind: 'power' | 'host' | 'path',
+    kind: 'power' | 'host' | 'path' | 'signal',
     upstream: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteComponentDependencyResponse> => {
 
   return ogFetch<deleteComponentDependencyResponse>(getDeleteComponentDependencyUrl(name,kind,upstream),
@@ -17581,7 +17656,7 @@ export const getCreateEventRuleUrl = () => {
 }
 
 /**
- * Authors a rule that fires on each component it watches when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, component.name, component.type) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. Audited. Gated by rule:create, with an all-scope grant.
+ * Authors a rule that fires on each component it watches when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. Audited. Gated by rule:create, with an all-scope grant.
  * @summary Create an event rule
  */
 export const createEventRule = async (createEventRuleInputBody: NonReadonly<CreateEventRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createEventRuleResponse> => {
@@ -21098,7 +21173,7 @@ export const getRetryNotificationUrl = (id: string,) => {
 }
 
 /**
- * Re-queues a failed notification for a fresh run of attempts, sending the same rendered message with the same Idempotency-Key. One that is queued, sent or suppressed (its alarm was snoozed), or one that failed before any attempt (its rule's when did not run, or its type did not render, so it holds no message), is a 409. Audited as retry. Gated by notification:retry, whose scope resolves on the component tier; a component outside the caller's component read scope is a non-disclosing 404, one it reads but may not retry on a 403.
+ * Re-queues a failed notification for a fresh run of attempts, sending the same rendered message with the same Idempotency-Key. One that is queued, sent or suppressed (its alarm was snoozed, or is a consequence of an upstream outage), or one that failed before any attempt (its rule's when did not run, or its type did not render, so it holds no message), is a 409. Audited as retry. Gated by notification:retry, whose scope resolves on the component tier; a component outside the caller's component read scope is a non-disclosing 404, one it reads but may not retry on a 403.
  * @summary Retry a failed notification
  */
 export const retryNotification = async (id: string, options?: Parameters<typeof ogFetch>[1]): Promise<retryNotificationResponse> => {

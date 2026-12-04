@@ -214,6 +214,7 @@ const AUDIT_WORDS: Record<string, string> = {
   snooze: "snoozed",
   unsnooze: "unsnoozed",
   "snooze-end": "snooze ended",
+  promote: "promoted to a root",
 };
 
 // timelineWhat is an event or audit entry's verb as an operator reads it: an

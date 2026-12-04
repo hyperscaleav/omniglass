@@ -269,6 +269,35 @@ describe("DependenciesPanel", () => {
     expect(within(q.getByTestId("dep-downstream")).queryByRole("button")).toBeNull();
   });
 
+  // A signal edge (#3099): the component's function depends on the upstream,
+  // and the edge names the role of what flows.
+  it("shows a signal edge with its role", () => {
+    const up = { ...edge("bar-a", "switch-1", "signal"), role: "media" } as Dependency;
+    const q = mount({ deps: { ...trio, upstreams: [up] } });
+    expect(within(q.getByTestId("dep-upstream")).getByText(/Signal · media/)).toBeTruthy();
+  });
+
+  it("adds a signal edge naming its role, and offers neither outlet nor port", async () => {
+    let body: unknown;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input as Request;
+      if (req.method === "POST") {
+        body = await req.json();
+        return json({ ...edge("bar-a", "switch-1", "signal"), role: "audio" }, 201);
+      }
+      return json(trio);
+    });
+    const q = mount();
+    fireEvent.click(q.getByRole("button", { name: "Add upstream" }));
+    fireEvent.change(q.getByLabelText("Upstream component"), { target: { value: SWITCH } });
+    fireEvent.change(q.getByLabelText("Dependency kind"), { target: { value: "signal" } });
+    expect(q.queryByLabelText("Outlet")).toBeNull();
+    expect(q.queryByLabelText("Port")).toBeNull();
+    fireEvent.change(q.getByLabelText("Signal role"), { target: { value: "audio" } });
+    fireEvent.click(q.getByRole("button", { name: "Add dependency" }));
+    await waitFor(() => expect(body).toEqual({ upstream: SWITCH, kind: "signal", role: "audio" }));
+  });
+
   // A switch port (#2875): a path edge names the port the component is
   // plugged into, and a port the switch reports down explains it.
   it("shows the port of a path edge, and marks a port the switch reports down", () => {

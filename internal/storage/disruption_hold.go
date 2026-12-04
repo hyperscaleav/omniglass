@@ -46,16 +46,114 @@ func plannedDisruption(published string) (int64, bool) {
 }
 
 // heldByPlannedDisruption reports whether a fire of r on the component's
-// instance is held back at now: r reads endpoint-reachable, the endpoint the
-// instance names publishes a gate holding a planned disruption
-// (plannedDisruption), and now is inside that command's hold, its last
+// instance is held back at now: r reads endpoint-reachable and the endpoint
+// the instance names publishes a gate holding a planned disruption
+// (plannedDisruption), or r reads a switch port's link and every dependent
+// on the port is so held (portHeld), and now is inside that command's hold, its last
 // delivery plus its type's hold_seconds by the server's clock. It reads; it
 // takes no lock.
 func heldByPlannedDisruption(ctx context.Context, q querier, r EventRule, componentID, instance string, now time.Time) (bool, error) {
-	if r.SampleKey != probekeys.EndpointReachable || instance == "" {
+	if instance == "" {
 		return false, nil
 	}
-	gates, err := latestRejections(ctx, q, []endpointRef{{componentID, instance}})
+	switch r.SampleKey {
+	case probekeys.EndpointReachable:
+		return endpointHeld(ctx, q, r, endpointRef{componentID, instance}, now)
+	case PortLinkKey:
+		return portHeld(ctx, q, r, componentID, instance, now)
+	}
+	return false, nil
+}
+
+// portLagBudget bounds how long a dependent reading up explains its port
+// still reading down (#2895): the switch's walk lags the device's own probe
+// by a walk interval or two, never longer.
+const portLagBudget = 2 * time.Minute
+
+// portHeld reports whether a fire on a switch's port is held back (#2895): a
+// planned disruption that darkens a device darkens the port it is plugged
+// into, so the port is held while every dependent declared on it either has
+// an endpoint inside a planned disruption's hold, or reads up on every
+// endpoint since the port last read down (back from it, the switch's next walk
+// not yet read), within portLagBudget. A port with no dependent, a dependent
+// with no endpoint, one down unplanned, or one that read up before the port
+// went down (a cable pulled under a device reached another way) is not held.
+func portHeld(ctx context.Context, q querier, r EventRule, switchID, port string, now time.Time) (bool, error) {
+	rows, err := q.Query(ctx, `
+		with port as (select max(p.ts) as down_at from property p
+			where p.component_id = $1::uuid and p.instance = $2
+			  and p.property_type_id = (select id from property_type_in_effect() property_type where name = $3))
+		select d.component_id::text, coalesce(e.name, ''),
+			coalesce((select pr.value #>> '{}' = 'up' and pr.ts > (select down_at from port) and pr.ts > $5::timestamptz
+				from property pr
+				where pr.component_id = d.component_id and pr.instance = e.name
+				  and pr.property_type_id = (select id from property_type_in_effect() property_type where name = $4)
+				order by pr.id desc limit 1), false)
+		from component_dependency d left join endpoint e on e.component = d.component_id
+		where d.upstream_id = $1::uuid and d.kind = 'path' and d.port = $2
+		order by d.component_id, e.name`, switchID, port, PortLinkKey, probekeys.EndpointReachable, now.Add(-portLagBudget))
+	if err != nil {
+		return false, fmt.Errorf("storage: rule %s: the dependents on port %s: %w", r.Name, port, err)
+	}
+	type dep struct {
+		ref endpointRef
+		up  bool
+	}
+	deps, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (dep, error) {
+		var d dep
+		return d, row.Scan(&d.ref.componentID, &d.ref.instance, &d.up)
+	})
+	if err != nil {
+		return false, fmt.Errorf("storage: rule %s: the dependents on port %s: %w", r.Name, port, err)
+	}
+	if len(deps) == 0 {
+		return false, nil
+	}
+	// Per dependent: held by any endpoint's planned hold, or up on every one.
+	type verdict struct{ held, up bool }
+	byDep := map[string]*verdict{}
+	var order []string
+	for _, d := range deps {
+		v, ok := byDep[d.ref.componentID]
+		if !ok {
+			v = &verdict{up: true}
+			byDep[d.ref.componentID] = v
+			order = append(order, d.ref.componentID)
+		}
+		if d.ref.instance == "" {
+			v.up = false // no endpoint: nothing says it is fine
+			continue
+		}
+		v.up = v.up && d.up
+	}
+	for _, c := range order {
+		v := byDep[c]
+		if !v.up {
+			for _, d := range deps {
+				if d.ref.componentID != c || d.ref.instance == "" {
+					continue
+				}
+				h, err := endpointHeld(ctx, q, r, d.ref, now)
+				if err != nil {
+					return false, err
+				}
+				if h {
+					v.held = true
+					break
+				}
+			}
+		}
+		if !v.held && !v.up {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// endpointHeld reports whether the endpoint publishes a gate holding a planned
+// disruption whose hold is still running at now.
+func endpointHeld(ctx context.Context, q querier, r EventRule, e endpointRef, now time.Time) (bool, error) {
+	gates, err := latestRejections(ctx, q, []endpointRef{e})
 	if err != nil {
 		return false, err
 	}

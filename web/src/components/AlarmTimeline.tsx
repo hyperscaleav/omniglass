@@ -128,7 +128,7 @@ function NotifyRow(props: { e: AlarmTimelineEntry; component: string; alarmId: s
           </Show>
         </Tooltip>
       </Show>
-      <NotificationStatusPill status={e().what} size="xs" />
+      <NotificationStatusPill status={e().what} reason={e().error} size="xs" />
       <Show when={e().action_rule}>
         <span class="text-muted">action rule <span class="font-data text-base-content/70">{e().action_rule}</span></span>
       </Show>

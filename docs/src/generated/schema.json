@@ -2822,12 +2822,17 @@
       "name": "port",
       "type": "text",
       "nullable": true
+     },
+     {
+      "name": "signal",
+      "type": "text",
+      "nullable": true
      }
     ],
     "checks": [
      {
       "name": "component_dependency_kind_check",
-      "expr": "CHECK ((kind = ANY (ARRAY['power'::text, 'host'::text, 'path'::text])))"
+      "expr": "CHECK ((kind = ANY (ARRAY['power'::text, 'host'::text, 'path'::text, 'signal'::text])))"
      },
      {
       "name": "component_dependency_outlet_check",
@@ -2840,6 +2845,10 @@
      {
       "name": "component_dependency_self_check",
       "expr": "CHECK ((component_id \u003c\u003e upstream_id))"
+     },
+     {
+      "name": "component_dependency_signal_check",
+      "expr": "CHECK ((((kind = 'signal'::text) = (signal IS NOT NULL)) AND ((signal IS NULL) OR (signal = ANY (ARRAY['media'::text, 'audio'::text, 'control'::text])))))"
      }
     ],
     "uniques": [
@@ -4588,6 +4597,24 @@
       "type": "text",
       "nullable": false,
       "default": "''::text"
+     },
+     {
+      "name": "root_alarm_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "alarm.id"
+     },
+     {
+      "name": "promoted_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     }
+    ],
+    "checks": [
+     {
+      "name": "alarm_root_self_check",
+      "expr": "CHECK ((root_alarm_id IS DISTINCT FROM id))"
      }
     ],
     "uniques": [
@@ -5844,6 +5871,21 @@
      }
     ]
    },
+   "health_recompute_due": {
+    "columns": [
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": false
+     },
+     {
+      "name": "marked_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ]
+   },
    "log_line": {
     "columns": [
      {
@@ -6886,9 +6928,23 @@
       "name": "source_conduit_id",
       "type": "uuid",
       "nullable": true
+     },
+     {
+      "name": "cause",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "root_alarm_id",
+      "type": "uuid",
+      "nullable": true
      }
     ],
     "checks": [
+     {
+      "name": "property_cause_check",
+      "expr": "CHECK ((((cause IS NULL) OR ((cause = ANY (ARRAY['own'::text, 'impacted'::text])) AND (source_rule = 'health-rollup'::text))) AND ((root_alarm_id IS NULL) OR (cause IS NOT NULL)))) NOT VALID"
+     },
      {
       "name": "property_lineage_check",
       "expr": "CHECK ((((provenance = 'observed'::text) AND (event_id IS NULL) AND (command_id IS NULL)) OR ((provenance = 'calculated'::text) AND (source_rule IS NOT NULL) AND (event_id IS NULL) AND (command_id IS NULL)) OR ((provenance = 'intended'::text) AND (command_id IS NOT NULL) AND (source_rule IS NULL)) OR ((provenance = 'declared'::text) AND (source_rule IS NULL) AND (event_id IS NULL) AND (command_id IS NULL))))"

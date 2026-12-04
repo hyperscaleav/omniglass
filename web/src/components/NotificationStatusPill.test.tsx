@@ -34,6 +34,11 @@ describe("NotificationStatusPill", () => {
     expect(await tipOf(p)).toMatch(/snooze/i);
   });
 
+  it("words a consequence's held-back row apart from a snoozed one (#3100)", () => {
+    const { container } = render(() => <NotificationStatusPill status="suppressed" reason="a consequence of an upstream outage: its root alarm notifies for it" />);
+    expect(container.textContent).toBe("held back");
+  });
+
   it("sizes down for a dense row", () => {
     const c = classes(pill("sent", "xs"));
     expect(c.has("badge-xs")).toBe(true);

@@ -84,9 +84,11 @@ outcome recorded.
 
 :::design[Target design, tracked in #1344 and #1345]
 A flow runs on an alarm: remediate, wait, check again, escalate only if the fix did not hold (#1344).
-And an alarm storm (every component behind one dead switch) rolls up into a few notifications,
-deduplicated and suppressed, instead of one page per component (#1345).
+And alarms sharing an owner or a tag roll up by location into one dispatch (#1345).
 :::
+
+An alarm storm behind one dead switch pages once already: the dependency graph makes every alarm it
+causes downstream a consequence of the switch's outage, grouped under it and never paged on its own.
 
 ## Seeing it
 

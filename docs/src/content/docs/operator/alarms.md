@@ -199,6 +199,26 @@ of cutting off. The same read is `GET /alarms` (`omniglass alarm list`, with `--
 `--acknowledged`, `--snoozed` and `--page-token`), and is scoped the same way: an alarm on a component
 you cannot read is never named. Acknowledging many at once is not built yet.
 
+### One outage, not a storm
+
+When a parent fails (a network switch, a PDU, a video server, a DSP), everything that depends on it alarms
+too. Those are **consequential alarms**, explained by the parent's **root alarm** (alarm correlation), and the queue keeps them out of your way:
+the parent's alarm row says **+ 20 consequences**, and clicking it opens them in place beneath it, each
+reading **consequence of switch-1** (a link to the switch). Nothing is lost: each consequence is its own
+alarm with its own timeline, acknowledgement and snooze. What the dependency changes is who is told: a
+consequence's raise is never sent on its own, so the switch pages once, and its timeline shows its
+notification as **held back** (suppression by design: written, never sent, because it is a consequential alarm).
+
+Deal with the parent first. When the switch's alarm clears, a consequence whose device came back with it
+closes quietly. One still failing once its rule's own sustain has run since the switch came back is
+**promoted**: it becomes an alarm of its own, notifies then, and its timeline says so. A switch port works
+the same way: pull the cable under a codec and the switch raises one **Port link down** alarm about that
+port (a shipped rule, only for ports a dependency names), and the codec's alarms are its consequences.
+Which alarms are
+consequences follows the [dependencies](/operator/fleet/) recorded on each component (power, host, path
+and signal), never a guess from timing. A consequence of a component you cannot open reads **consequence
+of an upstream outage**, naming nothing.
+
 ### Cleared alarms and how long each lasted
 
 The queue shows what is wrong now. To read what was wrong, switch the **Open / Cleared / All** control
@@ -232,6 +252,12 @@ the outline:
 | **incomplete** | something it needs was never installed |
 | **degraded** | it is working, worse |
 | **outage** | it is not working |
+
+**Impacted, not its own.** A health badge reads **outage · impacted by switch-1** when every alarm pulling
+the system (or the component, or the location) down is a consequence of that upstream's outage: the room
+is out, and the fix is the switch, not the room. A room with a fault of its own besides reads its health
+without it. The **Why** strip names the cause on each alarm the same way: **upstream switch-1: Reachability lost since
+14:02**.
 
 **`incomplete` is not a fault.** It means a slot is short because nobody has put the hardware in
 yet, so no alarm will ever fire for it: there is nothing there to alarm. A system mid-installation
@@ -303,6 +329,9 @@ Once, in order, on a real system:
 
 :::design[Target design, tracked in #1344 and #1345]
 An alarm runs a flow: remediate, wait, check again, and escalate only if the fix did not hold (#1344).
-An alarm storm (every component behind one dead switch) rolls up into a few notifications instead of
-one per component (#1345).
+Alarms sharing an owner, a tag or a correlation roll up by location into one dispatch (#1345).
 :::
+
+An alarm storm behind one dead switch already pages once: the alarms of everything that depends on the
+switch are its consequences, grouped under it and written suppressed
+([a parent's outage explains its dependents' alarms](/architecture/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)).

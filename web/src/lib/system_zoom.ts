@@ -14,6 +14,7 @@
 // id to offer, and the first dot wins, which is the honest limit until the
 // assignment wire grows one.
 
+import type { AlarmRoot } from "./consequence";
 import type { EffectiveSlotBody, FleetHealthOutputBody, HealthSlotBody } from "../api/api.gen";
 import type { FleetView } from "./fleet";
 import { entityLabel } from "./entities";
@@ -216,6 +217,10 @@ export type AlarmRow = {
   // there is none, Unsnooze and the chip while there is.
   snoozedUntil: string | null;
   snoozedBy: string;
+  // Dependency correlation (#3102): whether an upstream's outage explains
+  // it, and the root as far as the reader may open it (null otherwise).
+  consequential: boolean;
+  root: AlarmRoot | null;
 };
 
 export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null): AlarmRow[] {
@@ -242,6 +247,8 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
         acknowledgedBy: a.acknowledged_by ?? "",
         snoozedUntil: a.snoozed_until ?? null,
         snoozedBy: a.snoozed_by ?? "",
+        consequential: a.consequential ?? false,
+        root: a.root_alarm ?? null,
       });
     }
   }
@@ -271,6 +278,8 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
         acknowledgedBy: a.acknowledged_by ?? "",
         snoozedUntil: a.snoozed_until ?? null,
         snoozedBy: a.snoozed_by ?? "",
+        consequential: a.consequential ?? false,
+        root: a.root_alarm ?? null,
       });
     }
   }
@@ -285,11 +294,15 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
 // The header's since-when (#785): the last recorded edge and its age. Null
 // when nothing was ever recorded, and the header then says nothing rather
 // than inventing a duration.
+// A change of cause at one health is an edge too (#3102): the since-when is
+// the first edge of the current run of the same health, not the last edge.
 export function sinceOf(health: FleetHealth, now: number): { ts: string; ms: number } | null {
   const t = health.transitions ?? [];
   if (t.length === 0) return null;
-  const last = t[t.length - 1];
-  return { ts: last.ts, ms: now - Date.parse(last.ts) };
+  let i = t.length - 1;
+  while (i > 0 && t[i - 1].health === t[i].health) i--;
+  const start = t[i];
+  return { ts: start.ts, ms: now - Date.parse(start.ts) };
 }
 
 // The components-first body (#790): the operator's question is "what is in

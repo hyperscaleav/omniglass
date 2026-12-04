@@ -21,6 +21,20 @@ const (
 	// gateway). Stored here, read by the upstream gate (#1652), never by the
 	// hold set.
 	DependencyPath = "path"
+	// DependencySignal: the dependent's function depends on the upstream (a
+	// decoder on a video server, a speaker on an amplifier, #3099). It holds
+	// nothing, the dependent stays reachable and its "no signal" is worth
+	// seeing; it exists so the upstream's outage explains the dependent's
+	// alarms (ADR-2895). Its role words that explanation.
+	DependencySignal = "signal"
+)
+
+// The roles a signal edge carries (#3099): what flows from the upstream, for
+// the explanation's wording only; every role behaves the same.
+const (
+	SignalMedia   = "media"
+	SignalAudio   = "audio"
+	SignalControl = "control"
 )
 
 // HoldEdge is one dependency edge as the hold-set loader reads it.

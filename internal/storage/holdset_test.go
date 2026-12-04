@@ -172,25 +172,52 @@ func TestValidateDependencyEdge(t *testing.T) {
 	for _, c := range []struct {
 		kind, outlet, port string
 		ok                 bool
+		role               string
 	}{
-		{"power", "1", "", true},
-		{"power", "", "", false},
-		{"power", strings.Repeat("o", 64), "", true},
-		{"power", strings.Repeat("o", 65), "", false},
-		{"power", "1", "ge1", false},
-		{"host", "", "", true},
-		{"host", "1", "", false},
-		{"host", "", "ge1", false},
-		{"path", "", "", true},
-		{"path", "a", "", false},
-		{"path", "", "ge3", true},
-		{"path", "", strings.Repeat("p", 64), true},
-		{"path", "", strings.Repeat("p", 65), false},
-		{"contains", "", "", false},
+		{"power", "1", "", true, ""},
+		{"power", "", "", false, ""},
+		{"power", strings.Repeat("o", 64), "", true, ""},
+		{"power", strings.Repeat("o", 65), "", false, ""},
+		{"power", "1", "ge1", false, ""},
+		{"host", "", "", true, ""},
+		{"host", "1", "", false, ""},
+		{"host", "", "ge1", false, ""},
+		{"path", "", "", true, ""},
+		{"path", "a", "", false, ""},
+		{"path", "", "ge3", true, ""},
+		{"path", "", strings.Repeat("p", 64), true, ""},
+		{"path", "", strings.Repeat("p", 65), false, ""},
+		{"contains", "", "", false, ""},
+		// A signal edge names its role, and only it does (#3099).
+		{"signal", "", "", true, "media"},
+		{"signal", "", "", true, "audio"},
+		{"signal", "", "", true, "control"},
+		{"signal", "", "", false, ""},
+		{"signal", "", "", false, "video"},
+		{"signal", "1", "", false, "media"},
+		{"signal", "", "ge1", false, "media"},
+		{"path", "", "", false, "media"},
+		{"power", "1", "", false, "audio"},
 	} {
-		err := storage.ValidateDependencyEdge(c.kind, c.outlet, c.port)
+		err := storage.ValidateDependencyEdge(storage.ComponentDependencySpec{Kind: c.kind, Outlet: c.outlet, Port: c.port, Role: c.role})
 		if c.ok != (err == nil) || (err != nil && !errors.Is(err, storage.ErrDependencyInvalid)) {
-			t.Errorf("ValidateDependencyEdge(%q, %q, %q) = %v, want ok=%v", c.kind, c.outlet, c.port, err, c.ok)
+			t.Errorf("ValidateDependencyEdge(%q, %q, %q, %q) = %v, want ok=%v", c.kind, c.outlet, c.port, c.role, err, c.ok)
 		}
 	}
+}
+
+// A signal edge (#3099, ADR-2895) holds nothing: a reboot of a video server
+// takes down the server, while the decoder fed its stream stays reachable,
+// and its "no signal" is worth seeing.
+func TestHoldSetRebootIgnoresSignal(t *testing.T) {
+	t.Parallel()
+	got := storage.ResolveHoldSet(storage.HoldInput{
+		Target: "server", Outpost: holdOutpost,
+		Edges: []storage.HoldEdge{edge("decoder", "server", "signal", "")},
+		Endpoints: []storage.HoldEndpoint{
+			ep("server-api", "server", false),
+			ep("decoder-api", "decoder", false),
+		},
+	})
+	assertHold(t, got, "server-api")
 }
