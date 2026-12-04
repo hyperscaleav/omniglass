@@ -492,27 +492,37 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                       order. The heading shows only while a member card does. */}
                   <section data-testid="system-at-a-glance" class="hidden flex-col gap-2 has-[[data-testid=at-a-glance]]:flex">
                     <Eyebrow label="At a glance" hint="Each member's values worth seeing first: the keys the drivers it runs star, grouped under the member in the order the Components section lists them. A member you cannot read is never listed. Open a member for every value it holds." />
-                    <For each={glanceMembers(members())}>
-                      {(m) => (
-                        <AtAGlance
-                          id={m.id}
-                          componentId={m.id}
-                          host={props.host}
-                          probes={[]}
-                          drivers={runningDriverIds(endpointsQ.data ?? [], m.id)}
-                          reporter={m.label}
-                          canRemove={false}
-                          onRemove={async () => undefined}
-                          onTimeline={() => openComponent(m.id)}
-                          range={range()}
-                          label={m.label}
-                          right={
-                            <button type="button" data-testid="glance-open-member" class="cursor-pointer font-mono text-xs text-base-content/80 hover:underline" onClick={() => openComponent(m.id)}>
-                              {m.name}
-                            </button>
-                          }
-                        />
-                      )}
+                    {/* Keyed by id, not by the row objects memberModel
+                        rebuilds on every report, so a poll never remounts a
+                        card (its open drawer, its reads, its stream topic). */}
+                    <For each={glanceMembers(members()).map((r) => r.id)}>
+                      {(mid) => {
+                        const m = () => glanceMembers(members()).find((r) => r.id === mid);
+                        return (
+                          <Show when={m()}>
+                            {(row) => (
+                              <AtAGlance
+                                id={mid}
+                                componentId={mid}
+                                host={props.host}
+                                probes={[]}
+                                drivers={runningDriverIds(endpointsQ.data ?? [], mid)}
+                                reporter={row().label}
+                                canRemove={false}
+                                onRemove={async () => undefined}
+                                onTimeline={() => navigate(`/components/${mid}?tab=timeline`)}
+                                range={range()}
+                                label={row().label}
+                                right={
+                                  <button type="button" data-testid="glance-open-member" aria-label={`Open ${row().label}`} class="cursor-pointer text-xs text-base-content/80 hover:underline" onClick={() => openComponent(mid)}>
+                                    Open
+                                  </button>
+                                }
+                              />
+                            )}
+                          </Show>
+                        );
+                      }}
                     </For>
                   </section>
                   <section class="flex flex-col gap-2">

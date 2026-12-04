@@ -668,7 +668,8 @@ describe("a system's At a glance", () => {
     const outer = await screen.findByTestId("system-at-a-glance");
     const card = await within(outer).findByTestId("at-a-glance");
     expect([...card.querySelectorAll("[data-testid^=key-row-]")].map((r) => r.getAttribute("data-testid"))).toEqual(["key-row-mute"]);
-    expect(within(card).getByTestId("glance-open-member").textContent).toBe("mic-1");
+    expect(within(card).getByText("mic-1")).toBeTruthy();
+    expect(within(card).getByRole("button", { name: "Open mic-1" })).toBeTruthy();
     expect(within(outer).getByText("At a glance")).toBeTruthy();
   });
 
@@ -677,6 +678,15 @@ describe("a system's At a glance", () => {
     await screen.findByTestId("overview-tab");
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByTestId("at-a-glance")).toBeNull();
+  });
+
+  it("keeps each member's card across a report that rebuilds the member rows", async () => {
+    const qc = starring([{ key: "mute", lane: "property" }]);
+    mountPage(`/web/systems/${SID}`, qc);
+    const card = await screen.findByTestId("at-a-glance");
+    qc.setQueryData([...systemMembersKey(SID)], [{ system: "boardroom", system_id: SID, component: "mic-1", component_id: MIC, primary: true, system_count: 1, component_health: "outage" }]);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByTestId("at-a-glance")).toBe(card);
   });
 
   it("renders the same in a blade", async () => {
