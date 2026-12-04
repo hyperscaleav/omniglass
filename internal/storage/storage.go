@@ -799,7 +799,7 @@ type Gateway interface {
 	// ListSystemLogs merges the members' raw log lines newest first, each
 	// naming its writer (#793).
 	ListSystemLogs(ctx context.Context, systemID string, window HistoryRange, limit int, filter LogFilter, compRead scope.Set) ([]LogLine, error)
-	ListSystemLogSources(ctx context.Context, systemID string, window HistoryRange) ([]string, error)
+	ListSystemLogSources(ctx context.Context, systemID string, window HistoryRange, compRead scope.Set) ([]string, error)
 	ListOutpostLogs(ctx context.Context, outpostName string, window HistoryRange, limit int) ([]LogLine, error)
 
 	// The outpost tier: the edge runtime's enrollment lifecycle and worklist. An outpost

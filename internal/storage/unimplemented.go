@@ -1132,7 +1132,7 @@ func (UnimplementedGateway) ListFleetAlarms(context.Context, scope.Set, scope.Se
 	return nil, "", nil
 }
 
-func (UnimplementedGateway) ListSystemLogSources(context.Context, string, HistoryRange) ([]string, error) {
+func (UnimplementedGateway) ListSystemLogSources(context.Context, string, HistoryRange, scope.Set) ([]string, error) {
 	return nil, nil
 }
 func (UnimplementedGateway) ListSystemLogs(context.Context, string, HistoryRange, int, LogFilter, scope.Set) ([]LogLine, error) {

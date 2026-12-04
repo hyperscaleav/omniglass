@@ -199,6 +199,63 @@ func TestListSystemLogs(t *testing.T) {
 	}
 }
 
+// A system's log sources name only the channels of members the caller's
+// component:read admits, as its lines do (#3040): a member outside it does
+// not leak its channel names through the source filter's choices.
+func TestListSystemLogSourcesKeepsToComponentRead(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, storagetest.NewDSN(t))
+	if err != nil {
+		t.Fatalf("open gateway: %v", err)
+	}
+	defer gw.Close()
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	all := scope.Set{All: true}
+	sys, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "room-src"}, all, all, all)
+	if err != nil {
+		t.Fatalf("create system: %v", err)
+	}
+	ids := map[string]string{}
+	for _, n := range []string{"seen-9", "hidden-9"} {
+		c, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: n}, all, all, all, all, all)
+		if err != nil {
+			t.Fatalf("create %s: %v", n, err)
+		}
+		ids[n] = c.ID
+		if err := gw.AddMember(ctx, "", "room-src", n, all, all, all, all); err != nil {
+			t.Fatalf("add member %s: %v", n, err)
+		}
+	}
+	now := time.Now().UTC()
+	if err := gw.InsertLogLines(ctx, []storage.LogLineWrite{
+		{OwnerKind: "component", OwnerID: "seen-9", Source: "syslog", Message: "link up", TS: now.Add(-time.Minute)},
+		{OwnerKind: "component", OwnerID: "hidden-9", Source: "secret-channel", Message: "not yours", TS: now.Add(-time.Minute)},
+	}); err != nil {
+		t.Fatalf("insert logs: %v", err)
+	}
+	everyone, err := gw.ListSystemLogSources(ctx, sys.ID, storage.Trailing(time.Hour), all)
+	if err != nil {
+		t.Fatalf("list sources: %v", err)
+	}
+	if strings.Join(everyone, ",") != "secret-channel,syslog" {
+		t.Fatalf("all scope: got %v, want both members' channels", everyone)
+	}
+	only := scope.Set{Resource: "component", IDs: []string{ids["seen-9"]}}
+	got, err := gw.ListSystemLogSources(ctx, sys.ID, storage.Trailing(time.Hour), only)
+	if err != nil {
+		t.Fatalf("list scoped sources: %v", err)
+	}
+	if strings.Join(got, ",") != "syslog" {
+		t.Fatalf("scoped: got %v, want only the admitted member's channel", got)
+	}
+}
+
 // TestEveryLogLineWriteSharesTheTableTheCapsAndTheFilters (#1145): the
 // gateway holds every log_line write to RFC 5424's canonical severity (an
 // alias mapped, an unknown word kept as severity_raw) and to the caps, stamps

@@ -484,12 +484,20 @@ func (p *PG) ListSystemLogs(ctx context.Context, systemID string, rng HistoryRan
 }
 
 // ListSystemLogSources lists the channels the members' lines inside window
-// arrived on (#1145), sorted.
-func (p *PG) ListSystemLogSources(ctx context.Context, systemID string, rng HistoryRange) ([]string, error) {
+// arrived on (#1145), sorted. compRead keeps it to the members whose lines
+// ListSystemLogs would name (#3040), so a member outside the caller's
+// component:read does not show its channel names.
+func (p *PG) ListSystemLogSources(ctx context.Context, systemID string, rng HistoryRange, compRead scope.Set) ([]string, error) {
+	if err := checkScopeWiring(compRead, "component"); err != nil {
+		return nil, err
+	}
 	bound, args := rng.predicate(logArrival, systemID)
-	return p.logSources(ctx, fmt.Sprintf(`
+	f := newReadFilter(componentTable, compRead, len(args)+1)
+	args = append(args, f.Args...)
+	return p.logSources(ctx, f.With+fmt.Sprintf(`
 		select distinct source from log_line
-		where component_id in (select m.component_id from system_member m where m.system_id = $1::uuid)
+		where log_line.component_id in (select m.component_id from system_member m where m.system_id = $1::uuid)
+		  and %s
 		  and source <> '' and %s
-		order by source limit 50`, bound), args)
+		order by source limit 50`, f.Pred("log_line.component_id"), bound), args)
 }
