@@ -595,6 +595,6 @@ polls:
 
 The driver read (`omniglass driver get`, `GET /drivers/{namespace}/{name}`, and the list) carries
 `stars`, each resolved along the search path to `{key, lane, namespace}`: an operator's local key
-of the same name shadows the builtin one ([ADR-0318](/architecture/decisions/adr-0318/)). The read
+of the same name shadows the builtin one ([ADR-0318](/developer/architecture/decisions/adr-0318/)). The read
 derives them from the spec on every read, so a star whose key has since left the catalog is left
 out. Stars change nothing about collection: they decide only what a component's page shows first.
