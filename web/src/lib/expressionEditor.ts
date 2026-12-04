@@ -176,7 +176,7 @@ export const bindLabel = (name: string) => `Bind ${name} to a key`;
 export type ExpressionFix = NonNullable<ExpressionDiagnostic["fix"]>;
 
 // The docs' generated diagnostics table (make gen), one anchor per code.
-const DIAGNOSTICS_DOC = "https://docs.omniglass.hyperscaleav.com/architecture/expressions/";
+const DIAGNOSTICS_DOC = "https://docs.omniglass.hyperscaleav.com/concepts/rules/expressions/";
 
 // diagnosticHref is a registered diagnostic's entry in the docs.
 export const diagnosticHref = (code: string) => `${DIAGNOSTICS_DOC}#diagnostic-${code}`;

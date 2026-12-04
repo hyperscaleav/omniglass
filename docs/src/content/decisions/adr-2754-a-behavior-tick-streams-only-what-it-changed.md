@@ -6,7 +6,7 @@ summary: "A simulator behavior's tick counts as a change only the paths whose va
 refs: [2754, 1145, 1360]
 ---
 
-- **Date:** 2026-11-26 | **Status:** Accepted | **Pages:** [simulation](/architecture/simulation/)
+- **Date:** 2026-11-26 | **Status:** Accepted | **Pages:** [simulation](/concepts/collection/simulation/)
 - **Decision:** A behavior tick applies its mutations as before, but its diff is only the paths whose
   value changed (numbers compared as numbers, so a profile's YAML integer and a template's integer are
   one value); an unchanged write publishes no state change, bumps no version and fans out to no events,

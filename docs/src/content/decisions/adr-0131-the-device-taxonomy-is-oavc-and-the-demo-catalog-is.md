@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "The component_type tree mirrors the OpenAVCloud AV Device Taxonomy v1.1 (category roots, subcategory types, form-factor mic subtypes); the seed catalog goes fictional (the omniglass-lab brand universe, AV-iQ as the realism source); standards become integrator-style room chains with size-serialized variants, and the impossible shared bar yields to the divisible pair's shared DSP and amplifier rack"
 ---
 
-- **Date:** 2026-08-24 | **Status:** Accepted | **Pages:** [core-entities](/architecture/core-entities/), [storage](/architecture/storage/)
+- **Date:** 2026-08-24 | **Status:** Accepted | **Pages:** [core-entities](/concepts/fleet/core-entities/), [storage](/developer/architecture/storage/)
 - **Decision:** The `component_type` registry mirrors the OpenAVCloud AV Device Taxonomy
   v1.1: its high-level categories are the tree's roots, its subcategories the types, and
   the concrete classes a standard's slot names the leaves. Microphone subtypes are

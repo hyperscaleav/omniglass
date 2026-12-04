@@ -5,8 +5,8 @@ status: "Accepted"
 summary: "The generated ordinal becomes a stored nullable `component.ordinal`, but sibling allocation does **not** read it: it reads sibling NAMES and returns the lowest ordinal whose MINTED name is free. An operator can hold a generated-shaped name with no ordinal, and the unique index is on the name, so an ordinal-only allocator would remint a taken name as a `23505`. Minting candidates instead of parsing siblings is what makes a stem-less name (a floor called `1`) possible, not the column; the column is what every reader DOWNSTREAM of allocation consumes. No scoped-unique index on the ordinal"
 ---
 
-- **Date:** 2026-08-10 | **Status:** Accepted | **Pages:** [core entities](/architecture/core-entities/),
-  [storage](/architecture/storage/), [glossary](/reference/glossary/)
+- **Date:** 2026-08-10 | **Status:** Accepted | **Pages:** [core entities](/concepts/fleet/core-entities/),
+  [storage](/developer/architecture/storage/), [glossary](/reference/glossary/)
 - **Decision:** The number a generated name is minted from becomes a **stored, nullable**
   `component.ordinal`, written in the same advisory-locked transaction that already computed it.
   Nullable is the load-bearing part: a name an operator typed, and a name an operator renamed
@@ -22,7 +22,7 @@ summary: "The generated ordinal becomes a stored nullable `component.ordinal`, b
   resolved from the `component_type` chain rather than stored, and it would be redundant if it could:
   for a platform-named row the name **is** the stem and the ordinal formatted together, so two rows
   colliding on both already collide on the name, which the scoped-name unique indexes
-  ([ADR-0088](/architecture/decisions/adr-0088/)'s
+  ([ADR-0088](/developer/architecture/decisions/adr-0088/)'s
   placement buckets) refuse. A redundant constraint would add a second `23505` to map and a second way
   for a race to surface as a 500.
 - **Context:** [#657](https://github.com/hyperscaleav/omniglass/issues/657) proposed that storing the

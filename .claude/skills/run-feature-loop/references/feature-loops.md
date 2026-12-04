@@ -6,7 +6,7 @@ decision once at the end, and everything between runs against gates that are mec
 not conversational. The [slice workflow](../../ship-slice/references/slice-workflow.md) is unchanged
 *inside* each slice; what a loop changes is the PR granularity (one PR per approved
 definition, not per slice) and who drives the lifecycle between the two human touchpoints
-([ADR-0074](https://docs.omniglass.hyperscaleav.com/architecture/decisions/adr-0074/)).
+([ADR-0074](https://docs.omniglass.hyperscaleav.com/developer/architecture/decisions/adr-0074/)).
 
 ## The lifecycle
 

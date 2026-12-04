@@ -6,10 +6,10 @@ summary: "Amends ADR-0094: `make perf-check SIZE=ci|laptop` (`omniglass lab perf
 refs: [1640, 1639, 1641, 1632, 1695, 1719, 1662, 1749, 1750, 1751]
 ---
 
-- **Date:** 2026-11-10 | **Status:** Accepted; a ceiling class and a growing backlog added by [ADR-1896.2](/architecture/decisions/adr-1896-2/) | **Pages:** [test-driven](/contributing/test-driven/), [lab](/developer/lab-measuring/#checking-against-the-baseline), [labels](/contributing/labels/)
+- **Date:** 2026-11-10 | **Status:** Accepted; a ceiling class and a growing backlog added by [ADR-1896.2](/developer/architecture/decisions/adr-1896-2/) | **Pages:** [test-driven](/contributing/test-driven/), [lab](/developer/contributing/lab/measuring/#checking-against-the-baseline), [labels](/contributing/labels/)
 - **Decision:** (#1640; amends
-  [ADR-0094](/architecture/decisions/adr-0094/), and
-  extends [ADR-1277](/architecture/decisions/adr-1277/).)
+  [ADR-0094](/developer/architecture/decisions/adr-0094/), and
+  extends [ADR-1277](/developer/architecture/decisions/adr-1277/).)
   A whole scale lab, measured end to end, becomes a sixth performance instrument and the fourth that
   gates. `omniglass lab perf check` (`internal/cli/labperf.go`) brings up `--runs` throwaway labs of a
   named size one after another, measures each with `lab measure`'s own `MeasureScale`, and compares them

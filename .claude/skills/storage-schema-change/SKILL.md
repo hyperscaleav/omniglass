@@ -21,7 +21,7 @@ description: Use when adding or altering an omniglass storage schema element (a 
   boot seed phase (idempotent upsert); transforming existing operator data is a one-time
   backfill migration. A narrow carve-out lets a seeded table's boot phase reconcile-and-delete
   instead of insert-if-absent, but only for a table with no operator write path and a packed
-  positional ordering an orphan would collide on; see [storage](/architecture/storage/) and
+  positional ordering an orphan would collide on; see [storage](/developer/architecture/storage/) and
   ADR-0087 before copying it for a different table.
 
 ## Creating the migration (never pick the version by hand)

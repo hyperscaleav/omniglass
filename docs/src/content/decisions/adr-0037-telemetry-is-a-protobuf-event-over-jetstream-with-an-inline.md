@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "Telemetry is a protobuf `Event` over a JetStream durable consumer; the consumer binds the owner from the task's interface and confines a node to its own tasks inline (no separate raw-telemetry table or Postgres queue); raw persistence + replay and label-based multi-owner routing deferred"
 ---
 
-- **Date:** 2026-07-07 | **Status:** Accepted | **Pages:** [collection](/architecture/collection/), [datapoints](/architecture/properties/)
+- **Date:** 2026-07-07 | **Status:** Accepted | **Pages:** [collection](/concepts/collection/), [datapoints](/concepts/telemetry/properties/)
 - **Decision:** A node ships each collected batch as a protobuf `Event` (proto3, `proto/og/v1/event.proto`, since renamed to `TelemetryBatch` in `proto/og/v1/telemetry.proto`, #424,
   `Event` + `Datapoint` messages only, no gRPC service) published to `og.v1.telemetry.<node>`. This is
   omniglass's first protobuf; the wire is generated with `protoc` + `protoc-gen-go` via a `gen-proto` stage on

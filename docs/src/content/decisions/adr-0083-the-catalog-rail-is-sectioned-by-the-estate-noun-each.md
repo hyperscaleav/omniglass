@@ -1,11 +1,11 @@
 ---
 title: "The Catalog rail is sectioned by the estate noun each registry serves"
 date: 2026-08-06
-status: "Superseded by [ADR-0084](/architecture/decisions/adr-0084/)"
+status: "Superseded by [ADR-0084](/developer/architecture/decisions/adr-0084/)"
 summary: "the Catalog rail is sectioned by the estate noun each registry serves, entries keep the registry's own word (Types where that is all there is), Telemetry holds what gets recorded and Action what the platform does, and the /catalog hub teaches the map with live counts"
 ---
 
-- **Date:** 2026-08-06 | **Status:** Superseded by [ADR-0084](/architecture/decisions/adr-0084/) | **Pages:** [UI](/architecture/ui/)
+- **Date:** 2026-08-06 | **Status:** Superseded by [ADR-0084](/developer/architecture/decisions/adr-0084/) | **Pages:** [UI](/developer/architecture/ui/)
 - **Decision:** the Catalog nav cluster renders non-folding section headers under one naming rule:
   a **section is named for the estate noun it serves** and an **entry keeps the registry's own
   word**, collapsing to plain **Types** where the registry has no other word (Locations > Types,

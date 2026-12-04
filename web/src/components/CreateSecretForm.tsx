@@ -123,7 +123,7 @@ export default function CreateSecretForm(p: { onCreated: (s: Secret) => void; ty
         <FieldRow
           label="Scope"
           info="The fleet scope this secret attaches to. It cascades down onto the components below it: platform, or a location or component (a secret has no system band, ADR-0052)."
-          docHref="https://docs.omniglass.hyperscaleav.com/architecture/variables/"
+          docHref="https://docs.omniglass.hyperscaleav.com/concepts/values/variables/"
           hint={tierGap().length > 0 ? platformAuthorityHint("A secret", tierGap()) : undefined}
         >
           <select class="select select-bordered w-full" value={ownerKind()} onChange={(e) => { setOwnerKind(e.currentTarget.value as OwnerKind); setOwner(""); }}>

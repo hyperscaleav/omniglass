@@ -79,10 +79,33 @@
 #                                       naming what the diff changes, and each
 #                                       open thread with its lines now). LAST
 #                                       marks a re-review since that head
+#   agent-review.sh shrink DIFF OUT LEFT [REF]
+#                                       (REF: the ref whose .gitattributes counts, the base)
+#                                       in a checkout, write DIFF to OUT without
+#                                       the generated files (linguist-generated
+#                                       in .gitattributes), media, lockfiles and
+#                                       generated paths, and their names to LEFT
+#                                       as {generated, partial} (#3134)
+#   agent-review.sh budget [TOKENS]     print the bytes of diff one one-shot call
+#                                       may take for a prompt of TOKENS (default
+#                                       600000), less the skill and catalog
+#   agent-review.sh split DIFF OPEN LEFT DIR BYTES
+#                                       split DIFF by area into parts of at most
+#                                       BYTES (one part, named oneshot, when it
+#                                       fits); write DIR/<part>.diff, .paths.json
+#                                       and .open.json (the open threads on its
+#                                       files), record a file cut to fit in LEFT's
+#                                       partial, and print the parts (12 at most; the files of the rest go in LEFT's unreviewed) as [{name,
+#                                       task}] for the workflow's matrix
+#   agent-review.sh unreviewed DIR NAME REASON
+#                                       print a lens result for a part whose
+#                                       call returned no review, naming the files
+#                                       it held, so the review says what was not
+#                                       read instead of posting nothing
 #   agent-review.sh to-verify           read the one-shot output on stdin and
 #                                       print its blocking findings marked
 #                                       verify, each with its index
-#   agent-review.sh oneshot-result      read {oneshot, verify} and print the
+#   agent-review.sh oneshot-result [NAME] read {oneshot, verify} and print the
 #                                       one-shot review as a lens result named
 #                                       oneshot: a finding verify refuted is
 #                                       dropped, one it gave no word on kept
@@ -91,7 +114,8 @@
 #                                       review, wait (another check runs), or
 #                                       hold: <why> (a conflict or a red check)
 #
-# review reads {head_sha, expected: [lens names], lenses: [{name, summary,
+# review reads {head_sha, expected: [lens names], left_out?: {generated, partial, unreviewed},
+# lenses: [{name, summary, unreviewed?: [paths],
 # findings: [{severity, path, line, rule, title?, failure, fix}],
 # rechecks?: [{comment_id, status: "fixed" or "open", note}]}],
 # inline (bool, default true), own_pr (bool, default false),
@@ -278,7 +302,7 @@ case "$mode" in
         | [(.resolved_advisories // [])[] | select(type == "object")] as $resolved
         # The recheck lens'"'"'s word on each open thread, or the one-shot
         # reviewer'"'"'s, which rechecks in the same call; no other lens'"'"'s counts.
-        | ([.lenses[] | select(.name == "recheck" or .name == "oneshot") | .name as $by | (.rechecks // [])[]
+        | ([.lenses[] | select(.name == "recheck" or (.name | test("^oneshot(-[0-9]+)?$"))) | .name as $by | (.rechecks // [])[]
             | select(type == "object" and (.comment_id | type) == "number")
             | . + {by: $by}]
            | map({key: (.comment_id | tostring), value: {status: (.status // "" | tostring), note: (.note // "" | oneline | cut(300)), by}})
@@ -354,9 +378,25 @@ case "$mode" in
         if (.url // "" | test("^https://github\\.com/[A-Za-z0-9._/-]+/pull/[0-9]+#discussion_r[0-9]+$"))
         then "[\(where_short)](\(.url))" else where_short end;
 
+      # A name list for the body: no backticks or line breaks, capped, so a
+      # PR that leaves out hundreds of files cannot push the body past the limit GitHub sets.
+      def pth: tostring | gsub("[`\r\n]"; "") | cut(200);
+      def listed($xs; $cap):
+        ($xs[:$cap] | map("- `\(pth)`") | join("\n"))
+        + (if ($xs | length) > $cap then "\n- and \(($xs | length) - $cap) more" else "" end);
+
       (.inline != false) as $inline
       | (.own_pr == true) as $own
       | (.expected | index("recheck") != null) as $rechecked
+      # Files no review read (#3134): a part whose call returned nothing says
+      # which files it held. They count as one blocking item in the opening
+      # line, which is what the verdict reads, so the check stays red; the
+      # event stays a comment, since there is no code finding to fix.
+      | ([.lenses[] | select((.unreviewed // []) | length > 0)]) as $unrev
+      | ([($unrev[] | .unreviewed[] | strings), ((.left_out.unreviewed // [])[] | strings)] | unique) as $unread
+      | ($unrev | map(.name)) as $unrev_names
+      | ((.left_out.generated // []) | map(strings) | unique) as $generated
+      | ((.left_out.partial // []) | map(strings) | unique) as $partial
       | sorted as $s
       | $s.new as $new
       | $s.carried as $carried
@@ -374,14 +414,17 @@ case "$mode" in
             + (if $lname == "recheck" then $carried
                elif $rechecked then []
                else ($carried | map(select(.lens == $lname))) end)) as $mine
-          | if ($mine | map(select(blocking)) | length) > 0 then "❌ \($lname | cut(40))"
+          | if ($unrev_names | index($lname)) != null then "❌ \($lname | cut(40))"
+            elif ($mine | map(select(blocking)) | length) > 0 then "❌ \($lname | cut(40))"
             elif ($mine | length) > 0 then "⚠️ \($lname | cut(40))"
             else "✅ \($lname | cut(40))" end
         ) | join(" · ")) as $lens_strip
 
       # Opens with the blocking count, which agent-trust.sh verdict reads on
       # the agents'"'"' own PRs, where the event can only be COMMENT.
-      | (if ($b + $a) == 0 then "✅ Ship · nothing found"
+      | (if ($unread | length) > 0 then
+           "agent-review: \($b + 1) blocking · not fully reviewed, \($unread | length) file(s) unread · \($a) advisory"
+         elif ($b + $a) == 0 then "✅ Ship · nothing found"
          elif $b > 0 then "❌ Changes requested · \($b) blocking · \($a) advisory"
          else "⚠️ \($a) advisory" end) as $verdict
 
@@ -390,6 +433,15 @@ case "$mode" in
       | ([$s.verified[] | "✅ \(where_linked) \(title_of)"] | join("\n")) as $verified_lines
       | ([.lenses[] | "**\(.name | cut(40)):** \(.summary // "no summary" | cut(500))"] | join("\n\n")) as $lens_notes
       | ([$new[] | detail_entry] | join("\n\n---\n\n")) as $finding_details
+      | (if ($unread | length) > 0
+         then "\n\nNot reviewed (\($unread | length) file(s)): a review part failed, or the diff needed more parts than one review runs, so no one read these files. Push, or add the review:deep label, to review again:\n" + listed($unread; 200)
+         else "" end) as $unread_block
+      | (if ($partial | length) > 0
+         then "\n\nReviewed in part only (the diff of the file is larger than one review part, and was cut):\n" + listed($partial; 100)
+         else "" end) as $partial_block
+      | (if ($generated | length) > 0
+         then "\n\n<details>\n<summary>Left out of the reviewed text: \($generated | length) generated or media file(s)</summary>\n\n" + listed($generated; 200) + "\n\n</details>"
+         else "" end) as $generated_block
       | ("<details>\n<summary>Detail</summary>\n\n"
          + $lens_notes
          + (if ($new | length) > 0 then "\n\n---\n\n" + $finding_details else "" end)
@@ -401,6 +453,9 @@ case "$mode" in
         body: (
           $verdict + " · head `\(.head_sha[:7])`\n\n"
           + $lens_strip
+          + $unread_block
+          + $partial_block
+          + $generated_block
           + (if ($loose | length) > 0 then "\n\n" + $loose_lines else "" end)
           + (if ($carried | length) > 0
              then "\n\nStill open from earlier reviews:\n" + $carried_lines else "" end)
@@ -408,7 +463,7 @@ case "$mode" in
              then "\n\nFixed since the last review:\n" + $verified_lines else "" end)
           + "\n\n" + $details_block
           + "\n\n<!-- agent-review round blocking=\($b) head=\(.head_sha[:12] | slug) -->"
-          + "\n<!-- agent-review v2 loose-blocking=\($loose | map(select(blocking)) | length) -->"
+          + "\n<!-- agent-review v2 loose-blocking=\(($loose | map(select(blocking)) | length) + (if ($unread | length) > 0 then 1 else 0 end)) -->"
         ),
         comments: [$lined[] | {path, line, side: "RIGHT", body: inline_body}]
       }'
@@ -689,6 +744,219 @@ BRIEF
     printf 'context: %s bytes static, %s bytes for the PR\n' "$(wc -c < "$static")" "$(wc -c < "$pr")"
     ;;
 
+  shrink)
+    [ $# -eq 4 ] || [ $# -eq 5 ] || { printf 'usage: agent-review.sh shrink <diff-file> <out-file> <left-out-file> [attributes-ref]\n' >&2; exit 64; }
+    difffile=$2
+    out=$3
+    leftfile=$4
+    # The ref whose .gitattributes says what is generated: the base, never the
+    # PR, or a PR could mark its own files generated and so out of the review.
+    attrref=${5:-}
+    [ -f "$difffile" ] || { printf 'agent-review: shrink: no diff at %s\n' "$difffile" >&2; exit 2; }
+    # Generated files, and media and lockfiles no reviewer reads, stay out of
+    # the reviewed text and are listed by name (#3134). What is generated comes
+    # from the repo's own record, the linguist-generated lines of
+    # .gitattributes, so a new generator needs no change here; the media and
+    # lockfile patterns are for what a reviewer cannot read at all. The
+    # workflow passes the base ref, so a PR cannot hide its own files by marking them.
+    skip=""
+    left=()
+    mapfile -t rows < <(awk '/^diff --git /{ n++; p=$0; sub(/^diff --git a\/.* b\//, "", p); printf "%d\t%s\n", n, p }' "$difffile")
+    if [ ${#rows[@]} -gt 0 ]; then
+      paths=()
+      for r in "${rows[@]}"; do paths+=("${r#*$'\t'}"); done
+      # linguist-generated=true, from the checkout's .gitattributes (none outside a git checkout).
+      declare -A attr_generated=()
+      if git rev-parse --git-dir >/dev/null 2>&1; then
+        while IFS= read -r -d '' ap && IFS= read -r -d '' _ && IFS= read -r -d '' av; do
+          case "$av" in true | set) attr_generated["$ap"]=1 ;; esac
+        done < <(printf '%s\0' "${paths[@]}" | git check-attr ${attrref:+--source="$attrref"} -z linguist-generated --stdin 2>/dev/null || true)
+      fi
+      for r in "${rows[@]}"; do
+        n=${r%%$'\t'*}
+        p=${r#*$'\t'}
+        drop=false
+        if [ -n "${attr_generated[$p]:-}" ]; then drop=true; fi
+        # A PR controls its own paths, so a path or a name pattern never
+        # hides code: only the base's attributes, and files that are not code.
+        code=false
+        case "$p" in *.go | *.ts | *.tsx | *.js | *.jsx | *.mjs | *.cjs | *.sh | *.bash | *.sql | *.yml | *.yaml) code=true ;; esac
+        case "$p" in
+          docs/src/generated/* | docs/public/* | docs/screenshots/* | .github/screenshots/*) $code || drop=true ;;
+          *.png | *.jpg | *.jpeg | *.gif | *.webp | *.ico | *.pdf | *.woff | *.woff2 | *.mp4 | *.webm | *.mov | *.svg | *.cast) drop=true ;;
+          *.lock | package-lock.json | pnpm-lock.yaml | yarn.lock | go.sum | */package-lock.json | */pnpm-lock.yaml | */yarn.lock) drop=true ;;
+        esac
+        if $drop; then skip+="$n"$'\n'; left+=("$p"); fi
+      done
+    fi
+    awk -v list="$skip" 'BEGIN { m = split(list, w, "\n"); for (x = 1; x <= m; x++) if (w[x] != "") skip[w[x]] = 1 }
+      /^diff --git / { n++ }
+      !skip[n]' "$difffile" > "$out"
+    if [ ${#left[@]} -gt 0 ]; then
+      printf '%s\n' "${left[@]}" | jq -R -s -c 'split("\n") | map(select(length > 0)) | unique | {generated: ., partial: []}' > "$leftfile"
+    else
+      printf '{"generated":[],"partial":[]}\n' > "$leftfile"
+    fi
+    printf 'shrink: %s file(s) left out, %s bytes of diff to %s bytes\n' "${#left[@]}" "$(wc -c < "$difffile")" "$(wc -c < "$out")" >&2
+    ;;
+
+  budget)
+    [ $# -ge 1 ] && [ $# -le 2 ] || { printf 'usage: agent-review.sh budget [prompt-tokens]\n' >&2; exit 64; }
+    tokens=${2:-600000}
+    [[ "$tokens" =~ ^[0-9]+$ ]] || { printf 'agent-review: budget: expected a token count, got %q\n' "$tokens" >&2; exit 2; }
+    # The bytes of diff one call may take (#3134). The one call fails past
+    # the model's limit of 1,000,000 tokens, with no review at all, so the
+    # budget is well under it: tokens x 3 bytes (code runs about 3.5 bytes to
+    # a token; the margin covers what runs denser), less what the prompt holds
+    # besides the diff: the brief, the skill, the whole catalog and the solidjs
+    # skill (whether or not the diff needs it), and the room context gives the
+    # changed files (250 kB, with 100 kB for the file that crosses it), the
+    # issue (20 kB), the docs lines and the open threads (110 kB).
+    skill=.claude/skills/adversarial-review
+    fixed=4000
+    for f in "$skill/SKILL.md" "$skill"/references/anti-patterns/*.md .claude/skills/solidjs/SKILL.md; do
+      [ -f "$f" ] && fixed=$((fixed + $(wc -c < "$f")))
+    done
+    limit=$((tokens * 3 - fixed - 250000 - 100000 - 20000 - 110000))
+    [ "$limit" -ge 100000 ] || limit=100000
+    printf '%s\n' "$limit"
+    ;;
+
+  split)
+    [ $# -eq 6 ] || { printf 'usage: agent-review.sh split <diff-file> <open-threads-file|""> <left-out-file> <out-dir> <part-bytes>\n' >&2; exit 64; }
+    difffile=$2
+    openfile=$3
+    leftfile=$4
+    outdir=$5
+    limit=$6
+    [ -f "$difffile" ] || { printf 'agent-review: split: no diff at %s\n' "$difffile" >&2; exit 2; }
+    [[ "$limit" =~ ^[0-9]+$ ]] && [ "$limit" -ge 1000 ] || { printf 'agent-review: split: the part size must be at least 1000 bytes, got %q\n' "$limit" >&2; exit 2; }
+    open='[]'
+    if [ -n "$openfile" ]; then
+      open=$(jq -c '[.[]? | select(type == "object")]' "$openfile" 2>/dev/null) || { printf 'agent-review: %s is not a list of open threads\n' "$openfile" >&2; exit 2; }
+    fi
+    mkdir -p "$outdir"
+    # One row a file: its number, its bytes, its path; sorted by path, so the
+    # files of an area are neighbors.
+    mapfile -t rows < <(awk '
+      function flush() { if (n) printf "%d\t%d\t%s\n", n, bytes, path }
+      /^diff --git / { flush(); n++; bytes = 0; path = $0; sub(/^diff --git a\/.* b\//, "", path) }
+      n { bytes += length($0) + 1 }
+      END { flush() }' "$difffile" | LC_ALL=C sort -t$'\t' -k3,3)
+    # An area is the first two directories of a path: internal/api, web/src.
+    area() {
+      local d=${1%/*} c
+      [[ "$1" == */* ]] || { printf '%s' "$1"; return; }
+      IFS=/ read -ra c <<<"$d"
+      printf '%s/%s' "${c[0]}" "${c[1]:-}"
+    }
+    nums=()
+    sizes=()
+    paths=()
+    areas=()
+    for r in "${rows[@]}"; do
+      IFS=$'\t' read -r n b p <<<"$r"
+      nums+=("$n"); sizes+=("$b"); paths+=("$p"); areas+=("$(area "$p")")
+    done
+    partial=()
+    part_nums=()
+    part_paths=()
+    cur_n=""
+    cur_p=()
+    cur_b=0
+    flush() {
+      [ -n "$cur_n" ] || return 0
+      part_nums+=("$cur_n")
+      part_paths+=("$(printf '%s\n' "${cur_p[@]}" | jq -R -s -c 'split("\n") | map(select(length > 0))')")
+      cur_n="" cur_p=() cur_b=0
+    }
+    add() { # index
+      local b=${sizes[$1]}
+      if [ "$b" -gt "$limit" ]; then b=$limit; partial+=("${paths[$1]}"); fi
+      if [ -n "$cur_n" ] && [ $((cur_b + b)) -gt "$limit" ]; then flush; fi
+      cur_n+="${cur_n:+,}${nums[$1]}"; cur_p+=("${paths[$1]}"); cur_b=$((cur_b + b))
+    }
+    i=0
+    total=${#rows[@]}
+    while [ "$i" -lt "$total" ]; do
+      j=$i
+      gb=0
+      while [ "$j" -lt "$total" ] && [ "${areas[$j]}" = "${areas[$i]}" ]; do gb=$((gb + sizes[j])); j=$((j + 1)); done
+      if [ "$gb" -le "$limit" ]; then
+        # A whole area goes in one part when it fits one.
+        if [ -n "$cur_n" ] && [ $((cur_b + gb)) -gt "$limit" ]; then flush; fi
+      else
+        flush
+      fi
+      for ((k = i; k < j; k++)); do add "$k"; done
+      i=$j
+    done
+    flush
+    [ ${#part_nums[@]} -gt 0 ] || { part_nums+=(""); part_paths+=("[]"); }
+    # At most MAX_PARTS parts are reviewed (the architect's ruling on #3146):
+    # each is a model call, so a diff that needs more is reviewed in its first
+    # parts and the files of the rest are named as unreviewed.
+    max_parts=${AGENT_REVIEW_MAX_PARTS:-12}
+    [[ "$max_parts" =~ ^[0-9]+$ ]] && [ "$max_parts" -ge 1 ] || { printf 'agent-review: split: AGENT_REVIEW_MAX_PARTS must be a positive integer\n' >&2; exit 2; }
+    over='[]'
+    if [ ${#part_nums[@]} -gt "$max_parts" ]; then
+      over=$(printf '%s\n' "${part_paths[@]:$max_parts}" | jq -s -c 'add | unique')
+      part_nums=("${part_nums[@]:0:$max_parts}")
+      part_paths=("${part_paths[@]:0:$max_parts}")
+    fi
+    count=${#part_nums[@]}
+    lenses='[]'
+    for ((k = 0; k < count; k++)); do
+      name=oneshot
+      [ "$count" -eq 1 ] || name=oneshot-$((k + 1))
+      want=$(printf '%s' "${part_nums[$k]}" | tr ',' '\n')
+      # A file larger than a part is cut at the part's size, and says so.
+      awk -v want="$want" -v limit="$limit" '
+        BEGIN { m = split(want, w, "\n"); for (x = 1; x <= m; x++) keep[w[x]] = 1 }
+        /^diff --git / { n++; acc = 0; cut = 0 }
+        keep[n] {
+          if (cut) next
+          acc += length($0) + 1
+          if (acc > limit) { print "\\ [agent-review: the diff of this file is cut here, past the size one review part takes]"; cut = 1; next }
+          print
+        }' "$difffile" > "$outdir/$name.diff"
+      printf '%s\n' "${part_paths[$k]}" > "$outdir/$name.paths.json"
+      lenses=$(jq -c --arg n "$name" '. + [{name: $n, task: ""}]' <<<"$lenses")
+    done
+    # Each open thread goes to the part that holds its file; one whose file is in
+    # no part goes to the first, which still reads the file's lines.
+    for ((k = 0; k < count; k++)); do
+      name=oneshot
+      [ "$count" -eq 1 ] || name=oneshot-$((k + 1))
+      # Files, not arguments: a PR of thousands of files overflows the command line.
+      jq -c --slurpfile mine "$outdir/$name.paths.json" \
+        --slurpfile all <(printf '%s\n' "${paths[@]:-}" | jq -R -s -c 'split("\n") | map(select(length > 0))') \
+        --argjson first "$([ "$k" -eq 0 ] && echo true || echo false)" \
+        '[.[] | .path as $p | select(($mine[0] | index($p)) != null or ($first and (($all[0] | index($p)) == null)))]' <<<"$open" > "$outdir/$name.open.json"
+    done
+    if [ -n "$leftfile" ]; then
+      [ -s "$leftfile" ] || printf '{"generated":[],"partial":[]}\n' > "$leftfile"
+      cut=$(printf '%s\n' "${partial[@]:-}" | jq -R -s -c 'split("\n") | map(select(length > 0)) | unique')
+      jq -c --argjson p "$cut" --slurpfile o <(printf '%s' "$over") '.partial = ($p - $o[0]) | .unreviewed = $o[0]' "$leftfile" > "$leftfile.new" && mv "$leftfile.new" "$leftfile"
+    fi
+    printf '%s\n' "$lenses"
+    printf 'split: %s file(s) in %s part(s) of at most %s bytes\n' "$total" "$count" "$limit" >&2
+    ;;
+
+  unreviewed)
+    [ $# -eq 4 ] || { printf 'usage: agent-review.sh unreviewed <parts-dir> <part-name> <reason>\n' >&2; exit 64; }
+    dir=$2
+    name=$3
+    reason=$4
+    [[ "$name" =~ ^oneshot(-[0-9]+)?$ ]] || { printf 'agent-review: unreviewed: %q is not a part name\n' "$name" >&2; exit 2; }
+    # What a part's review could not do, as a lens result that names the files
+    # it covered, so the posted review says what nobody read (#3134).
+    paths='[]'
+    [ -f "$dir/$name.paths.json" ] && paths=$(jq -c '[.[]? | strings]' "$dir/$name.paths.json" 2>/dev/null || echo '[]')
+    jq -c -n --arg n "$name" --arg r "$reason" --argjson p "$paths" \
+      '{name: $n, summary: ("NOT REVIEWED: " + ($r | gsub("[\r\n]+"; " ") | .[:300])), findings: [], rechecks: [], unreviewed: $p}'
+    ;;
+
   to-verify)
     [ $# -eq 1 ] || { printf 'usage: agent-review.sh to-verify < oneshot.json\n' >&2; exit 64; }
     facts=$(cat)
@@ -701,7 +969,9 @@ BRIEF
     ;;
 
   oneshot-result)
-    [ $# -eq 1 ] || { printf 'usage: agent-review.sh oneshot-result < {oneshot, verify}\n' >&2; exit 64; }
+    [ $# -ge 1 ] && [ $# -le 2 ] || { printf 'usage: agent-review.sh oneshot-result [part-name] < {oneshot, verify}\n' >&2; exit 64; }
+    partname=${2:-oneshot}
+    [[ "$partname" =~ ^oneshot(-[0-9]+)?$ ]] || { printf 'agent-review: oneshot-result: %q is not a part name\n' "$partname" >&2; exit 2; }
     facts=$(cat)
     if ! printf '%s' "$facts" | jq -e 'type == "object" and (.oneshot | type == "object")' >/dev/null 2>&1; then
       printf 'agent-review: stdin is not {oneshot, verify}\n' >&2
@@ -711,7 +981,7 @@ BRIEF
     # verify is dropped only when the verify session refuted it; one it gave
     # no word on (it ran out of turns, say) still counts, so a blocker is
     # never lost to a session that did not finish.
-    printf '%s' "$facts" | jq -c '
+    printf '%s' "$facts" | jq -c --arg name "$partname" '
       (.oneshot) as $o
       | ([(.verify // {}).results // [] | .[] | select(type == "object" and (.index | type) == "number")]
          | map({key: (.index | tostring), value: (.status // "")}) | from_entries) as $said
@@ -719,7 +989,7 @@ BRIEF
           | select(.value.verify != true or $said[.key | tostring] != "refuted")
           | .value | del(.verify)] as $kept
       | ((($o.findings // []) | length) - ($kept | length)) as $dropped
-      | {name: "oneshot",
+      | {name: $name,
          summary: (($o.summary // "") + (if $dropped > 0 then " (verify dropped \($dropped))" else "" end)),
          findings: $kept,
          rechecks: ($o.rechecks // [])}'

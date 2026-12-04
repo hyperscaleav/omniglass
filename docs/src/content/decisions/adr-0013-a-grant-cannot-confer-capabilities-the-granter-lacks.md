@@ -1,11 +1,11 @@
 ---
 title: "A grant cannot confer capabilities the granter lacks"
 date: 2026-07-07
-status: "Folded into [Identity and access](/architecture/identity-access/)"
+status: "Folded into [Identity and access](/concepts/access/identity-access/)"
 summary: "Grant creation is refused when the granted role's capabilities exceed the granter's all-scope capabilities (admin cannot self-promote to owner)"
 ---
 
-- **Date:** 2026-07-07 | **Status:** Folded into [Identity and access](/architecture/identity-access/) | **Pages:** [identity and access](/architecture/identity-access/)
+- **Date:** 2026-07-07 | **Status:** Folded into [Identity and access](/concepts/access/identity-access/) | **Pages:** [identity and access](/concepts/access/identity-access/)
 - **Decision:** Grant creation is refused (403) when the granted role's capabilities are not covered by the
   granter's **all-scope** capabilities (`rbac.Set.Covers`, the same primitive as the impersonation escalation
   guard). So no caller can promote anyone, including itself, to a tier above its own: an **admin cannot grant
@@ -18,8 +18,8 @@ summary: "Grant creation is refused when the granted role's capabilities exceed 
   guard. Only the caller's **all-scope** grants count, so a capability held through a narrower grant cannot be
   conferred estate-wide (the same reason act-as requires all-scope cover). The consequence is a deliberate
   stance: **admin is bounded on purpose**, the top management role, never the superuser, and does not auto-gain
-  future resources; `owner` (`*:*`) is the break-glass superuser and the [owner-invariant](/architecture/identity-access/#the-owner-invariant)
+  future resources; `owner` (`*:*`) is the break-glass superuser and the [owner-invariant](/concepts/access/identity-access/#the-owner-invariant)
   anchor. The same cover rule must extend to role editing when it lands (you cannot edit a role above your own
   tier); tracked with that slice.
-- **Refines:** [ADR-0010](/architecture/decisions/adr-0010/) (reuses its capability-cover primitive on the grant path).
+- **Refines:** [ADR-0010](/developer/architecture/decisions/adr-0010/) (reuses its capability-cover primitive on the grant path).
 - **Closes the gap:** issue [#109](https://github.com/hyperscaleav/omniglass/issues/109).

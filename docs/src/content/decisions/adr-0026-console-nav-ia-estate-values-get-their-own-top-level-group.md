@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "Console nav IA: Variables, Secrets, and Config get their own top-level Values group; Inventory holds the estate entities including Nodes; Interfaces and Tasks become facet panels; the Settings group is renamed Admin"
 ---
 
-- **Date:** 2026-07-13 | **Status:** Accepted | **Pages:** [ui](/architecture/ui/)
+- **Date:** 2026-07-13 | **Status:** Accepted | **Pages:** [ui](/developer/architecture/ui/)
 - **Decision:** The operator console left nav is reorganized around five genera: Catalog (the reusable,
   estate-agnostic model), Inventory (the estate instances: locations, systems, components, and nodes), Values
   (the operator-set values resolved down the scope cascade: variables, secrets, config), the observed surfaces
@@ -33,4 +33,4 @@ summary: "Console nav IA: Variables, Secrets, and Config get their own top-level
   is deliberate until the platform-settings backend ships and the leaf is gated on `setting:read:admin`. Design:
   `docs/superpowers/specs/2026-07-13-operator-console-nav-ia-design.md`.
 - **Closes:** issue [#222](https://github.com/hyperscaleav/omniglass/issues/222).
-- **Update (2026-07-14):** **Files** joins the **Values** group. The files slice ([ADR-0029](/architecture/decisions/adr-0029/)) first shipped the Files directory under Inventory, but a file is not part of the monitored estate (no health, not polled): it is operator-uploaded **content**. So the Values group broadens from "operator-set values resolved down the cascade" to **operator-set values and content**, with the (deliberately non-cascading, flat) file as its content member alongside the cascaded variables, secrets, and config ([#249](https://github.com/hyperscaleav/omniglass/issues/249)).
+- **Update (2026-07-14):** **Files** joins the **Values** group. The files slice ([ADR-0029](/developer/architecture/decisions/adr-0029/)) first shipped the Files directory under Inventory, but a file is not part of the monitored estate (no health, not polled): it is operator-uploaded **content**. So the Values group broadens from "operator-set values resolved down the cascade" to **operator-set values and content**, with the (deliberately non-cascading, flat) file as its content member alongside the cascaded variables, secrets, and config ([#249](https://github.com/hyperscaleav/omniglass/issues/249)).

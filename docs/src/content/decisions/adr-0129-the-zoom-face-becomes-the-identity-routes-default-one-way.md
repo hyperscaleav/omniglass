@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "The zoom/workspace/leaf render at the identity routes by default (`?zoom=1` tolerated, never written); the classic detail face survives at `?view=detail` only until edit-in-blade lands; the ruled target: one altitude rule, edit in blades, tables as a list-density toggle"
 ---
 
-- **Date:** 2026-08-21 | **Status:** Accepted | **Pages:** [ui](/architecture/ui/)
+- **Date:** 2026-08-21 | **Status:** Accepted | **Pages:** [ui](/developer/architecture/ui/)
 - **Decision:** The fleet faces stop being a query-param variant: `/locations/{id}`,
   `/systems/{id}`, and `/components/{id}` render the zoom, workspace, and leaf by default,
   and `?zoom=1` is tolerated but no longer written. The classic detail face survives at

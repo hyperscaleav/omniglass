@@ -187,7 +187,7 @@ func TestDocsOnlyNameRealCommands(t *testing.T) {
 	base := filepath.Join("..", "..", "docs", "src", "content", "docs")
 	var bad []string
 	trees := []string{}
-	for _, tree := range []string{"start", "operator", "admin", "developer", "deployment", "architecture"} {
+	for _, tree := range []string{"getting-started", "concepts", "user-guide", "admin-guide", "deployment", "developer"} {
 		trees = append(trees, filepath.Join(base, tree))
 	}
 	// The process pages live beside the skills that run them (#3120) and teach

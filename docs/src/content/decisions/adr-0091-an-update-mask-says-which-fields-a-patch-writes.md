@@ -1,11 +1,11 @@
 ---
 title: "An update_mask says which fields a PATCH writes"
 date: 2026-08-09
-status: "Folded into [API](/architecture/api/)"
+status: "Folded into [API](/developer/architecture/api/)"
 summary: "A `PATCH` body may carry an optional `update_mask` with AIP-134 semantics exactly (absent is the implied mask of populated fields, present writes exactly what it names so a zero value clears, `[\"*\"]` is full replacement, an unknown field is a 422 naming it); it rides in the body, the three-state string sentinel stays, the other 108 `PATCH` routes are not retrofitted, and the role declarations convert from `PUT` to `PATCH` as its first consumer"
 ---
 
-- **Date:** 2026-08-09 | **Status:** Folded into [API](/architecture/api/) | **Pages:** [api](/architecture/api/)
+- **Date:** 2026-08-09 | **Status:** Folded into [API](/developer/architecture/api/) | **Pages:** [api](/developer/architecture/api/)
 - **Decision:** a `PATCH` body may carry an optional `update_mask`, with AIP-134's semantics exactly:
   an **absent** mask is the implied mask of the fields the body populated (a non-empty value), which
   is what every `PATCH` in the tree already did; a **present** mask writes exactly the fields it

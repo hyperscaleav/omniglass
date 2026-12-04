@@ -5,8 +5,8 @@ status: "Accepted"
 summary: "An operator's edit of a shipped (`official: true`) registry row does not write that row: it forks it into `registry_shadow`, one registry-agnostic table keyed `(registry, row_id)` on the shipped row's OWN uuid, and reads resolve the shadow over the official row; restore is deleting the shadow. One uuid and one name per logical row either way, so no foreign key, walk, audit row or URL learns about the fork. A fork captures the whole mutable row and never the structure, which makes inheritance on a nested registry resolvable per node. `component_type` is the first adopter. **Amended (#709):** a fourth fact adopters must keep, that the registry row's lock is taken in a statement of its OWN before the read that resolves the shadow, because `for update` on the resolving read serialises the transactions without refreshing what the waiter reads"
 ---
 
-- **Date:** 2026-08-09 | **Status:** Accepted | **Pages:** [storage](/architecture/storage/),
-  [core entities](/architecture/core-entities/), [API](/architecture/api/)
+- **Date:** 2026-08-09 | **Status:** Accepted | **Pages:** [storage](/developer/architecture/storage/),
+  [core entities](/concepts/fleet/core-entities/), [API](/developer/architecture/api/)
 - **Decision:** An operator's edit of a shipped (`official: true`) registry row never writes that
   row. It writes a **shadow**: the operator's version of the row's mutable columns, stored in one
   registry-agnostic `registry_shadow` table keyed `(registry, row_id)` where `row_id` is the shipped
@@ -90,7 +90,7 @@ summary: "An operator's edit of a shipped (`official: true`) registry row does n
   lost an edit against it, which is how the shape was found. Locking FIRST makes the resolving read a
   new statement taking a new snapshot, after the lock is held, so it reads the shadow the previous
   holder committed. Cost: one round trip on the patch and restore paths of an adopting registry, the
-  same trade [ADR-0108](/architecture/decisions/adr-0108/)
+  same trade [ADR-0108](/developer/architecture/decisions/adr-0108/)
   states for the settle paths.
 - **Context:** [#655](https://github.com/hyperscaleav/omniglass/issues/655), the first prerequisite
   of [#657](https://github.com/hyperscaleav/omniglass/issues/657). Thirteen tables carry `official`

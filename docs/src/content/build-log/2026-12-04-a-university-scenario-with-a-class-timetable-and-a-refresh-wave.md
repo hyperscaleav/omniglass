@@ -9,7 +9,7 @@ facilities, with satellite campuses and research stations as the size grows, tea
 majority at every size. Its teaching spaces book by a class timetable, 50-minute and 75-minute periods
 on the days of a term, and every component carries its room's install date from a seeded refresh wave,
 a warranty end from its product's manufacturer term, and its product's end of support and end of life
-([ADR-3052](/architecture/decisions/adr-3052/)).
+([ADR-3052](/developer/architecture/decisions/adr-3052/)).
 The campus scene signs in a central operator, a college tech scoped to one building and a fleet viewer,
 and unplugs a lecture hall's projector. `TestUniversityTeachingSpacesAreTheMajorityAtEverySize`,
 `TestATimetabledRoomBooksByPeriodAndIsQuietOutOfSession`,
