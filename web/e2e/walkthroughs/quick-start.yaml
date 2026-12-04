@@ -12,7 +12,9 @@
 # off camera, so step 1 is Home right after sign-in. The waits for the alarm
 # and its clear are real time: the walkthrough lab probes every 2s, the rule
 # holds a down for its 15s fire sustain, and the 60s budget counts it; the
-# palette steps run inside that wait.
+# palette steps run inside that wait. The palette opens from the top bar's
+# Search button: right after the Break menu, focus sits in the row's actions
+# cell, which keeps its keys to itself, so Ctrl-K pressed there does nothing.
 title: Quick start
 description: Unplug a simulated touch panel from the Simulation page, jump to it with Ctrl-K, watch the reachability alarm open and name it on its system, then plug it back in and watch the alarm clear.
 steps:
@@ -29,9 +31,9 @@ steps:
   - click: { role: button, name: Unplug }
     caption: Unplug takes the panel dark on every protocol.
   - wait: { selector: '[data-testid="sim-row"] [data-testid="sim-fault-chip"]', timeout: 15000 }
-    caption: The row now carries an unplugged fault chip, with how long it has held.
-  - press: Control+k
-    caption: Ctrl-K (Cmd-K on a Mac) opens the command palette from any page.
+    caption: The row now carries an unplugged fault chip.
+  - click: '[data-testid="topbar-search"]'
+    caption: Ctrl-K (Cmd-K on a Mac) opens the command palette from any page, as does the Search button that shows it.
   - type: { target: { role: combobox, name: Search the console }, text: 'mr86-1-touch' }
     caption: Type part of the panel's name. The first match is the one Enter opens.
   - press: Enter
