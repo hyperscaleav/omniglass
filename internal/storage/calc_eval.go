@@ -238,6 +238,8 @@ type CalcDrain struct {
 	Served   int
 	Deferred int
 	Depth    int
+	// Folds is what the pass's fold computations cost (#3103).
+	Folds FoldCost
 }
 
 // DrainCalcPending serves up to limit due marks, oldest first, each in its
@@ -249,6 +251,14 @@ type CalcDrain struct {
 // and pushed back by calcRetryBackoff, and the pass goes on.
 func (p *PG) DrainCalcPending(ctx context.Context, limit int) (CalcDrain, error) {
 	var d CalcDrain
+	// The folds' marks move first, so the pass keeps the hour that just
+	// closed (#3103). A drain that times out on a long insert is not the
+	// pass's failure: the hour stays unkept, read whole, until a later tick
+	// moves the mark.
+	if err := p.advanceFoldMarks(ctx); err != nil && ctx.Err() != nil {
+		return d, err
+	}
+	ctx, stats := withFoldStats(ctx)
 	if err := p.markCalcWindowsDue(ctx, limit); err != nil {
 		return d, err
 	}
@@ -273,6 +283,7 @@ pass:
 	if err := p.pool.QueryRow(ctx, `select count(*) from calc_pending`).Scan(&d.Depth); err != nil {
 		return d, fmt.Errorf("storage: calc pending depth: %w", err)
 	}
+	d.Folds = stats.cost()
 	return d, nil
 }
 
@@ -426,6 +437,9 @@ func (p *PG) computeServed(ctx context.Context, tx pgx.Tx, r CalcRule, owner cal
 		return err
 	}
 	if !selected {
+		if _, err := tx.Exec(ctx, `delete from calc_fold_hour where rule_id = $1::uuid and `+owner.col()+` = $2::uuid`, r.ID, owner.id); err != nil {
+			return fmt.Errorf("storage: drop deselected calc fold hours: %w", err)
+		}
 		if _, err := tx.Exec(ctx, `delete from calc_rule_state where rule_id = $1::uuid and `+owner.col()+` = $2::uuid`, r.ID, owner.id); err != nil {
 			return fmt.Errorf("storage: drop deselected calc state: %w", err)
 		}
@@ -549,6 +563,10 @@ type calcPlan struct {
 	prog      *rules.CalcProgram
 	days      string
 	trendDays int
+	// keep is whether the computation keeps its folds' closed hour partials
+	// (#3103): the calc tick's, never a preview's, whose rule may be an
+	// unsaved edit of the stored one.
+	keep bool
 }
 
 // calcPlan types a rule's inputs and compiles its reduce; a non-empty fault
@@ -582,6 +600,7 @@ func (p *PG) reduceCalc(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 	if fault != "" {
 		return calcOutcome{err: fault}, nil
 	}
+	plan.keep = true
 	return p.reduceWith(ctx, tx, r, owner, plan)
 }
 
@@ -615,7 +634,11 @@ func (p *PG) reduceWith(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 		if in.Folded() {
 			// A fold reads the owner's own series, a component's or a
 			// system's (#3171), never a member's. It binds one number.
-			fold, err := p.readOwnerFold(ctx, tx, owner, in, plan)
+			var key *foldCacheKey
+			if plan.keep && !r.candidate {
+				key = &foldCacheKey{rule: r.ID, pos: i}
+			}
+			fold, err := p.readOwnerFold(ctx, tx, owner, in, plan, key)
 			if err != nil {
 				var bad *calcValueError
 				if !errors.As(err, &bad) {
@@ -1132,6 +1155,11 @@ func recordCalcState(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner
 // component its selector picks that holds a value of one of its inputs, a
 // system rule every system its selector picks. One statement each.
 func resetCalcRuleWork(ctx context.Context, tx pgx.Tx, r CalcRule) error {
+	// Its kept fold hours first, in the order a serve writes them (hours,
+	// then state): a new version may fold another key or value (#3103).
+	if _, err := tx.Exec(ctx, `delete from calc_fold_hour where rule_id = $1::uuid`, r.ID); err != nil {
+		return fmt.Errorf("storage: reset calc fold hours: %w", err)
+	}
 	if _, err := tx.Exec(ctx, `delete from calc_rule_state where rule_id = $1::uuid`, r.ID); err != nil {
 		return fmt.Errorf("storage: reset calc state: %w", err)
 	}
@@ -1311,6 +1339,12 @@ func markSystemCalcRules(ctx context.Context, tx pgx.Tx, systemIDs ...string) er
 			for update of p skip locked)`, systemIDs); err != nil {
 		return fmt.Errorf("storage: drop deselected system calc marks: %w", err)
 	}
+	// The kept fold hours before the state rows, the order a serve writes them.
+	if _, err := tx.Exec(ctx, `delete from calc_fold_hour d using calc_rule r, system s
+		where d.rule_id = r.id and d.system_id = s.id and s.id = any($1::uuid[]) and not `+systemSelectedSQL("r", "s"),
+		systemIDs); err != nil {
+		return fmt.Errorf("storage: drop deselected system calc fold hours: %w", err)
+	}
 	if _, err := tx.Exec(ctx, `delete from calc_rule_state d using calc_rule r, system s
 		where d.rule_id = r.id and d.system_id = s.id and s.id = any($1::uuid[]) and not `+systemSelectedSQL("r", "s"),
 		systemIDs); err != nil {
@@ -1389,6 +1423,10 @@ func (p *PG) markComponentCalcRules(ctx context.Context, tx pgx.Tx, componentID 
 			select p.rule_id, p.component_id from calc_pending p where p.component_id = $2::uuid and p.rule_id = any($1::uuid[])
 			for update of p skip locked)`, dropped, componentID); err != nil {
 		return fmt.Errorf("storage: drop deselected component calc marks: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `delete from calc_fold_hour where component_id = $2::uuid and rule_id = any($1::uuid[])`,
+		dropped, componentID); err != nil {
+		return fmt.Errorf("storage: drop deselected component calc fold hours: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `delete from calc_rule_state where component_id = $2::uuid and rule_id = any($1::uuid[])`,
 		dropped, componentID); err != nil {

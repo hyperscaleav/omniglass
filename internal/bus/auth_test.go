@@ -117,6 +117,9 @@ func (f fakeStore) CompactPropertyStateTrends(context.Context, int, int) (storag
 func (f fakeStore) PrunePropertyStateTrends(context.Context, time.Time, int) (int64, error) {
 	return 0, nil
 }
+func (f fakeStore) PruneCalcFoldHours(context.Context, time.Time, int) (int64, error) {
+	return 0, nil
+}
 func (f fakeStore) AssistantSettings(context.Context) (settings.AssistantSettings, error) {
 	return settings.AssistantSettings{}, nil
 }

@@ -230,6 +230,8 @@ var IdentityShapes = map[string]TableIdentity{
 	"health_recompute_due":      {Shape: ShapeIDOnly, Reason: "a component whose health cause moved under a write that must not wait on its health locks (#3102); the sweep's work list, never named"},
 	"event_rule_firing":         {Shape: ShapeIDOnly, Reason: "one place a rule is firing, keyed by rule, component and instance; nothing addresses it by name"},
 	"calc_pending":              {Shape: ShapeIDOnly, Reason: "a calc rule's pending work on an owner, keyed by rule and owner; nothing addresses it by name"},
+	"calc_fold_hour":            {Shape: ShapeIDOnly, Reason: "a calc fold's kept partial of one closed hour (#3103), keyed by rule, input, owner and hour; nothing addresses it by name"},
+	"calc_fold_dirty":           {Shape: ShapeIDOnly, Reason: "a closed hour of an owner's key that changed after a fold kept it (#3103), keyed by owner, type and hour; the folds' invalidation, never named"},
 	"calc_rule_state":           {Shape: ShapeIDOnly, Reason: "a calc rule's last outcome on an owner, keyed by rule and owner; nothing addresses it by name"},
 	"calc_rule_input":           {Shape: ShapeIDOnly, Reason: "one input of a calc rule, keyed by rule and position; its alias is an expression's binding, not an address"},
 	"endpoint_live":             {Shape: ShapeIDOnly, Reason: "when an endpoint last delivered a batch, keyed by the endpoint's uuid; nothing addresses it by name"},

@@ -194,6 +194,24 @@ rollup answers for, and says which hours those are, so a caller reads transition
 The first pass starts at the oldest transition kept, or the longest property window back if that is
 later.
 
+**Kept fold hours.** A combinable calc fold (`avg`, `sum`, `count`, `min`, `max`, `first`, `last`,
+`rate`) keeps each closed UTC hour's partial in `calc_fold_hour`, one row per (rule, input, owner, hour),
+so a fold over a month or a year reads its kept rows and only the samples of its open tail and partial
+edge hour, not every trend row and a day of raw samples each minute
+([ADR-3103](/developer/architecture/decisions/adr-3103/)). A partial is the fold of its hour alone,
+whatever the window, so a window that slides or changes reuses the hours it still covers. Two marks on
+`metric_trend_mark` guard it the way the trend's own do: a sample dated before
+`fold_announced_through` writes a new generation for its owner's key at its hour (`calc_fold_dirty`, in
+the insert statement, read under the same lock and from the same row as the trend's mark, so an on-time
+sample costs nothing more), and a fold keeps only hours before `fold_closed_through`, which the calc
+tick moves once an hour after draining the inserts that read the old mark. A fold reads the
+generations before any hour's data and keeps each partial with the generation it read, so a kept hour a
+late sample changed folds again on the next computation; a metric series deleted whole writes a
+generation for every hour. A computation drops its rows outside its span's whole hours, so a
+(rule, input, owner) keeps at most one row per hour of its window (744 a month, 8,784 a year); the rows
+go with the rule's inputs and the owner, and the retention pass drops hours past every window and then
+the generations dirtied before them.
+
 **Lossless blocks.** Each closed day of a series also folds into `metric_block`: one row per span,
 the samples' millisecond offsets and values in two arrays, every sample exact, about 7 to 9 bytes a
 sample against about 133 for a raw row
@@ -288,7 +306,7 @@ system, written as the process, so no outpost, push or operator can write them (
 [collection](/developer/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself)):
 
 - **`retention-deleted-count`** and **`retention-behind`** per lane the pass pruned, the instance the
-  lane's name (`metric`, `property`, `metric_trend`, `property_state_trend`, `metric/<type>`, `log_line/info`). A lane that
+  lane's name (`metric`, `property`, `metric_trend`, `property_state_trend`, `calc_fold_hour`, `metric/<type>`, `log_line/info`). A lane that
   drops out of a pass while flagged is written 0, so its alarm clears.
 - **`retention-behind`** for the trend, block and time-in-state compactions, and **`retention-window-days`**.
 - **`retention-pass-duration`**, **`retention-pass-failure-count`**, and the partitions the pass

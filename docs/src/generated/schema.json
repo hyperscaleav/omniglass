@@ -4741,6 +4741,146 @@
      }
     ]
    },
+   "calc_fold_dirty": {
+    "columns": [
+     {
+      "name": "owner_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "type_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "hour",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "gen",
+      "type": "bigint",
+      "nullable": false
+     },
+     {
+      "name": "dirtied_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ]
+   },
+   "calc_fold_hour": {
+    "columns": [
+     {
+      "name": "rule_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "calc_rule_input.rule_id"
+     },
+     {
+      "name": "position",
+      "type": "integer",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "calc_rule_input.position"
+     },
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "owner_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "hour",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "gen",
+      "type": "bigint",
+      "nullable": false
+     },
+     {
+      "name": "rows_read",
+      "type": "bigint",
+      "nullable": false
+     },
+     {
+      "name": "n",
+      "type": "bigint",
+      "nullable": true
+     },
+     {
+      "name": "sm",
+      "type": "double precision",
+      "nullable": true
+     },
+     {
+      "name": "mn",
+      "type": "double precision",
+      "nullable": true
+     },
+     {
+      "name": "mx",
+      "type": "double precision",
+      "nullable": true
+     },
+     {
+      "name": "fv",
+      "type": "double precision",
+      "nullable": true
+     },
+     {
+      "name": "first_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "lv",
+      "type": "double precision",
+      "nullable": true
+     },
+     {
+      "name": "last_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "covered_from",
+      "type": "timestamp with time zone",
+      "nullable": true
+     }
+    ],
+    "checks": [
+     {
+      "name": "calc_fold_hour_owner_arc_check",
+      "expr": "CHECK ((num_nonnulls(component_id, system_id) = 1))"
+     }
+    ]
+   },
    "calc_pending": {
     "columns": [
      {
@@ -6469,6 +6609,18 @@
       "name": "compacted_through",
       "type": "timestamp with time zone",
       "nullable": false
+     },
+     {
+      "name": "fold_announced_through",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "'-infinity'::timestamp with time zone"
+     },
+     {
+      "name": "fold_closed_through",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "'-infinity'::timestamp with time zone"
      }
     ],
     "checks": [

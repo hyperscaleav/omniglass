@@ -33,7 +33,7 @@ var Subsystems = []Cluster{
 		// The property time-in-state rollup (#3169), the trend tier's twin.
 		"property_state_trend", "property_state_trend_dirty", "property_state_trend_end", "property_state_trend_mark",
 		"event_type", "event", "log_line", "alarm", "alarm_snooze", "severity_level", "event_rule", "event_rule_state", "event_rule_live", "health_recompute_due",
-		"event_rule_firing", "calc_rule", "calc_rule_input", "calc_pending", "calc_rule_state",
+		"event_rule_firing", "calc_rule", "calc_rule_input", "calc_pending", "calc_rule_state", "calc_fold_hour", "calc_fold_dirty",
 		"command_type", "command",
 		// The outbound notification lane (#618): what a message says.
 		"notification_type", "notification_target", "action_rule", "action_rule_target", "action_rule_opt_out", "notification",

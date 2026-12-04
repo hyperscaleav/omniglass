@@ -1238,6 +1238,25 @@
    "description": "Mean time one pass over the calc queue took over the report window."
   },
   {
+   "name": "calc-fold-count",
+   "data_type": "int",
+   "label": "Calc Folds",
+   "description": "Windowed fold inputs the server computed over the report window, one per input per owner per computation."
+  },
+  {
+   "name": "calc-fold-rows",
+   "data_type": "int",
+   "label": "Calc Fold Rows",
+   "description": "Rows the server's fold computations read over the report window (samples, hourly trends, rollup hours, transitions and kept hour partials); over calc-fold-count, the rows one fold reads."
+  },
+  {
+   "name": "calc-fold-duration",
+   "data_type": "float",
+   "unit": "ms",
+   "label": "Calc Fold Time",
+   "description": "Mean time one fold computation took over the report window."
+  },
+  {
    "name": "outbox-queued-depth",
    "data_type": "int",
    "label": "Outbox Depth",

@@ -218,6 +218,9 @@ const (
 	CalcPendingDepth            = "calc-pending-depth"
 	CalcServedCount             = "calc-served-count"
 	CalcPassDuration            = "calc-pass-duration"
+	CalcFoldCount               = "calc-fold-count"
+	CalcFoldRows                = "calc-fold-rows"
+	CalcFoldDuration            = "calc-fold-duration"
 	OutboxQueuedDepth           = "outbox-queued-depth"
 	OutboxDueAge                = "outbox-due-age"
 	SweepDuration               = "sweep-duration"
@@ -397,6 +400,9 @@ var platform = map[string]string{
 	CalcPendingDepth:            serverPipelineWriter,
 	CalcServedCount:             serverPipelineWriter,
 	CalcPassDuration:            serverPipelineWriter,
+	CalcFoldCount:               serverPipelineWriter,
+	CalcFoldRows:                serverPipelineWriter,
+	CalcFoldDuration:            serverPipelineWriter,
 	OutboxQueuedDepth:           serverPipelineWriter,
 	OutboxDueAge:                serverPipelineWriter,
 	SweepDuration:               serverPipelineWriter,

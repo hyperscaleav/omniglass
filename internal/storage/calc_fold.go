@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -70,17 +71,25 @@ func foldDue(w window.Window, now time.Time) time.Time {
 // series is read by property_system_owner_idx (type, system), a health
 // series holding its transitions alone.
 func timeInStateSQL(col string) string {
+	return timeInStateSQLOver(col, "$4::timestamptz", "$5::timestamptz", "$6")
+}
+
+// timeInStateSQLOver is timeInStateSQL over the span [from, to) and the value
+// value, each an SQL expression (a fold's partial hours read it per hour,
+// #3103), with a third column: how many rows it folded.
+func timeInStateSQLOver(col, from, to, value string) string {
+	from, to = "("+from+")", "("+to+")"
 	return `with s as (
 		select p.value #>> '{}' as v, p.ts, p.id from property p
 		where p.` + col + ` = $1::uuid and p.property_type_id = $2::uuid and p.instance = $3
-			and p.provenance in ('observed', 'calculated') and p.ts > $4 and p.ts < $5
+			and p.provenance in ('observed', 'calculated') and p.ts > ` + from + ` and p.ts < ` + to + `
 		union all
-		(select p.value #>> '{}', $4::timestamptz, p.id from property p
+		(select p.value #>> '{}', ` + from + `::timestamptz, p.id from property p
 		where p.` + col + ` = $1::uuid and p.property_type_id = $2::uuid and p.instance = $3
-			and p.provenance in ('observed', 'calculated') and p.ts <= $4
+			and p.provenance in ('observed', 'calculated') and p.ts <= ` + from + `
 		order by p.ts desc, p.id desc limit 1)),
-	t as (select v, ts, lead(ts, 1, $5::timestamptz) over (order by ts, id) as until from s)
-	select min(ts), coalesce(sum(extract(epoch from until - ts)) filter (where v = $6), 0)::float8 from t`
+	t as (select v, ts, lead(ts, 1, ` + to + `::timestamptz) over (order by ts, id) as until from s)
+	select min(ts), coalesce(sum(extract(epoch from until - ts)) filter (where v = ` + value + `), 0)::float8, count(*)::bigint from t`
 }
 
 // readTimeInState is the seconds a property series held value over [start,
@@ -93,37 +102,43 @@ func timeInStateSQL(col string) string {
 // (pruned) and the rollup holds the hour, the hour is read from the rollup
 // whole, coverage starting where the rollup says the series first held a
 // value in it, so the state says exactly what was read.
-func readTimeInState(ctx context.Context, tx pgx.Tx, owner calcOwner, typeID, instance, value string, start, end time.Time) (*time.Time, float64, error) {
+func readTimeInState(ctx context.Context, tx pgx.Tx, owner calcOwner, typeID, instance, value string, start, end time.Time) (*time.Time, float64, int64, error) {
+	var rows int64
 	transitions := func(a, b time.Time) (*time.Time, float64, error) {
 		var from *time.Time
 		var held float64
-		if err := tx.QueryRow(ctx, timeInStateSQL(owner.col()), owner.id, typeID, instance, a, b, value).Scan(&from, &held); err != nil {
+		var n int64
+		if err := tx.QueryRow(ctx, timeInStateSQL(owner.col()), owner.id, typeID, instance, a, b, value).Scan(&from, &held, &n); err != nil {
 			return nil, 0, err
 		}
+		rows += n
 		return from, held, nil
 	}
 	rollup := func(a time.Time) (PropertyStateHeld, error) {
-		return propertyStateHeld(ctx, tx, owner.kind, owner.id, typeID, instance, window.Span{Start: a, End: end})
+		r, err := propertyStateHeld(ctx, tx, owner.kind, owner.id, typeID, instance, window.Span{Start: a, End: end})
+		rows += r.Rows
+		return r, err
 	}
 	r, err := rollup(start)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, rows, err
 	}
 	if !r.From.Before(r.Through) {
-		return transitions(start, end)
+		from, held, err := transitions(start, end)
+		return from, held, rows, err
 	}
 	var edgeFrom *time.Time
 	var edgeHeld float64
 	if start.Before(r.From) {
 		ef, eh, err := transitions(start, r.From)
 		if err != nil {
-			return nil, 0, err
+			return nil, 0, rows, err
 		}
 		edgeFrom, edgeHeld = ef, eh
 		if ef == nil || !ef.Equal(start) {
 			whole, err := rollup(r.From.Add(-time.Hour))
 			if err != nil {
-				return nil, 0, err
+				return nil, 0, rows, err
 			}
 			if whole.From.Before(r.From) {
 				r, edgeFrom, edgeHeld = whole, nil, 0
@@ -139,14 +154,14 @@ func readTimeInState(ctx context.Context, tx pgx.Tx, owner calcOwner, typeID, in
 	if r.Through.Before(end) {
 		tf, th, err := transitions(r.Through, end)
 		if err != nil {
-			return nil, 0, err
+			return nil, 0, rows, err
 		}
 		held += th
 		if from == nil && tf != nil {
 			from = tf
 		}
 	}
-	return from, held, nil
+	return from, held, rows, nil
 }
 
 // readCalcFold folds an input's key on an owner over its window, the span
@@ -162,7 +177,11 @@ func readTimeInState(ctx context.Context, tx pgx.Tx, owner calcOwner, typeID, in
 // A metric fold reads the owner's series of the key the same way
 // (foldMetric): plan is the rule's plan, whose days the series read takes and
 // whose trend days bound the trends a combinable fold reads.
-func (p *PG) readCalcFold(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.TypedInput, plan calcPlan) (calcFold, error) {
+//
+// key names where the fold keeps its closed hours' partials (#3103): the
+// rule's input on this owner, nil for a computation that keeps none (a
+// preview), which reads the whole span (foldOver).
+func (p *PG) readCalcFold(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.TypedInput, plan calcPlan, key *foldCacheKey) (calcFold, error) {
 	w, f, err := rules.FoldInput(in)
 	if err != nil {
 		// A stored fold the compile check would refuse: the plan never gets
@@ -197,33 +216,56 @@ func (p *PG) readCalcFold(ctx context.Context, tx pgx.Tx, owner calcOwner, in ru
 	if !end.After(span.Start) {
 		return out, nil
 	}
-	switch f.Kind {
-	case rules.FoldTimeInState:
-		from, held, err := readTimeInState(ctx, tx, owner, in.KeyID, in.Instance, f.Value, span.Start, end)
-		if err != nil {
-			return calcFold{}, fmt.Errorf("storage: calc fold %s %s: %w", in.Name(), f, err)
-		}
-		if from == nil {
-			return out, nil
-		}
-		covered := end.Sub(*from).Seconds()
-		if covered <= 0 {
-			return out, nil
-		}
-		out.value, out.ok = math.Min(1, math.Max(0, held/covered)), true
-		out.span.CoveredFrom, out.span.CoveredThrough = *from, end
-	default:
-		m, err := foldMetric(ctx, tx, owner.id, in, f, span.Start, end, plan.days, plan.trendDays)
-		if err != nil {
-			return calcFold{}, err
-		}
-		if !m.ok {
-			return out, nil
-		}
-		out.value, out.ok = m.value, true
-		out.span.CoveredFrom, out.span.CoveredThrough = m.from, end
+	began := time.Now()
+	m, err := p.foldOver(ctx, tx, owner, in, f, span.Start, end, plan, key)
+	if err != nil {
+		return calcFold{}, err
 	}
+	foldStatsFrom(ctx).add(m.rows, time.Since(began))
+	if !m.ok {
+		return out, nil
+	}
+	out.value, out.ok = m.value, true
+	out.span.CoveredFrom, out.span.CoveredThrough = m.from, end
 	return out, nil
+}
+
+// foldOver folds an input's key on an owner over [start, end) by f: through
+// the kept hour partials when key names where to keep them and the fold is
+// one that keeps them (foldCached), else over the whole span, every row read
+// (foldWhole, the full recompute the kept path must equal).
+func (p *PG) foldOver(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.TypedInput, f rules.Fold, start, end time.Time, plan calcPlan, key *foldCacheKey) (metricFoldResult, error) {
+	if key != nil && foldKeepsHours(f) {
+		return foldCached(ctx, tx, *key, owner, in, f, start, end, plan)
+	}
+	return foldWhole(ctx, tx, owner, in, f, start, end, plan)
+}
+
+// foldWhole is a fold over the whole span [start, end), reading every row of
+// it: time_in_state as the share of the covered seconds the value was held,
+// a metric fold as foldMetric reads it.
+func foldWhole(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.TypedInput, f rules.Fold, start, end time.Time, plan calcPlan) (metricFoldResult, error) {
+	if f.Kind != rules.FoldTimeInState {
+		return foldMetric(ctx, tx, owner.id, in, f, start, end, plan.days, plan.trendDays)
+	}
+	from, held, rows, err := readTimeInState(ctx, tx, owner, in.KeyID, in.Instance, f.Value, start, end)
+	if err != nil {
+		return metricFoldResult{}, fmt.Errorf("storage: calc fold %s %s: %w", in.Name(), f, err)
+	}
+	return shareOf(from, held, end, rows), nil
+}
+
+// shareOf is time_in_state's number: the seconds held over the seconds
+// covered from from to end (missing when nothing was covered).
+func shareOf(from *time.Time, held float64, end time.Time, rows int64) metricFoldResult {
+	if from == nil {
+		return metricFoldResult{rows: rows}
+	}
+	covered := end.Sub(*from).Seconds()
+	if covered <= 0 {
+		return metricFoldResult{rows: rows}
+	}
+	return metricFoldResult{value: math.Min(1, math.Max(0, held/covered)), ok: true, from: *from, rows: rows}
 }
 
 // foldCarryLookback is how far before a span time_above looks for the value
@@ -272,6 +314,21 @@ const metricFoldSeries = `s.owner_id = $1::uuid and s.metric_type_id = $2::uuid 
 // ordered by instant, then series, then lineage and landing order, as the
 // series read orders one instant's samples (metricLineageOrder).
 func combinableFoldSQL(lane string) string {
+	return combinableFoldSQLOver(lane, "$4::timestamptz", "$5::timestamptz", "$6::int")
+}
+
+// combinableFoldSQLOver is combinableFoldSQL over the span [from, to) with
+// the trend tier's days trendDays, each an SQL expression (a fold's partial
+// hours read it per hour, #3103), with a last column: how many rows it folded
+// (samples and trend rows).
+func combinableFoldSQLOver(lane, from, to, trendDays string) string {
+	sql := combinableFoldTemplate(lane)
+	sql = strings.ReplaceAll(sql, "$4::timestamptz", "("+from+")::timestamptz")
+	sql = strings.ReplaceAll(sql, "$5::timestamptz", "("+to+")::timestamptz")
+	return strings.ReplaceAll(sql, "$6::int", "("+trendDays+")::int")
+}
+
+func combinableFoldTemplate(lane string) string {
 	read := func(from, to string) string { return metricReadSQL("b.id", from, to, lane) }
 	const sample = `r.ts as k0, r.ts as k1, r.ts as c0, 1::bigint as n, r.value as sm, r.value as mn, r.value as mx, r.value as fv, r.value as lv,
 			b.id as sid, r.source_rule, r.source_rule_version, r.source_rule_id, r.ord`
@@ -306,7 +363,8 @@ func combinableFoldSQL(lane string) string {
 			from b join metric_trend t on t.series_id = b.id and t.hour >= b.lo and t.hour < b.hi)
 		select coalesce(sum(p.n), 0)::bigint, sum(p.sm)::float8, min(p.mn)::float8, max(p.mx)::float8,
 			(array_agg(p.fv order by p.k0, p.sid, ` + metricLineageOrder("p", false) + `))[1]::float8, min(p.k0),
-			(array_agg(p.lv order by p.k1 desc, p.sid desc, ` + metricLineageOrder("p", true) + `))[1]::float8, max(p.k1), min(p.c0)
+			(array_agg(p.lv order by p.k1 desc, p.sid desc, ` + metricLineageOrder("p", true) + `))[1]::float8, max(p.k1), min(p.c0),
+			count(*)::bigint
 		from p`
 }
 
@@ -315,7 +373,7 @@ func combinableFoldSQL(lane string) string {
 // two nearest), read from the samples alone (the trends cannot rebuild it),
 // and the first sample's instant. lane is the metric lane's days.
 func percentileFoldSQL(lane string) string {
-	return `select percentile_cont($4::float8) within group (order by r.value)::float8, min(r.ts)
+	return `select percentile_cont($4::float8) within group (order by r.value)::float8, min(r.ts), count(*)::bigint
 		from metric_series s cross join lateral (` + metricReadSQL("s.id", "$5::timestamptz", "$6::timestamptz", lane) + `) r
 		where ` + metricFoldSeries
 }
@@ -342,7 +400,7 @@ func timeAboveFoldSQL(lane string) string {
 			order by c.ts desc, c.sid desc, ` + metricLineageOrder("c", true) + ` limit 1)),
 		t as (select x.ts, x.value, lead(x.ts, 1, $6::timestamptz) over (order by x.ts, x.o, x.sid, ` + metricLineageOrder("x", false) + `) as until
 			from x)
-		select min(t.ts), coalesce(sum(extract(epoch from t.until - t.ts)) filter (where t.value > $4), 0)::float8 from t`
+		select min(t.ts), coalesce(sum(extract(epoch from t.until - t.ts)) filter (where t.value > $4), 0)::float8, count(*)::bigint from t`
 }
 
 // metricFoldResult is a metric fold's number (ok false when the span holds no
@@ -351,6 +409,8 @@ type metricFoldResult struct {
 	value float64
 	ok    bool
 	from  time.Time
+	// rows is how many rows the fold read (samples, trend rows, kept hours).
+	rows int64
 }
 
 // foldMetric folds an input's metric key on an owner over [from, to) by f:
@@ -364,57 +424,119 @@ func foldMetric(ctx context.Context, tx pgx.Tx, ownerID string, in rules.TypedIn
 	case f.Percentile() > 0:
 		var v *float64
 		var first *time.Time
-		if err := tx.QueryRow(ctx, percentileFoldSQL(lane), ownerID, in.KeyID, in.Instance, f.Percentile(), from, to).Scan(&v, &first); err != nil {
+		if err := tx.QueryRow(ctx, percentileFoldSQL(lane), ownerID, in.KeyID, in.Instance, f.Percentile(), from, to).Scan(&v, &first, &out.rows); err != nil {
 			return out, wrap(err)
 		}
 		if v == nil || first == nil {
 			return out, nil
 		}
-		return metricFoldResult{value: *v, ok: true, from: *first}, nil
+		return metricFoldResult{value: *v, ok: true, from: *first, rows: out.rows}, nil
 	case f.Kind == rules.FoldTimeAbove:
 		var first *time.Time
 		var secs float64
-		if err := tx.QueryRow(ctx, timeAboveFoldSQL(lane), ownerID, in.KeyID, in.Instance, f.Threshold, from, to, foldCarryLookback).Scan(&first, &secs); err != nil {
+		if err := tx.QueryRow(ctx, timeAboveFoldSQL(lane), ownerID, in.KeyID, in.Instance, f.Threshold, from, to, foldCarryLookback).Scan(&first, &secs, &out.rows); err != nil {
 			return out, wrap(err)
 		}
 		if first == nil {
 			return out, nil
 		}
-		return metricFoldResult{value: secs, ok: true, from: *first}, nil
+		return metricFoldResult{value: secs, ok: true, from: *first, rows: out.rows}, nil
 	}
+	parts, err := combinableParts(ctx, tx, combinableFoldSQL(lane), ownerID, in.KeyID, in.Instance, from, to, trendDays)
+	if err != nil {
+		return out, wrap(err)
+	}
+	return parts.result(in, f)
+}
+
+// foldParts is what every combinable fold is made of over a span (or a piece
+// of one): the count, sum, least and greatest, the first sample and when it
+// fell, the last and when, the first instant covered, and how many rows were
+// folded to find them. A span's parts merge from its pieces' (merge), each
+// piece a disjoint run of time, so no two pieces hold one instant.
+type foldParts struct {
+	n               int64
+	sum, lo, hi     float64
+	first, last     float64
+	firstAt, lastAt time.Time
+	covered         time.Time
+	rows            int64
+}
+
+// combinableParts reads a combinableFoldSQL-shaped statement's row into
+// parts.
+func combinableParts(ctx context.Context, q querier, sql string, args ...any) (foldParts, error) {
+	var out foldParts
 	var n int64
 	var sum, lo, hi, first, last *float64
 	var firstAt, lastAt, coveredFrom *time.Time
-	if err := tx.QueryRow(ctx, combinableFoldSQL(lane), ownerID, in.KeyID, in.Instance, from, to, trendDays).
-		Scan(&n, &sum, &lo, &hi, &first, &firstAt, &last, &lastAt, &coveredFrom); err != nil {
-		return out, wrap(err)
+	if err := q.QueryRow(ctx, sql, args...).Scan(&n, &sum, &lo, &hi, &first, &firstAt, &last, &lastAt, &coveredFrom, &out.rows); err != nil {
+		return out, err
 	}
-	if n == 0 || firstAt == nil || coveredFrom == nil {
+	if n == 0 || sum == nil || lo == nil || hi == nil || first == nil || last == nil || firstAt == nil || lastAt == nil || coveredFrom == nil {
 		return out, nil
 	}
-	out.ok, out.from = true, *coveredFrom
+	out.n, out.sum, out.lo, out.hi, out.first, out.last = n, *sum, *lo, *hi, *first, *last
+	out.firstAt, out.lastAt, out.covered = *firstAt, *lastAt, *coveredFrom
+	return out, nil
+}
+
+// merge folds b's parts into a's: b is a piece disjoint in time from every
+// piece a holds.
+func (a *foldParts) merge(b foldParts) {
+	a.rows += b.rows
+	if b.n == 0 {
+		return
+	}
+	if a.n == 0 {
+		rows := a.rows
+		*a = b
+		a.rows = rows
+		return
+	}
+	a.n += b.n
+	a.sum += b.sum
+	a.lo, a.hi = math.Min(a.lo, b.lo), math.Max(a.hi, b.hi)
+	if b.firstAt.Before(a.firstAt) {
+		a.first, a.firstAt = b.first, b.firstAt
+	}
+	if b.lastAt.After(a.lastAt) {
+		a.last, a.lastAt = b.last, b.lastAt
+	}
+	if b.covered.Before(a.covered) {
+		a.covered = b.covered
+	}
+}
+
+// result is the fold f of the parts: its number, ok false when the parts
+// hold no sample (or, for rate, one instant).
+func (a foldParts) result(in rules.TypedInput, f rules.Fold) (metricFoldResult, error) {
+	if a.n == 0 {
+		return metricFoldResult{rows: a.rows}, nil
+	}
+	out := metricFoldResult{ok: true, from: a.covered, rows: a.rows}
 	switch f.Kind {
 	case rules.FoldAvg:
-		out.value = *sum / float64(n)
+		out.value = a.sum / float64(a.n)
 	case rules.FoldSum:
-		out.value = *sum
+		out.value = a.sum
 	case rules.FoldCount:
-		out.value = float64(n)
+		out.value = float64(a.n)
 	case rules.FoldMin:
-		out.value = *lo
+		out.value = a.lo
 	case rules.FoldMax:
-		out.value = *hi
+		out.value = a.hi
 	case rules.FoldFirst:
-		out.value = *first
+		out.value = a.first
 	case rules.FoldLast:
-		out.value = *last
+		out.value = a.last
 	case rules.FoldRate:
-		secs := lastAt.Sub(*firstAt).Seconds()
+		secs := a.lastAt.Sub(a.firstAt).Seconds()
 		if secs <= 0 {
 			// One instant: no change over time to take.
-			return metricFoldResult{}, nil
+			return metricFoldResult{rows: a.rows}, nil
 		}
-		out.value = (*last - *first) / secs
+		out.value = (a.last - a.first) / secs
 	default:
 		return metricFoldResult{}, &calcValueError{msg: fmt.Sprintf("input %s: %s is not a fold this server reads", in.Alias, f.Kind)}
 	}

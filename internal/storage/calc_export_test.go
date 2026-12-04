@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"time"
 
@@ -82,4 +83,53 @@ func (p *PG) FoldMetricOver(ctx context.Context, componentID, key, instance, fol
 	in := rules.TypedInput{Alias: "x", Key: key, KeyID: keyID, Lane: rules.LaneMetric, Instance: instance}
 	m, err := foldMetric(ctx, tx, componentID, in, f, from, to, strconv.Itoa(s.Retention.MetricDays), s.Retention.TrendDays)
 	return m.value, m.ok, m.from, err
+}
+
+// AdvanceFoldMarks moves the folds' marks to the current hour, as the calc
+// tick does before it drains (#3103).
+func (p *PG) AdvanceFoldMarks(ctx context.Context) error { return p.advanceFoldMarks(ctx) }
+
+// FoldInputOver folds a stored rule's input at pos on an owner over [from,
+// to), by fold when it is not empty (any combinable fold reads the same kept
+// hours), else by the input's own (#3103). With keep it folds as the calc
+// tick does, keeping and reusing the closed hours' partials, and commits;
+// without, it reads the whole span, every row (the full recompute), and rolls
+// back. It returns the number, whether there was one, the first instant
+// covered and the rows read.
+func (p *PG) FoldInputOver(ctx context.Context, ruleID string, pos int, ownerKind, ownerID, fold string, from, to time.Time, keep bool) (float64, bool, time.Time, int64, error) {
+	tx, err := p.pool.BeginTx(ctx, trendTxOptions)
+	if err != nil {
+		return 0, false, time.Time{}, 0, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	r, err := readCalcRuleSQL(ctx, tx, calcRuleSelect+` where c.id::text = $1`, ruleID)
+	if err != nil {
+		return 0, false, time.Time{}, 0, err
+	}
+	plan, fault, err := p.calcPlan(ctx, tx, r)
+	if err != nil || fault != "" {
+		return 0, false, time.Time{}, 0, fmt.Errorf("plan: %v %s", err, fault)
+	}
+	in := plan.typed[pos]
+	if fold != "" {
+		in.Fold = fold
+	}
+	f, err := rules.ParseFold(in.Fold)
+	if err != nil {
+		return 0, false, time.Time{}, 0, err
+	}
+	var key *foldCacheKey
+	if keep {
+		key = &foldCacheKey{rule: r.ID, pos: pos}
+	}
+	m, err := p.foldOver(ctx, tx, calcOwner{kind: ownerKind, id: ownerID}, in, f, from, to, plan, key)
+	if err != nil {
+		return 0, false, time.Time{}, 0, err
+	}
+	if keep {
+		if err := tx.Commit(ctx); err != nil {
+			return 0, false, time.Time{}, 0, err
+		}
+	}
+	return m.value, m.ok, m.from, m.rows, nil
 }

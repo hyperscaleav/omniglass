@@ -255,6 +255,20 @@ and a reduce of `avail * 100`.
   hour's first and last samples, [ADR-3170](/developer/architecture/decisions/adr-3170/)), then by series, lineage
   and landing order, so two samples at one instant resolve as the series read orders them. `rate` with
   one instant in the span is missing.
+- **Closed hours are kept** ([ADR-3103](/developer/architecture/decisions/adr-3103/)). A combinable fold
+  keeps each closed hour's partial (its count, sum, least, greatest, first and last and when they fell)
+  per rule, input and owner, so each computation reads the kept hours, one small row each, plus the
+  samples of its partial edge hour and its open tail (the hour still running, and the minutes before the
+  tick closes the hour that just ended), rather than every trend row and the last day of samples. A
+  partial is its hour's alone, so a rolling window sliding past an hour, a calendar window rolling over
+  and a changed default window all reuse the hours they still cover. A kept hour is exact: a sample
+  that lands in it late (a spool replay, a backdated write) marks it, and the next computation folds it
+  again; so does a series deleted whole. The fold through the kept hours equals the fold over the whole
+  span read afresh, which the tests hold it to.
+- **`time_in_state` reads its changes.** The time-in-state rollup is sparse, a row only for an hour
+  something happened in, so the fold reads the rollup's rows in its span and the transitions since the
+  rollup's mark: its cost grows with how often the property changed, not with the window's hours, and
+  it keeps no hours.
 - **Percentiles and `time_above` read the samples alone**: an hourly trend cannot rebuild them (per-hour
   partials are tracked in [#3166](https://github.com/hyperscaleav/omniglass/issues/3166)). `time_above` holds each sample's value until the next, the last until the read's
   end, and carries the newest sample in the day before the span in from its start, as `time_in_state`
@@ -408,8 +422,9 @@ reads each list only whole (`avg(t)`, `len(members)`) is previewed.
 ## Storage
 
 The physical layout lives on [storage](/developer/architecture/storage/). A calc rule is its `calc_rule` row and
-its `calc_rule_input` rows; `calc_pending` holds the marks the tick drains, and `calc_rule_state` what
-each rule last did on each owner. `version` is a single integer that bumps on update, so a backtest that
+its `calc_rule_input` rows; `calc_pending` holds the marks the tick drains, `calc_rule_state` what
+each rule last did on each owner, `calc_fold_hour` each combinable fold's kept closed hours, and
+`calc_fold_dirty` the hours a late sample changed after they were kept. `version` is a single integer that bumps on update, so a backtest that
 pins a rule version is a later additive widening.
 
 <SchemaTable
@@ -433,6 +448,27 @@ pins a rule version is a later additive widening.
     window: 'A fold input\'s standard window, canonical; NULL for any other input',
     window_zone: 'The IANA zone of a fold\'s calendar window; NULL for a rolling one',
     fold: 'The fold, canonical (time_in_state("healthy")); set exactly when window is',
+  }}
+/>
+
+<SchemaTable
+  table="calc_fold_hour"
+  notes={{
+    position: 'The input whose fold kept the hour',
+    gen: 'The hour\'s generation when its data was read; the row is current while calc_fold_dirty has none newer',
+    rows_read: 'The samples and trend rows the hour\'s partial folded',
+    n: 'How many samples the hour held; sm, mn, mx their sum, least and greatest',
+    fv: 'The hour\'s first sample, which fell at first_at; lv its last, at last_at',
+    covered_from: 'The hour\'s first instant recorded data covered',
+  }}
+/>
+
+<SchemaTable
+  table="calc_fold_dirty"
+  notes={{
+    hour: 'The hour a late sample landed in; -infinity for a series deleted whole',
+    gen: 'The newest change\'s generation, from calc_fold_dirty_gen',
+    dirtied_at: 'When; the retention pass drops it once every kept hour before it is gone',
   }}
 />
 
@@ -462,5 +498,7 @@ pins a rule version is a later additive widening.
 - **Windowed inputs are partial.** A `window_seconds` input cannot read a sample's outcome (a lost probe) or `rate`, cannot sit on a system rule, has no console field, and has no cap derived from the key's cadence or a backtest. Tracked in [#1143](https://github.com/hyperscaleav/omniglass/issues/1143).
 - **A system rule cannot alarm.** Event rules judge component samples only, so a system rule's calculated value cannot raise an alarm. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002).
 - **Few calc expressions.** A calc rule has no per-input filters and no `worst` fold. Tracked in [#1023](https://github.com/hyperscaleav/omniglass/issues/1023).
-- **Folds are partial.** There is no standard rung for the default window, and the state records the first fold input's span only. A `calc-window` written at a location, system or component marks every rule reading the default on every owner it selects, not only the owners under that binding. A fold recomputes its whole window each minute: its trend or rollup hours and at least the last day of samples (compaction closes an hour a day after it ends), on each owner, so the cost grows with owners and window length. Tracked under [#3103](https://github.com/hyperscaleav/omniglass/issues/3103).
+- **Folds are partial.** There is no standard rung for the default window, and the state records the first fold input's span only. A `calc-window` written at a location, system or component marks every rule reading the default on every owner it selects, not only the owners under that binding. Tracked under [#3103](https://github.com/hyperscaleav/omniglass/issues/3103).
+- **A fold still reads one row an hour.** A combinable fold reads one kept row per closed hour of its window each minute (744 for a month, 8,784 for a year, on each owner), and folds the whole window again after its rule is written. Tracked under [#3103](https://github.com/hyperscaleav/omniglass/issues/3103).
+- **Percentiles and `time_above` read every sample in the window, each minute.** Their cost on one owner is the window's samples per series: at most `retention.metric_days` of them, so at the default 14 days and a 30-second cadence, 40,320 samples per owner per minute, sorted for a percentile. Tracked in [#3166](https://github.com/hyperscaleav/omniglass/issues/3166).
 - **Percentiles and threshold time stop at raw retention.** `p50`, `p95`, `p99` and `time_above` read the samples alone, so their window cannot reach past `retention.metric_days` (or the metric type's own). Tracked in [#3166](https://github.com/hyperscaleav/omniglass/issues/3166).

@@ -55,6 +55,18 @@
       "no_label": "no operator surface of its own: a blob is reached through the file that references it, and nothing renders a blob row for a label to appear on"
     },
     {
+      "table": "calc_fold_dirty",
+      "shape": "id only",
+      "reason": "a closed hour of an owner's key that changed after a fold kept it (#3103), keyed by owner, type and hour; the folds' invalidation, never named",
+      "labelled": false
+    },
+    {
+      "table": "calc_fold_hour",
+      "shape": "id only",
+      "reason": "a calc fold's kept partial of one closed hour (#3103), keyed by rule, input, owner and hour; nothing addresses it by name",
+      "labelled": false
+    },
+    {
       "table": "calc_pending",
       "shape": "id only",
       "reason": "a calc rule's pending work on an owner, keyed by rule and owner; nothing addresses it by name",

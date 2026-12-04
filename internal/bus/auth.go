@@ -132,6 +132,9 @@ type Store interface {
 	// time-in-state rollup's (#3169), beside the trend tier's.
 	CompactPropertyStateTrends(ctx context.Context, maxHours, laneDays int) (storage.TrendCompaction, error)
 	PrunePropertyStateTrends(ctx context.Context, before time.Time, limit int) (int64, error)
+	// PruneCalcFoldHours is the incremental folds' (#3103): kept hours past
+	// every fold's reach, and the generations dirtied before it.
+	PruneCalcFoldHours(ctx context.Context, before time.Time, limit int) (int64, error)
 	// CompactMetricBlocks is the compacted tier's fold (#1528): closed days
 	// folded into lossless blocks on every pass, beside the raw rows.
 	CompactMetricBlocks(ctx context.Context, f storage.BlockFold) (storage.BlockCompaction, error)

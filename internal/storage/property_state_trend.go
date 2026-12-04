@@ -478,6 +478,8 @@ type PropertyStateHeld struct {
 	Held          map[string]time.Duration
 	From, Through time.Time
 	CoveredFrom   time.Time
+	// Rows is how many rollup rows the read folded (#3103's cost figure).
+	Rows int64
 }
 
 // PropertyStateHeld reads the rollup for one property series (ownerKind
@@ -520,9 +522,15 @@ func propertyStateHeld(ctx context.Context, q querier, ownerKind, ownerID, prope
 	if !from.Before(through) {
 		return out, nil
 	}
+	// The series' rows over [the newest row hour before from, through): the
+	// hours read and the one carried in, one range of the primary key, rather
+	// than every row the series has kept (#3103: a fold reads this each
+	// minute, so its cost is the span's rows, not the trend window's).
+	key := `owner_id = $1::uuid and ` + ownerKind + `_id is not null and property_type_id = $2::uuid and instance = $3`
 	series := `with series as (
 			select owner_id, property_type_id, instance, hour, value, seconds, held_at_end from property_state_trend
-			where owner_id = $1::uuid and ` + ownerKind + `_id is not null and property_type_id = $2::uuid and instance = $3)`
+			where ` + key + ` and hour < $5
+				and hour >= coalesce((select max(hour) from property_state_trend where ` + key + ` and hour < $4), $4))`
 	rows, err := q.Query(ctx, series+`,
 		hrs as (
 			select distinct hour from series where hour >= $4 and hour < $5

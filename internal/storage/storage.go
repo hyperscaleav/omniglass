@@ -1018,6 +1018,9 @@ type Gateway interface {
 	// PrunePropertyStateTrends deletes up to limit rollup rows of hours
 	// before before.
 	PrunePropertyStateTrends(ctx context.Context, before time.Time, limit int) (int64, error)
+	// PruneCalcFoldHours deletes up to limit kept calc fold hours before
+	// before, then the fold generations dirtied before it (#3103).
+	PruneCalcFoldHours(ctx context.Context, before time.Time, limit int) (int64, error)
 	// MetricPartitions lists the metric table's daily partitions.
 	MetricPartitions(ctx context.Context) ([]MetricPartition, error)
 	// RetentionStatus is what the retention pass reports of storage after

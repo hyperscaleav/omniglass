@@ -89,6 +89,12 @@ func (b *backlogStore) PrunePropertyStateTrends(ctx context.Context, before time
 	return b.PruneSamples(ctx, "property_state_trend", before, limit)
 }
 
+// PruneCalcFoldHours is the kept fold hours' lane of the same store, keyed
+// "calc_fold_hour".
+func (b *backlogStore) PruneCalcFoldHours(ctx context.Context, before time.Time, limit int) (int64, error) {
+	return b.PruneSamples(ctx, "calc_fold_hour", before, limit)
+}
+
 // PruneMetricTrends is the trend lane of the same store, keyed "metric_trend".
 func (b *backlogStore) PruneMetricTrends(ctx context.Context, before time.Time, limit int) (int64, error) {
 	return b.PruneSamples(ctx, "metric_trend", before, limit)

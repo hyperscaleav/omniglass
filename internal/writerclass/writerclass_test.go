@@ -360,7 +360,7 @@ func TestServerPipelineKeysAreTheProcesssAlone(t *testing.T) {
 	keys := []string{IngestLag, IngestLagMax, IngestBatchCount, IngestSampleCount, IngestLaneBusy,
 		BusConsumerPending, BusConsumerAckPending, BusConsumerRedelivered, BusTelemetryAckFailureCount,
 		BusWorklistPullCount, BusWorklistReplyBytesMax, BusRequestCount,
-		BusRequestFailureCount, CalcPendingDepth, CalcServedCount, CalcPassDuration, OutboxQueuedDepth,
+		BusRequestFailureCount, CalcPendingDepth, CalcServedCount, CalcPassDuration, CalcFoldCount, CalcFoldRows, CalcFoldDuration, OutboxQueuedDepth,
 		OutboxDueAge, SweepDuration, SweepCount, SweepFailureCount}
 	for _, key := range keys {
 		if c, ok := Reserved(key); !ok || c != Platform {

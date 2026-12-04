@@ -69,6 +69,7 @@ type retentionStore interface {
 	PruneMetricTrends(ctx context.Context, before time.Time, limit int) (int64, error)
 	CompactPropertyStateTrends(ctx context.Context, maxHours, laneDays int) (storage.TrendCompaction, error)
 	PrunePropertyStateTrends(ctx context.Context, before time.Time, limit int) (int64, error)
+	PruneCalcFoldHours(ctx context.Context, before time.Time, limit int) (int64, error)
 	CompactMetricBlocks(ctx context.Context, f storage.BlockFold) (storage.BlockCompaction, error)
 	AssistantSettings(ctx context.Context) (settings.AssistantSettings, error)
 	PruneAssistantConversations(ctx context.Context, before time.Time, limit int) (int64, error)
@@ -110,6 +111,13 @@ func retentionLanes(store retentionStore, w settings.RetentionSettings, override
 	lanes = append(lanes, retentionLane{"metric_trend", w.TrendDays, store.PruneMetricTrends})
 	// The hourly time-in-state rollup, to the same window (#3169).
 	lanes = append(lanes, retentionLane{"property_state_trend", w.TrendDays, store.PrunePropertyStateTrends})
+	// The kept calc fold hours (#3103), to the longest window any fold could
+	// reach: no tier is kept longer, so no fold reads an hour past it.
+	reach := max(w.MetricDays, w.PropertyDays, w.TrendDays)
+	for _, o := range overrides {
+		reach = max(reach, o.Days)
+	}
+	lanes = append(lanes, retentionLane{"calc_fold_hour", reach, store.PruneCalcFoldHours})
 	for _, o := range overrides {
 		lanes = append(lanes, retentionLane{o.Lane + "/" + o.TypeName, o.Days, func(ctx context.Context, before time.Time, limit int) (int64, error) {
 			return store.PruneSamplesOfType(ctx, o.Lane, o.TypeID, o.Days, before, limit)
