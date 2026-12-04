@@ -33,7 +33,7 @@ refs: [3176, 3052, 3165, 2836]
      digest at 300 and 1000 matches its committed baselines.
   3. **The capture appliance stands beside the recording service.** The appliance is the box in the
      room: it records while a recorded meeting runs (`behave.CaptureState`), processes the recording
-     for the recording tail after, and lists the room's recorded meetings still ahead that day as its
+     for the recording tail after, and lists the room's recorded meetings in the week ahead as its
      schedule (`behave.CaptureSchedule`, over `SpansBetween`, whose spans now carry `Recorded`). The
      recording service stays the account's platform, which ingests what the appliance records and
      covers every room as before. Both read the calendar's one `Recorded` fact, so a lecture hall's

@@ -996,7 +996,7 @@ func TestBehaveParityCaptureApplianceFollowsItsTimetable(t *testing.T) {
 				p.same(hms, "status.recorder.scheduled", 0)
 				return
 			}
-			end := parityDay.Add(24 * time.Hour)
+			end := p.at.Add(7 * 24 * time.Hour)
 			want := behave.CaptureSchedule(behave.SpansBetween(p.cal, parityRoom, *p.at, end), *p.at)
 			p.same(hms, "status.recorder.scheduled", len(want))
 			for i, s := range want {

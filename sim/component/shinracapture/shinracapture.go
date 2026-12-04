@@ -15,7 +15,9 @@
 // In a room with a lab calendar its work is the room's timetable: it records
 // while a recorded class runs (behave.CaptureState), processes the recording
 // for the recording tail after it, and its schedule is the recorded classes
-// still ahead today, the one recording included (behave.CaptureSchedule): the
+// still ahead in the coming week, the one recording included
+// (behave.CaptureSchedule), as a capture platform hands an appliance its
+// schedule ahead of time: the
 // same recorded classes the recording service counts for its room, read off
 // the same calendar. A room with no calendar keeps what it was doing and its
 // schedule. Its storage wanders on its own.
@@ -68,6 +70,9 @@ const (
 	pathSerial    = "configuration.device.serial"
 	pathFirmware  = "configuration.firmware.version"
 )
+
+// scheduleHorizon is how far ahead the appliance holds its schedule.
+const scheduleHorizon = 7 * 24 * time.Hour
 
 // storageBand is where its disk wanders: recordings land and are handed on.
 var storageBand = behave.Band{Lo: 15, Hi: 75, Step: 0.4}
@@ -122,20 +127,19 @@ func Spec() spec.Spec {
 }
 
 // roomCapture is the appliance following its room's timetable: what it is
-// doing (behave.CaptureState) and, from the room's meetings over the rest of
-// the UTC day, its schedule (behave.CaptureSchedule) and how many that holds.
+// doing (behave.CaptureState) and, from the room's meetings over the week
+// ahead (scheduleHorizon), its schedule (behave.CaptureSchedule) and how many
+// that holds.
 // A room with no calendar keeps both.
 func roomCapture() spec.Tick {
 	return spec.Tick{
-		Name: "room_capture", Interval: bind.Seconds(30), OnStart: true, Writes: []string{pathState, pathSchedule, pathScheduled},
+		Name: "room_capture", Interval: bind.Seconds(60), OnStart: true, Writes: []string{pathState, pathSchedule, pathScheduled},
 		Run: func(d spec.Component, c spec.TickContext) []surface.Change {
 			out := []surface.Change{{Path: pathState, Value: behave.CaptureState(spec.String(d, pathState), c.Room, behave.DefaultCapture)}}
 			if !c.Room.HasCalendar || c.Spans == nil {
 				return out
 			}
-			now := c.Now.UTC()
-			dayEnd := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, time.UTC)
-			sched := behave.CaptureSchedule(c.Spans(c.Now, dayEnd), c.Now)
+			sched := behave.CaptureSchedule(c.Spans(c.Now, c.Now.Add(scheduleHorizon)), c.Now)
 			list := make([]any, len(sched))
 			for i, s := range sched {
 				list[i] = map[string]any{"start": s.Start, "end": s.End}
@@ -213,7 +217,7 @@ func routes() []spec.HTTPRoute {
 			total, used := spec.Float(d, pathStorageGB), spec.Float(d, pathStorage)
 			return document(recorderDoc{spec.String(d, pathState), storageDoc{total, behave.Round(1, total*(100-used)/100), used}})
 		}},
-		{Match: "GET /api/schedule", Summary: "The recordings scheduled for the rest of the day, the one recording now included", Handle: func(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
+		{Match: "GET /api/schedule", Summary: "The recordings scheduled for the week ahead, the one recording now included", Handle: func(d spec.Component, _ spec.HTTPRequest) spec.HTTPResponse {
 			return document(scheduleOf(d))
 		}},
 		httpapi.Action{

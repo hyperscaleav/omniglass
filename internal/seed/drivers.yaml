@@ -1321,7 +1321,7 @@ drivers:
       # on 443 (#3176), its key pinned on first use, every request carrying its
       # appliance key in the X-Capture-Key header: identity and uptime from its
       # status, what the recorder is doing and how full its disk is, and how
-      # many recordings its schedule holds for the rest of the day.
+      # many recordings its schedule holds (the week ahead).
       transport: https
       inputs:
         - { name: host, kind: string, required: true }

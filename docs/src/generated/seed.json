@@ -1637,7 +1637,7 @@
    "name": "scheduled-recording-count",
    "data_type": "int",
    "label": "Scheduled Recording Count",
-   "description": "The recordings a component reports scheduled for the rest of the day, the one in progress included."
+   "description": "The recordings a component reports on its schedule, the one in progress included (a capture appliance's week ahead)."
   },
   {
    "name": "heartbeat-age",

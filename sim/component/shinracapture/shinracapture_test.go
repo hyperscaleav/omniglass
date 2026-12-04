@@ -42,7 +42,7 @@ type listedSchedule struct {
 
 // The appliance follows the room's timetable: it records the recorded class
 // running now, and its schedule lists that one and the recorded classes still
-// ahead today, never an unrecorded class or one already over.
+// ahead in the week, never an unrecorded class or one already over.
 func TestTheApplianceRecordsAndSchedulesTheTimetablesRecordedClasses(t *testing.T) {
 	f := spectest.NewFake(Spec(), "shinra-capture-c2")
 	now := time.Date(2026, 9, 14, 10, 30, 0, 0, time.UTC)
@@ -65,8 +65,8 @@ func TestTheApplianceRecordsAndSchedulesTheTimetablesRecordedClasses(t *testing.
 	for _, u := range f.Ticks(ctx) {
 		t.Fatalf("undeclared: %s", u)
 	}
-	if asked[0] != now || asked[1] != time.Date(2026, 9, 15, 0, 0, 0, 0, time.UTC) {
-		t.Errorf("the schedule read %v, want the rest of the day", asked)
+	if asked[0] != now || asked[1] != now.Add(7*24*time.Hour) {
+		t.Errorf("the schedule read %v, want the week ahead", asked)
 	}
 	var rec struct {
 		State   string `json:"state"`

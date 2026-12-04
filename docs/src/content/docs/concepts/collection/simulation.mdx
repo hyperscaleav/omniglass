@@ -783,7 +783,7 @@ Components that read the calendar:
 - **Teaching-space gear** (#3176): the university's lecture halls also hold a lecture-capture
   appliance in the room, beside the recording service, which ingests what it records. The appliance
   records while its room's recorded meeting runs, processes the recording for the same ten-minute tail
-  after it, and lists the room's recorded meetings still ahead that day as its schedule, the one
+  after it, and lists the room's recorded meetings in the week ahead as its schedule, the one
   recording included; both read the calendar's one recorded flag, so the appliance and the service's
   record for its room agree. The lectern PC's management agent has the instructor signed in while a
   meeting someone attends runs and nobody between, and beats every minute since the PC booted (its
@@ -847,7 +847,7 @@ calendar is read only by the few readers that say so.
 | `Climate` | the room's temperature moves toward the setpoint plus a load per attendee while in use | the control processor's `room_climate` |
 | `Battery`, `SpansBetween` | a pack's charge over the 48 hours before now, from the room's meetings alone | the transmitter's `battery_drain` |
 | `Recordings`, `PerRoom` | recordings in progress and the queue, over the rooms a service covers or its own | the recording service's `room_recordings` |
-| `CaptureState`, `CaptureSchedule` | a capture appliance records while its room's recorded meeting runs and processes it for the recording tail after; its schedule is the room's recorded meetings still ahead that day, the one recording included | none: new with the capture appliance's `room_capture` (#3176) |
+| `CaptureState`, `CaptureSchedule` | a capture appliance records while its room's recorded meeting runs and processes it for the recording tail after; its schedule is the room's recorded meetings in the week ahead, the one recording included | none: new with the capture appliance's `room_capture` (#3176) |
 | `LoginFollowsRoom` | a lectern computer has its instructor signed in while a meeting someone attends runs and nobody between | none: new with the lectern PC's `room_session` (#3176) |
 | `BuildingDay`, `BuildingSpan`, `PlaylistAdvance` | a signage player plays inside the building's hours and stops outside, and steps its playlist while it plays | the signage player's `building_day` and `playlist_advance` |
 | `Drift`, `Wear` | a reading wanders inside a band from the component's own source; a worn part ages only while the component is lit | the displays', the projector's and the player's drifts and the lamp's `light_source_aging` |

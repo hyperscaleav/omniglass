@@ -1493,7 +1493,7 @@
       "behaviors": [
         {
           "name": "room_capture",
-          "interval": "30s",
+          "interval": "60s",
           "writes": [
             "status.recorder.state",
             "status.recorder.schedule",
