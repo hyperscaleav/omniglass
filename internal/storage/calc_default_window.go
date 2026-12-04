@@ -83,9 +83,9 @@ func resolveDefaultWindow(ctx context.Context, q querier, owner calcOwner) (defa
 // shadowing binding the platform check at the rule's write never saw, or a
 // retention lowered since) is a calcValueError the rule's state records, and
 // for the default it also names where the window came from.
-func (p *PG) readOwnerFold(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.TypedInput) (calcFold, error) {
+func (p *PG) readOwnerFold(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.TypedInput, plan calcPlan) (calcFold, error) {
 	if !window.IsDefault(in.WindowExpr) {
-		return p.readCalcFold(ctx, tx, owner, in)
+		return p.readCalcFold(ctx, tx, owner, in, plan)
 	}
 	dw, err := resolveDefaultWindow(ctx, tx, owner)
 	if err != nil {
@@ -95,7 +95,7 @@ func (p *PG) readOwnerFold(ctx context.Context, tx pgx.Tx, owner calcOwner, in r
 		}
 		return calcFold{}, err
 	}
-	fold, err := p.readCalcFold(ctx, tx, owner, rules.ResolveDefault(in, dw.w))
+	fold, err := p.readCalcFold(ctx, tx, owner, rules.ResolveDefault(in, dw.w), plan)
 	var bad *calcValueError
 	if errors.As(err, &bad) {
 		return calcFold{}, &calcValueError{msg: bad.msg + "; the window is the default, from " + dw.from}

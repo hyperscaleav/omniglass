@@ -25,9 +25,11 @@ const (
 )
 
 // HealthKey is the property the health rollup writes, a platform key
-// (writerclass.Health, ADR-0161). A calc rule may not read it (#525 decision
-// 3: an alarm moves it, so a rule reading it could feed back through an event
-// rule) or write it (its writer class admits only the process).
+// (writerclass.Health, ADR-0161). A calc rule may not read its current value
+// (#525 decision 3: an alarm moves it, so a rule reading it could feed back
+// through an event rule) or write it (its writer class admits only the
+// process). A system rule may fold it over a window (ADR-3171,
+// checkFoldOwner).
 const HealthKey = writerclass.Health
 
 // MaxCalcInputs is the most inputs one rule may read.
@@ -237,8 +239,8 @@ func checkCalcInputs(ownerKind string, inputs []TypedInput) error {
 		if seenAlias[x.Alias] {
 			return calcErr(fmt.Sprintf("inputs[%d].alias", i), "%q names two inputs; each input's alias is unique", x.Alias)
 		}
-		if x.Key == HealthKey {
-			return calcErr(fmt.Sprintf("inputs[%d].key", i), "%s may not be an input: an alarm moves it, so a rule reading it could feed back through an event rule", HealthKey)
+		if x.Key == HealthKey && !x.Folded() {
+			return calcErr(fmt.Sprintf("inputs[%d].key", i), "%s may not be an input: an alarm moves it, so a rule reading it could feed back through an event rule; a system rule may fold it (time_in_state over a window)", HealthKey)
 		}
 		key := x.Key
 		if x.KeyID != "" {
@@ -339,7 +341,7 @@ func calcEnv(ownerKind string, inputs []TypedInput, output string) (expression.E
 		bound := reflect.SliceOf(t)
 		if x.Folded() {
 			// A fold binds one number, the share, never a list (#3103).
-			bound, doc = reflect.TypeFor[float64](), foldDoc(x)
+			bound, doc = reflect.TypeFor[float64](), foldDoc(ownerKind, x)
 		}
 		lists[i] = reflect.StructField{Name: fmt.Sprintf("In%d", i), Type: bound,
 			Tag: reflect.StructTag(fmt.Sprintf("expr:%q doc:%q", x.Alias, doc))}
@@ -371,24 +373,28 @@ func memberValueDoc(x TypedInput) string {
 // systemEnvType is a system expression's environment: each input's list
 // (lists), then members, one record per slot-bound member in a stable order
 // (name, then id), each with the member's id and name, its own value of each
-// input under value (its aggregate instance's), and whether it holds one
-// under has. One record per member keeps a member's inputs together, which
-// the per-input lists cannot once a member lacks one of them.
+// plain input under value (its aggregate instance's), and whether it holds
+// one under has. One record per member keeps a member's inputs together,
+// which the per-input lists cannot once a member lacks one of them. A fold
+// input is the system's own (#3171): its one number is in lists, and no
+// member's record holds it.
 func systemEnvType(inputs []TypedInput, lists []reflect.StructField) reflect.Type {
-	has := make([]reflect.StructField, len(inputs))
-	values := make([]reflect.StructField, len(inputs))
+	var has, values []reflect.StructField
 	for i, x := range inputs {
+		if x.Folded() {
+			continue
+		}
 		t, _ := valueGoType(x.ValueType)
-		values[i] = reflect.StructField{Name: fmt.Sprintf("In%d", i), Type: t,
-			Tag: reflect.StructTag(fmt.Sprintf("expr:%q doc:%q", x.Alias, memberValueDoc(x)))}
-		has[i] = reflect.StructField{Name: fmt.Sprintf("In%d", i), Type: reflect.TypeFor[bool](),
-			Tag: reflect.StructTag(fmt.Sprintf("expr:%q doc:%q", x.Alias, "whether the member holds its own value of "+x.Name()))}
+		values = append(values, reflect.StructField{Name: fmt.Sprintf("In%d", i), Type: t,
+			Tag: reflect.StructTag(fmt.Sprintf("expr:%q doc:%q", x.Alias, memberValueDoc(x)))})
+		has = append(has, reflect.StructField{Name: fmt.Sprintf("In%d", i), Type: reflect.TypeFor[bool](),
+			Tag: reflect.StructTag(fmt.Sprintf("expr:%q doc:%q", x.Alias, "whether the member holds its own value of "+x.Name()))})
 	}
 	member := reflect.StructOf([]reflect.StructField{
 		{Name: "ID", Type: reflect.TypeFor[string](), Tag: `expr:"id" doc:"The member component's uuid"`},
 		{Name: "Name", Type: reflect.TypeFor[string](), Tag: `expr:"name" doc:"The member component's name"`},
-		{Name: "Value", Type: reflect.StructOf(values), Tag: `expr:"value" doc:"The member's own value of each input, by its alias"`},
-		{Name: "Has", Type: reflect.StructOf(has), Tag: `expr:"has" doc:"Whether the member holds its own value of each input, by its alias"`},
+		{Name: "Value", Type: reflect.StructOf(values), Tag: `expr:"value" doc:"The member's own value of each plain input, by its alias"`},
+		{Name: "Has", Type: reflect.StructOf(has), Tag: `expr:"has" doc:"Whether the member holds its own value of each plain input, by its alias"`},
 	})
 	return reflect.StructOf(append(slices.Clone(lists), reflect.StructField{Name: "Members", Type: reflect.SliceOf(member),
 		Tag: `expr:"members" doc:"The system's slot-bound members, one record each, by name then id"`}))

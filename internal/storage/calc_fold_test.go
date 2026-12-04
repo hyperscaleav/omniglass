@@ -303,21 +303,21 @@ func TestCalcFoldTierRefusal(t *testing.T) {
 }
 
 // TestCalcFoldRefusedAtWrite proves the pure refusals reach the write on
-// their fields (#3168): a metric key under time_in_state, a fold on a system
-// rule.
+// their fields (#3168): a metric key under time_in_state, a component rule
+// folding health (a system rule's alone, #3171).
 func TestCalcFoldRefusedAtWrite(t *testing.T) {
 	t.Parallel()
 	r := newFoldRig(t)
 	metric := foldSpec("on-metric", "month", "avail")
 	metric.Inputs[0].Key = "room-temperature"
-	system := foldSpec("on-system", "month", "avail")
-	system.OwnerKind = rules.OwnerSystem
+	health := foldSpec("on-health", "month", "avail")
+	health.Inputs[0].Key = rules.HealthKey
 	for name, tc := range map[string]struct {
 		spec  storage.CalcRuleSpec
 		field string
 	}{
-		"metric key":  {metric, "inputs[0].fold"},
-		"system rule": {system, "inputs[0].fold"},
+		"metric key": {metric, "inputs[0].fold"},
+		"health":     {health, "inputs[0].fold"},
 	} {
 		_, err := r.create(tc.spec)
 		var ce *rules.CalcError

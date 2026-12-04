@@ -444,3 +444,51 @@ func TestCalcDefaultWindowHealsAStructuralMove(t *testing.T) {
 		t.Fatalf("span %v to %v after the move, want today: the system's", start, end)
 	}
 }
+
+// TestCalcSystemRuleReadsItsDefaultWindow proves a system rule folding over
+// window default resolves it down the system's own cascade (#3172, #3171):
+// the system's binding, and once that is deleted (which re-marks the rule),
+// the platform's.
+func TestCalcSystemRuleReadsItsDefaultWindow(t *testing.T) {
+	t.Parallel()
+	r := newSystemFoldRig(t)
+	r.clearHealth("system_id", r.ids["sys-1"])
+	r.healthAt("sys-1", "healthy", time.Now().Add(-72*time.Hour))
+	bind := func(kind string, owner *string, value string) string {
+		v, err := r.gw.CreateVariable(r.ctx, "", storage.VariableSpec{Name: rules.DefaultWindowVariable, ValueType: "json",
+			OwnerKind: kind, OwnerName: owner, Value: json.RawMessage(value)}, r.all)
+		if err != nil {
+			t.Fatalf("bind %s: %v", kind, err)
+		}
+		return v.ID
+	}
+	bind("platform", nil, `{"window": "previous(day)"}`)
+	sysWindow := bind("system", strptr("sys-1"), `{"window": "day"}`)
+	if _, err := r.create(storage.CalcRuleSpec{Name: "sys-avail-default", OwnerKind: rules.OwnerSystem,
+		Selector: storage.CalcRuleSelector{Systems: []string{r.ids["sys-1"]}},
+		Inputs:   []rules.CalcInput{healthFold("default")},
+		Reduce:   rules.CalcReduce{Expr: "avail"}, OutputKey: "availability"}); err != nil {
+		t.Fatal(err)
+	}
+	span := func() (time.Time, time.Time) {
+		t.Helper()
+		var start, end *time.Time
+		if err := r.conn.QueryRow(r.ctx, `select s.window_start, s.window_end from calc_rule_state s join calc_rule c on c.id = s.rule_id
+			where c.name = 'sys-avail-default' and s.system_id = $1::uuid`, r.ids["sys-1"]).Scan(&start, &end); err != nil || start == nil || end == nil {
+			t.Fatalf("span %v %v, %v", start, end, err)
+		}
+		return *start, *end
+	}
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	r.drain()
+	if start, end := span(); !start.Equal(today) || !end.Equal(today.Add(24*time.Hour)) {
+		t.Fatalf("span %v to %v, want today: the system's own binding", start, end)
+	}
+	if err := r.gw.DeleteVariable(r.ctx, "", sysWindow, r.all, r.all, true); err != nil {
+		t.Fatal(err)
+	}
+	r.drain()
+	if start, end := span(); !start.Equal(today.Add(-24*time.Hour)) || !end.Equal(today) {
+		t.Fatalf("span %v to %v after the system's binding went, want yesterday: the platform's", start, end)
+	}
+}
