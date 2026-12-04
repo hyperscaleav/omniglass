@@ -21,6 +21,7 @@ import { DEFAULT_RANGE } from "../lib/time_range";
 import { PROPERTIES_KEY } from "../lib/properties";
 import { seriesId, telemetryTrendsKey, type TelemetryTrends } from "../lib/telemetry_trends";
 import { STEADY_TONE, stateTone } from "../lib/state_palette";
+import { valueDrawerKey, type DrawerData } from "../lib/value_drawer";
 
 // The Telemetry tab (#3093): every value of a component in one list,
 // grouped by key, instance, kind or not at all, its ⋯ menu offering only
@@ -65,6 +66,7 @@ function seed(me: Me = root) {
   // first colour wherever it appears.
   qc.setQueryData([...PROPERTIES_KEY], [{ name: "link-state", data_type: "string", validation: { enum: ["down", "up"] }, official: true }]);
   qc.setQueryData([...telemetryTrendsKey(CID, ["cpu-utilization", "link-speed", "uptime"], ["firmware", "icmp-reachable", "link-state", "model-number", "outlet-state"], DEFAULT_RANGE)], trends());
+  for (const [key, lane, d] of drawerReads()) qc.setQueryData([...valueDrawerKey("components", CID, key, lane, DEFAULT_RANGE)], d);
   qc.setQueryData([...DRIVERS_KEY], [{ id: uuidFor("tt-driver"), name: "sw-snmp", label: "Switch", official: true, spec: { version: 1, transport: "snmp", polls: [{ name: "system", schedule: { every: "30s" }, request: {}, emits: [{ name: "uptime" }, { name: "cpu-utilization" }] }] } }]);
   return qc;
 }
@@ -92,8 +94,20 @@ function trends(): TelemetryTrends {
   };
 }
 
+// The value drawer's reads (#3095), one per key a test opens.
+function drawerReads(): [string, "metric" | "property", DrawerData][] {
+  const spans = (m: Record<string, { value: string; from: number; to: number }[]>) => new Map(Object.entries(m));
+  const none = new Map();
+  return [
+    ["firmware", "property", { from: FROM, to: TO, points: none, spans: spans({ "": [span("2.4.1", 0, 24)] }), capped: false }],
+    ["link-state", "property", { from: FROM, to: TO, points: none, spans: spans({ ge1: [span("up", 0, 24)], ge2: [span("up", 0, 12), span("down", 12, 24)], ge3: [span("up", 0, 24)] }), capped: false }],
+    ["icmp-reachable", "property", { from: FROM, to: TO, points: none, spans: spans({ snmp: [span("up", 0, 24)] }), capped: false }],
+    ["cpu-utilization", "metric", { from: FROM, to: TO, points: new Map([["snmp", [{ t: FROM + 3600_000, v: 0.02 }, { t: FROM + 7200_000, v: 0.04 }]]]), spans: none, capped: false }],
+  ];
+}
+
 let loc: ReturnType<typeof useLocation>;
-function mount(opts: { me?: Me; path?: string; host?: DetailHost; onRemove?: (i: string) => Promise<unknown>; onHistory?: () => void; canRemove?: boolean } = {}) {
+function mount(opts: { me?: Me; path?: string; host?: DetailHost; onRemove?: (i: string) => Promise<unknown>; onTimeline?: () => void; canRemove?: boolean } = {}) {
   window.history.pushState({}, "", opts.path ?? "/web/components/c-switch");
   const qc = seed(opts.me);
   const r = render(() => (
@@ -113,7 +127,7 @@ function mount(opts: { me?: Me; path?: string; host?: DetailHost; onRemove?: (i:
                 reporter="the switch"
                 canRemove={opts.canRemove ?? true}
                 onRemove={(i) => opts.onRemove?.(i) ?? Promise.resolve()}
-                onHistory={() => opts.onHistory?.()}
+                onTimeline={() => opts.onTimeline?.()}
                 range={DEFAULT_RANGE}
               />
             );
@@ -254,14 +268,14 @@ describe("TelemetryTab", () => {
     }
   });
 
-  it("offers Source, History and Alarm on this to a viewer who may create rules", async () => {
-    const onHistory = vi.fn();
-    mount({ onHistory });
+  it("offers Source, History and Alarm on this to a viewer who may create rules; History opens the value's drawer", async () => {
+    mount();
     const menu = await openMenu(await screen.findByTestId("key-row-firmware"));
     expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent?.replace("›", "").trim())).toEqual(["Source", "History", "Alarm on this"]);
     expect(menu.textContent).toContain("Firmware");
     await choose(menu, /History/);
-    await waitFor(() => expect(onHistory).toHaveBeenCalled());
+    await waitFor(() => expect(new URLSearchParams(loc.search).get("value")).toBe("firmware"));
+    expect((await screen.findByTestId("value-drawer-title")).textContent).toBe("Firmware");
   });
 
   it("opens Source in the menu with the sentence of what collection did", async () => {
@@ -291,16 +305,17 @@ describe("TelemetryTab", () => {
   // A probe's result is a property like any other (#3094, a gap #3093's
   // capture found: the probe row had no menu).
   it("offers a probe's result its Source, History and Alarm on this", async () => {
-    const onHistory = vi.fn();
-    mount({ onHistory });
+    mount();
     const menu = await openMenu(await screen.findByTestId("key-row-probe:snmp:icmp-reachable"));
     expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent?.replace(/\W+$/, ""))).toEqual(["Source", "History", "Alarm on this"]);
     await choose(menu, /^Source/);
     expect((await screen.findByTestId("menu-source-detail")).textContent).toBe("Reported by the outpost itself over snmp, not by a driver's function.");
     cleanup();
-    mount({ onHistory });
+    mount();
     await choose(await openMenu(await screen.findByTestId("key-row-probe:snmp:icmp-reachable")), /History/);
-    expect(onHistory).toHaveBeenCalled();
+    // A probe's result is recorded per endpoint, so its drawer is addressed by it.
+    await waitFor(() => expect(new URLSearchParams(loc.search).get("value")).toBe("icmp-reachable:snmp"));
+    expect((await screen.findByTestId("value-drawer-title")).textContent).toBe("Ping Answers");
   });
 
   it("acts on the instance chosen in the chip popover, and lists every instance there", async () => {
@@ -367,7 +382,7 @@ describe("TelemetryTab", () => {
     render(() => (
       <QueryClientProvider client={qc}>
         <Router base="/web">
-          <Route path="/components/:id" component={() => <TelemetryTab id={CID} componentId={CID} host="page" probes={[]} drivers={[]} reporter="it" canRemove={false} onRemove={() => Promise.resolve()} onHistory={() => {}} range={DEFAULT_RANGE} />} />
+          <Route path="/components/:id" component={() => <TelemetryTab id={CID} componentId={CID} host="page" probes={[]} drivers={[]} reporter="it" canRemove={false} onRemove={() => Promise.resolve()} onTimeline={() => {}} range={DEFAULT_RANGE} />} />
         </Router>
       </QueryClientProvider>
     ));
@@ -466,6 +481,78 @@ describe("TelemetryTab", () => {
     expect(screen.queryAllByTestId("trend-box")).toHaveLength(0);
   });
 
+  // The value drawer (#3095): a row, or its menu's History, opens it.
+  it("opens a value's drawer from its row, addressed in the page's address", async () => {
+    mount();
+    const row = await screen.findByTestId("key-row-cpu-utilization");
+    fireEvent.click(within(row).getAllByRole("cell")[0]);
+    await waitFor(() => expect(new URLSearchParams(loc.search).get("value")).toBe("cpu-utilization"));
+    const dlg = await screen.findByRole("dialog");
+    expect(within(dlg).getByTestId("value-drawer-title").textContent).toBe("CPU Utilization");
+    expect(within(dlg).getByTestId("plot-lines")).toBeInTheDocument();
+  });
+
+  it("returns the focus to the row's actions on Escape, closing the dialog before it clears the address", async () => {
+    mount();
+    const row = await screen.findByTestId("key-row-firmware");
+    fireEvent.click(within(row).getAllByRole("cell")[0]);
+    const dlg = await screen.findByRole("dialog");
+    fireEvent.keyDown(dlg, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(new URLSearchParams(loc.search).get("value")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(within(screen.getByTestId("key-row-firmware")).getByTestId("row-menu")));
+  });
+
+  it("returns the focus to the row on close, from a drawer a link opened", async () => {
+    mount({ path: "/web/components/c-switch?value=link-state:ge2" });
+    const dlg = await screen.findByRole("dialog");
+    expect(within(dlg).getByTestId("value-drawer-title").textContent).toBe("Link State, Port ge2");
+    fireEvent.click(within(dlg).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(new URLSearchParams(loc.search).get("value")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(within(screen.getByTestId("key-row-link-state")).getByTestId("row-menu")));
+  });
+
+  it("opens a key across its instances, one swimlane each, and focuses one from its table", async () => {
+    mount({ path: "/web/components/c-switch?value=link-state" });
+    const dlg = await screen.findByRole("dialog");
+    expect(within(dlg).getAllByTestId("plot-lane-label").map((l) => l.textContent)).toEqual(["ge1", "ge2", "ge3"]);
+    fireEvent.click(within(dlg).getByRole("button", { name: "Open Port ge2" }));
+    await waitFor(() => expect(new URLSearchParams(loc.search).get("value")).toBe("link-state:ge2"));
+    // The same drawer, refocused: its range and cursor are kept.
+    expect(screen.getByRole("dialog")).toBe(dlg);
+    expect(within(dlg).getByTestId("value-drawer-title").textContent).toBe("Link State, Port ge2");
+  });
+
+  it("does not open the drawer from a click on the row's own controls", async () => {
+    mount();
+    const row = await screen.findByTestId("key-row-link-state");
+    fireEvent.click(within(row).getByTestId("key-expand"));
+    await screen.findByTestId("sub-row-link-state-ge1");
+    expect(new URLSearchParams(loc.search).get("value")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("leaves the drawer for the Timeline, clearing its address", async () => {
+    const onTimeline = vi.fn();
+    mount({ path: "/web/components/c-switch?value=firmware", onTimeline });
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Show on Timeline" }));
+    await waitFor(() => expect(onTimeline).toHaveBeenCalled());
+    expect(new URLSearchParams(loc.search).get("value")).toBeNull();
+  });
+
+  it("opens nothing for an address the component does not hold", async () => {
+    mount({ path: "/web/components/c-switch?value=no-such-key" });
+    await screen.findByTestId("key-row-firmware");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("keeps a blade's drawer in its own state, never in the page's address", async () => {
+    mount({ host: "blade" });
+    fireEvent.click(within(await screen.findByTestId("key-row-firmware")).getAllByRole("cell")[0]);
+    expect(within(await screen.findByRole("dialog")).getByTestId("value-drawer-title").textContent).toBe("Firmware");
+    expect(loc.search).toBe("");
+  });
+
   it("is clean under axe, with no nested interactive control", async () => {
     const r = mount();
     await screen.findByTestId("key-row-link-state");
@@ -477,7 +564,7 @@ describe("TelemetryTab", () => {
 // the actions a system supports. Aggregating its members is #3070.
 describe("TelemetryTab on a system", () => {
   const SID = "sys-room";
-  function mountSystem(me: Me = root, onHistory: () => void = () => {}) {
+  function mountSystem(me: Me = root, onTimeline: () => void = () => {}) {
     window.history.pushState({}, "", "/web/systems/sys-room");
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     qc.setQueryData([...ME_KEY], me);
@@ -498,7 +585,7 @@ describe("TelemetryTab on a system", () => {
         <Router base="/web">
           <Route
             path="/systems/:id"
-            component={() => <TelemetryTab owner="systems" id={SID} componentId="" host="page" probes={[]} drivers={[]} reporter="the system" canRemove={false} onRemove={() => Promise.resolve()} onHistory={onHistory} range={DEFAULT_RANGE} />}
+            component={() => <TelemetryTab owner="systems" id={SID} componentId="" host="page" probes={[]} drivers={[]} reporter="the system" canRemove={false} onRemove={() => Promise.resolve()} onTimeline={onTimeline} range={DEFAULT_RANGE} />}
           />
         </Router>
       </QueryClientProvider>
@@ -523,14 +610,15 @@ describe("TelemetryTab on a system", () => {
   });
 
   it("offers Source and History but never Alarm on this: an alarm needs a component", async () => {
-    const onHistory = vi.fn();
-    mountSystem(root, onHistory);
+    mountSystem(root);
     // root may create rules (the component's menu offers it), so the omission is the system's.
     const menu = await openMenu(await screen.findByTestId("key-row-room-temperature"));
     expect(within(menu).getByRole("menuitem", { name: /source/i })).toBeInTheDocument();
     expect(within(menu).getByRole("menuitem", { name: /history/i })).toBeInTheDocument();
     expect(within(menu).queryByRole("menuitem", { name: /alarm on this/i })).toBeNull();
     await choose(menu, /history/i);
-    expect(onHistory).toHaveBeenCalled();
+    const dlg = await screen.findByRole("dialog");
+    expect(within(dlg).getByTestId("value-drawer-title").textContent).toBe("Room Temperature");
+    expect(within(dlg).queryByRole("button", { name: "Alarm on this" })).toBeNull();
   });
 });

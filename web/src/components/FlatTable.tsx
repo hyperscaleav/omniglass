@@ -54,7 +54,9 @@ export default function FlatTable<T>(props: {
   // cell is not an actions cell (FlatList's open chevron).
   trailingClass?: string;
   trailingHeadClass?: string;
-  onRowClick?: (r: T) => void;
+  // A click on the row; the event says what was clicked (a row that opens
+  // something ignores a click on a control of its own).
+  onRowClick?: (r: T, e: MouseEvent) => void;
   rowClass?: (r: T) => string;
   rowProps?: (r: T) => Record<string, string | undefined>;
   sort?: SortState;
@@ -96,7 +98,7 @@ export default function FlatTable<T>(props: {
         <tr
           {...(props.rowProps?.(p.row()) ?? {})}
           class={`group border-base-200 ${props.rowClass?.(p.row()) ?? ""}`}
-          onClick={props.onRowClick ? () => props.onRowClick!(p.row()) : undefined}
+          onClick={props.onRowClick ? (e) => props.onRowClick!(p.row(), e) : undefined}
         >
           <For each={props.columns}>{(c) => <td class={c.cellClass}>{c.cellAt ? untrack(() => c.cellAt!(p.row)) : c.cell?.(p.row())}</td>}</For>
           <Show when={hasTrailing()}>

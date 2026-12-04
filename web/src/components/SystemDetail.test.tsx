@@ -508,7 +508,7 @@ describe("a system page has Overview, Telemetry, Timeline and Configure (#3097)"
     }
   });
 
-  it("a Telemetry row's History opens the Timeline", async () => {
+  it("a Telemetry row's History opens its value drawer, and the drawer's Show on Timeline the Timeline (#3095)", async () => {
     mountPage(`/web/systems/${SID}?tab=telemetry`);
     const row = await screen.findByTestId("key-row-room-temperature");
     fireEvent.keyDown(within(row).getByTestId("row-menu"), { key: "Enter" });
@@ -516,8 +516,13 @@ describe("a system page has Overview, Telemetry, Timeline and Configure (#3097)"
     const item = within(menu).getByRole("menuitem", { name: /history/i });
     item.focus();
     fireEvent.keyDown(item, { key: "Enter" });
+    const dlg = await screen.findByRole("dialog");
+    expect(within(dlg).getByTestId("value-drawer-title").textContent).toBe("Room Temperature");
+    expect(window.location.search).toContain("value=room-temperature");
+    fireEvent.click(within(dlg).getByRole("button", { name: "Show on Timeline" }));
     await screen.findByTestId("timeline-tab");
     expect(window.location.search).toContain("tab=timeline");
+    expect(window.location.search).not.toContain("value=");
   });
 });
 

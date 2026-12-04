@@ -411,7 +411,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
             reporter="the system"
             canRemove={false}
             onRemove={() => Promise.resolve()}
-            onHistory={() => tabState.select("timeline")}
+            onTimeline={() => tabState.select("timeline")}
             range={range()}
           />
         </Show>
