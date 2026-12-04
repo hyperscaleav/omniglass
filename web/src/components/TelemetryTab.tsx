@@ -2,6 +2,7 @@ import { For, Match, Show, Switch, createMemo, createSignal, onCleanup, type JSX
 import { useNavigate, useSearchParams } from "@solidjs/router";
 import { useQuery } from "@tanstack/solid-query";
 import FlatTable, { type FlatColumn } from "./FlatTable";
+import { TrendCell, TrendHeader } from "./TelemetryTrend";
 import InfoTip from "./InfoTip";
 import Time from "./Time";
 import Menu, { type MenuGroupDef } from "./ui/Menu";
@@ -10,6 +11,12 @@ import SegmentedControl from "./ui/SegmentedControl";
 import Tooltip from "./ui/Tooltip";
 import { ActivityIcon, ChevronRight, Clock, MoreHorizontal, Search, ToggleIcon } from "./icons";
 import { can, canFleet, useMe } from "../lib/auth";
+import { CursorProvider } from "../lib/cursor";
+import { liveQuery } from "../lib/live";
+import { PROPERTIES_KEY, listProperties } from "../lib/properties";
+import { declaredValues, valueColorIndex } from "../lib/state_palette";
+import { itemTrend, keyTrend, telemetryTrends, telemetryTrendsKey, trendKeys, trendReadout, type RowTrend } from "../lib/telemetry_trends";
+import { rangePhrase, type TimeRange } from "../lib/time_range";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { confirmAction } from "../lib/confirm";
 import { effectiveMetrics, effectiveMetricsKey } from "../lib/component_metrics";
@@ -20,7 +27,6 @@ import { componentInstances, componentInstancesKey, missingWords } from "../lib/
 import { instanceName, type ProbeRow } from "../lib/component_leaf";
 import { DRIVERS_KEY, listDrivers } from "../lib/drivers";
 import { rel } from "../lib/format";
-import { createSeriesNewest } from "../lib/last_observed";
 import { nounWords, removeWords, type InstanceGroup } from "../lib/instance_groups";
 import { alarmOnThisHref } from "../lib/rule_form";
 import { calcRuleHref } from "../lib/calc_rules";
@@ -56,9 +62,14 @@ import { displayUnit, formatValue, valueWords } from "../lib/value_format";
 // every one a hover or an Enter away in a popover. Each row's ⋯ menu offers
 // what the viewer may do with the value: its Source, its History on the
 // Timeline, a rule on it, and Remove on a missing instance.
+//
+// Trend (#3094) takes the spare width: each value over the page's range, on
+// one cursor shared by every row (components/TelemetryTrend). The Value
+// column always reads the current value; the hovered row's readout reads the
+// cursor's instant.
 
 const telemetryHint = (system: boolean) =>
-  `Every value this ${system ? "system" : "component"} holds now: a property (a state it is in) or a metric (a measurement), with when collection last observed it. A key read from a table lists its instances inline; open it for a row each, or point at the chips to see every one. A stale age means collection has not seen the value for three of its polls; a default tag means the contract's default stands in for a value the ${system ? "system" : "component"} never reported. Each row's menu says where the value came from, opens its history${system ? "" : ", or starts a rule on it"}.`;
+  `Every value this ${system ? "system" : "component"} holds now: a property (a state it is in) or a metric (a measurement), with when collection last observed it and its trend over the page's range. Point at any trend to read every row at that instant. A key read from a table lists its instances inline, and its trend runs across all of them; open it for a row each, or point at the chips to see every one. A stale age means collection has not seen the value for three of its polls; a default tag means the contract's default stands in for a value the ${system ? "system" : "component"} never reported. Each row's menu says where the value came from, opens its history${system ? "" : ", or starts a rule on it"}.`;
 
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
@@ -101,6 +112,8 @@ export type TelemetryTabProps = {
   onRemove: (instance: string, reads: { endpoint: string; poll: string }[]) => Promise<unknown>;
   // History: today, the Timeline tab (#3095 opens the value's drawer).
   onHistory: () => void;
+  // The page's time range, which the trends draw over.
+  range: TimeRange;
 };
 
 export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
@@ -123,9 +136,8 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
   const instancesQ = useQuery(() => ({ queryKey: componentInstancesKey(props.id), queryFn: () => componentInstances(props.id), enabled: !ofSystem() }));
   const driversQ = useQuery(() => ({ queryKey: DRIVERS_KEY, queryFn: listDrivers, enabled: props.drivers.length > 0 && can(me.data, "driver", "read"), staleTime: 60_000 }));
   const intervals = createMemo(() => driverIntervals(driversQ.data ?? [], props.drivers));
-  const seriesNewest = createSeriesNewest({ kind: () => props.owner ?? "components", owner: () => props.id, metrics: () => metricsQ.data ?? [], readAt: () => metricsQ.dataUpdatedAt });
   const items = createMemo(() =>
-    telemetryItems({ properties: propsQ.data ?? [], metrics: metricsQ.data ?? [], instances: instancesQ.data ?? [], probes: props.probes, intervals: intervals(), seriesNewest: seriesNewest() }),
+    telemetryItems({ properties: propsQ.data ?? [], metrics: metricsQ.data ?? [], instances: instancesQ.data ?? [], probes: props.probes, intervals: intervals() }),
   );
   const shown = createMemo(() => filterItems(items(), state.kind(), state.text()));
   const [expanded, setExpanded] = createSignal<ReadonlySet<string>>(new Set());
@@ -142,6 +154,26 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
   const [active, setActive] = createSignal<Record<string, TelemetryItem | undefined>>({});
   const setActiveFor = (key: string, x: TelemetryItem | undefined) => setActive((a) => ({ ...a, [key]: x }));
   const pending = () => propsQ.isPending || metricsQ.isPending || (!ofSystem() && instancesQ.isPending);
+
+  // The trends (#3094): every key the list holds over the page's range, in
+  // one views run that follows the component's topic on the tab's stream
+  // (never a timer). It reads through the views binding, so a viewer
+  // without view:read sees no Trend column.
+  const canTrend = () => can(me.data, "view", "read");
+  const keys = createMemo(() => trendKeys(items()), undefined, { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
+  const trendsQ = liveQuery(() => ({
+    queryKey: telemetryTrendsKey(props.id, keys().metrics, keys().properties, props.range, props.owner),
+    queryFn: () => telemetryTrends(props.id, keys().metrics, keys().properties, props.range, props.owner),
+    topics: [`${ofSystem() ? "system" : "component"}:${props.id}`],
+    enabled: canTrend() && keys().metrics.length + keys().properties.length > 0,
+  }));
+  // A value's colour is its place in the catalog's declared values, so it
+  // keeps one colour in every row, view and range.
+  const typesQ = useQuery(() => ({ queryKey: PROPERTIES_KEY, queryFn: listProperties, enabled: can(me.data, "property", "read"), staleTime: 300_000 }));
+  const declared = createMemo(() => declaredValues(typesQ.data ?? []));
+  const colorOf = (key: string, value: string, seen: readonly string[]) => valueColorIndex(declared().get(key), value, seen);
+  const trendOf = (e: TelemetryEntry): RowTrend | undefined => (e.kind === "key" ? keyTrend(trendsQ.data, e.row) : e.kind === "item" ? itemTrend(trendsQ.data, e.item) : undefined);
+  const trendWindow = () => trendsQ.data && { from: trendsQ.data.from, to: trendsQ.data.to, stepMs: trendsQ.data.stepMs };
 
   const ctx: RowCtx = {
     now,
@@ -179,7 +211,30 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
         );
       },
     },
-    { key: "observed", label: "Last observed", headClass: "w-full whitespace-nowrap", cellClass: "whitespace-nowrap text-xs text-muted", cell: (e) => <Observed item={observedItem(e)} now={now()} /> },
+    { key: "observed", label: "Last observed", headClass: "whitespace-nowrap", cellClass: "whitespace-nowrap text-xs text-muted", cell: (e) => <Observed item={observedItem(e)} now={now()} /> },
+    ...(canTrend()
+      ? [
+          {
+            key: "trend",
+            label: "Trend",
+            head: () => <TrendHeader rangeText={rangePhrase(props.range)} />,
+            headClass: "w-full min-w-24",
+            cellClass: "w-full min-w-24 py-1",
+            cellAt: (e: () => TelemetryEntry) => {
+              const tr = () => trendOf(e());
+              return (
+                <TrendCell
+                  trend={tr()}
+                  window={trendWindow()}
+                  label={entryLabel(e())}
+                  colorOf={colorOf}
+                  readout={(t) => (tr() ? trendReadout(tr()!, t, trendsQ.data?.stepMs ?? 60_000, (key) => (v) => colorOf(key, v, [])) : "")}
+                />
+              );
+            },
+          } satisfies FlatColumn<TelemetryEntry>,
+        ]
+      : []),
   ]);
 
   return (
@@ -232,6 +287,7 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
         when={!pending() && items().length === 0}
         fallback={
           <div class="overflow-x-auto">
+            <CursorProvider>
             <FlatTable
               label="Telemetry"
               class="w-full"
@@ -257,6 +313,7 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
                 </tr>
               }
             />
+            </CursorProvider>
           </div>
         }
       >
@@ -269,6 +326,13 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
 }
 
 // ---- cells ------------------------------------------------------------------
+
+// A row's name, as its trend's accessible name says it.
+function entryLabel(e: TelemetryEntry): string {
+  if (e.kind === "key") return e.row.label;
+  if (e.kind === "item") return e.item.instance ? `${e.item.label}, ${instanceLabel(e.item)}` : e.item.label;
+  return "";
+}
 
 const entryItem = (e: TelemetryEntry): TelemetryItem | undefined => (e.kind === "item" ? e.item : e.kind === "key" ? (e.row.own ?? e.row.instances[0]) : undefined);
 
@@ -606,8 +670,10 @@ function targetOf(e: TelemetryEntry, active?: TelemetryItem): Target | undefined
 }
 
 // The menu's groups: Inspect (Source, the rule that wrote the value,
-// History), Act (Alarm on this, Remove a missing instance). Only what this viewer may do is passed; a probe's
-// result has no history of its own here and no rule reads it.
+// History), Act (Alarm on this, Remove a missing instance). Only what this
+// viewer may do is passed. A probe's result is a property like any other
+// (icmp-reachable, tcp-open in the catalog), so it has every one: its Source
+// is the outpost's own probe.
 export function rowMenuGroups(t: Target, c: { canAlarm: boolean; canRemove: boolean; onHistory: () => void; onAlarm: () => void; onRemove: () => void; onRule: (href: string) => void }): MenuGroupDef[] {
   const origin = t.item?.origin;
   // A rule's output keeps the way to its rule (#2864): the calc rule or event
@@ -620,13 +686,13 @@ export function rowMenuGroups(t: Target, c: { canAlarm: boolean; canRemove: bool
       items: [
         ...(origin ? [{ label: "Source", testid: "menu-source", detail: <span data-testid="menu-source-detail">{origin.summary}</span> }] : []),
         ...(rule ? [{ label: `${rule.kind === "calculated" ? "Calc rule" : "Event rule"} ${rule.rule}`, testid: "menu-rule", onSelect: () => c.onRule(rule.kind === "calculated" ? calcRuleHref(rule.rule_id!) : ruleHref(rule.rule_id!)) }] : []),
-        ...(!t.probe ? [{ label: "History", testid: "menu-history", onSelect: c.onHistory }] : []),
+        { label: "History", testid: "menu-history", onSelect: c.onHistory },
       ],
     },
     {
       label: "Act",
       items: [
-        ...(!t.probe && c.canAlarm ? [{ label: "Alarm on this", testid: "menu-alarm", onSelect: c.onAlarm }] : []),
+        ...(c.canAlarm ? [{ label: "Alarm on this", testid: "menu-alarm", onSelect: c.onAlarm }] : []),
         ...(missing && c.canRemove ? [{ label: removeWords(t.item!.group!.noun, instanceName(t.instance ?? ""), "").label, testid: "menu-remove", onSelect: c.onRemove }] : []),
       ],
     },

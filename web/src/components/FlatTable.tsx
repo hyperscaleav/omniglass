@@ -19,6 +19,9 @@ import { ChevronDown } from "./icons";
 export type FlatColumn<T> = {
   key: string;
   label: string;
+  // The header's own content in place of the label (the Telemetry Trend
+  // header names the shared cursor's instant, #3094).
+  head?: () => JSX.Element;
   // The cell, drawn again with each newest row. cellAt instead draws it once
   // per kept row (rowKey) and hands it the row as an accessor, for a cell
   // with state of its own (an open popover) that a poll must not reset.
@@ -68,7 +71,7 @@ export default function FlatTable<T>(props: {
   const Th = (p: { col: FlatColumn<T> }) => {
     const label = (
       <span class="inline-flex items-center gap-1">
-        {p.col.label}
+        {p.col.head ? p.col.head() : p.col.label}
         <Show when={props.sort?.key === p.col.key}>
           <span class="inline-flex text-primary" style={{ transform: props.sort!.dir === -1 ? "rotate(180deg)" : undefined }}>
             <ChevronDown size={13} />
@@ -97,7 +100,7 @@ export default function FlatTable<T>(props: {
         >
           <For each={props.columns}>{(c) => <td class={c.cellClass}>{c.cellAt ? untrack(() => c.cellAt!(p.row)) : c.cell?.(p.row())}</td>}</For>
           <Show when={hasTrailing()}>
-            <td class={props.trailingClass ?? "w-10 px-1 text-right"} data-testid="row-actions">
+            <td class={props.trailingClass ?? "w-10 min-w-10 px-1 text-right"} data-testid="row-actions">
               {props.trailingAt ? untrack(() => props.trailingAt!(p.row)) : props.trailing!(p.row())}
             </td>
           </Show>
@@ -126,7 +129,7 @@ export default function FlatTable<T>(props: {
           <tr>
             <For each={props.columns}>{(c) => <Th col={c} />}</For>
             <Show when={hasTrailing()}>
-              <th class={props.trailingHeadClass ?? "w-10"}><Show when={props.trailingLabel}><span class="sr-only">{props.trailingLabel}</span></Show></th>
+              <th class={props.trailingHeadClass ?? "w-10 min-w-10"}><Show when={props.trailingLabel}><span class="sr-only">{props.trailingLabel}</span></Show></th>
             </Show>
           </tr>
         </thead>

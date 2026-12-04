@@ -249,7 +249,22 @@ in Telemetry, a 24px **⋯** button (its hit area grown by a pseudo-element, not
 reads faint until its row is pointed at or focused, and opens the row's `Menu`. A polled list passes
 `rowKey` and draws a stateful cell with `cellAt` (and the actions with `trailingAt`): the cell is
 drawn once per kept row and reads the newest row through an accessor, so a poll every five seconds
-never closes an open menu or popover or drops the focus inside it.
+never closes an open menu or popover or drops the focus inside it. A column may draw its own header
+(`head`), as Telemetry's Trend header names the shared cursor's instant.
+
+**A list of trends shares one cursor** (#3094). Telemetry's Trend column takes the spare width (Value
+fixed at 11rem, Last observed sized to its content, the actions 40px) and holds every trend in one
+16px box, so the column reads evenly whatever the kind: a sparkline (`TimeseriesChart spark sync
+fluid`, edge to edge so one instant sits at one x in every row), a `StateStrip` on no track, an
+envelope, a share over time (`components/TelemetryTrend.tsx`). The rows sit under one
+`CursorProvider`: pointing at a trend sets the instant, every row draws a hairline there and a dot
+where its line crosses it, and only the row under the pointer, or the focused trend, opens its
+readout, a house `Tooltip` anchored at the instant. The Value column stays current. A trend is a tab
+stop: arrows, Home and End move the instant, Escape clears it. A property's values draw in
+`lib/state_palette`: a value's colour is its position in the catalog's declared values (never the order
+it was seen in, so it holds across rows, views and ranges), the three hues carry no health meaning
+(no green, amber or red) and were validated with every pair in play on the dark surface, and a value
+held the whole range is quiet grey.
 
 ## Button vocabulary
 

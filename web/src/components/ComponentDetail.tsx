@@ -338,7 +338,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
               state={tabState}
               guard={leave}
               // The one range (#2750) every tab but Configure reads: the
-              // Timeline today, Telemetry's trends next (#3094).
+              // Timeline's lanes and Telemetry's trends (#3094).
               end={leafTab() !== "configure" ? <TimeRangePicker range={range()} onChange={setRange} allowCustom={canViews()} /> : undefined}
             />
             <Show when={rangeDenied()}>
@@ -374,6 +374,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                 canRemove={canUpdate()}
                 onRemove={removeRow}
                 onHistory={() => tabState.select("timeline")}
+                range={range()}
               />
             </Show>
             <Show when={leafTab() === "overview"}>

@@ -1,7 +1,4 @@
-import { createMemo } from "solid-js";
-import { useQueries } from "@tanstack/solid-query";
 import type { MetricInstanceBody } from "../api/api.gen";
-import { metricSeries, metricSeriesKey } from "./series";
 import type { EffectiveMetric } from "./component_metrics";
 import type { EffectiveProperty } from "./component_properties";
 import type { ComponentInstance } from "./component_instances";
@@ -21,7 +18,7 @@ import type { ProbeRow } from "./component_leaf";
 export type Observation = { at?: string; exact: boolean };
 
 export type ObservedSource =
-  | { kind: "metric"; metric: EffectiveMetric; seriesNewest?: string }
+  | { kind: "metric"; metric: EffectiveMetric }
   | { kind: "property"; property: EffectiveProperty }
   | { kind: "instance"; lane: "property" | "metric"; cell: ComponentInstance }
   | { kind: "metric-instance"; instance: MetricInstanceBody }
@@ -39,7 +36,7 @@ export function lastObserved(src: ObservedSource): Observation {
       // The read says it itself (#3091); the guesses below serve a read that does not.
       if (m.observed_at) return { at: m.observed_at, exact: true };
       const shown = (m.instances ?? []).find((i) => i.instance === m.instance)?.ts;
-      const at = shown ?? newest((m.instances ?? []).map((i) => i.ts)) ?? src.seriesNewest;
+      const at = shown ?? newest((m.instances ?? []).map((i) => i.ts));
       return at ? { at, exact: true } : { exact: false };
     }
     case "property":
@@ -55,39 +52,8 @@ export function lastObserved(src: ObservedSource): Observation {
       // One endpoint's latest sample of a metric several collect.
       return { at: src.instance.last_observed_at ?? src.instance.ts, exact: true };
     case "probe":
-      return { at: src.probe.ts, exact: false };
+      // The last probe run that delivered the result (#3091), which advances
+      // while it stands still; without it, only when it last changed.
+      return src.probe.observed_at ? { at: src.probe.observed_at, exact: true } : { at: src.probe.ts, exact: false };
   }
-}
-
-// The series' newest point, for the sampled metrics whose read lists no
-// instance to carry a sample time (a single-series metric): one read of the
-// newest sample each (limit 1, newest kept). It rides the metrics read's own
-// poll rather than a timer of its own, read again at most every 30 s (a stale
-// mark needs three poll intervals, so it lags by less than one), and #3091's
-// observed_at retires it with the rest of this file's guesswork.
-const NEWEST_EVERY_MS = 30_000;
-
-export function createSeriesNewest(p: { kind: () => "components" | "systems"; owner: () => string; metrics: () => EffectiveMetric[]; readAt: () => number }) {
-  const wanted = createMemo(
-    () => p.metrics().filter((m) => m.is_sampled && !(m.instances ?? []).some((i) => i.ts)).map((m) => m.metric_type_name),
-    [],
-    { equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]) },
-  );
-  const tick = () => Math.floor(p.readAt() / NEWEST_EVERY_MS);
-  const reads = useQueries(() => ({
-    queries: wanted().map((key) => ({
-      queryKey: [...metricSeriesKey(p.kind(), p.owner(), key, 24), 1, tick()],
-      queryFn: () => metricSeries(p.kind(), p.owner(), key, 24, 1),
-      staleTime: NEWEST_EVERY_MS,
-      placeholderData: (prev: unknown) => prev,
-    })),
-  }));
-  return createMemo(() => {
-    const out = new Map<string, string>();
-    wanted().forEach((key, i) => {
-      const at = newest(((reads[i]?.data as { ts: string }[] | undefined) ?? []).map((x) => x.ts));
-      if (at) out.set(key, at);
-    });
-    return out as ReadonlyMap<string, string>;
-  });
 }

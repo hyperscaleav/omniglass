@@ -25,8 +25,7 @@ describe("lastObserved", () => {
     expect(lastObserved({ kind: "metric", metric: metric() })).toEqual({ at: "2026-12-03T10:05:00Z", exact: true });
   });
 
-  it("falls back to the series' newest point when the read lists no instance of it", () => {
-    expect(lastObserved({ kind: "metric", metric: metric({ instances: [] }), seriesNewest: "2026-12-03T10:07:00Z" })).toEqual({ at: "2026-12-03T10:07:00Z", exact: true });
+  it("has none for a single-series metric whose read carries no time: no series read guesses one (#3091)", () => {
     expect(lastObserved({ kind: "metric", metric: metric({ instances: [] }) })).toEqual({ exact: false });
   });
 
@@ -58,8 +57,9 @@ describe("lastObserved", () => {
     expect(lastObserved({ kind: "metric-instance", instance: { instance: "tcp", ts: "2026-12-03T10:01:00Z", value: 4.8, source: "tcp", endpoint: true, presence: "live" } })).toEqual({ at: "2026-12-03T10:01:00Z", exact: true });
   });
 
-  it("reads a probe's result time as not exact: a probe result is kept on change", () => {
+  it("reads a probe's last delivering run where the reachability read carries it (#3091), else its change time as not exact", () => {
     const p: ProbeRow = { key: "e:icmp-reachable", check: "icmp-reachable", label: "Ping", word: "answers", up: true, ts: "2026-12-03T10:00:00Z", endpoint: "e" };
+    expect(lastObserved({ kind: "probe", probe: { ...p, observed_at: "2026-12-03T10:08:00Z" } })).toEqual({ at: "2026-12-03T10:08:00Z", exact: true });
     expect(lastObserved({ kind: "probe", probe: p })).toEqual({ at: "2026-12-03T10:00:00Z", exact: false });
   });
 });

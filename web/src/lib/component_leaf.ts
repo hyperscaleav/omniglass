@@ -154,13 +154,13 @@ export function identityRows(props: EffectivePropertyBody[]): IdentityRow[] {
 // not answered or the caller cannot read it.
 const PROBE_CHECKS = new Set(["icmp-reachable", "tcp-open"]);
 
-export type ProbeRow = { key: string; check: string; label: string; word: string; up: boolean; ts: string; endpoint: string };
+export type ProbeRow = { key: string; check: string; label: string; word: string; up: boolean; ts: string; endpoint: string; observed_at?: string };
 
 export function probeRows(endpoints: ReachEndpoint[], labels: ReadonlyMap<string, string | undefined> = new Map()): ProbeRow[] {
   return (endpoints ?? []).flatMap((e) =>
     (e.layers ?? [])
       .filter((l) => PROBE_CHECKS.has(l.check))
-      .map((l) => ({ key: `${e.endpoint}:${l.check}`, check: l.check, label: entityLabel({ name: l.check, label: labels.get(l.check) }), word: layerWord(l), up: layerUp(l), ts: l.ts, endpoint: e.endpoint })),
+      .map((l) => ({ key: `${e.endpoint}:${l.check}`, check: l.check, label: entityLabel({ name: l.check, label: labels.get(l.check) }), word: layerWord(l), up: layerUp(l), ts: l.ts, endpoint: e.endpoint, observed_at: l.observed_at })),
   );
 }
 

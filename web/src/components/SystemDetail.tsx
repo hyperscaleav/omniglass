@@ -412,6 +412,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
             canRemove={false}
             onRemove={() => Promise.resolve()}
             onHistory={() => tabState.select("timeline")}
+            range={range()}
           />
         </Show>
         <Show when={tab() === "overview" && vm()}>

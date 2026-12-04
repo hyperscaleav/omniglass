@@ -40,6 +40,8 @@ export type TelemetryItem = {
   isDefault: boolean;
   origin?: ValueOriginBody | null;
   probe?: boolean;
+  // A probe's endpoint: its result is recorded per endpoint.
+  endpoint?: string;
 };
 
 export type TelemetryReads = {
@@ -48,9 +50,6 @@ export type TelemetryReads = {
   instances: ComponentKeyInstances[];
   probes: ProbeRow[];
   intervals: ReadonlyMap<string, number>;
-  // The newest sample of each single-series metric the metrics read lists
-  // no instance of (lib/last_observed's createSeriesNewest).
-  seriesNewest?: ReadonlyMap<string, string>;
 };
 
 const present = (v: unknown) => v !== null && v !== undefined;
@@ -92,13 +91,13 @@ export function telemetryItems(r: TelemetryReads): TelemetryItem[] {
     }
     out.push({
       id: `${key}@`, key, label, lane: "metric", instance: "", value: m.value, unit: m.unit, presence: "live",
-      observed: lastObserved({ kind: "metric", metric: m, seriesNewest: r.seriesNewest?.get(key) }), intervalMs: r.intervals.get(key), isDefault: !m.is_sampled, origin: m.value_origin,
+      observed: lastObserved({ kind: "metric", metric: m }), intervalMs: r.intervals.get(key), isDefault: !m.is_sampled, origin: m.value_origin,
     });
   }
   for (const p of r.probes) {
     out.push({
       id: `probe:${p.key}`, key: p.check, label: r.probes.length > 1 ? `${p.label} (${p.endpoint})` : p.label, lane: "property", instance: "",
-      value: p.word, presence: "live", observed: lastObserved({ kind: "probe", probe: p }), isDefault: false, probe: true,
+      value: p.word, presence: "live", observed: lastObserved({ kind: "probe", probe: p }), isDefault: false, probe: true, endpoint: p.endpoint, origin: probeOrigin(p.endpoint),
     });
   }
   for (const g of instanceGroups(drawn)) {
@@ -116,6 +115,14 @@ export function telemetryItems(r: TelemetryReads): TelemetryItem[] {
     }
   }
   return out;
+}
+
+// probeOrigin is where a probe's result came from: the outpost's own probe
+// over the endpoint, in the words the value reads use for a probed value
+// (internal/valueorigin's Label and Summary). The reachability read that
+// carries the result names its endpoint but serves no origin of its own.
+export function probeOrigin(endpoint: string): ValueOriginBody {
+  return { kind: "probed", endpoint, label: `outpost, ${endpoint}`, summary: `Reported by the outpost itself over ${endpoint}, not by a driver's function.` };
 }
 
 // spreadGroup is the instances of a metric several endpoints collect: named

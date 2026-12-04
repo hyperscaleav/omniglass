@@ -489,7 +489,8 @@ its charts are metric lines on the Timeline.
 
 **Telemetry** lists every value the component holds now, one quiet row each: a kind icon (a
 **property** is a state it is in, a **metric** a measurement), the name with its unit, the
-current value, and **Last observed**, when collection last saw it. Each value carries its unit (an
+current value, **Last observed**, when collection last saw it, and its **Trend** over the page's time
+range. Each value carries its unit (an
 uptime reads `306 s`, a poll duration `0.15 ms`, a ratio as a percent: `4%`); a decimal is rounded
 for reading, and pointing at it shows the exact value. A reachability probe's result is a state,
 not a measurement, so it is listed as a property beside the timings it explains: **ICMP
@@ -501,10 +502,12 @@ nothing. A value collection has not seen for three of its poll's intervals (the 
 driver declares; ten minutes where none is known) shows its age in the warning colour with a
 clock after it, and pointing at it says how long and how often its poll runs. A value the
 component never reported, where its contract's **default** stands in, carries a muted default tag.
-Where a read says only when a value was stored, not when it was last observed (a property is
-stored when it changes, so a firmware unchanged for days was not last seen days ago), the age is
-muted, says so on hover and never reads stale; where a read carries no time at all, the column
-shows a dash.
+Last observed is when collection last delivered the value, not when it last changed: a property
+is stored only when it changes, so a firmware unchanged for days still reads as seen seconds ago
+while its poll keeps reading it, and a probe's result as of its last run. Where a read says only when
+a value was stored (a table row's property that no complete read has stamped yet), the age is muted,
+says so on hover and never reads stale; a value nothing observes (one a calc rule writes, a default
+standing in) shows a dash.
 
 **Group by** sets how the list is laid out, and it is part of the address (`?group=`), as are the
 **kind** filter (all, properties or metrics: `?kind=`) and the text filter (`?q=`), so a link
@@ -527,6 +530,29 @@ opens on the same list:
 An instance a complete read of its table no longer sees is **missing**: its value dims, and a
 missing tag after its age says since when and when it leaves the list unless it returns.
 
+**Trend** takes the row's spare width and draws how the value moved over the page's time range (the
+picker at the end of the tab rail), every kind in the same 16px box so the column reads evenly:
+
+- A **metric** draws its sparkline, each point a bucket's average at the range's step.
+- A **property** draws a state strip: a segment per stretch of one value, a hairline at each change,
+  nothing before its first observation. A value keeps one colour everywhere, its position in the
+  catalog's declared values (a video input's hdmi1, hdmi2, hdmi3, dp1, usbc), so hdmi2 is the same
+  colour in every row, view and range. The colours carry no health meaning: up and down are two
+  states, not green and red. A property that held one value the whole range draws quiet grey, and
+  one that changed more often than the width can show draws one patterned band.
+- A **metric key with instances**, collapsed, draws its envelope: a faint band from the lowest to the
+  highest instance at each moment, its median the strong line over it.
+- A **property key with instances** draws its share over time: at each moment, how many instances
+  held each value (three outlets on and one off), stacked in the same colours.
+
+Point at any trend and a hairline stands at the same instant in every row, with a dot where a line
+crosses it; the row under the pointer reads that instant in a tooltip (`20% at 06:00:14 PM`, or a
+key's median and range, or its count per value, across every instance), and the Trend header names
+the time. The Value column stays current. A trend is reachable by keyboard: focus it, and the left
+and right arrows move the instant a hundredth of the range, Home and End jump to its ends, and Escape
+clears it. Trends read through the [views](/architecture/views/) read, so a viewer without
+`view:read` sees the list without the Trend column.
+
 Each row ends in a **⋯** menu, quiet until you point at or focus the row, offering only what you
 may do with that value. **Source** says in one sentence where the value came from (which driver,
 poll and endpoint read it, or which rule computed it), and a computed value leads on to its
@@ -535,8 +561,9 @@ rule already reading that key on this component, for a viewer who may create rul
 instance, a viewer who may update the component finds **Remove**, which takes it out of the list
 now (after a confirm) rather than at its table's expiry: its history stays, and it returns if a
 read reports it again. Choose an instance in the chips' panel and the row's menu acts on that
-instance, its heading naming it, until the menu closes. A probe's result has no menu: it has no
-history of its own here and no rule reads it.
+instance, its heading naming it, until the menu closes. A probe's result is a property like any
+other: its **Source** says the outpost probed it over that endpoint, and it has its **History** and
+**Alarm on this**.
 
 **Collection** shows each endpoint with its reachability ladder (the ping answers the path, the
 transport answers the service, the login answers the credential; each rung teaches itself on
