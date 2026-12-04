@@ -150,7 +150,9 @@ binds `amp` as the list of that outlet's one current value, never another outlet
   hour as any instance is; a windowed input, that instance's samples in its window; on a system, each
   member's value at that instance (and `value.<alias>` on a member's record is it).
 - **Empty is every instance.** An input with no instance reads every instance, as inputs always have, so
-  no stored rule changed what it computes when the field arrived.
+  no stored rule changed what it computes when the field arrived. A fold input is the exception: it
+  folds one series, the named instance, else the aggregate instance alone
+  ([windows and folds](#windows-and-folds)).
 - **Once per instance.** A rule reads a key once at each instance: `video` at `outlet-state[1]` and `amp`
   at `outlet-state[3]` are two inputs of one rule, the same instance twice is refused as a key read
   twice. A missing or skipped input is named with its instance, `outlet-state[3]`.
@@ -212,7 +214,8 @@ and a reduce of `avail * 100`.
   carried into the span is a missing input.
 - **Rollover.** A fold moves with no new sample: as its covered part grows, and when a calendar window
   rolls over. Each computation sets `window_due_at` to the sooner of the window's next boundary and a
-  minute on, and the tick re-marks the owner then, as it does for an aging window.
+  minute on, and the tick re-marks the owner then, as it does for an aging window. A `previous(...)`
+  calendar window's span is closed, so it is due at its boundary alone.
 - **Tiers.** A fold reads one tier of history, and a rule is refused at write (a 422 on
   `inputs[i].window`) only when its window reaches further back than that tier keeps, naming the fold and
   the limit: `time_in_state over previous(quarter) reaches 185 days; property transitions are kept 90 days
@@ -288,7 +291,7 @@ pins a rule version is a later additive widening.
     alias: 'The name the reduce binds this input by',
     lane: 'Which catalog the key is in; the matching type id column holds it by id',
     window_seconds: 'NULL reads current values; 1 to 3600 reads the key over that window',
-    instance: 'The one instance of the key the input reads; empty reads every instance',
+    instance: 'The one instance of the key the input reads; empty reads every instance (a fold input: the aggregate instance only)',
     window: 'A fold input\'s standard window, canonical; NULL for any other input',
     window_zone: 'The IANA zone of a fold\'s calendar window; NULL for a rolling one',
     fold: 'The fold, canonical (time_in_state("healthy")); set exactly when window is',

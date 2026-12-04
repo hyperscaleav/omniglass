@@ -1372,7 +1372,7 @@ export type CalcInputBody = {
   /** What the input folds its key into over its window, with window: time_in_state("<value>"), the share (0 to 1) of the span a property held the value, exact over its transitions and the value carried into the span. Refused when the window reaches further back than the fold's tier keeps (a property's transitions: retention.property_days, or its type's retention_days) */
   fold?: string;
   /**
-     * Read one instance of the key: outlet 3 of a PDU's outlet-state is instance 3, and the alias binds that instance's current value alone (its samples, for a windowed input). Absent or empty reads every instance. A rule reads a key once per instance, so one rule may read outlet-state at 1 and at 3
+     * Read one instance of the key: outlet 3 of a PDU's outlet-state is instance 3, and the alias binds that instance's current value alone (its samples, for a windowed input). Absent or empty reads every instance, except on a fold input, which folds the named instance, else the aggregate instance alone. A rule reads a key once per instance, so one rule may read outlet-state at 1 and at 3
      * @maxLength 255
      */
   instance?: string;
@@ -1408,7 +1408,7 @@ export type CalcInputReadBody = {
   alias: string;
   /** The fold the input binds, canonical (time_in_state("healthy")); absent for an input that is not a fold */
   fold?: string;
-  /** The one instance of the key the input reads; absent for an input that reads every instance */
+  /** The one instance of the key the input reads; absent for an input that reads every instance (or, on a fold input, folds the aggregate instance alone) */
   instance?: string;
   /** The key's name now */
   key: string;
