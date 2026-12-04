@@ -5,7 +5,6 @@ sidebar:
   order: 101
 ---
 
-import SchemaTable from '../../../../components/SchemaTable.astro';
 import SeededSet from '../../../../components/SeededSet.astro';
 
 The **fleet** is the locations, systems and components an install manages, plus the outposts that reach them.
@@ -35,16 +34,11 @@ component -> component: depends on {style.stroke-dash: 3}
 - A **location** is one level of your own tree of locations. Its location type, which your admins define, is required and says what it may sit under. The tree may have any number of tops.
 - An **outpost** is the collection process. See [outposts](/concepts/collection/outposts/).
 
-<SchemaTable table="component" notes={{ product_id: 'Required; a product still in use cannot be deleted' }} />
-<SchemaTable table="system" notes={{ standard_id: 'Optional; the contract this system is built to', system_type_id: 'Optional; what the system is for' }} />
-<SchemaTable table="location" notes={{ location_type: 'Required; says what kind of location it is and what it may sit under' }} />
-<SchemaTable table="outpost" />
 
 Components, systems and locations each nest under a parent of their own kind, to any depth. Nesting feeds the [cascade](/concepts/values/cascade/), where the deeper value wins. Health does not follow the system tree: it rolls from system to location ([health](/concepts/health-and-alarms/health/)).
 
 A component joins a system through **membership**. One component may serve several systems (a rack DSP in three rooms); one membership is primary and seeds the cascade.
 
-<SchemaTable table="system_member" />
 
 ## The catalog
 
@@ -61,7 +55,6 @@ A **standard** is the contract a system is built to. It declares **slots**: posi
 component "panel-1" is a display; slot "table-mic" wants a video-bar
 ```
 
-<SchemaTable table="system_slot" />
 
 ## Dependencies
 
@@ -72,7 +65,6 @@ omniglass component dependency create codec-1 --upstream pdu-1 --kind power --ou
 omniglass dependency-proposal list --state open
 ```
 
-<SchemaTable table="component_dependency" />
 
 ## Names and addresses
 

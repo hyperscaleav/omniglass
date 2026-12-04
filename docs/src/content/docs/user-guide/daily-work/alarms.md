@@ -54,5 +54,6 @@ omniglass location health get <name>
 ## Limits today
 
 - An alarm notifies through action rules but runs no remediation flow, and related alarms are not rolled up by location. [#1344](https://github.com/hyperscaleav/omniglass/issues/1344), [#1345](https://github.com/hyperscaleav/omniglass/issues/1345)
+- You acknowledge or snooze alarms one at a time. [#3179](https://github.com/hyperscaleav/omniglass/issues/3179)
 - The console polls every 5 seconds; nothing pushes alarm changes. [#2782](https://github.com/hyperscaleav/omniglass/issues/2782)
 - A system rule that degrades a system on any member's open alarm is not built. [#1002](https://github.com/hyperscaleav/omniglass/issues/1002)

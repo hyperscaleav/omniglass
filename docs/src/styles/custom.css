@@ -61,8 +61,18 @@
   fill: #e0a32a;
   stroke: #f6c453;
 }
-.d2-svg .warn > text {
+.d2-svg g.warn > text {
   fill: #1a1205;
+}
+
+/* Down/outage nodes: a fixed status red, the outage counterpart of .warn, legible on both
+   canvases with light text. */
+.d2-svg .down > .shape > :where(rect, path, polygon, ellipse, circle) {
+  fill: #c2410c;
+  stroke: #ea580c;
+}
+.d2-svg g.down > text {
+  fill: #fff7ed;
 }
 
 /* Generated ERD (the data-model page): D2 `sql_table` shapes. D2 bakes its own

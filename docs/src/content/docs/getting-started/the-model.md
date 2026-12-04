@@ -1,49 +1,57 @@
 ---
 title: Basics
-description: "The words Omniglass is built on, in the order data travels: the fleet, collecting, judging, acting and seeing."
+description: "The handful of terms Omniglass is built on, what each one is for, and how they fit together."
 sidebar:
   order: 1
 ---
 
-These are the words Omniglass is built on, in the order data travels. The [glossary](/reference/glossary/) defines each one.
+These are the terms the rest of the docs use, in the order data moves through Omniglass. The [glossary](/reference/glossary/) defines each one in a line.
 
-## The fleet
+## Your fleet
 
-- A **component** is one managed device, app or service. It is an instance of a **product**, which has a component type and may name a vendor and a driver.
-- A **system** is a set of components in one place that works as one, with one health of its own. It may carry a system type (what it is for) and a **standard** (the contract it is built to).
-- A standard declares **slots**. Each slot has a quorum and an impact: outage, degraded or none.
-- A **location** nests under another location to any depth. Its location type says what kind of place it is and what it may sit under.
-- The **catalog** (vendors, products, types, drivers) ships seeded. An admin adds rows beside it.
+- A **component** is one thing you manage: a display, a codec, a DSP, a switch, an app or a cloud service.
+- A **system** is a group of components that does one job together, such as a meeting room or a lecture hall. Health is reported for the whole system, because that is what your users feel.
+- A **standard** is a repeatable design for a kind of system: for example, every medium meeting room has one display, one video bar and two microphones. It lists a **slot** for each part, how many components each slot needs, and what happens to the system's health if a slot falls short.
+- A **location** is where systems and components live, in a tree as deep as you need. You define the kinds of location you use, such as site, building and room.
 
 More in [Locations, systems and components](/concepts/fleet/core-entities/).
 
-## Collecting
+## The catalog
 
-An **outpost** reaches a component through an endpoint over a transport, running tasks that poll or listen. The **driver** is the recipe: what to fetch, how to parse it, what can be set. Parsing happens at the edge. Each value is typed by a metric type (numeric), a property type (categorical) or an event type (discrete). See [collection](/concepts/collection/) and [metrics and properties](/concepts/telemetry/properties/).
+The catalog describes the kinds of things in your fleet: vendors, products, component types and system types, drivers, and the types of values you collect. Omniglass ships the common entries: component and system types, the types of values most devices report, and example products with drivers for the simulated lab. Admins add the vendors, products and drivers they actually run, and any types Omniglass does not ship. See [products and vendors](/admin-guide/catalog/products/).
 
-## Judging
+## Data collection
 
-- A **calc rule** derives a value from others. A **declared value** is what a component should hold, compared with what it reports.
-- An **event rule** fires when its criteria hold. One with a severity level raises an **alarm** on the component until the criteria clear.
-- **Health** is healthy, incomplete, degraded or outage. Incomplete means a required slot was never filled, which is commissioning, not a fault.
-- A system takes the worst of its slots; a location takes the worst of what is in it. Every change is recorded, so health has a history.
+- An **outpost** is a small Omniglass server that runs inside your network, near the devices. It reaches each component through whatever the device offers (an IP address and a protocol such as SNMP, HTTP or SSH), on a schedule, and sends what it reads back to the main server.
+- A **driver** tells the outpost how to talk to one product: what to ask for, how to read the answer and which commands the product accepts. Each product in the catalog names its driver.
+- Every reading becomes a typed value: a **metric** is a number over time (temperature, fan speed), a **property** is a current setting or state (firmware version, power state), and an **event** is something that happened (a call ended). Drivers can also collect raw **log** lines.
+
+See [how collection works](/concepts/collection/).
+
+## Health, rules and alarms
+
+- An **event rule** watches values and fires when its conditions are met, such as a device that stops answering. A **calc rule** computes a new value from others, such as an average across a room.
+- When an event rule with a severity fires, it raises an **alarm** on the component: a record that something is wrong, which stays open until the condition clears.
+- A component's **health** comes from its open alarms: a High or Disaster alarm puts it in **outage**, a Warning or Average alarm makes it **degraded**, and an Info alarm has no effect.
+- A system's health comes from its slots. A component in outage no longer counts toward its slot. When a slot has fewer working components than it needs, the system takes that slot's impact: outage or degraded. A slot that was never filled makes the system **incomplete**, which means it is not finished, not that it is broken.
+- A location shows the worst health of the systems in it.
 
 See [health](/concepts/health-and-alarms/health/).
 
-## Acting
+## Actions and notifications
 
-- An **action rule** decides when a notification about an alarm goes to which **notification targets**: a webhook, an email, a user group, a user or a role.
-- Alarms caused by an upstream outage are grouped under the root alarm and never page on their own.
-- A **command** is an instruction to a component, typed by a command type, with its outcome recorded.
+- An **action rule** decides what happens when an alarm is raised or cleared. The action it takes is sending a **notification**.
+- A **notification target** is where a notification goes: a webhook, an email address, a user, a user group or a role.
+- When a device fails, alarms on the devices that depend on it are grouped under the first alarm and do not notify on their own, so one failure sends one message.
+- A **command** is an instruction you send to a component, such as power on, change input or set volume, with its result recorded.
 
 See [alarms and actions](/concepts/health-and-alarms/alarms-actions/).
 
-## Around it all
+## Shared values and access
 
-A **variable** or **secret** is set at one level and inherited below it; a **tag** is a key and value on anything ([variables and secrets](/concepts/values/variables/)). A **role** grants permissions to a user or group, scoped to part of the fleet, and privileged actions write an audit event ([identity and access](/concepts/access/identity-access/)).
+- A **secret** holds a credential, such as an SNMP community or a device password. Set it once on a location and every component below uses it, unless one sets its own.
+- A **variable** holds a shared setting the same way, set once and inherited down the tree.
+- A **tag** labels anything with a key and value for something Omniglass does not track, such as a cost center. A tag on a location applies to everything below it.
+- A **role** is a set of permissions you grant to a user or group, limited to part of the fleet if you like. Changes to the fleet and to who can do what are recorded in the audit trail.
 
-## Limits today
-
-- A system's nesting is structural only: a parent is not a group of its subsystems, and the console has no surface for it. [#879](https://github.com/hyperscaleav/omniglass/issues/879)
-- Event rules judge components only, not a system's own values, so a calc rule result cannot raise an alarm. [#1002](https://github.com/hyperscaleav/omniglass/issues/1002)
-- No remediation flow, and no rollup of alarms by owner or tag into one dispatch. [#1344](https://github.com/hyperscaleav/omniglass/issues/1344), [#1345](https://github.com/hyperscaleav/omniglass/issues/1345)
+See [variables and secrets](/concepts/values/variables/) and [identity and access](/concepts/access/identity-access/).
