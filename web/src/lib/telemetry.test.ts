@@ -4,6 +4,7 @@ import {
   everyMs,
   filterItems,
   instanceLabel,
+  glanceEntries,
   listEntries,
   parseGroup,
   parseKind,
@@ -256,5 +257,24 @@ describe("the list's address", () => {
     expect(parseGroup(undefined)).toBe("key");
     expect(parseKind("metric")).toBe("metric");
     expect(parseKind("probe")).toBe("all");
+  });
+});
+
+describe("glanceEntries", () => {
+  it("lists the starred keys the owner holds, in star order, a key with instances as one row", () => {
+    const es = glanceEntries(fleet(), ["uptime", "link-state", "not-held", "model-number"], new Set());
+    expect(es.map((e) => (e.kind === "key" ? e.row.key : e.id))).toEqual(["uptime", "link-state", "model-number"]);
+    const ls = es.find((e) => e.kind === "key" && e.row.key === "link-state");
+    expect(ls?.kind === "key" && ls.row.instances.map((x) => x.instance)).toEqual(["ge1", "ge2", "ge10"]);
+  });
+
+  it("opens a key's instances under it when expanded", () => {
+    const es = glanceEntries(fleet(), ["link-state", "uptime"], new Set(["link-state"]));
+    expect(es.map((e) => (e.kind === "key" ? e.row.key : e.kind === "item" ? e.item.id : e.id))).toEqual(["link-state", "link-state@ge1", "link-state@ge2", "link-state@ge10", "uptime"]);
+  });
+
+  it("never lists a probe, and is empty when nothing starred is held", () => {
+    expect(glanceEntries(fleet(), ["icmp-reachable"], new Set())).toEqual([]);
+    expect(glanceEntries(fleet(), [], new Set())).toEqual([]);
   });
 });

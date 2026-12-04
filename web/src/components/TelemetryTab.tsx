@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/solid-query";
 import FlatTable, { type FlatColumn } from "./FlatTable";
 import { TrendCell, TrendHeader } from "./TelemetryTrend";
 import InfoTip from "./InfoTip";
+import Eyebrow from "./Eyebrow";
 import { KindIcon, Observed, ValueCell } from "./TelemetryValue";
 import ValueDrawer from "./ValueDrawer";
 import Menu, { type MenuGroupDef } from "./ui/Menu";
@@ -37,6 +38,7 @@ import {
   driverIntervals,
   filterItems,
   instanceLabel,
+  glanceEntries,
   listEntries,
   parseGroup,
   parseKind,
@@ -74,6 +76,9 @@ import { addressOf, parseValueAddress, resolveAddress, valueAddress, type Drawer
 
 const telemetryHint = (system: boolean) =>
   `Every value this ${system ? "system" : "component"} holds now: a property (a state it is in) or a metric (a measurement), with when collection last observed it and its trend over the page's range. Point at any trend to read every row at that instant. A key read from a table lists its instances inline, and its trend runs across all of them; open it for a row each, or point at the chips to see every one. A stale age means collection has not seen the value for three of its polls; a default tag means the contract's default stands in for a value the ${system ? "system" : "component"} never reported. Each row's menu says where the value came from, opens its history${system ? "" : ", or starts a rule on it"}.`;
+
+const glanceHint = (system: boolean) =>
+  `The values worth seeing first: the keys the drivers ${system ? "each member runs" : "this component runs"} star, in the order they star them, each as its Telemetry row (its value, when collection last observed it, and its trend over the page's range). The driver decides them, so a change to its stars changes every page it runs on.`;
 
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
@@ -122,12 +127,19 @@ export type TelemetryTabProps = {
   onTimeline: () => void;
   // The page's time range, which the trends draw over.
   range: TimeRange;
+  // At a glance (#3162): only these keys, in this order, as a card on
+  // Overview with no toolbar; its drawer keeps its own state, never the page's
+  // address, so several sections on one page never open each other's.
+  glance?: readonly string[];
+  // The card's eyebrow (a system's member section names the member) and where it links.
+  glanceLabel?: string;
+  glanceHref?: string;
 };
 
 export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
   const me = useMe();
   const now = createClock(CLOCK_TICK_MS);
-  const state = createListState(props.host);
+  const state = createListState(props.glance ? "blade" : props.host);
   // A component's reads share their query keys with the detail body around
   // it, which polls them, so the tab adds no poll of its own. Nothing around
   // a system's list keeps its reads fresh, so on a system they follow the
@@ -159,7 +171,7 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
       else n.add(key);
       return n;
     });
-  const entries = createMemo(() => listEntries(shown(), state.group(), expanded(), ofSystem() ? "This system" : "This component"));
+  const entries = createMemo(() => (props.glance ? glanceEntries(items(), props.glance, expanded()) : listEntries(shown(), state.group(), expanded(), ofSystem() ? "This system" : "This component")));
   // A key row's active instance: the chip chosen in its popover, which the
   // row's ⋯ menu then acts on, until the menu closes.
   const [active, setActive] = createSignal<Record<string, TelemetryItem | undefined>>({});
@@ -171,7 +183,9 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
   // (never a timer). It reads through the views binding, so a viewer
   // without view:read sees no Trend column.
   const canTrend = () => can(me.data, "view", "read");
-  const keys = createMemo(() => trendKeys(items()), undefined, { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
+  // At a glance trends only the keys it lists.
+  const trended = createMemo(() => (props.glance ? items().filter((x) => !x.probe && props.glance!.includes(x.key)) : items()));
+  const keys = createMemo(() => trendKeys(trended()), undefined, { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
   const trendsQ = liveQuery(() => ({
     queryKey: telemetryTrendsKey(props.id, keys().metrics, keys().properties, props.range, props.owner),
     queryFn: () => telemetryTrends(props.id, keys().metrics, keys().properties, props.range, props.owner),
@@ -288,6 +302,80 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
       : []),
   ]);
 
+  // The list and the value drawer, shared by the tab and the At a glance
+  // section (#3162): one row, one menu, one drawer on both.
+  const tableView = () => (
+    <div class="overflow-x-auto">
+      <CursorProvider>
+      <FlatTable
+        label="Telemetry"
+        class="w-full"
+        columns={columns()}
+        rows={entries()}
+        rowKey={(e) => e.id}
+        heading={(e) => (e.kind === "group" ? { label: e.label, level: e.level } : undefined)}
+        rowProps={(e) => ({ "data-testid": rowTestId(e), "data-value": rowAddress(e) })}
+        rowClass={(e) => (e.kind === "group" ? "" : "cursor-pointer hover:bg-base-200/40")}
+        onRowClick={onRowClick}
+        trailingLabel="Actions"
+        trailingAt={(e) => {
+          const key = () => {
+            const x = e();
+            return x.kind === "key" ? x.row.key : undefined;
+          };
+          return <RowActions entry={e()} ctx={ctx} active={key() ? active()[key()!] : undefined} onMenuClosed={() => key() && setActiveFor(key()!, undefined)} />;
+        }}
+        fallback={
+          <tr>
+            <td colspan={columns().length + 1} class="py-6 text-center text-faint">
+              {pending() ? "Loading…" : "No value matches the filter."}
+            </td>
+          </tr>
+        }
+      />
+      </CursorProvider>
+    </div>
+  );
+  const drawerView = () => (
+    <Show when={drawerTarget()?.row.id} keyed>
+      {(_) => (
+        <Show when={drawerTarget()}>
+          {(t) => (
+            <ValueDrawer
+              target={t()}
+              owner={props.owner ?? "components"}
+              id={props.id}
+              componentId={props.componentId}
+              range={props.range}
+              now={now()}
+              colorOf={colorOf}
+              canAlarm={ctx.canAlarm()}
+              canViews={canTrend()}
+              open={drawerOpen()}
+              onClose={() => closeDrawer()}
+              onFocus={(instance) => state.setValue(valueAddress({ key: t().row.key, instance }))}
+              onTimeline={() => closeDrawer(() => props.onTimeline())}
+            />
+          )}
+        </Show>
+      )}
+    </Show>
+  );
+
+  // At a glance (#3162): the starred keys the owner holds, in star order, in
+  // a card on Overview; absent while nothing starred is held.
+  if (props.glance) {
+    return (
+      <Show when={entries().length > 0}>
+        <section data-testid="at-a-glance" class="flex min-w-0 flex-col gap-1 rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
+          <Eyebrow label={props.glanceLabel ?? "At a glance"} href={props.glanceHref} hint={glanceHint(ofSystem())} />
+          {tableView()}
+          {drawerView()}
+        </section>
+      </Show>
+    );
+  }
+
   return (
     <section data-testid="telemetry-tab" data-group={state.group()} class="flex min-w-0 flex-col px-4 pt-1 pb-4 text-sm">
       <div data-testid="telemetry-toolbar" class="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1 py-1">
@@ -337,65 +425,14 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
       <Show
         when={!pending() && items().length === 0}
         fallback={
-          <div class="overflow-x-auto">
-            <CursorProvider>
-            <FlatTable
-              label="Telemetry"
-              class="w-full"
-              columns={columns()}
-              rows={entries()}
-              rowKey={(e) => e.id}
-              heading={(e) => (e.kind === "group" ? { label: e.label, level: e.level } : undefined)}
-              rowProps={(e) => ({ "data-testid": rowTestId(e), "data-value": rowAddress(e) })}
-              rowClass={(e) => (e.kind === "group" ? "" : "cursor-pointer hover:bg-base-200/40")}
-              onRowClick={onRowClick}
-              trailingLabel="Actions"
-              trailingAt={(e) => {
-                const key = () => {
-                  const x = e();
-                  return x.kind === "key" ? x.row.key : undefined;
-                };
-                return <RowActions entry={e()} ctx={ctx} active={key() ? active()[key()!] : undefined} onMenuClosed={() => key() && setActiveFor(key()!, undefined)} />;
-              }}
-              fallback={
-                <tr>
-                  <td colspan={columns().length + 1} class="py-6 text-center text-faint">
-                    {pending() ? "Loading…" : "No value matches the filter."}
-                  </td>
-                </tr>
-              }
-            />
-            </CursorProvider>
-          </div>
+          tableView()
         }
       >
         <p data-testid="telemetry-empty" class="py-6 text-center text-muted">
           Nothing collected yet: no property or metric has a value here. {ofSystem() ? "Once the system has a value of its own, it lands in this list." : "Once an endpoint is collecting from this component, its values land in this list."}
         </p>
       </Show>
-      <Show when={drawerTarget()?.row.id} keyed>
-        {(_) => (
-          <Show when={drawerTarget()}>
-            {(t) => (
-              <ValueDrawer
-                target={t()}
-                owner={props.owner ?? "components"}
-                id={props.id}
-                componentId={props.componentId}
-                range={props.range}
-                now={now()}
-                colorOf={colorOf}
-                canAlarm={ctx.canAlarm()}
-                canViews={canTrend()}
-                open={drawerOpen()}
-                onClose={() => closeDrawer()}
-                onFocus={(instance) => state.setValue(valueAddress({ key: t().row.key, instance }))}
-                onTimeline={() => closeDrawer(() => props.onTimeline())}
-              />
-            )}
-          </Show>
-        )}
-      </Show>
+      {drawerView()}
     </section>
   );
 }

@@ -269,10 +269,10 @@ collapsible:
   whole duration. Hover one for when it was raised, when it cleared, how long, the rule that raised
   it and whether anyone acknowledged it; click it to open its own history below.
 - **Properties** and **Metrics**: the properties and metrics you pick (**Pick** on the lane). On a component, a lane
-  starts on the keys its running drivers star ([stars](/developer/driver-spec/#stars)), the
+  starts on the keys its running drivers star (the ones [At a glance](#at-a-glance) shows), the
   ones the component holds; a pick replaces them, and picking none (`-` in the address) keeps the lane
-  empty. A lane with nothing to show (a role without `driver:read`, a driver that stars nothing)
-  shows only its header and a count of 0. **Pick** offers what changed in the range ("12 changed in this range"): one click adds each,
+  empty. A lane with nothing to show (a role without `driver:read`, a driver that stars nothing, a
+  system, whose own keys are never starred) shows only its header and a count of 0. **Pick** offers what changed in the range ("12 changed in this range"): one click adds each,
   and **Add all changed** adds them all. A change is a value that differs from the one before it, so a
   value's first reading in the range is never a change. Your picks are kept in the page's address, so
   a shared link opens on the same lanes (a blade keeps its own). A property's
@@ -322,12 +322,25 @@ alarm and its age), its product, and its four tabs: **Overview**, **Telemetry**,
 **Configure**.
 
 Overview reads **why** (severity, message, age, and whether anyone has acknowledged it; a
-cleared alarm is history, not a state), **what it is** (product, vendor, driver, and every
+cleared alarm is history, not a state), then **at a glance** (below), **what it is** (product, vendor, driver, and every
 property the contract resolved to a value: model, serial, firmware, the RMA facts), the
 **systems it serves**, each with the slot it fills there and the primary marked when there
 is more than one, and how it is collected (below). Each section's explainer is on its label's
-tooltip. Overview shows no value twice: every value the component holds is on Telemetry, and
-its charts are metric lines on the Timeline.
+tooltip. Every value the component holds is on Telemetry, and its charts are metric lines on the
+Timeline; Overview repeats only the starred ones.
+
+### At a glance
+
+**At a glance** sits below Why and shows the values worth seeing first: the keys the drivers the
+component runs (the drivers its endpoints were attached with, not its product's suggestion)
+**star**, in the order they star them ([stars](/developer/driver-spec/#stars)). A display's star
+might be its power and its input, a codec's its call state and participant count. Each is its
+Telemetry row, with the same value, last observed, stale and default markers, trend over the page's
+range and row menu (Source, History, Alarm on this), and a key with instances is one row with its
+instance chips. The driver decides the list, so a change to its stars changes every component it
+runs on, with nothing to set per component. A starred key the component does not hold, or one you
+cannot read, has no row, and the section is absent when no row is left (as it is for a role without
+`driver:read`). The same keys open the Timeline's Properties and Metrics lanes.
 
 ::screenshot{#fleet-component}
 

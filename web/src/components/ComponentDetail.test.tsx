@@ -706,3 +706,65 @@ describe("the Timeline follows the page's range (#2750, #3096)", () => {
     }
   });
 });
+
+// At a glance (#3162) and the Timeline's default lanes (#3161): the keys the
+// drivers its endpoints run star, read from the driver catalog.
+describe("the running drivers' stars", () => {
+  const DID = uuidFor("cd-d-kestrel");
+  const starring = (stars: { key: string; lane: "property" | "metric" }[], perms: string[] = [">"]) => {
+    const qc = seed();
+    qc.setQueryData([...ME_KEY], { ...me, permissions: perms });
+    qc.setQueryData([...ENDPOINTS_KEY], [{ id: uuidFor("cd-e-http"), name: "http", transport: "http", component: "videobar-1", component_id: CID, driver: "kestrel-web", driver_id: DID }]);
+    qc.setQueryData([...DRIVERS_KEY], [{ id: DID, name: "kestrel-web", label: "Kestrel Web", namespace: "builtin", official: true, stars: stars.map((s) => ({ ...s, namespace: "builtin" })) }]);
+    return qc;
+  };
+  const both = [
+    { key: "icmp-rtt-avg", lane: "metric" as const },
+    { key: "uptime", lane: "metric" as const },
+    { key: "serial-number", lane: "property" as const },
+  ];
+
+  it("lists the starred values it holds below Why, in star order, and nothing it does not hold", async () => {
+    mountPage(`/web/components/${CID}`, starring(both));
+    const glance = await screen.findByTestId("at-a-glance");
+    const rows = [...glance.querySelectorAll("[data-testid^=key-row-]")].map((r) => r.getAttribute("data-testid"));
+    expect(rows).toEqual(["key-row-icmp-rtt-avg", "key-row-serial-number"]);
+    expect(within(glance).getByText("At a glance")).toBeTruthy();
+    const order = sections(document.body);
+    expect(order.indexOf("leaf-alarms")).toBeLessThan(order.indexOf("at-a-glance"));
+    expect(order.indexOf("at-a-glance")).toBeLessThan(order.indexOf("leaf-identity"));
+  });
+
+  it("renders the same section in a blade", async () => {
+    mountBlade("/web/explore", starring(both));
+    const glance = await screen.findByTestId("at-a-glance");
+    expect(glance.querySelectorAll("[data-testid^=key-row-]")).toHaveLength(2);
+  });
+
+  it("follows the driver's stars, with no component row written", async () => {
+    const qc = starring(both);
+    mountPage(`/web/components/${CID}`, qc);
+    await screen.findByTestId("at-a-glance");
+    qc.setQueryData([...DRIVERS_KEY], [{ id: DID, name: "kestrel-web", label: "Kestrel Web", namespace: "builtin", official: true, stars: [{ key: "serial-number", lane: "property", namespace: "builtin" }] }]);
+    await waitFor(() => expect([...screen.getByTestId("at-a-glance").querySelectorAll("[data-testid^=key-row-]")].map((r) => r.getAttribute("data-testid"))).toEqual(["key-row-serial-number"]));
+  });
+
+  it("has no section when nothing starred is held, or the reader lacks driver:read", async () => {
+    mountPage(`/web/components/${CID}`, starring([{ key: "uptime", lane: "metric" }]));
+    await screen.findByTestId("leaf-identity");
+    expect(screen.queryByTestId("at-a-glance")).toBeNull();
+    cleanup();
+    mountPage(`/web/components/${CID}`, starring(both, ["component:read", "property:read", "metric:read", "endpoint:read"]));
+    await screen.findByTestId("leaf-identity");
+    expect(screen.queryByTestId("at-a-glance")).toBeNull();
+  });
+
+  it("opens the Timeline's Metrics lane on the starred metric it holds", async () => {
+    mountPage(`/web/components/${CID}?tab=timeline`, starring(both));
+    const lane = await screen.findByTestId("timeline-lane-metrics");
+    await waitFor(() => expect(lane.textContent).toContain("1"));
+    cleanup();
+    mountPage(`/web/components/${CID}?tab=timeline`, starring([]));
+    expect((await screen.findByTestId("timeline-lane-metrics")).textContent).toContain("0");
+  });
+});

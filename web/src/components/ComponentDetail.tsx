@@ -11,6 +11,7 @@ import HealthBadge from "./HealthBadge";
 import ImpactedBy from "./ImpactedBy";
 import { rootSuffix } from "../lib/consequence";
 import Eyebrow from "./Eyebrow";
+import AtAGlance from "./AtAGlance";
 import DetailGate from "./DetailGate";
 import LocationCard from "./LocationCard";
 import AlarmActions from "./AlarmActions";
@@ -437,6 +438,19 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                     </For>
                   </section>
                 </Show>
+                {/* At a glance (#3162): its running drivers' starred values, below Why. */}
+                <AtAGlance
+                  id={id()}
+                  componentId={component()?.id ?? id()}
+                  host={props.host}
+                  probes={probes()}
+                  drivers={driverIds()}
+                  reporter={component() ? entityLabel(component()!) : "the component"}
+                  canRemove={canUpdate()}
+                  onRemove={removeRow}
+                  onTimeline={() => tabState.select("timeline")}
+                  range={range()}
+                />
                 <div class="grid grid-cols-1 gap-3 @3xl:grid-cols-2">
               <section data-testid="leaf-identity" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
                 <Eyebrow label="What it is" />
