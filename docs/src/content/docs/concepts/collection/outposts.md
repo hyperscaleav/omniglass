@@ -159,7 +159,15 @@ The outpost publishes **at-least-once** and the platform lands each batch **once
 - **One spool.** Every telemetry publish (a task's samples, a collection failure, a session
   transition, the self-logs) goes through one spool. A task's result joins as a **group**, and the
   spool coalesces pending groups into one batch: it flushes after a second, or sooner when the next
-  group would pass the batch's 512 KiB budget. A session's pushed samples flush at once.
+  group would pass the batch's 512 KiB budget (half the bus's `max_payload` on a bus configured below
+  1 MiB). A session's pushed samples flush at once.
+- **Cut to fit.** One poll can collect more than a batch's budget: a meeting platform listing every
+  device of a large fleet does. The spool cuts such a group into parts within the budget, each the
+  same task at the same time with a run of its samples in order, so the bus never sees a batch over its
+  payload and every sample ships (#3129). Each part carries the poll's whole table read, so the server
+  holds every part's rows to the instance cap as it held the whole group's (a read over half the budget
+  still leaves each part half the budget of samples, so it rides a few times, not once per sample).
+  Only one sample larger than the budget, which no cut makes smaller, still rides alone.
 - **Fixed at the flush.** The flush marshals the batch once and mints its `Nats-Msg-Id` (a UUIDv7), so
   every retry ships the same bytes under the same id. A batch counts as sent only once the stream
   acks it.
@@ -175,7 +183,8 @@ The outpost publishes **at-least-once** and the platform lands each batch **once
   drains, and makes the next tick resend current state (each held session's state and auth result,
   each listener's faults), so the server never keeps showing a session up that went down meanwhile.
   The 12-hour cap sits inside the receipt's 24-hour horizon. A batch the bus can never take (over its
-  payload limit) is dropped and told rather than blocking every batch behind it.
+  payload limit, which the cut leaves only to a single oversized sample) is dropped and told rather
+  than blocking every batch behind it.
 
 Every batch carries a **delivery ledger**: the spool's boot id, a dense `seq`, the items of each kind
 it carries and the items minted before it, and the highest seq below which nothing is still queued. A

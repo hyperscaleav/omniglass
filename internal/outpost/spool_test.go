@@ -747,8 +747,10 @@ func TestSpoolFlushesWhenItReachesItsBytes(t *testing.T) {
 	}
 }
 
-// TestSpoolOversizedGroupRidesAlone: a group bigger than the threshold
-// flushes what was pending first, then ships in a batch of its own.
+// TestSpoolOversizedGroupRidesAlone: a group bigger than the threshold is
+// cut (#3129): its part that fits joins what was pending, and its one sample
+// bigger than the threshold, which no cut makes smaller, ships in a batch of
+// its own.
 func TestSpoolOversizedGroupRidesAlone(t *testing.T) {
 	t.Parallel()
 	pub := &stubPublisher{}
@@ -767,8 +769,8 @@ func TestSpoolOversizedGroupRidesAlone(t *testing.T) {
 		got = append(got, strings.Join(a.tags, ","))
 	}
 	pub.mu.Unlock()
-	if fmt.Sprint(got) != "[small huge]" {
-		t.Fatalf("batches %v, want [small huge]: the pending group first, the oversized one alone", got)
+	if fmt.Sprint(got) != "[small,huge huge]" {
+		t.Fatalf("batches %v, want [small,huge huge]: the part that fits with the pending group, the oversized sample alone", got)
 	}
 }
 
