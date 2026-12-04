@@ -430,9 +430,12 @@ collapsible:
   alarm raised before the range and still open in it starts at the range's left edge but keeps its
   whole duration. Hover one for when it was raised, when it cleared, how long, the rule that raised
   it and whether anyone acknowledged it; click it to open its own history below.
-- **Properties** and **Metrics**: the properties and metrics you pick (**Pick** on the lane). Until
-  you pick, the timeline shows what the alarming rules watch and every property that changed in
-  range, so the signal that crossed the threshold sits right above the span it raised. A property's
+- **Properties** and **Metrics**: the properties and metrics you pick (**Pick** on the lane). A lane
+  starts on the keys the driver stars, and shows only its header and a count of 0 until there are
+  some. **Pick** offers what changed in the range ("12 changed in this range"): one click adds each,
+  and **Add all changed** adds them all. A change is a value that differs from the one before it, so a
+  value's first reading in the range is never a change. Your picks are kept in the page's address, so
+  a shared link opens on the same lanes (a blade keeps its own). A property's
   bands draw in the same colours as its Telemetry trend and value drawer, so a value is one colour in all three
   (the Timeline draws a steady value in its colour too; only the Telemetry list greys it).
 - **Events**, **Logs** and **Commands**: a marker each at its time. Markers too close to tell

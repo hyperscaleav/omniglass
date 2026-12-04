@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import { Router, Route } from "@solidjs/router";
@@ -11,6 +11,14 @@ import { uuidFor } from "../lib/testids";
 // of it. Lanes read the catalog's labels, a lane group with nothing in range
 // folds to its header and count, the teaching line is an InfoTip, a command's
 // mark opens its quiet row, and a system's member health folds into a group.
+// Driver stars do not exist yet (#3069), so lanes start empty; these tests star
+// the keys whose lanes they read.
+const starred = vi.hoisted(() => ({ properties: [] as string[], metrics: [] as string[] }));
+vi.mock("../lib/lane_picks", async (orig) => ({ ...(await orig<typeof import("../lib/lane_picks")>()), starredKeys: () => starred }));
+beforeEach(() => {
+  starred.properties = ["signal-state"];
+  starred.metrics = ["packet-loss"];
+});
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();

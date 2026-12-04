@@ -397,7 +397,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
           <CursorProvider>
             <div data-testid="timeline-tab" class="flex min-w-0 flex-col gap-5 p-4">
               {/* Keyed on the id: another system is another timeline, its picks and its open detail left behind. */}
-              <Show when={id()} keyed>{(oid) => <TimelineOverlay kind="systems" id={oid} range={range()} />}</Show>
+              <Show when={id()} keyed>{(oid) => <TimelineOverlay kind="systems" host={props.host} id={oid} range={range()} />}</Show>
             </div>
           </CursorProvider>
         </Show>

@@ -373,7 +373,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
               <CursorProvider>
                 <div data-testid="timeline-tab" class="flex min-w-0 flex-col gap-5 p-4">
                   {/* Keyed on the id: another component is another timeline, its picks and its open detail left behind. */}
-                  <Show when={id()} keyed>{(oid) => <TimelineOverlay kind="components" id={oid} range={range()} openCommand={openCommand()} commands={commandTarget()} />}</Show>
+                  <Show when={id()} keyed>{(oid) => <TimelineOverlay kind="components" host={props.host} id={oid} range={range()} openCommand={openCommand()} commands={commandTarget()} />}</Show>
                 </div>
               </CursorProvider>
             </Show>

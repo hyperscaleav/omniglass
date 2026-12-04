@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { uuidFor } from "../lib/testids";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
@@ -12,6 +12,14 @@ import type { TimeRange } from "../lib/time_range";
 // The overlay timeline (#2425): one component's or system's history on one
 // axis, read over the page's range. Tested on its own against the real reads,
 // fetch stubbed at the wire.
+// Driver stars do not exist yet (#3069), so lanes start empty; these tests star
+// the keys whose lanes they read.
+const starred = vi.hoisted(() => ({ properties: [] as string[], metrics: [] as string[] }));
+vi.mock("../lib/lane_picks", async (orig) => ({ ...(await orig<typeof import("../lib/lane_picks")>()), starredKeys: () => starred }));
+beforeEach(() => {
+  starred.properties = ["endpoint-reachable", "power"];
+  starred.metrics = [];
+});
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
