@@ -150,17 +150,17 @@ func TestNetworkWantsResolveByTheirKind(t *testing.T) {
 	r.a.Set("problem:lossy", map[string]Want{"d-1": {Impairment: impair.Impairment{LatencyMs: 20, LossPct: 30, RateKbit: 500}}})
 	net := r.settle(t)
 	want := impair.Impairment{LatencyMs: 50, JitterMs: 5, LossPct: 30, RateKbit: 500}
-	if net["d-1"] != want {
+	if !net["d-1"].Equal(want) {
 		t.Errorf("resolved %+v, want %+v (highest loss, latency and jitter; tightest rate)", net["d-1"], want)
 	}
-	if r.sink.last["d-1"] != want || r.sink.served["d-1"].IsValid() == false {
+	if !r.sink.last["d-1"].Equal(want) || r.sink.served["d-1"].IsValid() == false {
 		t.Errorf("the sink was handed %+v served %v", r.sink.last, r.sink.served)
 	}
 	if got := r.a.Sources(); len(got) != 2 || got[0] != "operator" || got[1] != "problem:lossy" {
 		t.Errorf("sources %v", got)
 	}
 	r.a.Release("problem:lossy")
-	if got := r.settle(t)["d-1"]; got != (impair.Impairment{LatencyMs: 50, JitterMs: 5, LossPct: 10, RateKbit: 900}) {
+	if got := r.settle(t)["d-1"]; !got.Equal(impair.Impairment{LatencyMs: 50, JitterMs: 5, LossPct: 10, RateKbit: 900}) {
 		t.Errorf("after the problem, %+v: the operator's own impairment should remain whole", got)
 	}
 	if r.sink.calls != 2 {

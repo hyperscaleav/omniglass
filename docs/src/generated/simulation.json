@@ -67,6 +67,13 @@
           ]
         },
         {
+          "name": "filter_aging",
+          "interval": "60s",
+          "writes": [
+            "status.projector.filter_hours"
+          ]
+        },
+        {
           "name": "temperature_drift",
           "interval": "60s",
           "writes": [

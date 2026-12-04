@@ -2235,6 +2235,18 @@ export type ComponentPropertyBody = {
   value_id: string;
 };
 
+export type FaultChoiceBody = {
+  /**
+     * The inputs a fault that takes one may be planted on; absent for a fault that takes none
+     * @nullable
+     */
+  inputs?: string[] | null;
+  /** The fault's name, what an impairment plants it by */
+  name: string;
+  /** What the fault is, in one line */
+  summary: string;
+};
+
 export type SimFaultBody = {
   /** What the profile defaults it to. */
   default: string;
@@ -2246,9 +2258,29 @@ export type SimFaultBody = {
   value: string;
 };
 
+export type DeviceFaultBody = {
+  /**
+     * For a fault that takes an input (no-sync), the input it is on; empty is the input the device has selected, followed as it changes
+     * @maxLength 64
+     */
+  input?: string;
+  /**
+     * The fault, by the name the device's simulated family declares it (lamp-near-end, filter-due, no-sync)
+     * @minLength 1
+     * @maxLength 64
+     */
+  name: string;
+};
+
 export type ImpairmentFields = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /**
+     * Named faults planted inside the device, not on its link (a lamp near the end of its life, no signal on an input), each by a name its simulated family declares (the simulation view's fault_choices), at most once; the simulator holds the state each one sets until it is cleared
+     * @maxItems 8
+     * @nullable
+     */
+  faults?: DeviceFaultBody[] | null;
   /**
      * Variation on the delay, in milliseconds; at most the latency
      * @minimum 0
@@ -2297,6 +2329,11 @@ export type SimDeviceBody = {
   /** The component's name. */
   component: string;
   component_id: string;
+  /**
+     * The named faults the device's simulated family declares, which an impairment's faults plant inside it (#3175); absent for a family that declares none.
+     * @nullable
+     */
+  fault_choices?: FaultChoiceBody[] | null;
   /**
      * The device's settable state paths the simulator reports held off their profile defaults (a display powered off), each with when the server first heard it. In memory, per server process, like the hits.
      * @nullable
@@ -2877,7 +2914,7 @@ export const CriteriaInputOp = {
 } as const;
 
 export type CriteriaInput = {
-  /** The criterion as an expression over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports), yielding true or false; give this or op and value */
+  /** The criterion as an expression over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports, and the room the component serves, component.room_booking and component.room_occupancy), yielding true or false; give this or op and value */
   expr?: string;
   /** The short form's comparison: a property compares text with eq or ne; a metric compares numbers with any of them */
   op?: CriteriaInputOp;
@@ -3927,7 +3964,7 @@ export type CreateVendorInputBody = {
 };
 
 export type CriteriaBody = {
-  /** The criterion, an expression over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) that yields true or false, e.g. value > 80 && instance != "aux" */
+  /** The criterion, an expression over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports, and the room the component serves, component.room_booking and component.room_occupancy) that yields true or false, e.g. value > 80 && instance != "aux" */
   expr: string;
 };
 
@@ -15471,7 +15508,7 @@ export const getGetComponentImpairmentUrl = (name: string,) => {
 }
 
 /**
- * The impairment an operator set on a simulated component (unplugged, or a degraded link), applied by the simulator beside its outpost when that simulator runs with impairments and NET_ADMIN. A healthy device reads all zero. Gated by simulation:read; the component resolves within the caller's component read scope.
+ * The impairment an operator set on a simulated component (unplugged, or a degraded link, and the named faults planted inside it), applied by the simulator beside its outpost when that simulator runs with impairments and NET_ADMIN. A healthy device reads all zero. Gated by simulation:read; the component resolves within the caller's component read scope.
  * @summary Get what is broken on a simulated component
  */
 export const getComponentImpairment = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getComponentImpairmentResponse> => {
@@ -15515,7 +15552,7 @@ export const getSetComponentImpairmentUrl = (name: string,) => {
 }
 
 /**
- * Sets what is broken on a simulated component: unplugged, or a link with added latency, jitter, loss or a rate limit. It replaces the whole impairment, so a field left out reads as zero (setting a latency on an unplugged device plugs it back in); an empty body repairs it. Returns the impairment as stored, loss rounded to hundredths. Audited. The simulator beside the component's outpost applies it on its next pull. Gated by simulation:update, whose scope is resolved on the component tier; a component outside the caller's component:read is a non-disclosing 404, and one it can read but not impair is a 403. Jitter above latency, or a value outside its range, is a 422.
+ * Sets what is broken on a simulated component: unplugged, or a link with added latency, jitter, loss or a rate limit, and named faults inside it that its simulated family declares (a lamp near the end of its life, a filter due, no signal on an input), which the simulator holds on the component's state until they are cleared. It replaces the whole impairment, so a field left out reads as zero (setting a latency on an unplugged device plugs it back in); an empty body repairs it. Returns the impairment as stored, loss rounded to hundredths. Audited. The simulator beside the component's outpost applies it on its next pull. Gated by simulation:update, whose scope is resolved on the component tier; a component outside the caller's component:read is a non-disclosing 404, and one it can read but not impair is a 403. Jitter above latency, a value outside its range, a fault the component's family does not declare, a fault twice, or an input its fault does not offer is a 422.
  * @summary Break or repair a simulated component
  */
 export const setComponentImpairment = async (name: string,
@@ -17680,7 +17717,7 @@ export const getCreateEventRuleUrl = () => {
 }
 
 /**
- * Authors a rule that fires on each component it watches when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. Audited. Gated by rule:create, with an all-scope grant.
+ * Authors a rule that fires on each component it watches when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports, and the room the component serves, component.room_booking and component.room_occupancy) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. Audited. Gated by rule:create, with an all-scope grant.
  * @summary Create an event rule
  */
 export const createEventRule = async (createEventRuleInputBody: NonReadonly<CreateEventRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createEventRuleResponse> => {

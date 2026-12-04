@@ -118,13 +118,23 @@ type SimWebhook struct {
 }
 
 // SimImpairment is what is wrong with a simulated device: unplugged (dark
-// on every protocol), or a degraded link. sim/impair applies it.
+// on every protocol), or a degraded link, which sim/impair applies; and the
+// named faults planted inside it (#3175), which the simulator holds as pins.
 type SimImpairment struct {
-	Unplugged bool    `json:"unplugged"`
-	LatencyMs int     `json:"latency_ms"`
-	JitterMs  int     `json:"jitter_ms"`
-	LossPct   float64 `json:"loss_pct"`
-	RateKbit  int     `json:"rate_kbit"`
+	Unplugged bool             `json:"unplugged"`
+	LatencyMs int              `json:"latency_ms"`
+	JitterMs  int              `json:"jitter_ms"`
+	LossPct   float64          `json:"loss_pct"`
+	RateKbit  int              `json:"rate_kbit"`
+	Faults    []SimDeviceFault `json:"faults,omitempty"`
+}
+
+// SimDeviceFault is one named fault planted inside a simulated device: its
+// name as its family declares it, and the input it is on (empty: the selected
+// one).
+type SimDeviceFault struct {
+	Name  string `json:"name"`
+	Input string `json:"input,omitempty"`
 }
 
 // SimImpairmentStatus is the simulator's account of impairments: whether it

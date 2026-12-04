@@ -28,13 +28,15 @@ type goHandlers struct {
 	tickStop chan struct{}
 	tickDone sync.WaitGroup
 	src      *behave.ComponentSource
+	// faults are the named faults the family declares (#3175).
+	faults []spec.Fault
 }
 
 // addHandlers registers a family's routes and commands on the component and
 // holds its animator for StartBehaviors. model is the row of the product the
 // component simulates, the zero Model for a component of the family itself.
 func (d *Component) addHandlers(h spec.Handlers, model spec.Model) error {
-	d.fam = &goHandlers{model: model, animate: h.Animate, ticks: h.Ticks, src: behave.NewSource(d.ComponentID)}
+	d.fam = &goHandlers{model: model, animate: h.Animate, ticks: h.Ticks, src: behave.NewSource(d.ComponentID), faults: h.Faults}
 	for _, r := range h.HTTP {
 		method, path, err := parseMatch(r.Match)
 		if err != nil {

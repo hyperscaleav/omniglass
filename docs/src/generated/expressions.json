@@ -349,6 +349,16 @@
        "doc": "The component's ports that a declared path dependency names (a switch port a codec is plugged into), sorted; empty when none. instance in component.dependent_ports judges only the ports something depends on"
       },
       {
+       "name": "component.room_booking",
+       "type": "string",
+       "doc": "Whether the room the component serves is booked now: booked when any system it is a slot-bound member of reads booking-state booked, free when they report and none is, empty when none reports a booking. A rule reading it is judged again when the room's booking changes"
+      },
+      {
+       "name": "component.room_occupancy",
+       "type": "string",
+       "doc": "Whether the room the component serves reads occupied: occupied when any system it is a slot-bound member of reads occupancy-state occupied, vacant when they report and none is, empty when none reports an occupancy. A rule reading it is judged again when the room's occupancy changes"
+      },
+      {
        "name": "window",
        "type": "[]record",
        "doc": "The series' samples over the rule's sample_window, oldest first, each a record of value and at (unix seconds), in at most 360 even buckets, each the mean of its newest 4 samples; empty for a rule with no sample_window. Read it with slope, growth and span"
@@ -408,6 +418,16 @@
        "name": "component.dependent_ports",
        "type": "[]string",
        "doc": "The component's ports that a declared path dependency names (a switch port a codec is plugged into), sorted; empty when none. instance in component.dependent_ports judges only the ports something depends on"
+      },
+      {
+       "name": "component.room_booking",
+       "type": "string",
+       "doc": "Whether the room the component serves is booked now: booked when any system it is a slot-bound member of reads booking-state booked, free when they report and none is, empty when none reports a booking. A rule reading it is judged again when the room's booking changes"
+      },
+      {
+       "name": "component.room_occupancy",
+       "type": "string",
+       "doc": "Whether the room the component serves reads occupied: occupied when any system it is a slot-bound member of reads occupancy-state occupied, vacant when they report and none is, empty when none reports an occupancy. A rule reading it is judged again when the room's occupancy changes"
       }
      ]
     },
@@ -449,6 +469,16 @@
        "name": "component.dependent_ports",
        "type": "[]string",
        "doc": "The component's ports that a declared path dependency names (a switch port a codec is plugged into), sorted; empty when none. instance in component.dependent_ports judges only the ports something depends on"
+      },
+      {
+       "name": "component.room_booking",
+       "type": "string",
+       "doc": "Whether the room the component serves is booked now: booked when any system it is a slot-bound member of reads booking-state booked, free when they report and none is, empty when none reports a booking. A rule reading it is judged again when the room's booking changes"
+      },
+      {
+       "name": "component.room_occupancy",
+       "type": "string",
+       "doc": "Whether the room the component serves reads occupied: occupied when any system it is a slot-bound member of reads occupancy-state occupied, vacant when they report and none is, empty when none reports an occupancy. A rule reading it is judged again when the room's occupancy changes"
       }
      ]
     }
