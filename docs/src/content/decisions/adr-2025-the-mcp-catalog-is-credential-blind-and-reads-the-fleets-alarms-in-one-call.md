@@ -8,7 +8,7 @@ refs: [2025, 1162, 2026]
 
 - **Date:** 2026-11-16 | **Status:** Accepted | **Pages:** [API](/architecture/api/#also-an-mcp-surface), [connect an agent](/developer/agents/)
 - **Decision:** (#2025, extending
-  [ADR-1162](#adr-1162-the-mcp-server-is-a-generated-client-of-the-operations-stamped-for-it-run-as-the-callers-token).)
+  [ADR-1162](/architecture/decisions/adr-1162/).)
   1. **Credential-blind.** An operation whose request or 2xx response carries a credential in plaintext
      is stamped `x-omniglass-plaintext` at registration (`plaintext()`, beside `mcpExposed()`).
      `tooldef.CredentialBlind` refuses a tool on a plaintext-stamped operation or on one gated on a

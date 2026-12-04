@@ -1,11 +1,11 @@
 ---
 title: "A udp endpoint binds its own socket, and its rung is a request answered"
 date: 2026-10-24
-status: "Accepted"
+status: "Folded into [Transports](/architecture/transports/)"
 summary: "`udp` is the line protocol as datagrams, built and stateless, its transport rung the driver's request answered (#1037). Each endpoint binds its own socket (the `listen-port` input, a fingerprint input, else a kernel pick) that its requests, replies and pushes share; a datagram from another source is counted, logged once per tick and dropped. The socket is unconnected with the error queue on, so a closed port reads `refused`. `request.retries` defaults to 2 for polls and the rung, none for commands; a terminal reply gates the transport rung. The rung is the verdict and lands one `udp-response-time` per answered probe, never `tcp-open` or `session-state`. The simulated face's loss is seeded per datagram"
 ---
 
-- **Date:** 2026-10-24 | **Status:** Accepted | **Pages:** [collection](/architecture/collection/), [nodes](/architecture/nodes/), [simulation](/architecture/simulation/), [glossary](/reference/glossary/), [drivers](/admin/drivers/)
+- **Date:** 2026-10-24 | **Status:** Folded into [Transports](/architecture/transports/) | **Pages:** [collection](/architecture/collection/), [nodes](/architecture/nodes/), [simulation](/architecture/simulation/), [glossary](/reference/glossary/), [drivers](/admin/drivers/)
 - **Decision:** (#1037, under the architect's approval of epic #1076, decisions 5 and 7a.)
   1. **The line protocol as datagrams, stateless.** `udp` is built in the transport registry,
      not held, its rung `request`. A datagram carries one line; text payloads only, unicast only.
@@ -22,7 +22,7 @@ summary: "`udp` is the line protocol as datagrams, built and stateless, its tran
      from any source but the endpoint's component is counted, self-logged once per tick and dropped,
      never published. A shared node port routed by source address was rejected: it cannot tell
      apart two endpoints behind one address, the IP-to-serial gateway shape
-     [ADR-0153](#adr-0153-the-held-session-proof-is-the-line-protocol-over-tcp-other-held-transports-are-their-own-issues)
+     [ADR-0153](/architecture/decisions/adr-0153/)
      sends serial gear through.
      *Amended 2026-11-13 (#1103):* the component is an address, not an address and port. A datagram
      from the component's address on any port is the component's; any other address is foreign.
@@ -41,7 +41,7 @@ summary: "`udp` is the line protocol as datagrams, built and stateless, its tran
      responsive rung, no `tcp-open` lands, and the ping stays informational. Each answered probe
      lands one `udp-response-time` (decision 7a; folded into `rtt` by #1063), an error-shaped
      answer included, timed from the first send, since a reply may answer any send, a `node-probe` key
-     ([ADR-0161](#adr-0161-every-key-has-one-writer-class-held-at-the-storage-gateway)).
+     ([ADR-0161](/architecture/decisions/adr-0161/)).
   5. **Retries are declared, and a command is sent once.** `request.retries` (udp only, 0 to 5)
      re-sends a lost datagram, the attempts sharing the endpoint's one timeout: 2 by default for a
      poll and the request rung, none for a command unless its binding declares them, since a lost

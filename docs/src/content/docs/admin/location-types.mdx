@@ -3,9 +3,6 @@ title: Location types
 description: "The Location Types catalog: the location classifier catalog (campus, building, floor, room, and your own), operator-owned rows with an icon, an allowed-parents constraint, and a declared-property contract."
 sidebar:
   order: 8
-  badge:
-    text: Built
-    variant: success
 ---
 
 import SeededSet from '../../../components/SeededSet.astro';
@@ -24,7 +21,7 @@ The page is that catalog's directory: a table of its rows, sorted alphabetically
 name, each showing the **name** (for example `wing`), **label**, an **icon** glyph key,
 and its **origin** (**official**, **custom**, or **overridden**). A type also carries an `id`, a
 uuid minted by the database, the internal address the handle resolves to
-([ADR-0062](/architecture/decisions/)); the handle is what you type and read.
+([ADR-0062](/architecture/decisions/adr-0062/)); the handle is what you type and read.
 
 - **name** matches a name or label, and **official** narrows the list to **shipped**,
   **yours**, or **overridden** rows.
@@ -150,8 +147,7 @@ uuid minted by the database, the internal address the handle resolves to
   that a release must be able to correct the vocabulary it ships. Over the API, **Restore default**
   is `POST /location-types/{namespace}/{id}:restoreDefaults` (`omniglass location-type restoreDefaults <name>`).
   **BREAKING (#2916):** the released `POST /location-types/{namespace}/{id}:restore` is a deprecated alias of
-  `:restoreDefaults`; it still works, with the same permission, and a later release retires it
-  ([ADR-2916](/architecture/decisions/#adr-2916-one-removal-vocabulary-delete-soft-or-hard-undelete-and-purge-declared-on-every-route)).
+  `:restoreDefaults`; it still works, with the same permission, and a later release retires it.
 - **Delete** is refused (409) while a location still uses that type: reclassify or remove the
   referencing rows first.
 - A location type is **flat**: it has no parent, so it inherits nothing and every fact on it is its

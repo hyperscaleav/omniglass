@@ -12,7 +12,7 @@ refs: [2223, 33, 41]
      namespace at a new `env` level. The double underscore marks the boundary between the two
      segments: a namespace never carries one, so the parser splits cleanly on it.
   2. **Validated against the declaration.** The value is coerced to the key's Go kind from the same
-     reflected `Settings` struct the file layer validates against ([ADR-0041](/architecture/decisions/#adr-0041-settings-are-a-reflected-typed-struct-with-generated-client-and-server-validation)): a `[]string` takes a
+     reflected `Settings` struct the file layer validates against ([ADR-0041](/architecture/decisions/adr-0041/)): a `[]string` takes a
      comma-separated list; a `bool` takes `true`/`false`/`1`/`0`; an int takes a base-10 int. A
      value that does not coerce fails the boot, naming the kind (`expected an int`), never quoting
      the value (it may be a bare secret).

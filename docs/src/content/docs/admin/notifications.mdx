@@ -3,22 +3,6 @@ title: Notifications
 description: "Send an alarm to a chat channel, a group's inbox or email: the targets, the action rule that sends to them, the message it carries, and how a delivery reads on the alarm's timeline."
 sidebar:
   order: 22
-  badge:
-    text: Built
-    variant: success
-screenshots:
-  - id: notification-target-new
-    path: /web/notification-targets
-    steps:
-      - action: click
-        selector: "button:has-text('New target')"
-    alt: "A new notification target: its kind (webhook, email, group or person), its label and name, the webhook URL it posts to, and the platform secret it signs with."
-  - id: action-rule-new
-    path: /web/action-rules
-    steps:
-      - action: click
-        selector: "button:has-text('New action rule')"
-    alt: "A new action rule: the transitions it sends on, its when written in the expression editor with the alarm facts it may name, the targets it sends to, and the message it sends."
 ---
 
 import SeededSet from '../../../components/SeededSet.astro';
@@ -155,6 +139,9 @@ to a member who has since lost that component, or left the group, or after `emai
 target, fails with the reason instead of sending. A person can read their own inbox (`omniglass auth me notification list`); who an entry was
 for is shown to them and to admins, and withheld from everyone else who can see the alarm.
 
+Only people are told: a machine user or an outpost in the group is skipped, as is an inactive or
+archived person, and a person one rule reaches twice is told once on each channel.
+
 To send to a shared mailbox instead, make an `email` target with its addresses:
 
 ```bash
@@ -185,6 +172,10 @@ and survives a restart, as do a target's label and any target you add to the rul
 omniglass action-rule update platform-alarms-to-admins --targets '["platform-admins","platform-owners","ops-mailbox"]'
 ```
 
+The shipped targets tell on the inbox only, since an email channel would fail a row per person on
+every install with no mail relay set (#2016). To have platform alarms mailed, add a role target of your
+own on the `email` channel.
+
 ### The mail relay
 
 Email goes through one relay, set in the `notification` settings namespace. Store its login as a
@@ -203,6 +194,18 @@ omniglass secret create --name relay-login --owner-kind platform --secret-type b
 only for a relay `egress_allow` names, such as the mail simulator a lab or a test runs
 (`omniglass sim mail`, which keeps what it is sent and sends nothing on). An internal relay is reached
 only when `egress_allow` names it, as for a webhook.
+
+## A heartbeat for the server itself
+
+An alarm cannot report the death of the server that raises it, so the server can send a **heartbeat**
+instead: a signed request to a webhook target every interval, whose absence is the alarm
+([why](/architecture/alarms-actions/#the-heartbeat-what-an-alarm-inside-the-platform-cannot-see)). It is
+off by default. Name the target in the `heartbeat.target` setting and set `heartbeat.interval_seconds`
+(60 by default, 10 to 86400); the target needs an `hmac-key` secret bound, since a heartbeat is never
+sent unsigned. Each request carries the server's name, its build and the count of open alarms on the
+platform's own components, goes through the same `egress_allow` check, and is audited. Omniglass does
+not host the receiver: point it at any service that pages when a ping fails to arrive within a grace
+period of a few intervals.
 
 ## Reading a delivery
 

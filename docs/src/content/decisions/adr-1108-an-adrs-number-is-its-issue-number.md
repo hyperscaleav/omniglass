@@ -17,7 +17,7 @@ refs: [1108, 1095]
   keep their numbers as a closed legacy range that runs with no gap; no new decision is numbered
   inside it, and a suffix there is refused. The index lists every decision in number order, the
   legacy range first. `make adr-renumber` takes suffixed numbers and is kept for the one clash left.
-- **Context:** Fragment files ([ADR-0162](#adr-0162-the-append-only-logs-are-directories-of-one-file-per-entry-spliced-into-their-pages))
+- **Context:** Fragment files ([ADR-0162](/architecture/decisions/adr-0162/))
   ended the merge conflicts on the decision log, but sequential numbers still made every two
   concurrent decisions race for the same next one, and with no conflict to stop it a collision
   could land on main before anyone saw it (#1097 and #1098 took 0160 and 0161 while ADR-0162 was in

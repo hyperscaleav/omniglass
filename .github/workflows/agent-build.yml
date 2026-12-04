@@ -6,7 +6,7 @@ name: agent-build
 # test ./scripts/): the labeler must be on the maintainers team, the issue's
 # author on maintainers or contributors, no open PR may already close it, and
 # no issue it is blocked by (GitHub's issue dependencies) may still be open.
-# The guide is docs/contributing/agents-in-ci.md.
+# The guide is .claude/skills/contribute/references/agents-in-ci.md.
 #
 # Off until the repo variable AGENT_CI_ENABLED is "true", with AGENT_APP_CLIENT_ID
 # (variable), AGENT_APP_PRIVATE_KEY and CLAUDE_CODE_OAUTH_TOKEN (secrets) set.

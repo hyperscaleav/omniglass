@@ -6,7 +6,7 @@ description: "Use when a scheduled session wakes to ship the day's work unattend
 # The autopilot day
 
 The unattended-day runbook. A Routine fires a fresh session each morning; this skill is
-everything that session does. The [autopilot contract](../../../docs/src/content/docs/contributing/autopilot.md)
+everything that session does. The [autopilot contract](references/autopilot.md)
 is the authority on what the autopilot may decide alone; ADR-0138 is why. The slice
 lifecycle itself is unchanged: this skill only decides *what* to build and keeps the day
 honest while nobody is watching.
@@ -34,7 +34,7 @@ honest while nobody is watching.
 - **The board moves only through `scripts/board.sh`,** at the fixed points below (add on
   filing, In Progress on starting, In Review on the PR), and never touches Priority or the
   iteration, which are the architect's
-  ([the board](../../../docs/src/content/docs/contributing/labels.md#the-board)). It needs
+  ([the board](../contribute/references/labels.md#the-board)). It needs
   `gh` with the `project` scope, so a cloud sandbox with only the MCP tools cannot run it;
   the day report names every move that could not be made.
 
@@ -61,8 +61,7 @@ List open PRs and split them by the marker line:
 - **Autopilot PRs** are yours to drive to green before any new work: merge conflicts
   resolved (merge the base in, never rebase a pushed branch), red CI root-caused and
   fixed, human review comments implemented or answered, reviewer re-requested after
-  pushing. The logs cannot conflict (each build-log entry, ADR, and anti-pattern is its own
-  file, #1095), and an ADR is numbered by its issue (#1108), so it cannot collide either,
+  pushing. The logs cannot conflict (each ADR and anti-pattern is its own file, #1095), and an ADR is numbered by its issue (#1108), so it cannot collide either,
   except when two PRs add the same issue's next suffix: a decisions-lint failure naming two
   files means that, and `make adr-renumber FROM=NNNN.2 TO=NNNN.3 FILE=adr-NNNN.2-<yours>.md`
   moves yours (`/record-decision`). A conflict in a generated file is resolved by `make gen`,
@@ -112,7 +111,7 @@ Take the first that applies, and note in the report which rung fired:
    Project field; fall back to newest when the field is unreadable), sized for one day.
    The fix starts with the failing regression test.
 4. **A self-scoped cut.** Read the roadmap, the epics, the docs rebuild epic (#2153), and
-   the [status grid](/architecture/status/); a rebuilt page whose badge is `Partial` names its own gaps. Pick the next thin cut, draft the
+   the pages' `Limits today` sections, each bullet a gap with its issue. Pick the next thin cut, draft the
    definition in the `/define-work` shape, file it with the autopilot marker line, put it
    on the board (`scripts/board.sh add <n>`), and proceed immediately; the PR is where it
    gets approved.
@@ -129,7 +128,7 @@ is green, file the rest as deferrals.
 
 ## 4. Build
 
-The [slice workflow](../../../docs/src/content/docs/contributing/slice-workflow.md),
+The [slice workflow](../ship-slice/references/slice-workflow.md),
 unchanged: a worktree off `origin/main` under `.claude/worktrees/`, the failing test
 first, green commits each referencing the issue `(#NNN)`, every entry point the slice
 touches (API, generated CLI, UI live or honest stub), primitive-first, docs with

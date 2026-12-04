@@ -6,8 +6,8 @@ summary: "Accepted: the bus server stamps every batch it publishes on the push s
 refs: [1696, 1641, 1623, 1659, 1691, 1024]
 ---
 
-- **Date:** 2026-11-10 | **Status:** Accepted | **Pages:** [messaging](/architecture/messaging/#accounting-every-item-the-loss-ratio), [lab](/developer/lab/#reading-the-delivery-table)
-- **Decision:** (#1696, under #1623, extending [ADR-1641](#adr-1641-every-telemetry-item-is-accounted-on-its-batchs-receipt-and-read-as-a-loss-ratio).)
+- **Date:** 2026-11-10 | **Status:** Accepted | **Pages:** [messaging](/architecture/messaging/#accounting-every-item-the-loss-ratio), [lab](/developer/lab-measuring/#reading-the-delivery-table)
+- **Decision:** (#1696, under #1623, extending [ADR-1641](/architecture/decisions/adr-1641/).)
   1. **The server mints the push lane's ledger as it publishes.** The stamp is taken in the bus
      server's `PublishTelemetry`, the one path the push route and the webhook listener share, not in
      the push route, so a webhook's batches are accounted too. Its boot is minted once per server
@@ -45,7 +45,7 @@ refs: [1696, 1641, 1623, 1659, 1691, 1024]
     **Amended (#1746):** measured at the corporate 3,000 push load (60 pushers, 5 pushes a second),
     the turn refused nothing and its p99 wait stayed near 0.01 ms, so the one publisher stays and
     sharding waits on a run that shows the turn near its bound
-    ([ADR-1746.2](#adr-17462-the-push-lanes-single-publisher-holds-at-the-corporate-3000-push-load)).
+    ([ADR-1746.2](/architecture/decisions/adr-1746-2/)).
   - A refused publish whose copy the stream did store (the ack lost in flight) lands with offsets
     that overlap its next neighbor's. Read alone it counts correctly, but when the batch above it is
     also missing, that hole reads up to the withdrawn count short. Both must happen in one window,

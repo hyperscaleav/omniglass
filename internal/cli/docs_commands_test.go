@@ -175,31 +175,31 @@ func TestCheckInvocationRejectsDoubledSegments(t *testing.T) {
 // one surface a regeneration does not fix.
 //
 // The walk spans every hand-written section tree (#449, #2200):
-// commands are taught outside one section too. Three files are excluded as
-// historical records (the decision log, the build log, and the status page's
-// legend quoting them): a command named there was true at the time, and
-// rewriting them to match today would falsify the record. The generated CLI
-// reference is excluded because it cannot drift.
-var docsCommandExcluded = map[string]bool{
-	"decisions.md": true,
-	"build-log.md": true,
-	"status.mdx":   true,
-}
+// commands are taught outside one section too. The decision log's entries are
+// outside the walk (their own files under src/content/decisions/, #3118): a
+// historical record, where a command named was true at the time, and rewriting
+// them to match today would falsify the record. The generated CLI reference is
+// outside it too, because it cannot drift.
 
 func TestDocsOnlyNameRealCommands(t *testing.T) {
 	idx := commandIndex(Root("test"))
 
 	base := filepath.Join("..", "..", "docs", "src", "content", "docs")
 	var bad []string
-	for _, tree := range []string{"start", "operator", "admin", "developer", "deployment", "architecture", "contributing"} {
-		err := filepath.Walk(filepath.Join(base, tree), func(path string, info os.FileInfo, err error) error {
+	trees := []string{}
+	for _, tree := range []string{"start", "operator", "admin", "developer", "deployment", "architecture"} {
+		trees = append(trees, filepath.Join(base, tree))
+	}
+	// The process pages live beside the skills that run them (#3120) and teach
+	// commands as the site does.
+	process, _ := filepath.Glob(filepath.Join("..", "..", ".claude", "skills", "*", "references"))
+	trees = append(trees, process...)
+	for _, tree := range trees {
+		err := filepath.Walk(tree, func(path string, info os.FileInfo, err error) error {
 			if err != nil || info.IsDir() {
 				return err
 			}
 			if ext := filepath.Ext(path); ext != ".md" && ext != ".mdx" {
-				return nil
-			}
-			if docsCommandExcluded[filepath.Base(path)] {
 				return nil
 			}
 			b, err := os.ReadFile(path)

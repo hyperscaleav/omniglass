@@ -3,9 +3,6 @@ title: What Omniglass is
 description: "The problem Omniglass solves, why AV needs its own observability platform, and what Omniglass does about it."
 sidebar:
   order: 1
-  badge:
-    text: Partial
-    variant: note
 ---
 
 Run AV at scale and you know the feeling. You find out a room is broken when someone walks out of
@@ -77,10 +74,9 @@ system -> floor
 **It acts.** A rule watching a signal raises an alarm, and an action rule sends the notification to
 the people who should know.
 
-:::design[Target design, tracked in #1344]
-Beyond notifying, an alarm runs a flow: remediate, wait, check again, and escalate only when the fix
-did not hold.
-:::
-
 It is open source, vendor-agnostic and free. [The model](/start/the-model/) is the next page: the
 words, in one pass.
+
+## Limits today
+
+- **No remediation flow.** An alarm notifies the people who should know but does not run a flow (remediate, wait, check again, escalate). Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344).

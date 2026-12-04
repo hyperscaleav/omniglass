@@ -1,12 +1,12 @@
 ---
 title: "The MCP server is a generated client of the operations stamped for it, run as the caller's token"
 date: 2026-10-25
-status: "Accepted"
+status: "Folded into [API](/architecture/api/)"
 summary: "An API operation joins the MCP catalog by an x-omniglass-mcp stamp at its registration in Go, and cmd/mcpgen, beside cligen, generates the tools and their docs reference from api/openapi.json: generated, not hand-listed, and curated, not one tool per operation. Annotations come from one pure rule over the method and the gate; a stamp can only add caution. The server is served at /mcp over streamable HTTP and over stdio by omniglass mcp, a relay to it; both admit only a bearer token the API accepts, and every tool runs its route through the router with that token, so the gate, the scope and the audit row are the route's. The row records how it arrived in new audit_log.channel and client columns, set server-side. Minting and revoking a token are audited"
 refs: [1162, 1161]
 ---
 
-- **Date:** 2026-10-25 | **Status:** Accepted | **Pages:** [api](/architecture/api/),
+- **Date:** 2026-10-25 | **Status:** Folded into [API](/architecture/api/) | **Pages:** [api](/architecture/api/),
   [AI](/architecture/ai/), [audit](/architecture/audit/),
   [identity and access](/architecture/identity-access/), [API first](/contributing/api-first/),
   [connect an agent](/developer/agents/), [MCP tools](/reference/mcp/)

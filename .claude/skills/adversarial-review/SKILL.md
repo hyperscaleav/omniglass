@@ -62,7 +62,7 @@ a concrete failure scenario, or an explicit "swept, nothing survived". Anything 
 
 ## In a feature loop
 
-This pass is a per-slice gate ([feature loops](../../../docs/src/content/docs/contributing/feature-loops.md)):
+This pass is a per-slice gate ([feature loops](../run-feature-loop/references/feature-loops.md)):
 it runs over the slice diff before the slice merges inward, findings fixed or refuted
 with evidence in the sub-issue's closing comment. `/ship-slice` gate 7 then covers the
 rolled-up diff before the PR.
@@ -73,4 +73,4 @@ agent-review runs this skill as parallel lenses (`scripts/agent-review.sh lenses
 catalog in shards (step 2), the invariants (step 3) and the neighbor check (step 5), each in its
 own job and context. A lens does only its part, posts nothing, and returns its survivors as
 JSON; the workflow posts them as one review. The guide is
-[agents in CI](../../../docs/src/content/docs/contributing/agents-in-ci.md).
+[agents in CI](../contribute/references/agents-in-ci.md).

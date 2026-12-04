@@ -1,9 +1,9 @@
-// Docs screenshot generator. Reads the `screenshots` frontmatter from every docs
+// Docs screenshot generator. Reads the `screenshots` recipes (each page's sidecar under docs/src/content/shots/) of every docs
 // page, drives the real console (served by the binary), and writes one PNG per
-// declared shot into docs/public/screenshots/. The frontmatter is the single
+// declared shot into docs/public/screenshots/. The sidecar is the single
 // source: a page declares what it needs, the `::screenshot{#id}` directive embeds
 // the same entry, and this generator captures it. Nothing is hardcoded here, so a
-// new shot is a frontmatter edit, never a code change.
+// new shot is a sidecar edit, never a code change.
 //
 // The PNGs are a generated resource, gated like `make gen`: `make docs-shots-check`
 // regenerates and fails on any diff. For that gate to be stable, capture runs in a
@@ -11,9 +11,9 @@
 //
 // Run via `make docs-shots` (brings up a lab and exports OG_TOKEN + OG_E2E_BASE).
 import { chromium } from '@playwright/test';
-import matter from 'gray-matter';
-import { mkdir, readdir, readFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { SHOTS_CONTENT, collectScreenshots } from './shotrecipes.mjs';
 import { assertFontsRendered, watchFontRequests } from './fontguard.mjs';
 import { describeMask, planMasks, planStandingMasks, shootBaseline, withCaptureRetry } from './shotmasklib.mjs';
 import { gotoSettled, settleLayout } from './settle.mjs';
@@ -21,7 +21,6 @@ import { runStep } from './shotsteps.mjs';
 
 const BASE = process.env.OG_E2E_BASE ?? 'http://localhost:8080';
 const TOKEN = process.env.OG_TOKEN ?? '';
-const CONTENT = 'docs/src/content/docs';
 // Output dir is overridable so the freshness gate can capture into a temp dir and
 // diff it against the committed images (see docs-shots-diff.mjs).
 const OUT = process.env.DOCS_SHOTS_OUT ?? 'docs/public/screenshots';
@@ -50,28 +49,9 @@ const BASELINE = process.env.DOCS_SHOTS_BASELINE ?? 'docs/screenshots/baseline';
 // comparison is exact, so a one-pixel mask move fails (#774, #1081).
 const TZ = process.env.DOCS_SHOTS_TZ ?? '';
 
-async function walk(dir) {
-  const files = [];
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    const p = join(dir, entry.name);
-    if (entry.isDirectory()) files.push(...(await walk(p)));
-    else if (entry.name.endsWith('.md') || entry.name.endsWith('.mdx')) files.push(p);
-  }
-  return files;
-}
-
-async function collectSpecs() {
-  const specs = [];
-  for (const file of await walk(CONTENT)) {
-    const { data } = matter(await readFile(file, 'utf8'));
-    for (const s of data.screenshots ?? []) specs.push({ ...s, file });
-  }
-  return specs;
-}
-
-const specs = await collectSpecs();
+const specs = await collectScreenshots();
 if (specs.length === 0) {
-  console.error('docs-shots: no `screenshots` frontmatter found under', CONTENT);
+  console.error('docs-shots: no `screenshots` sidecar recipes found under', SHOTS_CONTENT);
   process.exit(1);
 }
 

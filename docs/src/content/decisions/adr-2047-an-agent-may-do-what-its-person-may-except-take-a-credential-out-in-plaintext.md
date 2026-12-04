@@ -8,7 +8,7 @@ refs: [2047, 1179, 2063, 2048]
 
 - **Date:** 2026-11-16 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/#agent-tokens), [alarms and actions](/architecture/alarms-actions/), [connect an agent](/developer/agents/), [secrets](/admin/secrets/)
 - **Decision:** (#2047, ruled 2026-11-16, amending
-  [ADR-1179](#adr-1179-an-agent-token-is-a-token-type-on-its-persons-credential-and-never-reveals).)
+  [ADR-1179](/architecture/decisions/adr-1179/).)
   1. **`secret:bind` is the action that hands a secret to a target.** An endpoint attach, an edit of
      a secret-bound endpoint's inputs or node, a plan from a template, a simulated system or fleet
      device, a driver preview, a notification target and the mail relay each resolve a secret

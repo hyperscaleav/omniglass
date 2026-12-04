@@ -3,9 +3,6 @@ title: "Variables, secrets, and declared values"
 description: "How operator-set values are built: variables and secrets as cascaded cells, secrets sealed at rest behind an audited reveal, and declared values as rows in the property series."
 sidebar:
   order: 7
-  badge:
-    text: Partial
-    variant: note
 ---
 
 import SchemaTable from '../../../components/SchemaTable.astro';
@@ -34,8 +31,7 @@ cascade.
 
 - **The name is the operator's own**, with no catalog behind it, on the ordinary entity name rule
   (`newtron-ssh`, never `newtron.ssh`) and unique per owner. A **label** rides beside it for a person
-  to read; the cascade resolves by name alone
-  ([ADR-0119](/architecture/decisions/#adr-0119-a-table-an-operator-names-carries-a-label-or-declares-why-it-does-not)).
+  to read; the cascade resolves by name alone.
 - **The type is inline**: a `value_type` of `string`, `int`, `float`, `bool` or `json`, stored as
   jsonb and checked against the type on write.
 - **Operators write, admins delete**: `variable:create,update` sits on the operator role, `delete` on
@@ -50,18 +46,10 @@ cascade.
   }}
 />
 
-:::design[Variables in text, tracked in #296]
-A variable is written into text as `$var:<name>` (and a secret field as `$sec:<name>.<field>`), in an
-endpoint input, a driver argument or a property value, and resolved at the moment it is consumed.
-The token parser exists (`internal/secret`); no consumer splices a token yet, and the property value
-that holds a source reference rather than a literal is
-[#296](https://github.com/hyperscaleav/omniglass/issues/296).
-:::
-
 ## secret: an encrypted cascaded value
 
 A **secret** is an encrypted credential set at one level of the fleet and inherited below it
-([ADR-0017](/architecture/decisions/#adr-0017-credential-is-renamed-secret-the-cascade-is-the-reuse-mechanism)).
+([ADR-0017](/architecture/decisions/adr-0017/)).
 It is its own primitive, stored sealed and read back only through a masked, audited path, never a
 sensitivity flag on an ordinary value. It is owned at `platform`, a location or a component: a
 secret authenticates a session with the device itself, so it has no system band. Shared versus
@@ -79,7 +67,7 @@ the **encryption key** and stored as a `{ciphertext, nonce, wrapped_dek, key_id}
 The key comes from `OMNIGLASS_ENCRYPTION_KEY`, from `OMNIGLASS_ENCRYPTION_KEY_FILE`, or from a
 warned fallback under `OMNIGLASS_DATA_DIR`, behind a seam a KMS can later fill. The old names
 (`OMNIGLASS_SECRET_KEY` and its `_FILE`) are still read, with a warning, when neither new name is set
-([ADR-0558](/architecture/decisions/#adr-0558-the-key-that-seals-every-secret-is-the-encryption-key-and-its-old-names-are-read-for-one-release)).
+([ADR-0558](/architecture/decisions/adr-0558/)).
 
 **Masked everywhere but an audited decrypt.** Every read masks a secret field (`••••••`). Reading
 the plaintext is `secret:reveal`, as an on-screen `:reveal` or a clipboard `:copy`, each recorded on
@@ -88,7 +76,7 @@ endpoint's input, a notification target, the mail relay) takes `secret:bind` on 
 ([identity and access](/architecture/identity-access/)).
 
 **Two axes decide who reaches a secret**
-([ADR-0025](/architecture/decisions/#adr-0025-secret-is-a-sensitive-resource-a-per-secret-admin_sensitive-flag-flips-a-secret-to-the-admin-tier)).
+([ADR-0025](/architecture/decisions/adr-0025/)).
 Placement scope gives locality: a field tech scoped to Singapore works the device secrets under
 Singapore, not one owned at `platform`. The per-secret `admin_sensitive` flag gives same-scope
 sensitivity: when set, every action on that secret lifts to the `:admin` tier.
@@ -101,7 +89,7 @@ sensitivity: when set, every action on that secret lifts to the `:admin` tier.
 - Creating an admin-sensitive secret needs `secret:create:admin`. Delete stays with admin and owner.
 
 **A platform secret may come from the environment**
-([ADR-2223.2](/architecture/decisions/#adr-22232-a-platform-secret-may-be-declared-by-the-servers-environment)).
+([ADR-2223.2](/architecture/decisions/adr-2223-2/)).
 `OMNIGLASS_SECRET__<NAME>` declares a `platform` secret named `<name>` (lowercased, each `_` a `-`),
 its value one JSON object `{"type": "<secret type>", "fields": {...}}`. The boot checks it against
 the `secret_type` catalog as a create would and fails naming the variable, never quoting the value,
@@ -128,19 +116,6 @@ fields, and a write to it is a 409 naming the variable to change instead.
   }}
 />
 
-:::design[The secret lifecycle and validity health, tracked in #2615 and #1119]
-A secret gains a lifecycle, each part a declared use of driver commands and the clock:
-
-- **Refresh** of an oauth2 access token, lazily on use within a skew of expiry
-  ([#1119](https://github.com/hyperscaleav/omniglass/issues/1119)).
-- **Rotation** as a flow: generate, set on the device through a driver command, store, verify, retire
-  the old value, on a schedule ([#2615](https://github.com/hyperscaleav/omniglass/issues/2615)).
-- **Expiry**: a stated or intrinsic expiry (a certificate's `notAfter`) raises an alarm before it
-  lapses.
-- **Validity health**: authentication failures consumers report flip a secret unhealthy after a run
-  of them. A secret's health is its validity, never its value.
-:::
-
 ## Declared values: device state, keyed to a signal
 
 A **declared value** is the state an operator says a component or system should hold. It is the
@@ -148,7 +123,7 @@ declared side of a canonical signal: `video-input` is one key with two sides, th
 the device reports and the **declared** value an operator sets, and their gap is **drift**.
 
 A declared value is a row in the property series itself, `provenance = 'declared'`
-([ADR-0079](/architecture/decisions/#adr-0079-five-telemetry-lanes-and-property-stops-being-the-genus)):
+([ADR-0079](/architecture/decisions/adr-0079/)):
 an edit appends, an unset appends a tombstone, and the current value is the latest row
 ([properties](/architecture/properties/#declared-an-operators-assertion-as-a-series-row)). It
 resolves on one owner, over the default its classifier's contract declares
@@ -173,33 +148,7 @@ registered ones.
 Drift is computed on every properties read: each row carries **want** (the declared value, or the
 contract default), **told** (the last command's intended value) and **is** (the observed value), and
 `drift` is true when an observed instance disagrees with want
-([reconciliation](/architecture/properties/#reconciliation-want-told-is)). Nothing acts on drift yet.
-
-::::design[A declared value's reconcile policy, tracked in #1248]
-A per-item `reconcile` policy turns drift into action:
-
-- **`observe`** (default): record the drift and show it; no alarm.
-- **`warn`**: raise a warning alarm on the owner; change nothing.
-- **`enforce`**: the declared value wins. Issue the signal's command through the driver's binding,
-  which writes an intended row and settles against the next observation; raise an alarm if the set
-  fails.
-
-Adopting the observed value as the declared one is a separate one-shot import, never a mode. With
-`enforce`, remediation needs no rule: declare, enforce, and the cascade, drift and the command
-binding close the loop, with a per-item backoff so a refusing device is not hammered. Declaring on a
-standard's slot (`video-input = hdmi1` on the main-display slot) reaches whichever display fills it.
-The contract gains a driver access column (get, set, or declare-only) beside the policy.
-::::
-
-:::design[Target design: values across owners, sources and files, tracked in #1255, #296 and #242]
-- **Across owners**: a value resolving down the cascade (product, location, system, component),
-  deepest wins, rather than on one owner over its default
-  ([#1255](https://github.com/hyperscaleav/omniglass/issues/1255)).
-- **Sources**: a value that holds a reference (a variable, a secret, a sample, a file) rather than a
-  literal, with the picker that sets one ([#296](https://github.com/hyperscaleav/omniglass/issues/296)).
-- **File typing**: a `file` data type giving an attached file a role by the property it fills, a
-  floor plan or a firmware image ([#242](https://github.com/hyperscaleav/omniglass/issues/242)).
-:::
+([reconciliation](/architecture/properties/#reconciliation-want-told-is)). Nothing acts on drift.
 
 ## Storage
 
@@ -207,3 +156,10 @@ The contract gains a driver access column (get, set, or declare-only) beside the
 variable does not; both own on the exclusive arc and are keyed for the cascade by name. A declared
 value has no table of its own: it is a [`property`](/architecture/properties/#the-sample-tables)
 row. The physical layout is on [storage](/architecture/storage/).
+
+## Limits today
+
+- **Variables in text.** The `$var:<name>` and `$sec:<name>.<field>` token parser exists (`internal/secret`), but no consumer splices a token, so a variable or secret cannot be written into an endpoint input, a driver argument or a property value. A property value cannot hold a source reference rather than a literal. Tracked in [#296](https://github.com/hyperscaleav/omniglass/issues/296).
+- **No secret lifecycle.** A secret is not refreshed, rotated or expired, and failed authentications do not mark it unhealthy; an operator rotates it by hand. Tracked in [#2615](https://github.com/hyperscaleav/omniglass/issues/2615) and [#1119](https://github.com/hyperscaleav/omniglass/issues/1119).
+- **Drift is advisory.** A declared value has no reconcile policy: drift is computed and shown, and nothing raises an alarm or re-issues the command. Tracked in [#1248](https://github.com/hyperscaleav/omniglass/issues/1248).
+- **Declared values resolve on one owner.** A declared value is read on the owner that holds it over its default, not down the cascade, and there is no `file` data type. Tracked in [#1255](https://github.com/hyperscaleav/omniglass/issues/1255) and [#242](https://github.com/hyperscaleav/omniglass/issues/242).

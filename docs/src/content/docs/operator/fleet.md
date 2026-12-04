@@ -4,162 +4,6 @@ description: "Explore: every location in the fleet as one outline, and the detai
 sidebar:
   label: Explore the fleet
   order: 2
-  badge:
-    text: Partial
-    variant: note
-screenshots:
-  # The component is reached the way an operator reaches it: from the
-  # degraded Hall's view (the headquarters' auditorium, where the training
-  # scene unplugs the DSP) through its Why to the component the alarm names.
-  # The dispatch walk, exactly.
-  - id: fleet-component
-    path: /web/systems/hq-auditorium-1
-    steps:
-      - action: click
-        selector: "[data-testid=alarm-strip] button"
-      # The alarm now opens the component's blade (#799); Expand promotes the
-      # walk to the component view this shot teaches.
-      - action: click
-        selector: "aside[data-blade] button[aria-label=Expand]"
-    alt: "A component's view: the health with its since-line, why, what it is, the systems it serves with its slot in each, collection, and its dependencies."
-    # The since-line and the alarm ages count from the capture's own clock.
-    #
-    # A mask is painted at the size of what it resolves to, and a since-line
-    # or an age changes width with the clock (#773, #1081), so no mask on this
-    # page names the text alone. The header row is masked whole
-    # (`xpath=ancestor::div[1]`, stretched to its card) because the standard and
-    # the size follow the since-line on the same line and move when it does.
-    # The alarm's controls follow its age the same way, and their buttons cast
-    # a shadow below the row's own box, so the Why card is masked whole: a row
-    # mask left that sliver live, moving with the age (#2117). The summary
-    # card declares a box instead, since its since line ends its row.
-    mask:
-      - "[data-testid=since-line] >> xpath=ancestor::div[1]"
-      - "[data-testid=leaf-alarms]"
-  # The conference room's power conditioner is the world's worked dependency
-  # example (#2915): the rack's PDU feeds the room outlet by outlet, and each
-  # outlet is a power dependency the seed records on what it feeds. Reached
-  # from its system, since the room also holds the sign that shares it.
-  - id: fleet-component-dependencies
-    path: /web/systems/hq-divisible-conference-1
-    steps:
-      - action: click
-        selector: "button:has([data-label]:text-is('Power Device'))"
-      - action: click
-        selector: "aside[data-blade] button[aria-label=Expand]"
-      - action: wait
-        selector: "[data-testid=dep-downstream]"
-    alt: "A power conditioner's view with its Dependencies card: nothing upstream, and seven downstream components it powers, each on the outlet that feeds it (the displays, the video bar and the codec on outlet 1, the DSP and the control processor on outlet 2, the amplifier on outlet 3) with its health."
-    # The docs lab collects nothing, so the conditioner has no since-line or
-    # alarm age, and nothing on the page moves with the clock.
-  - id: fleet-configure
-    path: /web/systems/hq-huddle-room-1?tab=configure
-    alt: "A sole system's Configure tab: the room's own form first (identity, type, parent, properties, tags, its own Edit), then the system's (identity with the label pen and the name precheck, classification, slots, properties, tags)."
-    mask:
-      - "[data-testid=since-line] >> xpath=ancestor::div[1]"
-  - id: fleet-system
-    path: /web/systems/hq-huddle-room-1
-    alt: "A system's view: the location as a card of context, the system's header (health, since, standard, size), then Overview: its components as rows naming each one's slot, slots grouped only where they say something."
-    # The since-line ages with the capture. Overview ends with the Uptime card
-    # and its 30-day strip (#3097), which count from the lab's own clock.
-    mask:
-      - "[data-testid=since-line] >> xpath=ancestor::div[1]"
-      - "[data-testid=uptime-section]"
-  # The training room's standard declares the richest layout: displays,
-  # speakers, ceiling microphones and cameras. The map sits below its
-  # components, so the hover brings it into the frame.
-  - id: fleet-map
-    path: /web/systems/hq-training-room-1
-    steps:
-      - action: hover
-        selector: "[data-testid=system-map]"
-    alt: "The map inside Overview: the standard's declared layout rendered top-down, one marker per slot position, each the type icon of the component holding it, in its health colour, with its label under it."
-    # The header's since-line ages with the capture.
-    mask:
-      - "[data-testid=since-line] >> xpath=ancestor::div[1]"
-      - "[data-testid=uptime-section]"
-  # The Hall (the headquarters' auditorium) carries the fleet's live
-  # high-severity alarm, so the Timeline has something real to say. Its
-  # room holds that one system, so the room's address lands on it.
-  - id: fleet-history
-    path: /web/locations/hq-tower-1-01
-    steps:
-      - action: click
-        selector: "role=tab[name='Timeline']"
-      - action: wait
-        selector: "[data-testid=timeline-health-row]"
-    alt: "A system's Timeline: its health across the range, a Members group folded under it, every alarm raised as its own bar, and the picked lanes, events, log lines and commands on the one axis."
-    # Every lane's marks sit at their share of the range, which runs to the
-    # capture's own now, so the lanes are masked whole.
-    mask:
-      - "[data-testid=since-line] >> xpath=ancestor::div[1]"
-      - "[data-testid=timeline-tab]"
-  - id: fleet-data
-    path: /web/systems/hq-training-room-1?tab=telemetry
-    # The training scene lands the training room's worked series on its
-    # members with no outpost (its people counter's count, its control
-    # processor's temperature), and the room rules compute the room's own
-    # from them, so the list holds a value once the server's first calc tick
-    # has run.
-    steps:
-      - action: wait
-        selector: "[data-testid=telemetry-tab] [data-testid^=key-row-]"
-        message: the training room system holds no value of its own
-    alt: "A system's Telemetry tab: every value the system holds itself in one list, each with its kind, name and unit, its current value and when it was last observed; its row menu offers the source and the history, and no alarm."
-    # The since-line ages with the capture, and so does each value's age.
-    mask:
-      - "[data-testid=since-line] >> xpath=ancestor::div[1]"
-      - "[data-testid=telemetry-tab] table"
-  - id: fleet-location
-    path: /web/locations/hq
-    alt: "A campus holding no system of its own: its card with its type, health, since-when and tags, its tabs, and the outline of what is beneath it, counted by systems."
-    # The header's since line ages with the capture (#2423): its box is
-    # declared and pinned, as the blade's is (#2827), so the clock never moves
-    # the baseline and the tag pill after it holds still.
-    mask:
-      - selector: "[data-testid=since-line]"
-        width: 240
-        pin: true
-  # A room holding two systems keeps a view of its own: a brief card per
-  # system. The headquarters' divisible conference room holds its AV system
-  # and the wayfinding sign that shares it (ds55's shares_room_with).
-  - id: fleet-location-systems
-    path: /web/locations/hq-tower-12-01
-    alt: "A room holding two systems, the conference room's AV and the sign that shares it: its card, then a brief card per system with its health, standard and size, each opening that system's view."
-    # Each card's since line ages with the capture. The mask DECLARES its
-    # box (`width`): painted at the since span's top-left, as tall as the span
-    # and 208px wide, whatever the line reads. A mask on the span alone is the
-    # size of its text, and the text moves with the clock (`fmtTime` prints
-    # a short absolute, "Nov 23, 01:56 PM", whose width follows the month name and
-    # the day's digits; the age reads 9s or 17s; the Time component's relative
-    # "4m ago" counts the same way), so the box moved with it (#1081). The card's header row holds still (the grid
-    # track pins its width, and the since line always wraps to its second
-    # line) but also holds the system's name and health, which the baseline
-    # keeps gating. The widest line a capture renders ("since May 28, 12:59 AM
-    # · 59m") is 186px in the console's face; a line wider than 208px fails
-    # the capture by name.
-    mask:
-      - selector: "[data-testid=since-line]"
-        width: 240
-        pin: true
-      - selector: "[data-testid=summary-since]"
-        width: 208
-  # Opened down to one room so the shot shows every rule at once: folded
-  # chains, contents lines, health counts, and a location wearing its system
-  # with the components beneath it.
-  - id: fleet
-    path: /web/explore
-    steps:
-      # The branch office holds one building, and each of its floors one
-      # room, so both chains fold to a row.
-      - action: click
-        selector: "role=button[name='Expand Main in Branch Office 01']"
-      - action: click
-        selector: "role=button[name=/^Expand Huddle( in .*)?$/]"
-    alt: "Explore: the outline of locations, Branch Office 01 and its one building, Main, folded into one row and opened down to Floor 1 / Huddle, the huddle room folded with its floor, which wears its system with the components beneath it; every collapsed location says what it holds and counts its systems by health."
-walkthroughs:
-  - id: find-and-fix-a-location
-  - id: add-a-dependency
 ---
 
 The fleet has one door in the sidebar: **Explore**. It is an outline of every location you
@@ -267,12 +111,6 @@ sit, and only what you hold the create permission for.
 
 Everything on the page is already filtered to [your scope](#scope). Health values here are a
 glance; monitoring lives on the detail views.
-
-:::design[Target design, tracked in #1833 and #1830]
-A **dashboard** owns a chosen part of the fleet: a grid of widgets you drag and resize (#1833), each
-reading through one scoped binding that streams its live tail (#1830). Choosing a scope is the
-dashboard's job, which is why the outline's filter has no location facet.
-:::
 
 ## One view per system
 
@@ -700,3 +538,7 @@ its outpost, never the whole fleet, and stops while the browser tab is hidden.
 The page shows only what you can read. Without system read access you see the location
 tree with no contents; with no fleet access at all you see an empty page, not an error.
 An out-of-scope root is absent.
+
+## Limits today
+
+- **No dashboards.** The fleet page is the one view of your scope; there is no grid of draggable widgets you choose a part of the fleet for. Tracked in [#1833](https://github.com/hyperscaleav/omniglass/issues/1833).

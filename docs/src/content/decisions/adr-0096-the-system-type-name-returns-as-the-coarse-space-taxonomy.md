@@ -25,12 +25,12 @@ summary: "A nested, universally seeded **`system_type`** registry lands beside `
   `standard` is untouched. The two answer different questions and both stay: the **type** is what a
   system **is**, the **standard** is the blueprint it is **built to**.
 - **Decision (the identifier reuse):** `system_type` was the **old column name** for what
-  [ADR-0048](#adr-0048-the-standard-blueprint-and-the-template-fork-seed-model) promoted to
+  [ADR-0048](/architecture/decisions/adr-0048/) promoted to
   `system.standard_id`, and it sat on the docs-lint denylist. A **table** by that name, with a
   `system.system_type_id` pointing at it, is a different object from the retired column, so the reuse
   is safe at the schema level; the collision is in prose, where a reader who greps finds both. The
   denylist entry is therefore **removed**, not exempted, on exactly the precedent
-  [ADR-0085](#adr-0085-the-component_type-registry-returns-as-the-device-class-genus) set for
+  [ADR-0085](/architecture/decisions/adr-0085/) set for
   `component_type`: an entry cannot express "banned, except in its own reintroduced meaning", and
   every sentence teaching the new registry would otherwise need an escape. The retired sense survives
   in ADR-0048's own prose under the standing retirement-marker exemption. One fossil is left in place

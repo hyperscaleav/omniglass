@@ -3,9 +3,6 @@ title: Health
 description: "How health is built: a chain from a component's alarms through the slots it fills to its system and location, decided by a pure function and recorded as transitions at the write that moved it."
 sidebar:
   order: 40
-  badge:
-    text: Partial
-    variant: note
 ---
 
 **Health** is what a system, a location or a component is right now: `healthy`, `incomplete`,
@@ -46,7 +43,7 @@ an alarm on a component
   the worst contribution; a location takes the worst across its subtree.
 
 A component's own health is the only thing that travels from the device that broke to the slot that
-cares ([ADR-0050](/architecture/decisions/#adr-0050-health-is-a-recorded-transition-computed-from-the-alarm-capability-role-chain)).
+cares ([ADR-0050](/architecture/decisions/adr-0050/)).
 A component that fills no slot still records its own health, and moves nothing above it.
 
 ### A component nothing has observed
@@ -64,15 +61,6 @@ component was observed.
 
 This `unknown` is a reading of those reads alone. It never enters the rollup, so an unobserved member
 neither raises nor hides its system's health.
-
-:::design[Unknown in the rollup, tracked in #2608]
-A stale or unmeasured member should show in its system's health. The design adds `unknown` off the
-order, with a reason: **`stale`** (it had a value and lost it, the staleness watchdog on
-[time](/architecture/time/)), **`no-data`** (covered, never reported) and **`uncovered`** (no rule that
-moves health watches it). Every collected component seeds a baseline reachability rule, keeping
-`uncovered` rare. How `unknown` composes upward is still open: a required slot whose only member is
-unmeasured is not `healthy`, and calling its system an outage overstates it.
-:::
 
 ## Impact lives on the slot
 
@@ -101,7 +89,7 @@ healthy  <  incomplete  <  degraded  <  outage
 ```
 
 The order gives "worst" a meaning. `outage`, not `down`: a device is down, a room has an outage
-([ADR-0003](/architecture/decisions/#adr-0003-health-reads-ok-not-up)).
+([ADR-0003](/architecture/decisions/adr-0003/)).
 
 **`incomplete` is a commissioning gap, not a fault.** A slot can be short of its quorum two ways. Its
 assigned hardware can be failing, which is what `impact` describes and what an alarm fires for. Or the
@@ -151,7 +139,7 @@ One instance writes health history it did not derive: a throwaway lab seeded wit
 lands 30 days of past edges (and the alarms that explain them) so it reads like a fleet that had been
 running. Those rows carry `source='devseed'`, go before each owner's own record (never after or
 over it, so the newest row is still the platform's own), and exist on no other instance
-([ADR-2726](/architecture/decisions/#adr-2726-a-throwaway-labs-seed-lands-past-health-and-alarms-labelled-as-seeded)).
+([ADR-2726](/architecture/decisions/adr-2726/)).
 
 Computing health on read would keep no history at all. Computing on read and writing the result through
 is worse: the history looks real but is sampled by whoever opens a page, so a room that broke on Friday
@@ -160,7 +148,7 @@ night and was opened on Monday reads as breaking on Monday.
 ### Health carries its cause
 
 Health is severity plus a structured **cause** (#3102,
-[ADR-2895](/architecture/decisions/#adr-2895-a-parents-outage-explains-its-dependents-alarms-along-every-kind-of-dependency)).
+[ADR-2895](/architecture/decisions/adr-2895/)).
 Each recorded transition gains `cause` and `root_alarm_id`: `impacted` when everything holding the owner at
 its health is a [consequence of an upstream outage](/architecture/alarms-actions/#a-parents-outage-explains-its-dependents-alarms),
 `own` otherwise, and the earliest root alarm it sits under (its id, the component read through it), set on an impacted row and on a mixed one. A healthy row carries neither. The worst-wins order is
@@ -199,9 +187,9 @@ health commit together or not at all:
 | declare or withdraw a slot | a system gains or loses a slot it can be short of |
 | change a slot's quorum or impact | the same staffing crosses a different line |
 | create a system | its opening health starts its history |
-| change the standard a system conforms to | its inherited slot set is swapped, its staffing carried onto the slots that remain ([ADR-0506](/architecture/decisions/#adr-0506-changing-a-systems-standard-carries-its-staffing-onto-the-roles-that-still-exist)) |
+| change the standard a system conforms to | its inherited slot set is swapped, its staffing carried onto the slots that remain |
 | move a system to another location | the contribution moves, so both locations recompute |
-| move a location under another parent | its subtree's contribution moves, so both ancestor chains recompute ([ADR-0092](/architecture/decisions/#adr-0092-a-location-move-recomputes-both-ancestor-chains)) |
+| move a location under another parent | its subtree's contribution moves, so both ancestor chains recompute |
 | delete a system | the location it sat in may have just improved |
 
 The location a system or a location **left** is named explicitly, because a recovery is an edge as real
@@ -229,8 +217,7 @@ both be `415a`, and an order that can tie is no order at all.
 ### A location rolls up from its children
 
 A location's recorded health is the worst of its **direct children's recorded health**: the systems in
-it and the locations under it, one latest row each
-([ADR-1562](/architecture/decisions/#adr-1562-a-location-rolls-up-from-its-childrens-recorded-verdicts)).
+it and the locations under it, one latest row each.
 That equals the worst over its whole subtree, because the rollup is worst-wins and each child location
 already holds the worst of its own. A write pays for the chain it touches, not for the fleet under each
 location. It holds only while every child is current, so a recompute locks its whole chain first, then
@@ -274,7 +261,7 @@ an alarm and never moves health
 
 It also lists `members`: every component bound into the system, with its own health, its open alarms and
 the slot it fills, or `outside_slot`. A member outside every slot is **shown, not rolled up**
-([ADR-2459](/architecture/decisions/#adr-2459-an-alarm-on-a-member-outside-a-slot-is-shown-on-its-system-not-rolled-up)):
+([ADR-2459](/architecture/decisions/adr-2459/)):
 its alarms appear on the system so nothing is hidden, and they move nothing above the component, since
 the slot and its impact are the system's health rule.
 
@@ -286,14 +273,12 @@ component at fault sees its slot impaired with no name in `down`, and the reason
 impaired rather than never installed, and its `hidden` count says how many assigned components the
 reader may not open: a number, never a name or an id, so the console draws those occupants as "N not
 visible to you" rather than as empty (#3021, #3033; the rule a
-location's explanation follows for the systems beneath it,
-[ADR-2487](/architecture/decisions/#adr-2487-a-locations-health-drill-down-names-only-the-systems-its-reader-can-open)).
+location's explanation follows for the systems beneath it).
 
 **A location's explanation** is its health plus every system beneath it with its own health: a map, not
 a duplicated explanation. The map follows the caller's system read scope, so it names exactly the
 systems the caller can list and open, while the health is the same for everyone who may read the
-location, folded over every system beneath it
-([ADR-2487](/architecture/decisions/#adr-2487-a-locations-health-drill-down-names-only-the-systems-its-reader-can-open)). **A component's** is the same envelope with no slots and no systems.
+location, folded over every system beneath it. **A component's** is the same envelope with no slots and no systems.
 
 All three carry the **recorded transitions**, oldest first, one entry per change: the availability
 strip's data and the answer to "since when". The range is `since` and `until` (RFC 3339), defaulting to
@@ -304,41 +289,13 @@ has no start, carries none. `first_recorded_at` says when the owner was first re
 The console renders health as **HealthBadge**, **HealthHistory** and **AlarmsPanel** on the component,
 system and location detail views. Healthy reads green, and a muted green in the outline, so it never
 reads as the grey of an unknown health
-([ADR-0154](/architecture/decisions/#adr-0154-healthy-reads-green-tiered-so-a-calm-fleet-stays-calm)).
+([ADR-0154](/architecture/decisions/adr-0154/)).
 
-## Where health goes next
+## Limits today
 
-:::design[Alarms owned by a system or a location, tracked in #1002]
-An alarm is component-only today. The design gives an alarm the same exclusive-arc owner a sample has,
-so a system-scoped rule reading member data raises a **system-owned** alarm for a fault only the system
-cares about: a display on input 2 is normal for the display and wrong for the room, and the component
-stays generic. A vendor's "offline" from a shared API follows the same discipline: an observed signal to
-write system rules over, never a health of its own. The chain stays acyclic: an alarm that feeds health
-moves its owner's own health, an alarm raised off the `health` state moves nothing, and a calc rule
-reading `health` is refused, so health only rolls up.
-:::
-
-:::design[Service levels, KPIs and the fleet top, tracked in #2607]
-**The `global` owner.** The rollup ends at a top location today. A singleton `global` owner above every
-location carries fleet-wide health and KPIs; the owner gives a reading its level, so one `health` key
-serves every tier.
-
-**SLI, SLO, SLA.** A service level indicator is a derived value over a window of the recorded health:
-availability is the share of the last 30 days a system read `healthy`, exact and cheap over a series of
-edges. The SLO is the target (availability at least 99.9%), a [variable](/architecture/variables/) on
-the entity or its standard. The SLA is meeting it: an event rule fires when the SLI breaches the
-target. Rolling windows serve trends; calendar windows (the billing month, in an IANA zone) serve
-contracts, riding the clock on [time](/architecture/time/).
-
-**KPIs.** A KPI is a derived value registered as canonical and owned at the level it describes. The
-shipped set starts with availability at every level, and adds the AV-native utilization family once
-occupancy and booking signals exist: occupancy against capacity, used against idle minutes, booked
-against unbooked minutes, and ghost meetings (booked, nobody came).
-
-This is the Zabbix service tree done as one model rather than a separate subsystem: the system tree is
-the service tree, health is a recorded sample, the SLI a calc over it and the SLA an alarm. How a parent
-system relates to its subsystems' health is decided with system grouping (#879).
-:::
+- **Stale and unmeasured members.** A stale or never-measured member does not show in its system's health: `unknown` is a reading on the component's own reads and never enters the rollup. Tracked in [#2608](https://github.com/hyperscaleav/omniglass/issues/2608).
+- **Component-owned alarms only.** An alarm is owned by a component, so a rule cannot raise an alarm for a fault only a system or location cares about. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002).
+- **No fleet top, service levels or KPIs.** The rollup ends at a top location. There is no `global` owner, no recorded availability over a window (SLI, SLO, SLA) and no KPI set. Tracked in [#2607](https://github.com/hyperscaleav/omniglass/issues/2607).
 
 Related: [core entities](/architecture/core-entities/#system-slots-what-a-system-needs-filled) for
 slots, quorum and the typed-slot guard; [alarms and actions](/architecture/alarms-actions/) for what

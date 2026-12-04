@@ -1,19 +1,16 @@
 ---
 title: Groups
-description: "How groups are built: user groups as a grant subject today, and the planned entity groups that overlay the cascade and scope access."
+description: "How groups are built: user groups as a grant subject, and what groups do not do yet."
 sidebar:
   order: 21
-  badge:
-    text: Partial
-    variant: note
 ---
 
 import SchemaTable from '../../../components/SchemaTable.astro';
 
 A **group** is a named set of entities that cuts across the structural trees. The tree handles
 configuration by position and kind; a group handles it by attribute or by a hand-picked set ("all AV
-displays"). One primitive is meant to serve two jobs, a [cascade](/architecture/cascade/) overlay and
-an [access](/architecture/identity-access/) scope, which an anonymous predicate cannot.
+displays"). The built group is the user group, a subject of [access](/architecture/identity-access/)
+grants.
 
 ## What is built: user groups
 
@@ -24,41 +21,18 @@ attached to the group reaches its members. It is not yet an access scope, and `s
 refused with a 422.
 
 - A group's name is an ordinary entity name, checked by the [Storage Gateway](/architecture/storage/#the-storage-gateway-and-tiering), the one layer every database read and write passes through, on create and rename
-  ([ADR-0077](/architecture/decisions/#adr-0077-a-group-name-obeys-the-entity-name-rule-tightening-a-pattern-the-code-had-excused)).
+  ([ADR-0077](/architecture/decisions/adr-0077/)).
 - Renaming is the `:rename` custom method, gated by `user_group:rename`; the PATCH body carries no
-  name ([ADR-0076](/architecture/decisions/#adr-0076-a-renameable-human-typed-identifier-stays-in-the-url-and-the-write-returns-the-uuid)).
+  name ([ADR-0076](/architecture/decisions/adr-0076/)).
   Membership and grants key on the group's uuid, so a rename moves nothing.
 - Every route takes the group by name or uuid, and a member by username, machine user name or
-  uuid ([ADR-1133](/architecture/decisions/#adr-1133-every-operator-resource-answers-to-its-name-and-an-endpoint-is-its-component-and-its-name)),
+  uuid,
   resolved only after the all-scope check so a scoped caller learns nothing about which names exist.
 
 <SchemaTable table="user_group" />
 
 <SchemaTable table="user_group_member" />
 
-:::design[Entity groups on the cascade: weights, dynamic membership, and group-as-scope, tracked in #10]
-The general `group` table adds component, system and location kinds, and:
+## Limits today
 
-- **Static or dynamic membership.** An explicit list, or a filter re-evaluated live, so a device
-  leaves the moment it stops matching.
-- **A weight.** A group sits on the cascade's one specificity scale by weight: high above deployment
-  (a must-apply override), low below it. The scale and precedence key are stated once on
-  [cascade](/architecture/cascade/#groups-overlay-the-cascade-placed-by-weight).
-- **Bindings.** Variable, tag and rule bindings, folded with the cascade's per-kind combinators. An
-  entity belongs to a flat set of groups with no second precedence axis, and
-  [the resolve view](/architecture/cascade/#the-resolve-view) names the winner.
-- **No nesting.** A dynamic filter already expresses a union, so groups do not contain groups.
-- **Access scope.** The group is also a visibility and permission scope.
-
-A type (device, room) is a classification attribute, never a tree position: author a dynamic group
-filtered on type and place it by weight.
-
-What it is for:
-
-- **A fleet-wide fix that clears itself.** A dynamic group `model == "Room Kit Pro" && firmware < "11.5"`
-  at high weight slows the poll and suppresses a false alarm, and each codec drops out when it upgrades.
-- **A policy as a floor.** Stricter thresholds on a low-weight "PCI-scope" group, so a lab that needs
-  its own values still wins.
-- **A hand-picked set no filter can name.** Executive briefing rooms in a static group, with the
-  exec-support team granted visibility to that same group.
-:::
+- **User groups only.** Groups collect people and are a grant subject. There is no `group` table for components, systems or locations, so no dynamic membership, weights on the cascade, group bindings, or group-as-scope. Tracked in [#10](https://github.com/hyperscaleav/omniglass/issues/10).

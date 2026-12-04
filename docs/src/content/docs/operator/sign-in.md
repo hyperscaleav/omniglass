@@ -4,14 +4,6 @@ description: "Getting into the console with single sign-on, a password or a bear
 sidebar:
   label: Sign in
   order: 1
-  badge:
-    text: Built
-    variant: success
-screenshots:
-  - id: sign-in
-    path: /web/login
-    auth: false
-    alt: "The console sign-in screen: Sign in with SSO above a username and password, with a bearer-token option below."
 ---
 
 ## Signing in

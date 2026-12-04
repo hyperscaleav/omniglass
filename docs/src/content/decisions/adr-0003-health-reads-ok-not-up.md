@@ -1,7 +1,7 @@
 ---
 title: "Health reads `ok`, not `up`"
 date: 2026-06-27
-status: "Superseded by [ADR-0050](#adr-0050-health-is-a-recorded-transition-computed-from-the-alarm-capability-role-chain)"
+status: "Superseded by [ADR-0050](/architecture/decisions/adr-0050/)"
 summary: "The healthy state is named `ok`, not `up`"
 ---
 
@@ -11,7 +11,7 @@ summary: "The healthy state is named `ok`, not `up`"
   a rollup verdict ("is this system working?") that can be unhealthy while every device is reachable, or
   healthy while a redundant member is down. `ok` names the verdict rather than the ping, so the word does
   not promise something narrower than the model delivers.
-- **Superseded by** [ADR-0050](#adr-0050-health-is-a-recorded-transition-computed-from-the-alarm-capability-role-chain)
+- **Superseded by** [ADR-0050](/architecture/decisions/adr-0050/)
   on the **word only**. The reasoning holds and the built domain still names the verdict rather than the ping;
   it spells the members **`healthy` / `degraded` / `outage`**, because `outage` says what a broken system means
   to the people in the room where `down` says what a device is doing.

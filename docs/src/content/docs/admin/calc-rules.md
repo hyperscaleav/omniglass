@@ -3,12 +3,6 @@ title: Calc rules
 description: "Writing a calc rule: the value it derives on each component or system, the inputs it reads and the aliases its expression uses for them, the expression that folds them into one value, what it writes, previewing it before saving, and reading what it last computed on each owner, from the console, the CLI, or the API."
 sidebar:
   order: 21
-  badge:
-    text: Partial
-    variant: note
-walkthroughs:
-  - id: derive-a-value-with-a-calc-rule
-  - id: fix-an-expression-with-a-quick-fix
 ---
 
 **Catalog, under Actions: Calc rules** (with `rule:read`) is where a value is **derived from others**:
@@ -150,6 +144,6 @@ The value moves as samples arrive and again as old ones leave the window, with n
 a window left empty writes nothing and the rule's state names the input missing. Windows are for
 component rules ([how they read](/architecture/calculations/#windowed-inputs)).
 
-:::design[The console form does not show a window yet, tracked in #1143]
-Until it does, write a windowed input from the CLI or the API, as above.
-:::
+## Limits today
+
+- **Windowed inputs are written outside the console.** The console form does not show a window, so a windowed input is written from the CLI or the API. Tracked in [#1143](https://github.com/hyperscaleav/omniglass/issues/1143).

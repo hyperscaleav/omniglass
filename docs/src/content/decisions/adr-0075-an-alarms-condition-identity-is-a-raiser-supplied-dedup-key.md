@@ -1,11 +1,11 @@
 ---
 title: "An alarm's condition identity is a raiser-supplied dedup key"
 date: 2026-08-01
-status: "Accepted"
+status: "Folded into [Workers](/architecture/workers/)"
 summary: "alarm gains dedup_key and the one-open-per-condition partial unique index; RaiseAlarm becomes a guarded conditional insert"
 ---
 
-- **Date:** 2026-08-01 | **Status:** Accepted | **Pages:** [workers](/architecture/workers/), [alarms and actions](/architecture/alarms-actions/)
+- **Date:** 2026-08-01 | **Status:** Folded into [Workers](/architecture/workers/) | **Pages:** [workers](/architecture/workers/), [alarms and actions](/architecture/alarms-actions/)
 - **Decision:** `alarm` gains a **`dedup_key`** column (the condition identity; it defaults to the message when the
   raiser supplies none) and the partial unique index `alarm_open_condition_key` on `(component_id, dedup_key)
   WHERE cleared_at IS NULL`, so **one open alarm per condition per component** is a database fact. `RaiseAlarm` is

@@ -1,12 +1,12 @@
 ---
 title: "A fire-and-forget command settles on its report"
 date: 2026-11-10
-status: Accepted
+status: "Folded into [Commands](/architecture/commands/)"
 summary: "A command with no value to settle (fire-and-forget, `reboot`) is issued `issued` like every other command rather than `settled` at its issue. Its node's execution report decides it in the report's transaction (settled when the node carried it out, failed with the masked error when the execution failed, both by `reply`); a binding that cannot render fails it at once; and with no report inside the ten minute delivery window the sweep times it out by `window`, with a reason naming where it stopped. A terminal command is never delivered, and both sides of a failed command pull log at Warn. Amends ADR-1155 point 5"
 refs: [1630, 1155, 1675]
 ---
 
-- **Date:** 2026-11-10 | **Status:** Accepted | **Pages:** [commands](/architecture/commands/)
+- **Date:** 2026-11-10 | **Status:** Folded into [Commands](/architecture/commands/) | **Pages:** [commands](/architecture/commands/)
 - **Decision:** (#1630.)
   1. **Every command is issued `issued`.** `IssueCommand` no longer inserts a fire-and-forget
      command `settled` by its issue; `settled_at`, `settled_by` and `reason` start null for every
@@ -41,7 +41,7 @@ refs: [1630, 1155, 1675]
      failing and once at Info when a pull succeeds again, so a down server writes two lines rather
      than one each heartbeat, and logs each report it cannot marshal or publish.
 - **Divergences and follow-ups:** amends
-  [ADR-1155](#adr-1155-a-command-is-read-whole-its-evidence-kept-and-masked-and-an-issue-may-wait)
+  [ADR-1155](/architecture/decisions/adr-1155/)
   point 5, which said a fire-and-forget command, settled by its issue, writes no second event, and
   point 4's `issue` value of `settled_by`. The console's phase hint and arc still word a delivered
   fire-and-forget command as awaiting an observation; that is filed as its own UI slice, #1711. Counting

@@ -15,7 +15,7 @@ You judge the path from the persona's intent to the mission's `done`.
   record whether the product explains and offers a way out.
 - **Empty and edge states:** what a first-time or scoped persona sees where data is absent.
 - **Teaching:** Omniglass is also a learning tool
-  (`docs/src/content/docs/contributing/learning-tool.md`): a surface that operates a concept
+  (`.claude/skills/contribute/references/learning-tool.md`): a surface that operates a concept
   without explaining it is a suggestion, low unless it blocked the goal.
 - Each finding names the step, the expectation and what happened.
 

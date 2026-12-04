@@ -164,7 +164,7 @@ func TestNoNpmForWeb(t *testing.T) {
 		}
 		files = append(files, m...)
 	}
-	// Every docs page; the build log and the decisions are history and keep
+	// Every docs page; the decisions are history and keep
 	// what was true when they were written.
 	err := filepath.WalkDir("../docs/src/content/docs", func(p string, d os.DirEntry, err error) error {
 		if err != nil {

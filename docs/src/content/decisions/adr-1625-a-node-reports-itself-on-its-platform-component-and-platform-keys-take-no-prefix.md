@@ -9,7 +9,7 @@ refs: [1625, 1094, 161, 1641, 1634, 1626, 1627, 1628, 1659]
 - **Date:** 2026-11-09 | **Status:** Accepted | **Pages:** [collection](/architecture/collection/), [nodes](/architecture/nodes/), [metrics and properties](/architecture/properties/), [glossary](/reference/glossary/), [storage](/architecture/storage/)
 - **Decision:**
   1. **Platform keys take no prefix.** #1094's ruling, amending
-     [ADR-0161](#adr-0161-every-key-has-one-writer-class-held-at-the-storage-gateway) point 6: a
+     [ADR-0161](/architecture/decisions/adr-0161/) point 6: a
      platform key is reserved by its declaration in the `platform` map in `internal/writerclass`, as
      `health` is, and the collision point 6 names needs operator data that, before the first external
      deployment, does not exist. The node-self keys are a declared subset of that map
@@ -40,7 +40,7 @@ refs: [1625, 1094, 161, 1641, 1634, 1626, 1627, 1628, 1659]
      for is measured from the tick's start. A dropped tick is a gap between ticker fires above 1.5
      heartbeats. `tick-duration` and `tick-overrun-count` describe the serial loop and #1634 redefines
      them. Amended when this met the dispatcher
-     ([ADR-1634](/architecture/decisions/#adr-1634-each-poll-and-probe-runs-on-its-own-interval-from-a-dispatcher-of-its-own)):
+     ([ADR-1634](/architecture/decisions/adr-1634/)):
      the figures come from the dispatcher's heartbeat window. `tick-duration` is its longest pass,
      `tick-overrun-count` the dues that met their run in flight, `schedule-skip-count` every due it
      passed over, `schedule-lateness` its latest dispatch, and `schedule-gap-excess` the worst gap

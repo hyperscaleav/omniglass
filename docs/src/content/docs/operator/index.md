@@ -83,4 +83,4 @@ profile](/operator/sign-in/#your-profile) shows the roles you hold and the permi
 The model behind both layers is [identity and access](/architecture/identity-access/).
 
 How the console is built is the [UI architecture](/architecture/ui/); how to add to it is the
-[design system](/contributing/design-system/).
+[design system](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/assess-ui/references/design-system.md).

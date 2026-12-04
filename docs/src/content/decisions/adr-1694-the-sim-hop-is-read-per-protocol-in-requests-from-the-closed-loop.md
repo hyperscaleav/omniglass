@@ -1,12 +1,12 @@
 ---
 title: "The sim hop is read per protocol, in requests, from the closed loop"
 date: 2026-11-10
-status: "Accepted"
+status: "Folded into [Measuring a scale lab](/developer/lab-measuring/)"
 summary: "Accepted: `lab measure` reads the delivery table's sim hop from the closed loop's marks, one row per protocol the nodes tally, counted in requests rather than per kind in items. In is every request the simulators settled on tallied traffic, out the replies that reached the node; a refusal or error that came back is returned, and the loss splits into withheld, dropped and not-returned. End to end composes one loss pooled over every protocol into each kind. Rendering the batch-count gaps `published-not-landed` and `spool-dropped` as ratios is deferred to #1738."
 refs: [1694, 1641, 1639, 1623, 1692, 1693, 1738]
 ---
 
-- **Date:** 2026-11-10 | **Status:** Accepted | **Pages:** [lab guide](/developer/lab/#reading-the-delivery-table), [messaging](/architecture/messaging/#accounting-every-item-the-loss-ratio)
+- **Date:** 2026-11-10 | **Status:** Folded into [Measuring a scale lab](/developer/lab-measuring/) | **Pages:** [lab guide](/developer/lab-measuring/#reading-the-delivery-table), [messaging](/architecture/messaging/#accounting-every-item-the-loss-ratio)
 - **Decision:** (#1694, under #1623.)
   1. **Per protocol, in requests.** The issue asked for a sim row per kind, items the endpoints
      answered against items the node collected. A simulator answers requests and cannot know which
@@ -16,7 +16,7 @@ refs: [1694, 1641, 1639, 1623, 1692, 1693, 1738]
      settled between the start mark's second simulator read and the end mark's first, less the
      traffic the node does not tally; lost is what did not come back, less what is still in flight at
      the node's end read. A node that restarted adds nothing to the summed rows, as it reads no gaps
-     ([ADR-1639](/architecture/decisions/#adr-1639-the-scale-lab-closes-the-loop-from-a-pull-only-bracketed-snapshot-of-each-endpoint)),
+     ([ADR-1639](/architecture/decisions/adr-1639/)),
      and the table names it (`sim not counted`) so a row never passes for every node's.
   3. **A refusal or error that came back is returned.** The device said no and the task reports it;
      the hop carried the reply. Loss is a reply that never reached the node, by cause: `withheld`,

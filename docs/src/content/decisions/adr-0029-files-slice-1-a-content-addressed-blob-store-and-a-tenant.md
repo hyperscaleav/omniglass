@@ -11,13 +11,13 @@ summary: "Files slice 1: a content-addressed `blob` store primitive (pgblobs) an
   of the bytes, dedup via `on conflict do nothing`, integrity-verified on read), and a **`file`** handle,
   searchable metadata (name, content_type, size, sha256, sensitive) that points at a blob by hash, with CRUD
   over the API, the generated CLI, and the typed client, plus the Files directory (under Values; see the
-  [ADR-0026 update](#adr-0026-console-nav-ia-estate-values-get-their-own-top-level-group-the-settings-group-becomes-admin)). Four calls
+  [ADR-0026 update](/architecture/decisions/adr-0026/)). Four calls
   shape it. **(1) No placement arc on a file.** A file is tenant-wide, not on the exclusive arc a secret sits on,
   because a file relates **1:many** (to entities and types) rather than 1:1; that locality is a future
   many-to-many **attachment**, not an owner column, so the gateway injects no ABAC tree scope on a file query.
   (This reverses an in-design proposal to give `file` a secret-style owner scope.) **(2) Sensitivity reuses the
   secret mechanism, binary, defaulting off.** A per-file `sensitive` flag reuses
-  [ADR-0025](#adr-0025-secret-is-a-sensitive-resource-a-per-secret-admin_sensitive-flag-flips-a-secret-to-the-admin-tier)'s
+  [ADR-0025](/architecture/decisions/adr-0025/)'s
   `:admin`-tier rule (hidden from a lister without the tier, a non-disclosing 404 to a reader without it,
   admin-only to create), but defaults **false** (a file is shared unless marked, where a secret defaults sensitive
   because it is a credential), and `file` is **not** added to the sensitive-resource set, so the viewer floor
@@ -28,7 +28,7 @@ summary: "Files slice 1: a content-addressed `blob` store primitive (pgblobs) an
   `collection.failed` raw, an attach event, none of which exist yet) stays a later slice; today a `file` is the only
   referencer, so the synchronous check is complete. **(4) One backend, base64-in-JSON on the wire.** Only the pgblobs backend ships (S3 and disk
   behind the same seam later); upload and download carry the bytes **base64 in JSON**, reusing the avatar precedent
-  ([ADR-0018](#adr-0018-the-avatar-read-endpoint-is-json-not-raw-image-bytes)) so the whole surface stays under the
+  ([ADR-0018](/architecture/decisions/adr-0018/)) so the whole surface stays under the
   Huma authz middleware and generates a uniform client and CLI. content_type lives on the **file**, not the blob:
   content-addressing is about the bytes, so identical bytes are one blob regardless of declared type.
 - **Context:** [files.md](/architecture/files/) specified the two-layer model (handle plus content-addressed blob)

@@ -73,7 +73,7 @@ summary: "Placement (parent, location) leaves the component/system/location PATC
   reason rename earned its own act: a placement change is an authorization act, not a label edit, so
   it deserves its own grant and its own audit trail entry rather than riding along with whatever else
   a PATCH happened to touch.
-- **Amended by [ADR-0092](#adr-0092-a-location-move-recomputes-both-ancestor-chains):** the
+- **Amended by [ADR-0092](/architecture/decisions/adr-0092/):** the
   known-and-tracked second gap this entry records (a location move leaving both ancestor chains'
   recorded verdicts stale, [#642](https://github.com/hyperscaleav/omniglass/issues/642)) is closed.
   The ruling is unchanged in principle and gains a second member of the same exception class it
