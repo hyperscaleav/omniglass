@@ -22,7 +22,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { scanDirectives } from './lib/embed-scan.mjs';
+import { scanDirectives, scanStills } from './lib/embed-scan.mjs';
 import { contentRoot, walkPages } from './lib/frontmatter-ids.mjs';
 import { declaredRecipeIds } from '../src/plugins/shot-recipes.mjs';
 
@@ -46,6 +46,21 @@ for (const path of walkPages()) {
       }
     }
   }
+  for (const { line, id, step } of scanStills(lines)) {
+    const at = `${page}:${line}: ::walkthrough-still{#${id ?? ''}${step ? ` step=${step}` : ''}}`;
+    if (!id) failures.push(`${page}:${line}: ::walkthrough-still has no id (write ::walkthrough-still{#some-id step=1})`);
+    else if (!declared.walkthrough.has(id)) {
+      failures.push(`${at} has no matching entry in this page's walkthroughs sidecar (docs/src/content/shots/)`);
+    } else if (step === null) {
+      failures.push(`${at} needs a step number (write ::walkthrough-still{#${id} step=1})`);
+    } else {
+      const manifestPath = join(publicDir, 'walkthroughs', id, 'walkthrough.json');
+      if (existsSync(manifestPath)) {
+        const steps = JSON.parse(readFileSync(manifestPath, 'utf8')).steps ?? [];
+        if (!steps.some((s) => s.n === step)) failures.push(`${at}: walkthrough ${id} has no step ${step}; its steps are 1 to ${steps.length}`);
+      }
+    }
+  }
   for (const id of declared.walkthrough) {
     if (!existsSync(join(publicDir, 'walkthroughs', id, 'walkthrough.json'))) {
       failures.push(
@@ -58,7 +73,7 @@ for (const path of walkPages()) {
 
 if (failures.length > 0) {
   console.error(
-    `${failures.length} unresolved embed(s); each ::screenshot{#id} and ::walkthrough{#id} needs an entry in its own page's sidecar, and a walkthrough its copied manifest`,
+    `${failures.length} unresolved embed(s); each ::screenshot{#id}, ::walkthrough{#id} and ::walkthrough-still{#id step=N} needs an entry in its own page's sidecar, and a walkthrough its copied manifest (holding that step)`,
   );
   for (const f of failures) console.error('  ' + f);
   process.exit(1);

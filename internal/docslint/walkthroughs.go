@@ -15,12 +15,14 @@ import (
 // in its sidecar (docs/src/content/shots/<page path>.yaml, a top-level
 // `walkthroughs` list; a page's frontmatter carries none, see scanBuiltOnly) and
 // embeds each with `::walkthrough{#id}`, the way it declares and embeds
-// screenshots. Four things must hold, all
+// screenshots, or shows one step of it inline with
+// `::walkthrough-still{#id step=N}` (a guide's numbered step); either use counts.
+// Four things must hold, all
 // deterministic, so they run in `go test` rather than waiting for a recording:
 //
 //   - a declared id has its script, web/e2e/walkthroughs/<id>.yaml;
-//   - a declared id is embedded by a directive on its own page, and a directive
-//     names a declared id (docs/scripts/check-embeds.mjs gates the latter at
+//   - a declared id is embedded by a directive (the full embed or a still) on
+//     its own page, and a directive names a declared id (docs/scripts/check-embeds.mjs gates the latter at
 //     build time too; here it is checked with the rest);
 //   - a declared id has its copied assets under docs/public/walkthroughs/<id>/,
 //     written by `make docs-walkthroughs`: the manifest, carrying the budget
@@ -146,6 +148,7 @@ func scanWalkthroughPage(content, sidecar string, scripts map[string]bool) ([]st
 		return nil, findings
 	}
 	directives := directiveLines(content, "walkthrough")
+	stills := directiveLines(content, "walkthrough-still")
 	isDeclared := map[string]bool{}
 	for _, id := range declared {
 		isDeclared[id] = true
@@ -153,21 +156,28 @@ func scanWalkthroughPage(content, sidecar string, scripts map[string]bool) ([]st
 			findings = append(findings, Finding{Line: 1, Text: "walkthrough \"" + id + "\" is declared but " +
 				filepath.ToSlash(filepath.Join(walkthroughScriptDir, id+".yaml")) + " does not exist"})
 		}
-		if _, ok := directives[id]; !ok {
-			findings = append(findings, Finding{Line: 1, Text: "walkthrough \"" + id + "\" is declared but the page has no ::walkthrough{#" + id + "} to embed it"})
+		_, embedded := directives[id]
+		_, shown := stills[id]
+		if !embedded && !shown {
+			findings = append(findings, Finding{Line: 1, Text: "walkthrough \"" + id + "\" is declared but the page has no ::walkthrough{#" + id + "} or ::walkthrough-still{#" + id + " step=N} to embed it"})
 		}
 	}
-	ids := make([]string, 0, len(directives))
-	for id := range directives {
-		ids = append(ids, id)
-	}
-	sort.Slice(ids, func(a, b int) bool { return directives[ids[a]] < directives[ids[b]] })
-	for _, id := range ids {
-		switch {
-		case id == "":
-			findings = append(findings, Finding{Line: directives[id], Text: "::walkthrough has no id (write ::walkthrough{#some-id})"})
-		case !isDeclared[id]:
-			findings = append(findings, Finding{Line: directives[id], Text: "::walkthrough{#" + id + "} has no walkthroughs entry in this page's sidecar"})
+	for _, d := range []struct {
+		name  string
+		lines map[string]int
+	}{{"walkthrough", directives}, {"walkthrough-still", stills}} {
+		ids := make([]string, 0, len(d.lines))
+		for id := range d.lines {
+			ids = append(ids, id)
+		}
+		sort.Slice(ids, func(a, b int) bool { return d.lines[ids[a]] < d.lines[ids[b]] })
+		for _, id := range ids {
+			switch {
+			case id == "":
+				findings = append(findings, Finding{Line: d.lines[id], Text: "::" + d.name + " has no id (write ::" + d.name + "{#some-id})"})
+			case !isDeclared[id]:
+				findings = append(findings, Finding{Line: d.lines[id], Text: "::" + d.name + "{#" + id + "} has no walkthroughs entry in this page's sidecar"})
+			}
 		}
 	}
 	return declared, findings

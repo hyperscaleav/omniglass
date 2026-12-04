@@ -17,6 +17,30 @@ const codeFence = /^\s*(`{3,}|~{3,})/;
  * @returns {{ line: number, id: string | null }[]}
  */
 export function scanDirectives(lines, name) {
+  return scanLeaves(lines, name).map(({ line, id }) => ({ line, id }));
+}
+
+/**
+ * Every `::walkthrough-still{#id step=N}` in the page, with its 1-indexed line,
+ * its id and its step (null when either is missing or the step is not a
+ * positive whole number), read by the same rule as scanDirectives.
+ * @param {string[]} lines the page's lines
+ * @returns {{ line: number, id: string | null, step: number | null }[]}
+ */
+export function scanStills(lines) {
+  return scanLeaves(lines, 'walkthrough-still').map(({ line, id, attrs }) => {
+    const step = /(?:^|\s)step=(?:"([^"]*)"|'([^']*)'|(\S+))/.exec(attrs);
+    const raw = step ? (step[1] ?? step[2] ?? step[3]) : '';
+    return { line, id, step: /^[1-9][0-9]*$/.test(raw) ? Number(raw) : null };
+  });
+}
+
+/**
+ * @param {string[]} lines
+ * @param {string} name
+ * @returns {{ line: number, id: string | null, attrs: string }[]}
+ */
+function scanLeaves(lines, name) {
   const leaf = new RegExp(`^\\s*::${name}(?:\\{([^}]*)\\})?\\s*$`);
   const out = [];
   let i = 0;
@@ -68,7 +92,7 @@ export function scanDirectives(lines, name) {
     const m = leaf.exec(kept.replace(/`[^`]*`/g, ''));
     if (!m) continue;
     const id = /(?:^|\s)#([A-Za-z0-9_-]+)/.exec(m[1] ?? '');
-    out.push({ line: i + 1, id: id ? id[1] : null });
+    out.push({ line: i + 1, id: id ? id[1] : null, attrs: m[1] ?? '' });
   }
   return out;
 }

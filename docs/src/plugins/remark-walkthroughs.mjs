@@ -20,23 +20,34 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { frontmatterDirective } from './frontmatter-directive.mjs';
-import { renderWalkthrough, videoName } from './walkthrough-embed.mjs';
+import { renderWalkthrough, renderWalkthroughStill, stillStep, videoName } from './walkthrough-embed.mjs';
 
+// The copied manifest a directive renders from, or a fail naming the make
+// target that writes it. `directive` is the source text the message quotes.
+function readManifest(publicDir, spec, directive, file, node) {
+  const dir = join(publicDir, 'walkthroughs', spec.id);
+  const manifestPath = join(dir, 'walkthrough.json');
+  if (!existsSync(manifestPath)) {
+    file.fail(
+      `${directive} has no ${manifestPath}; record it (make walkthroughs ID=${spec.id}) and copy it (make docs-walkthroughs)`,
+      node,
+    );
+  }
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  if (manifest.id !== spec.id) {
+    file.fail(`${manifestPath} is walkthrough "${manifest.id}", not "${spec.id}"; re-run make docs-walkthroughs`, node);
+  }
+  return { dir, manifest };
+}
+
+// Both walkthrough directives resolve against the page's `walkthroughs`
+// sidecar: `::walkthrough{#id}` embeds the whole recording, and
+// `::walkthrough-still{#id step=N}` one step's still inline (a guide's numbered
+// step). A page may use either or both for a declared walkthrough.
 /** @param {{ publicDir: string }} opts the docs site's public/ directory */
 export function remarkWalkthroughs({ publicDir }) {
-  return frontmatterDirective('walkthrough', 'walkthroughs', (spec, file, node) => {
-    const dir = join(publicDir, 'walkthroughs', spec.id);
-    const manifestPath = join(dir, 'walkthrough.json');
-    if (!existsSync(manifestPath)) {
-      file.fail(
-        `::walkthrough{#${spec.id}} has no ${manifestPath}; record it (make walkthroughs ID=${spec.id}) and copy it (make docs-walkthroughs)`,
-        node,
-      );
-    }
-    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-    if (manifest.id !== spec.id) {
-      file.fail(`${manifestPath} is walkthrough "${manifest.id}", not "${spec.id}"; re-run make docs-walkthroughs`, node);
-    }
+  const embed = frontmatterDirective('walkthrough', 'walkthroughs', (spec, file, node) => {
+    const { dir, manifest } = readManifest(publicDir, spec, `::walkthrough{#${spec.id}}`, file, node);
     if (!existsSync(join(dir, videoName(spec.id)))) {
       file.fail(
         `::walkthrough{#${spec.id}} has no ${join(dir, videoName(spec.id))}; re-run make docs-walkthroughs (it copies the video with the stills)`,
@@ -45,4 +56,22 @@ export function remarkWalkthroughs({ publicDir }) {
     }
     return renderWalkthrough(manifest);
   });
+  const still = frontmatterDirective('walkthrough-still', 'walkthroughs', (spec, file, node) => {
+    const raw = node.attributes?.step;
+    const directive = `::walkthrough-still{#${spec.id} step=${raw ?? ''}}`;
+    const n = stillStep(raw);
+    if (n === null) {
+      file.fail(`${directive} needs a step number, e.g. ::walkthrough-still{#${spec.id} step=1}`, node);
+    }
+    const { manifest } = readManifest(publicDir, spec, directive, file, node);
+    try {
+      return renderWalkthroughStill(manifest, n);
+    } catch (e) {
+      file.fail(`${directive}: ${e instanceof Error ? e.message : e}`, node);
+    }
+  });
+  return (tree, file) => {
+    embed(tree, file);
+    still(tree, file);
+  };
 }

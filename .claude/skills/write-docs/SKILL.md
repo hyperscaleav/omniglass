@@ -148,6 +148,8 @@ Keeps:
   `description` is one plain sentence of at most 25 words.
 - Every `::screenshot{#id}` and `::walkthrough{#id}` directive, placed where the text discusses that
   screen. Their recipes live in the page's sidecar under `docs/src/content/shots/`.
+- A guide's numbered steps each take a per-step still from one recorded walkthrough, with
+  `::walkthrough-still{#id step=N}` indented under the step.
 - Generated components (`<SeededSet>`, `<DriverCost>` and the rest) and their imports: they render
   facts from code, so let them carry the detail instead of restating it.
 - D2 diagrams, verbatim and in order: their SVGs are pre-rendered by position. Editing one means

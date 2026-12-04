@@ -7,7 +7,10 @@
 //     asset, played with controls, never optional; and
 //   - every embed is what the shipped manifest renders now (compared in
 //     canonical form, since Astro's serializer rewrites the same markup:
-//     canonicalEmbed).
+//     canonicalEmbed); and
+//   - every still embed (`::walkthrough-still{#id step=N}`, one step inline) is
+//     what the shipped manifest renders for that step now, the same way. A
+//     still needs no video: a page may show stills without the full embed.
 //
 // Astro caches each rendered page keyed on the page's own content; it does not
 // know the embed depends on walkthrough.json. So a re-copied walkthrough (new
@@ -18,7 +21,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BASE, canonicalEmbed, findEmbeds, renderWalkthrough, videoName } from '../src/plugins/walkthrough-embed.mjs';
+import { BASE, canonicalEmbed, findEmbeds, renderWalkthrough, stillProblems, videoName } from '../src/plugins/walkthrough-embed.mjs';
 
 const dist = fileURLToPath(new URL('../dist', import.meta.url));
 const ref = /(?:src|srcset|href|poster)="(\/walkthroughs\/[^"]+)"/g;
@@ -34,6 +37,7 @@ function* html(dir) {
 const problems = [];
 let refs = 0;
 let embeds = 0;
+let stills = 0;
 for (const page of html(dist)) {
   const text = readFileSync(page, 'utf8');
   const where = relative(dist, page);
@@ -57,6 +61,9 @@ for (const page of html(dist)) {
     }
     if (canonicalEmbed(built) !== canonicalEmbed(want)) problems.push(`${where}: walkthrough "${id}" is not what its shipped manifest renders (a stale cached render)`);
   }
+  const found = stillProblems(text, (id) => JSON.parse(readFileSync(join(dist, BASE, id, 'walkthrough.json'), 'utf8')));
+  stills += found.count;
+  for (const p of found.problems) problems.push(`${where}: ${p}`);
 }
 
 if (problems.length) {
@@ -64,4 +71,4 @@ if (problems.length) {
   for (const p of [...new Set(problems)]) console.error('  ' + p);
   process.exit(1);
 }
-console.log(`check-walkthrough-embeds: OK (${embeds} embeds match their manifests, ${refs} walkthrough references all shipped)`);
+console.log(`check-walkthrough-embeds: OK (${embeds} embeds and ${stills} stills match their manifests, ${refs} walkthrough references all shipped)`);

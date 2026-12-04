@@ -388,6 +388,15 @@ and stills come from the recording, copied into `docs/public/walkthroughs/<id>/`
 the embed plays the video with controls. Writing,
 recording, reviewing and embedding one is [demos](../../ship-slice/references/demos.md#embed-a-walkthrough-in-the-docs).
 
+A guide's numbered steps can each show their screen from one recording: write
+`::walkthrough-still{#id step=N}` under a step, indented to stay inside its list item, and it
+renders that step's still with the step's caption as its alt text and a short caption beneath. It
+reads the same sidecar entry and copied manifest as the full embed, so a page may use stills alone,
+with no `::walkthrough{#id}`; a walkthrough used only through stills still counts as embedded. A
+missing manifest, an undeclared id, or a step the recording does not hold fails the build, and the
+post-build check holds each built still to its manifest as it holds a full embed. Write the script
+so its steps line up with the page's, or map each page step to the recording step that shows it.
+
 ## Where committed images live
 
 A committed image (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`) belongs in one of a short list of

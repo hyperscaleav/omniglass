@@ -93,6 +93,78 @@ export function renderWalkthrough(m) {
   );
 }
 
+// One step of a walkthrough, inline (`::walkthrough-still{#id step=N}`): that
+// step's still, its caption as the image's alt text and as a short caption under
+// it. A guide's numbered steps each take one, so a reader sees the screen the
+// step describes beside its words. It renders from the same manifest as the full
+// embed, so a re-recorded walkthrough re-captions its stills too. A step the
+// manifest does not hold is refused, naming the steps it does.
+/** @param {Manifest} m @param {number} n @returns {string} */
+export function renderWalkthroughStill(m, n) {
+  walkthroughAssets(m); // validates the id, step numbers and still names before any reaches the HTML
+  const step = m.steps.find((s) => s.n === n);
+  if (!step) {
+    throw new Error(
+      `walkthrough ${m.id} has no step ${n}; its steps are 1 to ${m.steps.length}`,
+    );
+  }
+  const caption = esc(step.caption);
+  return (
+    `<figure class="walkthrough-still" data-walkthrough-still="${m.id}" data-step="${n}">` +
+    `<img src="${BASE}/${m.id}/${step.still}" alt="${caption}" loading="lazy" />` +
+    `<figcaption>${caption}</figcaption>` +
+    `</figure>`
+  );
+}
+
+// A still directive's step attribute as a step number, or null when it is
+// missing or not a positive whole number (the directive needs `step=N`).
+/** @param {unknown} raw @returns {number | null} */
+export function stillStep(raw) {
+  if (typeof raw !== 'string' || !/^[1-9][0-9]*$/.test(raw.trim())) return null;
+  return Number(raw.trim());
+}
+
+// Every still embed in a built page, verbatim, by id and step.
+/** @param {string} html @returns {{ id: string, step: number, html: string }[]} */
+export function findStills(html) {
+  const out = [];
+  const open = /<figure class="walkthrough-still" data-walkthrough-still="([^"]*)" data-step="([^"]*)">/g;
+  for (const m of html.matchAll(open)) {
+    const end = html.indexOf('</figure>', m.index);
+    if (end < 0) continue;
+    out.push({ id: m[1], step: Number(m[2]), html: html.slice(m.index, end + '</figure>'.length) });
+  }
+  return out;
+}
+
+// The post-build check of a built page's still embeds
+// (scripts/check-walkthrough-embeds.mjs): each must be what the shipped
+// manifest renders for its step now, compared in canonical form. `manifestFor`
+// reads a walkthrough's shipped manifest by id (and throws when it cannot).
+/**
+ * @param {string} html a built page
+ * @param {(id: string) => Manifest} manifestFor
+ * @returns {{ count: number, problems: string[] }}
+ */
+export function stillProblems(html, manifestFor) {
+  const problems = [];
+  const stills = findStills(html);
+  for (const { id, step, html: built } of stills) {
+    let want;
+    try {
+      want = renderWalkthroughStill(manifestFor(id), step);
+    } catch (e) {
+      problems.push(`still ${step} of walkthrough "${id}" cannot be re-rendered from the shipped manifest: ${e instanceof Error ? e.message : e}`);
+      continue;
+    }
+    if (canonicalEmbed(built) !== canonicalEmbed(want)) {
+      problems.push(`still ${step} of walkthrough "${id}" is not what its shipped manifest renders (a stale cached render)`);
+    }
+  }
+  return { count: stills.length, problems };
+}
+
 // Every embed in a built page, verbatim, by id. The embed holds no nested
 // figure, so each runs from its opening tag to the first </figure> after it.
 /** @param {string} html @returns {{ id: string, html: string }[]} */

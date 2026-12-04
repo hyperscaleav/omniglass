@@ -31,6 +31,11 @@ func TestScanWalkthroughPage(t *testing.T) {
 		{"quoted in an inline span", page("", "write `::walkthrough{#sample-simulation}` to embed"), nil},
 		{"quoted in a code block", page("", "```markdown\n::walkthrough{#sample-simulation}\n```"), nil},
 		{"embedded only inside a code block", page("walkthroughs:\n  - id: sample-simulation\n", "```markdown\n::walkthrough{#sample-simulation}\n```"), []string{"no ::walkthrough{#sample-simulation}"}},
+		{"used only through stills", page("walkthroughs:\n  - id: sample-simulation\n", "1. Do it.\n\n   ::walkthrough-still{#sample-simulation step=1}"), nil},
+		{"embedded and shown as a still", page("walkthroughs:\n  - id: sample-simulation\n", "::walkthrough{#sample-simulation}\n\n::walkthrough-still{#sample-simulation step=2}"), nil},
+		{"a still never declared", page("", "::walkthrough-still{#sample-simulation step=1}"), []string{"::walkthrough-still{#sample-simulation} has no walkthroughs entry"}},
+		{"a still with no id", page("", "::walkthrough-still{step=1}"), []string{"::walkthrough-still has no id"}},
+		{"a still quoted in code is not a use", page("walkthroughs:\n  - id: sample-simulation\n", "`::walkthrough-still{#sample-simulation step=1}`"), []string{"or ::walkthrough-still{#sample-simulation step=N}"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -189,7 +194,7 @@ func TestScanWalkthroughVideo(t *testing.T) {
 // directive alone on its line, with or without attributes; never a text
 // directive, a container, or a quote in code or an HTML comment.
 func TestDirectiveLines(t *testing.T) {
-	for _, name := range []string{"walkthrough", "screenshot"} {
+	for _, name := range []string{"walkthrough", "walkthrough-still", "screenshot"} {
 		cases := []struct {
 			body string
 			want map[string]int // id to line (frontmatter is 3 lines, body starts at 4)
@@ -218,6 +223,18 @@ func TestDirectiveLines(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// TestDirectiveLinesStillApart pins that the full embed and the inline still
+// are told apart: neither name reads the other's directive.
+func TestDirectiveLinesStillApart(t *testing.T) {
+	page := "---\nt: x\n---\n::walkthrough-still{#a step=1}\n::walkthrough{#b}\n"
+	if got := directiveLines(page, "walkthrough"); len(got) != 1 || got["b"] != 5 {
+		t.Errorf("directiveLines(walkthrough) = %v, want only b at line 5", got)
+	}
+	if got := directiveLines(page, "walkthrough-still"); len(got) != 1 || got["a"] != 4 {
+		t.Errorf("directiveLines(walkthrough-still) = %v, want only a at line 4", got)
 	}
 }
 
