@@ -428,10 +428,9 @@ var retiredIdentifiers = []BannedTerm{
 // vocabularyAllowedFiles lists files (relative to DocsRoot) exempt from the
 // banned-vocabulary lint: historical records where a retired term was true at
 // the time it was written, and generated files whose fix belongs in the
-// generator's source. The log pages' entries are their own files now (#1095);
-// vocabularyAllowed exempts those too.
+// generator's source. The decision log's entries are their own files (#1095,
+// #3118); vocabularyAllowed exempts those too.
 var vocabularyAllowedFiles = map[string]bool{
-	filepath.Join("architecture", "decisions.md"): true,
 	filepath.Join("reference", "cli", "index.md"): true,
 	// Generated from internal/vocab, whose Formerly column names each retired word.
 	filepath.Join("reference", "glossary.md"): true,

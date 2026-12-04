@@ -3,10 +3,11 @@ package docslint
 // The fragment-directory lints (#1095). The decision log and the adversarial-review
 // anti-pattern catalog each keep one file per entry instead
 // of one shared file every PR appends to, so two PRs adding entries add two
-// files and never conflict. The docs build splices the decision log back into its
-// page (docs/src/plugins/fragments.mjs); these lints hold the files to the
-// shape that render needs, catch two PRs that took the same ADR number, and
-// refuse an entry written into a page instead of its directory.
+// files and never conflict. The docs build renders each decision as its own page
+// and generates the log's index from the files (docs/src/lib/decisions.mjs,
+// #3118); these lints hold the files to the shape that render needs, catch two
+// PRs that took the same ADR number, and refuse an entry or an index row
+// written into the log page instead of its directory.
 //
 // ParseFragment reads the same line grammar as the docs build's reader, not
 // YAML, so the two can never disagree about a file.
@@ -223,9 +224,10 @@ func checkFields(f Fragment, required, lists, optional []string) []string {
 }
 
 var (
-	// bodyHeading matches an h1 to h3 in an entry body: the render makes each
-	// entry one section under its own heading, so a heading inside a body would
-	// split it (and a ### ADR- heading would smuggle in a second decision).
+	// bodyHeading matches an h1 to h3 in an entry body: a decision's page is
+	// titled by its frontmatter and reads as one section, so a heading inside a
+	// body would compete with the title (and a ### ADR- heading would read as a
+	// second decision on the page).
 	bodyHeading = regexp.MustCompile(`^#{1,3} `)
 	// bodyDirective matches a directive line (::screenshot, ::walkthrough,
 	// :::design, ...). Those resolve against the page's own frontmatter and fail
@@ -254,7 +256,7 @@ func checkBody(f Fragment, rel string) []Finding {
 		}
 		switch {
 		case bodyHeading.MatchString(line):
-			out = append(out, Finding{rel, f.BodyLine + i, "a heading inside a body splits the entry: an entry is one section, titled by its frontmatter"})
+			out = append(out, Finding{rel, f.BodyLine + i, "a heading inside a body competes with the page title: a decision is one section, titled by its frontmatter"})
 		case bodyDirective.MatchString(line):
 			out = append(out, Finding{rel, f.BodyLine + i, "an entry body cannot carry a directive (" + strings.TrimSpace(line) + "); show one inside a code fence"})
 		}
@@ -291,7 +293,7 @@ func ScanDecisions() ([]Finding, error) { return scanDecisionsDir(decisionsDir()
 // scanDecisionsDir checks every decision file: its name, its frontmatter (the
 // index row's title, date, status, and summary, and the refs an issue-numbered
 // decision must name its number in), the Date and Status fields its body
-// carries, that no two files hold one number or one anchor, that the legacy
+// carries, that no two files hold one number, that the legacy
 // numbers run from 0001 with no gap, and that an issue's suffixes run from .2.
 func scanDecisionsDir(dir string) ([]Finding, error) {
 	srcs, err := readFragmentDir(dir)
@@ -374,7 +376,6 @@ func scanDecisionsDir(dir string) ([]Finding, error) {
 	sort.Slice(keys, func(i, j int) bool {
 		return keys[i].n < keys[j].n || keys[i].n == keys[j].n && keys[i].suffix < keys[j].suffix
 	})
-	anchors := map[string]string{}
 	for _, k := range keys {
 		key := adrKey(k.n, k.suffix)
 		names := holders[key]
@@ -393,62 +394,55 @@ func scanDecisionsDir(dir string) ([]Finding, error) {
 		if k.suffix > 1 && len(holders[adrKey(k.n, k.suffix-1)]) == 0 {
 			findings = append(findings, Finding{rel(names[0]), 1, fmt.Sprintf("ADR-%s has no ADR-%s before it: an issue's decisions run ADR-%04d, ADR-%04d.2, ADR-%04d.3", key, adrKey(k.n, k.suffix-1), k.n, k.n, k.n)})
 		}
-		// The suffix's dot drops out of the heading's slug, so ADR-NNNN.2 anchors
-		// as #adr-NNNN2-<slug>, the prefix a decision numbered NNNN2 would take.
-		prefix := "#adr-" + strings.ReplaceAll(key, ".", "") + "-"
-		if other, clash := anchors[prefix]; clash {
-			findings = append(findings, Finding{rel(names[0]), 1, fmt.Sprintf("ADR-%s and ADR-%s share the anchor prefix %s: decide one of them under another issue", key, other, prefix)})
-		} else {
-			anchors[prefix] = key
-		}
 	}
 	return findings, nil
 }
 
-// logHost is a page the docs build splices a fragment directory into: the
-// directives it must carry, and the lines that would be an entry written into
-// the page instead of its directory.
-type logHost struct {
-	page       string
-	directives []string
-	entry      *regexp.Regexp
-}
+// decisionLogPage is the decision log's index page, relative to DocsRoot. Its
+// table is generated from the decision files (DecisionIndex.astro, #3118).
+var decisionLogPage = filepath.Join("architecture", "decisions.mdx")
 
-var logHosts = []logHost{
-	{filepath.Join("architecture", "decisions.md"), []string{"::decision-index", "::decision-log"}, regexp.MustCompile(`^(### |\| \[ADR-)`)},
-}
+var (
+	// decisionIndexTag is the component that renders the generated index.
+	decisionIndexTag = "<DecisionIndex />"
+	// handWrittenDecision is an index row or an entry written into the page.
+	handWrittenDecision = regexp.MustCompile(`^\s*(#{1,6} ADR-|\|\s*\[?ADR-)`)
+)
 
-// ScanLogHosts is the monolith guard: the host pages carry their directives and
-// no entries, and the anti-pattern catalog's old single file does not return.
+// ScanLogHosts is the monolith guard: the decision log page holds no
+// hand-written decision (an index row or an entry) and renders the generated
+// index exactly once, and the anti-pattern catalog's old single file does not
+// return.
 func ScanLogHosts() ([]Finding, error) { return scanLogHosts(DocsRoot, antiPatternMonolith) }
 
 func scanLogHosts(docsRoot, monolith string) ([]Finding, error) {
 	var findings []Finding
-	for _, h := range logHosts {
-		b, err := os.ReadFile(filepath.Join(docsRoot, h.page))
-		if err != nil {
-			return nil, err
-		}
-		lines := strings.Split(string(b), "\n")
-		seen := map[string]int{}
-		inFrontmatter := len(lines) > 0 && lines[0] == "---"
-		for i, line := range lines {
-			if inFrontmatter {
-				if i > 0 && line == "---" {
-					inFrontmatter = false
-				}
-				continue
+	b, err := os.ReadFile(filepath.Join(docsRoot, decisionLogPage))
+	if err != nil {
+		return nil, err
+	}
+	lines := strings.Split(string(b), "\n")
+	tags := 0
+	inFrontmatter := len(lines) > 0 && lines[0] == "---"
+	for i, line := range lines {
+		if inFrontmatter {
+			if i > 0 && line == "---" {
+				inFrontmatter = false
 			}
-			seen[strings.TrimSpace(line)]++
-			if h.entry.MatchString(line) {
-				findings = append(findings, Finding{h.page, i + 1, "an entry written into the page: each entry is one file in its fragment directory (see the page's frontmatter comment)"})
-			}
+			continue
 		}
-		for _, d := range h.directives {
-			if seen[d] != 1 {
-				findings = append(findings, Finding{h.page, 1, fmt.Sprintf("the page must carry %s exactly once on a line of its own (found %d), or its entries do not publish", d, seen[d])})
-			}
+		if strings.TrimSpace(line) == decisionIndexTag {
+			tags++
 		}
+		if handWrittenDecision.MatchString(line) {
+			findings = append(findings, Finding{decisionLogPage, i + 1, "a decision written into the log page: each ADR is one file under docs/src/content/decisions/, and the index is generated from them (see /record-decision)"})
+		}
+	}
+	if tags != 1 {
+		findings = append(findings, Finding{decisionLogPage, 1, fmt.Sprintf("the page must render the generated index, %s, exactly once on a line of its own (found %d)", decisionIndexTag, tags)})
+	}
+	if _, err := os.Stat(filepath.Join(docsRoot, "architecture", "decisions.md")); err == nil {
+		findings = append(findings, Finding{filepath.Join("architecture", "decisions.md"), 1, "the decision log page is decisions.mdx, which renders the generated index; a decisions.md beside it would claim the same URL"})
 	}
 	if _, err := os.Stat(monolith); err == nil {
 		findings = append(findings, Finding{filepath.ToSlash(monolith), 1, "the anti-pattern catalog is one file per entry under anti-patterns/; add an entry as its own file"})
