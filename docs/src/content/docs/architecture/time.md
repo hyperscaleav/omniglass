@@ -59,6 +59,27 @@ offsets, #1265) then agree exactly. Two samples of one series may land in the sa
 unique key on `(series_id, ts)` ([ADR-0061](/architecture/decisions/adr-0061/)), and ids tell them apart. The
 property, event and log lanes keep their timestamps as sent.
 
+## Standard windows
+
+A figure read "over a month" or "over the last 30 days" needs an exact span, and nobody should work one
+out by hand. The built-in standard windows (`internal/window`, #3103) are a fixed vocabulary, each
+resolving to one half-open span `[start, end)` at an instant:
+
+| Window | Span at now |
+| --- | --- |
+| `last_<N><unit>` | the last N minutes (`m`), hours (`h`) or days (`d`, each 24 hours) ending now |
+| `day` | the local day containing now |
+| `week`, `week(<weekday>)` | the local week containing now, starting Monday, or on the named weekday |
+| `month`, `quarter`, `year` | the local calendar period containing now |
+| `previous(<window>)` | the span immediately before the window's |
+
+`over(<window>)` is the window itself, the spelling a rule reads naturally in (`over(month)`). A
+calendar window takes an IANA zone (UTC when none is given) and rolls over at its local boundary; a
+rolling window has no zone and no boundary. A local day is 23 or 25 hours across a daylight-saving
+change, and where a change skips midnight (`America/Santiago`) the day starts at the instant it lands
+on. Consecutive spans meet exactly: one span's end is the next one's start. There is no catalog of
+custom calendars (a fiscal year, a business week) yet.
+
 ## Storage
 
 Time has no table of its own: each loop's state is the row it works on (a streak, a calc mark, a
