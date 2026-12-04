@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { withFragments } from './fragments-loader.mjs';
 
 const srcDir = new URL('../', import.meta.url);
-const buildLogDir = join(fileURLToPath(srcDir), 'content', 'build-log');
+const decisionsDir = join(fileURLToPath(srcDir), 'content', 'decisions');
 
 class FakeWatcher extends EventEmitter {
   add() {}
@@ -23,7 +23,7 @@ describe('withFragments', () => {
     const inner = { name: 'inner', load: async (ctx) => { digest = ctx.generateDigest; } };
     await withFragments(inner).load({ config: { srcDir }, generateDigest: (d) => d });
     assert.equal(digest('plain page'), 'plain page');
-    assert.match(digest('Intro.\n\n::build-log\n'), /\0fragments:[0-9a-f]{64}$/);
+    assert.match(digest('Intro.\n\n::decision-log\n'), /\0fragments:[0-9a-f]{64}$/);
   });
 
   it('re-announces the host page on a fragment change, after a full re-sync too', async () => {
@@ -36,10 +36,10 @@ describe('withFragments', () => {
     assert.equal(watcher.listenerCount('all'), 1);
     const announced = [];
     watcher.on('change', (path) => announced.push(path));
-    watcher.emit('all', 'add', join(buildLogDir, '2026-10-25-new.md'));
+    watcher.emit('all', 'add', join(decisionsDir, 'adr-9999-new.md'));
     assert.deepEqual(
       announced.map((p) => p.split(sep).slice(-2).join('/')),
-      ['architecture/build-log.md'],
+      ['architecture/decisions.md'],
     );
   });
 });

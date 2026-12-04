@@ -4,7 +4,6 @@
 // with a directive on a line of its own, and the docs build splices the
 // rendered entries in there before the page is parsed:
 //
-//   ::build-log        every file under src/content/build-log/, oldest first
 //   ::decision-index   the decision log's index table, from src/content/decisions/
 //   ::decision-log     the decision log's entries, one ### ADR-NNNN heading each
 //
@@ -161,39 +160,6 @@ function checkKeys(f, required, optional = []) {
   }
 }
 
-// The build log's files are <YYYY-MM-DD>-<slug>.md. The entries that predate
-// the split carry a four-digit sequence instead (0001-<slug>.md), which sorts
-// ahead of every date and keeps them in the order they were logged.
-const buildLogName = /^(?:(\d{4}-\d{2}-\d{2})|\d{4})-[a-z0-9][a-z0-9-]*\.md$/;
-
-/**
- * The build log, oldest first: a section entry renders under a ### heading made
- * from its title; a historical `form: bullet` entry is its own list item.
- * @param {FragmentSource[]} sources
- * @returns {string}
- */
-export function renderBuildLog(sources) {
-  return [...sources]
-    .sort((a, b) => byName(a.name, b.name))
-    .map(({ name, text }) => {
-      const m = buildLogName.exec(name);
-      if (!m) throw new Error(`${name}: a build-log entry is named <YYYY-MM-DD>-<slug>.md (lowercase slug)`);
-      const f = parseFragment(name, text);
-      checkKeys(f, ['title', 'date', 'refs'], ['form']);
-      if (!Array.isArray(f.data.refs)) throw new Error(`${name}: refs must be a list, like [1095] or []`);
-      if (m[1] && m[1] !== f.data.date) throw new Error(`${name}: the file name names ${m[1]} but its date is ${f.data.date}`);
-      checkNoDirectives(f);
-      if (f.data.form === undefined) return `### ${f.data.title}\n\n${f.body}`;
-      if (f.data.form !== 'bullet') throw new Error(`${name}: form is "bullet" or absent`);
-      // A bullet has no heading of its own, so after a section it would render
-      // inside that section: only the history before the split keeps the form.
-      if (m[1]) throw new Error(`${name}: form: bullet is the sequence-numbered history's; a new entry is a section (drop the form key)`);
-      if (!f.body.startsWith('- ')) throw new Error(`${name}: a bullet entry's body must start with "- "`);
-      return f.body;
-    })
-    .join('\n\n');
-}
-
 // A decision is adr-<number>[.<suffix>]-<slug>.md. ADR-0001 to ADR-0163 are the
 // closed legacy range, numbered in sequence (#1108); every later decision takes
 // the number of the issue it was decided under, so two PRs never race for one,
@@ -310,7 +276,6 @@ export function missingLogIds(html, sources) {
 
 /** Each directive, the fragment directory it reads (under src/content/), and its render. */
 export const DIRECTIVES = {
-  'build-log': { dir: 'build-log', render: renderBuildLog },
   'decision-index': { dir: 'decisions', render: renderDecisionIndex },
   'decision-log': { dir: 'decisions', render: renderDecisionLog },
 };

@@ -1,10 +1,10 @@
 package docslint
 
-// The fragment-directory lints (#1095). The build log, the decision log, and the
-// adversarial-review anti-pattern catalog each keep one file per entry instead
+// The fragment-directory lints (#1095). The decision log and the adversarial-review
+// anti-pattern catalog each keep one file per entry instead
 // of one shared file every PR appends to, so two PRs adding entries add two
-// files and never conflict. The docs build splices the logs back into their
-// pages (docs/src/plugins/fragments.mjs); these lints hold the files to the
+// files and never conflict. The docs build splices the decision log back into its
+// page (docs/src/plugins/fragments.mjs); these lints hold the files to the
 // shape that render needs, catch two PRs that took the same ADR number, and
 // refuse an entry written into a page instead of its directory.
 //
@@ -161,8 +161,7 @@ func readFragmentDir(dir string) ([]fragmentSource, error) {
 	return out, nil
 }
 
-// The fragment directories, beside the docs content root.
-func buildLogDir() string  { return filepath.Join(DocsRoot, "..", "build-log") }
+// The fragment directory, beside the docs content root.
 func decisionsDir() string { return filepath.Join(DocsRoot, "..", "decisions") }
 
 // antiPatternDir and antiPatternMonolith are the adversarial-review catalog's
@@ -175,13 +174,13 @@ var (
 
 // fragmentRoots are walked by walkDocs beside DocsRoot, so every corpus lint
 // (paths, tables, env coverage) still reads the log entries it read when they
-// sat in their pages.
-func fragmentRoots() []string { return []string{buildLogDir(), decisionsDir()} }
+// sat in their page.
+func fragmentRoots() []string { return []string{decisionsDir()} }
 
 // isFragmentFile reports whether rel (relative to DocsRoot) is a log entry file.
 func isFragmentFile(rel string) bool {
 	rel = filepath.ToSlash(rel)
-	return strings.HasPrefix(rel, "../build-log/") || strings.HasPrefix(rel, "../decisions/")
+	return strings.HasPrefix(rel, "../decisions/")
 }
 
 var isoDate = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
@@ -406,83 +405,6 @@ func scanDecisionsDir(dir string) ([]Finding, error) {
 	return findings, nil
 }
 
-// buildLogFileName: <YYYY-MM-DD>-<slug>.md, or the four-digit sequence the
-// entries from before the split carry, which sorts ahead of every date and
-// keeps them in their logged order.
-var buildLogFileName = regexp.MustCompile(`^(?:(\d{4}-\d{2}-\d{2})|(\d{4}))-[a-z0-9][a-z0-9-]*\.md$`)
-
-// buildLogSplit is the day the build log became a directory. The
-// sequence-numbered entries are its history and are closed: a new entry is
-// named for its date.
-const buildLogSplit = "2026-10-24"
-
-// ScanBuildLog lints the build log's fragment directory.
-func ScanBuildLog() ([]Finding, error) { return scanBuildLogDir(buildLogDir()) }
-
-func scanBuildLogDir(dir string) ([]Finding, error) {
-	srcs, err := readFragmentDir(dir)
-	if err != nil {
-		return nil, err
-	}
-	rel := func(name string) string { return filepath.ToSlash(filepath.Join("..", "build-log", name)) }
-	var findings []Finding
-	seq := map[int]string{}
-	maxSeq := 0
-	for _, s := range srcs {
-		m := buildLogFileName.FindStringSubmatch(s.name)
-		if m == nil {
-			findings = append(findings, Finding{rel(s.name), 1, "a build-log entry is named <YYYY-MM-DD>-<slug>.md (a lowercase slug)"})
-			continue
-		}
-		f, err := ParseFragment(s.name, s.text)
-		if err != nil {
-			findings = append(findings, Finding{rel(s.name), 1, err.Error()})
-			continue
-		}
-		for _, msg := range checkFields(f, []string{"title", "date"}, []string{"refs"}, []string{"form"}) {
-			findings = append(findings, Finding{rel(s.name), 1, msg})
-		}
-		date := f.Fields["date"]
-		if m[1] != "" && m[1] != date {
-			findings = append(findings, Finding{rel(s.name), 1, "the file name names " + m[1] + " but its date is " + date})
-		}
-		if m[2] != "" {
-			n := atoi(m[2])
-			seq[n] = s.name
-			if n > maxSeq {
-				maxSeq = n
-			}
-			if date > buildLogSplit {
-				findings = append(findings, Finding{rel(s.name), 1, "the sequence-numbered entries are the history before the split (" + buildLogSplit + "); name a new entry <YYYY-MM-DD>-<slug>.md"})
-			}
-		}
-		switch form := f.Fields["form"]; form {
-		case "":
-		case "bullet":
-			if m[1] != "" {
-				findings = append(findings, Finding{rel(s.name), 1, "form: bullet is the sequence-numbered history's: a bullet has no heading, so after a section it renders inside it; a new entry is a section (drop the form key)"})
-			}
-			lead := "- **" + f.Fields["title"]
-			if !strings.HasPrefix(strings.Join(strings.Fields(f.Body), " "), lead) {
-				findings = append(findings, Finding{rel(s.name), f.BodyLine, "a bullet entry's body must open with \"" + lead + "\" (its bold lead is its title)"})
-			}
-		default:
-			findings = append(findings, Finding{rel(s.name), 1, "form is \"bullet\" (the historical list entries) or absent"})
-		}
-		findings = append(findings, checkBody(f, rel(s.name))...)
-	}
-	for n := 1; n <= maxSeq; n++ {
-		if seq[n] == "" {
-			next := n + 1
-			for seq[next] == "" {
-				next++
-			}
-			findings = append(findings, Finding{rel(seq[next]), 1, fmt.Sprintf("%04d is missing from the sequence-numbered history before it", n)})
-		}
-	}
-	return findings, nil
-}
-
 // logHost is a page the docs build splices a fragment directory into: the
 // directives it must carry, and the lines that would be an entry written into
 // the page instead of its directory.
@@ -493,7 +415,6 @@ type logHost struct {
 }
 
 var logHosts = []logHost{
-	{filepath.Join("architecture", "build-log.md"), []string{"::build-log"}, regexp.MustCompile(`^(### |- )`)},
 	{filepath.Join("architecture", "decisions.md"), []string{"::decision-index", "::decision-log"}, regexp.MustCompile(`^(### |\| \[ADR-)`)},
 }
 

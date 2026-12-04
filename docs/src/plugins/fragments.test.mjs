@@ -10,7 +10,6 @@ import {
   expandFragments,
   missingLogIds,
   parseFragment,
-  renderBuildLog,
   renderDecisionIndex,
   renderDecisionLog,
 } from './fragments.mjs';
@@ -59,53 +58,6 @@ describe('parseFragment', () => {
         assert.match(err.message, msg);
         return true;
       });
-    });
-  }
-});
-
-describe('renderBuildLog', () => {
-  const section = (name, title, date, body = 'Body of ' + title + '.') =>
-    frag(name, `---\ntitle: ${JSON.stringify(title)}\ndate: ${date}\nrefs: [1]\n---\n\n${body}\n`);
-  const bullet = (name, title, date) =>
-    frag(name, `---\ntitle: ${JSON.stringify(title)}\ndate: ${date}\nrefs: []\nform: bullet\n---\n\n- **${title}.** Text.\n  More.\n`);
-
-  it('lets a body show a directive inside a fenced code block', () => {
-    const body = 'A page embeds a shot with:\n\n```markdown\n::screenshot{#console-map}\n```';
-    assert.equal(renderBuildLog([section('2026-10-25-x.md', 'T (#1)', '2026-10-25', body)]), `### T (#1)\n\n${body}`);
-  });
-
-  it('orders by file name, the historical sequence first, and joins with one blank line', () => {
-    const out = renderBuildLog([
-      section('2026-10-25-b.md', 'Later (#2)', '2026-10-25'),
-      section('2026-10-25-a.md', 'Same day (#3)', '2026-10-25'),
-      bullet('0001-first.md', 'First', '2026-06-27'),
-      section('0002-second.md', 'Second (#1)', '2026-06-28'),
-    ]);
-    assert.equal(
-      out,
-      [
-        '- **First.** Text.\n  More.',
-        '### Second (#1)\n\nBody of Second (#1).',
-        '### Same day (#3)\n\nBody of Same day (#3).',
-        '### Later (#2)\n\nBody of Later (#2).',
-      ].join('\n\n'),
-    );
-  });
-
-  for (const [why, f, msg] of [
-    ['a file name with no date or sequence prefix', section('later.md', 'T', '2026-10-25'), /later\.md.*<YYYY-MM-DD>-<slug>\.md/],
-    ['a date prefix that disagrees with the date', section('2026-10-25-x.md', 'T', '2026-10-26'), /names 2026-10-25 but its date is 2026-10-26/],
-    ['a missing title', frag('2026-10-25-x.md', '---\ndate: 2026-10-25\nrefs: []\n---\nB'), /needs a title/],
-    ['a malformed date', frag('2026-10-25-x.md', '---\ntitle: T\ndate: Oct 25\nrefs: []\n---\nB'), /date "Oct 25" is not YYYY-MM-DD/],
-    ['missing refs', frag('2026-10-25-x.md', '---\ntitle: T\ndate: 2026-10-25\n---\nB'), /needs refs/],
-    ['an unknown key', frag('2026-10-25-x.md', '---\ntitle: T\ndate: 2026-10-25\nrefs: []\nauthor: me\n---\nB'), /unknown key "author"/],
-    ['a bullet whose body is not a list item', frag('0001-x.md', '---\ntitle: T\ndate: 2026-06-27\nrefs: []\nform: bullet\n---\nNot a bullet.'), /bullet.*must start with "- "/],
-    ['a new dated entry in the bullet form', frag('2026-10-26-x.md', '---\ntitle: T\ndate: 2026-10-26\nrefs: []\nform: bullet\n---\n- **T.** Text.'), /form: bullet is the sequence-numbered history's/],
-    ['a directive in a body', section('2026-10-25-x.md', 'T (#1)', '2026-10-25', 'Text.\n\n::screenshot{#console-map}'), /2026-10-25-x\.md.*directive/],
-    ['a design fence in a body', section('2026-10-25-x.md', 'T (#1)', '2026-10-25', ':::design\nUnowned.\n:::'), /directive/],
-  ]) {
-    it(`refuses ${why}`, () => {
-      assert.throws(() => renderBuildLog([f]), msg);
     });
   }
 });
@@ -260,7 +212,6 @@ describe('missingLogIds', () => {
 
 describe('expandFragments', () => {
   const dirs = {
-    'build-log': [frag('2026-10-24-x.md', '---\ntitle: "X (#1)"\ndate: 2026-10-24\nrefs: [1]\n---\n\nThe entry.\n')],
     decisions: [frag('adr-0001-first.md', '---\ntitle: First\ndate: 2026-06-27\nstatus: Accepted\nsummary: S\n---\n\n- **Date:** 2026-06-27\n')],
   };
   const load = (dir) => dirs[dir];
@@ -276,18 +227,14 @@ describe('expandFragments', () => {
     );
   });
 
-  it('expands the build log', () => {
-    assert.equal(expandFragments('Intro.\n\n::build-log\n', load), 'Intro.\n\n### X (#1)\n\nThe entry.\n');
-  });
-
   it('leaves a directive shown inside a fenced code block alone', () => {
-    const page = 'A host page looks like:\n\n```markdown\n::build-log\n```\n\n~~~\n::decision-log\n~~~\n';
+    const page = 'A host page looks like:\n\n```markdown\n::decision-index\n```\n\n~~~\n::decision-log\n~~~\n';
     assert.deepEqual(directivesIn(page), []);
     assert.equal(expandFragments(page, load), page);
   });
 
   it('leaves a page with no directive untouched, and an inline mention alone', () => {
-    const page = 'Write `::build-log` on its own line.\n';
+    const page = 'Write `::decision-index` on its own line.\n';
     assert.deepEqual(directivesIn(page), []);
     assert.equal(expandFragments(page, load), page);
   });

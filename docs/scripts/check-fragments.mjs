@@ -29,7 +29,7 @@ for (const path of walkPages()) {
     failures.push(`${relative(contentDir, path)}: ${err.message}`);
   }
 }
-for (const d of ['build-log', 'decision-index', 'decision-log']) {
+for (const d of ['decision-index', 'decision-log']) {
   if (!used.has(d)) failures.push(`no page carries the ::${d} directive, so its entries would not publish`);
 }
 

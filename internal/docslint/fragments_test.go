@@ -229,55 +229,13 @@ func TestScanDecisionsIssueNumbers(t *testing.T) {
 	})
 }
 
-func buildLogEntry(title, date, extra, body string) string {
-	return "---\ntitle: \"" + title + "\"\ndate: " + date + "\nrefs: [1]\n" + extra + "---\n\n" + body + "\n"
-}
-
-// TestScanBuildLogDir pins the build log's lint over its fragment directory.
-func TestScanBuildLogDir(t *testing.T) {
-	good := map[string]string{
-		"0001-first.md":       "---\ntitle: \"First\"\ndate: 2026-06-27\nrefs: []\nform: bullet\n---\n\n- **First.** Text.\n",
-		"0002-second.md":      buildLogEntry("Second (#2)", "2026-06-28", "", "Body."),
-		"2026-10-25-later.md": buildLogEntry("Later (#3)", "2026-10-25", "", "Body."),
-		"2026-10-25-again.md": buildLogEntry("Again (#4)", "2026-10-25", "", "Body.\n\n#### A sub-heading is fine\n\nMore."),
-		"2026-10-25-shell.md": buildLogEntry("Shell (#5)", "2026-10-25", "", "Run:\n\n```bash\n# a comment is not a heading\nmake gen\n```\n\n```markdown\n::screenshot{#shown-not-embedded}\n```"),
-	}
-	if fs, err := scanBuildLogDir(decisionsFixture(t, good)); err != nil || len(fs) != 0 {
-		t.Fatalf("a clean log: err %v, findings:\n%s", err, texts(fs))
-	}
-	for _, c := range []struct{ why, name, text, want string }{
-		{"a name with no date", "later.md", buildLogEntry("T", "2026-10-25", "", "B"), "<YYYY-MM-DD>-<slug>.md"},
-		{"a date prefix that disagrees", "2026-10-25-x.md", buildLogEntry("T", "2026-10-26", "", "B"), "names 2026-10-25 but its date is 2026-10-26"},
-		{"missing refs", "2026-10-25-x.md", "---\ntitle: T\ndate: 2026-10-25\n---\n\nB\n", "needs refs"},
-		{"an unknown key", "2026-10-25-x.md", buildLogEntry("T", "2026-10-25", "author: me\n", "B"), `unknown key "author"`},
-		{"a heading in the body", "2026-10-25-x.md", buildLogEntry("T", "2026-10-25", "", "### Another entry\n\nB"), "a heading inside a body"},
-		{"a bullet whose lead is not its title", "0003-x.md", "---\ntitle: \"Third\"\ndate: 2026-06-29\nrefs: []\nform: bullet\n---\n\n- **Something else.** Text.\n", `must open with "- **Third"`},
-		{"a new sequence-numbered entry", "0003-x.md", "---\ntitle: \"Third\"\ndate: 2026-10-30\nrefs: []\nform: bullet\n---\n\n- **Third.** Text.\n", "the sequence-numbered entries are the history before the split"},
-		{"a new dated entry in the bullet form", "2026-10-26-x.md", "---\ntitle: \"T\"\ndate: 2026-10-26\nrefs: []\nform: bullet\n---\n\n- **T.** Text.\n", "form: bullet is the sequence-numbered history's"},
-		{"a directive in a body", "2026-10-25-x.md", buildLogEntry("T", "2026-10-25", "", "Text.\n\n::screenshot{#console-map}"), "cannot carry a directive"},
-		{"a design fence in a body", "2026-10-25-x.md", buildLogEntry("T", "2026-10-25", "", ":::design\nUnowned.\n:::"), "cannot carry a directive"},
-		{"a sequence gap", "0004-x.md", "---\ntitle: \"Fourth\"\ndate: 2026-06-29\nrefs: []\nform: bullet\n---\n\n- **Fourth.** Text.\n", "0003 is missing"},
-	} {
-		t.Run(c.why, func(t *testing.T) {
-			f := map[string]string{}
-			for k, v := range good {
-				f[k] = v
-			}
-			f[c.name] = c.text
-			fs, _ := scanBuildLogDir(decisionsFixture(t, f))
-			wantFinding(t, fs, c.name, c.want)
-		})
-	}
-}
-
 // TestScanLogHostsRefusesAnEntryInThePage is the monolith guard: an entry or
 // an index row written into a host page instead of its fragment directory.
 func TestScanLogHostsRefusesAnEntryInThePage(t *testing.T) {
-	host := func(t *testing.T, buildLog, decisions string) []Finding {
+	host := func(t *testing.T, decisions string) []Finding {
 		t.Helper()
 		root := t.TempDir()
 		docs := filepath.Join(root, "docs")
-		writeFile(t, filepath.Join(docs, "architecture", "build-log.md"), buildLog)
 		writeFile(t, filepath.Join(docs, "architecture", "decisions.md"), decisions)
 		fs, err := scanLogHosts(docs, filepath.Join(root, "anti-patterns.md"))
 		if err != nil {
@@ -285,19 +243,15 @@ func TestScanLogHostsRefusesAnEntryInThePage(t *testing.T) {
 		}
 		return fs
 	}
-	cleanLog := "---\ntitle: Build log\n---\n\nIntro.\n\n::build-log\n"
 	cleanDecisions := "---\ntitle: Decision log\n---\n\n## How it works\n\n- **One entry per decision.**\n\n## Index\n\n::decision-index\n\n## Entries\n\n::decision-log\n"
-	if fs := host(t, cleanLog, cleanDecisions); len(fs) != 0 {
+	if fs := host(t, cleanDecisions); len(fs) != 0 {
 		t.Fatalf("clean hosts: %s", texts(fs))
 	}
-	wantFinding(t, host(t, cleanLog+"\n### A new slice (#1)\n\nBody.\n", cleanDecisions), "build-log.md", "an entry written into the page")
-	wantFinding(t, host(t, cleanLog+"\n- **A new slice.** Body.\n", cleanDecisions), "build-log.md", "an entry written into the page")
-	wantFinding(t, host(t, cleanLog, cleanDecisions+"\n### ADR-0003: Mine\n\nBody.\n"), "decisions.md", "an entry written into the page")
-	wantFinding(t, host(t, cleanLog, strings.Replace(cleanDecisions, "::decision-index\n", "::decision-index\n| [ADR-0003](#adr-0003-mine) | 2026-10-24 | Accepted | Mine |\n", 1)), "decisions.md", "an entry written into the page")
-	wantFinding(t, host(t, "---\ntitle: Build log\n---\n\nIntro.\n", cleanDecisions), "build-log.md", "::build-log")
+	wantFinding(t, host(t, cleanDecisions+"\n### ADR-0003: Mine\n\nBody.\n"), "decisions.md", "an entry written into the page")
+	wantFinding(t, host(t, strings.Replace(cleanDecisions, "::decision-index\n", "::decision-index\n| [ADR-0003](#adr-0003-mine) | 2026-10-24 | Accepted | Mine |\n", 1)), "decisions.md", "an entry written into the page")
+	wantFinding(t, host(t, "---\ntitle: Decision log\n---\n\nIntro.\n"), "decisions.md", "::decision-index")
 
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, "docs", "architecture", "build-log.md"), cleanLog)
 	writeFile(t, filepath.Join(root, "docs", "architecture", "decisions.md"), cleanDecisions)
 	writeFile(t, filepath.Join(root, "anti-patterns.md"), "# The anti-pattern catalog\n")
 	fs, _ := scanLogHosts(filepath.Join(root, "docs"), filepath.Join(root, "anti-patterns.md"))
@@ -412,8 +366,7 @@ func TestRenumberADR(t *testing.T) {
 func TestWalkDocsReadsLogEntries(t *testing.T) {
 	root := t.TempDir()
 	docs := filepath.Join(root, "content", "docs")
-	writeFile(t, filepath.Join(docs, "architecture", "build-log.md"), "---\ntitle: Build log\n---\n\n::build-log\n")
-	writeFile(t, filepath.Join(root, "content", "build-log", "2026-10-24-x.md"), "---\ntitle: X\ndate: 2026-10-24\nrefs: []\n---\n\nBody.\n")
+	writeFile(t, filepath.Join(docs, "architecture", "decisions.md"), "---\ntitle: Decision log\n---\n\n::decision-log\n")
 	writeFile(t, filepath.Join(root, "content", "decisions", "adr-0001-x.md"), "---\ntitle: X\n---\n\nBody.\n")
 	old := DocsRoot
 	DocsRoot = docs
@@ -425,7 +378,7 @@ func TestWalkDocsReadsLogEntries(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"architecture/build-log.md", "../build-log/2026-10-24-x.md", "../decisions/adr-0001-x.md"}
+	want := []string{"architecture/decisions.md", "../decisions/adr-0001-x.md"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("walkDocs = %v, want %v", got, want)
 	}

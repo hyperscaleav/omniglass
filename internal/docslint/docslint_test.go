@@ -42,18 +42,8 @@ func TestDecisionsFormat(t *testing.T) {
 	report(t, "decisions-format", findings, enforceDecisions)
 }
 
-// TestBuildLogFormat checks the build log's entry files (#1095): named for
-// their date, carrying title, date and refs, one section each.
-func TestBuildLogFormat(t *testing.T) {
-	findings, err := ScanBuildLog()
-	if err != nil {
-		t.Fatalf("scan: %v", err)
-	}
-	report(t, "build-log-format", findings, true)
-}
-
-// TestLogsStayFragments is the monolith guard (#1095): the build log and the
-// decision log pages carry their directives and no entries, and the
+// TestLogsStayFragments is the monolith guard (#1095): the decision log page
+// carries its directives and no entries, and the
 // anti-pattern catalog's single file stays gone. An entry appended to a page
 // is the merge conflict this layout exists to end.
 func TestLogsStayFragments(t *testing.T) {

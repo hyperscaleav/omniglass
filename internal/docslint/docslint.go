@@ -65,9 +65,9 @@ var retiredIdentifiers = []BannedTerm{
 		// amendment: it binds the drafted NAME, because a name carries the stem
 		// and the suppression rule as well as the number and an ordinal claim was
 		// met by a create that landed a name the form never showed. Both spellings,
-		// since the CLI flag is the one an operator types. The three files that
-		// still carry the old word (the decision log, the build log, and the
-		// generated CLI reference) are the allowlisted historical and generated
+		// since the CLI flag is the one an operator types. The files that
+		// still carry the old word (the decision log and the generated CLI
+		// reference) are the allowlisted historical and generated
 		// ones, so this catches a current-tense page reintroducing it.
 		Pattern:     regexp.MustCompile(`\bexpected_ordinal\b|--expected-ordinal\b`),
 		Replacement: "expected_name, the drafted NAME a create form posts back",
@@ -78,8 +78,8 @@ var retiredIdentifiers = []BannedTerm{
 		// the thing being restored FROM rather than the thing being restored TO,
 		// and the console's other restore (Settings, the pen) already said
 		// default. Not a symbol, so nothing else catches it, and it is live
-		// operator copy on two catalogs. The decision log and the build log
-		// keep it, as vocabularyAllowed historical records.
+		// operator copy on two catalogs. The decision log keeps
+		// it, as a vocabularyAllowed historical record.
 		Pattern:     regexp.MustCompile(`(?i)\bRestore shipped\b`),
 		Replacement: "Restore default, the one restore vocabulary the console uses",
 		Origin:      "ADR-0115",
@@ -157,7 +157,7 @@ var retiredIdentifiers = []BannedTerm{
 	{
 		Pattern:     regexp.MustCompile(`\bListView\b`),
 		Replacement: "ListShell with a FlatList or TreeList body",
-		Origin:      "the list-surface split (build-log.md)",
+		Origin:      "the list-surface split",
 	},
 	{
 		// The simulator catalog's room archetypes and fleet manifests retired
@@ -432,7 +432,6 @@ var retiredIdentifiers = []BannedTerm{
 // vocabularyAllowed exempts those too.
 var vocabularyAllowedFiles = map[string]bool{
 	filepath.Join("architecture", "decisions.md"): true,
-	filepath.Join("architecture", "build-log.md"): true,
 	filepath.Join("reference", "cli", "index.md"): true,
 	// Generated from internal/vocab, whose Formerly column names each retired word.
 	filepath.Join("reference", "glossary.md"): true,
@@ -548,9 +547,8 @@ type Finding struct {
 
 // walkDocs yields every .md/.mdx file under DocsRoot as (relative path,
 // content), then every entry file of the log fragment directories beside it
-// (#1095), relative to DocsRoot (../build-log/<file>), so a lint that read the
-// build log and the decision log when their entries sat in the pages still
-// reads every entry.
+// (#1095), relative to DocsRoot (../decisions/<file>), so a lint that read the
+// decision log when its entries sat in the page still reads every entry.
 func walkDocs(fn func(rel string, content string) error) error {
 	for _, root := range append([]string{DocsRoot}, fragmentRoots()...) {
 		if root != DocsRoot {

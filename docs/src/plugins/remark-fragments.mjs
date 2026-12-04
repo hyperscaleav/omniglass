@@ -1,5 +1,5 @@
 // remarkFragments splices the fragment directories into a page (#1095): a line
-// that is exactly `::build-log`, `::decision-index` or `::decision-log` is
+// that is exactly `::decision-index` or `::decision-log` is
 // replaced by the rendered entries (fragments.mjs) BEFORE the page is parsed.
 //
 // Before the parse, not as a tree transform: Astro runs smartypants ahead of

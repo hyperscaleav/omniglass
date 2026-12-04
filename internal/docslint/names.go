@@ -67,7 +67,6 @@ var (
 // trusting.
 var exampleNameAllowed = map[string]bool{
 	filepath.Join("architecture", "decisions.md"): true,
-	filepath.Join("architecture", "build-log.md"): true,
 }
 
 // isNamePlaceholder reports whether v is a stand-in rather than a name. A
