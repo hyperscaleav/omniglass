@@ -6,7 +6,7 @@ description: "Use when a scheduled session wakes to ship the day's work unattend
 # The autopilot day
 
 The unattended-day runbook. A Routine fires a fresh session each morning; this skill is
-everything that session does. The [autopilot contract](../../../docs/src/content/docs/contributing/autopilot.md)
+everything that session does. The [autopilot contract](references/autopilot.md)
 is the authority on what the autopilot may decide alone; ADR-0138 is why. The slice
 lifecycle itself is unchanged: this skill only decides *what* to build and keeps the day
 honest while nobody is watching.
@@ -34,7 +34,7 @@ honest while nobody is watching.
 - **The board moves only through `scripts/board.sh`,** at the fixed points below (add on
   filing, In Progress on starting, In Review on the PR), and never touches Priority or the
   iteration, which are the architect's
-  ([the board](../../../docs/src/content/docs/contributing/labels.md#the-board)). It needs
+  ([the board](../contribute/references/labels.md#the-board)). It needs
   `gh` with the `project` scope, so a cloud sandbox with only the MCP tools cannot run it;
   the day report names every move that could not be made.
 
@@ -128,7 +128,7 @@ is green, file the rest as deferrals.
 
 ## 4. Build
 
-The [slice workflow](../../../docs/src/content/docs/contributing/slice-workflow.md),
+The [slice workflow](../ship-slice/references/slice-workflow.md),
 unchanged: a worktree off `origin/main` under `.claude/worktrees/`, the failing test
 first, green commits each referencing the issue `(#NNN)`, every entry point the slice
 touches (API, generated CLI, UI live or honest stub), primitive-first, docs with

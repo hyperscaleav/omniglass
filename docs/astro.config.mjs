@@ -96,8 +96,24 @@ export default defineConfig({
     '/guides/operator/collection/': '/operator/collection/',
     '/guides/operator/platform-health/': '/operator/platform-health/',
     '/guides/operator/simulation/': '/operator/simulation/',
-    // Walkthroughs became one of a demo's two recorders (#1132).
-    '/contributing/walkthroughs/': '/contributing/demos/',
+    // The process pages moved beside the skills that run them (#3120); walkthroughs
+    // had already become one of a demo's two recorders (#1132).
+    '/contributing/visualization-inventory/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/assess-ui/references/visualization-inventory.md',
+    '/contributing/feature-loops/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/run-feature-loop/references/feature-loops.md',
+    '/contributing/design-system/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/assess-ui/references/design-system.md',
+    '/contributing/learning-tool/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/learning-tool.md',
+    '/contributing/primitive-first/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/primitive-first.md',
+    '/contributing/slice-workflow/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/ship-slice/references/slice-workflow.md',
+    '/contributing/autopilot/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/autopilot/references/autopilot.md',
+    '/contributing/api-first/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/api-first.md',
+    '/contributing/synthetic-user/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/explore/references/synthetic-user.md',
+    '/contributing/demos/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/ship-slice/references/demos.md',
+    '/contributing/labels/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/labels.md',
+    '/contributing/docs-with-everything/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/docs-with-everything.md',
+    '/contributing/agents-in-ci/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/agents-in-ci.md',
+    '/contributing/test-driven/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/test-driven.md',
+    '/contributing/release-ci/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/release-ci.md',
+    '/contributing/walkthroughs/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/ship-slice/references/demos.md',
     // The collecting process became the outpost (ADR-2031, #2059).
     '/architecture/nodes/': '/architecture/outposts/',
     // The pages describe only what is built, so the status grid and the build
@@ -184,34 +200,6 @@ export default defineConfig({
             { label: 'MCP tools', slug: 'reference/mcp' },
             { label: 'MCP skills', slug: 'reference/mcp/skills' },
             ...openAPISidebarGroups,
-          ],
-        },
-        {
-          // The old pages, each the reference for its capability until the PR that rebuilds its
-          // section deletes it and its entry here (ADR-2087.2). The group leaves with the last one.
-          label: 'Being rebuilt',
-          items: [
-            {
-              label: 'Contributing',
-              collapsed: true,
-              items: [
-                { label: 'API first', slug: 'contributing/api-first' },
-                { label: 'Test-driven', slug: 'contributing/test-driven' },
-                { label: 'Docs with everything', slug: 'contributing/docs-with-everything' },
-                { label: 'Learning tool', slug: 'contributing/learning-tool' },
-                { label: 'Primitive first', slug: 'contributing/primitive-first' },
-                { label: 'Design system', slug: 'contributing/design-system' },
-                { label: 'Visualization survey', slug: 'contributing/visualization-inventory' },
-                { label: 'Demos', slug: 'contributing/demos' },
-                { label: 'Slice workflow', slug: 'contributing/slice-workflow' },
-                { label: 'Feature loops', slug: 'contributing/feature-loops' },
-                { label: 'Autopilot', slug: 'contributing/autopilot' },
-                { label: 'Agents in CI', slug: 'contributing/agents-in-ci' },
-                { label: 'Synthetic user', slug: 'contributing/synthetic-user' },
-                { label: 'Release and CI', slug: 'contributing/release-ci' },
-                { label: 'Labels and the board', slug: 'contributing/labels' },
-              ],
-            },
           ],
         },
       ],

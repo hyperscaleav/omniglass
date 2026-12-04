@@ -24,7 +24,7 @@ var (
 
 // docsSitePrefixes are site sections, not API routes; a code span holding one
 // is a docs link, and firing on it would make every cross-reference illegal.
-var docsSitePrefixes = []string{"/architecture", "/guides", "/contributing", "/reference", "/llms"}
+var docsSitePrefixes = []string{"/architecture", "/guides", "/reference", "/llms"}
 
 // normalizeRoutePath maps a documented path onto the spec's shape: the server
 // prefix goes, every placeholder collapses to {} (the name is prose, the arity

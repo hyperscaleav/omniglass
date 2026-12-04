@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The project board (the org project "Omniglass") is the live status of the
 # work, and this is the one way an agent moves it (#1191; the board, its fields
-# and who moves what: docs/src/content/docs/contributing/labels.md). The skills
+# and who moves what: .claude/skills/contribute/references/labels.md). The skills
 # call it at fixed points in the lifecycle.
 #
 #   board.sh add <issue>                put it on the board in Backlog (an item
@@ -172,7 +172,7 @@ resolve_status() {
   hit=$(option Status "$1")
   if [ -z "$hit" ] && [ "$(tr '[:upper:]' '[:lower:]' <<<"$1")" = "in review" ]; then
     hit=$(option Status "In Progress")
-    [ -z "$hit" ] || warn "$PROJECT has no \"In Review\" status yet, so this lands on \"In Progress\" (adding the option is a one-time step in the board's settings: contributing/labels, The board)"
+    [ -z "$hit" ] || warn "$PROJECT has no \"In Review\" status yet, so this lands on \"In Progress\" (adding the option is a one-time step in the board's settings: the labels page, The board)"
   fi
   if [ -z "$hit" ]; then
     local why=""

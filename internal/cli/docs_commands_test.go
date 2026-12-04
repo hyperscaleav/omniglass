@@ -188,7 +188,7 @@ func TestDocsOnlyNameRealCommands(t *testing.T) {
 
 	base := filepath.Join("..", "..", "docs", "src", "content", "docs")
 	var bad []string
-	for _, tree := range []string{"start", "operator", "admin", "developer", "deployment", "architecture", "contributing"} {
+	for _, tree := range []string{"start", "operator", "admin", "developer", "deployment", "architecture"} {
 		err := filepath.Walk(filepath.Join(base, tree), func(path string, info os.FileInfo, err error) error {
 			if err != nil || info.IsDir() {
 				return err

@@ -54,7 +54,7 @@ that is set, otherwise the address the bus bound (read as loopback when it bound
 host such as `0.0.0.0`), so a bus on port 0 tells outposts the port it got. Read the ports from
 the file rather than finding a free port and passing it in: a port that is free when you look
 can be taken by another process before the server binds it. The end-to-end tests start every
-server this way ([test-driven](/contributing/test-driven/#tiers)).
+server this way ([test-driven](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/test-driven.md#tiers)).
 
 ## Connecting
 

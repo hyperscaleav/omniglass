@@ -1,15 +1,12 @@
----
-title: Feature loops
-description: "How a body of work ships through an agent loop: a prose definition approved once, slices cascading on an integration branch, and one rollup PR the architect merges."
----
+# Feature loops
 
 A **feature loop** is how a multi-slice body of work ships when an agent executes it
 end to end: the architect approves a prose definition once at the start and makes a merge
 decision once at the end, and everything between runs against gates that are mechanical,
-not conversational. The [slice workflow](/contributing/slice-workflow/) is unchanged
+not conversational. The [slice workflow](../../ship-slice/references/slice-workflow.md) is unchanged
 *inside* each slice; what a loop changes is the PR granularity (one PR per approved
 definition, not per slice) and who drives the lifecycle between the two human touchpoints
-([ADR-0074](/architecture/decisions/#adr-0074-an-approved-definition-rolls-up-to-one-pr-slices-cascade-on-an-integration-branch)).
+([ADR-0074](https://docs.omniglass.hyperscaleav.com/architecture/decisions/#adr-0074-an-approved-definition-rolls-up-to-one-pr-slices-cascade-on-an-integration-branch)).
 
 ## The lifecycle
 
@@ -29,7 +26,7 @@ issue the same day, so the paper trail never depends on a chat transcript. A loo
 **adopt a pre-existing sub-issue breakdown** (one built by another session) instead of
 creating its own; adoption carries a verification step, the breakdown must add up to the
 approved definition and no more, and any mismatch goes back to the architect. The
-[autopilot](/contributing/autopilot/) is the bounded exception: for the slices it scopes
+[autopilot](../../autopilot/references/autopilot.md) is the bounded exception: for the slices it scopes
 itself, ADR-0138 moves this approval to the PR.
 
 **Loop.** On approval the loop creates the sub-issues under the parent and opens one
@@ -37,12 +34,12 @@ itself, ADR-0138 moves this approval to the PR.
 through the normal lifecycle, and merged **inward** to the integration branch only when
 its gates are green. Progress is readable from the sub-issue list itself: a sub-issue is
 closed when its slice merges inward, with the commit named in the closing comment. The
-sub-issue list is the status; there is no parallel checklist to drift. [The board](/contributing/labels/#the-board)
+sub-issue list is the status; there is no parallel checklist to drift. [The board](../../contribute/references/labels.md#the-board)
 follows it rather than competing with it: a slice goes In Progress when it starts, and its
 sub-issue's closing moves it to Done.
 
 **Roll up.** One PR from the integration branch to `main`, carrying the full
-[`/ship-slice`](/contributing/slice-workflow/#the-ship-review-the-approval-artifact)
+[`/ship-slice`](../../ship-slice/references/slice-workflow.md#the-ship-review-the-approval-artifact)
 ship-review for the whole diff: fresh `make test` output, `make gen` clean, live
 screenshots for any operator surface, and the docs that teach it. The loop never merges to
 `main`; merge is the architect's call, always.

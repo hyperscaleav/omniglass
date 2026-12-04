@@ -36,7 +36,7 @@ architecture decision record (ADR), kept lightweight and append-only.
   same issue takes a suffix (ADR-NNNN.2, anchored as `#adr-NNNN2-...`). The index lists both ranges in
   number order.
 - New reversals and divergences are added **per slice**, as part of the
-  [ship gate](/contributing/slice-workflow/): if a slice changes a settled call or ships something that
+  [ship gate](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/ship-slice/references/slice-workflow.md): if a slice changes a settled call or ships something that
   differs from its architecture page, the entry lands in the same PR.
 
 This log was seeded on 2026-06-30 from the first architecture-drift review, which backfilled the entries

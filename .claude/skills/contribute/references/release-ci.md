@@ -1,15 +1,12 @@
----
-title: "Release and CI"
-description: "The CI gates on every PR and the release cut from main by merging release-please's release PR."
----
+# Release and CI
 
-`make test` is the local gate (the [test-driven](/contributing/test-driven/) doctrine says
+`make test` is the local gate (the [test-driven](test-driven.md) doctrine says
 validate locally, do not lean on CI). CI is the backstop, and release-please cuts each
 release from `main`.
 Fifteen workflows carry it: `test`, `pr-title`, `image`, `docs-shots`, `gen-drift`,
 `docs-build`, `migrations`, `preview-comment`, `demo`, `demo-tag`, `regression-test`, `demo-prune`, `release-please`, `release`, and `goreleaser`.
 The three agent workflows (`agent-build`, `agent-review`, `agent-fix`) run Claude Code agents
-on GitHub-hosted runners and have a page of their own, [Agents in CI](/contributing/agents-in-ci/).
+on GitHub-hosted runners and have a page of their own, [Agents in CI](agents-in-ci.md).
 
 ## On every pull request
 
@@ -40,7 +37,7 @@ on GitHub-hosted runners and have a page of their own, [Agents in CI](/contribut
   to choose the next release's number (see [cutting a release](#cutting-a-release-manual)).
 - **`gen-drift.yml`** runs `make gen` and fails the PR on any diff in the committed generated
   artifacts (the OpenAPI, the cobra tree, the CLI reference, the ERD, the typed SPA client,
-  the protobuf wire), the drift gate [API first](/contributing/api-first/) promises.
+  the protobuf wire), the drift gate [API first](api-first.md) promises.
 - **`docs-build.yml`** (path-filtered to `docs/**` and `api/openapi.yaml`) builds the Astro docs site, so a broken
   page fails the PR that introduces it instead of the next deploy.
 - **`migrations.yml`** (path-filtered to `db/**`) fails a PR that adds a migration whose
@@ -55,11 +52,11 @@ on GitHub-hosted runners and have a page of their own, [Agents in CI](/contribut
   tolerance is zero).
 
 Three more PR workflows: **`image.yml`** publishes the multi-arch container image on `main`
-pushes (see [Container image](/deployment/container-image/) and [Fast iteration](#fast-iteration-on-a-pr) below), **`preview-comment.yml`** reacts to the
-`run:preview` label (see [PR previews](/developer/pr-previews/)), and **`demo.yml`**
-reacts to the `run:demo` label, recording the [demos](/contributing/demos/) the PR body tags
+pushes (see [Container image](https://docs.omniglass.hyperscaleav.com/deployment/container-image/) and [Fast iteration](#fast-iteration-on-a-pr) below), **`preview-comment.yml`** reacts to the
+`run:preview` label (see [PR previews](https://docs.omniglass.hyperscaleav.com/developer/pr-previews/)), and **`demo.yml`**
+reacts to the `run:demo` label, recording the [demos](../../ship-slice/references/demos.md) the PR body tags
 (each on a runner of its own) to the PR's evidence ref, keeping one comment listing every demo and
-writing each demo's clip into the PR body (see [Labels](/contributing/labels/)); nightly, the same
+writing each demo's clip into the PR body (see [Labels](labels.md)); nightly, the same
 workflow re-records every demo on main and opens an issue when one fails. **`demo-tag.yml`** lints
 the PR body's demo tag on every PR. **`regression-test.yml`** fails a PR that closes a bug or flaky-test
 issue (label or Bug type) without changing a test or carrying a reasoned `regression-test: none (<reason>)` line.
@@ -91,7 +88,7 @@ The path-filtered checks that are not required (`docs-build`, `docs-shots` verif
 `goreleaser` snapshot) run none of their work on a draft (#2309): each job is guarded on the draft flag, so it
 reports skipped rather than never appearing, and each workflow listens for `ready_for_review`, which runs it on
 the draft's current head once the PR is marked ready. A draft that wants them now takes the `run:test`
-label ([labels](/contributing/labels/#runtask-triggers)): adding it starts them, and a push while it stays
+label ([labels](labels.md#runtask-triggers)): adding it starts them, and a push while it stays
 on runs them as on a ready PR. Any other label starts none of them. `pr-title` and `demo-tag` are metadata checks
 and run on a draft. The merge queue and pushes to `main` run all of it. CodeQL is the
 repository's default setup, not a workflow here, so a draft guard cannot be written for it in this tree.
@@ -144,7 +141,7 @@ workflows' actions, the Go module, the console's npm tree, and the docs site's p
 bumps each SHA and rewrites its version comment together, minor and patch grouped and a major
 alone. Its titles are conventional commits the PR-title gate accepts (`ci:` for actions,
 `chore(deps):` or `chore(deps-dev):` otherwise), so a bump never cuts a release by itself, and it
-applies no labels, since the [label set](/contributing/labels/) is fixed. Its PRs carry no demo,
+applies no labels, since the [label set](labels.md) is fixed. Its PRs carry no demo,
 so the demo-tag lint skips them by author. A new workflow pins its actions the same way from its
 first commit.
 
@@ -233,7 +230,7 @@ belong on a runner, and its scheduling is not automated. The steps, between a ca
 final release:
 
 1. Start the soak on the test host with the build under test, as the
-   [soak run](/developer/lab/#a-soak-run) describes, and note the time it starts. Before `1.0`,
+   [soak run](https://docs.omniglass.hyperscaleav.com/developer/lab/#a-soak-run) describes, and note the time it starts. Before `1.0`,
    that is any released `0.x` build; how a `1.0` candidate is cut from `main` is decided before
    `1.0` (ADR-2652).
 2. Leave it for 7 days.
@@ -290,7 +287,7 @@ release-please cuts the tag and the Release; `release.yml` then builds and pushe
 multi-platform release image to GHCR, and [GoReleaser](https://goreleaser.com/) fills the
 Release with the cross-platform binaries, each stamped with that image's digest so a release
 binary's `omniglass lab run` pulls exactly the image it was released with
-([ADR-1257](/architecture/decisions/#adr-1257-a-release-binary-pulls-its-lab-image-by-the-digest-stamped-at-release)).
+([ADR-1257](https://docs.omniglass.hyperscaleav.com/architecture/decisions/#adr-1257-a-release-binary-pulls-its-lab-image-by-the-digest-stamped-at-release)).
 release-please owns the version and the notes, GoReleaser only builds artifacts and attaches
 them (its `release.mode: keep-existing` leaves the notes untouched). The matrix is `linux/amd64`,
 `linux/arm64`, `darwin/amd64`, `darwin/arm64`, and `windows/amd64`, plus a `checksums.txt`

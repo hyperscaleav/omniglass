@@ -132,7 +132,7 @@ func matchExplicit(pat, path []string) bool {
 // pairs like action:login out of scope.
 var permToken = regexp.MustCompile(`^([a-z_*]+):([a-z,*-]+)(?::([a-z]+))?$`)
 
-// labelFamilies are the prefixes of the label taxonomy (contributing/labels.md):
+// labelFamilies are the prefixes of the label taxonomy (.claude/skills/contribute/references/labels.md):
 // a span under one is a label, never a permission claim.
 var labelFamilies = map[string]bool{"area": true, "run": true}
 

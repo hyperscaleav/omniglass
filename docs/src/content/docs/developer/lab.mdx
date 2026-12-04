@@ -243,7 +243,7 @@ seconds longer than its recording. Its seed also sets the platform's report wind
 (`collection.report_seconds`) to 10s, so the outpost's and the server's own figures, the ones
 [Platform health](/operator/platform-health/) reads, land inside the recording; your lab
 reports at the platform's 60s, so those figures take up to a minute to appear. `default` is the product's own cadence, what a deployment's
-outpost runs at; the [lab footprint](/contributing/test-driven/#measuring-a-running-lab) measures a lab
+outpost runs at; the [lab footprint](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/test-driven.md#measuring-a-running-lab) measures a lab
 at each to say what that cadence costs.
 
 <LabTopology part="cadences" />
@@ -357,7 +357,7 @@ and from which size each other one is.
 with a demo person linked to their identity there, for the walkthrough that signs in through it.
 The provider's address is on the lab network, which a script's browser joins and yours does not,
 so it too needs `--ephemeral`; a throwaway scale lab takes it too (#2932). The
-[demos guide](/contributing/demos/) says how the repo uses them.
+[demos guide](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/ship-slice/references/demos.md) says how the repo uses them.
 
 **Which image runs.** A binary built by `make` runs the image the same `make` built, by the tag keyed
 to their shared build id: `omniglass:dev-<build id>`. `make` also tags the build `omniglass:dev`, but
@@ -1277,7 +1277,7 @@ named for the commit (`omniglass:soak-<shortsha>`), and run the binary built fro
 `--image` runs a server the binary does not check against itself, and a shared tag rebuilt mid-soak
 would measure two builds in one series. A release is already pinned: run its published
 binary, which pulls the `v<version>` image by the digest stamped into it at release, and leave
-`--image` off ([cutting a release](/contributing/release-ci/#cutting-a-release-manual)).
+`--image` off ([cutting a release](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/release-ci.md#cutting-a-release-manual)).
 
 **The lab unit.** The service manager starts the lab, restarts it if it fails, and stops it with
 SIGTERM, which the lab treats as Ctrl-C: it removes its containers and network and keeps its volumes,
@@ -1396,7 +1396,7 @@ reaches back 30 days, so `--since` may be no older than that. The thresholds are
 
 `--record-dir` writes the release's record, `<build>.md`, whichever way it went. A final release
 from 1.0 on needs a passing record for its build; a 0.x release does not, though a 0.x candidate may
-be soaked by choice: [the soak gate](/contributing/release-ci/#the-soak-gate) holds the record format
+be soaked by choice: [the soak gate](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/release-ci.md#the-soak-gate) holds the record format
 and the rule.
 
 ### The manifest format
@@ -1723,5 +1723,5 @@ OMNIGLASS_LAB_URL=http://127.0.0.1:8081 pnpm run dev
 This loop needs Outpost; the lab itself needs only Docker. A change to the server, outpost or simulator
 Go code is a rebuild instead: run `make` (the image rebuilds from cache) and then the lab again.
 [Contributing](https://github.com/hyperscaleav/omniglass/blob/main/CONTRIBUTING.md) lists who needs
-which toolchain, and the [design system](/contributing/design-system/#build-and-embed) covers how
+which toolchain, and the [design system](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/assess-ui/references/design-system.md#build-and-embed) covers how
 the console builds.

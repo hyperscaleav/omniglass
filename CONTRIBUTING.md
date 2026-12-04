@@ -1,12 +1,19 @@
 # Contributing to Omniglass
 
 Omniglass is built in the open, one vertical slice at a time. This document is the
-contract for how a change gets in. The deeper doctrine lives in the docs site
-([API first](docs/src/content/docs/contributing/api-first.md),
-[Test-driven](docs/src/content/docs/contributing/test-driven.md),
-[Docs with everything](docs/src/content/docs/contributing/docs-with-everything.md),
-[The learning-tool restriction](docs/src/content/docs/contributing/learning-tool.md),
-[The design system](docs/src/content/docs/contributing/design-system.md)); this is the
+contract for how a change gets in. Start with the
+[Contributing guide](https://docs.omniglass.hyperscaleav.com/developer/contributing/) on the docs
+site (the five doctrines, the design system, the workflow in short). The full process pages live
+beside the skills that run them, under `.claude/skills/<skill>/references/`:
+[API first](.claude/skills/contribute/references/api-first.md),
+[Test-driven](.claude/skills/contribute/references/test-driven.md),
+[Docs with everything](.claude/skills/contribute/references/docs-with-everything.md),
+[The learning-tool restriction](.claude/skills/contribute/references/learning-tool.md),
+[Primitive first](.claude/skills/contribute/references/primitive-first.md),
+[The design system](.claude/skills/assess-ui/references/design-system.md),
+[Slice workflow](.claude/skills/ship-slice/references/slice-workflow.md),
+[Labels and the board](.claude/skills/contribute/references/labels.md) and
+[Release and CI](.claude/skills/contribute/references/release-ci.md). This file is the
 operational checklist.
 
 ## The cardinal rules
@@ -68,7 +75,7 @@ git push -u origin <type>/<short-name>
 - **Squash merge only.** The PR title becomes the commit on `main` and a line in the
   next release's notes, grouped by its type, and its type picks the next version: release-please
   cuts every release from `main` when its release PR is merged, with no release branches (see
-  [Release and CI](docs/src/content/docs/contributing/release-ci.md)).
+  [Release and CI](.claude/skills/contribute/references/release-ci.md)).
 - **Validate locally before pushing.** Once the Go toolchain lands, `make test-short`
   for fast iteration and `make test` before opening the PR. Do not lean on CI to find
   what a local run would.
@@ -76,7 +83,7 @@ git push -u origin <type>/<short-name>
 ## The per-PR gate (what CI will check)
 
 The workflows behind these gates, and which of them are automated today, are in
-[Release and CI](docs/src/content/docs/contributing/release-ci.md).
+[Release and CI](.claude/skills/contribute/references/release-ci.md).
 
 | Gate | What it means |
 |---|---|

@@ -13,7 +13,7 @@
 // over-budget recording is refused even when out/failed.txt does not list it.
 //
 // The mp4 is committed with the rest (about 1 MB per walkthrough per
-// re-record; contributing/walkthroughs states the cost), so the embed plays it
+// re-record; the demos guide (.claude/skills/ship-slice/references/demos.md) states the cost), so the embed plays it
 // with controls on the deployed docs and their PR previews.
 //
 // Astro caches each rendered page by the page's own content, not by the

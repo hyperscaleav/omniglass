@@ -8,7 +8,7 @@ sidebar:
 The console is a single-page app the server embeds and serves at `/web`. It reads and writes only
 through the [API](/architecture/api/), with the typed client `make gen` writes from the OpenAPI
 document, so it can do nothing a script with the same token could not. The stack and the components it
-is assembled from are the [design system](/contributing/design-system/); using it is the
+is assembled from are the [design system](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/assess-ui/references/design-system.md); using it is the
 [operator](/operator/) and [admin](/admin/) sections. This page is how it is put together.
 
 ## The stack
@@ -73,7 +73,7 @@ editing, behind the same `<resource>:update` permission as the Edit button
 [ADR-0132](/architecture/decisions/#adr-0132-configure-is-the-one-deep-editor)). Leaving the edit
 strips the parameter with a history replace, so a refresh keeps the mode and Back never re-enters an
 edit someone left (`web/src/lib/editurl.ts`). Every state a URL reaches is one the
-[docs screenshot pipeline](/contributing/docs-with-everything/) can capture.
+[docs screenshot pipeline](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/docs-with-everything.md) can capture.
 
 One edit slot per host knows an editor is open, and three rules hang off it: a delete invalidates every
 read that held the row, a failed save keeps the editor open with the server's reason beside Save, and

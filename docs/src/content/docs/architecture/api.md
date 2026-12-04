@@ -21,7 +21,7 @@ An operation is a Go struct registered with [Huma](https://huma.rocks/) on a chi
 client (`web/src/api/api.gen.ts`), the cobra CLI (`internal/cli`), the MCP tool catalog
 (`internal/mcp`), and the reference pages. The live server and the spec dump register through the one
 function, so the routed surface and the document cannot disagree, and CI fails a PR whose generated
-files are stale. The doctrine and the generator table are [API first](/contributing/api-first/).
+files are stale. The doctrine and the generator table are [API first](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/api-first.md).
 
 A running server also serves its own document at `/api/v1/openapi.json` and `/api/v1/openapi.yaml`,
 so a client can discover the contract of the version it is talking to.

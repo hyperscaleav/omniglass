@@ -10,7 +10,7 @@ with its siblings, invisible on the dark theme, or silent about its empty state.
 skill makes "looks right" a checked claim. Two halves: a **plan pass** before code (most
 visual defects are decided in the first hour, not painted at the end) and a **proof
 pass** at PR-ready. The authority on every rule cited here is the
-[design system](../../../docs/src/content/docs/contributing/design-system.md); `solidjs`
+[design system](references/design-system.md); `solidjs`
 and `kobalte` cover the reactivity and primitive mechanics.
 
 ## The plan pass (before writing the component)

@@ -1,7 +1,4 @@
----
-title: Visualization survey
-description: Every chart, sparkline, metric card, status pill, health indicator, inline-viz table and log or event list in the console today, where each gets its data, how live it is, and the dashboard widget it maps to.
----
+# Visualization survey
 
 This is the survey behind the dashboard canvas ([epic #1826](https://github.com/hyperscaleav/omniglass/issues/1826),
 issue #1827): what the console draws today, so each surface can be rebuilt as a widget on the canvas
