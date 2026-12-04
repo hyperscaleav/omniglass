@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "The API error model is Huma's stock RFC 9457 problem+json (`ErrorModel` with `ErrorDetail` `{location, message, value}`); the custom `code` plus `violations` envelope sketched on the API page is retired"
 ---
 
-- **Date:** 2026-07-30 | **Status:** Accepted | **Pages:** [API](/architecture/api/)
+- **Date:** 2026-07-30 | **Status:** Accepted | **Pages:** [API](/developer/architecture/api/)
 - **Decision:** the API's error model is Huma's stock RFC 9457 `application/problem+json` shape: the
   `ErrorModel` (`title`, `status`, `detail`), carrying for validation an `errors` array of `ErrorDetail`
   entries, each `{location, message, value}`. The custom envelope sketched on the API page (a stable

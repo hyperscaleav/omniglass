@@ -61,12 +61,12 @@ describe('parseDecisions', () => {
     );
 
   it('reads each file into its number, page slug, fields and body, in number order', () => {
-    const out = parseDecisions([adr('0002', 'Second', { status: 'Superseded by [ADR-0001](/architecture/decisions/adr-0001/)' }), adr('0001', 'First')]);
+    const out = parseDecisions([adr('0002', 'Second', { status: 'Superseded by [ADR-0001](/developer/architecture/decisions/adr-0001/)' }), adr('0001', 'First')]);
     assert.deepEqual(
       out.map((d) => [d.number, d.slug, d.data.title, d.data.status]),
       [
         ['0001', 'adr-0001', 'First', 'Accepted'],
-        ['0002', 'adr-0002', 'Second', 'Superseded by [ADR-0001](/architecture/decisions/adr-0001/)'],
+        ['0002', 'adr-0002', 'Second', 'Superseded by [ADR-0001](/developer/architecture/decisions/adr-0001/)'],
       ],
     );
     assert.match(out[0].body, /^- \*\*Date:\*\* 2026-06-27/);
@@ -156,7 +156,7 @@ describe('pages and old anchors', () => {
   it('gives a decision a page, a suffix a dash', () => {
     assert.equal(adrSlug('0050'), 'adr-0050');
     assert.equal(adrSlug('1628.2'), 'adr-1628-2');
-    assert.equal(adrPath('1628.12'), '/architecture/decisions/adr-1628-12/');
+    assert.equal(adrPath('1628.12'), '/developer/architecture/decisions/adr-1628-12/');
   });
 
   const numbers = new Set(['0050', '1628', '1628.2', '16282', '3040.12']);

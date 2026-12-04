@@ -400,7 +400,7 @@ func scanDecisionsDir(dir string) ([]Finding, error) {
 
 // decisionLogPage is the decision log's index page, relative to DocsRoot. Its
 // table is generated from the decision files (DecisionIndex.astro, #3118).
-var decisionLogPage = filepath.Join("architecture", "decisions.mdx")
+var decisionLogPage = filepath.Join("developer", "architecture", "decisions.mdx")
 
 var (
 	// decisionIndexTag is the component that renders the generated index.
@@ -441,8 +441,8 @@ func scanLogHosts(docsRoot, monolith string) ([]Finding, error) {
 	if tags != 1 {
 		findings = append(findings, Finding{decisionLogPage, 1, fmt.Sprintf("the page must render the generated index, %s, exactly once on a line of its own (found %d)", decisionIndexTag, tags)})
 	}
-	if _, err := os.Stat(filepath.Join(docsRoot, "architecture", "decisions.md")); err == nil {
-		findings = append(findings, Finding{filepath.Join("architecture", "decisions.md"), 1, "the decision log page is decisions.mdx, which renders the generated index; a decisions.md beside it would claim the same URL"})
+	if _, err := os.Stat(filepath.Join(docsRoot, "developer", "architecture", "decisions.md")); err == nil {
+		findings = append(findings, Finding{filepath.Join("developer", "architecture", "decisions.md"), 1, "the decision log page is decisions.mdx, which renders the generated index; a decisions.md beside it would claim the same URL"})
 	}
 	if _, err := os.Stat(monolith); err == nil {
 		findings = append(findings, Finding{filepath.ToSlash(monolith), 1, "the anti-pattern catalog is one file per entry under anti-patterns/; add an entry as its own file"})

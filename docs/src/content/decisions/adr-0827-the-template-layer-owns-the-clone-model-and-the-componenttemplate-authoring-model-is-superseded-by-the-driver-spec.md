@@ -6,9 +6,9 @@ summary: "#827 owns only ADR-0071's clone model: standard, component, system and
 refs: [827, 1322, 1331, 318, 1330, 1348]
 ---
 
-- **Date:** 2026-10-28 | **Status:** Accepted | **Pages:** [templates](/architecture/templates/), [data collection](/architecture/collection/), [glossary](/reference/glossary/), [expressions](/architecture/expressions/), [nodes](/architecture/nodes/), [metrics and properties](/architecture/properties/#key-scope-org-and-official), [cascade](/architecture/cascade/), [config and variables](/architecture/variables/), [the spine](/architecture/), [roadmap](/architecture/roadmap/), [identity and access](/architecture/identity-access/), [health](/architecture/health/), [API](/architecture/api/)
+- **Date:** 2026-10-28 | **Status:** Accepted | **Pages:** [templates](/concepts/fleet/templates/), [data collection](/concepts/collection/), [glossary](/reference/glossary/), [expressions](/concepts/rules/expressions/), [nodes](/architecture/nodes/), [metrics and properties](/concepts/telemetry/properties/#key-scope-org-and-official), [cascade](/concepts/values/cascade/), [config and variables](/concepts/values/variables/), [the spine](/developer/architecture/), [roadmap](/getting-started/roadmap/), [identity and access](/concepts/access/identity-access/), [health](/concepts/health-and-alarms/health/), [API](/developer/architecture/api/)
 - **Decision:** #827 owns the clone model of
-  [ADR-0071](/architecture/decisions/adr-0071/) and
+  [ADR-0071](/developer/architecture/decisions/adr-0071/) and
   nothing else. Four kinds (`standard_template`, `component_template`, `system_template`,
   `place_template`) ship as kind-tagged YAML embedded in the binary, read through `GET /templates`
   under a new `template:read` on the viewer floor, and are created from through custom methods on
@@ -22,7 +22,7 @@ refs: [827, 1322, 1331, 318, 1330, 1348]
   model the collection, glossary, expressions and nodes pages fenced under #827 (a versioned
   template's `inputs` bound at `:apply`, functions as a trigger plus a step DAG, Expr extractors and
   step guards) is **superseded by the driver spec**
-  ([ADR-0135](/architecture/decisions/adr-0135/)); those fences become
+  ([ADR-0135](/developer/architecture/decisions/adr-0135/)); those fences become
   historical records. Its still-wanted remainders (an Expr transform on an extractor, a step guard,
   shared Omniglass functions, function-run bindings) move to #1331, and the catalog's community and
   private tiers with the template trust surface (signature, capability manifest) to #318. The
@@ -36,7 +36,7 @@ refs: [827, 1322, 1331, 318, 1330, 1348]
   `system_template` are reclaimed for the catalog: the ADR-0071 vocabulary lint narrows to the
   versioned-shape tables it retired (`component_template_version`, `system_template_version`,
   `system_template_member`). With the standards seed retired, the boot plants no standard, so
-  [ADR-0555](/architecture/decisions/adr-0555/)'s refusal to rename
+  [ADR-0555](/developer/architecture/decisions/adr-0555/)'s refusal to rename
   a seeded example standard (and the `standard.seeded` mark behind it) goes too: every standard is an
   operator row, and renames.
 - **Context:** The definition of #827 found that every fence citing it for collection authoring
@@ -56,5 +56,5 @@ refs: [827, 1322, 1331, 318, 1330, 1348]
   Provenance takes **one audit key**, `from_template`, on every row a template creates (a standard
   created from a template is audited as a `create`, no longer a `fork`), replacing both the plan's
   `instantiated_from` and the fork image's `template` field. The registry fork of a shipped row
-  ([ADR-0095](/architecture/decisions/adr-0095/))
+  ([ADR-0095](/developer/architecture/decisions/adr-0095/))
   is a different operation and keeps its word.

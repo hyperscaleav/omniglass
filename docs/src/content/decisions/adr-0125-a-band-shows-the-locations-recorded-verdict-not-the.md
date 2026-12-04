@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "A fleet band's verdict chip renders the location's server-recorded verdict, the same row its detail page reads, never the console's fold over in-scope clusters; the fold remains as a named derivation. A band disagreeing with its own detail one click apart is a visible contradiction, and the fold covers only what the caller may read"
 ---
 
-- **Date:** 2026-08-15 | **Status:** Accepted | **Pages:** [ui](/architecture/ui/), [health](/architecture/health/)
+- **Date:** 2026-08-15 | **Status:** Accepted | **Pages:** [ui](/developer/architecture/ui/), [health](/concepts/health-and-alarms/health/)
 - **Decision:** a fleet band's verdict chip renders `FleetLocationBody.verdict`, the location's
   own server-recorded row, resolved through the grouping's optional `recordedVerdict` seam. The
   console's fold over in-scope clusters (`Band.verdict`, worst-wins) stays available, named for

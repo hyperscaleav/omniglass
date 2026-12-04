@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "A system is the logical grouping the business cares about and support troubleshoots through; a location is the physical grouping that finds the box on site; operators add components to a system. Every system has a place, which bounds its components (checked against the primary system only) and its subsystems; a component's place is inherited from its primary system unless set, derived at read time; systems group into systems (a divisible hall and its rooms); a place holding one system is one thing with it. The cross-tier scope expansion is decided separately (#10)"
 ---
 
-- **Date:** 2026-10-11 | **Status:** Accepted | **Pages:** [core entities](/architecture/core-entities/), [health](/architecture/health/), [identity and access](/architecture/identity-access/)
+- **Date:** 2026-10-11 | **Status:** Accepted | **Pages:** [core entities](/concepts/fleet/core-entities/), [health](/concepts/health-and-alarms/health/), [identity and access](/concepts/access/identity-access/)
 - **Decision:** Three entities, two groupings, both in daily use. A **system** is the logical
   grouping the business cares about: the components that make a thing work, the unit Omniglass
   monitors, and what support troubleshoots through (its health, usually remotely). A **location** is

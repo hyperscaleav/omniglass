@@ -6,7 +6,7 @@ Routine fires a fresh agent session each morning, the session runs the
 end to end, and the day ends as one reviewable PR plus a set of filed issues. The
 [slice workflow](../../ship-slice/references/slice-workflow.md) is unchanged inside the day; what changes
 is where its one human gate is paid
-([ADR-0138](https://docs.omniglass.hyperscaleav.com/architecture/decisions/adr-0138/)).
+([ADR-0138](https://docs.omniglass.hyperscaleav.com/developer/architecture/decisions/adr-0138/)).
 
 ## The contract
 
@@ -65,7 +65,7 @@ it deadlocks. ADR-0138 resolves it without weakening the boundary:
    subscribes to the PR's activity and arms an hourly check-in until merge or close. It
    never enables auto-merge or queues its own PR: the architect's merge, made by putting the PR
    in the [merge queue](../../contribute/references/release-ci.md#merging-through-the-queue), is the approval
-   ([ADR-0859](https://docs.omniglass.hyperscaleav.com/architecture/decisions/adr-0859/)).
+   ([ADR-0859](https://docs.omniglass.hyperscaleav.com/developer/architecture/decisions/adr-0859/)).
    The slice's issue goes In Review on the board as the PR opens.
 5. **Report.** A closing comment on the slice issue and a day report: what shipped,
    what needs a decision, every issue filed, the day's board moves, what tomorrow will

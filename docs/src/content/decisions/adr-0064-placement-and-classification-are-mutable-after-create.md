@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "Placement and classification are mutable after create"
 ---
 
-- **Date:** 2026-07-23 | **Status:** Accepted | **Pages:** [core entities](/architecture/core-entities/), [api](/architecture/api/)
+- **Date:** 2026-07-23 | **Status:** Accepted | **Pages:** [core entities](/concepts/fleet/core-entities/), [api](/developer/architecture/api/)
 - **Decision:** a component's **product**, **location**, and **parent**, and a system's **location**
   and **parent**, are patchable after create, not fixed at creation. Each follows the house
   **three-state** convention on `PATCH`: an omitted field is unchanged, an explicit empty string
@@ -19,7 +19,7 @@ summary: "Placement and classification are mutable after create"
   and recreate**, which destroys its telemetry history. The gap was invisible from any single body; it
   only showed up as the set difference between the create and update schemas, which is what surfaced it
   ([#342](https://github.com/hyperscaleav/omniglass/issues/342)).
-- **Why product is the sharp one:** [ADR-0047](/architecture/decisions/adr-0047/)
+- **Why product is the sharp one:** [ADR-0047](/developer/architecture/decisions/adr-0047/)
   made `product` the carrier of the property contract, so a wrong product resolves the wrong property
   defaults. A swap therefore keeps every explicitly-set value (they key by component and property_type,
   independent of product) and lets only the unset defaults follow the new product, so re-classifying is

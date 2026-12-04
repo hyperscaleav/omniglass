@@ -5,7 +5,7 @@ status: "Resolved"
 summary: "The single-owner invariant is now a DEFERRABLE constraint trigger, landed with grant revocation"
 ---
 
-- **Date:** 2026-06-27 | **Status:** Resolved (identity slice 3c) | **Pages:** [identity and access](/architecture/identity-access/)
+- **Date:** 2026-06-27 | **Status:** Resolved (identity slice 3c) | **Pages:** [identity and access](/concepts/access/identity-access/)
 - **Resolved:** The `DEFERRABLE INITIALLY DEFERRED` constraint trigger (`principal_grant_owner_guard`) shipped with grant revocation ([issue #82](https://github.com/hyperscaleav/omniglass/issues/82)): it refuses to leave zero `owner @ all` grants at `COMMIT`, so revoking the last owner is a clean 409 while a swap (grant a new owner + revoke the old in one transaction) still passes. The gateway maps its custom SQLSTATE `OG001` to `ErrLastOwner`.
 - **Decision (divergence):** "At least one active `owner@all` grant exists at all times" is upheld today by
   the bootstrap path (it always creates one) and the absence of any grant-revocation surface. The design's

@@ -81,7 +81,7 @@ const shots = defineCollection({
 });
 
 // One entry per ADR file under src/content/decisions/ (#3118): each renders as its
-// own page (src/pages/architecture/decisions/[adr].astro), and the decision log's
+// own page (src/pages/developer/architecture/decisions/[adr].astro), and the decision log's
 // index table is generated from them (DecisionIndex.astro).
 const decisions = defineCollection({
   loader: decisionsLoader(),

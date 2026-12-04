@@ -6,7 +6,7 @@ summary: "A family publishes the named occurrences its profile reported (a call 
 refs: [2834, 2826, 2832, 2829]
 ---
 
-- **Date:** 2026-11-28 | **Status:** Accepted | **Pages:** [simulation](/architecture/simulation/)
+- **Date:** 2026-11-28 | **Status:** Accepted | **Pages:** [simulation](/concepts/collection/simulation/)
 - **Decision:** A Go family reports a named occurrence on its device's live feed with `Device.Publish`,
   from a route after the writes it follows, or from a tick's `Emit`, which reads the device after the
   tick's changes are written (as a profile behavior's events are rendered against the state its

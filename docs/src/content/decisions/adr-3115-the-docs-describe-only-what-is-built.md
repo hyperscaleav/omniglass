@@ -6,8 +6,8 @@ summary: "A page describes what Omniglass does today. A plan lives in its GitHub
 refs: [3115, 3116, 3117, 2087, 434, 482]
 ---
 
-- **Date:** 2026-12-04 | **Status:** Accepted | **Pages:** [docs with everything](/contributing/docs-with-everything/#pages-describe-what-is-built), [architecture overview](/architecture/)
-- **Decision:** (#3115, amending [ADR-2087](/architecture/decisions/adr-2087/) and [ADR-2087.2](/architecture/decisions/adr-2087-2/).)
+- **Date:** 2026-12-04 | **Status:** Accepted | **Pages:** [docs with everything](/contributing/docs-with-everything/#pages-describe-what-is-built), [architecture overview](/developer/architecture/)
+- **Decision:** (#3115, amending [ADR-2087](/developer/architecture/decisions/adr-2087/) and [ADR-2087.2](/developer/architecture/decisions/adr-2087-2/).)
   1. **A page states what is built, in the present tense.** The premise that the pages describe the
      target model, with build state carried beside the prose, is retired. A reader never has to work
      out whether a sentence is real.

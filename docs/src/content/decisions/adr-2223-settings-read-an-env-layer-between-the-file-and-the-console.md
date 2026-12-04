@@ -6,13 +6,13 @@ summary: "An OMNIGLASS_SETTING__<NAMESPACE>__<KEY> variable feeds one setting at
 refs: [2223, 33, 41]
 ---
 
-- **Date:** 2026-11-19 | **Status:** Accepted | **Pages:** [settings](/architecture/settings/), [Admin > Settings](/admin/settings/)
+- **Date:** 2026-11-19 | **Status:** Accepted | **Pages:** [settings](/concepts/values/settings/), [Admin > Settings](/admin-guide/values/settings/)
 - **Decision:** (#2223.)
   1. **One variable, one key.** `OMNIGLASS_SETTING__<NAMESPACE>__<KEY>=value` sets the key in that
      namespace at a new `env` level. The double underscore marks the boundary between the two
      segments: a namespace never carries one, so the parser splits cleanly on it.
   2. **Validated against the declaration.** The value is coerced to the key's Go kind from the same
-     reflected `Settings` struct the file layer validates against ([ADR-0041](/architecture/decisions/adr-0041/)): a `[]string` takes a
+     reflected `Settings` struct the file layer validates against ([ADR-0041](/developer/architecture/decisions/adr-0041/)): a `[]string` takes a
      comma-separated list; a `bool` takes `true`/`false`/`1`/`0`; an int takes a base-10 int. A
      value that does not coerce fails the boot, naming the kind (`expected an int`), never quoting
      the value (it may be a bare secret).

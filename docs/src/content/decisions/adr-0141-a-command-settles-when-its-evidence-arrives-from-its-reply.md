@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "A command settles as soon as its evidence arrives: a matching observation taken after the intent, or the device's reply when its driver binding says the reply carries it. Each binding declares its source (`from: response` with a value `extract` or a `success` match, or `from: observe`, the default); the window bounds the wait, not the settling; a sweep times out what nothing settles. Revises ADR-0063's pending-until-the-window-passes rule"
 ---
 
-- **Date:** 2026-10-18 | **Status:** Accepted | **Pages:** [commands](/architecture/commands/)
+- **Date:** 2026-10-18 | **Status:** Accepted | **Pages:** [commands](/concepts/telemetry/commands/)
 - **Decision:** A settleable command settles the moment its evidence arrives, not when its window
   closes: a matching observation of its target taken at or after the intent settles it inside the
   window. Where the evidence comes from is declared on the driver's command binding:
@@ -22,7 +22,7 @@ summary: "A command settles as soon as its evidence arrives: a matching observat
   un-instanced command not yet dispatched is judged on the endpoint queued to carry it, one no
   endpoint can carry on every live observed instance of its target, settled when any agrees, and a
   command no node has taken times out rather than failing on a reading
-  ([ADR-0456](/architecture/decisions/adr-0456/)).
+  ([ADR-0456](/developer/architecture/decisions/adr-0456/)).
 - **Context:** ADR-0063 held a command pending for its whole window and judged it only after,
   and the check ran only at issue and on reads. Run against the simulator (#888, #900), `set-input`
   to a panel actuated, the device switched, and the next poll saw it, yet the command stayed

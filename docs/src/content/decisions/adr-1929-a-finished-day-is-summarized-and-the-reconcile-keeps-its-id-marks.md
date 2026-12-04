@@ -6,7 +6,7 @@ summary: "The event rule reconcile reads only the days past its mark through sum
 refs: [1929, 1896, 928, 1527]
 ---
 
-- **Date:** 2026-11-14 | **Status:** Accepted | **Pages:** [storage](/architecture/storage/), [alarms and actions](/architecture/alarms-actions/)
+- **Date:** 2026-11-14 | **Status:** Accepted | **Pages:** [storage](/developer/architecture/storage/), [alarms and actions](/concepts/health-and-alarms/alarms-actions/)
 - **Decision:** (#1929.)
   1. **The marks stay `max(id)` committed.** The issue's spec read the upper mark off the metric
      identity sequence's high water and bounded the candidates scan by a time lower bound, so the

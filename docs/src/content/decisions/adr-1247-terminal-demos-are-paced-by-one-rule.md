@@ -7,7 +7,7 @@ refs: [1247, 1132, 1180]
 ---
 
 - **Date:** 2026-10-27 | **Status:** Accepted | **Pages:** [demos](/contributing/demos/)
-- **Decision:** (#1247, amending [ADR-1132](/architecture/decisions/adr-1132/).)
+- **Decision:** (#1247, amending [ADR-1132](/developer/architecture/decisions/adr-1132/).)
   1. **One pacing rule.** After every line a tape shows, the shell holds the screen before its
      prompt returns, so the tape's `Wait` waits through the hold: a command's output for 2.5s
      plus 0.5s a row it filled, up to 7s; a typed `# caption` for 1.5s plus 0.2s a word, up to

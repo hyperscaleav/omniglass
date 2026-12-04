@@ -6,7 +6,7 @@ summary: "Accepted: with a simulator connected, the server brackets each node on
 refs: [1647, 1639, 1644, 1662, 1249, 1634, 1720, 1721, 1722, 1723, 1724]
 ---
 
-- **Date:** 2026-11-10 | **Status:** Accepted | **Pages:** [simulation](/architecture/simulation/), [api](/architecture/api/), [ui](/architecture/ui/), [views](/architecture/views/)
+- **Date:** 2026-11-10 | **Status:** Accepted | **Pages:** [simulation](/concepts/collection/simulation/), [api](/developer/architecture/api/), [ui](/developer/architecture/ui/), [views](/developer/architecture/views/)
 - **Decision:**
   1. **A sliding window, not a total since start.** The simulator's and the node's counters only grow
      from the moment each starts (#1639), so a read of their totals would carry an hour-old loss into
