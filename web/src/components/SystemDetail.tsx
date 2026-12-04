@@ -512,7 +512,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                                 canRemove={false}
                                 onRemove={async () => undefined}
                                 onTimeline={props.host === "blade" ? undefined : () => navigate(`/components/${mid}?tab=timeline`)}
-                                glanceFollow={{ topic: `system:${id()}`, pollMs: LEAF_POLL_MS }}
+                                glanceFollow={{ topic: `system:${id()}` }}
                                 range={range()}
                                 label={row().label}
                                 right={

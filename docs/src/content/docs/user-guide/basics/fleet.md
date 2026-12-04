@@ -180,7 +180,8 @@ Cause before arithmetic:
   keys the drivers it runs star, as on [a component's](#at-a-glance)), under the member's name,
   in the order the components list below them; **Open** opens the member's panel, and on the page a
   value's **Show on Timeline** opens the member's Timeline (in a panel, **Open** is the way there). A
-  card re-reads its values as often as the member's own page does. A member you
+  card re-reads its values when the system's health is recomputed, not on each new value (see
+  [Limits today](#limits-today)). A member you
   cannot read is never listed, a member that stars nothing it holds has no card, and the section is
   absent when no card is left. A system's own keys are never starred, and nothing adds members'
   values together here.
@@ -563,3 +564,4 @@ An out-of-scope root is absent.
 ## Limits today
 
 - **No dashboards.** The fleet page is the one view of your scope; there is no grid of draggable widgets you choose a part of the fleet for. Tracked in [#1833](https://github.com/hyperscaleav/omniglass/issues/1833).
+- **A system's member cards can trail their members.** A card in a system's At a glance re-reads its values when the system's health is recomputed (as a member's health is), not when a member's value changes, so on a system page left open a value can lag the member's own page and come to read as stale. Open the member for its current values. Tracked in [#2781](https://github.com/hyperscaleav/omniglass/issues/2781).

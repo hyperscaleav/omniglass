@@ -138,9 +138,8 @@ export type TelemetryTabProps = {
   glanceRight?: JSX.Element;
   // A card hosted off its own component's page (a system's member card)
   // follows the host's topic instead of its own, so a page of many cards
-  // stays one topic on the stream, and re-reads its values on this poll,
-  // since no topic notices a value write.
-  glanceFollow?: { topic: string; pollMs: number };
+  // stays one topic on the stream, under the watch's topic cap.
+  glanceFollow?: { topic: string };
 };
 
 export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
@@ -156,16 +155,15 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
   // system's Overview lists its members'), so it follows the component's own
   // topic too.
   const listTopics = () => (ofSystem() ? [`system:${props.id}`] : props.glanceFollow ? [props.glanceFollow.topic] : props.glance ? [`component:${props.id}`] : []);
-  const listPoll = () => props.glanceFollow?.pollMs ?? false;
   const propsQ = liveQuery(() =>
     ofSystem()
       ? { queryKey: ownerPropertiesKey("system", props.id) as readonly unknown[], queryFn: () => ownerProperties("system", props.id), topics: listTopics() }
-      : { queryKey: effectivePropertiesKey(props.id) as readonly unknown[], queryFn: () => effectiveProperties(props.id), topics: listTopics(), refetchInterval: listPoll() },
+      : { queryKey: effectivePropertiesKey(props.id) as readonly unknown[], queryFn: () => effectiveProperties(props.id), topics: listTopics() },
   );
   const metricsQ = liveQuery(() =>
     ofSystem()
       ? { queryKey: systemMetricsKey(props.id) as readonly unknown[], queryFn: () => systemMetrics(props.id), topics: listTopics() }
-      : { queryKey: effectiveMetricsKey(props.id) as readonly unknown[], queryFn: () => effectiveMetrics(props.id), topics: listTopics(), refetchInterval: listPoll() },
+      : { queryKey: effectiveMetricsKey(props.id) as readonly unknown[], queryFn: () => effectiveMetrics(props.id), topics: listTopics() },
   );
   const instancesQ = useQuery(() => ({ queryKey: componentInstancesKey(props.id), queryFn: () => componentInstances(props.id), enabled: !ofSystem() }));
   const driversQ = useQuery(() => ({ queryKey: DRIVERS_KEY, queryFn: listDrivers, enabled: props.drivers.length > 0 && can(me.data, "driver", "read"), staleTime: 60_000 }));

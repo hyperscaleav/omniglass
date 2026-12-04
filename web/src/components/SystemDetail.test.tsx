@@ -26,7 +26,6 @@ import { ME_KEY, type Me } from "../lib/auth";
 import { pendingTriage, requestTriage } from "../lib/handover";
 import { uuidFor } from "../lib/testids";
 import { ViewHub } from "../lib/live";
-import { LEAF_POLL_MS } from "../lib/component_leaf";
 import { ENDPOINTS_KEY } from "../lib/endpoints";
 import { DRIVERS_KEY } from "../lib/drivers";
 import { effectivePropertiesKey } from "../lib/component_properties";
@@ -700,25 +699,6 @@ describe("a system's At a glance", () => {
     await screen.findByTestId("at-a-glance");
     await waitFor(() => expect(watch.mock.calls.some(([t]) => t.includes(`system:${SID}`))).toBe(true));
     expect(watch.mock.calls.flatMap(([t]) => t)).not.toContain(`component:${MIC}`);
-  });
-
-  // Nothing on a system page notices a member's value writes, so its card
-  // re-reads them on the component page's poll and never reads stale.
-  it("re-reads a member's values on the component page's poll", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const qc = starring([{ key: "mute", lane: "property" }]);
-    const reads: string[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const url = String(input instanceof Request ? input.url : input);
-      reads.push(url);
-      return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
-    });
-    mountPage(`/web/systems/${SID}`, qc);
-    await screen.findByTestId("at-a-glance");
-    const before = reads.filter((u) => u.includes(MIC) && u.includes("properties")).length;
-    await vi.advanceTimersByTimeAsync(LEAF_POLL_MS + 100);
-    expect(reads.filter((u) => u.includes(MIC) && u.includes("properties")).length).toBeGreaterThan(before);
-    vi.useRealTimers();
   });
 
   // In a blade, the drawer has no Show on Timeline: leaving for the member's
