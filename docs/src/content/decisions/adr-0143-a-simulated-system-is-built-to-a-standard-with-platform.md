@@ -1,11 +1,11 @@
 ---
 title: "A simulated system is built to a standard, with platform-minted names"
 date: 2026-10-18
-status: "Accepted"
+status: "Folded into [Simulation](/architecture/simulation/)"
 summary: "A simulated system is built to a standard: each role staffed with a simulated product that fits, short roles listed, names platform-minted, all in one transaction; the lab archetypes are not an operator concept"
 ---
 
-- **Date:** 2026-10-18 | **Status:** Accepted | **Pages:** [simulation](/architecture/simulation/), [API](/architecture/api/)
+- **Date:** 2026-10-18 | **Status:** Folded into [Simulation](/architecture/simulation/) | **Pages:** [simulation](/architecture/simulation/), [API](/architecture/api/)
 - **Decision:** Adding a whole simulated system builds it to one of the platform's standards. Each of
   the standard's roles is staffed with the first simulated product that fits its accepted types and
   pins (quorum-many, at least one, capped at capacity; one alternate per choice, the first fully

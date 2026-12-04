@@ -1,12 +1,12 @@
 ---
 title: "Every catalog key is a namespace and a key"
 date: 2026-10-29
-status: Accepted
+status: "Folded into [Storage](/architecture/storage/)"
 summary: "Every catalog that carries `official` keys its rows by `(namespace, name)`. `builtin` is the platform's namespace and only the boot seed writes it; `local` is the operator's default; any other namespace is the operator's to use. A bare name resolves `local`, then `builtin`, so an operator's key shadows a shipped one of the same name and a release can never write an operator's row. The pair is two columns (nothing parses a joined key); `namespace/name` is only its rendering, and a URL carries it as two path segments."
 refs: [318, 1431, 1432, 1433, 1434, 1307, 144, 1447]
 ---
 
-- **Date:** 2026-10-29 | **Status:** Accepted | **Pages:** [storage](/architecture/storage/), [properties](/architecture/properties/), [API](/architecture/api/),
+- **Date:** 2026-10-29 | **Status:** Folded into [Storage](/architecture/storage/) | **Pages:** [storage](/architecture/storage/), [properties](/architecture/properties/), [API](/architecture/api/),
   [alarms and actions](/architecture/alarms-actions/)
 - **Decision:** (#318, approved 2026-10-29; amends [ADR-0144](/architecture/decisions/adr-0144/)'s clash rule.)
   1. **The identity is the pair.** The 18 catalogs carrying `official` (the signal vocabulary, the

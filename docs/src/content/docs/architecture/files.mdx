@@ -19,7 +19,7 @@ To use them, see [the admin Files page](/admin/files/).
 - **`file`** is indexable metadata: filename, content type, size and `sha256`. It owns no bytes. The
   filename is a human label with an extension, not a name, so it has no name rule and no uniqueness.
   A route takes the handle by uuid or by filename, and a filename shared by several files is refused
-  with each candidate's uuid ([ADR-1133](/architecture/decisions/adr-1133/)).
+  with each candidate's uuid.
 - **the blob store** holds the bytes, keyed by `sha256`, so identical bytes are one blob.
 
 Search and listing never touch bytes, and one blob can back many handles.

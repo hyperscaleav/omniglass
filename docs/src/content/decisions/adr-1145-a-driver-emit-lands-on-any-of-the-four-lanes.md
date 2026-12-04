@@ -1,12 +1,12 @@
 ---
 title: "A driver emit lands on any of the four lanes, and a log line's severity is RFC 5424's"
 date: 2026-10-25
-status: Accepted
+status: "Folded into [Data collection](/architecture/collection/)"
 summary: "A driver's emit resolves against the event catalog beside the metric and property ones and may be a log line (#1145): an event carries a message and attributes rendered into its payload, a log line its message, severity, facility, source and attributes, and any emit may read its time from the payload, clamped to arrival past five minutes. A task's log lines ride their own wire field into log_line on the task's component, never node_log; unmatched: log lands what no listener claims; a plain poll fires an occurrence on change. The Storage Gateway holds every log_line write to RFC 5424's eight levels (one alias table) and 16 KiB caps"
 refs: [1145, 1146, 1147]
 ---
 
-- **Date:** 2026-10-25 | **Status:** Accepted | **Pages:** [collection](/architecture/collection/), [metrics and properties](/architecture/properties/), [events](/architecture/events/), [storage](/architecture/storage/), [simulation](/architecture/simulation/), [glossary](/reference/glossary/), [drivers](/admin/drivers/)
+- **Date:** 2026-10-25 | **Status:** Folded into [Data collection](/architecture/collection/) | **Pages:** [collection](/architecture/collection/), [metrics and properties](/architecture/properties/), [events](/architecture/events/), [storage](/architecture/storage/), [simulation](/architecture/simulation/), [glossary](/reference/glossary/), [drivers](/admin/drivers/)
 - **Decision:** (#1145, approved as recommended on 2026-10-25, the shared primitive under epics #1146 and #1147, the architect's direction that any collection method maps into any of the four lanes.)
   1. **Three catalogs, one emit.** An emit's name resolves against `metric_type`, `property_type` and `event_type` (already one namespace), the lane baked at attach. An event emit declares a `message` (a constant or an extract, by default the whole claimed message or answer) and `attributes` (each a constant or an extract; a cast to int or float renders a JSON number), held at write to the type's `payload_schema` where it closes or requires fields. A reserved event type (`collection-failed`, `command-issued`) is refused at write naming its writer, as a reserved metric is ([ADR-0161](/architecture/decisions/adr-0161/)).
   2. **A log line has no catalog name.** It declares `log` (its `severity` and `facility`, each a constant or an extract, and its `source`, by default the endpoint's transport) with a `message` and `attributes`. A log line is raw arrival ([ADR-0066](/architecture/decisions/adr-0066/)), so it always lands: a message extract that misses falls back to the whole text, and a severity, facility or attribute that misses is left out, each miss a fault naming it. An event is an assertion, so a field that misses lands nothing.

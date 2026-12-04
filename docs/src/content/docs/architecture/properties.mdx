@@ -47,15 +47,13 @@ holds it
 A sample is owned by exactly one component, system, location or outpost
 ([the exclusive-arc](/architecture/core-entities/#ownership-the-exclusive-arc)). A system owns what
 a push or a calc rule reports for it as a whole, and its health; an outpost owns its self-health; a
-location owns only an operator's declared values and its calculated health, never an observed sample
-([ADR-0422](/architecture/decisions/adr-0422/)).
+location owns only an operator's declared values and its calculated health, never an observed sample.
 
 ### The instance dimension: many values of one name on one owner
 
 One owner can hold several values of one name (three fan speeds, per-port counters). The catalog
 holds one row per measurement (`fan-speed`), and an `instance` text column, empty by default,
-discriminates. Each provenance has exactly one stamper
-([ADR-0456](/architecture/decisions/adr-0456/)):
+discriminates. Each provenance has exactly one stamper:
 
 - **observed**: an outpost-lane sample is the component's own value, at the empty instance, with the
   name of the endpoint whose task collected it in `source`; a driver naming its own instance keeps
@@ -228,8 +226,7 @@ canonical name is one comparable signal across vendors. The shipped set seeds fr
 
 **One name space, two tiers.** The metric, property and event catalogs share one name space, so a
 name resolves to one row across all three. Every row has a **namespace**: `builtin` for the platform's,
-which only the boot seed writes, and `local` for an admin's
-([ADR-0318](/architecture/decisions/adr-0318/)). A bare
+which only the boot seed writes, and `local` for an admin's. A bare
 name resolves along a **search path**, `local` first, then `builtin`, through one function,
 `storage.ResolveNameLane`, which ingest, event rules, calc rules and driver emits all share. So when a
 release ships a name an admin already coined, theirs **shadows** it and their series keep landing

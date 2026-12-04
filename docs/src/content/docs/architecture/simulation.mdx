@@ -304,8 +304,7 @@ gated collector from a retrying one.
 
 ## Beside an outpost
 
-The simulator runs beside an outpost and holds that outpost's credential
-([ADR-0142](/architecture/decisions/adr-0142/)),
+The simulator runs beside an outpost and holds that outpost's credential,
 so it can pull only that outpost's components, report hits only on them, and answer only the operations
 the server asks of that outpost's simulator. `omniglass sim run` reads the same `OMNIGLASS_SERVER`,
 `OMNIGLASS_OUTPOST_NAME` and `OMNIGLASS_OUTPOST_TOKEN` as `outpost run`.
@@ -515,9 +514,7 @@ A route can also report **named events** once its change applies (a codec's dial
 a behavior can **post a webhook**, signed as a real sender signs one (`hmac`, `token`, `basic` or
 `none`). A webhook fault posts as a sender gone wrong: a bad signature, a stale timestamp, or one
 delivery sent twice. These are the faces the shipped drivers' event, log and webhook emits are proven
-against
-([ADR-1145](/architecture/decisions/adr-1145/),
-[ADR-1024](/architecture/decisions/adr-1024/)).
+against.
 
 ### A component talks on its own
 
@@ -964,8 +961,7 @@ endpoint the outpost reaches it through: the lowest free address in `127.60.0.0/
 driver attached where its credential exists, else a reachability probe. `:plan` on the same path
 previews that add without creating anything. The simulator serves it from its next pull.
 
-A simulated system is built to a **standard**, the platform's own archetype
-([ADR-0143](/architecture/decisions/adr-0143/)).
+A simulated system is built to a **standard**, the platform's own archetype.
 `GET /simulation/standards/{standard}:plan` staffs each slot with the first simulated product that
 fits, and lists any slot none fits, which is what the catalog still lacks.
 `POST /outposts/{name}/simulation/systems` creates the system, its components and endpoints and its

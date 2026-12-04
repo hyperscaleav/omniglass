@@ -58,8 +58,7 @@ semantics (how a sample is landed is [metrics and properties](/architecture/prop
   collected one does.
 - **A webhook**: `POST /webhooks/{token}`, whose token names one endpoint, is authenticated by its
   driver's scheme and mapped by its listeners, then published on the push lane with the endpoint's
-  component as owner
-  ([ADR-1024](/architecture/decisions/adr-1024/)).
+  component as owner.
 
 Raw log lines ride any of the three in the same batch and land on their own untyped lane
 ([ADR-0066](/architecture/decisions/adr-0066/)).

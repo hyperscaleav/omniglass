@@ -151,7 +151,7 @@ omniglass vendor rename acme --name acme-av        # needs vendor:rename (admin)
 ### Every command takes a name, never only a uuid
 
 Every resource you type the name of answers to it, so a script or a runbook never has to look a uuid
-up first ([ADR-1133](/architecture/decisions/adr-1133/)).
+up first.
 The uuid each command prints keeps working as well, and it is what to store when you need a handle
 that survives a rename:
 

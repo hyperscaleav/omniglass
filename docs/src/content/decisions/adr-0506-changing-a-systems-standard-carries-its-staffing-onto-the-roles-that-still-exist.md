@@ -1,12 +1,12 @@
 ---
 title: "Changing a system's standard carries its staffing onto the roles that still exist"
 date: 2026-10-26
-status: Accepted
+status: "Folded into [Core entities](/architecture/core-entities/)"
 summary: "When a system's standard changes, each assignment to a role of the outgoing standard moves onto the role of the same name the new standard declares, keeping its position where it is free, when the component is still a typed match for that role and the role has room under its capacity; every other one is released. A released component stays a member (giving up a role never ends membership), so it is never wedged: it can be unbound, restaffed and deleted. Clearing the standard releases every inherited assignment; the system's own roles keep theirs. Each move and release is audited in the change's transaction and the system's health recomputes after it. Staffing writes take a per-system advisory lock shared and a standard change takes it exclusive, so they serialize, and a one-time backfill releases the assignments a change already stranded"
 refs: [506, 504, 503]
 ---
 
-- **Date:** 2026-10-26 | **Status:** Accepted | **Pages:** [core entities](/architecture/core-entities/),
+- **Date:** 2026-10-26 | **Status:** Folded into [Core entities](/architecture/core-entities/) | **Pages:** [core entities](/architecture/core-entities/),
   [api](/architecture/api/)
 - **Decision:** (#506, the architect's ruling in session for the 0.1.0 release, #825: migrate the
   roles that still exist, release the ones that do not, and never wedge the component.)

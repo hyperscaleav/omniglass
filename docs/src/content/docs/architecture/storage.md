@@ -83,8 +83,7 @@ lane, id and reason, so no read serves it and its record survives.
   [a reference resolves within a scope](/architecture/identity-access/#a-reference-resolves-within-a-scope)).
 - **No `tenant_id`.** A tenant is a database: there is no tenant column anywhere
   ([scaling](/architecture/scaling/#multi-tenancy-per-database-per-account-per-deployment)).
-- **A catalog key is a namespace and a name**
-  ([ADR-0318](/architecture/decisions/adr-0318/)). `builtin`
+- **A catalog key is a namespace and a name**. `builtin`
   is the platform's, written only by the boot seed and always `official`; `local` is an operator's
   default. An operator's edit of a shipped row forks it into `catalog_shadow`, keyed on the shipped
   row's own uuid, and reads resolve the fork over the shipped row, so no foreign key or URL learns
@@ -228,8 +227,7 @@ The ingest lanes confine and persist inline.
 ## Retention: what is kept, and for how long
 
 The server prunes each telemetry lane to a window, set in the `retention` settings namespace (any
-signed-in caller reads it; an admin writes it on the [Settings page](/admin/settings/))
-([ADR-0417](/architecture/decisions/adr-0417/)):
+signed-in caller reads it; an admin writes it on the [Settings page](/admin/settings/)):
 
 | Lane | Setting | Default (days) |
 | --- | --- | --: |

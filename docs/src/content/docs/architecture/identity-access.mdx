@@ -43,8 +43,7 @@ A **user** is who a role is granted to, identified by an opaque uuid, never an e
 | `machine` | a script, an integration, or an outpost | a bearer token; an outpost its enrollment |
 
 Each kind has a one-to-one detail table holding its own identifier, each unique, since each is the
-only handle its user has and each is copied into the audit trail
-([ADR-0111](/architecture/decisions/adr-0111/)):
+only handle its user has and each is copied into the audit trail:
 a person's `username`, a machine user's `name`, an outpost's `name` on its `outpost` row.
 
 An AI is not a third kind. It acts as a person through an [agent token](#agent-tokens) that person
@@ -326,7 +325,7 @@ however the grant names it (by name, or by uuid), with what that row inherits; a
 row is refused (422) before anything is measured. Users, roles and grants are governed only by all-scope
 grants: a scoped admin gets no IAM.
 
-A grant names its role exactly ([ADR-0318](/architecture/decisions/adr-0318/)):
+A grant names its role exactly:
 a bare role name reaches the one row `local` or `builtin` holds, and a name both hold is refused with a
 409 that names both rows and their uuids, never a grant of either. Name the one you mean by its uuid.
 
@@ -382,8 +381,7 @@ One primitive makes the split for every route that has one (`resolveScoped`, and
 `ResolveActionTarget` for the routes whose write takes no scope of its own), so the order, read then
 action, exists in one place. An action resolves on **its own** permission, never the target entity's
 write: acknowledging an alarm resolves on `alarm:acknowledge`, issuing a command on `command:issue`,
-pushing telemetry on `telemetry:push`
-([ADR-0117](/architecture/decisions/adr-0117/)).
+pushing telemetry on `telemetry:push`.
 The read set is always the caller's own `<resource>:read`, because the truthful 403 names a row and
 may only reach someone who could have read it.
 
@@ -436,14 +434,12 @@ does**. A bare name is narrowed to the caller's scope first, then judged ambiguo
 an operator scoped to one room can say `display-1` while an unrelated room holds the same name, and an
 ambiguity refusal lists only candidates the caller can read. The same rule reaches every resource
 whose name is unique only inside something else: an endpoint (`<component>/<name>`), a secret or a
-variable (`<owner>/<name>`), a file, a user group and its members
-([ADR-1133](/architecture/decisions/adr-1133/)).
+variable (`<owner>/<name>`), a file, a user group and its members.
 
 A bind costs a write on both of its ends. A component created into a system writes that system's
 membership, so it needs `system:update`
 ([ADR-0107](/architecture/decisions/adr-0107/));
-a membership or slot write naming a component needs `component:update` on it
-([ADR-0510](/architecture/decisions/adr-0510/)).
+a membership or slot write naming a component needs `component:update` on it.
 
 ### Resources with no owner
 
@@ -466,8 +462,7 @@ scope by:
   catalog, and through each route that hangs off one. A new scoped entity is one catalog line.
 - `TestEveryRouteIsGated` holds the route invariant above. Its allow-list is the public routes (the
   liveness probe, sign-in and its status, the outpost claim, and the webhook receiver, whose token
-  names one endpoint and whose driver's scheme authenticates the sender,
-  [ADR-1024](/architecture/decisions/adr-1024/))
+  names one endpoint and whose driver's scheme authenticates the sender)
   and the self-scoped `/auth/me` family and `GET /settings/me`, which act only on the caller.
 
 ## User groups

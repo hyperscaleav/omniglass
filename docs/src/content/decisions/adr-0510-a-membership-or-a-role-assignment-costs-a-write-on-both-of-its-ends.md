@@ -1,12 +1,12 @@
 ---
 title: "A membership or a role assignment costs a write on both of its ends"
 date: 2026-10-26
-status: Accepted
+status: "Folded into [Core entities](/architecture/core-entities/)"
 summary: "Every route that binds, unbinds, re-defaults or staffs a component in a system (`PUT` and `DELETE /systems/{name}/members/{component}`, `:setPrimary`, and `PUT` and `DELETE` on a role's assignment) needs `component:update` over the component as well as `system:update` over the system. The component end used to resolve by existence alone, so a principal scoped to one system could bind a component it could not even read, make that system the component's primary, and inject its own system-band variables and tags onto it through the cascade. The permission half is published as the routes' `x-omniglass-conditional-permission` and refused with a 403 naming it; the scope half runs in the Storage Gateway, where a bind resolves the component in `component:read` and requires `component:update` (a non-disclosing 404 out of read, a 403 out of update), and a write naming an existing member or occupant requires `component:update` alone (a 403, since the system's own read names it). System-wide acts that release bindings without naming a component (deleting the system, withdrawing a role, changing the standard) stay gated on the system alone"
 refs: [510, 504]
 ---
 
-- **Date:** 2026-10-26 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/),
+- **Date:** 2026-10-26 | **Status:** Folded into [Core entities](/architecture/core-entities/) | **Pages:** [identity and access](/architecture/identity-access/),
   [api](/architecture/api/), [core entities](/architecture/core-entities/)
 - **Decision:** (#510, the architect's ruling in session for the 0.1.0 release, #825.) A
   membership or a role assignment writes onto **both** of its ends, so it costs a write on both.

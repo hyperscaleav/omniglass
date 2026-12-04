@@ -30,8 +30,7 @@ an input it consumes, not its identity
 It is typed by its **transport** (`ssh`, `https`, `snmp`), and its name is derived from that
 transport, so a component holds at most one endpoint per transport and a second is a 409. What an
 endpoint is *for* goes in its optional **label** ("Control processor"), settable at create; an endpoint
-with no label reads its derived name verbatim
-([ADR-0119](/architecture/decisions/adr-0119/)).
+with no label reads its derived name verbatim.
 
 An endpoint is made one of two ways:
 
@@ -41,8 +40,7 @@ An endpoint is made one of two ways:
 
 Placement is not declared on the endpoint: it names the outpost that runs it, and an outpost purge
 cascades its endpoints and their tasks. A component that still owns endpoints cannot be deleted; the
-refusal (409) names how many, rather than stranding them
-([ADR-0528](/architecture/decisions/adr-0528/)).
+refusal (409) names how many, rather than stranding them.
 An endpoint marked **`out_of_band`** (a BMC, a management port) answers through a reboot of its own
 device, so a reboot command leaves its gate open
 ([the hold set](/architecture/commands/#the-hold-set-follows-dependency-edges)).
@@ -154,8 +152,7 @@ Every endpoint shares one report window, and a poll's interval is its spec's.
 
 ### An emit lands on any lane
 
-A poll's or a listener's emit maps what it reads onto any of the four collected lanes
-([ADR-1145](/architecture/decisions/adr-1145/)):
+A poll's or a listener's emit maps what it reads onto any of the four collected lanes:
 
 - a **metric** or a **property** names its key and locates its value with one extract;
 - an **event** names its event type and carries a `message` and `attributes`, each a constant or an
@@ -271,8 +268,7 @@ keyed by the endpoint's id and runs on its own:
   says nothing about the device.
 
 There is **no session table**. Each transition lands as the `session-state` property on the endpoint's
-component (the endpoint's name as instance) and as an outpost self-log carrying the reason
-([ADR-0150](/architecture/decisions/adr-0150/)).
+component (the endpoint's name as instance) and as an outpost self-log carrying the reason.
 A poll that finds its session `recovering`, `down` or `rejected` fails at once with a `collection-failed`
 naming the state, so a down device never stalls the outpost's tick, and it never dials a connection of
 its own. A session's first connection is not a failure: a poll that arrives while the session is still
@@ -326,8 +322,7 @@ login dialog or the transport's own handshake, and its result lands as `endpoint
   error or a reason.
 - **Terminal or retryable.** A refusal retrying cannot fix is **terminal**: the driver declares which
   replies are (`session.terminal`, each with a class: `auth`, `host-key`, `certificate`, `protocol`),
-  and a transport classifies its own
-  ([ADR-0156](/architecture/decisions/adr-0156/)).
+  and a transport classifies its own.
   Anything unclassified is retryable and follows the backoff.
 - **The login budget.** A component that hangs up after the final secret with no refusal text cannot
   be told from a dropped connection once; three such logins in a row are an `auth` refusal.
@@ -467,8 +462,7 @@ transition-only, guarded at the outpost and at ingest, so a steady fleet writes 
 ### On demand: validate, preview, and run a poll now
 
 Three routes let an author, human or agent, build a driver against the real device without waiting on
-a schedule
-([ADR-1163](/architecture/decisions/adr-1163/)):
+a schedule:
 
 - **Validate** (`POST /drivers:validate`, `driver:read`) checks a spec by the rules a save applies
   and writes nothing.
@@ -513,8 +507,7 @@ credential) whose data **fans out** to the entities it describes
   conduit) at the empty instance, and names its observer in `source` as `<conduit>/<endpoint>`. A
   sample with no identity lands on the conduit as before.
 - **The owner can be a system.** SaaS state that is telemetry *of* a room maps to system-owned samples;
-  a virtual component is for a genuine member. Member to component, telemetry to system
-  ([ADR-0422](/architecture/decisions/adr-0422/)).
+  a virtual component is for a genuine member. Member to component, telemetry to system.
 - **Unmatched identities are kept**, never dropped or misfiled on the conduit, in the conduit's
   **unbound inbox** (`GET /components/{name}/unbound-identities`, `component:read`): one row per key and
   value with a count and when it was first and last heard, at most 1024 rows per conduit, aged out after
@@ -532,8 +525,7 @@ reporting that kind of identity shares one name; the value is what the conduit r
 same value on another conduit is another binding. The conduit is never its own identity's owner (422),
 and a location or an outpost is no owner.
 
-A binding has two ends, so it **costs a write on both**
-([ADR-0510](/architecture/decisions/adr-0510/)):
+A binding has two ends, so it **costs a write on both**:
 `component:update` on the conduit and the owner's update (`component:update`, or `system:update`). One
 end alone would let a user scoped to a system pull a conduit it cannot read onto its system, or a user
 scoped to the conduit write onto systems it cannot update. Consent is given at write: a binding
