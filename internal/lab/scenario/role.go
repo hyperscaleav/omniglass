@@ -19,9 +19,13 @@ import (
 //
 // The written form is <archetype>[/<standard>[#k][/<slot>[#n]]]: "hq" is the
 // headquarters' site, "regional/mr65#2" the second mr65 room of the first
-// regional office, "hq/auditorium/dsp" the auditorium's DSP.
+// regional office, "hq/auditorium/dsp" the auditorium's DSP. A building of
+// the site is <archetype>@<building> (#3052): "main@engineering" is the main
+// campus's engineering building, the place a grant scoped to one building's
+// subtree is given on; it names a place, so no standard follows it.
 type Role struct {
 	Archetype string
+	Building  string
 	Standard  string
 	System    int // 1-based among the site's systems of Standard
 	Slot      string
@@ -35,6 +39,13 @@ func ParseRole(s string) (Role, error) {
 		return Role{}, fmt.Errorf("role %q is not <archetype>[/<standard>[#k][/<slot>[#n]]]", s)
 	}
 	r := Role{Archetype: parts[0], System: 1, N: 1}
+	if arch, building, found := strings.Cut(parts[0], "@"); found {
+		if arch == "" || building == "" || strings.Contains(building, "@") || len(parts) > 1 {
+			return Role{}, fmt.Errorf("role %q is not <archetype>@<building>, which names a building and nothing in it", s)
+		}
+		r.Archetype, r.Building = arch, building
+		return r, nil
+	}
 	num := func(part string) (string, int, error) {
 		name, k, found := strings.Cut(part, "#")
 		if name == "" {
@@ -65,6 +76,9 @@ func ParseRole(s string) (Role, error) {
 
 func (r Role) String() string {
 	out := r.Archetype
+	if r.Building != "" {
+		return out + "@" + r.Building
+	}
 	if r.Standard != "" {
 		out += "/" + r.Standard
 		if r.System > 1 {
@@ -81,15 +95,19 @@ func (r Role) String() string {
 }
 
 // Picked is what a role names in a plan: the site, and, as the role goes on,
-// the system and its room, and the component.
+// the building, or the system and its room, and the component.
 type Picked struct {
-	Site, System, Room, Component, Product string
+	Site, Building, System, Room, Component, Product string
 }
 
-// Location is the location the role names: the system's room, else the site.
+// Location is the location the role names: the system's room, else the
+// building, else the site.
 func (p Picked) Location() string {
-	if p.Room != "" {
+	switch {
+	case p.Room != "":
 		return p.Room
+	case p.Building != "":
+		return p.Building
 	}
 	return p.Site
 }
@@ -102,6 +120,15 @@ func (p *Plan) Pick(r Role) (Picked, bool) {
 			continue
 		}
 		out := Picked{Site: site.Name}
+		if r.Building != "" {
+			for _, b := range site.Buildings {
+				if b.Name == site.Name+"-"+r.Building {
+					out.Building = b.Name
+					return out, true
+				}
+			}
+			return Picked{}, false
+		}
 		if r.Standard == "" {
 			return out, true
 		}

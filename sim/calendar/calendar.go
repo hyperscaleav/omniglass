@@ -224,6 +224,11 @@ type Knobs struct {
 	CooldownTail  *int     `yaml:"cooldown_seconds,omitempty" json:"cooldown_seconds,omitempty"`
 	RecordingTail *int     `yaml:"recording_tail_seconds,omitempty" json:"recording_tail_seconds,omitempty"`
 	Sharing       *Sharing `yaml:"sharing,omitempty" json:"sharing,omitempty"`
+	// Timetable, when set, books the room by period instead of by slot
+	// (timetable.go, #3052): each period of a day in session at BookingRate,
+	// and nothing on a day out of session. A manifest names one it declares
+	// (calendar.timetables), so it is not read from a knob's own YAML.
+	Timetable *Timetable `yaml:"-" json:"timetable,omitempty"`
 }
 
 // slotSizes are the slot lengths a mix may name, in minutes.
@@ -259,7 +264,14 @@ func (k Knobs) Validate() error {
 		}
 		total += w
 	}
-	if k.BookingRate > 0 && total <= 0 {
+	if k.Timetable != nil {
+		if len(k.SlotMix) > 0 {
+			return fmt.Errorf("slot_mix is set beside a timetable, which books by period: give one or the other")
+		}
+		if err := k.Timetable.Validate(k.Hours); err != nil {
+			return err
+		}
+	} else if k.BookingRate > 0 && total <= 0 {
 		return fmt.Errorf("slot_mix has no weight but booking_rate is %v", k.BookingRate)
 	}
 	if k.BookingRate > 0 || k.WalkInRate > 0 {
@@ -314,7 +326,19 @@ func generateDay(room Room, k Knobs, seed int64, day time.Time) []Entry {
 	open, closeT := day.Add(hs), day.Add(he)
 
 	var slots []slot
-	for cur := open; cur.Before(closeT); {
+	if k.Timetable != nil {
+		// A timetabled room books by period on a day in session and holds
+		// nothing, walk-ins included, on a day out of it (#3052).
+		if !k.Timetable.InSession(day) {
+			return nil
+		}
+		for _, p := range k.Timetable.Periods(day) {
+			if rng.Float64() < k.BookingRate {
+				slots = append(slots, slot{p.Start, p.End})
+			}
+		}
+	}
+	for cur := open; k.Timetable == nil && cur.Before(closeT); {
 		var eligible []int
 		var weight float64
 		for _, m := range slotSizes {
