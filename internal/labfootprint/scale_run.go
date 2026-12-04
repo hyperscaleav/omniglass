@@ -875,12 +875,12 @@ func (h *harness) readSchedule(ctx context.Context, d DeliveryRead) DeliveryRead
 	if d.Schedule, err = ParseSchedule(out); err != nil {
 		return DeliveryRead{Reason: err.Error()}
 	}
-	out, err = h.psql(ctx, ScheduleByOutpostQuery(d.Window.From, d.Window.To))
-	if err != nil {
-		return DeliveryRead{Reason: fmt.Sprintf("the schedule hop per outpost did not read: %v", err)}
-	}
-	if d.ScheduleByOutpost, err = ParseScheduleByOutpost(out); err != nil {
-		return DeliveryRead{Reason: err.Error()}
+	// The per-outpost counts are a finer view of the hop above: a read that fails
+	// leaves them absent rather than discarding the delivery read (#3130).
+	if out, err = h.psql(ctx, ScheduleByOutpostQuery(d.Window.From, d.Window.To)); err == nil {
+		if rows, perr := ParseScheduleByOutpost(out); perr == nil {
+			d.ScheduleByOutpost = rows
+		}
 	}
 	return h.readPublish(ctx, d)
 }
