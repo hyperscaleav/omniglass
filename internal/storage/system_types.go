@@ -111,7 +111,7 @@ func (p *PG) UpsertSystemType(ctx context.Context, st SystemType) (uuid.UUID, er
 	var id uuid.UUID
 	err := p.pool.QueryRow(ctx, `
 		insert into system_type (namespace, name, label, stem, icon, abbrev, label_rule, official, parent_id)
-		values (case when $7 then 'og' else 'local' end, $1, $2, $3, $4, $5, $6, $7, $8)
+		values (case when $7 then 'builtin' else 'local' end, $1, $2, $3, $4, $5, $6, $7, $8)
 		on conflict (namespace, name) do update
 			set label = excluded.label,
 			    stem         = excluded.stem,

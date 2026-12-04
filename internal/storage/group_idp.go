@@ -77,7 +77,7 @@ type groupMemberImage struct {
 // ownerGrantOnGroupSQL is true when the group ($1) carries an owner grant at
 // any scope.
 const ownerGrantOnGroupSQL = `exists (select 1 from user_grant g join role r on r.id = g.role_id
-	where g.group_id = $1 and r.namespace = 'og' and r.name = 'owner')`
+	where g.group_id = $1 and r.namespace = 'builtin' and r.name = 'owner')`
 
 // lockGroup resolves a group and holds its row, so the owner guard's two
 // sides (a mapping, an owner grant) cannot race past each other.
@@ -245,7 +245,7 @@ func syncIdPGroups(ctx context.Context, tx pgx.Tx, userID string, g IdPGroups) e
 	const mapped = `select x.group_id from user_group_idp_mapping x
 		where x.issuer = $2 and x.claim_value = any($3)
 		  and not exists (select 1 from user_grant gr join role r on r.id = gr.role_id
-		      where gr.group_id = x.group_id and r.namespace = 'og' and r.name = 'owner')`
+		      where gr.group_id = x.group_id and r.namespace = 'builtin' and r.name = 'owner')`
 	removed, err := tx.Query(ctx, `delete from user_group_member m
 		where m.user_id = $1 and m.source = 'idp' and m.issuer = $2 and m.group_id not in (`+mapped+`)
 		returning m.group_id::text`, userID, g.Issuer, values)

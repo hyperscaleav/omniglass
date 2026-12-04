@@ -40,7 +40,7 @@ func TestRelationReadsNameOnlyWhatTheirReaderCanOpen(t *testing.T) {
 	// disp-2 at 2), so it is understaffed by one. disp-1 is shared: it is a
 	// member of room-b as well.
 	c.do(owner, http.MethodPost, "/standards", map[string]any{"name": "relation-room", "label": "Relation Room"}, http.StatusCreated)
-	c.do(owner, http.MethodPatch, "/standards/relation-room/slots/display", map[string]any{
+	c.do(owner, http.MethodPatch, "/standards/local/relation-room/slots/display", map[string]any{
 		"label": "Display", "quorum": 3, "accepted_types": []string{"generic-device"}, "impact": "outage",
 	}, http.StatusOK)
 	c.do(owner, http.MethodPost, "/systems", map[string]any{"name": "room-av", "standard_id": "relation-room"}, http.StatusCreated)

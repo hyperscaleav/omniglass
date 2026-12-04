@@ -179,7 +179,7 @@ func TestARoleTargetIsValidatedWhenWritten(t *testing.T) {
 		t.Fatalf("a role target's test send: %v, want ErrNotificationTargetInvalid", err)
 	}
 	// The seed's own install of a name an operator's target holds lands
-	// beside it in og (#1432), never over it: the bare name still reaches
+	// beside it in builtin (#1432), never over it: the bare name still reaches
 	// the operator's.
 	if err := f.gw.UpsertNotificationTarget(f.ctx, storage.NotificationTargetSpec{Name: "operators", Kind: storage.TargetRole,
 		Role: "owner", Channels: []string{"inbox"}}); err != nil {
@@ -319,10 +319,10 @@ func TestTheShippedRoutingIsSeededOfficialAndADisableSurvivesARestart(t *testing
 	}
 }
 
-// TestAnOperatorsTargetOfAShippedNameShadowsIt: the shipped targets live in og
+// TestAnOperatorsTargetOfAShippedNameShadowsIt: the shipped targets live in builtin
 // (#1432), so an operator's local target may take a shipped name. A bare name
 // then reaches the operator's, the next boot leaves it alone, and the shipped
-// rule keeps telling the role through the og target it links by id.
+// rule keeps telling the role through the builtin target it links by id.
 func TestAnOperatorsTargetOfAShippedNameShadowsIt(t *testing.T) {
 	t.Parallel()
 	f := newPeopleFixture(t)

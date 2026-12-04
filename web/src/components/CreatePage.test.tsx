@@ -37,7 +37,7 @@ const catalog: Template[] = [
 
 const hq: Location = { id: uuidFor("l-hq"), name: "hq", label: "HQ", location_type: "campus", path: "hq" };
 const west: Location = { id: uuidFor("l-west"), name: "west", label: "West", location_type: "building", parent_id: hq.id, path: "hq.west" };
-const mr55: Standard = { id: uuidFor("std-mr55"), name: "mr55", label: "Meeting Room 55", official: false };
+const mr55: Standard = { id: uuidFor("std-mr55"), name: "mr55", label: "Meeting Room 55", namespace: "local", official: false };
 
 const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
 // The seeded deploy role over viewer's read floor: no standard:create, no endpoint:create.
@@ -181,7 +181,7 @@ describe("CreatePage's From a template", () => {
 
   it("has a Cancel that goes back, and says why the other standards are not offered (#2465)", async () => {
     api({});
-    mount(`/systems/create?under=${west.id}`, admin, [mr55, { id: uuidFor("std-other"), name: "huddle", label: "Huddle", official: false }]);
+    mount(`/systems/create?under=${west.id}`, admin, [mr55, { id: uuidFor("std-other"), name: "huddle", label: "Huddle", namespace: "local", official: false }]);
     await fromTemplate();
     expect(screen.getByTestId("template-scope")).toHaveTextContent(/1 of the 2 standards/);
     expect(screen.getByTestId("template-scope")).toHaveTextContent(/has no system template/i);

@@ -27,6 +27,8 @@ import { catalogLock } from "../lib/catalog";
 import { describeError } from "../lib/format";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
 import { confirmDelete } from "../lib/confirm";
+import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
+import CatalogKey from "../components/CatalogKey";
 
 // Metrics: the numeric lane of the signal catalog (Catalog > Metrics), the twin
 // of the Properties page. A metric type is a canonical numeric series a sample
@@ -69,7 +71,7 @@ export default function Metrics(): JSX.Element {
           loading: () => metrics.isPending,
           error: () => metrics.error,
           filterKeys: [
-            { key: "name", type: "string", hint: "substring", get: (r) => `${entityLabel(r)} ${r.name}`, values: () => [] },
+            { key: "name", type: "string", hint: "substring", get: (r) => `${entityLabel(r)} ${catalogAddress(r)}`, values: () => [] },
             { key: "type", type: "string", hint: "exact", get: (r) => r.data_type, values: () => METRIC_DATA_TYPES },
             { key: "unit", type: "string", hint: "exact", get: (r) => r.unit ?? "", values: (rs) => [...new Set(rs.map((r) => r.unit ?? "").filter(Boolean))].sort() },
             { key: "official", type: "string", hint: "exact", get: (r) => (r.official ? "official" : "custom"), values: () => ["official", "custom"] },
@@ -77,7 +79,8 @@ export default function Metrics(): JSX.Element {
           filterPlaceholder: "filter metrics by name, label…",
           columns,
           empty: "No metrics.",
-          rowId: (r) => r.name,
+          rowId: (r) => catalogAddress(r),
+          rowFind: findCatalogRow,
           blades: { registry: { metric: metricBlade }, rootKind: "metric" },
           create: canCreate()
             ? { label: "New metric", can: canCreate, body: (ctx) => <CreateMetricForm onCreated={ctx.select} /> }
@@ -103,7 +106,7 @@ function MetricBladeTitle(p: { name: string }): JSX.Element {
 
 function useMetricRow(name: string): () => MetricRow | undefined {
   const metrics = useQuery(() => ({ queryKey: METRICS_KEY, queryFn: listMetricTypes }));
-  return () => (metrics.data ?? []).find((r) => r.name === name);
+  return () => findCatalogRow(metrics.data, name);
 }
 
 // parsePrecision maps the precision draft to what the PATCH carries: blank means
@@ -145,7 +148,7 @@ function MetricBladeBody(p: { name: string }): JSX.Element {
     if (!(await confirmDelete({ kind: "metric", name: r.name }))) return;
     setErr(null);
     try {
-      await deleteMetricType(r.name);
+      await deleteMetricType(r);
       blades.close();
       await qc.invalidateQueries({ queryKey: METRICS_KEY });
     } catch (e) {
@@ -163,7 +166,7 @@ function MetricBladeBody(p: { name: string }): JSX.Element {
       throw new Error("invalid precision"); // keep the blade in edit mode
     }
     try {
-      await updateMetricType(r.name, {
+      await updateMetricType(r, {
         label: label(),
         description: description(),
         unit: unit().trim() || undefined,
@@ -195,7 +198,7 @@ function MetricBladeBody(p: { name: string }): JSX.Element {
             <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
           </Show>
           <div class="grid grid-cols-2 gap-3 text-sm">
-            <KVStacked bind="name" value={<span class="font-data">{r().name}</span>} />
+            <KVStacked bind="name" value={<CatalogKey namespace={r().namespace} name={r().name} />} />
             <KVStacked label="Type" value={typeBadge(r().data_type)} />
             <KVStacked label="Origin" value={originBadge(r().official)} />
           </div>

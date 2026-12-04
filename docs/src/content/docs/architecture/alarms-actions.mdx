@@ -232,7 +232,7 @@ Zabbix trigger allows.
 
 **A rule's name is renameable; everything refers to its uuid**
 ([ADR-0076](/architecture/decisions/#adr-0076-a-renameable-human-typed-identifier-stays-in-the-url-and-the-write-returns-the-uuid)).
-`POST /event-rules/{name}:rename` moves the name; alarms, firings, streaks, events and audit rows hold
+`POST /event-rules/{namespace}/{name}:rename` moves the name; alarms, firings, streaks, events and audit rows hold
 the uuid, so nothing else moves and no version bumps. An official rule keeps its name (a 409), since the
 boot seed matches it by name.
 
@@ -330,7 +330,7 @@ since a preview judges each sample alone.
 Rules read like a catalog: any `rule:read` grant lists and gets every rule. Writing one takes `rule:*`
 on an all-scope grant, since a selector reaches every component. A version bumps on every change.
 
-A rule's **live state** is a read, not a column: `GET /event-rules/{name}/state` (`omniglass event-rule
+A rule's **live state** is a read, not a column: `GET /event-rules/{namespace}/{name}/state` (`omniglass event-rule
 state list <rule>`) returns its firings, its open alarms and its streaks waiting out a sustain. The list
 carries the same as counts (`firing`, `open_alarms`, `pending_streaks`), aggregated in one query, and
 `last_judged_at`, which tells a quiet rule from one whose key has stopped arriving (#929): an ingest
@@ -468,7 +468,7 @@ secret is in it:
 
 `Link` is built on the `console_url` key of the `notification` [settings](/architecture/settings/)
 namespace, since the server cannot know the name a receiver reaches it by.
-`POST /notification-types/{name}:preview` renders a type, or a draft of either rule, against a real alarm
+`POST /notification-types/{namespace}/{name}:preview` renders a type, or a draft of either rule, against a real alarm
 the caller can read, exactly as a delivery would carry it, and writes nothing. The console's
 **Catalog > Actions > Notifications** page edits and previews through it; its neighbours **Action rules**
 and **Notification targets** (#1346) author the other two catalogs.
@@ -583,7 +583,7 @@ bytes.
 
 **Opting out.** An admin may mark a platform rule `opt_out_allowed` (default false, so an on-call page
 cannot be opted out of unless an admin says so). A member of a group it targets may then opt out with
-`POST /action-rules/{name}:optOut` and back in with `:optIn` (`notification:subscribe`, #1354). A target
+`POST /action-rules/{namespace}/{name}:optOut` and back in with `:optIn` (`notification:subscribe`, #1354). A target
 naming them directly still tells them, and turning `opt_out_allowed` off withdraws every opt-out.
 
 ### Personal action rules: subscribing yourself

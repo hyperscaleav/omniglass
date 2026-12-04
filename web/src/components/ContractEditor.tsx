@@ -1,4 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, useContext, type JSX } from "solid-js";
+import { catalogAddress, findCatalogRow, type CatalogIdRef, type CatalogNameRef } from "../lib/catalog_key";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import Button from "./Button";
 import { Check, Pencil, Plus, Trash, X } from "./icons";
@@ -25,6 +26,7 @@ import { useMe, can } from "../lib/auth";
 import { BladeEditContext } from "../lib/blades";
 import { describeError } from "../lib/format";
 import { confirmAction } from "../lib/confirm";
+import CatalogKey from "./CatalogKey";
 
 // ContractEditor is the classifier detail-blade panel for curating a declared
 // contract: which catalog signals every owner of the classifier exposes, and
@@ -104,6 +106,10 @@ const METRIC_CONTRACT_COPY: Record<ClassifierKind, ContractCopy> = {
 type contractLine = {
   property_type_name?: string;
   metric_type_name?: string;
+  // The catalog row's uuid, so a line reaches the row it binds, in whichever
+  // namespace that row lives, never the row a bare name would read.
+  property_type_id?: string;
+  metric_type_id?: string;
   default_value?: unknown;
   required: boolean;
 };
@@ -119,10 +125,10 @@ type laneConfig = {
   copy: Record<ClassifierKind, ContractCopy>;
   catalogKey: readonly unknown[];
   listCatalog: () => Promise<catalogRow[]>;
-  key: (kind: ClassifierKind, id: string) => readonly unknown[];
-  list: (kind: ClassifierKind, id: string) => Promise<contractLine[]>;
-  set: (kind: ClassifierKind, id: string, name: string, body: SetClassifierProperty) => Promise<unknown>;
-  del: (kind: ClassifierKind, id: string, name: string) => Promise<void>;
+  key: (kind: ClassifierKind, ref: CatalogIdRef) => readonly unknown[];
+  list: (kind: ClassifierKind, parent: CatalogIdRef) => Promise<contractLine[]>;
+  set: (kind: ClassifierKind, parent: CatalogIdRef, line: CatalogNameRef, body: SetClassifierProperty) => Promise<unknown>;
+  del: (kind: ClassifierKind, parent: CatalogIdRef, line: CatalogNameRef) => Promise<void>;
   nameOf: (line: contractLine) => string;
   pickerLabel: string;
   pickerPrompt: string;
@@ -168,13 +174,15 @@ const LANES: Record<ContractLane, laneConfig> = {
 
 // contractRow is one line of the contract joined to its catalog entry, so the
 // row can show the label and data type alongside the declared default.
-type ContractRow = { name: string; line: contractLine; meta?: catalogRow };
+type ContractRow = { name: string; line: contractLine; key: string; ref: CatalogNameRef; meta?: catalogRow };
 
 // dataTypeOf falls back to string for an entry that is not in the catalog read
 // (a race, or one the caller cannot see): a text default still round-trips.
 const dataTypeOf = (meta?: catalogRow): ValueType => (meta?.data_type as ValueType) ?? "string";
 
 export default function ContractEditor(props: {
+  // The classifier\'s namespace (ADR-0318).
+  namespace: string;
   classifier: ClassifierKind;
   id: string;
   official: boolean;
@@ -184,22 +192,38 @@ export default function ContractEditor(props: {
   const me = useMe();
   const lane = () => LANES[props.lane ?? "property"];
   const copy = () => lane().copy[props.classifier];
-  const key = () => lane().key(props.classifier, props.id);
+  const parentRef = (): CatalogIdRef => ({ namespace: props.namespace, id: props.id });
+  const key = () => lane().key(props.classifier, parentRef());
   const q = useQuery(() => ({
     queryKey: key(),
-    queryFn: () => lane().list(props.classifier, props.id),
+    queryFn: () => lane().list(props.classifier, parentRef()),
     // Lines are edited inline; a background window-focus refetch would rebuild the
     // list and discard an in-progress edit.
     refetchOnWindowFocus: false,
   }));
   const catalog = useQuery(() => ({ queryKey: lane().catalogKey, queryFn: () => lane().listCatalog() }));
+  // A line's key in its namespace (ADR-0318): a declared line binds a catalog
+  // row by uuid, so it is read as that row (a shipped builtin row an operator's
+  // local row of the same name shadows stays itself); a line not yet declared
+  // (the picker's choice) is read as its bare name would be, local before builtin.
+  const catalogRows = () => (catalog.data ?? []) as unknown as (catalogRow & { id?: string; namespace: string; name: string })[];
+  const lineId = (line: contractLine) => line.property_type_id ?? line.metric_type_id;
+  // The catalog row a line binds: by its uuid, else (a line not yet declared,
+  // the picker's choice) as its bare name reads, local before builtin.
+  const boundRow = (name: string, id?: string) => (id ? catalogRows().find((r) => r.id === id) : undefined) ?? findCatalogRow(catalogRows(), name);
+  const lineRef = (name: string, id?: string): CatalogNameRef => ({ namespace: boundRow(name, id)?.namespace ?? "builtin", name });
 
-  const byName = createMemo(() => new Map((catalog.data ?? []).map((p) => [p.name, p])));
+  // A row is keyed by the catalog row it binds (its uuid), since a contract
+  // may declare both builtin/x and local/x: two lines of one name.
   const rows = createMemo<ContractRow[]>(() =>
     (q.data ?? [])
-      .map((line) => ({ name: lane().nameOf(line), line }))
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .map((r) => ({ ...r, meta: byName().get(r.name) })),
+      .map((line) => {
+        const name = lane().nameOf(line);
+        const id = lineId(line);
+        const bound = boundRow(name, id);
+        return { name, line, key: id ?? name, ref: lineRef(name, id), meta: bound as catalogRow | undefined };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name) || a.ref.namespace.localeCompare(b.ref.namespace)),
   );
 
   // The hosting blade's edit slot, read from the ambient context: the panel's
@@ -215,11 +239,21 @@ export default function ContractEditor(props: {
   const canWithdraw = () => bladeEditing() && !props.official && can(me.data, resource(), "delete");
 
   // The catalog minus what the classifier already declares: an entry is declared
-  // at most once, so the picker cannot offer a duplicate.
+  // at most once, so the picker cannot offer a duplicate. A declared line takes
+  // the row it binds (by uuid), so builtin/x stays declarable beside a local/x line.
   const declarable = createMemo(() => {
-    const taken = new Set((q.data ?? []).map((r) => lane().nameOf(r)));
-    return [...(catalog.data ?? [])].filter((p) => !taken.has(p.name)).sort((a, b) => a.name.localeCompare(b.name));
+    const lines = q.data ?? [];
+    const takenIds = new Set(lines.map(lineId).filter(Boolean));
+    const takenNames = new Set(lines.map((r) => lane().nameOf(r)));
+    return catalogRows()
+      .filter((p) => (p.id ? !takenIds.has(p.id) : !takenNames.has(p.name)))
+      .sort((a, b) => a.name.localeCompare(b.name) || a.namespace.localeCompare(b.namespace));
   });
+  // A picker option's value: the bare name, or namespace/name where builtin and
+  // local both hold it, so the choice names exactly one row (ADR-0318).
+  const optionValue = (p: { namespace: string; name: string }) =>
+    catalogRows().filter((r) => r.name === p.name).length > 1 ? catalogAddress(p) : p.name;
+  const picked = () => findCatalogRow(catalogRows(), addName());
 
   const [err, setErr] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
@@ -249,7 +283,7 @@ export default function ContractEditor(props: {
   });
 
   function openEdit(r: ContractRow) {
-    setEditing(r.name);
+    setEditing(r.key);
     setDraftDefault(displayValue(r.line.default_value));
     setDraftRequired(r.line.required);
     setErr(null);
@@ -275,11 +309,11 @@ export default function ContractEditor(props: {
     }
   }
 
-  async function write(name: string, body: SetClassifierProperty, after: () => void) {
+  async function write(ref: CatalogNameRef, body: SetClassifierProperty, after: () => void) {
     setBusy(true);
     setErr(null);
     try {
-      await lane().set(props.classifier, props.id, name, body);
+      await lane().set(props.classifier, parentRef(), ref, body);
       await qc.invalidateQueries({ queryKey: key() });
       after();
     } catch (e) {
@@ -293,26 +327,26 @@ export default function ContractEditor(props: {
     setErr(null);
     const body = buildBody(dataTypeOf(r.meta), draftDefault(), draftRequired(), r.name);
     if (!body) return;
-    await write(r.name, body, () => setEditing(null));
+    await write(r.ref, body, () => setEditing(null));
   }
 
   async function declare() {
-    const name = addName();
-    if (!name) return;
+    const row = picked();
+    if (!row) return;
     setErr(null);
-    const body = buildBody(dataTypeOf(byName().get(name)), addDefault(), addRequired(), name);
+    const body = buildBody(dataTypeOf(row), addDefault(), addRequired(), row.name);
     if (!body) return;
-    await write(name, body, resetAdd);
+    await write({ namespace: row.namespace, name: row.name }, body, resetAdd);
   }
 
-  async function withdraw(name: string) {
-    if (!(await confirmAction({ title: copy().confirm(name), confirmLabel: "Withdraw", tone: "danger" }))) return;
+  async function withdraw(r: ContractRow) {
+    if (!(await confirmAction({ title: copy().confirm(r.name), confirmLabel: "Withdraw", tone: "danger" }))) return;
     setBusy(true);
     setErr(null);
     try {
-      await lane().del(props.classifier, props.id, name);
+      await lane().del(props.classifier, parentRef(), r.ref);
       await qc.invalidateQueries({ queryKey: key() });
-      if (editing() === name) setEditing(null);
+      if (editing() === r.key) setEditing(null);
     } catch (e) {
       setErr(describeError(e));
     } finally {
@@ -348,13 +382,13 @@ export default function ContractEditor(props: {
               <div class="flex flex-col gap-1 px-3 py-2">
                 <div class="flex items-center gap-2">
                   <span class="min-w-0 flex-1 truncate">
-                    <span class="font-data text-sm">{r.name}</span>
+                    <CatalogKey namespace={r.ref.namespace} name={r.name} class="text-sm" />
                     <Show when={r.meta?.label}>
                       <span class="ml-2 text-[11px] text-faint">{r.meta?.label}</span>
                     </Show>
                   </span>
                   <span class="badge badge-ghost badge-sm shrink-0 font-data">{r.meta?.data_type ?? "string"}</span>
-                  <Show when={canDeclare() && editing() !== r.name}>
+                  <Show when={canDeclare() && editing() !== r.key}>
                     <Button
                       square
                       size="xs"
@@ -372,7 +406,7 @@ export default function ContractEditor(props: {
                       label={`Withdraw ${r.name}`}
                       title="Withdraw"
                       disabled={busy()}
-                      onClick={() => withdraw(r.name)}
+                      onClick={() => withdraw(r)}
                     />
                   </Show>
                 </div>
@@ -381,7 +415,7 @@ export default function ContractEditor(props: {
                     the blade drops out of edit mode (Cancel resets nothing
                     here; the fact row is the only read-mode rendering). */}
                 <Show
-                  when={canDeclare() && editing() === r.name}
+                  when={canDeclare() && editing() === r.key}
                   fallback={
                     <div class="flex items-center gap-2 text-[11px]">
                       <span class="text-faint">default</span>
@@ -442,14 +476,14 @@ export default function ContractEditor(props: {
             >
               <option value="">{lane().pickerPrompt}</option>
               <For each={declarable()}>
-                {(p) => <option value={p.name}>{p.label ? `${p.name} (${p.label})` : p.name}</option>}
+                {(p) => <option value={optionValue(p)}>{p.label ? `${optionValue(p)} (${p.label})` : optionValue(p)}</option>}
               </For>
             </select>
             <Show when={addName()}>
               <div class="flex items-center gap-2">
                 <input
                   class="input input-bordered input-sm min-w-0 flex-1 font-data"
-                  placeholder={`default (${dataTypeOf(byName().get(addName()))}), blank for none`}
+                  placeholder={`default (${dataTypeOf(picked())}), blank for none`}
                   aria-label={lane().addDefaultLabel}
                   value={addDefault()}
                   onInput={(e) => setAddDefault(e.currentTarget.value)}

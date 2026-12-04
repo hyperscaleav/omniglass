@@ -39,6 +39,7 @@ Adds a rule that, on an alarm's raise or clear, when its predicate holds over th
 | `--enabled` | bool | `false` | Whether it fires (default true): a disabled rule queues nothing on a transition, and what it queued before still delivers |
 | `--label` | string | (none) | A human label |
 | `--name` | string | (none) | The rule's name (lowercase kebab) |
+| `--namespace` | string | (none) | The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows |
 | `--notification-type` | string | (none) | The notification type to send, by name or uuid; absent sends the official one for the transition |
 | `--on` | string | (none) | The alarm transitions it fires on: raised, cleared, or both. Acknowledging an alarm is never one |
 | `--opt-out-allowed` | bool | `false` | Let a member of a group it targets opt out of it for themselves (default false) |
@@ -921,6 +922,7 @@ Authors a rule that derives its output key on each owner (each component its sel
 | `--inputs` | string | (none) | The keys the rule reads, each by a unique alias its reduce uses; health may not be one |
 | `--label` | string | (none) | A human label |
 | `--name` | string | (none) | The rule's name (lowercase letters, digits, hyphens) |
+| `--namespace` | string | (none) | The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows |
 | `--output-key` | string | (none) | The property or metric the rule writes: its type pins the reduce's result. Not a reserved key (a native probe key, health), not a key a driver's emits or a command type write, and not one another enabled rule writes |
 | `--owner-kind` | string | (none) | What the rule derives a value on: each component its selector picks, or each system its selector picks (read from the system's slot-bound members). Fixed at create |
 | `--reduce` | string | (none) | An expression over the inputs by alias |
@@ -1099,6 +1101,7 @@ Registers a custom command type (official=false). The name must be a single keba
 | `--intended-value` | string | (none) | The one value every issue of the type intends (a fixed command): an issue opens it on the target with no body value, and a body value beside it is a 422. A value the target accepts. Needs a target; exclusive with value_param |
 | `--label` | string | (none) | A human label |
 | `--name` | string | (none) | The command type name (lowercase kebab) |
+| `--namespace` | string | (none) | The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows |
 | `--params-schema` | string | (none) | A JSON Schema fragment for the params |
 | `--power-outlet-param` | string | (none) | Marks a power command: the name of the param that carries the outlet, so its hold set is what that outlet feeds. Only on a disruptive type |
 | `--quiet-seconds` | int | `0` | A disruptive type's quiet period in seconds: no poll, probe or session dial runs against the held endpoints. Only on a disruptive type |
@@ -2482,7 +2485,8 @@ Creates a custom (non-official) component_type, optionally under a parent. Gated
 | `--icon` | string | (none) | A glyph key; omit to inherit the parent's |
 | `--label` | string | (none) | What an operator reads in pickers and lists |
 | `--label-rule` | string | (none) | A label rule, written in Go text/template, rendering the label of every instance of this type, over a closed map of that component's facts (Name, Ordinal, TypeName, TypeAbbrev, Stem, ProductName, VendorName, LocationLabel, SystemTypeLabel) and the functions title, upper, lower, slug and words (words turns a kebab or snake name into the words in it, so {{title (words .Name)}} reads north-wing as North Wing). Omit to inherit the parent's, then the global component rule. A rule that does not parse is refused here, 422. |
-| `--name` | string | (none) | The globally unique name |
+| `--name` | string | (none) | The name, unique within its namespace |
+| `--namespace` | string | (none) | The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows |
 | `--parent-id` | string | (none) | The parent component_type, by name or uuid; omit for a root type |
 | `--stem` | string | (none) | The auto-generated component name's prefix; omit to inherit the parent's. Lowercase letters, digits, and hyphens. |
 
@@ -2532,7 +2536,7 @@ Restore a component type's shipped values
 omniglass component-type restore <id>
 ```
 
-Discards your fork of a shipped component_type, so reads return the values this release ships and later releases can improve them again. 409 when the row carries no fork of yours. Gated by component_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row. Deprecated: use POST /component-types/{id}:restoreDefaults, which does the same; this alias stays for released clients.
+Discards your fork of a shipped component_type, so reads return the values this release ships and later releases can improve them again. 409 when the row carries no fork of yours. Gated by component_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row. Deprecated: use POST /component-types/{namespace}/{id}:restoreDefaults, which does the same; this alias stays for released clients.
 
 Example:
 
@@ -2655,7 +2659,8 @@ Creates a custom (non-official) driver. Gated by driver:create.
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--label` | string | (none) | What an operator reads in pickers and lists |
-| `--name` | string | (none) | The globally unique name; renameable |
+| `--name` | string | (none) | The name, unique within its namespace; renameable |
+| `--namespace` | string | (none) | The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows |
 | `--spec` | string | (none) | The declarative spec body; validated against the catalogs, and a spec that fails validation refuses the write (422) |
 | `--version` | string | (none) | A free-form version string, e.g. 1.0.0 |
 
@@ -3007,6 +3012,7 @@ Authors a rule that fires on each component it watches when its sample key meets
 | `--label` | string | (none) | A human label; also the alarm message when message is empty |
 | `--message` | string | (none) | The alarm message; empty uses the label or the name |
 | `--name` | string | (none) | The rule's name (lowercase kebab) |
+| `--namespace` | string | (none) | The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows |
 | `--sample-key` | string | (none) | The property or metric the rule reads |
 | `--sample-window` | string | (none) | A metric rule's trend window, a Go duration up to 168h: the criteria read window, the series' points over it, oldest first; empty is 0s, no window |
 | `--selector` | string | (none) | The components the rule watches (component types and components); absent is every component |
@@ -3184,6 +3190,7 @@ Registers a custom event type (official=false). The name must be a single kebab 
 | `--description` | string | (none) | What the occurrence means |
 | `--label` | string | (none) | A human label |
 | `--name` | string | (none) | The event type name (lowercase kebab) |
+| `--namespace` | string | (none) | The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows |
 | `--payload-schema` | string | (none) | A JSON Schema fragment for the payload |
 
 Example:
@@ -4098,8 +4105,9 @@ Creates a custom (non-official) location_type, optionally with the label_rule lo
 | `--icon` | string | (none) | A glyph key; the console falls back to map-pin when empty |
 | `--label` | string | (none) | What an operator reads in pickers and lists |
 | `--label-rule` | string | (none) | The label rule locations of this type get, a Go text/template over the location data map; omit to fall back to the global rule. Refused (422) if it does not compile |
-| `--name` | string | (none) | The globally unique name (e.g. wing); "root" is reserved |
+| `--name` | string | (none) | The name, unique within its namespace (e.g. wing); "root" is reserved |
 | `--name-rule` | string | (none) | How the platform NAMES locations of this type; omit to have an operator name every one of them. Refused (422) if it cannot mint a legal name |
+| `--namespace` | string | (none) | The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows |
 
 Example:
 
@@ -4281,7 +4289,7 @@ Restore a location type's shipped values
 omniglass location-type restore <id>
 ```
 
-Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row. Deprecated: use POST /location-types/{id}:restoreDefaults, which does the same; this alias stays for released clients.
+Discards your fork of a shipped location_type, so reads return the values this release ships, including a rule a later release WITHDREW. 409 when the row carries no fork of yours. Gated by location_type:update, the same permission that took the fork: restoring the defaults is undoing your own edit, not deleting a row. Deprecated: use POST /location-types/{namespace}/{id}:restoreDefaults, which does the same; this alias stays for released clients.
 
 Example:
 
@@ -4406,6 +4414,7 @@ Registers a custom metric type (official=false). The name must be a valid metric
 | `--description` | string | (none) | What the series measures |
 | `--label` | string | (none) | A human label |
 | `--name` | string | (none) | The metric type name (lowercase kebab) |
+| `--namespace` | string | (none) | The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows |
 | `--precision` | int | `0` | Decimal places a rendered value keeps |
 | `--unit` | string | (none) | The display unit of the series (ms, dB, percent) |
 
@@ -4734,6 +4743,7 @@ Registers an operator notification type (official=false). Subject and text are w
 | `--description` | string | (none) | What the message is for |
 | `--label` | string | (none) | A human label |
 | `--name` | string | (none) | The type's name (lowercase kebab) |
+| `--namespace` | string | (none) | The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows |
 | `--subject` | string | (none) | The one-line subject, written in the rule language |
 | `--text` | string | (none) | The body text, written in the rule language |
 
@@ -5235,7 +5245,8 @@ Creates a custom (non-official) product, classified under a component_type. kind
 | `--kind` | string | (none) | What class of thing the product is. vm is retired (folded into app); required, no default, so every product states its class explicitly. |
 | `--label` | string | (none) | What an operator reads in pickers and lists |
 | `--label-rule` | string | (none) | A label rule, written in Go text/template, rendering the label of every component of this product, over a closed map of that component's facts (Name, Ordinal, TypeName, TypeAbbrev, Stem, ProductName, VendorName, LocationLabel, SystemTypeLabel) and the functions title, upper, lower, slug and words (words turns a kebab or snake name into the words in it, so {{title (words .Name)}} reads north-wing as North Wing). Omit to inherit the component_type chain's rule, then the global component rule. A rule that does not parse is refused here, 422. |
-| `--name` | string | (none) | The globally unique name; renameable |
+| `--name` | string | (none) | The name, unique within its namespace; renameable |
+| `--namespace` | string | (none) | The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows |
 | `--parent-product-id` | string | (none) | The parent product, by handle or uuid |
 | `--vendor-id` | string | (none) | The vendor, by handle or uuid |
 
@@ -5479,6 +5490,7 @@ Registers a custom property (official=false). The name must be a valid property 
 | `--description` | string | (none) | What the property means |
 | `--label` | string | (none) | A human label |
 | `--name` | string | (none) | The property name (lowercase kebab) |
+| `--namespace` | string | (none) | The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows |
 | `--validation` | string | (none) | A JSON Schema fragment constraining the value |
 
 Example:
@@ -5988,6 +6000,7 @@ Adds an operator severity level at a rank of its own, between two others without
 | `--health-effect` | string | (none) | What an open alarm at this level does to its component; omitted, derived from rank (below 20 none, below 40 degraded, else outage) |
 | `--label` | string | (none) | A human label |
 | `--name` | string | (none) | The level's name (lowercase kebab) |
+| `--namespace` | string | (none) | The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows |
 | `--rank` | int | `0` | Its position among the levels: higher is more severe; unique |
 
 Example:
@@ -6242,6 +6255,7 @@ Creates a custom (non-official) standard, optionally as a variant of another. Ga
 |---|---|---|---|
 | `--label` | string | (none) | What an operator reads in pickers and lists |
 | `--name` | string | (none) | The globally unique name; renameable |
+| `--namespace` | string | (none) | The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows |
 | `--parent-standard-id` | string | (none) | A standard this one is a variant of, by handle or uuid |
 
 Example:
@@ -7429,7 +7443,8 @@ Creates a custom (non-official) system_type, optionally under a parent and optio
 | `--icon` | string | (none) | A glyph key; omit to inherit the parent's |
 | `--label` | string | (none) | What an operator reads in pickers and lists |
 | `--label-rule` | string | (none) | The label rule systems of this type get, a Go text/template over the system data map; omit to inherit the nearest ancestor's. Refused (422) if it does not compile |
-| `--name` | string | (none) | The globally unique name |
+| `--name` | string | (none) | The name, unique within its namespace |
+| `--namespace` | string | (none) | The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows |
 | `--parent-id` | string | (none) | The parent system_type, by name or uuid; omit for a root type |
 | `--stem` | string | (none) | The prefix a generated system name is built from; omit to inherit the parent's. Lowercase letters, digits, and hyphens. Required for a root type, which has no ancestor to inherit one from. |
 
@@ -7930,11 +7945,11 @@ Grant a role to a user
 omniglass user grant create <id> [flags]
 ```
 
-Assigns a role at a scope to a user. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own (no promoting anyone, including yourself, to a higher tier such as owner). A duplicate is 409, an unknown role or bad scope 422.
+Assigns a role at a scope to a user. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own (no promoting anyone, including yourself, to a higher tier such as owner). A duplicate is 409, and so is a bare role name both local and builtin hold (the refusal names both rows); an unknown role or bad scope is 422.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--role` | string | (none) | A role id (viewer, operator, admin, owner, or a custom role) |
+| `--role` | string | (none) | The role, by name (viewer, operator, admin, owner, or a custom role) or by uuid. A name both the operator's local and the platform's builtin namespace hold is refused 409 naming both rows; name the one you mean by its uuid |
 | `--scope-id` | string | (none) | The scope root, the location, system or component the scope kind names, by name, dotted address or uuid (stored as its uuid); omit for the all scope |
 | `--scope-kind` | string | (none) | The scope kind; 'all' confers the whole fleet (group-as-scope is unbuilt and not offered) |
 | `--scope-op` | string | (none) | How the scope root matches the tree: subtree (root + descendants, the default), subtree_excl_root (descendants only for update/delete, root kept for read/create), or self (the root row only). Moot for the all scope. |
@@ -8311,11 +8326,11 @@ Grant a role to a group
 omniglass user-group grant create <group> [flags]
 ```
 
-Assigns a role at a scope to a group; its members inherit it. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own, exactly as for a direct grant. A duplicate is 409, and so is an owner grant on a group an identity provider group mapping feeds (no provider group reaches an owner).
+Assigns a role at a scope to a group; its members inherit it. Gated by user_grant:create (all-scope). Refused (403) when the granted role's capabilities exceed the granter's own, exactly as for a direct grant. A duplicate is 409, and so is an owner grant on a group an identity provider group mapping feeds (no provider group reaches an owner), and a bare role name both local and builtin hold (the refusal names both rows).
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--role` | string | (none) | A role id (viewer, operator, admin, owner, or a custom role) |
+| `--role` | string | (none) | The role, by name (viewer, operator, admin, owner, or a custom role) or by uuid. A name both the operator's local and the platform's builtin namespace hold is refused 409 naming both rows; name the one you mean by its uuid |
 | `--scope-id` | string | (none) | The scope root, the location, system or component the scope kind names, by name, dotted address or uuid (stored as its uuid); omit for the all scope |
 | `--scope-kind` | string | (none) | The scope kind; 'all' confers the whole fleet (group-as-scope is unbuilt and not offered) |
 | `--scope-op` | string | (none) | How the scope root matches the tree; moot for the all scope |
@@ -8636,7 +8651,8 @@ Creates a custom (non-official) vendor. Gated by vendor:create.
 | `--icon` | string | (none) | A glyph key, e.g. boreal-logo |
 | `--kind` | string | (none) | The role the organization plays |
 | `--label` | string | (none) | What an operator reads in pickers and lists |
-| `--name` | string | (none) | The globally unique name; renameable |
+| `--name` | string | (none) | The name, unique within its namespace; renameable |
+| `--namespace` | string | (none) | The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows |
 | `--support-phone` | string | (none) | The vendor's support line |
 | `--website` | string | (none) | The vendor's website (http or https) |
 

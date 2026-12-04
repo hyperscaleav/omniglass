@@ -2,6 +2,7 @@ package lab
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -12,14 +13,19 @@ import (
 
 // SiteState is how far one site of a scale lab has come: whether its outpost's
 // simulator has connected, how many of its components the simulator lists of
-// those the plan gives the site, and how many of them are up (running, with
-// every endpoint the outpost dials reading up but the planted faults).
+// those the plan gives the site, how many of them are up (running, with
+// every endpoint the outpost dials reading up but the planted faults), and how
+// many its simulator reports impaired, which are down by an injected fault and
+// not waited on.
 type SiteState struct {
 	Outpost   string
 	Connected bool
 	Want      int
 	Listed    int
 	Up        int
+	// Impaired counts the listed components the simulator reports impaired (an
+	// unplugged camera): down by an injected fault, accounted for, never in Up.
+	Impaired int
 	// NotUp names the components listed but not up yet, each with its
 	// loopback address (a name is unique only within its system).
 	NotUp []string
@@ -27,7 +33,7 @@ type SiteState struct {
 
 // Ready reports whether the site is all the way up.
 func (s SiteState) Ready() bool {
-	return s.Connected && s.Listed == s.Want && s.Up == s.Want
+	return s.Connected && s.Listed == s.Want && s.Up+s.Impaired == s.Want
 }
 
 // reachConcurrency bounds the reachability reads one poll makes at once.
@@ -37,15 +43,21 @@ const reachConcurrency = 16
 // running component not already up; up latches the components seen up, so a
 // poll reads only what is still coming up.
 // A component in faulted (by name) is impaired on purpose and counts as up
-// once its simulator runs it.
+// once its simulator runs it. A component its simulator reports impaired now
+// (an impairment on its record, or one the simulator applies) is down by an
+// injected fault: counted apart, never waited on, and read afresh each poll so
+// plugging it back in makes it wait like any other.
 func readSites(ctx context.Context, c *http.Client, base string, outposts []SiteOutpost, planted, faulted map[string]bool, up map[string]bool) ([]SiteState, error) {
 	type device struct {
-		ComponentID string `json:"component_id"`
-		Component   string `json:"component"`
-		Address     string `json:"address"`
-		Status      string `json:"status"`
+		ComponentID string          `json:"component_id"`
+		Component   string          `json:"component"`
+		Address     string          `json:"address"`
+		Status      string          `json:"status"`
+		Impairment  json.RawMessage `json:"impairment"`
+		Impaired    bool            `json:"impaired"`
 	}
 	sims := make([][]device, len(outposts))
+	impaired := map[string]bool{}
 	states := make([]SiteState, len(outposts))
 	var check []string
 	for i, n := range outposts {
@@ -60,7 +72,10 @@ func readSites(ctx context.Context, c *http.Client, base string, outposts []Site
 		states[i] = SiteState{Outpost: n.Name, Connected: sim.Connected, Want: n.Components, Listed: len(sim.Devices)}
 		for _, d := range sim.Devices {
 			switch {
-			case up[d.ComponentID] || !sim.Connected:
+			case !sim.Connected:
+			case d.Status == "running" && (d.Impaired || (len(d.Impairment) > 0 && string(d.Impairment) != "null")):
+				impaired[d.ComponentID] = true
+			case up[d.ComponentID]:
 			case faulted[d.Component]:
 				up[d.ComponentID] = true
 			case d.Status == "running":
@@ -95,7 +110,9 @@ func readSites(ctx context.Context, c *http.Client, base string, outposts []Site
 	}
 	for i := range states {
 		for _, d := range sims[i] {
-			if up[d.ComponentID] {
+			if impaired[d.ComponentID] {
+				states[i].Impaired++
+			} else if up[d.ComponentID] {
 				states[i].Up++
 			} else {
 				states[i].NotUp = append(states[i].NotUp, d.Component+" at "+d.Address)
@@ -107,15 +124,20 @@ func readSites(ctx context.Context, c *http.Client, base string, outposts []Site
 
 // SitesSummary is one progress line over every site.
 func SitesSummary(states []SiteState) string {
-	ready, up, want := 0, 0, 0
+	ready, up, want, impaired := 0, 0, 0, 0
 	for _, s := range states {
 		if s.Ready() {
 			ready++
 		}
 		up += s.Up
+		impaired += s.Impaired
 		want += s.Want
 	}
-	return fmt.Sprintf("%d of %d sites up; %d of %d simulated components up", ready, len(states), up, want)
+	line := fmt.Sprintf("%d of %d sites up; %d of %d simulated components up", ready, len(states), up, want)
+	if impaired > 0 {
+		line += fmt.Sprintf(", %d down by an injected fault", impaired)
+	}
+	return line
 }
 
 // notUpShown is how many of a site's components a timeout names before it
@@ -139,7 +161,10 @@ func FormatSitesNotUp(states []SiteState) string {
 		case s.Listed < s.Want:
 			fmt.Fprintf(&b, "its simulator lists %d of its %d components; ", s.Listed, s.Want)
 		}
-		fmt.Fprintf(&b, "%d of %d components not up", s.Want-s.Up, s.Want)
+		fmt.Fprintf(&b, "%d of %d components not up", s.Want-s.Up-s.Impaired, s.Want)
+		if s.Impaired > 0 {
+			fmt.Fprintf(&b, " (and %d down by an injected fault, not waited on)", s.Impaired)
+		}
 		if len(s.NotUp) == 0 {
 			continue
 		}

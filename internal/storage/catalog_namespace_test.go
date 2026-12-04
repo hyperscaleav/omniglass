@@ -12,7 +12,7 @@ import (
 )
 
 // An operator's create lands in `local`, and the database itself refuses an
-// `og` row that is not official, so no write path can plant one (#1431).
+// `builtin` row that is not official, so no write path can plant one (#1431).
 func TestAnOperatorsCatalogRowIsLocalAndOgIsOfficialOnly(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -45,9 +45,9 @@ func TestAnOperatorsCatalogRowIsLocalAndOgIsOfficialOnly(t *testing.T) {
 	}
 
 	var pgErr *pgconn.PgError
-	_, err = conn.Exec(ctx, `insert into vendor (namespace, name, official, kind) values ('og', 'not-ours', false, 'manufacturer')`)
-	if !errors.As(err, &pgErr) || pgErr.ConstraintName != "vendor_og_official_check" {
-		t.Errorf("an og row that is not official: err %v, want vendor_og_official_check", err)
+	_, err = conn.Exec(ctx, `insert into vendor (namespace, name, official, kind) values ('builtin', 'not-ours', false, 'manufacturer')`)
+	if !errors.As(err, &pgErr) || pgErr.ConstraintName != "vendor_builtin_official_check" {
+		t.Errorf("a builtin row that is not official: err %v, want vendor_builtin_official_check", err)
 	}
 	_, err = conn.Exec(ctx, `insert into vendor (namespace, name, kind) values ('Not Kebab', 'acme-two', 'manufacturer')`)
 	if !errors.As(err, &pgErr) || pgErr.ConstraintName != "vendor_namespace_check" {
@@ -79,7 +79,7 @@ func TestABareNameReachesTheOperatorsRowAndTheShippedOneWaits(t *testing.T) {
 		t.Fatalf("delete the operator's: %v", err)
 	}
 	got, err = gw.GetMetricType(ctx, "fan-speed")
-	if err != nil || got.Namespace != "og" || got.DataType != "float" {
+	if err != nil || got.Namespace != "builtin" || got.DataType != "float" {
 		t.Fatalf("after the operator's is deleted the bare name reads %+v (%v), want the shipped float", got, err)
 	}
 	if _, err := gw.CreateMetricType(ctx, "", storage.MetricTypeSpec{Name: "fan-speed", DataType: "int"}); !errors.Is(err, storage.ErrMetricTypeExists) {

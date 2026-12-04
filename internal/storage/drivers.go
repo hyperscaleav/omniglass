@@ -17,7 +17,7 @@ import (
 type Driver struct {
 	// ID is the uuid primary key, Name the renameable slug handle (ADR-0062).
 	ID string
-	// Namespace is who named the driver (#318): og for the platform's.
+	// Namespace is who named the driver (#318): builtin for the platform's.
 	Namespace string
 	Name      string
 	Label     string
@@ -57,11 +57,11 @@ func scanDriver(row pgx.Row) (*Driver, error) {
 // applies only when a field differs, and the re-derive runs only when it did,
 // so a boot does not walk every attached endpoint.
 func (p *PG) UpsertDriver(ctx context.Context, d Driver) error {
-	// A shipped driver validates against og, the catalog it shipped with: an
+	// A shipped driver validates against builtin, the catalog it shipped with: an
 	// operator's same-named key never decides whether a release boots (#1432).
 	ns := ""
 	if d.Official {
-		ns = NamespaceOG
+		ns = NamespaceBuiltin
 	}
 	if err := p.validateDriverSpecIn(ctx, d.Spec, ns); err != nil {
 		return fmt.Errorf("storage: upsert driver %q: %w", d.Name, err)
@@ -71,14 +71,14 @@ func (p *PG) UpsertDriver(ctx context.Context, d Driver) error {
 		return fmt.Errorf("storage: begin upsert driver %q: %w", d.Name, err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	prior, err := priorDriverSpec(ctx, tx, `namespace = case when $2 then 'og' else 'local' end and name = $1`, d.Name, d.Official)
+	prior, err := priorDriverSpec(ctx, tx, `namespace = case when $2 then 'builtin' else 'local' end and name = $1`, d.Name, d.Official)
 	if err != nil {
 		return fmt.Errorf("storage: upsert driver %q: %w", d.Name, err)
 	}
 	var id string
 	err = tx.QueryRow(ctx, `
 		insert into driver (namespace, name, label, version, official, spec)
-		values (case when $4 then 'og' else 'local' end, $1, $2, $3, $4, $5)
+		values (case when $4 then 'builtin' else 'local' end, $1, $2, $3, $4, $5)
 		on conflict (namespace, name) do update
 			set label = excluded.label,
 			    version      = excluded.version,

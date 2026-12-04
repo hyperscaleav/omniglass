@@ -97,6 +97,43 @@ permission check and the audit row then run on that row exactly as for a uuid.
 Rows without a name stay uuid-only: an alarm, an audit row, a grant, a session or token, and a task
 (whose id is its content hash).
 
+### A catalog key is a namespace and a key
+
+Every catalog route that names a row (metric, property, event and command types, component, system
+and location types, severity levels, notification types, event, action and calc rules, vendors,
+products, drivers and standards; secret types and roles are listed whole and have no item route)
+addresses it as exactly two path segments, `/<collection>/{namespace}/{key}`
+([ADR-0318](/architecture/decisions/#adr-0318-every-catalog-key-is-a-namespace-and-a-key)): `builtin` for
+the platform's shipped rows, `local` for the operator's. So `GET /metric-types/{namespace}/{name}`
+answers `builtin/rtt` and `local/rtt` each with its own row, even where the operator's `rtt` shadows the
+shipped one, and a child route reads each key in its own namespace:
+`PUT /products/{namespace}/{id}/metrics/{metric_namespace}/{metric}` binds `builtin/room-temperature` to
+`local/panel`. The shape is fixed at two segments so a key never collides with a child collection and
+nothing is escaped; a custom method keeps its verb, `POST /calc-rules/{namespace}/{name}:rename`.
+
+The key segment takes a name or a uuid. A uuid answers only under its row's namespace: the same uuid
+under another namespace is a 404, like a name that namespace does not hold. The edge resolves each
+pair once, after the permission check, so a caller without the read learns nothing of which keys
+exist. Each catalog body carries `namespace` beside `name`. A create lands in `local` when it names
+none; naming `builtin` is a 422, since only the boot seed writes the platform's rows. The CLI takes
+`ns/key` or a bare name, which it resolves along the search path (`local`, then `builtin`) before the call:
+
+```sh
+omniglass metric-type get builtin/icmp-rtt-avg
+omniglass metric-type get pump-speed            # local/pump-speed, else builtin/pump-speed
+omniglass product metric delete local/panel room-temperature
+```
+
+:::caution[A breaking change to released routes (#1434)]
+Before this, a catalog row was addressed by its key alone, one segment after the collection, and that route is
+gone: a client still on it gets a 404 or a 405. No production install exists yet, so the move is a
+hard cut rather than a deprecation period with an alias (see
+[Versioning and evolution](#versioning-and-evolution)); the release notes carry it as a
+`BREAKING CHANGE`. To migrate, put the row's namespace before its key: a shipped row is `builtin/<name>`,
+a row you created is `local/<name>`, and every list and read body now carries `namespace` to tell you
+which.
+:::
+
 ## Lists: filter, order, page
 
 Every list runs through the scoped gateway, so it never returns a row outside the caller's visible

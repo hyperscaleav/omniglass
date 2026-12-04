@@ -25,6 +25,8 @@ import { catalogLock } from "../lib/catalog";
 import { describeError } from "../lib/format";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
 import { confirmDelete } from "../lib/confirm";
+import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
+import CatalogKey from "../components/CatalogKey";
 
 // Vendors: the vendor catalog (the vendor picker on the product form), on the
 // flat FlatList surface. A vendor is addressed by its kebab name (ADR-0062:
@@ -81,7 +83,7 @@ export default function Vendors() {
         loading: () => makes.isPending,
         error: () => makes.error,
         filterKeys: [
-          { key: "name", type: "string", hint: "substring", get: (m) => `${entityLabel(m)} ${m.name}`, values: () => [] },
+          { key: "name", type: "string", hint: "substring", get: (m) => `${entityLabel(m)} ${catalogAddress(m)}`, values: () => [] },
           { key: "kind", type: "string", hint: "exact", get: (m) => m.kind, values: () => VENDOR_KINDS },
           { key: "official", type: "string", hint: "exact", get: (m) => (m.official ? "official" : "custom"), values: () => ["official", "custom"] },
         ],
@@ -90,7 +92,8 @@ export default function Vendors() {
         empty: "No vendors yet.",
         // Address a row by its kebab name: globally unique, and what the API
         // and CLI accept (the write paths resolve either form).
-        rowId: (m) => m.name,
+        rowId: (m) => catalogAddress(m),
+        rowFind: findCatalogRow,
         blades: { registry: { vendor: vendorBlade }, rootKind: "vendor" },
         create: can(me.data, "vendor", "create")
           ? { label: "New vendor", can: () => can(me.data, "vendor", "create"), body: (ctx) => <CreateVendorForm onCreated={ctx.select} /> }
@@ -110,7 +113,7 @@ export const vendorBlade: BladeDef = {
 
 function useVendorRow(id: string): () => Vendor | undefined {
   const makes = useQuery(() => ({ queryKey: VENDORS_KEY, queryFn: listVendors }));
-  return () => (makes.data ?? []).find((m) => m.name === id);
+  return () => findCatalogRow(makes.data, id);
 }
 
 function VendorBladeTitle(p: { id: string }): JSX.Element {
@@ -149,7 +152,7 @@ function VendorBladeBody(p: { id: string }): JSX.Element {
     if (!(await confirmDelete({ kind: "vendor", name: r.name }))) return;
     setErr(null);
     try {
-      await deleteVendor(r.name);
+      await deleteVendor(r);
       blades.close();
       await qc.invalidateQueries({ queryKey: VENDORS_KEY });
     } catch (e) {
@@ -162,7 +165,7 @@ function VendorBladeBody(p: { id: string }): JSX.Element {
     if (!r) return;
     setErr(null);
     try {
-      await updateVendor(r.name, {
+      await updateVendor(r, {
         label: label(),
         kind: kind(),
         icon: icon(),
@@ -195,7 +198,7 @@ function VendorBladeBody(p: { id: string }): JSX.Element {
             <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
           </Show>
           <div class="grid grid-cols-2 gap-3 text-sm">
-            <KVStacked bind="name" value={<span class="font-data">{r().name}</span>} />
+            <KVStacked bind="name" value={<CatalogKey namespace={r().namespace} name={r().name} />} />
             <KVStacked label="Origin" value={officialBadge(r().official)} />
             <KVStacked label="Id" value={<span class="font-data text-xs text-muted">{r().id}</span>} />
           </div>

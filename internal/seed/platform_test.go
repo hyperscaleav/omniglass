@@ -49,18 +49,18 @@ func TestSeedCreatesThePlatformSystemOnce(t *testing.T) {
 	defer conn.Close(ctx)
 
 	var types int
-	if err := conn.QueryRow(ctx, `select count(*) from system_type where namespace = 'og' and name = 'platform'`).Scan(&types); err != nil {
+	if err := conn.QueryRow(ctx, `select count(*) from system_type where namespace = 'builtin' and name = 'platform'`).Scan(&types); err != nil {
 		t.Fatalf("count platform types: %v", err)
 	}
 	if types != 1 {
-		t.Errorf("og platform system types = %d, want 1", types)
+		t.Errorf("builtin platform system types = %d, want 1", types)
 	}
 	var systems int
 	var placed, generated bool
 	if err := conn.QueryRow(ctx, `
 		select count(*), bool_or(s.location_id is not null or s.parent_id is not null), bool_or(s.name_generated)
 		from system s join system_type st on st.id = s.system_type_id
-		where st.namespace = 'og' and st.name = 'platform'`).Scan(&systems, &placed, &generated); err != nil {
+		where st.namespace = 'builtin' and st.name = 'platform'`).Scan(&systems, &placed, &generated); err != nil {
 		t.Fatalf("count platform systems: %v", err)
 	}
 	if systems != 1 {
@@ -139,7 +139,7 @@ func TestSeedBootsBesideAnOperatorSystemNamedPlatform(t *testing.T) {
 	}
 	var names []string
 	rows, err := conn.Query(ctx, `select s.name from system s join system_type st on st.id = s.system_type_id
-		where st.namespace = 'og' and st.name = 'platform'`)
+		where st.namespace = 'builtin' and st.name = 'platform'`)
 	if err != nil {
 		t.Fatalf("read platform systems: %v", err)
 	}

@@ -485,7 +485,7 @@ func (p *PG) platformKeys(ctx context.Context, names []string) ([]PlatformKey, e
 	rows, err := p.pool.Query(ctx, `
 		select mt.name, coalesce(mt.label, ''), coalesce(mt.unit, ''), coalesce(mt.description, '')
 		from unnest($1::text[]) with ordinality as k(name, ord)
-		join metric_type mt on mt.namespace = 'og' and mt.name = k.name
+		join metric_type mt on mt.namespace = 'builtin' and mt.name = k.name
 		order by k.ord`, names)
 	if err != nil {
 		return nil, fmt.Errorf("storage: platform view keys: %w", err)
@@ -508,7 +508,7 @@ func (p *PG) platformSystem(ctx context.Context) (*PlatformSystem, error) {
 	err := p.pool.QueryRow(ctx, `
 		select system.id::text, system.name, `+latestHealth("system_id", "system")+`
 		from system join system_type st on st.id = system.system_type_id
-		where st.namespace = 'og' and st.name = $1`, platformTypeName).Scan(&s.ID, &s.Name, &s.Verdict)
+		where st.namespace = 'builtin' and st.name = $1`, platformTypeName).Scan(&s.ID, &s.Name, &s.Verdict)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	} else if err != nil {
@@ -522,7 +522,7 @@ func (p *PG) platformSystem(ctx context.Context) (*PlatformSystem, error) {
 func latestIdentity(key string) string {
 	return `(select v.value #>> '{}' from property v
 		where v.component_id = component.id
-		  and v.property_type_id = (select id from property_type where namespace = 'og' and name = '` + key + `')
+		  and v.property_type_id = (select id from property_type where namespace = 'builtin' and name = '` + key + `')
 		  and v.instance = '' and v.provenance = 'observed'
 		order by v.id desc limit 1)`
 }
@@ -643,7 +643,7 @@ func (p *PG) platformFigures(ctx context.Context, ids []string) (map[string]map[
 			join metric_type mt on mt.id = s.metric_type_id
 			cross join lateral (`+metricNewestSQL("s.id", lane)+`) n
 			where s.owner_kind = 'component' and s.component_id = any($1::uuid[])
-			  and mt.namespace = 'og' and mt.name = any($2::text[])
+			  and mt.namespace = 'builtin' and mt.name = any($2::text[])
 			  and s.provenance in ('observed', 'calculated')
 			order by s.component_id, mt.name, s.instance, n.ts desc, n.id desc
 		), ranked as (
@@ -756,7 +756,7 @@ func (p *PG) serverFigures(ctx context.Context, ids, names []string, ranks []int
 			join metric_type mt on mt.id = s.metric_type_id
 			cross join lateral (`+metricNewestSQL("s.id", lane)+`) n
 			where s.owner_kind = 'component' and s.component_id = any($1::uuid[])
-			  and mt.namespace = 'og' and mt.name = any($2::text[])
+			  and mt.namespace = 'builtin' and mt.name = any($2::text[])
 			  and s.provenance in ('observed', 'calculated')
 			order by s.component_id, mt.name, s.instance, n.ts desc, n.id desc
 		), placed as (

@@ -557,7 +557,7 @@ test.describe("operator console", () => {
     await blade.locator(".dropdown-content").getByRole("button", { name: "Delete" }).click();
     await confirmInDialog(page);
     await expect(blade).toHaveCount(0);
-    await expect.poll(async () => (await page.request.get(`/api/v1/action-rules/${rule}`)).status()).toBe(404);
+    await expect.poll(async () => (await page.request.get(`/api/v1/action-rules/local/${rule}`)).status()).toBe(404);
     expect((await page.request.delete(`/api/v1/notification-targets/${target}`)).ok()).toBeTruthy();
   });
 

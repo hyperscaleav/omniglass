@@ -23,6 +23,8 @@ import { catalogLock } from "../lib/catalog";
 import { describeError } from "../lib/format";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
 import { confirmDelete } from "../lib/confirm";
+import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
+import CatalogKey from "../components/CatalogKey";
 
 // Event Types: the occurrence-key catalog (Catalog > Events), the twin of the
 // Properties catalog. An event type names a discrete happening (call-started,
@@ -58,13 +60,14 @@ export default function EventTypes(): JSX.Element {
           loading: () => eventTypes.isPending,
           error: () => eventTypes.error,
           filterKeys: [
-            { key: "name", type: "string", hint: "substring", get: (r) => `${entityLabel(r)} ${r.name}`, values: () => [] },
+            { key: "name", type: "string", hint: "substring", get: (r) => `${entityLabel(r)} ${catalogAddress(r)}`, values: () => [] },
             { key: "official", type: "string", hint: "exact", get: (r) => (r.official ? "official" : "custom"), values: () => ["official", "custom"] },
           ],
           filterPlaceholder: "filter event types by name, label…",
           columns,
           empty: "No event types.",
-          rowId: (r) => r.name,
+          rowId: (r) => catalogAddress(r),
+          rowFind: findCatalogRow,
           blades: { registry: { event_type: eventTypeBlade }, rootKind: "event_type" },
           create: canCreate()
             ? { label: "New event type", can: canCreate, body: (ctx) => <CreateEventTypeForm onCreated={ctx.select} /> }
@@ -92,7 +95,7 @@ function EventTypeBladeTitle(p: { name: string }): JSX.Element {
 
 function useEventTypeRow(name: string): () => EventTypeRow | undefined {
   const eventTypes = useQuery(() => ({ queryKey: EVENT_TYPES_KEY, queryFn: listEventTypes }));
-  return () => (eventTypes.data ?? []).find((r) => r.name === name);
+  return () => findCatalogRow(eventTypes.data, name);
 }
 
 function EventTypeBladeBody(p: { name: string }): JSX.Element {
@@ -120,7 +123,7 @@ function EventTypeBladeBody(p: { name: string }): JSX.Element {
     if (!(await confirmDelete({ kind: "event type", name: r.name }))) return;
     setErr(null);
     try {
-      await deleteEventType(r.name);
+      await deleteEventType(r);
       blades.close();
       await qc.invalidateQueries({ queryKey: EVENT_TYPES_KEY });
     } catch (e) {
@@ -133,7 +136,7 @@ function EventTypeBladeBody(p: { name: string }): JSX.Element {
     if (!r) return;
     setErr(null);
     try {
-      await updateEventType(r.name, { label: label(), description: description() });
+      await updateEventType(r, { label: label(), description: description() });
       await qc.invalidateQueries({ queryKey: EVENT_TYPES_KEY });
     } catch (e) {
       setErr(describeError(e));
@@ -160,7 +163,7 @@ function EventTypeBladeBody(p: { name: string }): JSX.Element {
             <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
           </Show>
           <div class="grid grid-cols-2 gap-3 text-sm">
-            <KVStacked bind="name" value={<span class="font-data">{r().name}</span>} />
+            <KVStacked bind="name" value={<CatalogKey namespace={r().namespace} name={r().name} />} />
             <KVStacked label="Origin" value={originBadge(r().official)} />
           </div>
           <BladeField

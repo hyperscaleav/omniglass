@@ -151,7 +151,7 @@ func carryLocationTypeName(ctx context.Context, tx pgx.Tx, _, oldName, newName s
 	if _, err := tx.Exec(ctx, `
 		update location_type
 		set allowed_parent_types = array_replace(allowed_parent_types, $1, $2)
-		where $1 = any(allowed_parent_types) and namespace <> 'og'`, oldName, newName); err != nil {
+		where $1 = any(allowed_parent_types) and namespace <> 'builtin'`, oldName, newName); err != nil {
 		return fmt.Errorf("storage: carry location_type rename into allowed_parent_types: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `

@@ -89,7 +89,7 @@ func validateNotificationRules(subject, text *string) error {
 	return nil
 }
 
-// UpsertNotificationType installs an official type in the og namespace,
+// UpsertNotificationType installs an official type in the builtin namespace,
 // authoritative over its own row only (the boot-seed bucket, #1431): an
 // operator's type of the same name is left exactly as it is. The seed's rules pass the same compile check
 // the CRUD lane does, naming the row: a seed an operator would be refused
@@ -103,7 +103,7 @@ func (p *PG) UpsertNotificationType(ctx context.Context, t NotificationType) err
 	}
 	if _, err := p.pool.Exec(ctx, `
 		insert into notification_type (namespace, name, label, description, subject, text, official)
-		values ('og', $1, $2, $3, $4, $5, true)
+		values ('builtin', $1, $2, $3, $4, $5, true)
 		on conflict (namespace, name) do update set label = excluded.label, description = excluded.description,
 			subject = excluded.subject, text = excluded.text, official = true, updated_at = now()`,
 		t.Name, labelOrNull(t.Label), t.Description, t.Subject, t.Text); err != nil {

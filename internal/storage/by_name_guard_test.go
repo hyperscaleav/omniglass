@@ -31,7 +31,7 @@ var byNameAllowed = map[string]string{
 	"nameHolders event_type":            "every holder of a name, in every namespace: the input the search path chooses from",
 	"seriesKeysSQL property_type":       "the keys come from samples by id; the name only excludes keys already listed",
 	"ownedIDByRef dyntable":             "secret and variable, owned entities, not namespaced catalogs",
-	"settleOnObservation property_type": "a command type targets a key by id, possibly the og row a shipped command type was pinned to: any row of the name is the key's",
+	"settleOnObservation property_type": "a command type targets a key by id, possibly the builtin row a shipped command type was pinned to: any row of the name is the key's",
 	"latestIntendedSQL property_type":   "the same: which command types target the key, by any row of its name",
 	"collectedBy metric_type":           "the same: which command type targets the key, by any row of its name",
 	"collectedBy property_type":         "the same: which command type targets the key, by any row of its name",
@@ -246,7 +246,7 @@ func byNameSites(t *testing.T, dir string) []byNameSite {
 }
 
 // TestNoByNameLookupSkipsTheSearchPath holds every by-name read of a namespaced
-// catalog to the search path (#1432). Once `local/x` and `og/x` coexist, a
+// catalog to the search path (#1432). Once `local/x` and `builtin/x` coexist, a
 // `where name = $1` against the table matches both rows: a QueryRow picks one
 // arbitrarily, a join fans out, a delete removes both. A by-name read goes
 // through `<table>_in_effect()` (what a bare name resolves to) or names the

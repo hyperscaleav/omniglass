@@ -439,7 +439,7 @@ func (p *PG) platformPipeline(ctx context.Context) (*PlatformPipeline, error) {
 		join metric_type mt on mt.id = s.metric_type_id
 		cross join lateral (`+metricNewestSQL("s.id", "$2")+`) n
 		where s.owner_kind = 'component'
-		  and mt.namespace = 'og' and mt.name = any($1::text[])
+		  and mt.namespace = 'builtin' and mt.name = any($1::text[])
 		  and s.provenance in `+measuredProvenance+`
 		order by s.component_id, mt.name, s.instance, n.ts desc, n.id desc`,
 		pipelineKeys, s.Retention.MetricDays, res.Seconds(), span.Seconds(), days,

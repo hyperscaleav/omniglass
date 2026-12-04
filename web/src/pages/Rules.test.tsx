@@ -32,14 +32,14 @@ const reach: EventRule = {
   selector: { component_types: [], components: [] }, sample_key: "endpoint-reachable", sample_lane: "property",
   fire_criteria: { expr: 'value == "down"' }, clear_criteria: { expr: 'value == "up"' },
   fire_sustain: "15s", clear_sustain: "0s", sample_window: "0s", severity: "high",
-  fire_event_type: "rule-fired", clear_event_type: "rule-cleared", enabled: true, official: true, version: 1,
+  fire_event_type: "rule-fired", clear_event_type: "rule-cleared", enabled: true, namespace: "builtin", official: true, version: 1,
   open_alarms: 1, pending_streaks: 1, firing: 1, last_judged_at: new Date(Date.now() - 30_000).toISOString(),
 };
 const hot: EventRule = {
   id: uuidFor("rule-too-hot"), name: "too-hot", label: "Too hot",
   selector: { component_types: ["display"], components: [] }, sample_key: "temperature-c", sample_lane: "metric",
   fire_criteria: { expr: "value > 40.0" }, clear_criteria: { expr: "value < 35.0" }, fire_sustain: "1m0s", clear_sustain: "30s", sample_window: "0s",
-  severity: "average", fire_event_type: "rule-fired", enabled: false, official: false, version: 2, open_alarms: 0, pending_streaks: 0, firing: 0,
+  severity: "average", fire_event_type: "rule-fired", enabled: false, namespace: "local", official: false, version: 2, open_alarms: 0, pending_streaks: 0, firing: 0,
 };
 // A rule whose component type and component were deleted after it was written:
 // it matches nothing by them, and stays editable.
@@ -53,8 +53,8 @@ const levels: SeverityLevel[] = [
   { name: "average", label: "Average", color: "orange", rank: 30, outage: false, health_effect: "degraded" },
   { name: "high", label: "High", color: "red", rank: 40, outage: true, health_effect: "outage" },
 ] as SeverityLevel[];
-const properties: PropertyRow[] = [{ name: "endpoint-reachable", data_type: "string", label: "Endpoint reachable", official: true }];
-const metrics: MetricRow[] = [{ name: "temperature-c", data_type: "float", label: "Temperature", unit: "°C", official: true }];
+const properties: PropertyRow[] = [{ name: "endpoint-reachable", data_type: "string", label: "Endpoint reachable", namespace: "builtin", official: true }];
+const metrics: MetricRow[] = [{ name: "temperature-c", data_type: "float", label: "Temperature", unit: "°C", namespace: "builtin", official: true }];
 
 const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [{ role: "owner", scope_kind: "all" }] };
 const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username: "viewer" }, permissions: ["*:read"], fleet_permissions: ["*:read"], grants: [{ role: "viewer", scope_kind: "all" }] };
@@ -75,9 +75,9 @@ const reachState = {
 };
 
 const eventTypes: EventTypeRow[] = [
-  { name: "rule-fired", label: "Rule Fired", official: true },
-  { name: "rule-cleared", label: "Rule Cleared", official: true },
-  { name: "call-started", label: "Call Started", official: true },
+  { name: "rule-fired", label: "Rule Fired", namespace: "builtin", official: true },
+  { name: "rule-cleared", label: "Rule Cleared", namespace: "builtin", official: true },
+  { name: "call-started", label: "Call Started", namespace: "builtin", official: true },
 ];
 // An informational rule: no severity, so it raises no alarm; it holds one
 // firing.
@@ -85,7 +85,7 @@ const watch: EventRule = {
   id: uuidFor("rule-input-watch"), name: "input-watch", label: "Input watch",
   selector: { component_types: [], components: [] }, sample_key: "endpoint-reachable", sample_lane: "property",
   fire_criteria: { expr: 'value == "down"' }, fire_sustain: "0s", clear_sustain: "0s", sample_window: "0s",
-  fire_event_type: "rule-fired", clear_event_type: "rule-cleared", enabled: true, official: false, version: 1,
+  fire_event_type: "rule-fired", clear_event_type: "rule-cleared", enabled: true, namespace: "local", official: false, version: 1,
   open_alarms: 0, pending_streaks: 0, firing: 1,
 };
 const watchState = {
@@ -116,8 +116,8 @@ function mount(me: Me = admin, rules: EventRule[] = [reach, hot], opts: { state?
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   qc.setQueryData([...EVENT_RULES_KEY], rules);
   if (opts.state !== false) {
-    qc.setQueryData([...ruleStateKey("reachability-lost")], reachState);
-    for (const r of rules.filter((x) => x.name !== "reachability-lost")) qc.setQueryData([...ruleStateKey(r.name)], { firings: [], open: [], pending: [] });
+    qc.setQueryData([...ruleStateKey({ namespace: "builtin", name: "reachability-lost" })], reachState);
+    for (const r of rules.filter((x) => x.name !== "reachability-lost")) qc.setQueryData([...ruleStateKey(r)], { firings: [], open: [], pending: [] });
   }
   qc.setQueryData([...severityLevelsKey], levels);
   qc.setQueryData([...PROPERTIES_KEY], properties);
@@ -306,7 +306,7 @@ describe("Rules page", () => {
   it("caps a long live list at eight rows and counts the rest", async () => {
     const { qc } = mount();
     const open = Array.from({ length: 11 }, (_, i) => ({ ...reachState.open[0], alarm_id: uuidFor(`alarm-cap-${i}`) }));
-    qc.setQueryData([...ruleStateKey("reachability-lost")], { firings: [], open, pending: [] });
+    qc.setQueryData([...ruleStateKey({ namespace: "builtin", name: "reachability-lost" })], { firings: [], open, pending: [] });
     fireEvent.click(screen.getByText("Reachability lost"));
     const b = await blade();
     const region = within(b).getByRole("region", { name: "Open alarms" });
@@ -332,7 +332,7 @@ describe("Rules page", () => {
     fireEvent.click(within(b).getByText("Enable"));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0].method).toBe("PATCH");
-    expect(writes[0].url).toMatch(/\/event-rules\/too-hot$/);
+    expect(writes[0].url).toMatch(/\/event-rules\/local\/too-hot$/);
     expect(writes[0].body).toEqual({ enabled: true });
   });
 
@@ -598,7 +598,7 @@ describe("Rules page", () => {
     await waitFor(() => expect(writes).toHaveLength(1));
     // Nothing else changed, so no PATCH rides: the rename alone, on the old name.
     expect(writes[0].method).toBe("POST");
-    expect(writes[0].url).toMatch(/\/event-rules\/too-hot:rename$/);
+    expect(writes[0].url).toMatch(/\/event-rules\/local\/too-hot:rename$/);
     expect(writes[0].body).toEqual({ name: "too-warm" });
     await blade();
   });
@@ -615,7 +615,7 @@ describe("Rules page", () => {
     fireEvent.click(save);
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0].method).toBe("PATCH");
-    expect(writes[0].url).toMatch(/\/event-rules\/too-hot-$/);
+    expect(writes[0].url).toMatch(/\/event-rules\/local\/too-hot-$/);
     expect(writes[0].body).toEqual({ label: "Still trailing" });
   });
 
@@ -726,7 +726,7 @@ describe("Rules page", () => {
     // alarms stay open.
     expect(ask.mock.calls[0][0]).toMatch(/clears the alarms it holds open/);
     expect(writes[0].method).toBe("DELETE");
-    expect(writes[0].url).toMatch(/\/event-rules\/too-hot$/);
+    expect(writes[0].url).toMatch(/\/event-rules\/local\/too-hot$/);
   });
 
   it("authors an informational rule: severity None, the event type pickers from the catalog, no clear event", async () => {
@@ -761,7 +761,7 @@ describe("Rules page", () => {
     mount(admin, [reach, hot, watch], { state: false });
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const req = input as Request;
-      if (req.url.endsWith("/event-rules/input-watch/state")) return json(watchState);
+      if (req.url.endsWith("/event-rules/local/input-watch/state")) return json(watchState);
       return json({ firings: [], open: [], pending: [] });
     });
     const row = screen.getByText("Input watch").closest("tr") as HTMLElement;

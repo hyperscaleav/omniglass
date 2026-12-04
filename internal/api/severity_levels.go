@@ -17,6 +17,7 @@ type severityLevelBody struct {
 	Label        string `json:"label,omitempty"`
 	Color        string `json:"color" enum:"gray,blue,green,yellow,orange,red,darkred" doc:"The hue the console renders the level in"`
 	Rank         int    `json:"rank" doc:"Compares levels: higher is more severe"`
+	Namespace    string `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
 	Official     bool   `json:"official" doc:"Shipped with the platform and read-only"`
 	HealthEffect string `json:"health_effect" enum:"none,degraded,outage" doc:"What an open alarm at this level does to its own component: none (it does not affect health), degraded, or outage (the component stops filling its slots). Declared on the level, never implied by rank"`
 	Outage       bool   `json:"outage" deprecated:"true" doc:"Deprecated alias of health_effect == outage, kept so released clients do not break; read health_effect"`
@@ -24,7 +25,7 @@ type severityLevelBody struct {
 
 func toSeverityLevelBody(l *storage.SeverityLevel) severityLevelBody {
 	return severityLevelBody{ID: l.ID, Name: l.Name, Label: l.Label, Color: l.Color, Rank: l.Rank,
-		Official: l.Official, HealthEffect: l.HealthEffect, Outage: l.HealthEffect == health.EffectOutage}
+		Official: l.Official, Namespace: catalogNamespaceOf(l.Official), HealthEffect: l.HealthEffect, Outage: l.HealthEffect == health.EffectOutage}
 }
 
 type listSeverityLevelsOutput struct {
@@ -41,6 +42,7 @@ type severityLevelNameInput struct {
 
 type createSeverityLevelInput struct {
 	Body struct {
+		CatalogCreateNamespace
 		Name         string `json:"name" minLength:"1" doc:"The level's name (lowercase kebab)"`
 		Label        string `json:"label,omitempty" required:"false" doc:"A human label"`
 		Color        string `json:"color" doc:"One of gray, blue, green, yellow, orange, red, darkred"`
@@ -88,7 +90,7 @@ func registerSeverityLevelRoutes(api huma.API, a *authenticator, gw storage.Gate
 	huma.Register(api, a.gated(huma.Operation{
 		OperationID: "get-severity-level",
 		Method:      http.MethodGet,
-		Path:        "/severity-levels/{name}",
+		Path:        "/severity-levels/{namespace}/{name}",
 		Summary:     "Get a severity level",
 		Description: "Returns one severity level by name. Gated by severity_level:read.",
 	}, "severity_level", "read"), func(ctx context.Context, in *severityLevelNameInput) (*severityLevelOutput, error) {
@@ -118,7 +120,7 @@ func registerSeverityLevelRoutes(api huma.API, a *authenticator, gw storage.Gate
 	huma.Register(api, a.gated(huma.Operation{
 		OperationID: "update-severity-level",
 		Method:      http.MethodPatch,
-		Path:        "/severity-levels/{name}",
+		Path:        "/severity-levels/{namespace}/{name}",
 		Summary:     "Update a severity level",
 		Description: "Patches an operator level's name, label, color, rank or health effect (an absent field is unchanged); a rename carries every alarm at the level with it. Official levels are read-only (409). Audited. Gated by severity_level:update, with an all-scope grant.",
 	}, "severity_level", "update"), func(ctx context.Context, in *updateSeverityLevelInput) (*severityLevelOutput, error) {
@@ -133,7 +135,7 @@ func registerSeverityLevelRoutes(api huma.API, a *authenticator, gw storage.Gate
 	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "delete-severity-level",
 		Method:        http.MethodDelete,
-		Path:          "/severity-levels/{name}",
+		Path:          "/severity-levels/{namespace}/{name}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Delete a severity level",
 		Description:   "Removes an operator level no alarm or event rule names; an official level or one in use is a 409. Audited. Gated by severity_level:delete, with an all-scope grant.",
