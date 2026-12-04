@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
@@ -84,6 +85,15 @@ type Origin struct {
 	// Restricted marks an origin whose conduit the caller cannot read: the
 	// conduit is named and nothing of its driver or endpoint is.
 	Restricted bool
+	// Star is the key's place in the producing driver's stars, from 1 (#3069);
+	// 0 when that driver does not star it. It is what puts a value At a
+	// glance: the driver that read the value decides, wherever the value
+	// landed (a conduit's star shows on the owner it fanned out to).
+	Star int
+	// Every is how often the producing driver polls the key: its shortest
+	// poll schedule that emits it, 0 when no scheduled poll does. A value is
+	// read as stale against it.
+	Every time.Duration
 }
 
 // Declared is the origin of an operator's declared value.
@@ -161,6 +171,31 @@ func (e Endpoint) emitting(key string) (polls, listeners []string) {
 	return polls, listeners
 }
 
+// star is the key's place in the driver's stars, from 1; 0 when unstarred.
+func (e Endpoint) star(key string) int {
+	if e.Spec == nil {
+		return 0
+	}
+	return slices.Index(e.Spec.Stars, key) + 1
+}
+
+// every is the shortest schedule among the named polls, 0 when none has one.
+func (e Endpoint) every(polls []string) time.Duration {
+	var d time.Duration
+	if e.Spec == nil {
+		return 0
+	}
+	for _, p := range e.Spec.Polls {
+		if !slices.Contains(polls, p.Name) {
+			continue
+		}
+		if iv := p.Schedule.Interval(); iv > 0 && (d == 0 || iv < d) {
+			d = iv
+		}
+	}
+	return d
+}
+
 // Observed is the origin of a value some observer saw. source is the sample's
 // source as a read renders it (an endpoint of the owner, `<conduit>/<endpoint>`
 // for a fanned value, a push sender's own name, or empty), instance the
@@ -222,7 +257,7 @@ func (c Conduit) endpointOrigin(key, epName string) Origin {
 
 func endpointOrigin(ep Endpoint, key string) Origin {
 	polls, listeners := ep.emitting(key)
-	o := Origin{Kind: KindCollected, Driver: ep.Driver, Endpoint: ep.Name, Polls: polls, Listeners: listeners}
+	o := Origin{Kind: KindCollected, Driver: ep.Driver, Endpoint: ep.Name, Polls: polls, Listeners: listeners, Star: ep.star(key), Every: ep.every(polls)}
 	switch {
 	case len(polls) > 0:
 		o.Kind = KindPolled
@@ -239,7 +274,7 @@ func (o Origin) Restrict() Origin {
 	if o.Conduit == "" {
 		return o
 	}
-	return Origin{Kind: o.Kind, Conduit: o.Conduit, Restricted: true}
+	return Origin{Kind: o.Kind, Conduit: o.Conduit, Restricted: true, Star: o.Star, Every: o.Every}
 }
 
 // poss is a name's possessive: an apostrophe after an s, else 's.
