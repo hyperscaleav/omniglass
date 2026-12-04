@@ -131,7 +131,8 @@ func checkFoldOwner(ownerKind string) error {
 
 // checkFold checks a fold input, each refusal on its field: the window and
 // the fold go together, a fold is not also a window_seconds read, the window
-// parses (default is not bound yet), the zone is an IANA zone, the fold
+// parses or is the default (which takes no zone beside it: its value names
+// one), the zone is an IANA zone, the fold
 // parses and folds the key's lane, and the rule's owner may fold.
 func checkFold(ownerKind string, i int, x TypedInput) error {
 	field := func(f string) string { return fmt.Sprintf("inputs[%d].%s", i, f) }
@@ -148,13 +149,18 @@ func checkFold(ownerKind string, i int, x TypedInput) error {
 		return calcErr(field("window_seconds"), "an input reads either window_seconds (its samples as a list) or a window with a fold (one number), not both")
 	}
 	if window.IsDefault(x.WindowExpr) {
-		return calcErr(field("window"), "default names the owner's default window, which is not yet bound; name a window (e.g. month, last_30d)")
-	}
-	if _, err := window.Parse(x.WindowExpr, ""); err != nil {
-		return &CalcError{Field: field("window"), Err: err}
-	}
-	if _, err := window.Parse(x.WindowExpr, x.Zone); err != nil {
-		return &CalcError{Field: field("zone"), Err: err}
+		// The owner's default window (#3172), resolved at compute time
+		// through the variable cascade; its value names its zone.
+		if x.Zone != "" {
+			return calcErr(field("zone"), "the default window carries its own zone (the "+DefaultWindowVariable+" variable's); give no zone beside default")
+		}
+	} else {
+		if _, err := window.Parse(x.WindowExpr, ""); err != nil {
+			return &CalcError{Field: field("window"), Err: err}
+		}
+		if _, err := window.Parse(x.WindowExpr, x.Zone); err != nil {
+			return &CalcError{Field: field("zone"), Err: err}
+		}
 	}
 	f, err := ParseFold(x.Fold)
 	if err != nil {
@@ -172,10 +178,17 @@ func checkFold(ownerKind string, i int, x TypedInput) error {
 // CanonicalFoldInput rewrites a fold input's window, zone and fold to their
 // canonical forms (window.Window.String, its zone, Fold.String), so a rule
 // stores and compares one spelling however it was written: a rolling window
-// keeps no zone, a calendar window's absent zone is UTC. An input that does
+// keeps no zone, a calendar window's absent zone is UTC, and the default
+// window is the word default (its zone is its value's). An input that does
 // not parse is returned as it is, for the check to refuse.
 func CanonicalFoldInput(in CalcInput) CalcInput {
-	if in.WindowExpr == "" || in.Fold == "" || window.IsDefault(in.WindowExpr) {
+	if in.WindowExpr == "" || in.Fold == "" {
+		return in
+	}
+	if window.IsDefault(in.WindowExpr) {
+		if f, err := ParseFold(in.Fold); err == nil {
+			in.WindowExpr, in.Fold = window.Default, f.String()
+		}
 		return in
 	}
 	w, err := window.Parse(in.WindowExpr, in.Zone)
@@ -193,7 +206,9 @@ func CanonicalFoldInput(in CalcInput) CalcInput {
 // foldDoc says what a fold input's alias binds.
 func foldDoc(x TypedInput) string {
 	where := x.WindowExpr
-	if x.Zone != "" {
+	if window.IsDefault(where) {
+		where = "the owner's default window (" + DefaultWindowVariable + ")"
+	} else if x.Zone != "" {
 		where += " in " + x.Zone
 	}
 	return fmt.Sprintf("%s: %s over %s, the share (0 to 1) of the window's span so far the key held the value, one number", x.Name(), x.Fold, where)
