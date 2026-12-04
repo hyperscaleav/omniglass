@@ -646,4 +646,4 @@ An out-of-scope root is absent.
 
 ## Limits today
 
-- **No dashboards.** The fleet page is the one view of your scope; there is no grid of draggable widgets you choose a part of the fleet for, and no scoped live-tail binding behind one. Tracked in [#1833](https://github.com/hyperscaleav/omniglass/issues/1833) and [#1830](https://github.com/hyperscaleav/omniglass/issues/1830).
+- **No dashboards.** The fleet page is the one view of your scope; there is no grid of draggable widgets you choose a part of the fleet for. Tracked in [#1833](https://github.com/hyperscaleav/omniglass/issues/1833).

@@ -85,7 +85,7 @@ event**.
 
 ## Limits today
 
-- **Systems are not grouped.** A system does not group other systems, such as a divisible hall and the rooms it splits into. Tracked in [#879](https://github.com/hyperscaleav/omniglass/issues/879).
+- **A system's nesting is structural only.** A system can sit under a parent system through the API, but the console has no surface for it and a parent does not read as a group of its subsystems, such as a divisible hall and the rooms it splits into. Tracked in [#879](https://github.com/hyperscaleav/omniglass/issues/879).
 - **Event rules judge components only.** An event rule does not judge a system's own values, such as a calc rule's result, so an alarm is raised on a component and not on the system itself. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002).
 - **No remediation flow or rollup.** An alarm does not run a flow (remediate, wait, check again, escalate), and alarms sharing an owner or a tag are not rolled up by location into one dispatch. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344) and [#1345](https://github.com/hyperscaleav/omniglass/issues/1345).
 

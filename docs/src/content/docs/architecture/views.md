@@ -94,4 +94,4 @@ the server; past either, opening one is a 429.
 ## Limits today
 
 - **No named or saved views.** A consumer sends the whole binding query each time to `POST /views:run`. There is no shipped or operator-saved view to run by id. Tracked in [#2051](https://github.com/hyperscaleav/omniglass/issues/2051).
-- **No fleet query tool.** An agent reaches the binding only through its generated `run-views` tool, with no fleet query tool or analytics skill over it. Tracked in [#2050](https://github.com/hyperscaleav/omniglass/issues/2050).
+- **No fleet query tool.** An agent reaches the binding through its generated `run-views` tool, with no dedicated fleet query tool or analytics skill over it. Tracked in [#2050](https://github.com/hyperscaleav/omniglass/issues/2050).

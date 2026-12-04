@@ -270,7 +270,7 @@ embedded **skills** as MCP prompts, workflows such as triaging an alarm, listed 
 ([ADR-2026](/architecture/decisions/#adr-2026-the-mcp-server-serves-embedded-skills-as-prompts)). How
 an agent signs in and what it may do: [connect an agent](/developer/agents/) and [AI](/architecture/ai/).
 
-An agent has no fleet query tool of its own: the view binding's generated tool, `run-views`, is the only way in.
+An agent reaches the view binding through its generated tool, `run-views`, beside the per-resource list tools; there is no dedicated fleet query tool.
 
 ## The outpost path is the NATS contract
 
@@ -283,4 +283,4 @@ JetStream, typed and versioned like this document: see [messaging](/architecture
 
 - **No generic list parameters.** Lists take their own typed filters and only a few page (alarms, the audit log, components). There is no common `filter`, `order_by` or `page_size`, and no `fields` read mask. Tracked in [#522](https://github.com/hyperscaleav/omniglass/issues/522) and [#1011](https://github.com/hyperscaleav/omniglass/issues/1011).
 - **No idempotency or optimistic concurrency.** A `POST` has no `Idempotency-Key`, so a retry can repeat the act, and a conditional update carries no version, so concurrent writers last-write-win. A long operation returns a handle only where it is a command. Tracked in [#522](https://github.com/hyperscaleav/omniglass/issues/522).
-- **No fleet query tool.** An agent reaches the fleet only through the view binding's generated `run-views` tool. Tracked in [#2050](https://github.com/hyperscaleav/omniglass/issues/2050).
+- **No fleet query tool.** An agent reads the view binding through its generated `run-views` tool and the per-resource list tools, with no dedicated fleet query tool or analytics skill over the binding. Tracked in [#2050](https://github.com/hyperscaleav/omniglass/issues/2050).

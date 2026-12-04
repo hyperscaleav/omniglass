@@ -66,4 +66,4 @@ Tamper evidence (a hash chain or signed audit) for high-assurance installs.
 ## Limits today
 
 - **Reads are not audited.** Only a read of secret material writes a row; there is no toggle to audit ordinary reads, per resource or by verbosity. Tracked in [#526](https://github.com/hyperscaleav/omniglass/issues/526).
-- **No retention partitioning.** `audit_log` is not time-partitioned, so aging out cannot drop a partition. Nothing reads operator transitions and config changes from the trail (backtest, reconcile, the alarm projection of ack and snooze). Tracked in [#526](https://github.com/hyperscaleav/omniglass/issues/526).
+- **No retention.** Nothing ages `audit_log` out, and it is not time-partitioned, so no window drops a partition. Nothing reads operator transitions and config changes from the trail (backtest, reconcile, the alarm projection of ack and snooze). Tracked in [#526](https://github.com/hyperscaleav/omniglass/issues/526).
