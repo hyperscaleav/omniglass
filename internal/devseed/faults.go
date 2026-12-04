@@ -38,19 +38,36 @@ type SimImpairment struct {
 	JitterMs  int     `yaml:"jitter_ms"`
 	LossPct   float64 `yaml:"loss_pct"`
 	RateKbit  int     `yaml:"rate_kbit"`
+	// Faults are named faults inside the component (#3175), by the names its
+	// simulated family declares, as the impairment route takes them.
+	Faults []SimDeviceFault `yaml:"faults"`
+}
+
+// SimDeviceFault is one named device fault as the fixture spells it: its name,
+// and for a fault that takes one, the input (empty: the selected one).
+type SimDeviceFault struct {
+	Name  string `yaml:"name"`
+	Input string `yaml:"input"`
 }
 
 // Impairment is the simulator's own form of it.
 func (s SimImpairment) Impairment() impair.Impairment {
-	return impair.Impairment{Unplugged: s.Unplugged, LatencyMs: s.LatencyMs, JitterMs: s.JitterMs, LossPct: s.LossPct, RateKbit: s.RateKbit}
+	imp := impair.Impairment{Unplugged: s.Unplugged, LatencyMs: s.LatencyMs, JitterMs: s.JitterMs, LossPct: s.LossPct, RateKbit: s.RateKbit}
+	for _, f := range s.Faults {
+		imp.Faults = append(imp.Faults, impair.DeviceFault{Name: f.Name, Input: f.Input})
+	}
+	return imp
 }
 
 // Reading is one sample under a component's endpoint: a text Value lands on
 // the property lane (a state such as endpoint-reachable), a number on the
-// metric lane.
+// metric lane. Endpoint is the endpoint that collects it, Instance when empty
+// (a reachability sample's instance is its endpoint; a driver's reading of the
+// device itself has none, #3175).
 type Reading struct {
 	Key      string `yaml:"key"`
 	Instance string `yaml:"instance"`
+	Endpoint string `yaml:"endpoint"`
 	Value    any    `yaml:"value"`
 	Source   string `yaml:"source"`
 }
@@ -124,7 +141,11 @@ func seedFaultReadings(ctx context.Context, gw storage.Gateway, doc Doc, compIDs
 			return fmt.Errorf("devseed: fault references unknown component key %q", f.Component)
 		}
 		r := f.Reading
-		w := storage.OutpostWriter(id, r.Instance)
+		endpoint := r.Endpoint
+		if endpoint == "" {
+			endpoint = r.Instance
+		}
+		w := storage.OutpostWriter(id, endpoint)
 		var err error
 		switch v := r.Value.(type) {
 		case string:

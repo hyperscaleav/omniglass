@@ -216,7 +216,7 @@ func TestSeedFactsSeverityAndRules(t *testing.T) {
 		names = append(names, r.Name)
 		rules[r.Name] = r
 	}
-	want := []string{"reachability-lost", "port-link-down", "ingest-lag-high", "outpost-silent", "rule-sweep-stalled", "worklist-stale", "disk-nearly-full", "retention-behind",
+	want := []string{"reachability-lost", "port-link-down", "light-source-worn", "filter-due", "no-signal-in-use", "ingest-lag-high", "outpost-silent", "rule-sweep-stalled", "worklist-stale", "disk-nearly-full", "retention-behind",
 		"process-heap-growing", "process-goroutines-growing", "db-size-growing"}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Fatalf("event_rules = %v, want the official rules %v in file order", names, want)

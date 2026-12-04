@@ -18,7 +18,7 @@ scenario: corporate
 label: Training
 description: >-
   The learner's lab: people with scoped grants, rules and subscriptions, device
-  faults and planted credential faults to find, every collection method healthy
+  faults (on the link and inside a display) and planted credential faults to find, every collection method healthy
   in one room, and worked telemetry.
 
 # The lab's people: all share the password dev. A user limited to a site
@@ -124,6 +124,15 @@ faults:
     why: the amplifier's link is congested, so every answer takes 400 ms
     impairment: { latency_ms: 400 }
     reading: { key: snmp-response-time, instance: snmp, value: 400.6, source: snmp }
+
+  # A fault inside a display that still answers (#3175, ADR-3175): the
+  # Hubble room's display shows no picture on its selected input, which alarms
+  # only while a meeting has the room booked (no-signal-in-use) and clears
+  # between meetings.
+  - component: hq/mr86/main-display
+    why: the meeting room's display shows no picture on its selected input, its source cable pulled out
+    impairment: { faults: [{ name: no-sync }] }
+    reading: { key: signal-state, value: absent, endpoint: snmp, source: boreal-edge-snmp }
 
 event_rules:
   - name: response-slow

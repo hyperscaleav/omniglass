@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/sim"
+	"github.com/hyperscaleav/omniglass/sim/impair"
 )
 
 // TestOutpostBorealBeamReadsItsProjectorState (#899): the shipped
@@ -60,6 +61,52 @@ func TestOutpostBorealBeamReadsItsProjectorState(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+
+	// What an AV team services it for (#3175): the rated life and the life
+	// left, the filter and the signal on the selected input, healthy at rest.
+	s.waitFor("projector-1", ep.Name, "signal-state", is("present"), "present: the room's source on hdmi1 sends")
+	s.waitFor("projector-1", ep.Name, "filter-state", is("clean"), "clean: inside its interval")
+	metricNear := func(key string, ok func(float64) bool, what string) {
+		t.Helper()
+		deadline := time.Now().Add(patience(20 * time.Second))
+		for {
+			if v, got := s.metric("projector-1", ep.Name, key); got && ok(v) {
+				return
+			}
+			if time.Now().After(deadline) {
+				v, got := s.metric("projector-1", ep.Name, key)
+				t.Fatalf("%s = %v (%v), want %s", key, v, got, what)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	metricNear("light-source-rated-hours", func(v float64) bool { return v == 20000 }, "20,000")
+	metricNear("light-source-life", func(v float64) bool { return v > 0.3 && v < 0.4 }, "about 0.38")
+
+	// The faults planted inside it, as an operator's impairment plants them:
+	// the simulator holds their state through its arbiter, the shipped driver
+	// reads them off the SNMP face, and clearing them reads healthy again.
+	arb := s.engine.Arbiter()
+	pins, err := dev.FaultPins([]impair.DeviceFault{{Name: "lamp-near-end"}, {Name: "filter-due"}, {Name: "no-sync"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	arb.Set("operator", map[string]sim.Want{dev.ComponentID: {Pins: pins}})
+	if _, errs := arb.Settle(s.engine.Components()); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	s.runOutpost("edge-beam")
+	s.waitFor("projector-1", ep.Name, "signal-state", is("absent"), "absent: no-sync on the selected input")
+	s.waitFor("projector-1", ep.Name, "filter-state", is("due"), "due: past its clean interval")
+	metricNear("light-source-life", func(v float64) bool { return v <= 0.03 }, "at most 0.03, near its end")
+	arb.Release("operator")
+	if _, errs := arb.Settle(s.engine.Components()); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	s.runOutpost("edge-beam")
+	s.waitFor("projector-1", ep.Name, "signal-state", is("present"), "present again, cleared")
+	s.waitFor("projector-1", ep.Name, "filter-state", is("clean"), "clean again, cleared")
+	metricNear("light-source-life", func(v float64) bool { return v > 0.3 }, "its life back, cleared")
 
 	// The shutter closed and the input switched on the projector's web admin.
 	for _, op := range []sim.Operation{

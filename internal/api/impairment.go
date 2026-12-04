@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
-	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -72,29 +70,21 @@ func faultChoices(product string) []faultChoiceBody {
 	return out
 }
 
-// checkFaults refuses a fault the product's simulated family does not declare,
-// an input a fault does not offer, and an input on a fault that takes none,
-// naming what the family offers.
+// checkFaults refuses a fault the product's simulated family does not
+// declare, an input a fault does not offer, and an input on a fault that takes
+// none (spec.CheckFault), naming what the family offers.
 func checkFaults(product string, faults []impair.DeviceFault) error {
-	if len(faults) == 0 {
-		return nil
+	cat, err := simCatalog()
+	if err != nil {
+		return err
 	}
-	choices := faultChoices(product)
-	names := make([]string, len(choices))
-	for i, c := range choices {
-		names[i] = c.Name
-	}
+	r, ok := cat.ForProduct(product)
 	for _, f := range faults {
-		i := slices.IndexFunc(choices, func(c faultChoiceBody) bool { return c.Name == f.Name })
-		switch {
-		case i < 0 && len(choices) == 0:
-			return fmt.Errorf("fault %s: the device's simulated family declares no faults", f.Name)
-		case i < 0:
-			return fmt.Errorf("fault %s is not one the device's family declares (it offers %s)", f.Name, strings.Join(names, ", "))
-		case f.Input != "" && len(choices[i].Inputs) == 0:
-			return fmt.Errorf("fault %s takes no input", f.Name)
-		case f.Input != "" && !slices.Contains(choices[i].Inputs, f.Input):
-			return fmt.Errorf("fault %s offers no input %q (it offers %s)", f.Name, f.Input, strings.Join(choices[i].Inputs, ", "))
+		if !ok {
+			return fmt.Errorf("fault %s: the component is of no product the simulator serves", f.Name)
+		}
+		if err := spec.CheckFault(r.Definition, f.Name, f.Input); err != nil {
+			return err
 		}
 	}
 	return nil

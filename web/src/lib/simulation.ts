@@ -42,9 +42,32 @@ export type Impairment = {
   jitter_ms: number;
   loss_pct: number;
   rate_kbit: number;
+  // The named faults planted inside the component (#3175), by the names its
+  // family declares; input only on a fault that takes one, absent for the
+  // input the component has selected.
+  faults: DeviceFault[];
 };
+export type DeviceFault = { name: string; input?: string };
+export type FaultChoice = S.FaultChoiceBody;
+// ImpairmentLike is an impairment as an answer may carry it: any field left
+// out, the faults possibly null.
+export type ImpairmentLike = Partial<Omit<Impairment, "faults">> & { faults?: readonly { name: string; input?: string }[] | null };
 
-export const HEALTHY: Impairment = { unplugged: false, latency_ms: 0, jitter_ms: 0, loss_pct: 0, rate_kbit: 0 };
+export const HEALTHY: Impairment = { unplugged: false, latency_ms: 0, jitter_ms: 0, loss_pct: 0, rate_kbit: 0, faults: [] };
+
+// toggleFault plants (on) or lifts a fault by name, keeping the others in the
+// order planted; planting one already there moves it to the input given (empty:
+// the selected input).
+export function toggleFault(faults: readonly DeviceFault[], name: string, on: boolean, input?: string): DeviceFault[] {
+  const f: DeviceFault = input ? { name, input } : { name };
+  const i = faults.findIndex((x) => x.name === name);
+  if (!on) return faults.filter((x) => x.name !== name);
+  if (i < 0) return [...faults, f];
+  return faults.map((x, j) => (j === i ? f : x));
+}
+
+// faultWords is one planted fault as the summary says it.
+const faultWords = (f: DeviceFault) => (f.input ? `${f.name} on ${f.input}` : f.name);
 
 export const SIMULATION_KEY = ["simulation"] as const;
 export const SIM_PROFILES_KEY = ["simulation", "profiles"] as const;
@@ -149,25 +172,26 @@ export async function setImpairment(id: string, body: Impairment): Promise<Impai
 
 // toImpairment fills the fields an answer left out with zero, which is what the
 // server means by an absent field.
-export function toImpairment(f: Partial<Impairment> | null | undefined): Impairment {
+export function toImpairment(f: ImpairmentLike | null | undefined): Impairment {
   return {
     unplugged: !!f?.unplugged,
     latency_ms: f?.latency_ms ?? 0,
     jitter_ms: f?.jitter_ms ?? 0,
     loss_pct: f?.loss_pct ?? 0,
     rate_kbit: f?.rate_kbit ?? 0,
+    faults: (f?.faults ?? []).map((x) => (x.input ? { name: x.name, input: x.input } : { name: x.name })),
   };
 }
 
 // isImpaired: anything broken at all. A healthy component reads all zero.
-export function isImpaired(i: Partial<Impairment> | null | undefined): boolean {
+export function isImpaired(i: ImpairmentLike | null | undefined): boolean {
   const f = toImpairment(i);
-  return f.unplugged || f.latency_ms > 0 || f.jitter_ms > 0 || f.loss_pct > 0 || f.rate_kbit > 0;
+  return f.unplugged || f.latency_ms > 0 || f.jitter_ms > 0 || f.loss_pct > 0 || f.rate_kbit > 0 || f.faults.length > 0;
 }
 
 // impairmentSummary says what is broken in a few words, for the status badge's
 // line beneath a degraded or not-applied impairment.
-export function impairmentSummary(i: Partial<Impairment> | null | undefined): string {
+export function impairmentSummary(i: ImpairmentLike | null | undefined): string {
   const f = toImpairment(i);
   if (f.unplugged) return "unplugged";
   const parts: string[] = [];
@@ -175,6 +199,7 @@ export function impairmentSummary(i: Partial<Impairment> | null | undefined): st
   else if (f.jitter_ms > 0) parts.push(`±${f.jitter_ms} ms`);
   if (f.loss_pct > 0) parts.push(`${f.loss_pct}% loss`);
   if (f.rate_kbit > 0) parts.push(`${f.rate_kbit} kbit/s`);
+  parts.push(...f.faults.map(faultWords));
   return parts.length ? parts.join(", ") : "healthy";
 }
 
@@ -220,6 +245,7 @@ export type ImpairmentDraft = {
   jitter_ms: string;
   loss_pct: string;
   rate_kbit: string;
+  faults: DeviceFault[];
 };
 export type ImpairmentErrors = Partial<Record<"latency_ms" | "jitter_ms" | "loss_pct" | "rate_kbit", string>>;
 
@@ -234,6 +260,7 @@ export function draftOf(i: Impairment): ImpairmentDraft {
     jitter_ms: text(i.jitter_ms),
     loss_pct: text(i.loss_pct),
     rate_kbit: text(i.rate_kbit),
+    faults: i.faults,
   };
 }
 
@@ -269,11 +296,12 @@ export function parseImpairment(d: ImpairmentDraft): { value: Impairment | null;
     }
   }
   if (Object.keys(errors).length) return { value: null, errors };
-  return { value: { unplugged: d.unplugged, latency_ms: latency, jitter_ms: jitter, loss_pct: loss, rate_kbit: rate }, errors };
+  return { value: { unplugged: d.unplugged, latency_ms: latency, jitter_ms: jitter, loss_pct: loss, rate_kbit: rate, faults: d.faults }, errors };
 }
 
 export function sameImpairment(a: Impairment, b: Impairment): boolean {
-  return a.unplugged === b.unplugged && a.latency_ms === b.latency_ms && a.jitter_ms === b.jitter_ms && a.loss_pct === b.loss_pct && a.rate_kbit === b.rate_kbit;
+  const key = (i: Impairment) => i.faults.map(faultWords).sort().join("|");
+  return a.unplugged === b.unplugged && a.latency_ms === b.latency_ms && a.jitter_ms === b.jitter_ms && a.loss_pct === b.loss_pct && a.rate_kbit === b.rate_kbit && key(a) === key(b);
 }
 
 // risenHits compares a fresh read against the hit counts last seen and returns

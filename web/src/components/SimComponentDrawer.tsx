@@ -35,6 +35,7 @@ import {
   parseImpairment,
   sameImpairment,
   setImpairment,
+  toggleFault,
   surfaceKind,
   HEALTHY,
   type ComponentSim,
@@ -537,8 +538,10 @@ function ImpairmentSection(props: {
   loaded: boolean;
 }) {
   const status = () => props.sim.impairments;
-  const set = (k: keyof Omit<ImpairmentDraft, "unplugged">, v: string) => props.setDraft({ ...props.draft, [k]: v });
-  const field = (k: keyof Omit<ImpairmentDraft, "unplugged">, label: string) => (
+  const choices = () => props.sim.activity?.fault_choices ?? [];
+  type NumberField = keyof Omit<ImpairmentDraft, "unplugged" | "faults">;
+  const set = (k: NumberField, v: string) => props.setDraft({ ...props.draft, [k]: v });
+  const field = (k: NumberField, label: string) => (
     <FieldRow label={label} eyebrow info={IMPAIRMENT_TIPS[k]} hint={props.errors[k]}>
       <input
         inputmode="decimal"
@@ -583,6 +586,13 @@ function ImpairmentSection(props: {
             <KVStacked label="Jitter" mono value={`${props.stored.jitter_ms} ms`} />
             <KVStacked label="Loss" mono value={`${props.stored.loss_pct}%`} />
             <KVStacked label="Rate limit" mono value={props.stored.rate_kbit ? `${props.stored.rate_kbit} kbit/s` : "unlimited"} />
+            <Show when={choices().length > 0}>
+              <KVStacked
+                label="Faults inside"
+                mono
+                value={props.stored.faults.length ? props.stored.faults.map((f) => (f.input ? `${f.name} on ${f.input}` : f.name)).join(", ") : "none"}
+              />
+            </Show>
           </div>
         }
       >
@@ -604,6 +614,46 @@ function ImpairmentSection(props: {
           {field("loss_pct", "Loss (%)")}
           {field("rate_kbit", "Rate limit (kbit/s)")}
         </div>
+        <Show when={choices().length > 0}>
+          <div class="flex flex-col gap-2" data-testid="sim-device-faults">
+            <Eyebrow
+              label="Faults inside"
+              hint="What goes wrong inside the device rather than on its link, as its family declares it. The simulator holds the state each fault sets, the device reports it on its own faces, and the shipped rules raise the alarm a real one would. Repair clears them and the device reads healthy again."
+            />
+            <For each={choices()}>
+              {(c) => {
+                const planted = () => props.draft.faults.find((f) => f.name === c.name);
+                const id = `sim-fault-${c.name}`;
+                return (
+                  <div class="flex flex-wrap items-center gap-2" data-fault={c.name}>
+                    <input
+                      id={id}
+                      type="checkbox"
+                      class="toggle toggle-sm"
+                      checked={!!planted()}
+                      disabled={!props.loaded}
+                      onChange={(e) => props.setDraft({ ...props.draft, faults: toggleFault(props.draft.faults, c.name, e.currentTarget.checked, planted()?.input) })}
+                    />
+                    <label for={id} class="font-data text-sm">{c.name}</label>
+                    <InfoTip text={c.summary} label={c.name} />
+                    <Show when={(c.inputs ?? []).length > 0}>
+                      <select
+                        class="select select-bordered select-sm ml-auto w-auto"
+                        aria-label={`${c.name} input`}
+                        value={planted()?.input ?? ""}
+                        disabled={!props.loaded || !planted()}
+                        onChange={(e) => props.setDraft({ ...props.draft, faults: toggleFault(props.draft.faults, c.name, true, e.currentTarget.value) })}
+                      >
+                        <option value="">Selected input</option>
+                        <For each={c.inputs ?? []}>{(i) => <option value={i}>{i}</option>}</For>
+                      </select>
+                    </Show>
+                  </div>
+                );
+              }}
+            </For>
+          </div>
+        </Show>
       </Show>
     </section>
   );
