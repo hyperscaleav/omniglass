@@ -110,7 +110,7 @@ func newLabRunCmd(version, imageDigest string) *cobra.Command {
 	cmd.Flags().StringVar(&scenario, "scenario", lab.DefaultScenario, "the world the lab seeds on its first run: "+strings.Join(lab.Scenarios(), ", ")+" (empty is a fresh install with no world)")
 	// The scale lab (#1357): a scenario manifest resolved at a size, brought
 	// up as one outpost per site (#1554), or printed with --plan.
-	cmd.Flags().IntVar(&systems, "systems", 0, fmt.Sprintf("how many systems a scale lab scenario resolves to; with none, the learner's lab at %d systems with the %s scene, kept between runs. A size makes a scale lab: no scene unless --scene, throwaway unless --keep", lab.DefaultSystems, lab.DefaultScene))
+	cmd.Flags().IntVar(&systems, "systems", 0, fmt.Sprintf("how many systems a scale lab scenario resolves to; with none, the learner's lab at %d systems with its scenario's own scene (%s), kept between runs. A size makes a scale lab: no scene unless --scene, throwaway unless --keep", lab.DefaultSystems, lab.SceneDefaults()))
 	// A kept scale lab (#1633): a soak runs for days through restarts, so
 	// its data outlives a stop the way a learner's lab's does.
 	cmd.Flags().BoolVar(&keep, "keep", false, "a scale lab: keep its data when it stops, so the next run with the same scenario, size and --keep picks up where it left off (--fresh starts over)")
@@ -122,7 +122,7 @@ func newLabRunCmd(version, imageDigest string) *cobra.Command {
 	// A live omnibot (#2109): the key stays in the host's env, named here,
 	// and reaches the server as an env secret (#2223), seeded or scale lab (#2298).
 	cmd.Flags().StringVar(&keyEnv, "omnibot-key-env", "", "run omnibot on a live model (OpenRouter by default) with the key in this environment variable, e.g. OPENROUTER_API_KEY, handed to the server as its env secret lab-omnibot-key; without it, or the shell's own OMNIGLASS_SETTING__ASSISTANT__ and OMNIGLASS_SECRET__ variables, omnibot plays the recording --omnibot-replay names")
-	cmd.Flags().StringVar(&replay, "omnibot-replay", "", "the recording omnibot plays when no live model is configured, by name ("+strings.Join(lab.OmnibotReplays(), ", ")+"); default: the one written for the lab's world (training for a lab with the training scene, the learner's; corporate-outage for the bare corporate world; default, which calls nothing, for the empty install)")
+	cmd.Flags().StringVar(&replay, "omnibot-replay", "", "the recording omnibot plays when no live model is configured, by name ("+strings.Join(lab.OmnibotReplays(), ", ")+"); default: the one written for the lab's world (a scene's own for a lab with a scene: training on the learner's, campus on the university's; corporate-outage for the bare corporate world; default, which calls nothing, for the empty install)")
 	cmd.Flags().StringVar(&project, "project", lab.DefaultProject, "the Docker compose project name")
 	_ = cmd.Flags().MarkHidden("project")
 	// For scripts, not learners (the demo pipeline's recorders and the

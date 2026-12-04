@@ -144,6 +144,37 @@ func TestUniversitySeedDatesEveryComponentsLifecycle(t *testing.T) {
 	}
 }
 
+// A seed that stopped before it dated every component (a Ctrl-C, an error part
+// way) is completed by the next: a component the seed finds with no
+// install-date is dated, one holding its dates keeps them.
+func TestAReseedDatesAComponentAnEarlierSeedLeftUndated(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("needs Postgres")
+	}
+	asOf := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
+	ctx, gw, p := seedUniversity(t, 20, "", false, asOf)
+	all := scope.Set{All: true}
+	hall := p.Sites[0].Systems[0]
+	name := scenario.ComponentName(hall.Name, hall.Slots[0].Slot, 1)
+	c, err := gw.GetComponent(ctx, name, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, prop := range []string{"install-date", "warranty-end", "end-of-life"} {
+		if err := gw.ClearProperty(ctx, "", "component", c.ID, prop, "", all, all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := devseed.SeedPlan(ctx, gw, "", p, devseed.PlanOptions{AsOf: asOf}); err != nil {
+		t.Fatal(err)
+	}
+	in, wa, eol := hall.Lifecycle.Dates(asOf)
+	if got := lifecycleOf(t, ctx, gw, name); got["install-date"] != in || got["warranty-end"] != wa || got["end-of-life"] != eol {
+		t.Errorf("an undated component after a re-seed carries %v, want %s, %s, %s", got, in, wa, eol)
+	}
+}
+
 // A corporate lab declares no refresh wave, so its components carry no
 // lifecycle dates the seed made up.
 func TestCorporateSeedDatesNoLifecycle(t *testing.T) {

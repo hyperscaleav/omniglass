@@ -423,16 +423,26 @@ func seedPlanPushers(ctx context.Context, gw storage.Gateway, actorID string, p 
 	return n, nil
 }
 
-// seedLifecycle dates each component this seed created from its room's place
-// in the refresh wave (#3052): its install-date, warranty-end and end-of-life,
-// counted back from asOf. A component an earlier seed made keeps the dates it
-// was given, so a kept lab's fleet ages as the days pass rather than being
-// re-dated on every run, and an operator's correction stands.
+// seedLifecycle dates each component from its room's place in the refresh
+// wave (#3052): its install-date, warranty-end and end-of-life, counted back
+// from asOf. A component this seed created is dated; one an earlier seed made
+// is dated only when it holds no install-date (that seed stopped before it got
+// there), so a kept lab's fleet keeps the dates it was given and ages as the
+// days pass, and an operator's correction stands.
 func seedLifecycle(ctx context.Context, gw storage.Gateway, actorID string, rows planRows, compIDs []string, created []bool, asOf time.Time) error {
 	all := scope.Set{All: true}
 	for i, c := range rows.Components {
-		if c.Lifecycle == nil || !created[i] {
+		if c.Lifecycle == nil {
 			continue
+		}
+		if !created[i] {
+			dated, err := hasProperty(ctx, gw, compIDs[i], "install-date")
+			if err != nil {
+				return fmt.Errorf("devseed: read %s's lifecycle: %w", c.Key, err)
+			}
+			if dated {
+				continue
+			}
 		}
 		in, warranty, eol := c.Lifecycle.Dates(asOf)
 		for _, pv := range [...]struct{ name, date string }{{"install-date", in}, {"warranty-end", warranty}, {"end-of-life", eol}} {
@@ -442,6 +452,21 @@ func seedLifecycle(ctx context.Context, gw storage.Gateway, actorID string, rows
 		}
 	}
 	return nil
+}
+
+// hasProperty says whether the component holds a value of the property set
+// on it.
+func hasProperty(ctx context.Context, gw storage.Gateway, compID, name string) (bool, error) {
+	props, err := gw.EffectiveProperties(ctx, "component", compID, scope.Set{All: true})
+	if err != nil {
+		return false, err
+	}
+	for _, p := range props {
+		if p.PropertyTypeName == name && p.IsSet {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // seedRows creates the plan's rows through the Gateway's Create methods, one
