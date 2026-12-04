@@ -21,6 +21,7 @@ import {
   type Command,
   type IssueCommand,
 } from "../lib/commands";
+import { commandsOverPrefix } from "../lib/timeline_reads";
 import { pushToast } from "../lib/toast";
 import { describeError } from "../lib/format";
 
@@ -95,6 +96,11 @@ export default function IssueCommandForm(props: { component: string; name: strin
       const cmd = await issueCommand(props.component, body);
       qc.setQueryData(commandKey(props.component, cmd.id), cmd);
       await qc.invalidateQueries({ queryKey: componentCommandsKey(props.component), exact: true });
+      // The Timeline's Commands lane reads by window, under its own keys; the
+      // component is addressed by name or id, so both are refreshed.
+      for (const owner of new Set([props.component, props.componentId ?? props.component])) {
+        await qc.invalidateQueries({ queryKey: commandsOverPrefix(owner) });
+      }
       const where = props.componentId ?? props.component;
       pushToast({
         tone: "info",
