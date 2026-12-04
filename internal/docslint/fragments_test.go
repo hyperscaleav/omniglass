@@ -290,7 +290,7 @@ func TestRenumberADR(t *testing.T) {
 	_, mine := adrFile("0003", "mine", "Mine", "2026-10-24", "")
 	writeFile(t, filepath.Join(dec, "adr-0003-mine.md"), strings.Replace(mine, "status: Accepted", "status: \"Amends [ADR-0002](/developer/architecture/decisions/adr-0002/)\"", 1))
 	page := "See [ADR-0003](/developer/architecture/decisions/adr-0003/) and adr-0003-mine.md, not ADR-0030 or ADR-00031 or ADR-0002.\n"
-	writeFile(t, filepath.Join(root, "docs", "src", "content", "docs", "architecture", "x.md"), page)
+	writeFile(t, filepath.Join(root, "docs", "src", "content", "docs", "developer", "architecture", "x.md"), page)
 	writeFile(t, filepath.Join(root, "internal", "foo", "foo.go"), "package foo\n\n// Per ADR-0003 (and adr-0003), not ADR-0030.\n")
 	writeFile(t, filepath.Join(root, ".claude", "skills", "s", "SKILL.md"), "Read ADR-0003.\n")
 	writeFile(t, filepath.Join(root, "node_modules", "pkg", "x.md"), "ADR-0003\n")
@@ -316,7 +316,7 @@ func TestRenumberADR(t *testing.T) {
 	if got := read("docs/src/content/decisions/adr-0004-mine.md"); !strings.Contains(got, "status: \"Amends [ADR-0002](/developer/architecture/decisions/adr-0002/)\"") {
 		t.Errorf("the moved file lost its content or rewrote another number:\n%s", got)
 	}
-	if got, want := read("docs/src/content/docs/architecture/x.md"), "See [ADR-0004](/developer/architecture/decisions/adr-0004/) and adr-0004-mine.md, not ADR-0030 or ADR-00031 or ADR-0002.\n"; got != want {
+	if got, want := read("docs/src/content/docs/developer/architecture/x.md"), "See [ADR-0004](/developer/architecture/decisions/adr-0004/) and adr-0004-mine.md, not ADR-0030 or ADR-00031 or ADR-0002.\n"; got != want {
 		t.Errorf("page:\n got %q\nwant %q", got, want)
 	}
 	if got, want := read("internal/foo/foo.go"), "package foo\n\n// Per ADR-0004 (and adr-0004), not ADR-0030.\n"; got != want {

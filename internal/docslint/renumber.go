@@ -7,7 +7,7 @@ package docslint
 // `make adr-renumber FROM=NNNN.2 TO=NNNN.3`, which renames the decision file and
 // rewrites every reference to the number across the repository: the ADR-NNNN.2
 // mentions in docs, code comments, and skills, the adr-NNNN.2-<slug>.md file
-// names, and the links to its page, /architecture/decisions/adr-NNNN-2/.
+// names, and the links to its page, /developer/architecture/decisions/adr-NNNN-2/.
 //
 // Before main is merged in, the number means only the branch's decision and
 // every reference is rewritten. Once both decisions are in the tree (after the
@@ -79,7 +79,7 @@ func parseADRNumber(arg string) (string, error) {
 // RenumberADR moves decision `fromArg` to number `toArg` under the repository
 // root, returning the repo-relative paths it changed, sorted. A number is
 // written as a heading writes it (0160, 1108, 1108.2); a suffixed number's page
-// takes a dash for the dot (/architecture/decisions/adr-NNNN-2/), so mentions
+// takes a dash for the dot (/developer/architecture/decisions/adr-NNNN-2/), so mentions
 // and file names take the dot form and page links the dashed one.
 func RenumberADR(root, fromArg, toArg string, opt RenumberOptions) ([]string, error) {
 	from, err := parseADRNumber(fromArg)
@@ -242,7 +242,7 @@ func rewriteBlamed(root, rel string, b []byte, rewrite func([]byte) []byte, mine
 // adrRewriter rewrites one decision's references from number `from` to `to`
 // (both as headings write them). Two forms:
 //
-//   - a link to its page, /architecture/decisions/adr-<number, dot as dash>/,
+//   - a link to its page, /developer/architecture/decisions/adr-<number, dot as dash>/,
 //     which is where ADR-NNNN.2 lives (adr-NNNN-2/);
 //   - a mention or a file name, ADR-<number> or adr-<number>-<slug>.md, its
 //     prefix keeping its case. The word boundaries keep a longer number out,
