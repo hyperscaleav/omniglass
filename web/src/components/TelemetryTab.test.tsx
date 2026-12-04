@@ -393,6 +393,23 @@ describe("TelemetryTab", () => {
     for (const b of screen.getAllByTestId("trend-box")) expect(b).toHaveClass("h-4");
   });
 
+  // The Trend header's left edge is the trends' (the #3061 design, passes 5
+  // and 11): one column, one horizontal padding, nothing inset in either.
+  // Live, at 1320x860 and 1280x800 in every grouping, the two measured 0px apart.
+  it("starts the Trend header where the trends start: the same column box and padding", async () => {
+    mount();
+    const box = within(await screen.findByTestId("key-row-cpu-utilization")).getByTestId("trend-box");
+    const td = box.closest("td")!;
+    const th = screen.getByTestId("trend-header").closest("th")!;
+    const cells = [...td.parentElement!.children];
+    expect([...th.parentElement!.children].indexOf(th)).toBe(cells.indexOf(td));
+    const horizontal = (el: Element) => [...el.classList].filter((c) => /^(p[xls]|m[xl]|ml|pl|-?m[xl]?)-/.test(c));
+    expect(horizontal(th)).toEqual(horizontal(td));
+    expect(horizontal(screen.getByTestId("trend-header"))).toEqual([]);
+    expect(box.parentElement).toBe(td);
+    expect(horizontal(box)).toEqual([]);
+  });
+
   it("draws a steady property quiet grey and a changing one in its values' catalog colours", async () => {
     mount({ path: "/web/components/c-switch?group=none" });
     const steady = within(await screen.findByTestId("item-row-firmware")).getByTestId("trend-strip");
