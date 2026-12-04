@@ -1,5 +1,5 @@
 ---
-title: MCP tools: event-rules
+title: "MCP tools: event-rules"
 description: "The omniglass MCP tools for event-rules, generated from the API."
 sidebar:
   label: event-rules

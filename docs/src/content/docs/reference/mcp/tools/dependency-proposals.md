@@ -1,5 +1,5 @@
 ---
-title: MCP tools: dependency-proposals
+title: "MCP tools: dependency-proposals"
 description: "The omniglass MCP tools for dependency-proposals, generated from the API."
 sidebar:
   label: dependency-proposals

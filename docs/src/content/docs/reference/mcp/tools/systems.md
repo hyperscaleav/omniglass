@@ -1,5 +1,5 @@
 ---
-title: MCP tools: systems
+title: "MCP tools: systems"
 description: "The omniglass MCP tools for systems, generated from the API."
 sidebar:
   label: systems

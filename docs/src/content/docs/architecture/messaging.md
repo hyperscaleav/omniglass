@@ -177,7 +177,7 @@ pushes rather than items
 
 A window counts the receipts minted in it, a gap belongs to the receipt below it (so adjacent windows
 sum), and a boot whose gaps could still fill reads **unsettled**, with no ratio.
-`omniglass lab measure` prints the table ([lab](/developer/lab/#reading-the-delivery-table)), and
+`omniglass lab measure` prints the table ([lab](/developer/lab-measuring/#reading-the-delivery-table)), and
 [Platform health](/operator/platform-health/#where-work-is-lost) reads the same hops live.
 
 An outpost's spool is memory, so an outpost that restarts with batches in it loses them, and nothing

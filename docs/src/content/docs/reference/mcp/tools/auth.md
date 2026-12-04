@@ -1,5 +1,5 @@
 ---
-title: MCP tools: auth
+title: "MCP tools: auth"
 description: "The omniglass MCP tools for auth, generated from the API."
 sidebar:
   label: auth

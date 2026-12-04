@@ -69,16 +69,16 @@ same ([storage](/architecture/storage/#ingest-lands-a-batch-in-one-transaction))
 
 These are targets. `omniglass lab measure` prints the measured figures for a scale lab (batches,
 samples per batch, receipts a day, WAL bytes a sample, the ingest lag percentiles, redeliveries, and
-each lane's busy fraction) ([measuring a scale lab](/developer/lab/#measuring-a-scale-lab)). A figure
+each lane's busy fraction) ([measuring a scale lab](/developer/lab-measuring/#measuring-a-scale-lab)). A figure
 is always quoted with the scenario and size it was read at and compares only with the same: every
 measured lab level runs the `corporate` scenario, at 20, 300, 1,000 or 3,000 systems
-([which fleet each level measures](/developer/lab/#which-fleet-each-level-measures)).
+([which fleet each level measures](/developer/lab-scale/#which-fleet-each-level-measures)).
 
 A faster lane is a win only if it still lands everything, so the same run reads every telemetry
 kind's **loss ratio** across the outpost hop and the ingest hop, `(in - out) / in` with 0 healthy,
 from the accounting each batch carries on its receipt
 ([messaging](/architecture/messaging/#accounting-every-item-the-loss-ratio)). The
-[perf gate](/developer/lab/#checking-against-the-baseline) fails a run with any loss above 0, naming
+[perf gate](/developer/lab-measuring/#checking-against-the-baseline) fails a run with any loss above 0, naming
 the kind, the hop and the cause. The accounting packs into integer arrays on the receipt rather than
 new rows, and receipts are pruned at a day, so their size is a standing table of about 1 GiB a day at
 the rate above, about 1% of the metric table the same fleet writes.
@@ -115,7 +115,7 @@ The seeded `ingest-lag-high` rule opens a warning alarm on the server's componen
 
 An outpost's size is the sum of what its tasks cost it, and that differs by driver: parsing a large
 JSON answer, walking an SNMP table and asking a held session a short question are different work. The
-lab's [driver cost sweep](/developer/lab/#measuring-each-drivers-cost) measures each shipped driver
+lab's [driver cost sweep](/developer/lab-measuring/#measuring-each-drivers-cost) measures each shipped driver
 on an outpost with no simulator in its process, and `make gen` renders the result below
 ([ADR-1871](/architecture/decisions/#adr-1871-a-drivers-cost-is-a-slope-on-a-node-of-its-own-committed-and-rendered)).
 

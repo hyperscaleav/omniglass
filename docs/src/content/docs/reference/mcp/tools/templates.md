@@ -1,5 +1,5 @@
 ---
-title: MCP tools: templates
+title: "MCP tools: templates"
 description: "The omniglass MCP tools for templates, generated from the API."
 sidebar:
   label: templates

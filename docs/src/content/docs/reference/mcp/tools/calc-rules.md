@@ -1,5 +1,5 @@
 ---
-title: MCP tools: calc-rules
+title: "MCP tools: calc-rules"
 description: "The omniglass MCP tools for calc-rules, generated from the API."
 sidebar:
   label: calc-rules

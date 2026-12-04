@@ -1,5 +1,5 @@
 ---
-title: MCP tools: components
+title: "MCP tools: components"
 description: "The omniglass MCP tools for components, generated from the API."
 sidebar:
   label: components

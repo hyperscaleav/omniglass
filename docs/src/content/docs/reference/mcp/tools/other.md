@@ -1,5 +1,5 @@
 ---
-title: MCP tools: Other tools
+title: "MCP tools: Other tools"
 description: "The omniglass MCP tools for Other tools, generated from the API."
 sidebar:
   label: Other tools

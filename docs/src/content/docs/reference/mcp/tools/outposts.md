@@ -1,5 +1,5 @@
 ---
-title: MCP tools: outposts
+title: "MCP tools: outposts"
 description: "The omniglass MCP tools for outposts, generated from the API."
 sidebar:
   label: outposts

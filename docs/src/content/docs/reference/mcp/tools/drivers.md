@@ -1,5 +1,5 @@
 ---
-title: MCP tools: drivers
+title: "MCP tools: drivers"
 description: "The omniglass MCP tools for drivers, generated from the API."
 sidebar:
   label: drivers

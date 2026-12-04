@@ -233,7 +233,7 @@ belong on a runner, and its scheduling is not automated. The steps, between a ca
 final release:
 
 1. Start the soak on the test host with the build under test, as the
-   [soak run](/developer/lab/#a-soak-run) describes, and note the time it starts. Before `1.0`,
+   [soak run](/developer/lab-measuring/#a-soak-run) describes, and note the time it starts. Before `1.0`,
    that is any released `0.x` build; how a `1.0` candidate is cut from `main` is decided before
    `1.0` (ADR-2652).
 2. Leave it for 7 days.

@@ -147,12 +147,12 @@ Write each test before the code it needs; watch it fail for the right reason.
 3. **Place it in a room.** Add the product to a standard's `products:` slot in
    `internal/lab/scenario/manifests/corporate.yaml` (the slot must be one the standard's template in
    `internal/template/catalog/standards.yaml` declares, else validation says `standard "x" declares no
-   slot`; `control:` lists slots that also get a second face). Lab layout reference: [lab.mdx](../../../docs/src/content/docs/developer/lab.mdx).
+   slot`; `control:` lists slots that also get a second face). Lab layout reference: [lab-manifest.mdx](../../../docs/src/content/docs/developer/lab-manifest.mdx).
    Prefer a product class an existing slot already accepts. **Placing in a shared standard:** a new slot
    on a shared standard makes every system of it incomplete until it is filled, so also:
    - add the slot to the plan's expectations in `internal/devseed/plan_test.go`;
    - move the lab component counts: `TestLabRunScenarioPlanPreflight` in `internal/cli/lab_test.go` and the
-     preflight numbers in `docs/src/content/docs/developer/lab.mdx`.
+     preflight numbers in `docs/src/content/docs/developer/lab-running.mdx` and `developer/lab-scale.mdx`.
 4. **Live pass.** `make lab`, find the component in its room, hit each route and command, watch a tick
    move it, read every capture you take before offering the PR. `/assess-ui` applies only if a console
    surface changed. Seed rows move docs shots: `make docs-shots-verify` is the structural check and builds no image; run it

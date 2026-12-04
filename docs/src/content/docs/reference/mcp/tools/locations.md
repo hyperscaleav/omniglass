@@ -1,5 +1,5 @@
 ---
-title: MCP tools: locations
+title: "MCP tools: locations"
 description: "The omniglass MCP tools for locations, generated from the API."
 sidebar:
   label: locations

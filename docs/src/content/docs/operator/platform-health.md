@@ -217,7 +217,7 @@ reads 0 while a broken device answers nothing. A hop's loss is work the platform
 
 The path starts at the outpost's spool. The outpost hop's loss by cause (a spool cap, a bus refusal,
 a dropped self-log line, an encode failure) is not drawn here: each batch's ledger carries it, and a
-lab run reads it per kind ([reading the delivery table](/developer/lab/#reading-the-delivery-table)).
+lab run reads it per kind ([reading the delivery table](/developer/lab-measuring/#reading-the-delivery-table)).
 
 Outposts write the figures of the **schedule** hop, whether each run the worklist asks for is run, at the instance `schedule/{kind}` on their own component, where its series read. The page does not draw it as a hop.
 
@@ -311,7 +311,7 @@ one publish turn, and a wait past 5 seconds is refused with `503`, so **Push Lan
 a share of **Push Lane Publishes**, 0 when healthy, and **Push Lane Turn Wait** at the 99th
 percentile and at worst says how close the lane runs to refusing. A refused push minted nothing, so
 it is not on the Ingest hop's figures: this pair is where it shows. The lab reads the same figures as
-the [publish row](/developer/lab/#reading-the-push-lanes-turn) of its delivery table.
+the [publish row](/developer/lab-measuring/#reading-the-push-lanes-turn) of its delivery table.
 
 ### Queues
 

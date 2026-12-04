@@ -1,5 +1,5 @@
 ---
-title: MCP tools: endpoints
+title: "MCP tools: endpoints"
 description: "The omniglass MCP tools for endpoints, generated from the API."
 sidebar:
   label: endpoints
