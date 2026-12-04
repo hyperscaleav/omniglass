@@ -13,3 +13,7 @@
   related row goes through them, and `TestNoReadNamesARowItsReaderCannotOpen` sweeps every GET
   route with three narrow readers to catch one that does not. The dotted address (`path`) is the
   row's own address and is exempt pending the architect's ruling on #3040.
+- **Instance (#3172):** a calc rule's state and preview error named the binding a default window
+  resolved from ("from the location hq-campus's calc-window"), read by whoever may read the rule's
+  owner. Fixed by naming the rung alone ("from a location's calc-window"); the sweep now reads the
+  calc rule state and posts a preview with a default window bound on a hidden location.

@@ -1381,14 +1381,14 @@ export type CalcInputBody = {
      * @minLength 1
      */
   key: string;
-  /** Fold the key over a standard window instead of reading its current values, with fold: last_<N><m|h|d> (rolling), day, week, week(<weekday>), month, quarter or year (a calendar period in zone), optionally inside over(...) or previous(...) (the period before). Stored in its canonical form (over(...) dropped). The alias then binds one number, the fold over the window's span so far */
+  /** Fold the key over a standard window instead of reading its current values, with fold: last_<N><m|h|d> (rolling), day, week, week(<weekday>), month, quarter or year (a calendar period in zone), optionally inside over(...) or previous(...) (the period before); or default, the owner's default window, resolved at each computation from the calc-window variable through the variable cascade (platform, location, system, component; the most specific wins), last_30d when none is bound. Stored in its canonical form (over(...) dropped). The alias then binds one number, the fold over the window's span so far */
   window?: string;
   /**
      * Read the key over the last this many seconds (1 to 3600, a component rule's only) instead of its current values: the alias binds as the list of its samples in the window, oldest first, each a record with value, at (unix seconds) and instance, and the list functions fold it by value, so avg over it is a rolling mean. Absent or 0 reads current values
      * @minimum 0
      */
   window_seconds?: number;
-  /** The IANA zone a calendar window's boundaries fall in (America/Denver); absent is UTC. A rolling window has none */
+  /** The IANA zone a calendar window's boundaries fall in (America/Denver); absent is UTC. A rolling window has none, and neither does default (its variable names its zone) */
   zone?: string;
 };
 
@@ -1416,7 +1416,7 @@ export type CalcInputReadBody = {
   key_id: string;
   /** Which catalog the key is in */
   lane: CalcInputReadBodyLane;
-  /** The standard window a fold input folds its key over, canonical; absent for an input that reads current values or window_seconds */
+  /** The standard window a fold input folds its key over, canonical, or default for the owner's default window (the state records the span it resolved to); absent for an input that reads current values or window_seconds */
   window?: string;
   /** The window the input reads its key over, in seconds; absent for an input that reads current values */
   window_seconds?: number;

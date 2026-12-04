@@ -430,6 +430,16 @@ func (p *PG) checkFoldTiers(ctx context.Context, q querier, r CalcRule) error {
 		if in.Fold == "" {
 			continue
 		}
+		via := ""
+		if window.IsDefault(in.WindowExpr) {
+			// The default window is checked as the platform resolves it, the
+			// window an owner reads with no shadowing binding (#3172).
+			dw, err := platformDefaultWindow(ctx, q)
+			if err != nil {
+				return invalidCalc(fmt.Sprintf("inputs[%d].window", i), "%v", err)
+			}
+			in.WindowExpr, in.Zone, via = dw.w.String(), dw.w.Zone(), "; the window is the default, from "+dw.from
+		}
 		w, f, err := rules.FoldInput(rules.TypedInput{WindowExpr: in.WindowExpr, Zone: in.Zone, Fold: in.Fold})
 		if err != nil {
 			return invalidCalc(fmt.Sprintf("inputs[%d].window", i), "%v", err)
@@ -439,7 +449,7 @@ func (p *PG) checkFoldTiers(ctx context.Context, q querier, r CalcRule) error {
 			return err
 		}
 		if msg := foldReachRefusal(f, w, t); msg != "" {
-			return invalidCalc(fmt.Sprintf("inputs[%d].window", i), "%s", msg)
+			return invalidCalc(fmt.Sprintf("inputs[%d].window", i), "%s%s", msg, via)
 		}
 	}
 	return nil

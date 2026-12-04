@@ -274,6 +274,8 @@ func mapVariableErr(err error) error {
 		return huma.Error422UnprocessableEntity("variable name must be lowercase letters, digits, and hyphens, starting with a letter or digit")
 	case errors.Is(err, storage.ErrVariableValueInvalid):
 		return huma.Error422UnprocessableEntity(err.Error())
+	case errors.Is(err, storage.ErrVariableRefused):
+		return huma.Error422UnprocessableEntity(err.Error())
 	default:
 		return huma.Error500InternalServerError("variable operation failed")
 	}

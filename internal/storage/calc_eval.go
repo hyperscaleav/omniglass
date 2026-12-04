@@ -615,7 +615,7 @@ func (p *PG) reduceWith(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 		if in.Folded() {
 			// A fold reads the owner's own series, a component's or a
 			// system's (#3171), never a member's. It binds one number.
-			fold, err := p.readCalcFold(ctx, tx, owner, in, plan)
+			fold, err := p.readOwnerFold(ctx, tx, owner, in, plan)
 			if err != nil {
 				var bad *calcValueError
 				if errors.As(err, &bad) {
@@ -1132,6 +1132,16 @@ func resetCalcRuleWork(ctx context.Context, tx pgx.Tx, r CalcRule) error {
 	if !r.Enabled {
 		return nil
 	}
+	return markCalcRuleOwners(ctx, tx, r)
+}
+
+// markCalcRuleOwners marks an enabled rule on its owners, so it computes
+// over the values already stored: a component rule every component its
+// selector picks that holds a value of one of its inputs, a system rule
+// every system its selector picks. One statement. The caller holds the
+// rule's row (FOR UPDATE on a rule write, FOR SHARE on a default window
+// write), so the marks' foreign key checks wait on nothing.
+func markCalcRuleOwners(ctx context.Context, tx pgx.Tx, r CalcRule) error {
 	if r.OwnerKind == rules.OwnerSystem {
 		if _, err := tx.Exec(ctx, `insert into calc_pending (rule_id, owner_kind, system_id)
 			select r.id, 'system', s.id from calc_rule r, system s where r.id = $1::uuid and `+systemSelectedSQL("r", "s")+`

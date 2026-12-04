@@ -110,7 +110,7 @@ func TestCompileCalcFoldRefusals(t *testing.T) {
 		"window and seconds":     {OwnerComponent, withSeconds, "inputs[0].window_seconds", "window_seconds"},
 		"unknown window":         {OwnerComponent, prop("fortnight", "", tis), "inputs[0].window", "a window is"},
 		"unknown zone":           {OwnerComponent, prop("month", "Mars/Olympus", tis), "inputs[0].zone", "IANA"},
-		"default window":         {OwnerComponent, prop("default", "", tis), "inputs[0].window", "not yet bound"},
+		"zone beside default":    {OwnerComponent, prop("default", "America/Denver", tis), "inputs[0].zone", "default window carries its own zone"},
 		"unknown fold":           {OwnerComponent, prop("month", "", "median"), "inputs[0].fold", "a fold is"},
 		"health on a component":  {OwnerComponent, folded("h", HealthKey, LaneProperty, ValueText, "month", "", tis), "inputs[0].fold", "system rule"},
 		"time_in_state a metric": {OwnerComponent, folded("s", "cpu", LaneMetric, ValueNumber, "month", "", tis), "inputs[0].fold", "property"},
@@ -181,6 +181,7 @@ func TestCanonicalFoldInput(t *testing.T) {
 		{CalcInput{Alias: "a", WindowExpr: "previous(week)", Zone: "Europe/Paris", Fold: `time_in_state("ok")`}, CalcInput{Alias: "a", WindowExpr: "previous(week)", Zone: "Europe/Paris", Fold: `time_in_state("ok")`}},
 		{CalcInput{Alias: "a", Window: 60}, CalcInput{Alias: "a", Window: 60}},
 		{CalcInput{Alias: "a", WindowExpr: "nope", Fold: "x"}, CalcInput{Alias: "a", WindowExpr: "nope", Fold: "x"}},
+		{CalcInput{Alias: "a", WindowExpr: " default ", Fold: ` time_in_state( "ok" )`}, CalcInput{Alias: "a", WindowExpr: "default", Fold: `time_in_state("ok")`}},
 	} {
 		if got := CanonicalFoldInput(tc.in); got != tc.want {
 			t.Errorf("%+v: %+v, want %+v", tc.in, got, tc.want)

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/variable"
 	"github.com/jackc/pgx/v5"
@@ -21,7 +22,11 @@ var (
 	ErrVariableExists        = errors.New("storage: variable name already exists at this scope")
 	ErrVariableOwnerNotFound = errors.New("storage: variable owner not found")
 	ErrVariableValueInvalid  = errors.New("storage: variable value invalid for its type")
-	ErrUnknownValueType      = errors.New("storage: unknown value_type")
+	// ErrVariableRefused is a well-formed write the platform refuses for
+	// what it would do: a platform calc-window, or its delete, leaving the
+	// default window past what a rule reading it can read (#3172).
+	ErrVariableRefused  = errors.New("storage: variable write refused")
+	ErrUnknownValueType = errors.New("storage: unknown value_type")
 )
 
 // Variable is one cascaded, plaintext value: its name (the cascade key), its
@@ -93,8 +98,22 @@ const variableCols = `id, name, coalesce(label, ''), value_type, owner_kind, com
 // value are validated (app-level typing), the owner is resolved and scope-checked
 // (a platform variable needs an all create scope; a scoped one needs its owner
 // within the create scope), and the row plus its audit are written in one
-// transaction.
+// transaction. The calc-window variable is the default window (#3172): its
+// value must be one (checkDefaultWindowValue), and its write re-marks every
+// rule reading the default (defaultWindowWritten); UpdateVariable and
+// DeleteVariable do the same. That re-marking can cross a calc tick's locks
+// (a tick serving one rule marks a rule downstream of it), so a calc-window
+// write is retried whole on a deadlock abort (retryDeadlock); update and
+// delete, which learn the name inside the transaction, retry any write.
 func (p *PG) CreateVariable(ctx context.Context, actorID string, spec VariableSpec, create scope.Set) (*Variable, error) {
+	if spec.Name == rules.DefaultWindowVariable {
+		return retryDeadlock(ctx, func() (*Variable, error) { return p.createVariableOnce(ctx, actorID, spec, create) })
+	}
+	return p.createVariableOnce(ctx, actorID, spec, create)
+}
+
+// createVariableOnce is one attempt at CreateVariable's transaction.
+func (p *PG) createVariableOnce(ctx context.Context, actorID string, spec VariableSpec, create scope.Set) (*Variable, error) {
 	if err := ValidateName("variable", spec.Name); err != nil {
 		return nil, err
 	}
@@ -104,6 +123,9 @@ func (p *PG) CreateVariable(ctx context.Context, actorID string, spec VariableSp
 	}
 	if err := variable.ValidateValue(vt, spec.Value); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrVariableValueInvalid, err)
+	}
+	if err := checkDefaultWindowValue(spec.Name, spec.ValueType, spec.Value); err != nil {
+		return nil, err
 	}
 
 	tx, err := p.pool.Begin(ctx)
@@ -125,6 +147,11 @@ func (p *PG) CreateVariable(ctx context.Context, actorID string, spec VariableSp
 		spec.Name, labelOrNull(spec.Label), spec.ValueType, spec.OwnerKind, compID, sysID, locID, []byte(spec.Value)))
 	if err != nil {
 		return nil, mapVariableWriteErr(err)
+	}
+	if v.Name == rules.DefaultWindowVariable {
+		if err := p.defaultWindowWritten(ctx, tx, v.OwnerKind == "platform", false); err != nil {
+			return nil, err
+		}
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "create", "variable", v.ID, nil, auditVariable(v)); err != nil {
 		return nil, err
@@ -182,6 +209,13 @@ func (p *PG) ListVariables(ctx context.Context, read scope.Set) ([]Variable, err
 // variable at the platform tier is install-wide, so an all-scoped caller without
 // it is ErrVariableForbidden.
 func (p *PG) UpdateVariable(ctx context.Context, actorID, ref string, patch VariablePatch, read, action scope.Set, canPlatform bool) (*Variable, error) {
+	return retryDeadlock(ctx, func() (*Variable, error) {
+		return p.updateVariableOnce(ctx, actorID, ref, patch, read, action, canPlatform)
+	})
+}
+
+// updateVariableOnce is one attempt at UpdateVariable's transaction.
+func (p *PG) updateVariableOnce(ctx context.Context, actorID, ref string, patch VariablePatch, read, action scope.Set, canPlatform bool) (*Variable, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin update variable: %w", err)
@@ -199,6 +233,9 @@ func (p *PG) UpdateVariable(ctx context.Context, actorID, ref string, patch Vari
 		}
 		if err := variable.ValidateValue(vt, patch.Value); err != nil {
 			return nil, fmt.Errorf("%w: %v", ErrVariableValueInvalid, err)
+		}
+		if err := checkDefaultWindowValue(row.name, row.valueType, patch.Value); err != nil {
+			return nil, err
 		}
 	}
 	// The before-image, read under the row lock the update then takes (ADR-1442).
@@ -220,6 +257,11 @@ func (p *PG) UpdateVariable(ctx context.Context, actorID, ref string, patch Vari
 	if v.OwnerName, err = arcOwnerName(ctx, tx, v.OwnerKind, v.OwnerID); err != nil {
 		return nil, err
 	}
+	if v.Name == rules.DefaultWindowVariable && patch.Value != nil {
+		if err := p.defaultWindowWritten(ctx, tx, v.OwnerKind == "platform", false); err != nil {
+			return nil, err
+		}
+	}
 	if err := writeAuditRes(ctx, tx, actorID, "update", "variable", v.ID, auditVariable(before), auditVariable(v)); err != nil {
 		return nil, err
 	}
@@ -234,6 +276,14 @@ func (p *PG) UpdateVariable(ctx context.Context, actorID, ref string, patch Vari
 // is the non-disclosing ErrVariableNotFound. canPlatform is the caller's
 // platform:delete permission, required to remove a variable at the platform tier.
 func (p *PG) DeleteVariable(ctx context.Context, actorID, ref string, read, action scope.Set, canPlatform bool) error {
+	_, err := retryDeadlock(ctx, func() (struct{}, error) {
+		return struct{}{}, p.deleteVariableOnce(ctx, actorID, ref, read, action, canPlatform)
+	})
+	return err
+}
+
+// deleteVariableOnce is one attempt at DeleteVariable's transaction.
+func (p *PG) deleteVariableOnce(ctx context.Context, actorID, ref string, read, action scope.Set, canPlatform bool) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin delete variable: %w", err)
@@ -252,6 +302,11 @@ func (p *PG) DeleteVariable(ctx context.Context, actorID, ref string, read, acti
 	before, err := scanVariableRow(tx.QueryRow(ctx, `delete from variable where id = $1 returning `+variableCols, variableID))
 	if err != nil {
 		return fmt.Errorf("storage: delete variable: %w", err)
+	}
+	if before.Name == rules.DefaultWindowVariable {
+		if err := p.defaultWindowWritten(ctx, tx, before.OwnerKind == "platform", true); err != nil {
+			return err
+		}
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "delete", "variable", variableID, auditVariable(before), nil); err != nil {
 		return err
@@ -276,7 +331,7 @@ func (p *PG) ResolveVariables(ctx context.Context, componentID string, read scop
 	if !in {
 		return nil, ErrComponentNotFound
 	}
-	rows, err := p.pool.Query(ctx, resolveVariablesSQL, componentID)
+	rows, err := p.pool.Query(ctx, resolveVariablesSQL, componentID, nil)
 	if err != nil {
 		return nil, fmt.Errorf("storage: resolve variables: %w", err)
 	}
@@ -303,15 +358,18 @@ func (p *PG) ResolveVariables(ctx context.Context, componentID string, read scop
 	return out, rows.Err()
 }
 
-// resolveVariablesSQL walks the three owner trees up from a component, tags each
-// owner with its cascade band and depth, joins the variables owned at those
-// scopes, and ranks per name (highest band, then nearest depth wins). It returns
-// the winner and every shadowed candidate, each with its owner's label. The
-// CYCLE guards protect against a corrupted parent edge.
-const resolveVariablesSQL = `
+// variableCascadeCTE walks the three owner trees up from an owner, a
+// component ($1) or a system ($2), the other null, and tags each owner with
+// its cascade band and depth (owners). A component seeds the system tree from
+// its PRIMARY membership and the location tree from its own location; a system
+// seeds the system tree from itself and the location tree from its location,
+// and has no component tree. Both null leaves the platform alone. The CYCLE
+// guards protect against a corrupted parent edge. A consumer appends its own
+// CTEs and select, joining variable to owners.
+const variableCascadeCTE = `
 with recursive
 target as (
-    select id, name, location_id from component where id = $1
+    select id, name, location_id from component where id = $1::uuid
 ),
 -- Seeded from the component's PRIMARY membership, the same rule the tag cascade
 -- uses: single-valued, because the rank below has no tiebreaker after depth.
@@ -321,9 +379,16 @@ seed_sys as (
     join system_member m on m.system_id = s.id
     join target t on t.id = m.component_id
     where m.is_primary
+    union all
+    select id from system where id = $2::uuid
+),
+seed_loc as (
+    select location_id as id from target where location_id is not null
+    union all
+    select location_id from system where id = $2::uuid and location_id is not null
 ),
 comp_chain(id, depth) as (
-    select id, 0 from component where id = $1
+    select id, 0 from component where id = $1::uuid
     union all
     select c.parent_id, cc.depth + 1
     from component c join comp_chain cc on c.id = cc.id
@@ -337,7 +402,7 @@ sys_chain(id, depth) as (
     where s.parent_id is not null
 ) cycle id set sys_cyc using sys_path,
 loc_chain(id, depth) as (
-    select location_id, 0 from target where location_id is not null
+    select id, 0 from seed_loc
     union all
     select l.parent_id, lc.depth + 1
     from location l join loc_chain lc on l.id = lc.id
@@ -348,7 +413,14 @@ owners(owner_kind, owner_id, band, depth) as (
     union all   select 'location',  id,         1, depth from loc_chain
     union all   select 'system',    id,         2, depth from sys_chain
     union all   select 'component', id,         3, depth from comp_chain
-),
+)`
+
+// resolveVariablesSQL resolves every variable onto a component ($1; $2 null)
+// down the cascade (variableCascadeCTE): it joins the variables owned at the
+// owners' scopes and ranks per name (highest band, then nearest depth wins).
+// It returns the winner and every shadowed candidate, each with its owner's
+// label.
+const resolveVariablesSQL = variableCascadeCTE + `,
 ranked as (
     select v.id, v.name, coalesce(v.label, '') as label, v.value_type, v.owner_kind, o.owner_id, o.band, o.depth, v.value,
            row_number() over (partition by v.name order by o.band desc, o.depth asc) as rnk

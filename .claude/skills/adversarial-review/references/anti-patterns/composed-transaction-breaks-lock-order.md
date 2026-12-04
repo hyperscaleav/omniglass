@@ -26,3 +26,8 @@
   batches marking the same rules could take them in crossing orders and deadlock (retried, but the
   order the lock comment claims was false). Fixed by one statement over the union of both hit sets,
   ordered once (`markSystemRulesBySamples`), the shape of `markCalcPending`'s component insert.
+- **Instance (#3172):** a calc-window variable write marks every rule reading the default window in
+  rule id order, while a tick serving an upstream rule holds that rule's deleted mark and marks the
+  downstream rule as it writes, so the two take marks in opposite orders and Postgres aborts the
+  variable write (a 500). Fixed by retrying the write whole on a deadlock (`retryDeadlock`, as a
+  component retype does), pinned by `TestDefaultWindowWriteRetriesADeadlock`.

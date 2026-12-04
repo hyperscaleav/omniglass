@@ -304,8 +304,7 @@ func TestCalcFoldTierRefusal(t *testing.T) {
 
 // TestCalcFoldRefusedAtWrite proves the pure refusals reach the write on
 // their fields (#3168): a metric key under time_in_state, a component rule
-// folding health (a system rule's alone, #3171), the default window not yet
-// bound.
+// folding health (a system rule's alone, #3171).
 func TestCalcFoldRefusedAtWrite(t *testing.T) {
 	t.Parallel()
 	r := newFoldRig(t)
@@ -313,14 +312,12 @@ func TestCalcFoldRefusedAtWrite(t *testing.T) {
 	metric.Inputs[0].Key = "room-temperature"
 	health := foldSpec("on-health", "month", "avail")
 	health.Inputs[0].Key = rules.HealthKey
-	def := foldSpec("on-default", "default", "avail")
 	for name, tc := range map[string]struct {
 		spec  storage.CalcRuleSpec
 		field string
 	}{
-		"metric key":     {metric, "inputs[0].fold"},
-		"health":         {health, "inputs[0].fold"},
-		"default window": {def, "inputs[0].window"},
+		"metric key": {metric, "inputs[0].fold"},
+		"health":     {health, "inputs[0].fold"},
 	} {
 		_, err := r.create(tc.spec)
 		var ce *rules.CalcError
