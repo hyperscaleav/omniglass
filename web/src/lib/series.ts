@@ -58,10 +58,18 @@ const sampleId = (s: MetricPoint) => `${s.instance ?? ""}|${s.ts}`;
 
 // metricSeriesRefresh brings a held range read (newest first, from
 // metricSeriesRange) up to `to` with one request, not a walk of the whole
-// range again (#3111): it reads only from the newest held sample's instant,
-// follows its cursor only through what is new, and merges the page in without
-// repeating a sample it already holds. What fell before `from` (a preset that
+// range again (#3111): it reads from REFRESH_OVERLAP_MS before the newest held
+// sample (clamped to the range start), so a sample that lands late inside the
+// margin is picked up, and merges the read in, time ordered, without repeating
+// a sample it already holds. What fell before `from` (a preset that
 // slid) is dropped. With nothing held it is the full walk.
+// How far before the newest held sample a refresh reads again, so samples an
+// outpost replays late from its spool still appear. The spool drops items at
+// maxSpoolAge (12h, internal/outpost/spool.go); a replay after a short outage
+// is minutes, so 10 minutes covers it without re-reading a day of a wide
+// metric on every notice. Older replays wait for a range change or Retry.
+export const REFRESH_OVERLAP_MS = 10 * 60_000;
+
 export async function metricSeriesRefresh(
   kind: "components" | "systems",
   owner: string,
@@ -73,10 +81,10 @@ export async function metricSeriesRefresh(
 ): Promise<MetricPoint[]> {
   if (held.length === 0) return metricSeriesRange(kind, owner, metric, from, to, fetchPage);
   const newest = held.reduce((m, s) => Math.max(m, Date.parse(s.ts)), -Infinity);
-  const fresh = await metricSeriesRange(kind, owner, metric, Math.max(from, newest), to, fetchPage);
+  const fresh = await metricSeriesRange(kind, owner, metric, Math.max(from, newest - REFRESH_OVERLAP_MS), to, fetchPage);
   const seen = new Set(held.map(sampleId));
   const added = fresh.filter((s) => !seen.has(sampleId(s)));
-  return [...added, ...held].filter((s) => Date.parse(s.ts) >= from);
+  return [...added, ...held].filter((s) => Date.parse(s.ts) >= from).sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
 }
 
 async function rangePage(kind: "components" | "systems", owner: string, metric: string, q: { from: string; to: string; cursor?: string }) {

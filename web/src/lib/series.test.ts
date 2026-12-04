@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { metricBuckets, metricBucketsKey, metricSeriesRange, metricSeriesRefresh, propertyBuckets } from "./series";
+import { metricBuckets, metricBucketsKey, metricSeriesRange, metricSeriesRefresh, propertyBuckets, REFRESH_OVERLAP_MS } from "./series";
 
 // The bucketed reads' request shape (#1485): a bucket is one instance, so the
 // instance travels when the caller names one, the empty string included (the
@@ -95,8 +95,20 @@ describe("metricSeriesRefresh", () => {
       return { samples: [pt(7), pt(6), pt(5)] };
     });
     expect(seen).toHaveLength(1);
-    expect(seen[0].from).toBe(new Date(5000).toISOString());
+    expect(seen[0].from).toBe(new Date(0).toISOString());
     expect(got.map((s) => s.value)).toEqual([7, 6, 5, 4, 3]);
+  });
+  it("picks up a sample that landed late inside the overlap margin, in time order, once", async () => {
+    const t = (m: number) => pt(m * 60);
+    const held = [t(100), t(90), t(80)];
+    const seen: Array<{ from: string }> = [];
+    const got = await metricSeriesRefresh("components", "x", "m", held, 0, 10_000_000, async (q) => {
+      seen.push(q);
+      return { samples: [t(110), t(100), t(85)] };
+    });
+    expect(seen).toHaveLength(1);
+    expect(Date.parse(seen[0].from)).toBe(Date.parse(t(100).ts) - REFRESH_OVERLAP_MS);
+    expect(got.map((s) => s.ts)).toEqual([t(110), t(100), t(90), t(85), t(80)].map((s) => s.ts));
   });
   it("keeps one sample per instant and instance, and drops what slid out of the range", async () => {
     const got = await metricSeriesRefresh("components", "x", "m", [pt(5, "a"), pt(1, "a")], 2000, 10_000, async () => ({ samples: [pt(5, "b"), pt(5, "a")] }));

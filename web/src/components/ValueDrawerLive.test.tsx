@@ -63,7 +63,7 @@ describe("the drawer's live metric read", () => {
     await qc.invalidateQueries({ queryKey: ["value-drawer"] });
     await waitFor(() => expect(calls).toHaveLength(3));
     expect(calls[2].searchParams.get("cursor")).toBeNull();
-    expect(Date.parse(calls[2].searchParams.get("from")!)).toBe(Date.parse(pt(10).ts));
+    expect(Date.parse(calls[2].searchParams.get("from")!)).toBe(Date.parse(pt(20).ts));
     const data = qc.getQueriesData<{ points: Map<string, { t: number }[]> }>({ queryKey: ["value-drawer"] })[0][1]!;
     expect(data.points.get("")!.map((x) => x.t)).toEqual([30, 20, 11, 10, 0].map((m) => NOW - m * 60_000));
   });
