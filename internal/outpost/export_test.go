@@ -2,11 +2,14 @@ package outpost
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/collection"
+	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -64,6 +67,24 @@ func (r *HopRig) Tick(t *testing.T, value float64, ts time.Time) {
 	t.Helper()
 	if err := r.spool.add(groupFor("t-1", []collection.Sample{{Name: "tcp-connect-time", Value: value, TS: ts}})); err != nil {
 		t.Fatalf("add the sample: %v", err)
+	}
+	r.spool.flush()
+	waitIdle(t, r.spool)
+}
+
+// TickGroup is one tick of t-1 whose one group carries n log lines of a
+// KiB each, at ts, the line i reading "line-i" then padding: added and
+// flushed, then the shipper left to stop. At a few thousand lines the group
+// alone encodes past the bus's max payload (#3129).
+func (r *HopRig) TickGroup(t *testing.T, n int, ts time.Time) {
+	t.Helper()
+	pad := strings.Repeat("x", 1<<10)
+	dps := make([]collection.Sample, n)
+	for i := range dps {
+		dps[i] = collection.Sample{Lane: driver.LaneLog, Text: fmt.Sprintf("line-%d %s", i, pad), Severity: "info", TS: ts}
+	}
+	if err := r.spool.add(groupFor("t-1", dps)); err != nil {
+		t.Fatalf("add the group: %v", err)
 	}
 	r.spool.flush()
 	waitIdle(t, r.spool)

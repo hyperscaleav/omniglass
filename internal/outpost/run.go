@@ -191,6 +191,7 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	}
 	spool := newTelemetrySpool(collection.TelemetrySubject(cfg.Name), cfg.Name, jetStreamPublish(js))
 	spool.tally = tally
+	spool.flushBytes = flushBytesFor(nc.MaxPayload())
 
 	dialer := cfg.Dialer
 	if dialer == nil {

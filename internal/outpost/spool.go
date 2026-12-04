@@ -51,6 +51,17 @@ const (
 	defaultFlushBytes = 512 << 10
 )
 
+// flushBytesFor is the flush threshold on a bus whose max payload is
+// maxPayload (#3129): the default, or half the payload on a bus configured
+// smaller, so a batch at the threshold, with its header and ledger, stays
+// under what the bus takes. An unknown payload (zero) keeps the default.
+func flushBytesFor(maxPayload int64) int {
+	if maxPayload <= 0 || maxPayload/2 >= defaultFlushBytes {
+		return defaultFlushBytes
+	}
+	return int(maxPayload / 2)
+}
+
 // groupsField is the TelemetryBatch field the task groups ride, read from
 // the generated descriptor so the hand-built encoding cannot drift from it.
 var groupsField = protowire.Number((&ogv1.TelemetryBatch{}).ProtoReflect().Descriptor().Fields().ByName("groups").Number())
@@ -190,11 +201,12 @@ func newTelemetrySpool(subject, outpost string, publish publishFunc) *telemetryS
 }
 
 // add holds a task's group for the next batch. A group with nothing in it is
-// skipped. A group that would take the pending bytes past flushBytes flushes
-// what is pending first, so a group larger than flushBytes rides alone; the
-// pending bytes reaching flushBytes flush at once; otherwise the first group
-// arms the timer. It never waits on the stream; it fails only on a group it
-// cannot encode.
+// skipped. A group larger than flushBytes is cut into parts within it
+// (splitGroup, #3129), each added as a group, so no batch reaches the bus's
+// max payload for a big task. A group that would take the pending bytes past
+// flushBytes flushes what is pending first; the pending bytes reaching
+// flushBytes flush at once; otherwise the first group arms the timer. It
+// never waits on the stream; it fails only on a group it cannot encode.
 func (s *telemetrySpool) add(g *ogv1.TaskGroup) error {
 	if groupEmpty(g) {
 		return nil
@@ -204,6 +216,17 @@ func (s *telemetrySpool) add(g *ogv1.TaskGroup) error {
 	s.mu.Unlock()
 	maskGroup(g, mask, keep)
 	stampGroupMillis(g)
+	for _, part := range splitGroup(g, s.flushBytes) {
+		if err := s.addPart(part); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// addPart holds one group, masked and stamped and within flushBytes unless
+// a single sample of it is not, for the next batch.
+func (s *telemetrySpool) addPart(g *ogv1.TaskGroup) error {
 	b, err := proto.Marshal(g)
 	if err != nil {
 		items := map[delivery.Kind]int{}
@@ -235,6 +258,62 @@ func (s *telemetrySpool) add(g *ogv1.TaskGroup) error {
 		s.tellOverflowStart()
 	}
 	return nil
+}
+
+// splitGroup cuts g into parts whose encoding as a batch field is within
+// budget bytes (#3129): one poll can collect more than the bus carries in a
+// message (a platform listing every device of a big fleet), and a batch past
+// the bus's max payload is refused whole. Each part is g's task at g's ts,
+// with a run of g's samples, lane by lane in order, so together the parts
+// carry every sample once. Each part carries g's whole table read, if any:
+// the server holds a part's rows to the instance cap against the read it
+// rides with, so a part without it would land rows past the cap, and a read
+// landed more than once records the same rows. A group within budget is g
+// itself; a sample that alone is over budget rides in a part of its own.
+func splitGroup(g *ogv1.TaskGroup, budget int) []*ogv1.TaskGroup {
+	if budget <= 0 || groupFieldSize(g) <= budget {
+		return []*ogv1.TaskGroup{g}
+	}
+	base := func() *ogv1.TaskGroup {
+		return &ogv1.TaskGroup{TaskId: g.GetTaskId(), Ts: g.GetTs(), TableRead: g.GetTableRead()}
+	}
+	baseSize := proto.Size(base())
+	var parts []*ogv1.TaskGroup
+	cur, size, empty := base(), baseSize, true
+	// take puts one sample of n encoded bytes in the current part, first
+	// starting a new part when it would take this one past budget.
+	take := func(n int, put func(p *ogv1.TaskGroup)) {
+		n += protowire.SizeTag(1) + protowire.SizeVarint(uint64(n))
+		if !empty && fieldSize(size+n) > budget {
+			parts = append(parts, cur)
+			cur, size = base(), baseSize
+		}
+		put(cur)
+		size += n
+		empty = false
+	}
+	for _, m := range g.GetMetrics() {
+		take(proto.Size(m), func(p *ogv1.TaskGroup) { p.Metrics = append(p.Metrics, m) })
+	}
+	for _, x := range g.GetProperties() {
+		take(proto.Size(x), func(p *ogv1.TaskGroup) { p.Properties = append(p.Properties, x) })
+	}
+	for _, e := range g.GetEvents() {
+		take(proto.Size(e), func(p *ogv1.TaskGroup) { p.Events = append(p.Events, e) })
+	}
+	for _, l := range g.GetTaskLogs() {
+		take(proto.Size(l), func(p *ogv1.TaskGroup) { p.TaskLogs = append(p.TaskLogs, l) })
+	}
+	return append(parts, cur)
+}
+
+// groupFieldSize is g's encoded size as a batch's groups field.
+func groupFieldSize(g *ogv1.TaskGroup) int { return fieldSize(proto.Size(g)) }
+
+// fieldSize is a group of n encoded bytes' size as a batch's groups field:
+// its tag, its length and its bytes.
+func fieldSize(n int) int {
+	return protowire.SizeTag(groupsField) + protowire.SizeVarint(uint64(n)) + n
 }
 
 // queueLocked stamps the batch data with the boot's next ledger and queues
@@ -530,6 +609,7 @@ func (s *telemetrySpool) ship() {
 				s.flow.Lost(s.queue[0].kinds)
 				s.ledgerLocked().Drop(delivery.BusRefused, s.queue[0].seq, s.queue[0].kinds)
 			}
+			size := len(s.queue[0].data)
 			s.queue[0] = spooledBatch{}
 			s.queue = s.queue[1:]
 			s.sent--
@@ -542,7 +622,7 @@ func (s *telemetrySpool) ship() {
 			}
 			s.mu.Unlock()
 			if err != nil {
-				slog.Warn("telemetry batch refused by the bus, dropped", "facility", "delivery", "error", err.Error())
+				slog.Warn("telemetry batch refused by the bus, dropped", "facility", "delivery", "bytes", size, "error", err.Error())
 			}
 			continue
 		}
