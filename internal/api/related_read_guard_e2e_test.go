@@ -124,7 +124,7 @@ func TestNoReadNamesARowItsReaderCannotOpen(t *testing.T) {
 	guardPreview := map[string]any{"name": "guard-calc-preview", "owner_kind": "component", "inputs": guardRule["inputs"],
 		"reduce": guardRule["reduce"], "output_key": "guard-avail-preview"}
 	c.do(owner, http.MethodPost, "/variables", map[string]any{"name": "calc-window", "value_type": "json", "owner_kind": "location",
-		"owner": "zq-site", "value": map[string]any{"window": "year"}}, http.StatusCreated)
+		"owner": "zq-site", "value": map[string]any{"window": "previous(year)"}}, http.StatusCreated)
 	if _, err := gw.DrainCalcPending(ctx, 10); err != nil {
 		t.Fatalf("drain calc: %v", err)
 	}
