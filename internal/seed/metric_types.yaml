@@ -709,6 +709,16 @@ metric_types:
     data_type: int
     label: Queue Depth
     description: The items a component reports waiting in its work queue, not yet picked up.
+  # A capture appliance's schedule and a management agent's heartbeat (#3176).
+  - name: scheduled-recording-count
+    data_type: int
+    label: Scheduled Recording Count
+    description: The recordings a component reports scheduled for the rest of the day, the one in progress included.
+  - name: heartbeat-age
+    data_type: float
+    unit: s
+    label: Heartbeat Age
+    description: Seconds since a component's management agent last completed its heartbeat, as the agent reports it.
   - name: http-response-time
     data_type: float
     unit: ms

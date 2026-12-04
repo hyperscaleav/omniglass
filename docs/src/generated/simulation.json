@@ -1,6 +1,65 @@
 {
   "families": [
     {
+      "package": "basaltlectern",
+      "name": "basalt-lectern",
+      "manufacturer": "Basalt",
+      "deviceType": "computer",
+      "summary": "Basalt Lectern computer, watched through its management agent",
+      "interfaces": [
+        {
+          "name": "http-api",
+          "protocol": "http",
+          "port": 8085,
+          "auth": "header"
+        },
+        {
+          "name": "icmp",
+          "protocol": "icmp"
+        }
+      ],
+      "models": [
+        {
+          "product": "basalt-lectern-l2",
+          "model": "Lectern L2",
+          "summary": "Basalt Lectern L2 lectern computer",
+          "driver": "basalt-agent-api",
+          "componentType": "computer"
+        }
+      ],
+      "behaviors": [
+        {
+          "name": "room_session",
+          "interval": "30s",
+          "writes": [
+            "status.session.state",
+            "status.session.user"
+          ]
+        },
+        {
+          "name": "cpu_drift",
+          "interval": "30s",
+          "writes": [
+            "status.system.cpu_percent"
+          ]
+        },
+        {
+          "name": "memory_drift",
+          "interval": "60s",
+          "writes": [
+            "status.system.memory_percent"
+          ]
+        },
+        {
+          "name": "disk_drift",
+          "interval": "300s",
+          "writes": [
+            "status.system.disk_percent"
+          ]
+        }
+      ]
+    },
+    {
       "package": "bookingservice",
       "name": "booking-service",
       "manufacturer": "Shinra Cloud",
@@ -513,6 +572,49 @@
       ]
     },
     {
+      "package": "kestrelfolio",
+      "name": "kestrel-folio",
+      "manufacturer": "Kestrel",
+      "deviceType": "document-camera",
+      "summary": "Kestrel Folio document camera",
+      "interfaces": [
+        {
+          "name": "http-api",
+          "protocol": "http",
+          "port": 80,
+          "auth": "basic"
+        },
+        {
+          "name": "icmp",
+          "protocol": "icmp"
+        }
+      ],
+      "models": [
+        {
+          "product": "kestrel-folio-d4",
+          "model": "Folio D4",
+          "summary": "Kestrel Folio D4 document camera",
+          "driver": "kestrel-folio-api",
+          "componentType": "document-camera"
+        }
+      ],
+      "behaviors": [
+        {
+          "name": "room_class",
+          "interval": "30s",
+          "writes": [
+            "status.sim.busy",
+            "status.sim.known",
+            "status.sim.until",
+            "status.device.power",
+            "status.camera.input",
+            "status.sim.awake",
+            "status.camera.lamp"
+          ]
+        }
+      ]
+    },
+    {
       "package": "kestrelgaze",
       "name": "kestrel-gaze",
       "manufacturer": "Kestrel",
@@ -758,6 +860,43 @@
           "interval": "15s",
           "writes": [
             "status.mic.level_db"
+          ]
+        }
+      ]
+    },
+    {
+      "package": "lyraassist",
+      "name": "lyra-assist",
+      "manufacturer": "Lyra",
+      "deviceType": "assistive-listening-transmitter",
+      "summary": "Lyra Assist assistive listening transmitter",
+      "interfaces": [
+        {
+          "name": "http-api",
+          "protocol": "http",
+          "port": 80,
+          "auth": "basic"
+        },
+        {
+          "name": "icmp",
+          "protocol": "icmp"
+        }
+      ],
+      "models": [
+        {
+          "product": "lyra-assist-t1",
+          "model": "Assist T1",
+          "summary": "Lyra Assist T1 assistive listening transmitter (FM, 72-76 MHz)",
+          "driver": "lyra-assist-api",
+          "componentType": "assistive-listening-transmitter"
+        }
+      ],
+      "behaviors": [
+        {
+          "name": "program_level",
+          "interval": "10s",
+          "writes": [
+            "status.transmitter.level"
           ]
         }
       ]
@@ -1319,6 +1458,53 @@
             "status.bookings.in_progress",
             "status.rooms",
             "configuration.rooms_served"
+          ]
+        }
+      ]
+    },
+    {
+      "package": "shinracapture",
+      "name": "shinra-capture",
+      "manufacturer": "Shinra Cloud",
+      "deviceType": "recorder",
+      "summary": "Shinra Capture lecture-capture appliance",
+      "interfaces": [
+        {
+          "name": "http-api",
+          "protocol": "http",
+          "port": 443,
+          "tls": true,
+          "auth": "header"
+        },
+        {
+          "name": "icmp",
+          "protocol": "icmp"
+        }
+      ],
+      "models": [
+        {
+          "product": "shinra-capture-c2",
+          "model": "Capture C2",
+          "summary": "Shinra Capture C2 lecture-capture appliance",
+          "driver": "shinra-capture-api",
+          "componentType": "recorder"
+        }
+      ],
+      "behaviors": [
+        {
+          "name": "room_capture",
+          "interval": "30s",
+          "writes": [
+            "status.recorder.state",
+            "status.recorder.schedule",
+            "status.recorder.scheduled"
+          ]
+        },
+        {
+          "name": "storage_drift",
+          "interval": "300s",
+          "writes": [
+            "status.storage.used_percent"
           ]
         }
       ]

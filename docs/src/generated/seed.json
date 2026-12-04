@@ -409,7 +409,7 @@
    "name": "video-input",
    "data_type": "string",
    "label": "Video Input",
-   "description": "The selected video input on a display or switcher. A settable state: the set-input command tells the device which input to select (opening an intended value), and the device reports the observed input, so the two reconcile."
+   "description": "The selected video input on a display, switcher or document camera (camera is a document camera's own lens, #3176). A settable state: the set-input command tells the device which input to select (opening an intended value), and the device reports the observed input, so the two reconcile."
   },
   {
    "name": "power-state",
@@ -536,6 +536,36 @@
    "data_type": "string",
    "label": "Booking State",
    "description": "Whether a space is booked now (a meeting in progress) or free, as its scheduling service reports it."
+  },
+  {
+   "name": "lamp-state",
+   "data_type": "string",
+   "label": "Lamp State",
+   "description": "Whether a component's own light is lit, as it reports it (a document camera's stage lamp)."
+  },
+  {
+   "name": "freeze-state",
+   "data_type": "string",
+   "label": "Freeze State",
+   "description": "Whether a camera holds the last frame it sent (frozen) or sends what it sees (live), as it reports it."
+  },
+  {
+   "name": "login-state",
+   "data_type": "string",
+   "label": "Login State",
+   "description": "Whether someone is signed in at a computer's console, as its management agent reports it."
+  },
+  {
+   "name": "recording-state",
+   "data_type": "string",
+   "label": "Recording State",
+   "description": "What a capture appliance reports it is doing: recording a session, processing one that just ended before it is handed on, or idle."
+  },
+  {
+   "name": "transmit-channel",
+   "data_type": "string",
+   "label": "Transmit Channel",
+   "description": "The channel number a transmitter reports it carries its audio on (an assistive listening transmitter's channel, which its listeners' receivers are tuned to)."
   },
   {
    "name": "platform-state",
@@ -1604,6 +1634,19 @@
    "description": "The items a component reports waiting in its work queue, not yet picked up."
   },
   {
+   "name": "scheduled-recording-count",
+   "data_type": "int",
+   "label": "Scheduled Recording Count",
+   "description": "The recordings a component reports scheduled for the rest of the day, the one in progress included."
+  },
+  {
+   "name": "heartbeat-age",
+   "data_type": "float",
+   "unit": "s",
+   "label": "Heartbeat Age",
+   "description": "Seconds since a component's management agent last completed its heartbeat, as the agent reports it."
+  },
+  {
    "name": "http-response-time",
    "data_type": "float",
    "unit": "ms",
@@ -2295,6 +2338,14 @@
    "icon": "speaker"
   },
   {
+   "id": "assistive-listening-transmitter",
+   "label": "Assistive Listening Transmitter",
+   "parent_id": "audio-device",
+   "stem": "als",
+   "abbrev": "als",
+   "icon": "speaker"
+  },
+  {
    "id": "video-device",
    "label": "Video Device",
    "stem": "video",
@@ -2329,6 +2380,14 @@
    "stem": "codec",
    "abbrev": "cdc",
    "icon": "video"
+  },
+  {
+   "id": "document-camera",
+   "label": "Document Camera",
+   "parent_id": "video-device",
+   "stem": "doccam",
+   "abbrev": "doc",
+   "icon": "camera"
   },
   {
    "id": "control-device",
@@ -2484,6 +2543,14 @@
    "stem": "network",
    "abbrev": "net",
    "icon": "network"
+  },
+  {
+   "id": "computer",
+   "label": "Computer",
+   "parent_id": "infrastructure-device",
+   "stem": "pc",
+   "abbrev": "pc",
+   "icon": "monitor"
   },
   {
    "id": "platform",
@@ -4237,6 +4304,12 @@
  ],
  "vendors": [
   {
+   "id": "basalt",
+   "label": "Basalt",
+   "kind": "manufacturer",
+   "website": "https://basalt.example"
+  },
+  {
    "id": "boreal",
    "label": "Boreal",
    "kind": "manufacturer",
@@ -4413,6 +4486,13 @@
    "polls": 2
   },
   {
+   "id": "kestrel-folio-api",
+   "label": "Kestrel Folio API",
+   "version": "1.0.0",
+   "transport": "http",
+   "polls": 2
+  },
+  {
    "id": "kestrel-ws",
    "label": "Kestrel Control Socket",
    "version": "1.0.0",
@@ -4512,6 +4592,27 @@
    "transport": "https",
    "polls": 3,
    "listeners": 1
+  },
+  {
+   "id": "shinra-capture-api",
+   "label": "Shinra Capture API",
+   "version": "1.0.0",
+   "transport": "https",
+   "polls": 3
+  },
+  {
+   "id": "basalt-agent-api",
+   "label": "Basalt Agent API",
+   "version": "1.0.0",
+   "transport": "http",
+   "polls": 3
+  },
+  {
+   "id": "lyra-assist-api",
+   "label": "Lyra Assist API",
+   "version": "1.0.0",
+   "transport": "http",
+   "polls": 2
   },
   {
    "id": "newtron-panel-web",
@@ -4704,6 +4805,14 @@
    "kind": "device"
   },
   {
+   "id": "kestrel-folio-d4",
+   "label": "Kestrel Folio D4",
+   "vendor_id": "kestrel",
+   "driver_id": "kestrel-folio-api",
+   "component_type": "document-camera",
+   "kind": "device"
+  },
+  {
    "id": "lyra-arc-a2",
    "label": "Lyra Arc A2",
    "vendor_id": "lyra",
@@ -4724,6 +4833,14 @@
    "label": "Lyra GN-12",
    "vendor_id": "lyra",
    "component_type": "gooseneck-mic",
+   "kind": "device"
+  },
+  {
+   "id": "lyra-assist-t1",
+   "label": "Lyra Assist T1",
+   "vendor_id": "lyra",
+   "driver_id": "lyra-assist-api",
+   "component_type": "assistive-listening-transmitter",
    "kind": "device"
   },
   {
@@ -4852,6 +4969,22 @@
    "driver_id": "scheduling-service-api",
    "component_type": "generic-service",
    "kind": "service"
+  },
+  {
+   "id": "shinra-capture-c2",
+   "label": "Shinra Capture C2",
+   "vendor_id": "shinra-cloud",
+   "driver_id": "shinra-capture-api",
+   "component_type": "recorder",
+   "kind": "device"
+  },
+  {
+   "id": "basalt-lectern-l2",
+   "label": "Basalt Lectern L2",
+   "vendor_id": "basalt",
+   "driver_id": "basalt-agent-api",
+   "component_type": "computer",
+   "kind": "device"
   },
   {
    "id": "omniglass-outpost",

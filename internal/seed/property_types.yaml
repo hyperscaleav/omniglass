@@ -182,10 +182,11 @@ property_types:
     description: The date it reaches end of life and is due for replacement, an ISO-8601 calendar date (YYYY-MM-DD).
   - name: video-input
     data_type: string
-    validation: { enum: [hdmi1, hdmi2, hdmi3, dp1, usbc] }
+    validation: { enum: [hdmi1, hdmi2, hdmi3, dp1, usbc, camera] }
     label: Video Input
     description: >-
-      The selected video input on a display or switcher. A settable state: the
+      The selected video input on a display, switcher or document camera
+      (camera is a document camera's own lens, #3176). A settable state: the
       set-input command tells the device which input to select (opening an intended
       value), and the device reports the observed input, so the two reconcile.
   # Settable and observed states the http drivers read (#902).
@@ -327,6 +328,36 @@ property_types:
     validation: { enum: [booked, free] }
     label: Booking State
     description: Whether a space is booked now (a meeting in progress) or free, as its scheduling service reports it.
+  # The teaching-space products (#3176): a document camera's lamp and freeze,
+  # a lectern PC's signed-in user, a capture appliance's recording, and an
+  # assistive listening transmitter's channel.
+  - name: lamp-state
+    data_type: string
+    validation: { enum: ["on", "off"] }
+    label: Lamp State
+    description: Whether a component's own light is lit, as it reports it (a document camera's stage lamp).
+  - name: freeze-state
+    data_type: string
+    validation: { enum: [frozen, live] }
+    label: Freeze State
+    description: Whether a camera holds the last frame it sent (frozen) or sends what it sees (live), as it reports it.
+  - name: login-state
+    data_type: string
+    validation: { enum: [logged-in, logged-out] }
+    label: Login State
+    description: Whether someone is signed in at a computer's console, as its management agent reports it.
+  - name: recording-state
+    data_type: string
+    validation: { enum: [idle, recording, processing] }
+    label: Recording State
+    description: >-
+      What a capture appliance reports it is doing: recording a session,
+      processing one that just ended before it is handed on, or idle.
+  - name: transmit-channel
+    data_type: string
+    validation: { pattern: "^[0-9]{1,2}$" }
+    label: Transmit Channel
+    description: The channel number a transmitter reports it carries its audio on (an assistive listening transmitter's channel, which its listeners' receivers are tuned to).
   - name: platform-state
     data_type: string
     validation: { enum: [online, offline] }
