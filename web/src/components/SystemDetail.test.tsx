@@ -25,6 +25,11 @@ import { TAGS_KEY } from "../lib/tags";
 import { ME_KEY, type Me } from "../lib/auth";
 import { pendingTriage, requestTriage } from "../lib/handover";
 import { uuidFor } from "../lib/testids";
+import { ENDPOINTS_KEY } from "../lib/endpoints";
+import { DRIVERS_KEY } from "../lib/drivers";
+import { effectivePropertiesKey } from "../lib/component_properties";
+import { effectiveMetricsKey } from "../lib/component_metrics";
+import { componentInstancesKey } from "../lib/component_instances";
 import { seedSeverityLevels } from "../lib/testseverity";
 import { clickDelete } from "./configure.testkit";
 import { answerConfirms } from "../lib/confirm.testkit";
@@ -641,5 +646,42 @@ describe("the page's range and the current report (#2741, #3097)", () => {
     const atMount = bare();
     await vi.advanceTimersByTimeAsync(5_000);
     expect(bare()).toBe(atMount);
+  });
+});
+
+// At a glance (#3163): each slot-bound member's starred values, under the
+// member, read from what the member's own endpoints run.
+describe("a system's At a glance", () => {
+  const DID = uuidFor("sd-d-lyra");
+  const starring = (stars: { key: string; lane: "property" | "metric" }[]) => {
+    const qc = seed();
+    qc.setQueryData([...ENDPOINTS_KEY], [{ id: uuidFor("sd-e-snmp"), name: "snmp", transport: "snmp", component: "mic-1", component_id: MIC, driver: "lyra-arc-snmp", driver_id: DID }]);
+    qc.setQueryData([...DRIVERS_KEY], [{ id: DID, name: "lyra-arc-snmp", label: "Lyra Arc SNMP", namespace: "builtin", official: true, stars: stars.map((s) => ({ ...s, namespace: "builtin" })) }]);
+    qc.setQueryData([...effectivePropertiesKey(MIC)], [{ property_type_name: "mute", label: "Mute", value: "on", is_set: false, from_contract: true, observed_at: new Date().toISOString() }]);
+    qc.setQueryData([...effectiveMetricsKey(MIC)], []);
+    qc.setQueryData([...componentInstancesKey(MIC)], []);
+    return qc;
+  };
+
+  it("lists each member's starred values under the member, below Why", async () => {
+    mountPage(`/web/systems/${SID}`, starring([{ key: "mute", lane: "property" }, { key: "audio-level", lane: "metric" }]));
+    const outer = await screen.findByTestId("system-at-a-glance");
+    const card = await within(outer).findByTestId("at-a-glance");
+    expect([...card.querySelectorAll("[data-testid^=key-row-]")].map((r) => r.getAttribute("data-testid"))).toEqual(["key-row-mute"]);
+    expect(within(card).getByTestId("glance-open-member").textContent).toBe("mic-1");
+    expect(within(outer).getByText("At a glance")).toBeTruthy();
+  });
+
+  it("renders no member card when no member stars a value it holds", async () => {
+    mountPage(`/web/systems/${SID}`, starring([{ key: "audio-level", lane: "metric" }]));
+    await screen.findByTestId("overview-tab");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByTestId("at-a-glance")).toBeNull();
+  });
+
+  it("renders the same in a blade", async () => {
+    mountBlade("/web/explore", starring([{ key: "mute", lane: "property" }]));
+    const card = await screen.findByTestId("at-a-glance");
+    expect(card.querySelectorAll("[data-testid^=key-row-]")).toHaveLength(1);
   });
 });

@@ -156,6 +156,15 @@ export function memberModel(body: SystemBody, ctx: MemberContext): { rows: Membe
   return { rows, groups };
 }
 
+// glanceMembers is the members a system's At a glance lists (#3163): every
+// member filling a slot, once, in the order the Components section lists them
+// (its rows, then each slot group's). A component sitting in no slot is not
+// the system's to headline, and a hidden occupant is never a row at all.
+export function glanceMembers(m: { rows: MemberRow[]; groups: MemberGroup[] }): MemberRow[] {
+  const seen = new Set<string>();
+  return [...m.rows.filter((r) => !r.noSlot), ...m.groups.flatMap((g) => g.members)].filter((r) => !seen.has(r.id) && !!seen.add(r.id));
+}
+
 // What a location holds, in the outline's words: the locations directly beneath it
 // counted by their type's catalog label ("2 buildings, 1 floor"), or Empty.
 export function contentsOf(view: FleetView, locationId: string, types: { name: string; label?: string }[]): string {

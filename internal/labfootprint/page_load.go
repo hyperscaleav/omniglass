@@ -21,13 +21,17 @@ import (
 // makes, as paths under /api/v1. {system} is the system's id. The cold open
 // is Overview, which draws no chart since #3097: the system's values and
 // their series are the Telemetry tab's, read when it opens, so no metrics or
-// samples read belongs to the load. The page's own test (web/src/pages/SystemZoom.test.tsx) records the reads a
+// samples read belongs to the load. Overview's At a glance (#3163) reads the
+// endpoint list for what each member runs; the driver catalog and each
+// starring member's values follow only where a member runs a driver, so they
+// are the fleet's, not the load's fixed list. The page's own test (web/src/pages/SystemZoom.test.tsx) records the reads a
 // render makes and compares them to the generated copy of this list, so a
 // read the page gains or drops fails there until this list follows.
 var SystemPageReads = []string{
 	"/auth/me",
 	"/component-types",
 	"/components",
+	"/endpoints",
 	"/location-types",
 	"/locations",
 	"/products",

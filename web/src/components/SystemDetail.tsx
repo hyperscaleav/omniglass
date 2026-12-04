@@ -13,6 +13,9 @@ import MemberRows from "./MemberRows";
 import HealthReason from "./HealthReason";
 import OutsideSlotNotice from "./OutsideSlotNotice";
 import AddComponentLink from "./AddComponentLink";
+import AtAGlance from "./AtAGlance";
+import { ENDPOINTS_KEY, listEndpoints } from "../lib/endpoints";
+import { runningDriverIds } from "../lib/component_leaf";
 import SystemEmpty from "./SystemEmpty";
 import OutlineWorkspace from "./OutlineWorkspace";
 import { FLEET_VIEW_KEY, fleetView, childrenIndex } from "../lib/fleet";
@@ -46,7 +49,7 @@ import TimeRangePicker from "./TimeRangePicker";
 import TimelineOverlay from "./TimelineOverlay";
 import { CursorProvider } from "../lib/cursor";
 import { DEFAULT_RANGE, rangePhrase, useHostTimeRange, type TimeRange } from "../lib/time_range";
-import { memberModel, systemsAtLocation, type MemberContext } from "../lib/detail";
+import { glanceMembers, memberModel, systemsAtLocation, type MemberContext } from "../lib/detail";
 import { systemMembers, systemMembersKey } from "../lib/members";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
 import { liveQuery } from "../lib/live";
@@ -230,6 +233,8 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
     return v >= 99 ? "good" : v >= 95 ? "warn" : "bad";
   };
   const comps = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
+  // What each member runs, for its At a glance card (#3163).
+  const endpointsQ = useQuery(() => ({ queryKey: ENDPOINTS_KEY, queryFn: listEndpoints }));
   const prods = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts }));
   const ctypes = useQuery(() => ({ queryKey: COMPONENT_TYPES_KEY, queryFn: listComponentTypes }));
 
@@ -482,6 +487,34 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                       </div>
                     </section>
                   </Show>
+                  {/* At a glance (#3163): each slot-bound member's starred
+                      values, under the member, in the Components section's
+                      order. The heading shows only while a member card does. */}
+                  <section data-testid="system-at-a-glance" class="hidden flex-col gap-2 has-[[data-testid=at-a-glance]]:flex">
+                    <Eyebrow label="At a glance" hint="Each member's values worth seeing first: the keys the drivers it runs star, grouped under the member in the order the Components section lists them. A member you cannot read is never listed. Open a member for every value it holds." />
+                    <For each={glanceMembers(members())}>
+                      {(m) => (
+                        <AtAGlance
+                          id={m.id}
+                          componentId={m.id}
+                          host={props.host}
+                          probes={[]}
+                          drivers={runningDriverIds(endpointsQ.data ?? [], m.id)}
+                          reporter={m.label}
+                          canRemove={false}
+                          onRemove={async () => undefined}
+                          onTimeline={() => openComponent(m.id)}
+                          range={range()}
+                          label={m.label}
+                          right={
+                            <button type="button" data-testid="glance-open-member" class="cursor-pointer font-mono text-xs text-base-content/80 hover:underline" onClick={() => openComponent(m.id)}>
+                              {m.name}
+                            </button>
+                          }
+                        />
+                      )}
+                    </For>
+                  </section>
                   <section class="flex flex-col gap-2">
                     <div class="flex items-center justify-between gap-2">
                       <Eyebrow label="Components" hint="The pieces of this system, each with the slot it fills. A slot gets its own header only where it says something a column cannot: more than one wanted, a shortfall, or nobody staffing it yet." />

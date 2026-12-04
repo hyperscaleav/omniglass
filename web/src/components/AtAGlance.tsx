@@ -12,7 +12,8 @@ import { createStarredKeys } from "../lib/driver_stars";
 export type AtAGlanceProps = Omit<TelemetryTabProps, "glance" | "owner"> & {
   // The card's eyebrow, "At a glance" unless a host names it (a member's name).
   label?: string;
-  href?: string;
+  // The eyebrow's right end (a system's member card opens the member there).
+  right?: JSX.Element;
 };
 
 export default function AtAGlance(props: AtAGlanceProps): JSX.Element {
@@ -34,7 +35,7 @@ export default function AtAGlance(props: AtAGlanceProps): JSX.Element {
         range={props.range}
         glance={keys()}
         glanceLabel={props.label}
-        glanceHref={props.href}
+        glanceRight={props.right}
       />
     </Show>
   );

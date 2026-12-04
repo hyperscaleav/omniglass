@@ -7,6 +7,7 @@ export const SYSTEM_PAGE_READS: readonly string[] = [
   "/auth/me",
   "/component-types",
   "/components",
+  "/endpoints",
   "/location-types",
   "/locations",
   "/products",

@@ -177,6 +177,12 @@ Cause before arithmetic:
 
 - **Why** leads, worst first: severity, message, the down component (click it to open its
   panel), the slot it impairs, and how long it has been raised.
+- **At a glance** comes next: each member filling a slot gets a card of its starred values (the
+  keys the drivers it runs star, as on [a component's](#at-a-glance)), under the member's name,
+  in the order the components list below them; the name opens the member's panel. A member you
+  cannot read is never listed, a member that stars nothing it holds has no card, and the section is
+  absent when no card is left. A system's own keys are never starred, and nothing adds members'
+  values together here.
 - **Components** follow, as rows in the outline's idiom: the component, the **slot** it
   fills, its product, the alarm behind a red light, and its health (healthy a muted green,
   trouble in its own colour). Click a row to open its panel.

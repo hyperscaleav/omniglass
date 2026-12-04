@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { componentCrumbs, contentsOf, landingFor, memberModel, slotsOf, systemCrumbs, systemsAtLocation } from "./detail";
+import { componentCrumbs, contentsOf, glanceMembers, landingFor, memberModel, slotsOf, systemCrumbs, systemsAtLocation } from "./detail";
 import { type FleetView } from "./fleet";
 import { uuidFor } from "./testids";
 
@@ -151,6 +151,26 @@ describe("a system's components as rows", () => {
     // A grouped member keeps the other slots it fills: its one home is the
     // group, so the column names what the group's header does not.
     expect(m.groups[0].members[1].slot).toBe("Conferencing Bar");
+  });
+});
+
+describe("the members At a glance lists (#3163)", () => {
+  const ctx = { health: () => "healthy" as const, alarm: () => undefined, product: () => "", label: (_: string, name: string) => name, icon: () => "box" };
+  const card = (componentId: string, name: string, slots: string[], noSlot = false) => ({ componentId, name, down: false, shared: [], slots: slots.map((label) => ({ label })), noSlot });
+
+  it("lists each slot-bound member once, in the order the Components section lists them", () => {
+    const m = memberModel({
+      cards: [card("c-bar", "videobar-1", ["Conferencing Bar"]), card("c-loose", "device-1", [], true)],
+      groups: [
+        { name: "mic", label: "Mic", quorum: 2, satisfying: 2, short: 0, spare: 0, impact: "degraded", members: ["mic-1", "videobar-1"], hidden: 1, memberCards: [card("c-mic", "mic-1", ["Mic"]), card("c-bar", "videobar-1", ["Mic", "Conferencing Bar"])] },
+      ],
+    }, ctx);
+    expect(glanceMembers(m).map((r) => r.id)).toEqual(["c-bar", "c-mic"]);
+  });
+
+  it("names no hidden occupant: only the rows the reader may see", () => {
+    const m = memberModel({ cards: [], groups: [{ name: "d", label: "Display", quorum: 1, satisfying: 1, short: 0, spare: 0, impact: "outage", members: [], hidden: 1, memberCards: [] }] }, ctx);
+    expect(glanceMembers(m)).toEqual([]);
   });
 });
 

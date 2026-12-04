@@ -131,9 +131,10 @@ export type TelemetryTabProps = {
   // Overview with no toolbar; its drawer keeps its own state, never the page's
   // address, so several sections on one page never open each other's.
   glance?: readonly string[];
-  // The card's eyebrow (a system's member section names the member) and where it links.
+  // The card's eyebrow (a system's member card names the member), and its
+  // right end (where that card opens the member).
   glanceLabel?: string;
-  glanceHref?: string;
+  glanceRight?: JSX.Element;
 };
 
 export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
@@ -145,7 +146,10 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
   // a system's list keeps its reads fresh, so on a system they follow the
   // system's topic on the tab's stream, as its trends do (never a timer).
   const ofSystem = () => props.owner === "systems";
-  const listTopics = () => (ofSystem() ? [`system:${props.id}`] : []);
+  // At a glance may sit on a page that polls nothing of the component's (a
+  // system's Overview lists its members'), so it follows the component's own
+  // topic too.
+  const listTopics = () => (ofSystem() ? [`system:${props.id}`] : props.glance ? [`component:${props.id}`] : []);
   const propsQ = liveQuery(() =>
     ofSystem()
       ? { queryKey: ownerPropertiesKey("system", props.id) as readonly unknown[], queryFn: () => ownerProperties("system", props.id), topics: listTopics() }
@@ -308,7 +312,7 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
     <div class="overflow-x-auto">
       <CursorProvider>
       <FlatTable
-        label="Telemetry"
+        label={props.glance ? (props.glanceLabel ?? "At a glance") : "Telemetry"}
         class="w-full"
         columns={columns()}
         rows={entries()}
@@ -368,7 +372,7 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
     return (
       <Show when={entries().length > 0}>
         <section data-testid="at-a-glance" class="flex min-w-0 flex-col gap-1 rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
-          <Eyebrow label={props.glanceLabel ?? "At a glance"} href={props.glanceHref} hint={glanceHint(ofSystem())} />
+          <Eyebrow label={props.glanceLabel ?? "At a glance"} hint={glanceHint(ofSystem())} right={props.glanceRight} />
           {tableView()}
           {drawerView()}
         </section>
