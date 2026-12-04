@@ -1,0 +1,50 @@
+{
+  "id": "quick-start-recover",
+  "title": "Quick start: plug it back in",
+  "description": "With the touch panel unplugged and its alarm open, read the alarm on the Hubble system, plug the panel back in from its fault chip, and watch the alarm clear.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "The touch panel's page, unplugged.",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "wait",
+      "caption": "Its Why strip names the High alarm the reachability rule opened.",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "click",
+      "caption": "Hubble, the system the panel serves, opens beside it. Its Why strip names the same alarm.",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "press",
+      "caption": "Back on the panel's page.",
+      "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "click",
+      "caption": "The x on the fault chip plugs the panel back in.",
+      "still": "step-05.png"
+    },
+    {
+      "n": 6,
+      "kind": "wait",
+      "caption": "The next reading answers, so the alarm clears and the Why strip is gone.",
+      "still": "step-06.png"
+    }
+  ],
+  "poster": "step-03.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 22.8,
+    "bytes": 388929,
+    "previewBytes": 306058
+  }
+}

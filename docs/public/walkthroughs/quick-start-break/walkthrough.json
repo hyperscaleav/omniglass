@@ -1,0 +1,74 @@
+{
+  "id": "quick-start-break",
+  "title": "Quick start: break a device",
+  "description": "Unplug a simulated touch panel from the Simulation page, jump to it from the command palette, and watch the reachability rule open a High alarm on it.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "Home, right after you sign in. The Lab instance banner marks a lab, and Need attention counts the systems and components in outage, degraded or incomplete.",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "click",
+      "caption": "Simulation lists every simulated component. Each row has a Break menu.",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "type",
+      "caption": "The list filters as you type, down to Hubble's touch panel.",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "click",
+      "caption": "The Break menu offers what this panel's profile can do.",
+      "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "click",
+      "caption": "Unplug takes the panel dark on every protocol.",
+      "still": "step-05.png"
+    },
+    {
+      "n": 6,
+      "kind": "wait",
+      "caption": "The row now carries an unplugged fault chip.",
+      "still": "step-06.png"
+    },
+    {
+      "n": 7,
+      "kind": "click",
+      "caption": "Ctrl-K (Cmd-K on a Mac) opens the command palette from any page, as does the Search button that shows it.",
+      "still": "step-07.png"
+    },
+    {
+      "n": 8,
+      "kind": "type",
+      "caption": "Type the start of the panel's name. Enter opens the first match.",
+      "still": "step-08.png"
+    },
+    {
+      "n": 9,
+      "kind": "press",
+      "caption": "The panel's own page.",
+      "still": "step-09.png"
+    },
+    {
+      "n": 10,
+      "kind": "wait",
+      "caption": "Once the panel has not answered for 15 seconds, the reachability rule opens a High alarm. The Why strip names it, beside the fault chip.",
+      "still": "step-10.png"
+    }
+  ],
+  "poster": "step-10.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 52.7,
+    "bytes": 879739,
+    "previewBytes": 824508
+  }
+}
