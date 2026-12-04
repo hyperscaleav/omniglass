@@ -132,9 +132,9 @@ type OutpostSkips struct {
 
 // ScheduleByOutpostQuery sums each outpost's endpoint poll counts reported in
 // (from, to], the dues and the skipped dues, one `outpost|due|skipped` a line.
-// The dispatcher's schedule hop above counts the runs it made per kind and
-// cannot see a poll skipped for a run still in flight; the endpoints' own due
-// and skipped counts can.
+// The schedule hop above reads skips only summed across the fleet, diluted by
+// the outposts that skipped nothing; the endpoints' own due and skipped counts
+// name the outpost.
 func ScheduleByOutpostQuery(from, to time.Time) string {
 	return fmt.Sprintf(`select concat_ws('|', o.name,
 			coalesce(sum(m.value) filter (where mt.name = '%[1]s'), 0), coalesce(sum(m.value) filter (where mt.name = '%[2]s'), 0))
