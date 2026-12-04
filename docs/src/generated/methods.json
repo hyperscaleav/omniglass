@@ -96,17 +96,17 @@
   "gaps": [
     {
       "method": "basalt-agent-api",
-      "issue": "#3176",
+      "issue": "#3191",
       "why": "the lectern PC's driver runs in the university lab; the corporate world places no lectern PC"
     },
     {
       "method": "kestrel-folio-api",
-      "issue": "#3176",
+      "issue": "#3191",
       "why": "the document camera's driver runs in the university lab; the corporate world places no document camera"
     },
     {
       "method": "lyra-assist-api",
-      "issue": "#3176",
+      "issue": "#3191",
       "why": "the assistive listening driver runs in the university lab; the corporate world places no transmitter"
     },
     {
@@ -117,7 +117,7 @@
     },
     {
       "method": "shinra-capture-api",
-      "issue": "#3176",
+      "issue": "#3191",
       "why": "the capture appliance's driver runs in the university lab; the corporate world places no capture appliance"
     },
     {

@@ -31,12 +31,13 @@ var MethodGaps = map[string]MethodGap{
 	"syslog":        {Issue: "#1149", Unbuilt: true, Why: "the syslog transport is not built"},
 	"snmp-trap":     {Issue: "#1150", Unbuilt: true, Why: "the SNMP trap transport is not built"},
 	// The teaching-space gear (#3176) is placed by the university world alone:
-	// the corporate world has no lectern, capture or assistive listening, and
-	// placing it there was out of #3176's scope.
-	"kestrel-folio-api":  {Issue: "#3176", Why: "the document camera's driver runs in the university lab; the corporate world places no document camera"},
-	"basalt-agent-api":   {Issue: "#3176", Why: "the lectern PC's driver runs in the university lab; the corporate world places no lectern PC"},
-	"shinra-capture-api": {Issue: "#3176", Why: "the capture appliance's driver runs in the university lab; the corporate world places no capture appliance"},
-	"lyra-assist-api":    {Issue: "#3176", Why: "the assistive listening driver runs in the university lab; the corporate world places no transmitter"},
+	// the corporate world has no lectern, capture or assistive listening.
+	// #3191 has the coverage test accept a healthy component in the lab that
+	// places it.
+	"kestrel-folio-api":  {Issue: "#3191", Why: "the document camera's driver runs in the university lab; the corporate world places no document camera"},
+	"basalt-agent-api":   {Issue: "#3191", Why: "the lectern PC's driver runs in the university lab; the corporate world places no lectern PC"},
+	"shinra-capture-api": {Issue: "#3191", Why: "the capture appliance's driver runs in the university lab; the corporate world places no capture appliance"},
+	"lyra-assist-api":    {Issue: "#3191", Why: "the assistive listening driver runs in the university lab; the corporate world places no transmitter"},
 }
 
 // MethodFacts is what the docs render of the collection-method coverage
