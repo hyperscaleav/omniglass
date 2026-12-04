@@ -1,13 +1,14 @@
 ---
 title: Decision log
 description: "The dated history of architectural calls: reversals, settled open questions, and where the build currently diverges from the present-tense design."
-# The index and the entries are not in this file. Each decision is one file under
-# docs/src/content/decisions/, spliced in where ::decision-index and ::decision-log sit
-# by docs/src/plugins/remark-fragments.mjs. Record one with /record-decision; internal/docslint
-# fails an entry or an index row written here.
+# No decision is written in this file. Each ADR is one file under docs/src/content/decisions/,
+# rendered as its own page; the index below is generated from those files. Record one with
+# /record-decision; internal/docslint fails an index row or an entry written here.
 sidebar:
   order: 3
 ---
+
+import DecisionIndex from '../../../components/DecisionIndex.astro';
 
 The pages describe what Omniglass does today
 ([ADR-3115](/architecture/decisions/adr-3115/)). They carry no **history**: why a call was
@@ -21,9 +22,9 @@ architecture decision record (ADR), kept lightweight and append-only.
 
 ## How it works
 
-- **One entry per decision** that reverses a prior call, settles an open question,
+- **One page per decision** that reverses a prior call, settles an open question,
   or records a point where the build diverges from what a page said.
-- Each entry carries a **date**, a **status** (`Proposed`, `Accepted`, `Resolved`, or `Superseded`), the **decision**
+- Each decision carries a **date**, a **status** (`Proposed`, `Accepted`, `Resolved`, or `Superseded`), the **decision**
   in one line, the **context** that forced it, and the **page(s)** it touches.
 - A **divergence** entry is the partner of a page's inline note: the page says what is true *now*, this
   log says *why* and *when* it diverged, and which issue tracks closing the gap.
@@ -33,19 +34,15 @@ architecture decision record (ADR), kept lightweight and append-only.
 - **Two numbering ranges.** ADR-0001 to ADR-0163 were numbered in sequence, and that range is closed.
   Every later decision takes the number of the issue it was decided under (ADR-1108 was decided under
   issue #1108), so two decisions made at once never compete for one number; a second decision on the
-  same issue takes a suffix (ADR-NNNN.2, anchored as `#adr-NNNN2-...`). The index lists both ranges in
-  number order.
+  same issue takes a suffix (ADR-NNNN.2, whose page is `adr-NNNN-2/`). The index lists both ranges in
+  number order, each ID linking to the decision's own page; cite a decision by that page.
 - New reversals and divergences are added **per slice**, as part of the
   [ship gate](/contributing/slice-workflow/): if a slice changes a settled call or ships something that
   differs from its architecture page, the entry lands in the same PR.
 
-This log was seeded on 2026-06-30 from the first architecture-drift review, which backfilled the entries
+This log was seeded on 2026-06-30 from the first architecture-drift review, which backfilled the decisions
 below from the project's history. From here it grows one slice at a time.
 
 ## Index
 
-::decision-index
-
-## Entries
-
-::decision-log
+<DecisionIndex />

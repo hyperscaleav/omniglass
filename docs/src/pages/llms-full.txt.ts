@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { pages } from '../lib/docs';
+import { decisionPages, pages } from '../lib/docs';
 
 export const prerender = true;
 
@@ -13,7 +13,7 @@ export const GET: APIRoute = () => {
     '',
   ].join('\n');
 
-  const body = pages
+  const body = [...pages, ...decisionPages]
     .map((p) => {
       const head = `# ${p.title}\n\nURL: ${p.url}\n${p.description ? `\n${p.description}\n` : ''}`;
       return `${head}\n${p.body}\n`;

@@ -1,27 +1,21 @@
-// The fragment-directory primitive (#1095). An append-only log is a directory
-// of one file per entry, never one shared file, so two PRs that each add an
-// entry add two files and cannot conflict. A page names where the entries go
-// with a directive on a line of its own, and the docs build splices the
-// rendered entries in there before the page is parsed:
+// The decision log's files (#1095, #3118). Each ADR is one file under
+// src/content/decisions/, named by its number, and renders as its own page at
+// /architecture/decisions/adr-NNNN/ (a suffixed ADR-NNNN.2 at adr-NNNN-2/); the
+// log page's index table is generated from the same files. One file per ADR
+// means two PRs that each record a decision add two files and cannot conflict.
 //
-//   ::decision-index   the decision log's index table, from src/content/decisions/
-//   ::decision-log     the decision log's entries, one ### ADR-NNNN heading each
-//
-// Splicing text before the parse (remark-fragments.mjs) is what keeps the page
-// one document: heading ids dedupe across the whole page, the table of contents
-// lists every entry, and smartypants, lists and tables behave exactly as they
-// did when the entries were written into the page by hand.
-//
-// A fragment is frontmatter plus a body. The frontmatter is a deliberately small
+// A file is frontmatter plus a body. The frontmatter is a deliberately small
 // line grammar rather than YAML, so the Go side (internal/docslint/fragments.go)
 // reads it identically: one `key: value` per line, a value being a JSON string,
 // a single-quoted string ('' escapes a quote), a JSON list of integers, or a
-// bare word. Everything here except readFragmentDir is pure.
+// bare word. Everything here except readDecisionDir is pure.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { slug } from 'github-slugger';
+import { adrSlug } from './adr-paths.mjs';
 
-/** @typedef {{ name: string, text: string }} FragmentSource */
+export { adrPath, adrSlug, oldAnchorTarget } from './adr-paths.mjs';
+
+/** @typedef {{ name: string, text: string }} DecisionSource */
 /** @typedef {{ name: string, data: Record<string, string | number[]>, body: string }} Fragment */
 
 const keyLine = /^([a-z][a-z_]*):(?: (.*))?$/;
@@ -100,9 +94,9 @@ function parseValue(name, key, raw) {
 /**
  * Every .md file in dir, sorted by name.
  * @param {string} dir
- * @returns {FragmentSource[]}
+ * @returns {DecisionSource[]}
  */
-export function readFragmentDir(dir) {
+export function readDecisionDir(dir) {
   return readdirSync(dir)
     .filter((n) => n.endsWith('.md'))
     .sort(byName)
@@ -118,10 +112,9 @@ const bodyDirective = /^ {0,3}:{2,}[A-Za-z]/;
 const fenceOpen = /^ {0,3}(`{3,}|~{3,})/;
 
 /**
- * Refuse a directive line (::screenshot, ::walkthrough, :::design, ...) in an
- * entry body. Those resolve against the page's own frontmatter and fail the
- * render when they cannot, and a render error on a .md page is swallowed (the
- * page publishes empty), so an entry may only show one inside a code fence.
+ * Refuse a directive line (::screenshot, ::walkthrough, ...) in a decision's
+ * body. Those resolve against a docs page's own frontmatter, which a decision
+ * has none of, so a decision may only show one inside a code fence.
  * @param {Fragment} f
  */
 function checkNoDirectives(f) {
@@ -137,7 +130,7 @@ function checkNoDirectives(f) {
       continue;
     }
     if (bodyDirective.test(line)) {
-      throw new Error(`${f.name}: an entry body cannot carry a directive (${line.trim()}); show one inside a code fence`);
+      throw new Error(`${f.name}: a decision's body cannot carry a directive (${line.trim()}); show one inside a code fence`);
     }
   }
 }
@@ -171,12 +164,12 @@ const adrName = /^adr-(\d{4,9})(?:\.([2-9]|[1-9]\d+))?-[a-z0-9][a-z0-9-]*\.md$/;
 export const LEGACY_ADR_MAX = 163;
 
 /**
- * The decision log's entries, parsed, checked and in number order (by value,
- * a suffix after its issue). Two files holding one number is refused by name,
- * since the second heading would silently take a -1 anchor.
- * @param {FragmentSource[]} sources
+ * The decisions, parsed, checked and in number order (by value, a suffix
+ * after its issue), each with the slug of its page. Two files holding one
+ * number is refused by name, since they would claim one page.
+ * @param {DecisionSource[]} sources
  */
-function decisions(sources) {
+export function parseDecisions(sources) {
   const byNumber = new Map();
   const out = sources.map(({ name, text }) => {
     const m = adrName.exec(name);
@@ -209,130 +202,20 @@ function decisions(sources) {
       );
     }
     byNumber.set(number, name);
-    return { number, value, suffix, ...f };
+    return { number, value, suffix, slug: adrSlug(number), ...f };
   });
   return out.sort((a, b) => a.value - b.value || a.suffix - b.suffix);
 }
 
 /**
- * The anchor a `### ADR-NNNN: <title>` heading renders with: github-slugger, as
- * Astro's heading ids use, over the heading's text with the inline markdown
- * (code spans, links, emphasis) reduced to its words.
- * @param {string} number as the heading writes it: 0042, 1108, 1108.2 (the
- *   suffix's dot drops out of the slug: #adr-NNNN2-<slug>)
- * @param {string} title the heading's markdown after "ADR-NNNN: "
+ * A title's inline markdown reduced to its words, for the page's <title> and
+ * heading: code spans, links and emphasis keep their text.
+ * @param {string} md
  */
-export function adrAnchor(number, title) {
-  const text = `ADR-${number}: ${title}`
+export function plainInline(md) {
+  return md
     .replace(/`([^`]*)`/g, '$1')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/\*([^*]+)\*/g, '$1');
-  return slug(text);
-}
-
-// A bare | in a cell would end the cell, and GFM drops a row's surplus cells, so
-// a summary carrying one would lose its tail from the index without a word.
-const cell = (s) => s.replace(/(?<!\\)\|/g, '\\|');
-
-/**
- * The index table: one row per decision, the ID linking to its entry.
- * @param {FragmentSource[]} sources
- */
-export function renderDecisionIndex(sources) {
-  const rows = decisions(sources).map(
-    (d) =>
-      `| [ADR-${d.number}](#${adrAnchor(d.number, d.data.title)}) | ${d.data.date} | ${cell(d.data.status)} | ${cell(d.data.summary)} |`,
-  );
-  return ['| ID | Date | Status | Decision |', '|---|---|---|---|', ...rows].join('\n');
-}
-
-/**
- * The entries, each under its numbered heading.
- * @param {FragmentSource[]} sources
- */
-export function renderDecisionLog(sources) {
-  return decisions(sources)
-    .map((d) => `### ADR-${d.number}: ${d.data.title}\n\n${d.body}`)
-    .join('\n\n');
-}
-
-/**
- * The post-build check of the decision log (scripts/check-fragment-pages.mjs):
- * each decision whose index anchor names no heading id on the built page. That
- * catches an anchor adrAnchor computes differently from the page (a title shape
- * it does not reduce the way Astro does) and a page whose render was swallowed.
- * @param {string} html the built decisions page
- * @param {FragmentSource[]} sources
- * @returns {string[]}
- */
-export function missingLogIds(html, sources) {
-  const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
-  return decisions(sources)
-    .map((d) => ({ name: d.name, anchor: adrAnchor(d.number, d.data.title) }))
-    .filter((d) => !ids.has(d.anchor))
-    .map((d) => `${d.name}: the index links #${d.anchor}, but the built page has no such heading`);
-}
-
-/** Each directive, the fragment directory it reads (under src/content/), and its render. */
-export const DIRECTIVES = {
-  'decision-index': { dir: 'decisions', render: renderDecisionIndex },
-  'decision-log': { dir: 'decisions', render: renderDecisionLog },
-};
-
-const directiveLine = /^::([a-z-]+)[ \t]*$/;
-const codeFence = /^ {0,3}(`{3,}|~{3,})/;
-
-/**
- * Each line with the directive it carries, or undefined; a line inside a fenced
- * code block carries none, so a page can show a directive as an example.
- * @param {string} text
- * @returns {{ line: string, directive: string | undefined }[]}
- */
-function scanLines(text) {
-  let fence = '';
-  return text.split('\n').map((line) => {
-    const bare = line.replace(/\r$/, '');
-    const f = codeFence.exec(bare);
-    if (fence) {
-      // A closing fence is the opener's character, at least as long, and nothing after.
-      if (f && f[1][0] === fence[0] && f[1].length >= fence.length && bare.trim() === f[1]) fence = '';
-      return { line, directive: undefined };
-    }
-    if (f) {
-      fence = f[1];
-      return { line, directive: undefined };
-    }
-    const name = directiveLine.exec(bare)?.[1];
-    return { line, directive: name !== undefined && Object.hasOwn(DIRECTIVES, name) ? name : undefined };
-  });
-}
-
-/**
- * The fragment directives a page uses, in page order.
- * @param {string} text
- * @returns {string[]}
- */
-export function directivesIn(text) {
-  return scanLines(text)
-    .map((l) => l.directive)
-    .filter((d) => d !== undefined);
-}
-
-/**
- * The page with each directive line replaced by its render.
- * @param {string} text the page body
- * @param {(dir: string) => FragmentSource[]} load the files of a fragment directory
- * @returns {string}
- */
-export function expandFragments(text, load) {
-  const lines = scanLines(text);
-  if (!lines.some((l) => l.directive)) return text;
-  return lines
-    .map(({ line, directive }) => {
-      if (!directive) return line;
-      const { dir, render } = DIRECTIVES[directive];
-      return render(load(dir));
-    })
-    .join('\n');
 }

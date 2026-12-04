@@ -8,10 +8,10 @@
   "private": true,
   "scripts": {
     "dev": "astro dev",
-    "build": "node --test src/plugins/fragments.test.mjs src/plugins/fragments-loader.test.mjs scripts/lib/decision-anchors.test.mjs && node scripts/check-fragments.mjs && node scripts/check-embeds.mjs && node scripts/astro-build.mjs && node scripts/check-decision-anchors.mjs && node scripts/check-fragment-pages.mjs && node scripts/check-walkthrough-embeds.mjs",
+    "build": "node --test src/lib/decisions.test.mjs scripts/lib/decision-links.test.mjs && node scripts/check-embeds.mjs && node scripts/astro-build.mjs && node scripts/check-decision-links.mjs && node scripts/check-walkthrough-embeds.mjs",
     "preview": "astro preview",
     "diagrams": "node scripts/gen-diagrams.mjs",
-    "test": "node --test src/plugins/fragments.test.mjs src/plugins/fragments-loader.test.mjs scripts/lib/decision-anchors.test.mjs"
+    "test": "node --test src/lib/decisions.test.mjs scripts/lib/decision-links.test.mjs"
   },
   "dependencies": {
     "@astrojs/markdown-remark": "^7.3.10",

@@ -1,0 +1,54 @@
+---
+// The decision log's index (#3118): one row per ADR file under
+// src/content/decisions/, in number order (a suffix after its issue), the ID
+// linking to the ADR's own page. Generated, so a decision can never be missing
+// from it; internal/docslint refuses a row written into the page by hand.
+//
+// The log was once one page with an anchor per ADR, so a link like
+// /architecture/decisions/#adr-0050-<slug> may still arrive here: the script
+// sends a hash naming an ADR on to its page.
+import { getCollection } from 'astro:content';
+import { adrPath } from '../lib/adr-paths.mjs';
+
+const decisions = (await getCollection('decisions')).sort(
+  (a, b) => a.data.value - b.data.value || a.data.suffix - b.data.suffix,
+);
+---
+
+<table class="decision-index">
+  <thead>
+    <tr><th>ID</th><th>Date</th><th>Status</th><th>Decision</th></tr>
+  </thead>
+  <tbody>
+    {
+      decisions.map(({ data: d }) => (
+        <tr data-adr={d.number}>
+          <td>
+            <a href={adrPath(d.number)}>ADR-{d.number}</a>
+          </td>
+          <td>{d.date}</td>
+          <td set:html={d.statusHtml} />
+          <td set:html={d.summaryHtml} />
+        </tr>
+      ))
+    }
+  </tbody>
+</table>
+
+<script>
+  import { adrPath, oldAnchorTarget } from '../lib/adr-paths.mjs';
+
+  const numbers = [...document.querySelectorAll<HTMLElement>('[data-adr]')].map((el) => el.dataset.adr ?? '');
+  const follow = () => {
+    const n = oldAnchorTarget(decodeURIComponent(location.hash), numbers);
+    if (n) location.replace(adrPath(n));
+  };
+  follow();
+  addEventListener('hashchange', follow);
+</script>
+
+<style>
+  .decision-index td:first-child {
+    white-space: nowrap;
+  }
+</style>
