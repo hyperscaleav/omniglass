@@ -976,3 +976,59 @@ func TestBehaveParitySchedulingServiceTotalsAndRooms(t *testing.T) {
 	p.same("10:00:00", "status.bookings.remaining", sum.Remaining)
 	p.same("10:00:00", "status.bookings.in_progress", sum.InProgress)
 }
+
+// The capture appliance through the engine (#3176): what it is doing and the
+// schedule it lists are the primitives' over its room's calendar, so the
+// recorded meetings the calendar holds are the ones it records and lists; a
+// room with no calendar keeps both.
+func TestBehaveParityCaptureApplianceFollowsItsTimetable(t *testing.T) {
+	for _, off := range []bool{false, true} {
+		p := newParity(t, "shinra-capture-c2", "cap-1", parityCal(), nil, parityRoom)
+		if off {
+			p.noCalendar()
+		}
+		var recording, listed int
+		p.walk("07:00:00", "15:00:00", time.Minute, func(hms string) {
+			prev := p.s("status.recorder.state")
+			p.tick("room_capture")
+			p.same(hms, "status.recorder.state", behave.CaptureState(prev, p.room(), behave.DefaultCapture))
+			if off {
+				p.same(hms, "status.recorder.scheduled", 0)
+				return
+			}
+			end := parityDay.Add(24 * time.Hour)
+			want := behave.CaptureSchedule(behave.SpansBetween(p.cal, parityRoom, *p.at, end), *p.at)
+			p.same(hms, "status.recorder.scheduled", len(want))
+			for i, s := range want {
+				p.same(hms, fmt.Sprintf("status.recorder.schedule.%d.start", i), s.Start)
+				p.same(hms, fmt.Sprintf("status.recorder.schedule.%d.end", i), s.End)
+			}
+			if p.s("status.recorder.state") == "recording" {
+				recording++
+			}
+			listed = max(listed, len(want))
+		})
+		if !off && (recording == 0 || listed < 2) {
+			t.Fatalf("over the day the appliance recorded for %d minutes and listed at most %d", recording, listed)
+		}
+	}
+}
+
+// The lectern computer through the engine (#3176): its session is the
+// primitive's over its room's calendar.
+func TestBehaveParityLecternSessionFollowsTheClass(t *testing.T) {
+	p := newParity(t, "basalt-lectern-l2", "pc-1", parityCal(), nil, parityRoom)
+	var in int
+	p.walk("07:00:00", "15:00:00", time.Minute, func(hms string) {
+		prev := p.s("status.session.state")
+		p.tick("room_session")
+		got := behave.LoginFollowsRoom(prev, p.room(), behave.DefaultLogin)
+		p.same(hms, "status.session.state", got)
+		if got == behave.DefaultLogin.LoggedIn {
+			in++
+		}
+	})
+	if in == 0 {
+		t.Fatal("nobody signed in all day")
+	}
+}

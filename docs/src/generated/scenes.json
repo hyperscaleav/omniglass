@@ -35,8 +35,8 @@
         {
           "section": "faults",
           "item": "the lecture hall's projector stopped answering before the first class of the day, its network link down",
-          "role": "main/auditorium/projection",
-          "at": "main-auditorium-1-projection-1"
+          "role": "main/lecture-hall/projection",
+          "at": "main-lecture-hall-1-projection-1"
         },
         {
           "section": "telemetry",

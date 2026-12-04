@@ -18,7 +18,8 @@ label: University
 description: >-
   A university: a main campus of college buildings and shared facilities,
   satellite campuses and research and extension stations, with classrooms,
-  lecture halls with lecture capture, active-learning rooms and hybrid seminar
+  lecture halls with lecture capture and assistive listening, active-learning
+  rooms and hybrid seminar
   rooms booked by a class timetable, library study rooms, event spaces and
   lobby signage.
 
@@ -32,9 +33,13 @@ sites:
   max: 9
 
 standards:
-  # The lecture hall: projection, voice lift and the cameras the recording
-  # service captures its lectures through.
-  - name: auditorium
+  # The lecture hall (#3176), the auditorium as a university teaches in it:
+  # projection, voice lift and the cameras its lectures are captured through,
+  # the lectern's PC and document camera, a lecture-capture appliance that
+  # records the timetable's recorded classes (beside the recording service,
+  # which ingests them), and the assistive listening transmitter a hall of its
+  # size must carry.
+  - name: lecture-hall
     system_type: auditorium
     room_name: Lecture Hall
     products:
@@ -49,6 +54,10 @@ standards:
       control-system: newtron-core-3
       touch-control: newtron-panel-7
       camera: kestrel-gaze-p2
+      lectern-pc: basalt-lectern-l2
+      document-camera: kestrel-folio-d4
+      capture-appliance: shinra-capture-c2
+      assistive-listening: lyra-assist-t1
   # The classrooms, in tiers by seats as common published university AV
   # standards band them, each tier adding to the one below: the small
   # classroom (up to about thirty seats) a large flat panel and touch control,
@@ -56,15 +65,17 @@ standards:
   # to a hundred) a projector on a screen, a lectern gooseneck and the
   # instructor's wireless lav for voice lift, two ceiling speakers on an
   # amplifier, a presentation switcher, a control processor and the touch panel.
-  # The seminar room below is the under-twenty tier and the lecture hall above
-  # the largest. (A lectern PC, a document camera, wireless presentation and
-  # assistive listening are no catalog product yet, #3176.)
+  # Both have a lectern PC and a document camera at the lectern (#3176). The
+  # seminar room below is the under-twenty tier and the lecture hall above the
+  # largest. (Wireless presentation is no catalog product yet.)
   - name: small-classroom
     system_type: class
     room_name: Small Classroom
     products:
       class-display: boreal-edge-65
       touch-control: newtron-panel-7
+      lectern-pc: basalt-lectern-l2
+      document-camera: kestrel-folio-d4
   - name: medium-classroom
     system_type: class
     room_name: Classroom
@@ -77,6 +88,8 @@ standards:
       video-switcher: meridian-mx-84
       control-system: newtron-core-3
       touch-control: newtron-panel-7
+      lectern-pc: basalt-lectern-l2
+      document-camera: kestrel-folio-d4
   # The active-learning room: the pod displays and the teaching chain of the
   # training room, laid out for groups.
   - name: training-room
@@ -165,7 +178,7 @@ archetypes:
       - { name: student-union, floors: 2 }
       - { name: administration, floors: 2 }
     systems:
-      auditorium: 6
+      lecture-hall: 6
       medium-classroom: 25
       small-classroom: 15
       training-room: 10
@@ -182,7 +195,7 @@ archetypes:
       - { name: south-hall, floors: 3 }
       - { name: commons, floors: 2 }
     systems:
-      auditorium: 5
+      lecture-hall: 5
       medium-classroom: 28
       small-classroom: 17
       training-room: 8
@@ -239,7 +252,7 @@ services:
 lifecycle:
   wave: { new: 20, mid: 65, past: 15 }
   standards:
-    auditorium: { refresh_years: 10 }
+    lecture-hall: { refresh_years: 10 }
     small-classroom: { refresh_years: 6 }
     medium-classroom: { refresh_years: 7 }
     training-room: { refresh_years: 7 }
@@ -275,10 +288,19 @@ lifecycle:
     tessellate-census-c1: { warranty_years: 2 }
     ferrite-pdu-4c: { warranty_years: 2 }
     gantry-poe-8: { warranty_years: 5 }
+    # The teaching gear (#3176): the lectern PC on the three-year term a
+    # computer maker sells with it and a fixed end of support for its
+    # operating system, the document camera and the transmitter on their
+    # makers' terms, and the capture appliance on the recording platform's
+    # five-year hardware term.
+    basalt-lectern-l2: { warranty_years: 3, end_of_support: "2029-10-31", end_of_life: "2030-10-31" }
+    kestrel-folio-d4: { warranty_years: 3, end_of_support: "2030-06-30", end_of_life: "2032-06-30" }
+    shinra-capture-c2: { warranty_years: 5, end_of_support: "2031-12-31", end_of_life: "2033-12-31" }
+    lyra-assist-t1: { warranty_years: 5 }
   pinned:
     # The lecture hall whose projector the campus scene faults is past its
     # refresh: the refresh conversation starts there.
-    - { system: main-auditorium-1, band: past }
+    - { system: main-lecture-hall-1, band: past }
     - { system: main-medium-classroom-1, band: new }
     - { system: main-mr75-1, band: mid }
 
@@ -301,7 +323,7 @@ calendar:
         - { name: fall-recess, from: "11-23", to: "11-27" }
         - { name: spring-recess, from: "03-16", to: "03-20" }
   meetings:
-    auditorium:
+    lecture-hall:
       timetable: semester
       booking_rate: 0.80
       no_show_rate: 0.02
