@@ -352,7 +352,7 @@
     {
       "id": "read-every-metric-at-one-instant",
       "title": "Read every metric at one instant",
-      "description": "Open a conference room's system over the last hour, rest the pointer on one metric's chart, and read the crosshair and value every other chart draws at the same instant.",
+      "description": "Open a conference room's system Timeline over the last hour, pick two of its metrics, rest the pointer on one, and read the crosshair every lane draws at the same instant.",
       "lab": [],
       "setup": []
     },
