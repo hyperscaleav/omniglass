@@ -1,12 +1,12 @@
 ---
 title: "http polls and commands send real requests, read through one extraction, authenticated by a declared scheme"
 date: 2026-10-24
-status: "Accepted"
+status: "Folded into [Transports](/architecture/transports/)"
 summary: "http becomes a full collection transport (#902, slice 1 of epic #1113, its decisions 1 and 4 to 7): a driver's http polls and commands declare method, path, query, headers, a body and the response format, rendered injection-safe; the one Extract primitive gains a namespace-aware `xpath` over xml and parsed html beside `jsonpath`, `regex`, `oid` and `key`, one value per selector; auth is the session block's `scheme` (basic, bearer, api-key, placed by the driver) over the new `bearer-token` and `api-key` secret types; a credentialed 401 is a terminal `auth` at the session rung, proven by the credentialed exchanges while the probe stays credential-free; the status table splits gating, waiting and backing off; `https` is its own registry entry over the shared TLS primitive; a listener on a transport with no listen path refuses at write (#1115)"
 refs: [902, 1113, 1115]
 ---
 
-- **Date:** 2026-10-24 | **Status:** Accepted | **Pages:** [collection](/architecture/collection/), [nodes](/architecture/nodes/), [glossary](/reference/glossary/), [drivers](/admin/drivers/), [simulation](/architecture/simulation/)
+- **Date:** 2026-10-24 | **Status:** Folded into [Transports](/architecture/transports/) | **Pages:** [collection](/architecture/collection/), [nodes](/architecture/nodes/), [glossary](/reference/glossary/), [drivers](/admin/drivers/), [simulation](/architecture/simulation/)
 - **Decision:** (#902, under the architect's approval of epic #1113, decisions 1 and 4 to 7.)
   1. **The request.** An http or https `request` declares `method` (GET by default), `path`,
      `query`, `headers`, a `body` (a JSON value rendered in its `body_format`: json, form, xml or

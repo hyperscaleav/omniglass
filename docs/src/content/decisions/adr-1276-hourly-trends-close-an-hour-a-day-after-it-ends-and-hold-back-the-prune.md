@@ -11,7 +11,7 @@ refs: [1276, 1265, 1275, 311, 1269]
   1. **One trend row per observed series per UTC hour**, `metric_trend (series_id, hour, count, min,
      max, sum, first, last)`, keyed by series and hour and removed with its series. Calculated series
      are not compacted; properties have no trends.
-  2. **An hour closes a day after it ends**, the late-data horizon ([ADR-0311](#adr-0311-a-telemetry-batch-lands-once-in-one-transaction-under-its-receipt)),
+  2. **An hour closes a day after it ends**, the late-data horizon ([ADR-0311](/architecture/decisions/adr-0311/)),
      not when its month's partition ends, as #1265 first wrote: a month partition holds samples past
      the 14-day hot window, which the chunked prune removes inside the month long before it ends, so
      the trend has to exist first.
@@ -53,4 +53,4 @@ refs: [1276, 1265, 1275, 311, 1269]
   hot tier has kept only 14 days; a bucket's maximum carries the spike. Measured on PG18 after `VACUUM`,
   a trend row costs about 145 bytes with its primary key, 3,482 bytes per series per day
   (`TestTrendFootprint`), against about 100 bytes per sample in the hot tier (ADR-1275).
-- **Amended by [ADR-1566](#adr-1566-a-wide-bucketed-read-is-whole-hours-and-takes-closed-hours-from-the-trends):** the trend-served reads of decision 6 shipped with #1566, not #1269.
+- **Amended by [ADR-1566](/architecture/decisions/adr-1566/):** the trend-served reads of decision 6 shipped with #1566, not #1269.

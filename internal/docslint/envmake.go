@@ -188,7 +188,7 @@ func scanEnvIn(line string, universe map[string]bool) []string {
 	var out []string
 	for _, name := range envVarName.FindAllString(line, -1) {
 		if !universe[name] {
-			out = append(out, name+" is read nowhere in the Go source: the knob is design (fence it) or the name drifted")
+			out = append(out, name+" is read nowhere in the Go source: the knob is not built (its plan lives in an issue) or the name drifted")
 		}
 	}
 	return out

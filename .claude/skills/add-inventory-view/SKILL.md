@@ -94,6 +94,6 @@ timeseries/graph/board shaped and each needs its own primitive. Do not bend `Lis
   operator how-to (a section in the console **operator guide** under `/guides/`, e.g. how to
   filter, open a blade, create/edit the entity) and the **architecture** page
   (`/architecture/ui`) if the entity changes the model. See
-  [docs-with-everything](../../../docs/src/content/docs/contributing/docs-with-everything.md).
+  [docs-with-everything](../contribute/references/docs-with-everything.md).
 - **Primitive first:** consume `ListView` / `FilterBar` / `Drawer` / `Donut`; never fork the shell.
 - **Functional and pedagogical:** learning surfaces render the real engine, not static diagrams.

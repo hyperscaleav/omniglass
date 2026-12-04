@@ -1,11 +1,11 @@
 ---
 title: "A grant cannot confer capabilities the granter lacks"
 date: 2026-07-07
-status: "Accepted"
+status: "Folded into [Identity and access](/architecture/identity-access/)"
 summary: "Grant creation is refused when the granted role's capabilities exceed the granter's all-scope capabilities (admin cannot self-promote to owner)"
 ---
 
-- **Date:** 2026-07-07 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/)
+- **Date:** 2026-07-07 | **Status:** Folded into [Identity and access](/architecture/identity-access/) | **Pages:** [identity and access](/architecture/identity-access/)
 - **Decision:** Grant creation is refused (403) when the granted role's capabilities are not covered by the
   granter's **all-scope** capabilities (`rbac.Set.Covers`, the same primitive as the impersonation escalation
   guard). So no caller can promote anyone, including itself, to a tier above its own: an **admin cannot grant
@@ -21,5 +21,5 @@ summary: "Grant creation is refused when the granted role's capabilities exceed 
   future resources; `owner` (`*:*`) is the break-glass superuser and the [owner-invariant](/architecture/identity-access/#the-owner-invariant)
   anchor. The same cover rule must extend to role editing when it lands (you cannot edit a role above your own
   tier); tracked with that slice.
-- **Refines:** [ADR-0010](#adr-0010-impersonation-is-a-session-not-a-credential-guarded-by-capability-cover) (reuses its capability-cover primitive on the grant path).
+- **Refines:** [ADR-0010](/architecture/decisions/adr-0010/) (reuses its capability-cover primitive on the grant path).
 - **Closes the gap:** issue [#109](https://github.com/hyperscaleav/omniglass/issues/109).

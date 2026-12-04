@@ -22,7 +22,7 @@ summary: "The generated ordinal becomes a stored nullable `component.ordinal`, b
   resolved from the `component_type` chain rather than stored, and it would be redundant if it could:
   for a platform-named row the name **is** the stem and the ordinal formatted together, so two rows
   colliding on both already collide on the name, which the scoped-name unique indexes
-  ([ADR-0088](#adr-0088-a-placement-change-is-an-authorization-act-so-a-move-is-its-own-verb)'s
+  ([ADR-0088](/architecture/decisions/adr-0088/)'s
   placement buckets) refuse. A redundant constraint would add a second `23505` to map and a second way
   for a race to surface as a 500.
 - **Context:** [#657](https://github.com/hyperscaleav/omniglass/issues/657) proposed that storing the

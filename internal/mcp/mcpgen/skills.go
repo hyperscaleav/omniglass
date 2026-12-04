@@ -18,6 +18,7 @@ var toolRef = regexp.MustCompile("`tool:([a-z0-9-]+)`")
 // reference linked to the tool's entry on the tools page. Tools and
 // permissions are read from the catalog, never from the skill.
 func RenderSkills(defs []tooldef.Def, sk []skills.Skill) []byte {
+	groups := Groups(defs)
 	byName := map[string]tooldef.Def{}
 	for _, d := range defs {
 		byName[d.Name] = d
@@ -63,7 +64,7 @@ from the tool catalog, so a skill can never claim less than its tools need. To u
 		seen := map[string]bool{}
 		for _, t := range s.Tools {
 			d := byName[t]
-			tools = append(tools, fmt.Sprintf("[`%s`](/reference/mcp/#%s) (%s)", t, t, gateCell(d.Permission)))
+			tools = append(tools, fmt.Sprintf("[`%s`](%s) (%s)", t, ToolURL(groups, t), gateCell(d.Permission)))
 			if d.Permission != "" && !seen[d.Permission] {
 				seen[d.Permission] = true
 				perms = append(perms, "`"+d.Permission+"`")
@@ -75,7 +76,7 @@ from the tool catalog, so a skill can never claim less than its tools need. To u
 		} else {
 			fmt.Fprintf(&b, "- Permissions: %s\n", strings.Join(perms, ", "))
 		}
-		b.WriteString("\n" + skillBody(s.Body))
+		b.WriteString("\n" + skillBody(s.Body, groups))
 	}
 	return []byte(b.String())
 }
@@ -83,7 +84,7 @@ from the tool catalog, so a skill can never claim less than its tools need. To u
 // skillBody is a skill's workflow as it sits under the skill's own heading:
 // every heading two levels deeper (code fences left alone), every tool
 // reference a link to the tool.
-func skillBody(body string) string {
+func skillBody(body string, groups map[string]string) string {
 	var out []string
 	inFence := false
 	for _, line := range strings.Split(strings.TrimRight(body, "\n"), "\n") {
@@ -94,7 +95,10 @@ func skillBody(body string) string {
 			line = "##" + line
 		}
 		if !inFence {
-			line = toolRef.ReplaceAllString(line, "[`$1`](/reference/mcp/#$1)")
+			line = toolRef.ReplaceAllStringFunc(line, func(m string) string {
+				name := toolRef.FindStringSubmatch(m)[1]
+				return "[`" + name + "`](" + ToolURL(groups, name) + ")"
+			})
 		}
 		out = append(out, line)
 	}

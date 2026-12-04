@@ -23,13 +23,13 @@ summary: "Auth is a layer that gates a held session (#1049, the architect's ruli
      is written only to the wire: render faults name the reference, never the value, and text the
      component sends is scrubbed of the sends before it reaches an error or a reason.
   3. **`rejected` joins the state set** (amending ADR-0150's establishing, up, recovering, down).
-     A terminal refusal ([ADR-0156](#adr-0156-a-driver-declares-its-terminal-replies-and-a-transport-classifies-its-own-refusals))
+     A terminal refusal ([ADR-0156](/architecture/decisions/adr-0156/))
      moves the session there at once, without spending the budget; it closes the connection and
      dials no more. Polls and commands over it fail fast with the refusal, and neither falls back
      to a throwaway connection (a command delivery is `session_only` when its driver declares a
      session or its transport has no stateless line).
   4. **Leaving `rejected`** (amended in this PR by the #1056 ruling). A session leaves `rejected`
-     only when its connection fingerprint changes ([ADR-0158](#adr-0158-one-connection-fingerprint-gates-every-connection-on-a-ladder-the-driver-declares)): the attached
+     only when its connection fingerprint changes ([ADR-0158](/architecture/decisions/adr-0158/)): the attached
      secret rotated in the store, the address, port or transport, the driver's login or terminal
      declaration, a pin, or an operator's `POST /endpoints/{id}:retry` (gated by a new
      `endpoint:retry` action the operator role holds, audited), which moves an explicit

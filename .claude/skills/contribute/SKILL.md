@@ -32,7 +32,7 @@ took and why in the issue body.
 ## The slice workflow, by the skill that owns each step
 
 1. Worktree from `origin/main` (repo CLAUDE.md, Workflow).
-2. The failing test first ([test-driven](../../../docs/src/content/docs/contributing/test-driven.md)).
+2. The failing test first ([test-driven](references/test-driven.md)).
 3. Build with the skill for the surface you touch: `/add-api-route` for a route,
    `/storage-schema-change` for schema, `/add-inventory-view` for an inventory page,
    `/assess-ui` for any console change, `/docs-diagram` for a diagram.

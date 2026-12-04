@@ -102,9 +102,9 @@
   stroke: var(--sl-color-hairline);
 }
 
-/* Status badges. "Design" rides the caution variant; restyle it to a refined amber
-   that stays legible in both themes and reads distinct from Partial (blue) and Built
-   (green). The :::caution asides are a different element, so they are untouched. */
+/* Badges (the API reference's method badges ride the caution variant): a refined
+   amber that stays legible in both themes. The :::caution asides are a different
+   element, so they are untouched. */
 .sl-badge.caution {
   background-color: #3a2e16;
   border-color: #7a5e25;
@@ -114,52 +114,6 @@
   background-color: #fbf0d6;
   border-color: #d9a64a;
   color: #7a571a;
-}
-
-/* Partial (the note variant): blue, same per-theme treatment as Design. */
-.sl-badge.note {
-  background-color: #1e2c42;
-  border-color: #3a5f8f;
-  color: #8fbce8;
-}
-:root[data-theme='light'] .sl-badge.note {
-  background-color: #e4eefb;
-  border-color: #6aa0d8;
-  color: #1d4e80;
-}
-
-/* Built (the success variant): green, same per-theme treatment as Design. */
-.sl-badge.success {
-  background-color: #1d3325;
-  border-color: #3a6b48;
-  color: #84d199;
-}
-:root[data-theme='light'] .sl-badge.success {
-  background-color: #e1f3e7;
-  border-color: #5aa86c;
-  color: #246b38;
-}
-
-/* The design fence (:::design): prose inside is target design, not built
-   behavior (#434). Dashed outline with no heavy fill so it reads as
-   "blueprint" against the solid note/caution asides, purple to match the
-   Design badge family. Colors ride Starlight's own aside tokens, which flip
-   with the light/dark toggle. */
-aside.design-fence {
-  border: 2px dashed var(--sl-color-purple);
-  border-radius: 0.5rem;
-  padding: 1rem;
-  margin-top: 1.25rem;
-  background: transparent;
-}
-aside.design-fence .design-fence-title {
-  margin-top: 0;
-  font-weight: 600;
-  color: var(--sl-color-purple-high);
-}
-aside.design-fence .design-fence-title::before {
-  content: '\25A7  ';
-  color: var(--sl-color-purple);
 }
 
 /* A walkthrough embed (::walkthrough{#id}, #926): the poster (or the video,

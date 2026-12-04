@@ -3,9 +3,6 @@ title: The driver spec
 description: "The declarative driver spec reference for driver authors: the document one engine interprets, its transports, sessions, ladder, emits, commands and push ingress."
 sidebar:
   order: 6
-  badge:
-    text: Built
-    variant: success
 ---
 
 **For:** someone writing or reading a [driver](/admin/drivers/)'s spec. An admin attaching an existing
@@ -13,7 +10,7 @@ driver does not need this page: the [Drivers](/admin/drivers/) page covers the c
 flow and checking a spec. Author a spec with `omniglass driver create --spec ...`, and check it with
 `omniglass driver validate` before you save (see [check, preview, and run a poll now](/admin/drivers/#check-preview-and-run-a-poll-now)).
 
-A driver's body is its **spec** ([ADR-0135](/architecture/decisions/#adr-0135-a-drivers-spec-is-data-one-engine-interprets-it)):
+A driver's body is its **spec** ([ADR-0135](/architecture/decisions/adr-0135/)):
 a versioned declarative document (data, not code) naming the transport it rides, the **inputs**
 an attach must supply (host, port, credentials as secret references), and its three function
 families (poll functions, listeners, command bindings). The detail blade renders the spec as
@@ -131,7 +128,7 @@ counts as complete. The save refuses an `instance` with no `records`, an `instan
 but one `jsonpath`, and a table emit with a `name[instance]` suffix (the row is its instance).
 
 A poll declaring both an `identity` and an `instance` reads an **identified table**
-([ADR-2865](/architecture/decisions/#adr-2865-the-ucc-platform-answers-the-real-room-and-device-shapes),
+([ADR-2865](/architecture/decisions/adr-2865/),
 amending ADR-2877 point 11): each record is fanned out to the owner its identity's binding names, and
 lands there at the instance its `instance` field names, so one poll lands a room's two cameras as two
 instances on that room. Rows are named within their owner (two rooms may each hold a row of one name);
@@ -513,8 +510,7 @@ A command binding declares its **settle** rule to read the device's answer: `set
 
 A poll's `schedule.every` is how often the outpost asks the device, on the outpost's own timer rather
 than its heartbeat: a `10s` poll runs every ten seconds at a stable phase of its own, whatever
-the heartbeat
-([ADR-1634](/architecture/decisions/#adr-1634-each-poll-and-probe-runs-on-its-own-interval-from-a-dispatcher-of-its-own)).
+the heartbeat.
 A poll whose fetch fails (the device rebooting, say) retries sooner, on a backoff that starts at
 one second and doubles up to the interval, so a daily poll is not lost for a day. A listener's pushes land as they arrive
 whatever the schedule. Changing a spec (or its version) reaches the endpoints already attached through it: their tasks

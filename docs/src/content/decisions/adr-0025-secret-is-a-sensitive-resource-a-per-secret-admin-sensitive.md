@@ -33,13 +33,13 @@ summary: "`secret` leaves the bare `*` wildcard's reach (direct match and read f
   collection engine consumes) must never be revealed below admin. A device secret and a platform credential can sit
   at the **same** scope (both global), so placement alone cannot separate them, and a low/medium/high sensitivity
   ladder was rejected as arbitrary and hard-fixed to three tiers. A per-secret binary flag reusing
-  [ADR-0015](/architecture/decisions/#adr-0015-permissions-are-topic-patterns-single-token-and-tail-wildcards)'s
+  [ADR-0015](/architecture/decisions/adr-0015/)'s
   third-token `:admin` rule expresses the real distinction without a new matcher concept. Taking `secret` off the
   bare `*` wildcard (rather than promoting `secret:read` wholesale to `:admin`, which would deny operators their
   device secrets) is the one lever that keeps the two-token `secret:read` operators legitimately hold while stopping
   `viewer`'s `*:read` from reaching it. Negative grants (deny-after-allow) were rejected as a footgun the `:admin`
   tier and the sensitive-set already cover. This is Slice B of the same visibility rework as
-  [ADR-0023](/architecture/decisions/#adr-0023-the-iam-directory-reads-principal-role-principal_group-are-admin-tier);
+  [ADR-0023](/architecture/decisions/adr-0023/);
   the IAM directories use the `:admin` tier (no legitimate sub-admin reader) and are not in the sensitive-set,
   `variable` stays viewer-visible by decision and is not in the set. The move of Secrets, Variables, and Config out
   of Settings into Catalog is a separate branch, not this slice.

@@ -13,14 +13,14 @@ summary: "`location_type` adopts the **registry fork** (ADR-0095) rather than gr
   ratchet: adding one reached every estate, removing one reached only new installs.
   [#657](https://github.com/hyperscaleav/omniglass/issues/657) hit it live, shipping a `name_rule` on
   `floor` and then reversing that in
-  [ADR-0103](#adr-0103-a-positional-name-is-allocation-order-and-the-real-world-designation-is-a-label),
+  [ADR-0103](/architecture/decisions/adr-0103/),
   at which point the withdrawn rule could not be taken back out of an estate that had booted in
   between, and no `PATCH` could clear one either. The do-nothing seed was not an oversight: shipped
   location types seeded `official: false`, so the rows belonged to the operator and an authoritative
   re-seed would have stomped their edits. The ratchet was the symptom; the ownership model was the
   cause.
 - **Decision (ownership):** `location_type` adopts the registry-fork primitive
-  ([ADR-0095](#adr-0095-an-operator-forks-a-shipped-registry-row-instead-of-the-platform-writing-it)),
+  ([ADR-0095](/architecture/decisions/adr-0095/)),
   the second registry to do so after `component_type`, rather than growing a third mechanism beside
   it. Shipped rows seed `official: true` and the platform owns them, so the seed writes them with
   `ON CONFLICT DO UPDATE` and a withdrawal is just another write. An operator still shapes their own
@@ -69,7 +69,7 @@ summary: "`location_type` adopts the **registry fork** (ADR-0095) rather than gr
   went away.
 - **Decision (the wire):** a nullable OBJECT field clears by being named in `update_mask` with no
   value, reusing the primitive from
-  [ADR-0091](#adr-0091-an-update_mask-says-which-fields-a-patch-writes) rather than inventing a
+  [ADR-0091](/architecture/decisions/adr-0091/) rather than inventing a
   per-type spelling. The house three-state string sentinel does not generalize: `""` clears a string
   because a string has an empty value to overload, and an object has none (`{}` is a rule with default
   fields, not the absence of one). An explicit `null` cannot carry the intent either, since it decodes
@@ -88,7 +88,7 @@ summary: "`location_type` adopts the **registry fork** (ADR-0095) rather than gr
   three ways (shipped, yours, overridden) exactly as it does on component types, and the blade's
   destructive slot offers **Restore shipped** on a forked row.
 - **What this does NOT change:** the `label_rule` table's `default_template` / `template` pair stays
-  as it is ([ADR-0098](#adr-0098-a-label-rule-reads-what-an-entity-is-never-where-it-sits)). It is one
+  as it is ([ADR-0098](/architecture/decisions/adr-0098/)). It is one
   row per labelled entity kind with no operator-created rows, where a per-column split is the natural
   fit and an overlay table would be more machinery than three rows are worth. A shipped row still
   cannot be DELETED, forked or not, and an operator-created location type is untouched by any of

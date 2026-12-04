@@ -90,7 +90,7 @@ func scanTableColumnsIn(line string, tables map[string]map[string]bool, seededNa
 			continue
 		}
 		if !cols[tc[2]] {
-			out = append(out, span+": table "+tc[1]+" has no column "+tc[2]+" in the live schema (design goes in a fence; a drifted mention names the real column)")
+			out = append(out, span+": table "+tc[1]+" has no column "+tc[2]+" in the live schema (an unbuilt column is not named on a page; a drifted mention names the real column)")
 		}
 	}
 	return out

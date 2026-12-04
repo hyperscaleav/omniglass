@@ -19,7 +19,7 @@ summary: "The cascade's least-specific **binding** tier is renamed `global` to *
      setting has one (its struct tag) and a property has one on its classifier's contract
      (`product_property.default_value` and its `standard_property` / `location_type_property` siblings, read as
      `coalesce(the instance's set value, the contract default)` by `EffectiveProperties`,
-     [ADR-0047](#adr-0047-the-fields-fold-product_property-and-property_value)), while a variable, a secret,
+     [ADR-0047](/architecture/decisions/adr-0047/)), while a variable, a secret,
      and a tag have none. Absent means absent. Note the property default sits on the **contract**, not on the
      `property` catalog entry: the catalog declares what a name means, a classifier declares what it is for
      the things that conform to it. That is a narrower claim than the one this ADR was drafted against, when
@@ -36,7 +36,7 @@ summary: "The cascade's least-specific **binding** tier is renamed `global` to *
      change the value that applies to the whole install. `platform:*` is seeded to `admin` (and reaches
      `owner` through `>`); `operator` and `deploy` hold no `platform` write, and nothing implies one.
      "Nothing implies one" is enforced by putting `platform` in the **sensitive-resource set** beside
-     `secret` and `settings` ([ADR-0025](#adr-0025-secret-is-a-sensitive-resource-a-per-secret-admin_sensitive-flag-flips-a-secret-to-the-admin-tier)),
+     `secret` and `settings` ([ADR-0025](/architecture/decisions/adr-0025/)),
      so a bare single-token `*` never names it: a custom role carrying `*:update` holds every estate write
      and still no install-wide authority. Only a literal, a `platform:*`, or a `>` names the tier.
   6. **`root` is not used as a tier name**, so `location_type.allowed_parent_types` keeps its reserved `"root"`
@@ -64,10 +64,10 @@ summary: "The cascade's least-specific **binding** tier is renamed `global` to *
   (freezing the AAD at the legacy string, a Go-side re-seal backfill, or a reveal-time fallback) buys
   compatibility nothing currently needs at the price of a permanent legacy branch. Recorded here rather than
   discovered later by a reader.
-- **Amends:** [ADR-0033](#adr-0033-settings-persist-only-the-override-level-base-layers-are-recomputed-in-memory),
-  [ADR-0034](#adr-0034-the-settings-gateway-is-unscoped-only-the-permission-gates-it),
-  [ADR-0035](#adr-0035-settings-resolve-as-a-cascade-over-principals-with-a-broader-wins-lock), and
-  [ADR-0042](#adr-0042-field-cascade-and-the-type-default-floor), and
-  [ADR-0047](#adr-0047-the-fields-fold-product_property-and-property_value). Each keeps its model; only the
+- **Amends:** [ADR-0033](/architecture/decisions/adr-0033/),
+  [ADR-0034](/architecture/decisions/adr-0034/),
+  [ADR-0035](/architecture/decisions/adr-0035/), and
+  [ADR-0042](/architecture/decisions/adr-0042/), and
+  [ADR-0047](/architecture/decisions/adr-0047/). Each keeps its model; only the
   level names and the default's place in the vocabulary move.
 - **Closes:** issue [#316](https://github.com/hyperscaleav/omniglass/issues/316).

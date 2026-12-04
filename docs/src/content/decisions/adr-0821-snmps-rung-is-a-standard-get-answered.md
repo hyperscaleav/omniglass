@@ -1,12 +1,12 @@
 ---
 title: "snmp's rung is a standard get answered, and only an authorizationError reads as auth"
 date: 2026-10-24
-status: "Accepted"
+status: "Folded into [Transports](/architecture/transports/)"
 refs: [821]
 summary: "`snmp` is v2c, built and stateless (`held: true` was honoured by no code path), its transport rung a get of a standard OID answered, `ladder.transport.request.get`, sysUpTime.0 unless the driver names another, sent with the endpoint's community, which the worklist now delivers to the probe (#821). Any response is an answer: responsive, one `snmp-response-time`, `endpoint-authenticated yes`, the verdict. A wrong community is dropped silently by the protocol and reads not responsive, retryable, indistinguishable from a stopped agent; only `authorizationError` is a terminal `auth` refusal at the session rung, beneath which no get is sent by the probe or a poll. The simulated faces are strict and answer a refused community with authorizationError"
 ---
 
-- **Date:** 2026-10-24 | **Status:** Accepted | **Pages:** [collection](/architecture/collection/), [nodes](/architecture/nodes/), [simulation](/architecture/simulation/), [glossary](/reference/glossary/), [drivers](/admin/drivers/)
+- **Date:** 2026-10-24 | **Status:** Folded into [Transports](/architecture/transports/) | **Pages:** [collection](/architecture/collection/), [nodes](/architecture/nodes/), [simulation](/architecture/simulation/), [glossary](/reference/glossary/), [drivers](/admin/drivers/)
 - **Decision:** (#821, under the architect's approval of epic #1076, decisions 6 and 7a.)
   1. **Built and stateless.** `snmp` reads built in the transport registry and not held: the
      `held: true` it carried was honoured by no snmp code path. Its rung is `request`.
@@ -16,7 +16,7 @@ summary: "`snmp` is v2c, built and stateless (`held: true` was honoured by no co
      covers). A driver may name another standard OID; a rung request that names a line or a path, or
      an OID that is not a numeric one, is refused at write and by the boot seed. The get plugs into
      the request-rung dispatch by transport that udp added
-     ([ADR-0163](#adr-0163-a-udp-endpoint-binds-its-own-socket-and-its-rung-is-a-request-answered)),
+     ([ADR-0163](/architecture/decisions/adr-0163/)),
      beside it: the existing `snmp-generic` poll path is unchanged and shares the getter.
   3. **The probe carries the community.** v2c has no unauthenticated request, so the worklist
      delivers the reachability probe the one credential its rung sends, the secret its driver's

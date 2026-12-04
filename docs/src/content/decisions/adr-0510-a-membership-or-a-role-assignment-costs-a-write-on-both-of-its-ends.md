@@ -1,12 +1,12 @@
 ---
 title: "A membership or a role assignment costs a write on both of its ends"
 date: 2026-10-26
-status: Accepted
+status: "Folded into [Core entities](/architecture/core-entities/)"
 summary: "Every route that binds, unbinds, re-defaults or staffs a component in a system (`PUT` and `DELETE /systems/{name}/members/{component}`, `:setPrimary`, and `PUT` and `DELETE` on a role's assignment) needs `component:update` over the component as well as `system:update` over the system. The component end used to resolve by existence alone, so a principal scoped to one system could bind a component it could not even read, make that system the component's primary, and inject its own system-band variables and tags onto it through the cascade. The permission half is published as the routes' `x-omniglass-conditional-permission` and refused with a 403 naming it; the scope half runs in the Storage Gateway, where a bind resolves the component in `component:read` and requires `component:update` (a non-disclosing 404 out of read, a 403 out of update), and a write naming an existing member or occupant requires `component:update` alone (a 403, since the system's own read names it). System-wide acts that release bindings without naming a component (deleting the system, withdrawing a role, changing the standard) stay gated on the system alone"
 refs: [510, 504]
 ---
 
-- **Date:** 2026-10-26 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/),
+- **Date:** 2026-10-26 | **Status:** Folded into [Core entities](/architecture/core-entities/) | **Pages:** [identity and access](/architecture/identity-access/),
   [api](/architecture/api/), [core entities](/architecture/core-entities/)
 - **Decision:** (#510, the architect's ruling in session for the 0.1.0 release, #825.) A
   membership or a role assignment writes onto **both** of its ends, so it costs a write on both.
@@ -14,7 +14,7 @@ refs: [510, 504]
      unassign a role) need `component:update` beside the `system:update` that gates them. The
      handler checks the permission before anything resolves and refuses with a 403 naming it, as
      the component create does for the system it binds
-     ([ADR-0107](#adr-0107-a-create-that-writes-a-membership-costs-what-the-membership-route-costs));
+     ([ADR-0107](/architecture/decisions/adr-0107/));
      the permission is published as the route's `x-omniglass-conditional-permission`, the condition
      being the component its path always names.
   2. **The component end is scoped in the gateway**, in sets resolved for the component tier. A bind
@@ -34,7 +34,7 @@ refs: [510, 504]
      only on components the system already holds: deleting the system can move a member's primary
      onto another system that already holds it, and a standard change carries an occupant onto the
      new standard's role of the same name
-     ([ADR-0506](#adr-0506-changing-a-systems-standard-carries-its-staffing-onto-the-roles-that-still-exist)),
+     ([ADR-0506](/architecture/decisions/adr-0506/)),
      but neither binds a component the system was not already bound to, so no system-scoped act
      reaches a component it did not already hold.
 - **Context:** The component end resolved by existence alone (`scopedByName`), because the only
@@ -44,7 +44,7 @@ refs: [510, 504]
   (204), and a variable it then created on its own system read back as the winning value on the
   victim's effective variables, because the first membership becomes the component's primary and
   the cascade seeds its system band from the primary
-  ([ADR-0052](#adr-0052-the-cascade-resolves-through-membership-and-secrets-carry-no-system-band)).
+  ([ADR-0052](/architecture/decisions/adr-0052/)).
   No ADR had blessed unfenced cross-tier writes, and [identity and access](/architecture/identity-access/)
   already named the cross-tier expansion as unbuilt rather than as a decision, so the reading was a
   known-unbuilt fence, exploitable at exactly the one write that reaches across tiers by design.
@@ -57,4 +57,4 @@ refs: [510, 504]
   re-default, unassign) now resolves it within `component:read` first: a member or occupant outside
   it is the 404 a missing name gets, and a readable one outside `component:update` keeps the 403. The
   "403 either way" above stood on the system's member list naming the component, which #3032 ended
-  ([ADR-3040](#adr-3040-a-refusal-answers-a-row-outside-read-as-it-answers-no-row)).
+  ([ADR-3040](/architecture/decisions/adr-3040/)).

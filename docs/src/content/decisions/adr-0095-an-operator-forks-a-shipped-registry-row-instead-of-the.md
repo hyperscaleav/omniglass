@@ -90,7 +90,7 @@ summary: "An operator's edit of a shipped (`official: true`) registry row does n
   lost an edit against it, which is how the shape was found. Locking FIRST makes the resolving read a
   new statement taking a new snapshot, after the lock is held, so it reads the shadow the previous
   holder committed. Cost: one round trip on the patch and restore paths of an adopting registry, the
-  same trade [ADR-0108](#adr-0108-settlement-reads-one-clock-and-a-zero-window-is-a-statement-of-intent)
+  same trade [ADR-0108](/architecture/decisions/adr-0108/)
   states for the settle paths.
 - **Context:** [#655](https://github.com/hyperscaleav/omniglass/issues/655), the first prerequisite
   of [#657](https://github.com/hyperscaleav/omniglass/issues/657). Thirteen tables carry `official`

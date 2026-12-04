@@ -7,7 +7,7 @@ body:
     attributes:
       value: >-
         The five sections below are the ticket contract the dispatcher launches on
-        (docs/contributing/labels.md#the-ticket-contract). A spike is bounded by definition:
+        (.claude/skills/contribute/references/labels.md#the-ticket-contract). A spike is bounded by definition:
         its code is deleted or stabilized with tests before it merges, and it is never a
         standing excuse to skip the failing test.
   - type: input

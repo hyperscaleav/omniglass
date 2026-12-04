@@ -13,6 +13,7 @@
 package docslint
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -65,9 +66,9 @@ var retiredIdentifiers = []BannedTerm{
 		// amendment: it binds the drafted NAME, because a name carries the stem
 		// and the suppression rule as well as the number and an ordinal claim was
 		// met by a create that landed a name the form never showed. Both spellings,
-		// since the CLI flag is the one an operator types. The three files that
-		// still carry the old word (the decision log, the build log, and the
-		// generated CLI reference) are the allowlisted historical and generated
+		// since the CLI flag is the one an operator types. The files that
+		// still carry the old word (the decision log and the generated CLI
+		// reference) are the allowlisted historical and generated
 		// ones, so this catches a current-tense page reintroducing it.
 		Pattern:     regexp.MustCompile(`\bexpected_ordinal\b|--expected-ordinal\b`),
 		Replacement: "expected_name, the drafted NAME a create form posts back",
@@ -78,8 +79,8 @@ var retiredIdentifiers = []BannedTerm{
 		// the thing being restored FROM rather than the thing being restored TO,
 		// and the console's other restore (Settings, the pen) already said
 		// default. Not a symbol, so nothing else catches it, and it is live
-		// operator copy on two catalogs. The decision log and the build log
-		// keep it, as vocabularyAllowed historical records.
+		// operator copy on two catalogs. The decision log keeps
+		// it, as a vocabularyAllowed historical record.
 		Pattern:     regexp.MustCompile(`(?i)\bRestore shipped\b`),
 		Replacement: "Restore default, the one restore vocabulary the console uses",
 		Origin:      "ADR-0115",
@@ -157,7 +158,7 @@ var retiredIdentifiers = []BannedTerm{
 	{
 		Pattern:     regexp.MustCompile(`\bListView\b`),
 		Replacement: "ListShell with a FlatList or TreeList body",
-		Origin:      "the list-surface split (build-log.md)",
+		Origin:      "the list-surface split",
 	},
 	{
 		// The simulator catalog's room archetypes and fleet manifests retired
@@ -428,21 +429,24 @@ var retiredIdentifiers = []BannedTerm{
 // vocabularyAllowedFiles lists files (relative to DocsRoot) exempt from the
 // banned-vocabulary lint: historical records where a retired term was true at
 // the time it was written, and generated files whose fix belongs in the
-// generator's source. The log pages' entries are their own files now (#1095);
-// vocabularyAllowed exempts those too.
+// generator's source. The decision log's entries are their own files (#1095,
+// #3118); vocabularyAllowed exempts those too.
 var vocabularyAllowedFiles = map[string]bool{
-	filepath.Join("architecture", "decisions.md"): true,
-	filepath.Join("architecture", "build-log.md"): true,
-	filepath.Join("reference", "cli", "index.md"): true,
 	// Generated from internal/vocab, whose Formerly column names each retired word.
 	filepath.Join("reference", "glossary.md"): true,
+}
+
+// isGeneratedCLIPage reports whether rel (relative to DocsRoot) is a page of the
+// generated CLI reference: the index or one command group's page.
+func isGeneratedCLIPage(rel string) bool {
+	return strings.HasPrefix(rel, filepath.Join("reference", "cli")+string(filepath.Separator))
 }
 
 // vocabularyAllowed reports whether rel is exempt from the vocabulary lint and
 // the existence lints that share its exemption: an allowlisted file, or a build
 // log or decision log entry.
 func vocabularyAllowed(rel string) bool {
-	return vocabularyAllowedFiles[rel] || isFragmentFile(rel)
+	return vocabularyAllowedFiles[rel] || isFragmentFile(rel) || isGeneratedCLIPage(rel)
 }
 
 // operatorStrings are the non-docs files whose text reaches an OPERATOR: seed
@@ -547,11 +551,23 @@ type Finding struct {
 
 // walkDocs yields every .md/.mdx file under DocsRoot as (relative path,
 // content), then every entry file of the log fragment directories beside it
-// (#1095), relative to DocsRoot (../build-log/<file>), so a lint that read the
-// build log and the decision log when their entries sat in the pages still
-// reads every entry.
+// (#1095), relative to DocsRoot (../decisions/<file>), so a lint that read the
+// decision log when its entries sat in the page still reads every entry.
+// processRoots are the process pages that left the site for the skills that run
+// them (#3120): each skill's references/ directory, found beside DocsRoot so a
+// test that points DocsRoot at a fixture walks none. They are hand-written prose
+// that names make targets, commands, routes and retired words like any page, so
+// the corpus lints read them too.
+func processRoots() []string {
+	// The adversarial-review catalog (its references/anti-patterns/) is left
+	// out: each entry is a dated record of a bug, quoting the code and the
+	// words of its day, as the decision log does.
+	roots, _ := filepath.Glob(filepath.Join(DocsRoot, "..", "..", "..", "..", ".claude", "skills", "*", "references"))
+	return roots
+}
+
 func walkDocs(fn func(rel string, content string) error) error {
-	for _, root := range append([]string{DocsRoot}, fragmentRoots()...) {
+	for _, root := range append(append([]string{DocsRoot}, fragmentRoots()...), processRoots()...) {
 		if root != DocsRoot {
 			if _, err := os.Stat(root); os.IsNotExist(err) {
 				continue
@@ -562,6 +578,9 @@ func walkDocs(fn func(rel string, content string) error) error {
 				return err
 			}
 			if ext := filepath.Ext(path); ext != ".md" && ext != ".mdx" {
+				return nil
+			}
+			if filepath.Base(filepath.Dir(path)) == "anti-patterns" {
 				return nil
 			}
 			rel, err := filepath.Rel(DocsRoot, path)
@@ -743,16 +762,25 @@ var cliBlankFlag = regexp.MustCompile("^\\| `--[^`]+` \\|.*\\| *\\|$")
 // generation from quietly publishing undocumented flags when an input struct
 // gains a field without a doc tag.
 func ScanCLIReference() ([]Finding, error) {
-	rel := filepath.Join("reference", "cli", "index.md")
-	raw, err := os.ReadFile(filepath.Join(DocsRoot, rel))
+	pages, err := filepath.Glob(filepath.Join(DocsRoot, "reference", "cli", "*.md"))
 	if err != nil {
 		return nil, err
 	}
+	if len(pages) == 0 {
+		return nil, fmt.Errorf("no CLI reference pages under %s", filepath.Join(DocsRoot, "reference", "cli"))
+	}
 	var findings []Finding
-	for i, line := range strings.Split(string(raw), "\n") {
-		if cliBlankFlag.MatchString(line) {
-			flag := line[2 : strings.Index(line, "` |")+1]
-			findings = append(findings, Finding{File: rel, Line: i + 1, Text: "flag " + flag + " has an empty Description cell: add a doc tag to its Huma input field and re-run make gen"})
+	for _, page := range pages {
+		raw, err := os.ReadFile(page)
+		if err != nil {
+			return nil, err
+		}
+		rel, _ := filepath.Rel(DocsRoot, page)
+		for i, line := range strings.Split(string(raw), "\n") {
+			if cliBlankFlag.MatchString(line) {
+				flag := line[2 : strings.Index(line, "` |")+1]
+				findings = append(findings, Finding{File: rel, Line: i + 1, Text: "flag " + flag + " has an empty Description cell: add a doc tag to its Huma input field and re-run make gen"})
+			}
 		}
 	}
 	return findings, nil

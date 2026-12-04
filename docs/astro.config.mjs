@@ -8,32 +8,24 @@ import { defineConfig } from 'astro/config';
 import { fileURLToPath } from 'node:url';
 import remarkDirective from 'remark-directive';
 import starlightOpenAPI, { openAPISidebarGroups } from 'starlight-openapi';
-import { remarkDesignFence } from './src/plugins/remark-design-fence.mjs';
-import { remarkFragments } from './src/plugins/remark-fragments.mjs';
 import { remarkScreenshots } from './src/plugins/remark-screenshots.mjs';
 import { remarkWalkthroughs } from './src/plugins/remark-walkthroughs.mjs';
 
 export default defineConfig({
   site: 'https://docs.omniglass.hyperscaleav.com',
-  // remark-directive parses `::screenshot{#id}`, `::walkthrough{#id}` and the
-  // `:::design` container; remarkScreenshots and remarkWalkthroughs render the
-  // embeds from the page's screenshots and walkthroughs frontmatter (the latter
-  // reading the recorder's manifest under public/walkthroughs/), and
-  // remarkDesignFence renders the fence into the target-design aside the docs
-  // lint suite keys on. remarkFragments splices the build log's and the decision
-  // log's entries (one file each under src/content/build-log/ and
-  // src/content/decisions/) into their pages before the parse (#1095).
+  // remark-directive parses `::screenshot{#id}` and `::walkthrough{#id}`;
+  // remarkScreenshots and remarkWalkthroughs render the embeds from the page's
+  // screenshots and walkthroughs sidecar recipes (the latter reading the recorder's
+  // manifest under public/walkthroughs/).
   //
   // Astro 7 defaults to the Sätteri pipeline; these are remark plugins, so the
   // site keeps the unified (remark/rehype) processor, which .mdx inherits too.
   markdown: {
     processor: unified({
       remarkPlugins: [
-        [remarkFragments, { contentDir: fileURLToPath(new URL('./src/content', import.meta.url)) }],
         remarkDirective,
         remarkScreenshots,
         [remarkWalkthroughs, { publicDir: fileURLToPath(new URL('./public', import.meta.url)) }],
-        remarkDesignFence,
       ],
     }),
   },
@@ -100,10 +92,30 @@ export default defineConfig({
     '/guides/operator/collection/': '/operator/collection/',
     '/guides/operator/platform-health/': '/operator/platform-health/',
     '/guides/operator/simulation/': '/operator/simulation/',
-    // Walkthroughs became one of a demo's two recorders (#1132).
-    '/contributing/walkthroughs/': '/contributing/demos/',
+    // The process pages moved beside the skills that run them (#3120); walkthroughs
+    // had already become one of a demo's two recorders (#1132).
+    '/contributing/visualization-inventory/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/assess-ui/references/visualization-inventory.md',
+    '/contributing/feature-loops/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/run-feature-loop/references/feature-loops.md',
+    '/contributing/design-system/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/assess-ui/references/design-system.md',
+    '/contributing/learning-tool/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/learning-tool.md',
+    '/contributing/primitive-first/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/primitive-first.md',
+    '/contributing/slice-workflow/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/ship-slice/references/slice-workflow.md',
+    '/contributing/autopilot/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/autopilot/references/autopilot.md',
+    '/contributing/api-first/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/api-first.md',
+    '/contributing/synthetic-user/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/explore/references/synthetic-user.md',
+    '/contributing/demos/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/ship-slice/references/demos.md',
+    '/contributing/labels/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/labels.md',
+    '/contributing/docs-with-everything/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/docs-with-everything.md',
+    '/contributing/agents-in-ci/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/agents-in-ci.md',
+    '/contributing/test-driven/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/test-driven.md',
+    '/contributing/release-ci/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/release-ci.md',
+    '/contributing/walkthroughs/': 'https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/ship-slice/references/demos.md',
     // The collecting process became the outpost (ADR-2031, #2059).
     '/architecture/nodes/': '/architecture/outposts/',
+    // The pages describe only what is built, so the status grid and the build
+    // log left (#3115); the release notes carry what shipped.
+    '/architecture/status/': '/architecture/',
+    '/architecture/build-log/': 'https://github.com/hyperscaleav/omniglass/releases',
     // The frozen architecture glossary left for the generated one (#2320).
     '/architecture/glossary/': '/reference/glossary/',
   },
@@ -147,9 +159,6 @@ export default defineConfig({
         ]),
       ],
       components: {
-        // Render the page's sidebar.badge next to the H1 too, so the
-        // built-vs-theory status shows on the page, not just in the nav.
-        PageTitle: './src/components/PageTitle.astro',
         // Mount the diagram lightbox (click-to-expand) on every page.
         Head: './src/components/Head.astro',
       },
@@ -171,8 +180,6 @@ export default defineConfig({
         { label: 'Admin', items: [{ autogenerate: { directory: 'admin' } }] },
         { label: 'Developer', items: [{ autogenerate: { directory: 'developer' } }] },
         { label: 'Deployment', items: [{ autogenerate: { directory: 'deployment' } }] },
-        // The old pages under architecture/ set sidebar.hidden, so this lists the rebuilt
-        // pages and the keepers (status, roadmap, decision log, build log) only.
         { label: 'Architecture', items: [{ autogenerate: { directory: 'architecture' } }] },
         // Listed, not autogenerated, the one section that is: the API pages are routes injected by
         // starlight-openapi, not files in reference/, and autogenerate would label the cli/ and mcp/
@@ -182,41 +189,19 @@ export default defineConfig({
           label: 'Reference',
           items: [
             { label: 'Overview', slug: 'reference' },
-            // All generated: the glossary by cmd/vocabgen, the CLI page by cmd/docsgen, the MCP tools page by
+            // All generated: the glossary by cmd/vocabgen, the CLI pages by cmd/docsgen, the MCP tools pages by
             // cmd/mcpgen (and its skills page from the embedded skills), the API groups by starlight-openapi. None is hand-maintained.
             { label: 'Glossary', slug: 'reference/glossary' },
-            { label: 'CLI', slug: 'reference/cli' },
-            { label: 'MCP tools', slug: 'reference/mcp' },
+            // CLI and MCP tools are one page per command group or resource, written by their generators, so
+            // each is autogenerated: the label is the page's `sidebar.label` and the index sorts first.
+            { label: 'CLI', collapsed: true, items: [{ autogenerate: { directory: 'reference/cli' } }] },
+            {
+              label: 'MCP tools',
+              collapsed: true,
+              items: [{ label: 'Overview', slug: 'reference/mcp' }, { autogenerate: { directory: 'reference/mcp/tools' } }],
+            },
             { label: 'MCP skills', slug: 'reference/mcp/skills' },
             ...openAPISidebarGroups,
-          ],
-        },
-        {
-          // The old pages, each the reference for its capability until the PR that rebuilds its
-          // section deletes it and its entry here (ADR-2087.2). The group leaves with the last one.
-          label: 'Being rebuilt',
-          items: [
-            {
-              label: 'Contributing',
-              collapsed: true,
-              items: [
-                { label: 'API first', slug: 'contributing/api-first' },
-                { label: 'Test-driven', slug: 'contributing/test-driven' },
-                { label: 'Docs with everything', slug: 'contributing/docs-with-everything' },
-                { label: 'Learning tool', slug: 'contributing/learning-tool' },
-                { label: 'Primitive first', slug: 'contributing/primitive-first' },
-                { label: 'Design system', slug: 'contributing/design-system' },
-                { label: 'Visualization survey', slug: 'contributing/visualization-inventory' },
-                { label: 'Demos', slug: 'contributing/demos' },
-                { label: 'Slice workflow', slug: 'contributing/slice-workflow' },
-                { label: 'Feature loops', slug: 'contributing/feature-loops' },
-                { label: 'Autopilot', slug: 'contributing/autopilot' },
-                { label: 'Agents in CI', slug: 'contributing/agents-in-ci' },
-                { label: 'Synthetic user', slug: 'contributing/synthetic-user' },
-                { label: 'Release and CI', slug: 'contributing/release-ci' },
-                { label: 'Labels and the board', slug: 'contributing/labels' },
-              ],
-            },
           ],
         },
       ],

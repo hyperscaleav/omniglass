@@ -8,8 +8,8 @@ summary: "The alarm-capability-role chain retires: an alarm impairs its componen
 - **Date:** 2026-08-07 | **Status:** Accepted | **Pages:** [core entities](/architecture/core-entities/),
   [health](/architecture/health/), [API](/architecture/api/)
 - **Decision:** The **alarm -> alarm_capability -> degraded-capabilities -> role** chain
-  [ADR-0049](#adr-0049-the-system-role-capability-gated-staffing-and-the-resolved-capability-set) and
-  [ADR-0050](#adr-0050-health-is-a-recorded-transition-computed-from-the-alarm-capability-role-chain)
+  [ADR-0049](/architecture/decisions/adr-0049/) and
+  [ADR-0050](/architecture/decisions/adr-0050/)
   built retires. The replacement is three calls shorter: an **alarm impairs its component's own
   verdict wholesale**, no longer routed through a named capability; a role's occupant **satisfies**
   it whenever the occupant's own verdict is not `outage` (`Occupies()` is `Verdict != Outage`, so a
@@ -49,7 +49,7 @@ summary: "The alarm-capability-role chain retires: an alarm impairs its componen
   `product_capability`, `system_role_capability`, five tables) added a maintenance surface, an
   editing UI, and a resolved-set computation (`EffectiveCapabilities`) that nothing left standing
   needed. Health's own reasoning for routing through capability
-  ([ADR-0050](#adr-0050-health-is-a-recorded-transition-computed-from-the-alarm-capability-role-chain),
+  ([ADR-0050](/architecture/decisions/adr-0050/),
   "capability is the only vocabulary shared by the thing that breaks and the thing that cares") no
   longer holds once assignment routes through type instead: the component **itself**, not a named
   fact about it, is what a role now cares whether is up. The 409/422 line and the boot-seed carve-out
@@ -57,10 +57,10 @@ summary: "The alarm-capability-role chain retires: an alarm impairs its componen
   a later slice reads out of context and either contradicts by accident or copies somewhere it does
   not fit; the boot-seed carve-out in particular must not be read as license to delete a shipped row
   for any other seeded entity, which is why its two preconditions are stated explicitly.
-- **Supersedes:** [ADR-0049](#adr-0049-the-system-role-capability-gated-staffing-and-the-resolved-capability-set)
+- **Supersedes:** [ADR-0049](/architecture/decisions/adr-0049/)
   in full: `role_capability`, `component_capability`, and `EffectiveCapabilities` are gone, not
   merely superseded in wording, and the typed-slot guard is what a role now requires. **Amends**
-  [ADR-0050](#adr-0050-health-is-a-recorded-transition-computed-from-the-alarm-capability-role-chain):
+  [ADR-0050](/architecture/decisions/adr-0050/):
   its chain item 1 (capability as the routing key) retires; items 2 through 5 (the pure judgement
   package, the transition-only record, recompute-at-the-write, and a report computing what it
   serves) are undisturbed and this entry changes nothing about them.

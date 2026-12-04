@@ -1,12 +1,12 @@
 ---
 title: "Where work is lost is a composed read of the delivery keys, hop by hop"
 date: 2026-11-10
-status: "Accepted"
+status: "Folded into [Platform health](/operator/platform-health/)"
 summary: "Accepted: Platform health draws the pipeline as the hops a declared table in storage names (node, then ingest), each read from the three delivery keys on the platform components of its class, its loss (in - out) / in over the summed counts and the end to end 1 - prod(1 - loss). A node's Loss is a composed view field over the hops its own component records, not a key group. The schedule hop (#1693) and the node's causes (#1692) are not drawn until their figures are written. The walkthrough lab's seed sets the report window to 10s."
 refs: [1646, 1659, 1641, 1644, 1623, 1692, 1693]
 ---
 
-- **Date:** 2026-11-10 | **Status:** Accepted | **Pages:** [Platform health](/operator/platform-health/#where-work-is-lost), [messaging](/architecture/messaging/#measuring-the-pipeline), [api](/architecture/api/)
+- **Date:** 2026-11-10 | **Status:** Folded into [Platform health](/operator/platform-health/) | **Pages:** [Platform health](/operator/platform-health/#where-work-is-lost), [messaging](/architecture/messaging/#measuring-the-pipeline), [api](/architecture/api/)
 - **Decision:** (#1646, under #1623.)
   1. **The hops are a declared table, read from one key set.** `storage.PlatformPipelineHops`
      names each hop in pipeline order with its label, what counts as out and lost there, the class of

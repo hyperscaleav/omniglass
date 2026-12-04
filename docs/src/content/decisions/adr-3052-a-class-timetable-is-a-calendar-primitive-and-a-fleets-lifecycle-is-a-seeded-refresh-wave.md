@@ -6,7 +6,7 @@ summary: "Accepted: the lab calendar gains a timetable a manifest declares once 
 refs: [3052, 2314, 2757, 2863, 2934]
 ---
 
-- **Date:** 2026-12-04 | **Status:** Accepted | **Pages:** [the lab](/developer/lab/#the-university-scenario-and-the-campus-scene), [simulation](/architecture/simulation/#the-lab-calendar)
+- **Date:** 2026-12-04 | **Status:** Accepted | **Pages:** [scale labs](/developer/lab-scale/#the-university-scenario-and-the-campus-scene), [simulation](/architecture/simulation/#the-lab-calendar)
 - **Decision:** (#3052, the architect's rulings of 2026-12-04: the timetable is built here, and the
   lifecycle is generated across the whole fleet.)
   1. **The timetable is a primitive, not a scenario's code.** `sim/calendar.Timetable` is blocks of

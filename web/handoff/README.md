@@ -16,7 +16,7 @@ material and was never committed.)
 
 This reference is superseded by what shipped. For the live contract use:
 
-- [docs/contributing/design-system.md](../../docs/src/content/docs/contributing/design-system.md)
+- [.claude/skills/assess-ui/references/design-system.md](../../.claude/skills/assess-ui/references/design-system.md)
   — the build/dev guide: the SolidJS + daisyUI stack, the generated typed client, the
   `ListView` shell and its primitives.
 - the **`add-inventory-view`** skill (`.claude/skills/add-inventory-view/`) — the recipe for

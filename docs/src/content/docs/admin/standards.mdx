@@ -3,9 +3,6 @@ title: Standards
 description: "The Standards catalog: the contract a system is built to, its variants, the properties it declares, and the slots a conforming system must staff; a standard is created from a template into a row you own outright."
 sidebar:
   order: 15
-  badge:
-    text: Built
-    variant: success
 ---
 
 import SeededSet from '../../../components/SeededSet.astro';
@@ -17,14 +14,14 @@ is the directory of **standards**: the contracts your systems are built to. A **
 operator-facing name, for example `huddle-room`), the **label**, its **parent
 standard** if it is a variant, and its **origin**. A standard also carries an `id`, a uuid minted
 by the database, the internal address the handle resolves to
-([ADR-0062](/architecture/decisions/)); the handle is what you type and read.
+([ADR-0062](/architecture/decisions/adr-0062/)); the handle is what you type and read.
 
 A standard is the **system-side counterpart of a [product](/admin/products/)**. A product says
 what a component *is* and what it carries; a standard says what a system is built to be and what it
 carries. It was formerly a bare label catalog that carried no contract, and its promotion into a
 first-class catalog entity is why it has its own page and its own `standard:*` permission rather than
 sitting under the shared type catalog
-([ADR-0048](/architecture/decisions/#adr-0048-the-standard-blueprint-and-the-template-fork-seed-model)).
+([ADR-0048](/architecture/decisions/adr-0048/)).
 
 **A standard is not a system type.** They are two axes and a system can carry either, both, or
 neither. The **[system type](/architecture/core-entities/#catalog-reference-data-system_type)**
@@ -32,7 +29,7 @@ neither. The **[system type](/architecture/core-entities/#catalog-reference-data
 teaching, signage; the standard is the contract it is **built to**. One fleet
 holds ten signage standards and six classroom standards under a single type, which is why the
 classifier is its own catalog rather than a use of a standard's own parent-variant chain
-([ADR-0096](/architecture/decisions/#adr-0096-the-system_type-name-returns-as-the-coarse-space-taxonomy)).
+([ADR-0096](/architecture/decisions/adr-0096/)).
 
 - **Conforming is optional.** A system points at a standard through its **Standard** field, and
   leaving it empty is legitimate: a **one-off system** that matches no standard carries only its own
@@ -88,7 +85,7 @@ omniglass standard createFromTemplate --template meeting-room --name hq-meeting 
   plants it again on the next boot.
 
 This is the clone model of
-[ADR-0071](/architecture/decisions/#adr-0071-a-template-is-a-clonable-example-not-a-versioned-shape-an-instance-pins):
+[ADR-0071](/architecture/decisions/adr-0071/):
 the thing the vendor updates (the template) and the thing you own (the standard) are two different
 objects, which is the whole point. A fleet that booted an older release holds the standards that
 release planted; they are ordinary rows of yours now, renameable and deletable, and they do not

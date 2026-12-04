@@ -1,0 +1,5 @@
+screenshots:
+  - id: sign-in
+    path: /web/login
+    auth: false
+    alt: "The console sign-in screen: Sign in with SSO above a username and password, with a bearer-token option below."

@@ -36,9 +36,9 @@ summary: "the name stays renameable and addressable; rename is a custom method, 
   using the name can detect the move by diffing the id it holds. The cost is real and accepted: an external
   reference held as a name breaks on rename, and nothing on the server can repair it. Alias and redirect
   machinery is deliberately not built yet; it is the first thing to reach for if that cost shows up.
-- **Amended by [ADR-0089](#adr-0089-a-uuid-is-the-address-a-dotted-path-is-a-positional-lookup)** in
+- **Amended by [ADR-0089](/architecture/decisions/adr-0089/)** in
   justification, not shape: `:rename` stays exactly this custom method, gains a second job as the
-  operator's pen-taking act ([ADR-0090](#adr-0090-a-derived-value-is-a-default-that-tracks-until-touched)),
+  operator's pen-taking act ([ADR-0090](/architecture/decisions/adr-0090/)),
   and the accepted cost above is repaired rather than removed. Once the uuid is the address, an
   external reference held as a name no longer breaks on rename in the way this entry describes: an
   integration holding the id survives every rename, and one holding a dotted path is a positional
