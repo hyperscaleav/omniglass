@@ -8666,7 +8666,7 @@ export type RetentionSettings = {
      */
   property_days: number;
   /**
-     * Days an hourly metric trend is kept (#1276)
+     * Days an hourly metric trend (#1276) and an hour of the property time-in-state rollup (#3169) are kept
      * @minimum 1
      * @maximum 36500
      */

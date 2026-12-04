@@ -57,6 +57,9 @@ func TestAbsolutesQuery(t *testing.T) {
 	if before.DatabaseBytes <= 0 {
 		t.Errorf("database bytes = %d, want the database's size", before.DatabaseBytes)
 	}
+	if before.PropertyStateTrendBytes <= 0 {
+		t.Errorf("property_state_trend %d bytes, want its size (an empty table still has its indexes)", before.PropertyStateTrendBytes)
+	}
 	if before.MetricBlockBytes <= 0 || before.MetricTrendBytes <= 0 {
 		t.Errorf("metric_block %d and metric_trend %d bytes, want their sizes (an empty table still has its indexes)",
 			before.MetricBlockBytes, before.MetricTrendBytes)
@@ -98,19 +101,19 @@ func TestAbsolutesQuery(t *testing.T) {
 
 // ParseAbsolutes reads the row and refuses a short one.
 func TestParseAbsolutes(t *testing.T) {
-	got, err := ParseAbsolutes("1000|4|2026-11-06|200|300|5|6|7\n")
+	got, err := ParseAbsolutes("1000|4|2026-11-06|200|300|5|6|7|400\n")
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := Absolutes{DatabaseBytes: 1000, MetricPartitions: 4, MetricOldestDay: "2026-11-06", MetricBlockBytes: 200, MetricTrendBytes: 300,
-		DeadTuples: DeadTuples{Property: 5, LogLine: 6, OutpostLog: 7}}
+		DeadTuples: DeadTuples{Property: 5, LogLine: 6, OutpostLog: 7}, PropertyStateTrendBytes: 400}
 	if got != want {
 		t.Errorf("parsed %+v, want %+v", got, want)
 	}
 	if _, err := ParseAbsolutes("1|2|3"); err == nil {
 		t.Error("a three-field row parsed")
 	}
-	empty, err := ParseAbsolutes("1000|0||0|0|0|0|0")
+	empty, err := ParseAbsolutes("1000|0||0|0|0|0|0|0")
 	if err != nil || empty.MetricOldestDay != "" {
 		t.Errorf("no partitions: %+v, %v", empty, err)
 	}

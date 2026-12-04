@@ -833,6 +833,12 @@ func (UnimplementedGateway) CompactMetricBlocks(context.Context, BlockFold) (Blo
 func (UnimplementedGateway) PruneMetricTrends(context.Context, time.Time, int) (int64, error) {
 	return 0, nil
 }
+func (UnimplementedGateway) CompactPropertyStateTrends(context.Context, int, int) (TrendCompaction, error) {
+	return TrendCompaction{}, nil
+}
+func (UnimplementedGateway) PrunePropertyStateTrends(context.Context, time.Time, int) (int64, error) {
+	return 0, nil
+}
 func (UnimplementedGateway) MetricPartitions(context.Context) ([]MetricPartition, error) {
 	return nil, nil
 }

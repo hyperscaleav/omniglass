@@ -7038,6 +7038,159 @@
      }
     ]
    },
+   "property_state_trend": {
+    "columns": [
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "location_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "location.id"
+     },
+     {
+      "name": "outpost_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "outpost.user_id"
+     },
+     {
+      "name": "owner_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "property_type_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "property_type.id"
+     },
+     {
+      "name": "instance",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "hour",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "value",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "seconds",
+      "type": "numeric",
+      "nullable": false
+     },
+     {
+      "name": "held_at_end",
+      "type": "boolean",
+      "nullable": false
+     }
+    ],
+    "checks": [
+     {
+      "name": "property_state_trend_owner_arc_check",
+      "expr": "CHECK ((num_nonnulls(component_id, system_id, location_id, outpost_id) = 1))"
+     },
+     {
+      "name": "property_state_trend_seconds_check",
+      "expr": "CHECK (((seconds \u003e (0)::numeric) AND (seconds \u003c= (3600)::numeric)))"
+     }
+    ]
+   },
+   "property_state_trend_dirty": {
+    "columns": [
+     {
+      "name": "owner_kind",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "owner_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "property_type_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "instance",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "hour",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "pk": true
+     }
+    ]
+   },
+   "property_state_trend_mark": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "boolean",
+      "nullable": false,
+      "default": "true",
+      "pk": true
+     },
+     {
+      "name": "announced_through",
+      "type": "timestamp with time zone",
+      "nullable": false
+     },
+     {
+      "name": "compacted_through",
+      "type": "timestamp with time zone",
+      "nullable": false
+     },
+     {
+      "name": "kept_from",
+      "type": "timestamp with time zone",
+      "nullable": false
+     }
+    ],
+    "checks": [
+     {
+      "name": "property_state_trend_mark_one_row",
+      "expr": "CHECK (id)"
+     },
+     {
+      "name": "property_state_trend_mark_order",
+      "expr": "CHECK (((kept_from \u003c= compacted_through) AND (compacted_through \u003c= announced_through)))"
+     }
+    ]
+   },
    "property_type": {
     "columns": [
      {

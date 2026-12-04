@@ -11936,7 +11936,7 @@ components:
           type: integer
         trend_days:
           default: 730
-          description: Days an hourly metric trend is kept (#1276)
+          description: Days an hourly metric trend (#1276) and an hour of the property time-in-state rollup (#3169) are kept
           format: int64
           maximum: 36500
           minimum: 1
