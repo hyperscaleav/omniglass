@@ -903,7 +903,9 @@ push lane's follow, its publish row ahead of its ingest rows:
   spool dropped its oldest batch at the count or byte cap, usually a bus outage outlasting the
   spool), `spool-expired` (a batch aged out at 12 hours), `bus-refused` (the bus refused the batch for
   good, too large or a bad subject), `self-log-overflow` (the outpost's self-log buffer dropped lines
-  before it could ship them) and `encode-failed`.
+  before it could ship them: the buffer holds 2,000 lines, asks the run loop to ship at 250 rather than
+  waiting for the report window, and only a stalled drain reaches the cap, where the oldest are dropped,
+  counted here, and named on the lane by a warning line carrying the count) and `encode-failed`.
 - The **ingest** row is what was shipped against what the server accounted for. On the outpost lane its
   **in** is exactly the outpost row's **out**; on the push lane it is the items the server minted as it
   published each push (the batches' ledgers, plus the items of any batch that never landed), and it
