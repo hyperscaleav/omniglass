@@ -35,4 +35,4 @@ c3 -> system
 system -> floor
 ```
 
-Learn the terms in [Basics](/getting-started/the-model/), or bring up a working lab in the [Quick start](/getting-started/first-ten-minutes/).
+The rest of these docs build on a handful of terms: component, system, standard, location and a few more. [Basics](/getting-started/the-model/) explains each one in a line or two and shows how they fit together. If you would rather see Omniglass working first, the [Quick start](/getting-started/first-ten-minutes/) brings up a lab with a simulated fleet on your own machine, where you can break a device and watch what happens.

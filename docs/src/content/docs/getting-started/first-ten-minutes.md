@@ -44,4 +44,4 @@ Your omniglass lab is ready (it took 14s).
 
 Press Ctrl-C to stop; the data stays for next time. Lab details (planted faults, stopping, data) are in [Lab usage](/developer/contributing/lab/running/).
 
-The [Basics](/getting-started/the-model/) explain the model behind this loop, and [Alarms](/user-guide/daily-work/alarms/) covers the rule that fired. More guided flows are in [Walkthroughs](/getting-started/walkthroughs/).
+You have just seen the loop the whole product is built on: a device fails, a rule raises an alarm, and the health of the system it belongs to changes. [Basics](/getting-started/the-model/) names each part of that loop. When you are ready for more, the [Walkthroughs](/getting-started/walkthroughs/) show other everyday tasks on the same lab, one recorded step at a time.

@@ -55,3 +55,5 @@ See [alarms and actions](/concepts/health-and-alarms/alarms-actions/).
 - A **role** is a set of permissions you grant to a user or group, limited to part of the fleet if you like. Changes to the fleet and to who can do what are recorded in the audit trail.
 
 See [variables and secrets](/concepts/values/variables/) and [identity and access](/concepts/access/identity-access/).
+
+That is the whole model. To watch it work, the [Quick start](/getting-started/first-ten-minutes/) brings up a lab on your machine where you break a device and see the alarm open and the system's health change. When you want more depth on any of these terms, [Core Concepts](/concepts/) covers each one.
