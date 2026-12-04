@@ -568,3 +568,33 @@ Attaching it creates the endpoint and mints its token, the `webhook-token` secre
 reveal it with `omniglass secret reveal <component id>/webhook-token` (audited) and give the sender
 `/api/v1/webhooks/<token>` on the server's address and the signing key. `omniglass endpoint
 rotateToken <component>/webhook` mints another, and the old URL answers 404 at once.
+
+## Stars
+
+A spec may **star** the keys worth seeing at a glance (a display's power and input, a codec's call
+state): `stars`, an ordered list of keys. Each star is a key spelled exactly as the spec's emits
+spell it, without its instance suffix, so a star covers every instance of the key. Metrics,
+properties and events share one name space, so a bare key resolves to one signal on one lane, and
+a star names no lane of its own. The write refuses, naming the key and the reason, a star the spec
+never emits (no poll or listener emits it), a star on an event key (only metric and property keys
+are starred), one instance of a key (`link-state[ge1]`), and the same key listed twice. There is no
+cap, and the list's order is the order a reader shows them in.
+
+```yaml
+version: 1
+transport: http
+stars: [power-state, video-input]
+polls:
+  - name: status
+    schedule: { every: 30s }
+    request: { path: /api/status }
+    emits:
+      - { name: power-state, extract: { jsonpath: power } }
+      - { name: video-input, extract: { jsonpath: input } }
+```
+
+The driver read (`omniglass driver get`, `GET /drivers/{namespace}/{name}`, and the list) carries
+`stars`, each resolved along the search path to `{key, lane, namespace}`: an operator's local key
+of the same name shadows the builtin one ([ADR-0318](/architecture/decisions/adr-0318/)). The read
+derives them from the spec on every read, so a star whose key has since left the catalog is left
+out. Stars change nothing about collection: they decide only what a component's page shows first.

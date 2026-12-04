@@ -4046,6 +4046,26 @@ export type DraftLabelOutputBody = {
 };
 
 /**
+ * The lane the key resolves to
+ */
+export type DriverStarBodyLane = typeof DriverStarBodyLane[keyof typeof DriverStarBodyLane];
+
+
+export const DriverStarBodyLane = {
+  metric: 'metric',
+  property: 'property',
+} as const;
+
+export type DriverStarBody = {
+  /** The key, spelled as the spec's emits spell it; a star covers every instance */
+  key: string;
+  /** The lane the key resolves to */
+  lane: DriverStarBodyLane;
+  /** The namespace of the catalog row the key resolves to: local shadows builtin */
+  namespace: string;
+};
+
+/**
  * The declared recipe that collects from a product, what to fetch, how to read it and what it can set.
  */
 export type DriverBody = {
@@ -4061,6 +4081,11 @@ export type DriverBody = {
   official: boolean;
   /** The declarative spec body (#813): transports, inputs, poll functions, listeners, command bindings. Absent on a stub that cannot be attached yet */
   spec?: unknown;
+  /**
+     * The keys the driver stars, worth seeing at a glance (#3069), in the spec's declared order, each resolved along the search path. Derived from the spec on read; empty when it stars nothing
+     * @nullable
+     */
+  stars: DriverStarBody[] | null;
   version?: string;
 };
 

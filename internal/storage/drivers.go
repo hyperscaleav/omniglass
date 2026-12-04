@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -294,4 +295,27 @@ func (p *PG) DeleteDriver(ctx context.Context, actorID, id string) error {
 		return fmt.Errorf("storage: commit delete driver: %w", err)
 	}
 	return nil
+}
+
+// DriverStars resolves the stars of each driver's spec along the search path
+// (#3069): one catalog read for the lot, then the pure resolution per spec. A
+// driver with no spec, or one that no longer parses, stars nothing.
+func (p *PG) DriverStars(ctx context.Context, drivers []Driver) (map[string][]driver.Star, error) {
+	out := make(map[string][]driver.Star, len(drivers))
+	cat, err := loadDriverCatalog(ctx, p.pool)
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range drivers {
+		out[d.ID] = []driver.Star{}
+		if len(d.Spec) == 0 {
+			continue
+		}
+		sp, err := driver.Parse(d.Spec)
+		if err != nil {
+			continue
+		}
+		out[d.ID] = sp.ResolveStars(cat)
+	}
+	return out, nil
 }
