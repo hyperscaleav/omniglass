@@ -391,7 +391,10 @@ one multi-row upsert under the series locks the guard already holds. It is coale
 endpoint's `last_seen` (a series stamped within a few seconds is skipped), so a series costs at most
 one row write per window however often it is read, and `observed_at` is the later of the stamp and
 the row's own time. The table is filled to 70% with `observed_at` in no index, so each rewrite stays on its page, and
-it has its own autovacuum settings. Only the Storage Gateway reads or writes it.
+it has its own autovacuum settings. It is unlogged, so its rewrites write no WAL (#3127): a crash
+empties it, and until the next poll that delivers a series stamps it again, a read of that series
+carries no `observed_at`, as for one never stamped. A streaming replica sees it empty. Only the
+Storage Gateway reads or writes it.
 
 ## A series chart is truthful at every zoom (#1269)
 
