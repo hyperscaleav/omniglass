@@ -1,13 +1,39 @@
 ---
 title: Locations, systems and components
-description: "How Omniglass models a fleet: components, systems, locations and outposts, the catalog that classifies them, and how each is named."
+description: "Why Omniglass models a fleet as components, systems and locations, how standards describe a system's design, and how dependencies explain failures."
 sidebar:
   order: 101
 ---
 
 import SeededSet from '../../../../components/SeededSet.astro';
 
-The **fleet** is the locations, systems and components an install manages, plus the outposts that reach them.
+A failed device matters because of what it breaks. To tell you that a dead display has taken a lecture hall's AV system down while a dead backup microphone has not, Omniglass needs to know what each device is, which system it belongs to and where that system is.
+
+## Components
+
+A **component** is one thing you manage: a display, a DSP, a network switch, an app or a cloud service. Each is an instance of a [product](/admin-guide/catalog/products/) in the catalog, so Omniglass knows its vendor, its type and the driver that talks to it. Omniglass ships these component types:
+
+<SeededSet kind="component_types" />
+
+## Systems
+
+The people using a system care about the system, not its parts, so Omniglass reports health for each **system**: a group of components that does one job together, such as an auditorium's AV system, a building's PA system or a hospital's nurse call system. A component can belong to several systems, such as a rack DSP serving three. Omniglass ships these system types:
+
+<SeededSet kind="system_types" />
+
+## Standards and slots
+
+Most fleets build the same kind of system many times. A [**standard**](/admin-guide/catalog/standards/) writes that design down once: for example, one display, one video bar and two microphones. Each part is a **slot**, which says how many components it needs and what a shortfall does to the system's health: outage, degraded or nothing. A change to a standard reaches every system built to it. A slot accepts only the types or products it names, so a mistake is refused:
+
+```text
+component "panel-1" is a display; slot "table-mic" wants a video-bar
+```
+
+## Locations
+
+A **location** is where systems and components live, in a tree as deep as you need. You define the kinds of location you use, such as region, site and building. A location shows the worst health of the systems in it, and a value set on it applies to everything below through the [cascade](/concepts/values/cascade/).
+
+Here is how the pieces relate:
 
 ```d2
 direction: right
@@ -27,55 +53,22 @@ location -> location: parent
 component -> component: depends on {style.stroke-dash: 3}
 ```
 
-## The four entities
-
-- A **component** is one managed device, app or service. It is an instance of a product, and the product is required.
-- A **system** is a set of components doing one job, with one health. It may conform to a standard and carry a system type; both are optional.
-- A **location** is one level of your own tree of locations. Its location type, which your admins define, is required and says what it may sit under. The tree may have any number of tops.
-- An **outpost** is the collection process. See [outposts](/concepts/collection/outposts/).
-
-
-Components, systems and locations each nest under a parent of their own kind, to any depth. Nesting feeds the [cascade](/concepts/values/cascade/), where the deeper value wins. Health does not follow the system tree: it rolls from system to location ([health](/concepts/health-and-alarms/health/)).
-
-A component joins a system through **membership**. One component may serve several systems (a rack DSP in three rooms); one membership is primary and seeds the cascade.
-
-
-## The catalog
-
-Shipped rows classify the fleet: component types and system types (both nest), products (with a vendor and a driver), standards and location types. Shipped rows are official; rows an admin adds are local. A component's type is read through its product. See [products](/admin-guide/catalog/products/) and [location types](/admin-guide/catalog/location-types/).
-
-<SeededSet kind="component_types" />
-<SeededSet kind="system_types" />
-
-## Standards and slots
-
-A **standard** is the contract a system is built to. It declares **slots**: positions a component fills, each with a quorum, an impact (outage, degraded or none) and a guard on which component types or products fit. A standard may offer a choice between alternates; health counts the best-satisfied one. See [standards](/admin-guide/catalog/standards/). An unfit component is refused, naming both sides:
-
-```text
-component "panel-1" is a display; slot "table-mic" wants a video-bar
-```
-
-
 ## Dependencies
 
-A dependency records what a component needs upstream: **power** (names an outlet), **host**, **path** (may name a port) or **signal** (names a role: media, audio or control). Self-dependencies and cycles are refused. When an upstream is in outage, alarms on its dependents are explained by it ([alarms and actions](/concepts/health-and-alarms/alarms-actions/)). Discovery proposes edges from a switch's tables; an operator accepts or dismisses each.
+When a network switch fails, every device behind it stops answering too, and twenty alarms appear with one cause. Record that each device depends on the switch, and Omniglass shows their alarms as consequences of the switch's, so you work one failure instead of twenty. Each dependency names the component relied on, its upstream, and one of four kinds:
+
+- **power**: draws power from an outlet on the upstream, such as a PDU.
+- **host**: runs on the upstream, such as an app on a server.
+- **path**: is reached through the upstream, such as a camera behind a switch.
+- **signal**: needs the upstream's media, audio or control, such as a decoder fed by a video server.
 
 ```bash
-omniglass component dependency create codec-1 --upstream pdu-1 --kind power --outlet 3
-omniglass dependency-proposal list --state open
+omniglass component dependency create camera-1 --upstream switch-1 --kind path --port ge2
 ```
 
-
-## Names and addresses
-
-Each component, system and location has an id (a uuid), a **name** you can rename, and an optional **label** for display. A name is lowercase letters, digits and hyphens, unique where it sits: under its parent, else in its location. Leave it blank and Omniglass mints one, such as `display-3`.
-
-Address a component, system or location by uuid, by bare name, or by dotted path, such as `boi.17c.415a.$comp.dsp-1`. A bare name that matches several entities is refused with a list of each.
-
-Delete is refused while anything still references the row. Deleting a system keeps its components. Day-to-day editing is in [fleet editing](/user-guide/fleet-setup/entities/).
+Omniglass also proposes path dependencies from what switches report, and records one only when you accept it. [Fleet editing](/user-guide/fleet-setup/entities/) shows how to build all of this in the console.
 
 ## Limits today
 
-- No operational mode (active, maintenance, disabled). [#528](https://github.com/hyperscaleav/omniglass/issues/528)
-- No decommission cascade: delete is refused while referenced. [#528](https://github.com/hyperscaleav/omniglass/issues/528)
-- A system need not have a location, and nothing bounds a component's location by its system's. [#876](https://github.com/hyperscaleav/omniglass/issues/876), [#877](https://github.com/hyperscaleav/omniglass/issues/877), [#878](https://github.com/hyperscaleav/omniglass/issues/878), [#879](https://github.com/hyperscaleav/omniglass/issues/879)
+- There is no maintenance mode, and nothing can be deleted while something still refers to it. [#528](https://github.com/hyperscaleav/omniglass/issues/528)
+- A system needs no location, and nothing checks that its components are at its location. [#876](https://github.com/hyperscaleav/omniglass/issues/876), [#877](https://github.com/hyperscaleav/omniglass/issues/877)

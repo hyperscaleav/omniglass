@@ -25,8 +25,8 @@ import Tooltip from "./ui/Tooltip";
 // AlarmsPanel: what is wrong with this component, and what was.
 //
 // An alarm is where fleet health starts, and it impairs its component's own
-// health wholesale (#626): any active alarm degrades it, one at an outage
-// severity level (high and above) is an outage. A system slot the component fills no longer counts it toward quorum
+// health wholesale (#626) by its severity level's health effect: info has
+// none, warning and average degrade it, and high and above are an outage. A system slot the component fills no longer counts it toward quorum
 // while it is down, so the slot can drop below quorum and its impact becomes
 // the system's health.
 //

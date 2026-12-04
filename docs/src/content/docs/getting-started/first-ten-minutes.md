@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-A **lab** is the real server and console with its own Postgres and an outpost collecting from a simulated fleet. It needs only Docker. In a few minutes you break a device and watch Omniglass notice.
+The quickest way to see what Omniglass does is to break something and watch. A **lab** is the real server and console, with its own Postgres and an outpost collecting from a simulated fleet. On it you see the whole loop: a device fails, an alarm opens and the health of its system changes, with nothing real at risk. It needs only Docker and takes a few minutes.
 
 ## Start the lab
 
@@ -34,14 +34,14 @@ Your omniglass lab is ready (it took 14s).
 1. Open the console and sign in as `dev` / `dev`. Every screen carries a **Lab instance** banner.
 2. On Home, the **Need attention** card counts the systems and components in outage, degraded or incomplete. The lab plants a few faults, so it may not read zero.
 3. Open **Simulation** in the sidebar. It lists every simulated component.
-4. Type `hq-mr86-1-touch-control-1` in the filter. This is the touch panel in the Hubble meeting room.
+4. Type `hq-mr86-1-touch-control-1` in the filter. This is the touch panel of Hubble, one of the AV systems at the lab's headquarters.
 5. Open the row's **Break** menu and choose **Unplug**. The device goes dark on every protocol, and the row shows an `unplugged` fault chip with how long it has held.
 6. Press Ctrl-K (Cmd-K on a Mac) and jump to `hq-mr86-1-touch-control-1`.
-7. Wait. The official reachability rule opens a **High** alarm once the failure holds for 15 seconds. The page shows it within about a minute.
-8. Open system **Hubble**. Its **Why** strip names the alarm.
+7. Wait. The reachability rule that ships with Omniglass opens a **High** alarm once the panel has stopped answering for 15 seconds. The page shows it within about a minute.
+8. Open the **Hubble** system. Its **Why** strip names the alarm.
 9. Back on the panel's page, click the **x** on the fault chip. The panel is plugged back in.
 10. The alarm clears on the next reading.
 
-Press Ctrl-C to stop; the data stays for next time. Lab details (planted faults, stopping, data) are in [Lab usage](/developer/contributing/lab/running/).
+Press Ctrl-C to stop; the data stays for next time. To learn more about the lab, such as the faults it plants and how to start over, see [Lab usage](/developer/contributing/lab/running/).
 
 You have just seen the loop the whole product is built on: a device fails, a rule raises an alarm, and the health of the system it belongs to changes. [Basics](/getting-started/the-model/) names each part of that loop. When you are ready for more, the [Walkthroughs](/getting-started/walkthroughs/) show other everyday tasks on the same lab, one recorded step at a time.
