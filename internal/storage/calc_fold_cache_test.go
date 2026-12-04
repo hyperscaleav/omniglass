@@ -211,8 +211,10 @@ func TestCalcFoldTimeInStateReadsItsChanges(t *testing.T) {
 	if n := r.keptRows(rule); n != 0 {
 		t.Errorf("%d kept rows for time_in_state, want none", n)
 	}
+	// The busy day's 48 rollup rows are not read: the read takes the span's
+	// rollup rows and the one carried in, not every row the series kept.
 	if kr > 30 {
-		t.Errorf("a six-day read of a steady series read %d rows, want its changes' (at most 30), not its 144 hours", kr)
+		t.Errorf("a six-day read of a steady series read %d rows, want the span's changes (at most 30): not its 144 hours, nor the busy day's rows", kr)
 	}
 }
 
@@ -273,13 +275,20 @@ func TestCalcFoldTickKeepsHours(t *testing.T) {
 		t.Fatalf("sum after a late sample %v, want %v", st.value, want)
 	}
 
-	// The retention prune past every hour takes the hours, then the
-	// generations.
+	// The retention prune past every hour takes the hours; the generation,
+	// needed by no kept hour now, goes once it is an hour old.
 	if n, err := r.gw.PruneCalcFoldHours(r.ctx, time.Now().Add(time.Hour), 100000); err != nil || n == 0 {
 		t.Fatalf("prune %d, %v", n, err)
 	}
-	if r.keptRows(rule) != 0 || count(t, r.conn, gens) != 0 {
-		t.Fatalf("%d kept rows and %d generations after the prune, want none", r.keptRows(rule), count(t, r.conn, gens))
+	if r.keptRows(rule) != 0 || count(t, r.conn, gens) != 1 {
+		t.Fatalf("%d kept rows and %d generations after the prune, want none and the fresh one", r.keptRows(rule), count(t, r.conn, gens))
+	}
+	mustExec(t, r.conn, `update calc_fold_dirty set dirtied_at = now() - interval '2 hours'`)
+	if _, err := r.gw.PruneCalcFoldHours(r.ctx, time.Now().Add(time.Hour), 100000); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, r.conn, gens); n != 0 {
+		t.Fatalf("%d generations after the prune, want the old one gone", n)
 	}
 
 	// A rule write drops what the rule kept.
@@ -293,5 +302,154 @@ func TestCalcFoldTickKeepsHours(t *testing.T) {
 	}
 	if n := r.keptRows(rule); n != 0 {
 		t.Fatalf("%d kept rows after the rule's write, want none", n)
+	}
+}
+
+// keptRig is a metric fold rig with ten days of fold-rtt compacted, a rule
+// folding it, the folds' marks moved, and every closed hour of [base, end)
+// kept.
+func keptRig(t *testing.T) (r *evalRig, rule string, base, end time.Time) {
+	r = newMetricFoldRig(t)
+	now := time.Now().UTC()
+	base = now.Truncate(time.Hour).Add(-10 * 24 * time.Hour)
+	var ss []foldSample
+	for ts := base.Add(3 * time.Minute); ts.Before(now.Add(-2 * time.Hour)); ts = ts.Add(20 * time.Minute) {
+		ss = append(ss, foldSample{ts, float64(ts.Minute()%11) - 3})
+	}
+	r.rtt(ss...)
+	if _, err := r.gw.CompactMetricTrends(r.ctx, 1000, 30); err != nil {
+		t.Fatal(err)
+	}
+	rule = r.keptRule("rtt-kept", "fold-rtt", rules.LaneMetric, "avg")
+	r.advanceFoldMarks()
+	end = now.Add(time.Minute)
+	r.foldBoth("kept", rule, "sum", base, end)
+	if r.keptRows(rule) == 0 {
+		t.Fatal("no hour kept")
+	}
+	return r, rule, base, end
+}
+
+// TestCalcFoldKeptHourSeesALateSampleCommittedAfterASeriesDelete proves the
+// hour's generation and the series' are compared apart: a late sample takes
+// its generation and stays uncommitted while another instance's series is
+// deleted whole (a newer generation, committed) and a fold keeps the hour
+// without the sample. Once the sample commits, its generation, though older
+// than the series', differs from what the fold kept, and the next fold reads
+// it.
+func TestCalcFoldKeptHourSeesALateSampleCommittedAfterASeriesDelete(t *testing.T) {
+	t.Parallel()
+	r, rule, base, end := keptRig(t)
+	if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.comp,
+		Key: "fold-rtt", Instance: "b", Value: 1, Source: "test", TS: time.Now()}}); err != nil {
+		t.Fatal(err)
+	}
+	late := base.Add(4*24*time.Hour + 30*time.Minute)
+	err := r.gw.WriteMetricHeld(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.comp,
+		Key: "fold-rtt", Value: 5000, Source: "test", TS: late}}, func() {
+		mustExec(t, r.conn, `delete from metric_series where instance = 'b'`)
+		r.foldBoth("the late sample uncommitted", rule, "sum", base, end)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fold := range combinableFolds {
+		r.foldBoth("the late sample committed", rule, fold, base, end)
+	}
+}
+
+// TestCalcFoldKeptHourFollowsATrendRecompute proves a dirty trend hour the
+// compaction takes without folding its samples again (its samples past raw
+// retention: it keeps the trend it had) writes a fold generation, so a kept
+// hour folded from the samples while the hour was dirty is folded again from
+// the trend, as the whole read now reads it.
+func TestCalcFoldKeptHourFollowsATrendRecompute(t *testing.T) {
+	t.Parallel()
+	r, rule, base, end := keptRig(t)
+	r.rtt(foldSample{base.Add(2*24*time.Hour + 30*time.Minute), 5000})
+	r.foldBoth("dirty, read from its samples", rule, "sum", base, end)
+	if _, err := r.gw.CompactMetricTrends(r.ctx, 1000, 5); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, r.conn, `select count(*) from metric_trend_dirty`); n != 0 {
+		t.Fatalf("%d dirty trend hours left, want the compaction to take them", n)
+	}
+	for _, fold := range combinableFolds {
+		r.foldBoth("the dirty hour taken", rule, fold, base, end)
+	}
+}
+
+// TestCalcFoldGenerationsGoWithTheirKeptHours proves a generation stays while
+// a kept hour of its hour is left, however old, and goes once the span has
+// moved past the hour: the generations are bounded by the kept hours, not by
+// the retention window.
+func TestCalcFoldGenerationsGoWithTheirKeptHours(t *testing.T) {
+	t.Parallel()
+	r, rule, base, end := keptRig(t)
+	late := base.Add(2*24*time.Hour + 30*time.Minute)
+	r.rtt(foldSample{late, 5000})
+	r.foldBoth("the late hour kept again", rule, "sum", base, end)
+	gens := `select count(*) from calc_fold_dirty`
+	mustExec(t, r.conn, `update calc_fold_dirty set dirtied_at = now() - interval '2 hours'`)
+	if _, err := r.gw.PruneCalcFoldHours(r.ctx, base.Add(-24*time.Hour), 100000); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, r.conn, gens); n != 1 {
+		t.Fatalf("%d generations, want the one a kept hour still needs", n)
+	}
+	r.foldBoth("the span moved past the late hour", rule, "sum", late.Add(24*time.Hour), end)
+	if _, err := r.gw.PruneCalcFoldHours(r.ctx, base.Add(-24*time.Hour), 100000); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, r.conn, gens); n != 0 {
+		t.Fatalf("%d generations, want none once no kept hour needs it", n)
+	}
+}
+
+// TestCalcFoldMarksWaitOutTheGrace proves the folds announce an hour closed
+// only foldCloseGrace (5 minutes) after it ends, so a sample of the hour that
+// just ended landing a few minutes late is on time and writes no generation.
+func TestCalcFoldMarksWaitOutTheGrace(t *testing.T) {
+	t.Parallel()
+	r, _, _, _ := keptRig(t)
+	var ok bool
+	if err := r.conn.QueryRow(r.ctx, `select fold_announced_through = date_bin('1 hour', now() - interval '5 minutes', timestamptz '2000-01-01 00:00:00+00')
+		and fold_closed_through = fold_announced_through from metric_trend_mark`).Scan(&ok); err != nil || !ok {
+		t.Fatalf("fold marks not at the last hour ended 5 minutes ago (%v)", err)
+	}
+	r.rtt(foldSample{time.Now().UTC().Add(-4 * time.Minute), 1})
+	if n := count(t, r.conn, `select count(*) from calc_fold_dirty`); n != 0 {
+		t.Fatalf("%d generations after a sample 4 minutes old, want none", n)
+	}
+}
+
+// TestCalcFoldMarkBacksOffAfterADrainTimeout proves a fold mark move whose
+// drain times out on a long metric insert is not tried again on the next
+// tick: the first pass waits out the drain's bound and serves on, the second
+// does not queue behind the insert again, and the closed mark stays.
+func TestCalcFoldMarkBacksOffAfterADrainTimeout(t *testing.T) {
+	t.Parallel()
+	r := newMetricFoldRig(t)
+	r.rtt(foldSample{time.Now().UTC().Add(-3 * time.Hour), 1})
+	if _, err := r.gw.CompactMetricTrends(r.ctx, 1000, 30); err != nil {
+		t.Fatal(err)
+	}
+	var second time.Duration
+	err := r.gw.WriteMetricHeld(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.comp,
+		Key: "fold-rtt", Value: 2, Source: "test", TS: time.Now()}}, func() {
+		r.drain()
+		began := time.Now()
+		r.drain()
+		second = time.Since(began)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second > 2*time.Second {
+		t.Errorf("the pass after a timed-out drain took %v, want it not to wait on the insert again", second)
+	}
+	var moved bool
+	if err := r.conn.QueryRow(r.ctx, `select fold_closed_through > '-infinity' from metric_trend_mark`).Scan(&moved); err != nil || moved {
+		t.Fatalf("closed mark moved %v (%v), want it held while the drain could not finish", moved, err)
 	}
 }

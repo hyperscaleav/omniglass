@@ -310,7 +310,11 @@ func (p *PG) recomputeDirtyTrends(ctx context.Context, laneDays int) (int64, err
 // intact a day the merge found not: the merge records that on the hour's
 // dirty mark (raw_only, #1560), and an hour so marked reads the series read
 // with its blocks switched off, its raw rows whatever the window is now. An
-// observed series has one lineage, so each hour reads exactly one source. Raw rows are what raw_only reads, so the raw drop
+// observed series has one lineage, so each hour reads exactly one source.
+// Every mark taken, recomputed or dropped past retention, writes a fold
+// generation for its owner's key and hour in the same statement, so a fold
+// that kept the hour while it was dirty (read from its samples) folds it
+// again as the trend now has it. Raw rows are what raw_only reads, so the raw drop
 // (#1530) must leave a raw_only hour's day alone until the mark is cleared.
 func (p *PG) recomputeDirtyChunk(ctx context.Context, laneDays int) (int64, error) {
 	tx, err := p.pool.BeginTx(ctx, trendTxOptions)
@@ -328,6 +332,14 @@ func (p *PG) recomputeDirtyChunk(ctx context.Context, laneDays int) (int64, erro
 				order by hour limit $1 for update skip locked) y
 			where x.series_id = y.series_id and x.hour = y.hour
 			returning x.series_id, x.hour, x.raw_only),
+		-- Every hour taken writes a fold generation (#3103), recomputed or not:
+		-- the hour's trend is what the folds read of it from now on, and a fold
+		-- may have kept it from its samples while it was dirty.
+		fold_dirtied as (
+			insert into calc_fold_dirty (owner_id, type_id, hour, gen)
+			select g.owner_id, g.metric_type_id, g.hour, nextval('calc_fold_dirty_gen')
+			from (select distinct s.owner_id, s.metric_type_id, d.hour from d join metric_series s on s.id = d.series_id order by 1, 2, 3) g
+			on conflict (owner_id, type_id, hour) do update set gen = excluded.gen, dirtied_at = excluded.dirtied_at),
 		intact as (
 			select d.series_id, d.hour, d.raw_only
 			from d

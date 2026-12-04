@@ -263,7 +263,8 @@ and a reduce of `avail * 100`.
   partial is its hour's alone, so a rolling window sliding past an hour, a calendar window rolling over
   and a changed default window all reuse the hours they still cover. A kept hour is exact: a sample
   that lands in it late (a spool replay, a backdated write) marks it, and the next computation folds it
-  again; so does a series deleted whole. The fold through the kept hours equals the fold over the whole
+  again; so does a series deleted whole, and an hour the trend compaction takes back from its samples. A
+  sample of an hour's last minutes landing within five minutes of the hour's end is on time. The fold through the kept hours equals the fold over the whole
   span read afresh, which the tests hold it to.
 - **`time_in_state` reads its changes.** The time-in-state rollup is sparse, a row only for an hour
   something happened in, so the fold reads the rollup's rows in its span and the transitions since the
@@ -455,7 +456,8 @@ pins a rule version is a later additive widening.
   table="calc_fold_hour"
   notes={{
     position: 'The input whose fold kept the hour',
-    gen: 'The hour\'s generation when its data was read; the row is current while calc_fold_dirty has none newer',
+    hour_gen: 'The hour\'s generation in calc_fold_dirty when its data was read (0 for none); the row is current while it is unchanged',
+    series_gen: 'The key\'s series-gone generation then, compared apart from the hour\'s',
     rows_read: 'The samples and trend rows the hour\'s partial folded',
     n: 'How many samples the hour held; sm, mn, mx their sum, least and greatest',
     fv: 'The hour\'s first sample, which fell at first_at; lv its last, at last_at',
@@ -466,9 +468,9 @@ pins a rule version is a later additive widening.
 <SchemaTable
   table="calc_fold_dirty"
   notes={{
-    hour: 'The hour a late sample landed in; -infinity for a series deleted whole',
+    hour: 'The hour a late sample landed in, or a trend recompute took; -infinity for a series deleted whole',
     gen: 'The newest change\'s generation, from calc_fold_dirty_gen',
-    dirtied_at: 'When; the retention pass drops it once every kept hour before it is gone',
+    dirtied_at: 'When; the retention pass drops it an hour on, once no kept row of its owner, key and hour is left',
   }}
 />
 

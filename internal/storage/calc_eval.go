@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -254,9 +255,13 @@ func (p *PG) DrainCalcPending(ctx context.Context, limit int) (CalcDrain, error)
 	// The folds' marks move first, so the pass keeps the hour that just
 	// closed (#3103). A drain that times out on a long insert is not the
 	// pass's failure: the hour stays unkept, read whole, until a later tick
-	// moves the mark.
-	if err := p.advanceFoldMarks(ctx); err != nil && ctx.Err() != nil {
-		return d, err
+	// moves the mark, no sooner than foldMarkBackoff on.
+	if err := p.advanceFoldMarks(ctx); err != nil {
+		if ctx.Err() != nil {
+			return d, err
+		}
+		slog.Warn("the calc folds' hour mark did not move; the hours since read whole until it does", "facility", "rules",
+			"retry_in", foldMarkBackoff.String(), "error", err.Error())
 	}
 	ctx, stats := withFoldStats(ctx)
 	if err := p.markCalcWindowsDue(ctx, limit); err != nil {

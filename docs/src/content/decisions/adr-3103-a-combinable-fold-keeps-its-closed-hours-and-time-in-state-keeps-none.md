@@ -19,20 +19,31 @@ refs: [3103, 3187]
      hours past every window.
   2. **Invalidation by generation, not by mark.** A late sample writes a new generation (a sequence)
      for its owner's key at its hour in `calc_fold_dirty`, in the insert statement; a series deleted
-     whole writes one at `-infinity`. A fold reads the generations in a statement before any hour's
-     data and keeps each partial with what it read, so a change committed after that read leaves a
-     mismatch the next computation refolds. Consumable dirty marks (the trend's shape) were rejected:
+     whole writes one at `-infinity`; the trend compaction writes one for every dirty hour it takes,
+     recomputed or dropped past raw retention, since the folds read that hour from its trend from then
+     on. A fold reads the generations in a statement before any hour's data and keeps each partial
+     with the hour's and the series-gone generation, each compared for equality, so a change committed
+     after that read leaves a mismatch the next computation refolds. Taking the greater of the two was
+     rejected: a sequence value is allocated when its statement runs, not when it commits, so a late
+     sample's older value committed after a series delete's newer one would hide under it. Consumable dirty marks (the trend's shape) were rejected:
      several rules share one key's marks, and the first to clear one would leave the others stale.
      Deleting kept rows from the insert was rejected: it misses a partial another transaction is
      writing but has not committed.
-  3. **The trend's lock and row, so on-time ingest pays nothing new.** The fold marks are two columns
+  3. **The trend's lock and row, and a grace before an hour closes.** The fold marks are two columns
      on `metric_trend_mark`. The insert reads `metric_fold_announced()`, the later of the trend's and
      the folds' announced marks, under the trend lock (one row, one lock, as before), and reads the
-     trend's own mark only for a sample late to the folds. The calc tick moves the announced mark to
-     the current hour once an hour, drains the inserts that read the old one (holding the metric
-     inserts for at most the drain's 5 seconds, as a compaction's announce does), then moves the
-     closed mark; a fold keeps only hours before it. A separate lock and mark row were rejected: a
-     second lock and read on every insert.
+     trend's own mark only for a sample late to the folds. The calc tick moves the announced mark once
+     an hour, five minutes after the hour ends (longer than ingest's ordinary lag, so a sample of an
+     hour's last minutes is on time and writes nothing), drains the inserts that read the old one
+     (holding the metric inserts for at most the drain's 5 seconds, as a compaction's announce does),
+     then moves the closed mark; a fold keeps only hours before it. A drain that times out is retried a
+     minute later, logged, not on every one-second tick. A sample later than the grace writes one
+     generation row per owner, key and hour, whether or not a fold reads its key: filtering on the
+     enabled fold inputs was rejected, since a rule written while such an insert is open would not be
+     seen by it, and the rule's first fold could keep the hour without the sample and no generation to
+     say so. A generation is pruned once no kept row of its owner, key and hour is left and it is an
+     hour old, so generations are bounded by the kept hours. A separate lock and mark row were rejected:
+     a second lock and read on every insert.
   4. **time_in_state keeps none (a divergence from the ruling).** The ruling named time_in_state
      among the kept folds. Built and measured, a row per closed hour read 144 rows against the whole
      read's 21 over six days of a series that changed a few times a day: the time-in-state rollup is

@@ -22,7 +22,7 @@ twice.
 |---|---|---|
 | event rule sweep, with command settlement | 5 s | fires or clears a rule whose [sustain](/concepts/health-and-alarms/alarms-actions/#judged-as-samples-land) has run out on an input that reports only on change; settles or times out [commands](/concepts/telemetry/commands/) |
 | rule reconcile | 1 min | re-judges each rule's newest sample, and every trend rule's window, healing a missed decision |
-| calc tick | 1 s | drains pending [calc rule](/concepts/rules/calculations/#how-a-calc-rule-runs) marks, and marks owners whose windowed input has aged out or whose fold is due: a [calendar window's rollover](#calendar-rollover) and a growing span, at least each minute |
+| calc tick | 1 s | drains pending [calc rule](/concepts/rules/calculations/#how-a-calc-rule-runs) marks, and marks owners whose windowed input has aged out or whose fold is due: a [calendar window's rollover](#calendar-rollover) and a growing span, at least each minute; once an hour, five minutes after the hour ends, it announces the hour closed to the folds' kept hours ([ADR-3103](/developer/architecture/decisions/adr-3103/)), retried a minute on if its drain times out |
 | notification tick | 2 s | sends due [notifications](/concepts/health-and-alarms/alarms-actions/#delivery-the-notification-row) and their retries, and ends expired [snoozes](/concepts/health-and-alarms/alarms-actions/#snooze-silencing-an-alarm-for-a-while), announcing an alarm still raised |
 | outpost check-in age | 15 s | writes each claimed outpost's `checkin-age`, which `outpost-silent` reads |
 | sweep ages | 10 s | writes each server's `rule-sweep-age`, which `rule-sweep-stalled` reads |

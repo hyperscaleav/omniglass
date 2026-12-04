@@ -26,13 +26,19 @@ import (
 // fold_announced_through dirties its owner's key at its hour
 // (calc_fold_dirty, a new generation from a sequence, written by the metric
 // insert statement), and a fold keeps only hours before fold_closed_through.
-// The calc tick moves the announced mark to the current hour, drains the inserts that may have read the old one (the
-// trend lock's protocol, drainTrendWrites), then moves the closed mark: every
-// change to a kept hour from then on writes a generation. A computation reads
+// Once an hour, foldCloseGrace after the hour ends, the calc tick moves the
+// announced mark to it, drains the inserts that may have read the old one
+// (the trend lock's protocol, drainTrendWrites), then moves the closed mark,
+// so every change to a kept hour from then on writes a generation; the trend
+// compaction writes one too for every dirty hour it takes. A computation reads
 // the generations before it reads any hour's data, in an earlier statement,
-// and keeps each partial with the generation it read: a change committed after
-// that read carries a newer generation, so the kept partial no longer matches
-// and the next computation folds the hour again. An hour's partial depends
+// and keeps each partial with the generations it read: a change committed
+// after that read carries another generation, so the kept partial no longer
+// matches and the next computation folds the hour again. A partial keeps its
+// hour's generation and its key's series-gone generation apart, each compared
+// for equality, never their greater: a sequence value is taken when its
+// statement runs, not when it commits, so a late sample's older value
+// committed after a series delete's newer one would hide under the maximum. An hour's partial depends
 // on its own samples alone, and on the key's series existing: a series
 // deleted whole writes a generation at -infinity, which every hour reads.
 //
@@ -47,7 +53,7 @@ import (
 // window's span (744 for a month, 8,784 for a year); the rows go with the
 // rule's inputs (a rule write rewrites them), its owner, and its owner's
 // deselection, and the retention pass removes hours past every fold's reach
-// and the generations dirtied before it.
+// and the generations no kept hour needs any more.
 
 // foldCacheKey is where a fold keeps its hour partials: the rule and the
 // input's position (the owner is the computation's).
@@ -110,20 +116,45 @@ func (s *foldStats) cost() FoldCost {
 	return s.c
 }
 
-// advanceFoldMarks moves the folds' marks to the current hour once the hour
-// has turned: the announced mark first, committed, then the drain (the trend
-// lock taken exclusive, waiting out every metric insert that read the old
-// mark), then the closed mark, so a fold keeps an hour only once every insert
-// that could land in it unmarked has committed. Before the trend compaction
-// makes its mark row, no hour is kept. A drain that times out leaves the
-// closed mark where it was (the folds read those hours whole meanwhile) for
-// the next tick, which tries again: once an hour, it holds the metric inserts
-// for at most trendDrainTimeout, as a compaction's announce does.
+// foldCloseGrace is how long after an hour ends the folds announce it
+// closed: longer than ingest's ordinary lag, so a sample of an hour's last
+// minutes landing a little after it ends is on time, not late, and writes no
+// generation. Only a sample later than this dirties a kept hour.
+const foldCloseGrace = 5 * time.Minute
+
+// foldMarkBackoff is how long a fold mark move that failed (its drain timed
+// out on a long insert) waits before it tries again, so a long insert does
+// not have every calc tick queue an exclusive trend lock behind it and stall
+// the metric inserts each second.
+const foldMarkBackoff = time.Minute
+
+// advanceFoldMarks moves the folds' marks to the last hour that ended
+// foldCloseGrace ago: the announced mark first, committed, then the drain
+// (the trend lock taken exclusive, waiting out every metric insert that read
+// the old mark), then the closed mark, so a fold keeps an hour only once
+// every insert that could land in it unmarked has committed. Before the trend
+// compaction makes its mark row, no hour is kept. A move that fails (a drain
+// timed out) leaves the closed mark where it was, the folds reading those
+// hours whole meanwhile, and is not tried again for foldMarkBackoff: once an
+// hour, it holds the metric inserts for at most trendDrainTimeout, as a
+// compaction's announce does.
 func (p *PG) advanceFoldMarks(ctx context.Context) error {
+	if until := p.foldMarkRetry.Load(); until != 0 && time.Now().UnixNano() < until {
+		return nil
+	}
+	err := p.moveFoldMarks(ctx)
+	if err != nil && ctx.Err() == nil {
+		p.foldMarkRetry.Store(time.Now().Add(foldMarkBackoff).UnixNano())
+	}
+	return err
+}
+
+func (p *PG) moveFoldMarks(ctx context.Context) error {
 	var hour time.Time
 	var behind bool
-	err := p.pool.QueryRow(ctx, `select date_bin('1 hour', now(), `+trendEpoch+`), fold_closed_through < date_bin('1 hour', now(), `+trendEpoch+`)
-		from metric_trend_mark`).Scan(&hour, &behind)
+	err := p.pool.QueryRow(ctx, `select date_bin('1 hour', now() - make_interval(secs => $1), `+trendEpoch+`),
+			fold_closed_through < date_bin('1 hour', now() - make_interval(secs => $1), `+trendEpoch+`)
+		from metric_trend_mark`, foldCloseGrace.Seconds()).Scan(&hour, &behind)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !behind) {
 		return nil
 	}
@@ -181,6 +212,8 @@ type keptHours struct {
 	parts  foldParts
 	hours  []time.Time
 	gens   []int64
+	// series is the key's series-gone generation, read with the hours'.
+	series int64
 }
 
 // readKeptHours reads, in one statement, the lane's closed mark, the
@@ -198,21 +231,24 @@ func readKeptHours(ctx context.Context, tx pgx.Tx, key foldCacheKey, owner calcO
 			pruned as (
 				delete from calc_fold_hour x where x.rule_id = $5::uuid and x.position = $6 and x.owner_id = $1::uuid
 					and (x.hour < $3::timestamptz or x.hour >= $4::timestamptz)),
-			g as (select d.hour, d.gen from calc_fold_dirty d where d.owner_id = $1::uuid and d.type_id = $2::uuid and d.hour < (select b from m)),
-			h as (select h.h, coalesce((select max(g.gen) from g where g.hour = h.h or g.hour = '-infinity'), 0) as gen
+			g as (select d.hour, d.gen from calc_fold_dirty d where d.owner_id = $1::uuid and d.type_id = $2::uuid
+				and (d.hour = '-infinity' or (d.hour >= $3::timestamptz and d.hour < (select b from m)))),
+			sg as (select coalesce((select g.gen from g where g.hour = '-infinity'), 0) as gen),
+			h as (select h.h, coalesce((select g.gen from g where g.hour = h.h), 0) as gen
 				from m, generate_series($3::timestamptz, m.b - interval '1 hour', interval '1 hour') as h(h)
 				where m.b > $3::timestamptz),
 			k as (select h.h, h.gen, x.hour as kept, x.n, x.sm, x.mn, x.mx, x.fv, x.first_at, x.lv, x.last_at, x.covered_from
 				from h left join calc_fold_hour x on x.rule_id = $5::uuid and x.position = $6 and x.owner_id = $1::uuid
-					and x.hour = h.h and x.gen = h.gen)
+					and x.hour = h.h and x.hour_gen = h.gen and x.series_gen = (select gen from sg))
 		select greatest((select b from m), $3::timestamptz), coalesce(sum(k.n), 0)::bigint, sum(k.sm), min(k.mn), max(k.mx),
 			(array_agg(k.fv order by k.first_at) filter (where k.n > 0))[1], min(k.first_at),
 			(array_agg(k.lv order by k.last_at desc) filter (where k.n > 0))[1], max(k.last_at),
 			min(k.covered_from), count(k.kept)::bigint,
 			coalesce(array_agg(k.h order by k.h) filter (where k.kept is null), '{}'),
-			coalesce(array_agg(k.gen order by k.h) filter (where k.kept is null), '{}')
+			coalesce(array_agg(k.gen order by k.h) filter (where k.kept is null), '{}'),
+			(select gen from sg)
 		from k`, owner.id, typeID, a, e, key.rule, key.pos).Scan(&out.closed, &n, &sum, &lo, &hi, &first, &firstAt, &last, &lastAt,
-		&covered, &rows, &out.hours, &out.gens)
+		&covered, &rows, &out.hours, &out.gens, &out.series)
 	if err != nil {
 		return out, err
 	}
@@ -246,16 +282,17 @@ func metricCached(ctx context.Context, tx pgx.Tx, key foldCacheKey, owner calcOw
 		now, err := combinableParts(ctx, tx, `with u as (select * from unnest($5::timestamptz[], $6::bigint[]) as u(h, gen)),
 				x as (select u.h, u.gen, f.* from u cross join lateral (`+
 			combinableFoldSQLOver(plan.days, "u.h", "u.h + interval '1 hour'", "$4")+`) as f(`+foldHourColumns+`)),
-				ins as (insert into calc_fold_hour (rule_id, position, `+owner.col()+`, hour, gen, `+foldHourColumns+`)
-					select $7::uuid, $8, $1::uuid, x.h, x.gen, `+foldHourColumns+` from x order by x.h
-					on conflict (rule_id, position, owner_id, hour) do update set gen = excluded.gen, n = excluded.n, sm = excluded.sm,
+				ins as (insert into calc_fold_hour (rule_id, position, `+owner.col()+`, hour, hour_gen, series_gen, `+foldHourColumns+`)
+					select $7::uuid, $8, $1::uuid, x.h, x.gen, $9, `+foldHourColumns+` from x order by x.h
+					on conflict (rule_id, position, owner_id, hour) do update set hour_gen = excluded.hour_gen,
+						series_gen = excluded.series_gen, n = excluded.n, sm = excluded.sm,
 						mn = excluded.mn, mx = excluded.mx, fv = excluded.fv, first_at = excluded.first_at, lv = excluded.lv,
 						last_at = excluded.last_at, covered_from = excluded.covered_from, rows_read = excluded.rows_read)
 			select coalesce(sum(x.n), 0)::bigint, sum(x.sm), min(x.mn), max(x.mx),
 				(array_agg(x.fv order by x.first_at) filter (where x.n > 0))[1], min(x.first_at),
 				(array_agg(x.lv order by x.last_at desc) filter (where x.n > 0))[1], max(x.last_at), min(x.covered_from),
 				coalesce(sum(x.rows_read), 0)::bigint
-			from x`, owner.id, in.KeyID, in.Instance, plan.trendDays, kept.hours, kept.gens, key.rule, key.pos)
+			from x`, owner.id, in.KeyID, in.Instance, plan.trendDays, kept.hours, kept.gens, key.rule, key.pos, kept.series)
 		if err != nil {
 			return wrap(err)
 		}
@@ -271,12 +308,24 @@ func metricCached(ctx context.Context, tx pgx.Tx, key foldCacheKey, owner calcOw
 	return parts.result(in, f)
 }
 
+// foldGenHold is how long a fold generation is kept at least: far longer
+// than a fold's transaction (a calc pass runs under ten seconds), so a fold
+// that read the generations before this one committed has committed its kept
+// rows before the prune asks whether any needs it.
+const foldGenHold = time.Hour
+
 // PruneCalcFoldHours deletes up to limit kept fold hours before before (past
-// every fold's reach: the retention pass's longest window), and then the
-// fold generations dirtied before it, and returns how many rows it deleted.
-// The hours go first: a generation is pruned only once every partial kept
-// before it was dirtied (an hour before its dirtied_at) is gone, so no
-// partial outlives the generation that outdated it.
+// every fold's reach: the retention pass's longest window), then up to the
+// rest of limit fold generations no kept hour needs, and returns how many
+// rows it deleted. A generation is needed while a kept hour of its owner's
+// key could have been kept before it: any kept row of that owner, key and
+// hour (any hour, for a series-gone generation), whatever generation it
+// holds. Deleting one a kept row matched would only fold the hour again;
+// deleting one a kept row predated would leave that row current without the
+// change, so a generation goes only once no kept row of its hour is left
+// (the span moved past it, or the window shrank) and foldGenHold has passed.
+// The generations are so bounded by the kept hours, which are bounded by
+// the windows.
 func (p *PG) PruneCalcFoldHours(ctx context.Context, before time.Time, limit int) (int64, error) {
 	if limit <= 0 {
 		return 0, fmt.Errorf("storage: prune calc fold hours: limit %d, want at least 1", limit)
@@ -289,8 +338,12 @@ func (p *PG) PruneCalcFoldHours(ctx context.Context, before time.Time, limit int
 	n := tag.RowsAffected()
 	if left := int64(limit) - n; left > 0 {
 		gens, err := p.pool.Exec(ctx, `delete from calc_fold_dirty where ctid = any(array(
-			select ctid from calc_fold_dirty where dirtied_at < $1
-				and not exists (select 1 from calc_fold_hour where hour < $1 limit 1) limit $2))`, before, left)
+			select d.ctid from calc_fold_dirty d
+			where d.dirtied_at < now() - make_interval(secs => $2)
+				and (select 1 from calc_fold_hour k join calc_rule_input i on i.rule_id = k.rule_id and i.position = k.position
+					where k.owner_id = d.owner_id and i.metric_type_id = d.type_id and (d.hour = '-infinity' or k.hour = d.hour)
+					limit 1) is null
+			limit $1))`, left, foldGenHold.Seconds())
 		if err != nil {
 			return n, fmt.Errorf("storage: prune calc fold generations: %w", err)
 		}

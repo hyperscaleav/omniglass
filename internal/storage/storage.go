@@ -19,6 +19,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/egress"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -1454,6 +1455,9 @@ type PG struct {
 	// calcHook is a test seam on the calc drain (calc_export_test.go);
 	// nil in production.
 	calcHook func(stage string) error
+	// foldMarkRetry is when the folds' marks may next try to move after a
+	// move failed (UnixNano; zero for now), #3103's backoff.
+	foldMarkRetry atomic.Int64
 	// strippedEmits remembers each (task, key) emit the worklist dropped for
 	// the writer ruling, so the drop is logged once, not on every pull.
 	strippedEmits sync.Map

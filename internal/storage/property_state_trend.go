@@ -478,7 +478,8 @@ type PropertyStateHeld struct {
 	Held          map[string]time.Duration
 	From, Through time.Time
 	CoveredFrom   time.Time
-	// Rows is how many rollup rows the read folded (#3103's cost figure).
+	// Rows is how many rollup rows the read took (#3103's cost figure): the
+	// span's and the one carried in.
 	Rows int64
 }
 
@@ -564,8 +565,9 @@ func propertyStateHeld(ctx context.Context, q querier, ownerKind, ownerID, prope
 		select case when (select c.value from series c where c.held_at_end and c.hour = (select max(hour) from series where hour < $4)) is not null
 			then $4::timestamptz
 			else (select f.hour + interval '1 hour' - sum(f.seconds)::float8 * interval '1 second' from series f
-				where f.hour = (select min(hour) from series where hour >= $4 and hour < $5) group by f.hour) end`,
-		ownerID, propertyTypeID, instance, from, through).Scan(&covered); err != nil {
+				where f.hour = (select min(hour) from series where hour >= $4 and hour < $5) group by f.hour) end,
+			(select count(*) from series)`,
+		ownerID, propertyTypeID, instance, from, through).Scan(&covered, &out.Rows); err != nil {
 		return out, fmt.Errorf("storage: read property states: %w", err)
 	}
 	if covered != nil {

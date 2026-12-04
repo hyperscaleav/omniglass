@@ -4819,7 +4819,7 @@
       "pk": true
      },
      {
-      "name": "gen",
+      "name": "hour_gen",
       "type": "bigint",
       "nullable": false
      },
@@ -4872,6 +4872,12 @@
       "name": "covered_from",
       "type": "timestamp with time zone",
       "nullable": true
+     },
+     {
+      "name": "series_gen",
+      "type": "bigint",
+      "nullable": false,
+      "default": "0"
      }
     ],
     "checks": [

@@ -202,15 +202,21 @@ edge hour, not every trend row and a day of raw samples each minute
 whatever the window, so a window that slides or changes reuses the hours it still covers. Two marks on
 `metric_trend_mark` guard it the way the trend's own do: a sample dated before
 `fold_announced_through` writes a new generation for its owner's key at its hour (`calc_fold_dirty`, in
-the insert statement, read under the same lock and from the same row as the trend's mark, so an on-time
-sample costs nothing more), and a fold keeps only hours before `fold_closed_through`, which the calc
-tick moves once an hour after draining the inserts that read the old mark. A fold reads the
-generations before any hour's data and keeps each partial with the generation it read, so a kept hour a
-late sample changed folds again on the next computation; a metric series deleted whole writes a
-generation for every hour. A computation drops its rows outside its span's whole hours, so a
-(rule, input, owner) keeps at most one row per hour of its window (744 a month, 8,784 a year); the rows
-go with the rule's inputs and the owner, and the retention pass drops hours past every window and then
-the generations dirtied before them.
+the insert statement), and a fold keeps only hours before `fold_closed_through`. The calc tick moves both
+once an hour, five minutes after the hour ends, draining the inserts that read the old mark in
+between; a failed drain is retried a minute later, not every tick. The insert reads the folds' mark
+under the same lock and from the same row as the trend's, so a sample landing within five minutes of
+its hour's end reads one row as it always did and writes nothing; a sample later than that writes one
+generation row per owner, key and hour its statement carries, whether or not a fold reads the key. A
+fold reads the generations before any hour's data and keeps each partial with the two it read (the
+hour's, and the key's series-gone generation, compared apart), so a kept hour a late sample changed
+folds again on the next computation. A metric series deleted whole writes a series-gone generation, and
+the trend compaction writes a generation for every dirty hour it takes, recomputed or dropped past raw
+retention, since the folds read that hour from its trend from then on. A computation drops its rows
+outside its span's whole hours, so a (rule, input, owner) keeps at most one row per hour of its window
+(744 a month, 8,784 a year); the rows go with the rule's inputs and the owner, and the retention pass
+drops hours past every window. A generation goes once no kept row of its owner, key and hour is left
+and it is an hour old, so the generations stay bounded by the kept hours.
 
 **Lossless blocks.** Each closed day of a series also folds into `metric_block`: one row per span,
 the samples' millisecond offsets and values in two arrays, every sample exact, about 7 to 9 bytes a
