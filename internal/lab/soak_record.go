@@ -10,7 +10,7 @@ import (
 )
 
 // SoakRecordDir is where a release's soak records are committed, one file per
-// build, as the build log keeps one file per entry. A release's notes link the
+// build, as the decision log keeps one file per entry. A release's notes link the
 // record of the soak the build passed.
 const SoakRecordDir = "docs/src/content/soak-records"
 

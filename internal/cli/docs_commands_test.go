@@ -175,9 +175,8 @@ func TestCheckInvocationRejectsDoubledSegments(t *testing.T) {
 // one surface a regeneration does not fix.
 //
 // The walk spans every hand-written section tree (#449, #2200):
-// commands are taught outside one section too. Three files are excluded as
-// historical records (the decision log, the build log, and the status page's
-// legend quoting them): a command named there was true at the time, and
+// commands are taught outside one section too. The decision log is excluded as
+// a historical record: a command named there was true at the time, and
 // rewriting them to match today would falsify the record. The generated CLI
 // reference is excluded because it cannot drift.
 var docsCommandExcluded = map[string]bool{
