@@ -434,7 +434,7 @@ newest first, over the last 24 hours (capped at 200): discrete things that *happ
 `call-started`) that a component published natively, its driver mapped from what it read, or a rule
 derived, each row showing its **time**, the **event type** it is typed by, the **message**, and any
 structured **attributes**. Below it, the **Logs** panel shows the component's raw **log lines** (the
-ingest lane, [ADR-0066](/architecture/decisions/#adr-0066-logs-are-a-raw-ingest-lane-not-events)):
+ingest lane, [ADR-0066](/architecture/decisions/adr-0066/)):
 untyped text a rule may later derive events from, what its driver read as a log line and what its
 listeners left unclaimed ([an emit lands on any lane](/architecture/collection/#an-emit-lands-on-any-lane)),
 each row showing its **time**, a **severity** badge (one of RFC 5424's eight levels), the **source**

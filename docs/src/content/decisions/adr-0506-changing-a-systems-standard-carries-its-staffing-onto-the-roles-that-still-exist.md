@@ -40,7 +40,7 @@ refs: [506, 504, 503]
      update, and a staffing write takes the label lock after this one, so a row lock closed a cycle
      with every cascade (the adversarial review measured it deadlocking two rounds in three). A role
      withdrawal and a standard's delete take the role-name lock a standard change takes
-     ([ADR-0503](#adr-0503-a-role-name-addresses-one-role-per-system)), so neither interleaves with
+     ([ADR-0503](/architecture/decisions/adr-0503/)), so neither interleaves with
      a carry, and the delete also holds the standard's own row across its in-use count, which a
      system created onto the standard waits on through its foreign key. A withdrawal waits for the
      carry; a delete either sees the system that moved or was created onto the standard and
@@ -60,5 +60,5 @@ refs: [506, 504, 503]
   while moving back silently reactivated the staffing without re-running the guard. The issue
   argued against matching by name because it restaffs on a collision
   ([#503](https://github.com/hyperscaleav/omniglass/issues/503)); that objection is closed by
-  [ADR-0503](#adr-0503-a-role-name-addresses-one-role-per-system), under which a name means one role
+  [ADR-0503](/architecture/decisions/adr-0503/), under which a name means one role
   per system, and by running the guard again on every move.

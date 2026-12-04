@@ -83,7 +83,7 @@ touches neither and states its one-line justification in the PR body.
 ## Pages describe what is built
 
 A page states what Omniglass does today, in the present tense
-([ADR-3115](https://docs.omniglass.hyperscaleav.com/architecture/decisions/#adr-3115-the-docs-describe-only-what-is-built)). A plan is not
+([ADR-3115](https://docs.omniglass.hyperscaleav.com/architecture/decisions/adr-3115/)). A plan is not
 written into a page, not even marked off as future: it lives in its GitHub epic or issue, and the
 [roadmap](https://docs.omniglass.hyperscaleav.com/architecture/roadmap/) indexes the epics. The docs lint suite fails a page that carries a
 status badge or a `:::design` fence, the two devices the site used to keep target design beside
@@ -109,13 +109,13 @@ page.
 ### The decision log is one file per entry
 
 Many PRs add an ADR, so while the decision log was one page that every PR appended to, any two open PRs
-conflicted at the same line. The [decision log](https://docs.omniglass.hyperscaleav.com/architecture/decisions/) is instead a **fragment
-directory**: each entry is its own file, the page holds none, and the docs build splices the entries into
-the page where a directive sits (`::decision-index`, `::decision-log`), rendered by
-`docs/src/plugins/fragments.mjs`. Two PRs adding decisions add two files.
+conflicted at the same line. Each decision is instead **its own file and its own page**: the file
+`docs/src/content/decisions/adr-NNNN-<slug>.md` renders at `/architecture/decisions/adr-NNNN/`, and the
+[decision log](https://docs.omniglass.hyperscaleav.com/architecture/decisions/) page is the index, its table generated from the files
+(`docs/src/lib/decisions.mjs`). Two PRs adding decisions add two files.
 
 - **A decision** is `docs/src/content/decisions/adr-NNNN-<slug>.md`, its frontmatter the index row (title,
-  date, status, summary, and `refs`) and its body the entry; the index table is generated from the files.
+  date, status, summary, and `refs`) and its body the page.
   The `/record-decision` skill is the procedure. **An ADR's number is the number of the issue it was
   decided under** (`refs` names it): a decision made on issue #NNNN is ADR-NNNN, and a second one on the
   same issue ADR-NNNN.2. Issue numbers never collide, so two PRs recording decisions at once never compete
@@ -125,18 +125,20 @@ the page where a directive sits (`::decision-index`, `::decision-log`), rendered
   in the tree), which renames its file and rewrites every reference across the docs, code comments, and
   skills.
 
-**Cite an ADR by the slug of its current title.** An ADR's heading id on the decision log is
-github-slugger's slug of its `title:`, so a link is `/architecture/decisions/#adr-NNNN-<title-slug>` (or
-`#adr-NNNN-...` from inside the log). Reword a title and every link that spelled the old one silently lands
-at the top of the page, so the docs build checks it: `docs/scripts/check-decision-anchors.mjs` runs after
-`astro build` and fails on any link into the log whose fragment is not a heading id on the built page.
-When you retitle an ADR, the build names the links to fix.
+**Cite an ADR by its number.** A link to an ADR is its page, `/architecture/decisions/adr-NNNN/`, and a
+suffixed ADR-NNNN.2 is `/architecture/decisions/adr-NNNN-2/`. The number never changes when a title is
+reworded, so a link never goes stale. The docs build checks every one anyway:
+`docs/scripts/check-decision-links.mjs` runs after `astro build` and fails on a decision file with no
+built page, an index missing a decision, and any link into the log that lands on no built page,
+including an anchor of the old one-page log (`#adr-NNNN-<slug>`). The index page still sends such an
+anchor, arriving from outside, on to the ADR's page.
 
 The frontmatter is a small line grammar (a double-quoted or single-quoted string, a list of integers like
 `[1234]`, or a bare word), read identically by the docs build and by `internal/docslint`, which checks every
-entry's shape and fails an entry written into a log page instead of its own file. An entry body carries
-no headings of its own and no directive lines (`::screenshot`) outside a code fence: a
-directive resolves against the page's frontmatter, and an entry has none. The adversarial-review
+decision's shape and fails an index row or an entry written into the log page instead of its own file. A
+decision's body carries no headings of its own (its page is titled by the frontmatter) and no directive
+lines (`::screenshot`) outside a code fence: a directive resolves against a docs page's frontmatter, and a
+decision has none. The adversarial-review
 anti-pattern catalog follows the same pattern, one file per entry under the skill's `references/anti-patterns/`.
 
 ## Screenshots are generated, not pasted

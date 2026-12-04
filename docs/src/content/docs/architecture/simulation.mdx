@@ -163,23 +163,23 @@ and fan, and the driver reads them, while its HTTP API is its control face.
 
 The catalog holds components and nothing above them: no room archetype and no fleet layout, since a
 simulated system is built to the platform's own standards ([fleets](#fleets),
-[ADR-0914](/architecture/decisions/#adr-0914-the-simulator-catalog-carries-no-fleet-or-room-archetype-vocabulary)).
+[ADR-0914](/architecture/decisions/adr-0914/)).
 It names only fictional vendors, as the boot seed does, and a test refuses a real company's name.
 
 ### How the catalog came to be Go
 
 The simulator began as YAML component profiles and response templates, and moved to Go families one wire API
-at a time (#2826, [ADR-2829](/architecture/decisions/#adr-2829-a-simulated-device-is-a-definition-that-a-yaml-profile-or-a-go-family-satisfies)).
+at a time (#2826, [ADR-2829](/architecture/decisions/adr-2829/)).
 **Parity with the profile was proven, then the proof was retired.** Before each profile was deleted a recorder
 played one script against it (every route valid and refused, SNMP gets and walks, the drift its seeded source
 draws, a pinned room day with and without a calendar, each line protocol's conversation and every event and post)
 and the family was held to the transcript: status, headers, bytes and state of every answer, SNMP types and values,
 and every behavior's sequence. The families kept the profile's wire byte for byte and corrected only its accidents,
 each correction an ADR
-([ADR-2832](/architecture/decisions/#adr-2832-a-go-family-keeps-its-profiles-wire-byte-for-byte-and-corrects-only-the-profiles-accidents),
-[ADR-2834](/architecture/decisions/#adr-2834-a-go-family-reports-its-profiles-named-events-on-the-live-feed-and-corrects-only-the-profiles-malformed-words),
-[ADR-2835](/architecture/decisions/#adr-2835-a-mixer-channel-the-profile-addressed-by-accident-is-refused),
-[ADR-2836](/architecture/decisions/#adr-2836-the-census-the-pdu-and-the-cloud-services-are-families-of-one-named-for-their-product-and-the-profiles-template-accidents-are-refused-plainly)).
+([ADR-2832](/architecture/decisions/adr-2832/),
+[ADR-2834](/architecture/decisions/adr-2834/),
+[ADR-2835](/architecture/decisions/adr-2835/),
+[ADR-2836](/architecture/decisions/adr-2836/)).
 When the last profile went (#2837) the YAML store, its schema, the loader, the surface fragments and every
 response and behavior template went with it, and a guard test fails the build if one comes back. The recorded
 goldens, the recorder and the parity hooks (`Frozen`, `Quirk`, `Diverges`) went too: with no YAML left to compare
@@ -219,7 +219,7 @@ it: the dev fleet's rooms, people and faults moved onto the world (ADR-2863) and
 were removed (#2935).
 
 The lab runs one world
-([ADR-2863](/architecture/decisions/#adr-2863-one-simulated-world-the-scale-plan-seeds-every-lab-the-dev-fleets-lessons-join-corporate-as-the-training-scene)):
+([ADR-2863](/architecture/decisions/adr-2863/)):
 `omniglass lab run` seeds the corporate scenario at 20 systems with the **training scene** layered
 on, content declared by room role ([scenes](/developer/lab-scale/#scenes-the-training-scene)) that carries
 the dev fleet's planted faults, its every-method room, its device faults and its people, and the
@@ -305,7 +305,7 @@ gated collector from a retrying one.
 ## Beside an outpost
 
 The simulator runs beside an outpost and holds that outpost's credential
-([ADR-0142](/architecture/decisions/#adr-0142-the-simulator-is-a-run-mode-beside-its-node-holding-that-nodes-identity)),
+([ADR-0142](/architecture/decisions/adr-0142/)),
 so it can pull only that outpost's components, report hits only on them, and answer only the operations
 the server asks of that outpost's simulator. `omniglass sim run` reads the same `OMNIGLASS_SERVER`,
 `OMNIGLASS_OUTPOST_NAME` and `OMNIGLASS_OUTPOST_TOKEN` as `outpost run`.
@@ -378,7 +378,7 @@ continuously (`internal/closedloop`), shown on
 [Platform health](/operator/platform-health/#with-a-simulator). Each read carries the simulator's
 `fleet_generation`, so a window across a change to the served fleet reads `restarted` rather than as
 loss
-([ADR-1895](/architecture/decisions/#adr-1895-a-window-across-a-change-to-the-sims-served-fleet-reads-restarted)).
+([ADR-1895](/architecture/decisions/adr-1895/)).
 
 The outpost tallies http, snmp and tcp reachability requests. Its held sessions and streams are
 not tallied, so their side of the bracket is the simulator's alone.
@@ -471,7 +471,7 @@ A simulated PDU's outlet powers the components plugged into it (#2915). Which ou
 component is the platform's own fact, a `power` [dependency](/architecture/commands/#the-hold-set-follows-dependency-edges) on the fed
 component naming the PDU and the outlet: the server's component list hands each simulated component
 the outlets its power dependencies name, so the simulator never holds a second copy of the wiring
-([ADR-2915](/architecture/decisions/#adr-2915-the-simulators-outlet-wiring-is-the-platforms-power-dependency)). In
+([ADR-2915](/architecture/decisions/adr-2915/)). In
 the lab a standard's `feeds` declare it once and the seed records the dependencies
 ([the manifest format](/developer/lab-manifest/#the-manifest-format)); an operator who adds or removes a power
 dependency in the console rewires the simulation on the next pull.
@@ -516,8 +516,8 @@ a behavior can **post a webhook**, signed as a real sender signs one (`hmac`, `t
 `none`). A webhook fault posts as a sender gone wrong: a bad signature, a stale timestamp, or one
 delivery sent twice. These are the faces the shipped drivers' event, log and webhook emits are proven
 against
-([ADR-1145](/architecture/decisions/#adr-1145-a-driver-emit-lands-on-any-of-the-four-lanes-and-a-log-lines-severity-is-rfc-5424s),
-[ADR-1024](/architecture/decisions/#adr-1024-omniglass-receives-webhooks-on-the-server-and-a-webhook-token-is-a-sealed-secret)).
+([ADR-1145](/architecture/decisions/adr-1145/),
+[ADR-1024](/architecture/decisions/adr-1024/)).
 
 ### A component talks on its own
 
@@ -526,11 +526,11 @@ engine applies them to the live state, then reports the tick's **named events** 
 component's events face, as a route does, read from the state the writes left. A tick that has no event
 this time returns none, so its own condition says when it fires; and a tick streams only what it changed, so a timer that rewrites a
 watched path with the value it already holds puts nothing on the feed
-([ADR-2754](/architecture/decisions/#adr-2754-a-behavior-tick-streams-only-what-it-changed-and-may-report-named-events)).
+([ADR-2754](/architecture/decisions/adr-2754/)).
 A tick reads the wall clock through its component's clock (`TickContext.Now`) and draws from its component's
 seeded source (`TickContext.Rand`), so a
 component keeps the same schedule on every run and a test drives a simulated day on a pinned clock
-([ADR-2754.2](/architecture/decisions/#adr-27542-a-behavior-reads-its-devices-wall-clock-and-draws-from-its-devices-source)).
+([ADR-2754.2](/architecture/decisions/adr-2754-2/)).
 No tick of a shipped family runs faster than 15 seconds: a component gets richer by reporting more
 kinds of signal, not more samples (#1360).
 
@@ -562,7 +562,7 @@ same for everything that speaks of that room: its video bar, its scheduling pane
 service and the meeting platform. The **lab calendar** (#2757) is that one thing. It is not stored
 and not shipped: it is a pure function of the scenario's knobs, a seed and a window, so every
 simulator and the server compute the same calendar without asking each other
-([ADR-2757](/architecture/decisions/#adr-2757-the-lab-calendar-is-derived-not-stored-and-a-scripted-source-feeds-it-problems)).
+([ADR-2757](/architecture/decisions/adr-2757/)).
 
 A calendar **entry** is a kind (`meeting`, or a scripted `problem`, below), a window on the
 simulator's clock, the room it is scoped to (the engine's room key: site, building, room), and a
@@ -593,7 +593,7 @@ runs and across engines:
 
 The engine holds the calendar (`Engine.SetCalendar`) and reads time only through each component's clock,
 the seam a test pins; that clock is the engine's own, real time plus an **offset** (`Engine.SetClock`,
-`sim.Clock`, [ADR-2800](/architecture/decisions/#adr-2800-the-simulated-worlds-clock-has-an-offset-and-a-route-reads-it-too)).
+`sim.Clock`, [ADR-2800](/architecture/decisions/adr-2800/)).
 A lab started with `--sim-clock-offset` (the `OMNIGLASS_SIM_CLOCK_OFFSET` variable of each simulator) runs
 the simulated world ahead of real time, so a test stands the calendar's "now" inside a chosen meeting
 and reads the room's components live. The offset moves what the world reads and writes in its own time (the
@@ -610,7 +610,7 @@ push's owner is a system, so a service resolves its owner to the room key before
 #### The room phase
 
 Every component in a room reads **one derived room state**, not timing rules worked out again in its own
-family (#2797, [ADR-2757](/architecture/decisions/#adr-2757-the-lab-calendar-is-derived-not-stored-and-a-scripted-source-feeds-it-problems)).
+family (#2797, [ADR-2757](/architecture/decisions/adr-2757/)).
 `calendar.StateAt(room, instant)` is a pure function of the calendar, so a control processor, a touch
 panel, a display, a bar and a PDU in one room cannot disagree. It gives a **phase**, one of:
 
@@ -669,7 +669,7 @@ Components that read the calendar:
     one running included) and `booking-state` for the room the world places the system in. It pushes
     for the system names the world gives it, since a grant carries only the server's ids.
   - The **scheduling service** is one account for the whole fleet, a conduit
-    ([ADR-1282](/architecture/decisions/#adr-1282-a-conduit-fans-each-identified-value-out-to-the-owner-its-binding-names-and-a-binding-costs-a-write-on-both-of-its-ends)):
+    ([ADR-1282](/architecture/decisions/adr-1282/)):
     the lab places it once, at the headquarters, covering every room the plan books. Its rooms list
     is token-paged, one record per room keyed by the room's system and listed by its `name` (the name a
     company gave the room, as a calendar lists it) with its `address` (the location) beside it, with that
@@ -707,9 +707,9 @@ Components that read the calendar:
   component in it is the source of one.
 - **The UCC platform** (#2767, #2790, #2865), the meeting platform the rooms are registered on:
   one account for the whole fleet, a conduit
-  ([ADR-1282](/architecture/decisions/#adr-1282-a-conduit-fans-each-identified-value-out-to-the-owner-its-binding-names-and-a-binding-costs-a-write-on-both-of-its-ends)),
+  ([ADR-1282](/architecture/decisions/adr-1282/)),
   answering the room and device shapes a real cloud UCC platform's API reference documents, under our
-  own names ([ADR-2865](/architecture/decisions/#adr-2865-the-ucc-platform-answers-the-real-room-and-device-shapes)).
+  own names ([ADR-2865](/architecture/decisions/adr-2865/)).
   The reference's example bodies are committed beside the family as fixtures (`sim/component/uccplatform/reference/`,
   with a README citing each doc page and the date it was read, and how to refresh them), and a shape test
   fails when the simulator answers a field the reference does not document. The lab places it once, at
@@ -751,7 +751,7 @@ Components that read the calendar:
     `room-status` and call state to the system bound to its id; the dashboard its `platform-health`, its
     first `platform-issue`, and its meeting's headcount, topic and host; the dashboard's peripherals,
     read as an identified table
-    ([ADR-2865](/architecture/decisions/#adr-2865-the-ucc-platform-answers-the-real-room-and-device-shapes)),
+    ([ADR-2865](/architecture/decisions/adr-2865/)),
     each peripheral's `peripheral-name`, `peripheral-kind` and `peripheral-connection` at its own instance
     on its room's system; the management list each managed component's platform status, model,
     manufacturer and app version to the component bound to its id. `ucc-webhook` reads a meeting post's
@@ -920,7 +920,7 @@ room's codec or bar.
 
 A webhook's URL carries a token the server mints when the endpoint is created, so no family can name
 it in advance. The simulator plays the outside service, and so holds what that service would hold
-([ADR-1370](/architecture/decisions/#adr-1370-the-simulator-plays-the-saas-so-it-holds-a-webhook-endpoints-token-and-key)):
+([ADR-1370](/architecture/decisions/adr-1370/)):
 the server's component list carries, for a simulated component with a webhook endpoint, the endpoint's
 path and signing secret, and the simulator calls the component's own subscribe route
 (`Spec.Webhook.Subscribe`) as the service's admin would. A webhook sender family also names a provision
@@ -936,7 +936,7 @@ The account-wide meeting platform is the face the
 one service speaking for every room and component on its account, polled as paged records and posting batched state on a
 behavior every 30 seconds, so an account no one drives is still heard. One of its rooms is bound to
 nothing, so its values land in the conduit's unbound inbox until an operator binds it
-([ADR-1282](/architecture/decisions/#adr-1282-a-conduit-fans-each-identified-value-out-to-the-owner-its-binding-names-and-a-binding-costs-a-write-on-both-of-its-ends)).
+([ADR-1282](/architecture/decisions/adr-1282/)).
 
 ### A pusher pushes on its own cadence
 
@@ -949,7 +949,7 @@ reads them off its own grant (`GET /auth/me`), and posts each one's batch throug
 the grant is read again on the next tick. The shipped `booking-service` family is the first pusher.
 
 A pusher is declared, not coded
-([ADR-1743](/architecture/decisions/#adr-1743-an-outside-actor-is-an-emulator-device-a-scenario-declares)).
+([ADR-1743](/architecture/decisions/adr-1743/)).
 The dev fixtures list theirs under `sim_pushers`, a scale scenario under `pushers`
 ([the manifest format](/developer/lab-manifest/#the-manifest-format)). Either way the seed grants each one's
 machine user its systems, the lab mints the token on every run, and the simulator beside the pusher's
@@ -965,7 +965,7 @@ driver attached where its credential exists, else a reachability probe. `:plan` 
 previews that add without creating anything. The simulator serves it from its next pull.
 
 A simulated system is built to a **standard**, the platform's own archetype
-([ADR-0143](/architecture/decisions/#adr-0143-a-simulated-system-is-built-to-a-standard-with-platform-minted-names)).
+([ADR-0143](/architecture/decisions/adr-0143/)).
 `GET /simulation/standards/{standard}:plan` staffs each slot with the first simulated product that
 fits, and lists any slot none fits, which is what the catalog still lacks.
 `POST /outposts/{name}/simulation/systems` creates the system, its components and endpoints and its

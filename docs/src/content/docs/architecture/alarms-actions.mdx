@@ -28,7 +28,7 @@ explicit miss, not a silent success.
 
 An alarm is raised by a caller (an operator or an API client, on a component) or by an
 [event rule](#the-event_rule). Its identity is `(component, dedup_key)`
-([ADR-0075](/architecture/decisions/#adr-0075-an-alarms-condition-identity-is-a-raiser-supplied-dedup-key)):
+([ADR-0075](/architecture/decisions/adr-0075/)):
 at most one alarm per identity is open at a time, enforced by a partial unique index, and a re-raise of
 an open alarm returns the one already open. A hand-raised alarm's key defaults to its message; a key
 beginning `rule:` is reserved for rules and refused (a 422).
@@ -43,7 +43,7 @@ images (`cleared_at`, `acknowledged_at` or `snoozed_until`) and names the alarm,
 dedup key, so the row says on its own what was done. Removing an alarm (deleting its component does
 today, and retention will, #1339) never touches `audit_log`
 ([audit](/architecture/audit/),
-[ADR-1442](/architecture/decisions/#adr-1442-an-audit-row-outlives-its-subject-both-images-and-a-string-reference)).
+[ADR-1442](/architecture/decisions/adr-1442/)).
 
 ## The alarm's timeline
 
@@ -75,7 +75,7 @@ matters it is a second verb and a second decision.
 **Resolve is deliberately absent.** It is either clear under another name, or a concept nobody has
 specified: a person "resolving" an alarm whose raised state belongs to its rule is a contradiction until
 somebody says what it means
-([ADR-0109](/architecture/decisions/#adr-0109-an-alarm-carries-an-acknowledgement-and-not-a-snooze-or-a-resolve)).
+([ADR-0109](/architecture/decisions/adr-0109/)).
 
 ## Snooze: silencing an alarm for a while
 
@@ -83,7 +83,7 @@ A **snooze** says: stop telling people about this alarm for a while (#1318). It 
 identity, `(component, dedup_key)`, not on one alarm row: by the time an operator sees a raise it has
 already been sent, so a snooze on one row could only hold back its clear. An alarm that flaps opens a new
 row on every re-raise, and one snooze covers each of them until its deadline
-([ADR-1318](/architecture/decisions/#adr-1318-a-snooze-is-a-fact-about-an-alarms-condition-its-notifications-are-written-suppressed-and-its-end-tells-people-again)).
+([ADR-1318](/architecture/decisions/adr-1318/)).
 
 How an operator snoozes, and the bounds `:snooze` takes, are on
 [alarms](/operator/alarms/#snoozing-silencing-a-noisy-alarm-for-a-while). `:snooze` and `:unsnooze` are
@@ -108,7 +108,7 @@ ended by a clear, and notifies nothing itself except at its end.
 
 An **event rule** watches one sample key on the components it selects, and **fires** when its criteria
 hold and **clears** when they stop (#819, #918;
-[ADR-0144](/architecture/decisions/#adr-0144-alarms-are-raised-by-event-rules-at-a-severity-level-from-a-ranked-registry)).
+[ADR-0144](/architecture/decisions/adr-0144/)).
 There is no separate alarm rule.
 
 ```yaml
@@ -136,7 +136,7 @@ A rule is **firing** on a component and instance while it holds a row in `event_
 or not it raises an alarm; each such stretch is one **firing**. When a rule fires it writes the firing,
 opens its alarm when it has a severity, and writes its **fire event**; when it clears it deletes the
 firing, resolves the alarm, and writes its **clear event** if it names one
-([ADR-0145](/architecture/decisions/#adr-0145-a-rule-records-its-conditions-as-typed-events-and-its-alarm-is-optional)).
+([ADR-0145](/architecture/decisions/adr-0145/)).
 Each happens once per edge, never per sample, in one transaction with the alarm transition and the health
 recompute.
 
@@ -155,7 +155,7 @@ recompute.
 `rule:<uuid>[:<instance>]`, so a per-instance input holds one alarm per instance (per endpoint for a
 probe key, whose instance is its endpoint), and one recovering clears only its own. A plain driver
 value is the component's own, at the empty instance
-([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)),
+([ADR-2877](/architecture/decisions/adr-2877/)),
 so its alarm is keyed `rule:<uuid>`. Every path that reads a rule's alarms matches on
 `raised_by_rule_id` plus that instance (#977), so an alarm a replica from before #977 keyed by the
 rule's name still counts during a rolling upgrade, and a key never matches another rule's alarm.
@@ -172,7 +172,7 @@ firing and streak gone; the rule raised it afresh on the new key at the series' 
 alarms kept their keys.
 
 **An alarm on a missing instance is held**
-([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)).
+([ADR-2877](/architecture/decisions/adr-2877/)).
 A table's rows are instances, so a rule on `port-link-state` holds one alarm per port, keyed by the
 port. An open alarm whose instance goes missing from a complete read of its table (and is live on no
 other table of the component that emits the rule's key; a row of another table that shares the name,
@@ -201,7 +201,7 @@ on the next new edge, the same manual close a Zabbix trigger allows
 ([rules](/admin/rules/#firing-and-what-a-rule-writes)).
 
 **A rule's name is renameable; everything refers to its uuid**
-([ADR-0076](/architecture/decisions/#adr-0076-a-renameable-human-typed-identifier-stays-in-the-url-and-the-write-returns-the-uuid)).
+([ADR-0076](/architecture/decisions/adr-0076/)).
 `POST /event-rules/{namespace}/{name}:rename` moves the name; alarms, firings, streaks, events and audit rows hold
 the uuid, so nothing else moves and no version bumps ([rename a rule](/admin/rules/#rename-a-rule)).
 Disabling, deleting or narrowing a rule ends its firings through the same clear path
@@ -233,7 +233,7 @@ reading or sweep, its sustain already served. The server bounds the hold by its 
 command's last delivery plus its type's `hold_seconds`, so an outpost gone silent mid-hold never holds
 an alarm past the backstop. Nothing else is held: a refusal beside the disruption (the device answered
 and refused), every other key, every other endpoint, and a clear
-([ADR-2927](/architecture/decisions/#adr-2927-a-planned-disruption-holds-the-reachability-fire-not-the-probe)).
+([ADR-2927](/architecture/decisions/adr-2927/)).
 
 Only a **material** edit (key, criteria, selector, sustains) restarts a rule's streaks. Creating,
 enabling or materially editing a rule **primes** it from each selected series' newest sample, so
@@ -263,7 +263,7 @@ re-judges each enabled rule's newest sample on every series that took one since 
 and corrects only what disagrees, each correction in its own transaction under the ingest's lock order.
 Agreement, the common case, costs no write. It finds new samples by id through each day's block range
 index, so a finished day costs a few index pages
-([ADR-1929](/architecture/decisions/#adr-1929-a-finished-day-is-summarized-and-the-reconcile-keeps-its-id-marks)).
+([ADR-1929](/architecture/decisions/adr-1929/)).
 
 ### Criteria are expressions
 
@@ -284,7 +284,7 @@ stored rule whose criteria no longer compile (a key's data type changed under th
 says so in `criteria_error`; a compile warning (`value == 21.5` on a measured number) rides in
 `criteria_warnings` and never holds it. A sample the criteria cannot read, or a run over the site's
 budget, holds the rule for that sample, logged once per rule version; the sample still lands
-([ADR-0146](/architecture/decisions/#adr-0146-expressions-run-on-pinned-expr-with-an-allowlist-and-per-site-budgets-and-rule-criteria-are-expressions)).
+([ADR-0146](/architecture/decisions/adr-0146/)).
 
 **Preview** (`POST /event-rules:preview`, gated `rule:read`, #959) judges a candidate over the last 24
 hours of its key's samples on the components the caller may read, with no sustains, and writes
@@ -334,7 +334,7 @@ unit-testable on a fixed series. The window arrives as at most 360 even buckets,
 newest four samples, so a read touches at most 1,440 rows a series. A `sample_window` its criteria never
 read, or criteria reading `window` without one, is refused at write. The reconcile pass re-judges trend
 series too, since a trend can move with no sample arriving, at most 200 a pass
-([ADR-1985](/architecture/decisions/#adr-1985-a-trend-rule-reads-its-series-window-through-list-functions)).
+([ADR-1985](/architecture/decisions/adr-1985/)).
 
 Event rules do not judge a system-owned sample, and a rule's scope is the type-and-id selector only.
 
@@ -380,7 +380,7 @@ one-line `subject` and a body `text`. The shipped types are authoritative on eve
 an operator writes their own beside them ([notifications](/admin/notifications/#4-say-what-optional))
 and renames one with `:rename`.
 
-Each rule is written in the [label rule](/architecture/decisions/#adr-2033-a-template-is-cloned-once-a-standard-is-built-to-and-the-label-string-is-a-rule) language and run by the same sandbox
+Each rule is written in the [label rule](/architecture/decisions/adr-2033/) language and run by the same sandbox
 (`internal/sandbox`): a closed grammar (`if`, comparisons and the label rule's functions; `printf`,
 `call`, `index`, `range` and variables are refused at write, a 422 naming the construct) over a closed
 map of strings, with the source, each call's arguments and each fact's length capped. The map is the
@@ -414,7 +414,7 @@ of its own ([making a target](/admin/notifications/#2-make-the-target)). The bou
 **platform secret** of type `hmac-key` (the send signs each body) or `bearer-token` (the send presents
 it). Binding one takes `secret:bind` on it, and so does moving the URL of a target that keeps one, since
 every send hands the credential to whatever the URL names
-([ADR-2047](/architecture/decisions/#adr-2047-an-agent-may-do-what-its-person-may-except-take-a-credential-out-in-plaintext)).
+([ADR-2047](/architecture/decisions/adr-2047/)).
 A bound secret cannot be deleted from under its target. `POST /notification-targets/{name}:test` sends
 one synthetic message (transition `test`, about no alarm) and records only its audit row.
 
@@ -439,7 +439,7 @@ as a webhook does ([telling people](/admin/notifications/#tell-people-a-groups-i
   component read scope admits the alarm's component. The check is set-based, so it costs the same for a
   group of two or two hundred, and it runs under the notification savepoint, so it can never fail the
   transition
-  ([ADR-1341](/architecture/decisions/#adr-1341-a-person-is-told-about-an-alarm-only-while-they-can-read-it-groups-expand-at-queue-time-scope-is-checked-there-and-again-at-delivery)).
+  ([ADR-1341](/architecture/decisions/adr-1341/)).
 
 **The inbox** is a person's own `inbox` rows, delivered by their own commit (written `sent`) with a
 `read_at`, read and marked under `/auth/me/notifications` ([your inbox](/operator/notifications/)).
@@ -525,7 +525,7 @@ sends the same bytes and a preview is what a delivery carries.
 A server tick (every 2 s) drains due rows, one per transaction under `FOR UPDATE SKIP LOCKED`, sending
 while the row is locked, so two replicas never send one twice outside the crash window between a send
 and its commit, and a restart loses nothing
-([ADR-0618](/architecture/decisions/#adr-0618-notifications-are-postgres-rows-drained-by-a-server-tick-not-cdc-to-a-jetstream-sender)).
+([ADR-0618](/architecture/decisions/adr-0618/)).
 A failed attempt waits 10 s, doubling; the 8th failure is final (about 21 minutes in all). Every attempt
 carries the same `Idempotency-Key`, the row's uuid, so a receiver drops a redelivery.
 
@@ -543,7 +543,7 @@ scoped by the alarm's component, as the alarm reads are
 Delivery is **at-least-once** with an idempotency key, the pipeline is render, sign, send, and the
 dead-letter surface is the `failed` row on the alarm's timeline with its `:retry`. All of it sits in
 Postgres, drained by a tick, rather than on a JetStream consumer fed by change-data capture: a deliberate
-divergence ([ADR-0618](/architecture/decisions/#adr-0618-notifications-are-postgres-rows-drained-by-a-server-tick-not-cdc-to-a-jetstream-sender)).
+divergence ([ADR-0618](/architecture/decisions/adr-0618/)).
 
 **Egress safety is one primitive**, `internal/egress`, the server's only outbound HTTP client, which every
 sender (a webhook, the mail relay, the heartbeat, a document fetch) consumes rather than rewrites:
@@ -580,7 +580,7 @@ alarm, and fires the action again. Two rules close it:
 1. **A rule never routes on its own consequences.** Every consequence write is labeled
    `provenance='calculated'` with its producer named (the health rollup's `property` row is
    `source_rule='health-rollup'`), and a calc rule's write never marks the rule that produced it
-   ([ADR-0069](/architecture/decisions/#adr-0069-cycle-safety-is-provenance-based-not-topology-based)).
+   ([ADR-0069](/architecture/decisions/adr-0069/)).
 2. **Operator acts do not match action rules.** An action rule fires on `raised` and `cleared` alone;
    acknowledging and snoozing queue nothing. The one exception, a snooze's end re-announcing a raised
    alarm, re-sends a transition already announced and happens once, so it cannot loop.
@@ -588,7 +588,7 @@ alarm, and fires the action again. Two rules close it:
 ## A parent's outage explains its dependents' alarms
 
 When a parent fails, Omniglass shows one outage, not a storm (#2895,
-[ADR-2895](/architecture/decisions/#adr-2895-a-parents-outage-explains-its-dependents-alarms-along-every-kind-of-dependency)).
+[ADR-2895](/architecture/decisions/adr-2895/)).
 The [dependency graph](/architecture/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits)
 is what makes it automatic: an alarm on a component whose upstream is in outage, along any kind of
 edge (`power`, `host`, `path` or `signal`) and transitively, is **consequential**, linked to its
@@ -601,7 +601,7 @@ its decoders' "no signal", though their polls are not held (a `signal` edge hold
   explains nothing. Among several at one distance the earliest outage wins. An upstream that is
   itself a consequence passes its own root on, so a core switch behind an edge switch roots
   everything under both, the way a hold names its root
-  ([ADR-1652](/architecture/decisions/#adr-1652-a-path-upstream-holds-its-dependents-on-the-node)).
+  ([ADR-1652](/architecture/decisions/adr-1652/)).
   On a `path` edge that names a port, an open alarm on the switch about that port explains the
   component plugged into it, and no other. Only a rule on the port's `link-state` speaks for a port
   (a warning on a port's error counter roots nothing), and one ships: **`port-link-down`** fires when
@@ -626,7 +626,7 @@ its decoders' "no signal", though their polls are not held (a `signal` edge hold
 - **It stays its own row.** A consequential alarm keeps its timeline, its acknowledgement and its
   health effect; nothing is lost. What changes is who is told: its notifications are written
   `suppressed` as a consequence of an upstream outage, the
-  primitive snooze built ([ADR-1318](/architecture/decisions/#adr-1318-a-snooze-is-a-fact-about-an-alarms-condition-its-notifications-are-written-suppressed-and-its-end-tells-people-again)).
+  primitive snooze built ([ADR-1318](/architecture/decisions/adr-1318/)).
   Its raise is suppressed always; its clear only when its raise was, so an alarm already announced
   before its parent went down always has its clear told. The delivery tick judges a queued raise again
   before sending, so a child raised in the same instant as its root is not paged.
@@ -652,7 +652,7 @@ its decoders' "no signal", though their polls are not held (a `signal` edge hold
 
 A planned disruption (a reboot, an outlet cycle) raises no alarm while its hold stands, the
 `port-link-down` alarm of the switch port its device is plugged into included
-([ADR-2927](/architecture/decisions/#adr-2927-a-planned-disruption-holds-the-reachability-fire-not-the-probe)),
+([ADR-2927](/architecture/decisions/adr-2927/)),
 so it never roots one: correlation is for the outages nobody planned.
 
 ## Namespacing

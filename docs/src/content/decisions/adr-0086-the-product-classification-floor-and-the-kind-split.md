@@ -22,7 +22,7 @@ summary: "Every component is required to name a product (the three seeded generi
   capability-gated staffing's resolved-capability layering: a role could not check a product's
   capabilities directly because a component might not have one. Making product required closes that
   gap at the root rather than compensating for it one layer up, and does the same for the naming
-  epic ([ADR-0085](#adr-0085-the-component_type-registry-returns-as-the-device-class-genus)): a
+  epic ([ADR-0085](/architecture/decisions/adr-0085/)): a
   generated component name needs a `component_type`, which needs a product, so "product required" is
   what makes the naming generator total rather than a fallback-to-hand-authoring special case. The
   `vm` retirement follows the same audit that found the kind default silently absorbing a mistake: a

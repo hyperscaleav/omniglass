@@ -1,12 +1,12 @@
 ---
 title: "A name is the address, a uuid is identity"
 date: 2026-07-21
-status: "Superseded in part by [ADR-0056](#adr-0056-every-foreign-key-stores-a-primary-key)"
+status: "Superseded in part by [ADR-0056](/architecture/decisions/adr-0056/)"
 summary: "A name is the address, a uuid is identity"
 ---
 
 - **Date:** 2026-07-21 | **Status:** Superseded in part by
-  [ADR-0056](#adr-0056-every-foreign-key-stores-a-primary-key). Its API half stands: a reference is
+  [ADR-0056](/architecture/decisions/adr-0056/). Its API half stands: a reference is
   addressed by name. Its schema half ("a new table references an estate entity by `name` with `on
   update cascade`") is reversed, and responses now carry the id **beside** the name rather than
   instead of it.
@@ -31,7 +31,7 @@ summary: "A name is the address, a uuid is identity"
 - **Deliberately not in scope:** `secret`, `variable`, and `tag_binding` still key their owner arcs by
   uuid in the schema, and the cascade resolvers compare those uuids directly. Converting them is a data
   migration plus a rewrite of resolution SQL reworked in
-  [ADR-0052](#adr-0052-the-cascade-resolves-through-membership-and-secrets-carry-no-system-band).
+  [ADR-0052](/architecture/decisions/adr-0052/).
   The API contradiction is what operators saw and is fixable without touching resolution. The rule binds
   new tables; the stragglers convert when something else needs to touch them.
 - **Breaking.** Response shapes change. At v0.0.0 this is the right moment, since the cost only grows.

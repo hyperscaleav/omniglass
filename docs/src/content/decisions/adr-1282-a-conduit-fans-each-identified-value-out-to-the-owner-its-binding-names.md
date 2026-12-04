@@ -19,7 +19,7 @@ refs: [1282, 456, 1024, 510, 422, 161]
      `(conduit component, match key, value)` to exactly one owner, a system or a component (a
      location or a node is refused, ADR-0422). Writing one costs `component:update` on the conduit
      and `component:update` or `system:update` on the owner, the
-     [ADR-0510](#adr-0510-a-membership-or-a-role-assignment-costs-a-write-on-both-of-its-ends) rule:
+     [ADR-0510](/architecture/decisions/adr-0510/) rule:
      an owner-side identity alone would let a principal scoped to one system declare another room's
      id and siphon a conduit it cannot read, and a conduit-side binding alone would let a principal
      scoped to the conduit write onto systems it cannot update. Moving a binding to another owner
@@ -39,14 +39,14 @@ refs: [1282, 456, 1024, 510, 422, 161]
      runs in the ingest's system mode: the binding is the fence, checked when it was written.
   6. **What a fanned sample is** (decision 4). It is observed, admitted by the Storage Gateway only
      for a `collected` key on either lane
-     ([ADR-0161](#adr-0161-every-key-has-one-writer-class-held-at-the-storage-gateway)), held to an
+     ([ADR-0161](/architecture/decisions/adr-0161/)), held to an
      owner the conduit's bindings name, and it lands once, on its owner and not also on the conduit.
      It lands at the **empty instance** and names its observer in `source` as
      `<conduit component>/<endpoint>`. Components and systems are renamed, so the
      conduit is recorded by its uuid (`source_conduit_id`, beside the name it was written
      under, the `source_rule_id` precedent) and a read renders its current name: a renamed
      conduit's history still names it. This amends
-     [ADR-0456](#adr-0456-an-instance-names-which-value-of-one-key-on-one-owner-a-row-is-and-an-owner-level-read-reduces-across-every-instance)'s
+     [ADR-0456](/architecture/decisions/adr-0456/)'s
      observer stamp: the conduit's endpoint is no endpoint of the owner (a system has none), so as
      an instance it would read as a retired observer and hide the value from the owner's own reads.
      Two conduits reporting one key on one owner stay told apart by `source`, as
@@ -59,7 +59,7 @@ refs: [1282, 456, 1024, 510, 422, 161]
      flips, and liveness reads it: a fanned value is live while the conduit's endpoint exists, its
      driver still emits the key, and the conduit's binding for the owner exists, so unbinding an
      identity retires what it last fanned out
-     ([ADR-2877](#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)).
+     ([ADR-2877](/architecture/decisions/adr-2877/)).
   7. **Unmatched values are kept** (decision 5). An identity the conduit has no binding for lands on
      no owner and is upserted into `unbound_identity` (one row per conduit, key and value: a count,
      first and last heard, the keys it carried, held by their types' uuids and read by
@@ -67,7 +67,7 @@ refs: [1282, 456, 1024, 510, 422, 161]
      evicted; aged out after seven days), read under `component:read` on the conduit. A webhook
      post's raw log line still lands on the conduit. The ingest warns once per conduit per window,
      never per sample. This amends
-     [ADR-1024](#adr-1024-omniglass-receives-webhooks-on-the-server-and-a-webhook-token-is-a-sealed-secret)
+     [ADR-1024](/architecture/decisions/adr-1024/)
      decision 7: the payload selects only among the owners bound to the token's component.
   8. **Deferred** (decision 6). The collection page's cascade-scoped index (an identity declared at a
      location or system binding every member below it) and its fallback to an observed identity

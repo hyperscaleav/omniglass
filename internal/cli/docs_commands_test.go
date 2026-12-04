@@ -175,13 +175,11 @@ func TestCheckInvocationRejectsDoubledSegments(t *testing.T) {
 // one surface a regeneration does not fix.
 //
 // The walk spans every hand-written section tree (#449, #2200):
-// commands are taught outside one section too. The decision log is excluded as
-// a historical record: a command named there was true at the time, and
-// rewriting them to match today would falsify the record. The generated CLI
-// reference is excluded because it cannot drift.
-var docsCommandExcluded = map[string]bool{
-	"decisions.md": true,
-}
+// commands are taught outside one section too. The decision log's entries are
+// outside the walk (their own files under src/content/decisions/, #3118): a
+// historical record, where a command named was true at the time, and rewriting
+// them to match today would falsify the record. The generated CLI reference is
+// outside it too, because it cannot drift.
 
 func TestDocsOnlyNameRealCommands(t *testing.T) {
 	idx := commandIndex(Root("test"))
@@ -194,9 +192,6 @@ func TestDocsOnlyNameRealCommands(t *testing.T) {
 				return err
 			}
 			if ext := filepath.Ext(path); ext != ".md" && ext != ".mdx" {
-				return nil
-			}
-			if docsCommandExcluded[filepath.Base(path)] {
 				return nil
 			}
 			b, err := os.ReadFile(path)

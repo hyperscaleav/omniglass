@@ -15,13 +15,13 @@ console reads over HTTP, live included ([below](#the-live-console)).
 
 Every control-plane subject is `og.v1.<verb>.<outpost>`, the outpost's name the last token and
 exactly one token
-([ADR-0081](/architecture/decisions/#adr-0081-the-control-plane-wire-is-one-subject-grammar-node-anchored-and-batch-granular)).
+([ADR-0081](/architecture/decisions/adr-0081/)).
 That lets the server subscribe one wildcard per verb (`og.v1.worklist.*`) and lets an outpost's
 credential be an explicit allow-list of its own subjects (`outpostPermissions` in `internal/bus`):
 
 | Verb | Direction | What it carries |
 | --- | --- | --- |
-| `worklist` | outpost asks, server answers | the outpost's whole worklist, gzipped past 64 KB ([outposts](/architecture/outposts/)); an endpoint-by-endpoint sync against a manifest is the planned design ([ADR-1586](/architecture/decisions/#adr-1586-a-node-syncs-its-worklist-endpoint-by-endpoint-against-a-manifest), #2606) |
+| `worklist` | outpost asks, server answers | the outpost's whole worklist, gzipped past 64 KB ([outposts](/architecture/outposts/)); an endpoint-by-endpoint sync against a manifest is the planned design ([ADR-1586](/architecture/decisions/adr-1586/), #2606) |
 | `worklist-changed` | server to outpost | an empty nudge to pull now, sent when a commit changes the outpost's worklist ([outposts](/architecture/outposts/#the-change-nudge)) |
 | `heartbeat` | outpost to server | the outpost's check-in |
 | `telemetry` | outpost to stream | each tick's `TelemetryBatch` |
@@ -59,10 +59,10 @@ semantics (how a sample is landed is [metrics and properties](/architecture/prop
 - **A webhook**: `POST /webhooks/{token}`, whose token names one endpoint, is authenticated by its
   driver's scheme and mapped by its listeners, then published on the push lane with the endpoint's
   component as owner
-  ([ADR-1024](/architecture/decisions/#adr-1024-omniglass-receives-webhooks-on-the-server-and-a-webhook-token-is-a-sealed-secret)).
+  ([ADR-1024](/architecture/decisions/adr-1024/)).
 
 Raw log lines ride any of the three in the same batch and land on their own untyped lane
-([ADR-0066](/architecture/decisions/#adr-0066-logs-are-a-raw-ingest-lane-not-events)).
+([ADR-0066](/architecture/decisions/adr-0066/)).
 
 ## Streams and consumers
 
@@ -73,7 +73,7 @@ disk holds only the backlog.
 The stream files each outpost's batches under a partition of its name (FNV-1a modulo the lane count),
 and each partition has a durable consumer of its own, `og-telemetry-worker-<p>`, holding one batch in
 flight; `og-telemetry-worker` takes the push lane
-([ADR-1896](/architecture/decisions/#adr-1896-ingest-lands-on-a-lane-per-partition-of-the-nodes-name-in-order-per-node)).
+([ADR-1896](/architecture/decisions/adr-1896/)).
 So one outpost's batches land in order, and different outposts' batches land side by side in no fixed
 order. Order matters for a property series, whose transition guard compares each value with the
 series' latest; a metric or an event lands by its own `ts`, stamped at the edge, in any order. The lane
@@ -87,8 +87,8 @@ splits the deliveries ([scaling](/architecture/scaling/)).
 ### Delivery: a batch lands once
 
 Exactly-once outcomes come from three parts together
-([ADR-0453](/architecture/decisions/#adr-0453-telemetry-is-published-through-jetstream-with-an-ack-a-minted-nats-msg-id-and-a-bounded-spool),
-[ADR-0311](/architecture/decisions/#adr-0311-a-telemetry-batch-lands-once-in-one-transaction-under-its-receipt)):
+([ADR-0453](/architecture/decisions/adr-0453/),
+[ADR-0311](/architecture/decisions/adr-0311/)):
 
 - **The publish waits for the stream's ack.** A publisher lets go of a batch only once the stream
   acks it. The push route answers `202` after the ack and `503` after three attempts; an outpost holds
@@ -120,7 +120,7 @@ A batch landing once does not say every item in it reached the store. The **loss
 reads the same for every telemetry kind (metric, property, event, log) at every hop:
 `loss = (in - out) / in`. Healthy is exactly 0, so reading it needs no knowledge of a kind's
 internals. A kind with nothing in has no ratio, never a 0
-([ADR-1641](/architecture/decisions/#adr-1641-every-telemetry-item-is-accounted-on-its-batchs-receipt-and-read-as-a-loss-ratio)).
+([ADR-1641](/architecture/decisions/adr-1641/)).
 
 The hops, in the order an item crosses them:
 
@@ -131,7 +131,7 @@ The hops, in the order an item crosses them:
 3. **Ingest**: each item a landed batch carried takes exactly one outcome.
 4. **Sim** (lab only, counted in requests per protocol): what the simulated endpoints settled
    against what the outpost sent
-   ([ADR-1694](/architecture/decisions/#adr-1694-the-sim-hop-is-read-per-protocol-in-requests-from-the-closed-loop)).
+   ([ADR-1694](/architecture/decisions/adr-1694/)).
 
 End to end composes as `1 - prod(1 - loss)` over the hops a kind crosses.
 
@@ -142,7 +142,7 @@ boot minted before it. A retry resends the same bytes, so a missing batch leaves
 size the neighbors' offsets give, whatever order they arrived in. The spool names its own losses on
 the ledger too: the runs of seqs it dropped, each with its cause (`spool-overflow`, `spool-expired`,
 `bus-refused`, `self-log-overflow`, `encode-failed`), carried until a later batch is acked
-([ADR-1692](/architecture/decisions/#adr-1692-the-node-hop-reads-its-losses-from-runs-the-next-batches-carry)).
+([ADR-1692](/architecture/decisions/adr-1692/)).
 A hole the outpost does not account for was shipped and never landed, and reads at ingest as
 `missing`.
 
@@ -164,16 +164,16 @@ counted as `deduplicated` beside the ratio, never inside it, so a retry storm ca
 
 A batch given up whole still records a **Term receipt** carrying its ledger and every item under the
 cause, so the loss says why; a later copy that lands replaces it
-([ADR-1691](/architecture/decisions/#adr-1691-a-batch-the-server-terms-whole-reads-under-its-own-cause-on-a-term-receipt)).
+([ADR-1691](/architecture/decisions/adr-1691/)).
 An undecodable batch has no ledger to read, so its items stay `missing`.
 
 **The push lane keeps its own ledger.** The server stamps each pushed batch as it publishes (one
 `boot` per server process), and the read gives the push lane rows of its own
-([ADR-1696](/architecture/decisions/#adr-1696-the-push-lanes-batches-carry-a-ledger-minted-by-the-server-and-read-as-their-own-ingest-row)).
+([ADR-1696](/architecture/decisions/adr-1696/)).
 Pushes publish one at a time, so a push waits for its turn, and one that waits past 5 seconds is
 refused with `503` before anything is minted. That is the push lane's **publish** row, counted in
 pushes rather than items
-([ADR-1746](/architecture/decisions/#adr-1746-a-push-refused-at-the-publish-turn-is-read-as-a-publish-row-counted-in-pushes)).
+([ADR-1746](/architecture/decisions/adr-1746/)).
 
 A window counts the receipts minted in it, a gap belongs to the receipt below it (so adjacent windows
 sum), and a boot whose gaps could still fill reads **unsettled**, with no ratio.
@@ -213,7 +213,7 @@ tasks and land it; the landing transaction evaluates the event rules that read t
 marks pending the calc rules it feeds. Everything downstream of the store runs on the server's ticks
 ([workers](/architecture/workers/)). One stream's ingest lanes do admission and persistence inline,
 and the record lane's work runs on ticks over Postgres rows
-([ADR-0618](/architecture/decisions/#adr-0618-notifications-are-postgres-rows-drained-by-a-server-tick-not-cdc-to-a-jetstream-sender)).
+([ADR-0618](/architecture/decisions/adr-0618/)).
 
 ## Measuring the pipeline
 
@@ -228,7 +228,7 @@ failure count sits beside its attempts, so a loss reads as a ratio where 0 is he
   few seconds. The seeded `ingest-lag-high` rule opens a warning alarm when `ingest-lag-max` holds
   over 30 s for 2 minutes. Lag subtracts two clocks, so an outpost clock ahead of the server's reads
   short, even negative; a negative lag is kept as the evidence of skew
-  ([ADR-1628](/architecture/decisions/#adr-1628-ingest-lag-is-the-commit-time-minus-the-sample-ts-read-on-the-server)).
+  ([ADR-1628](/architecture/decisions/adr-1628/)).
 - **`ingest-batch-count`, `ingest-sample-count`**: the batches committed and the samples they
   landed. A redelivery its receipt held to a no-op adds nothing.
 - **`delivery-in-count`, `delivery-out-count`, `delivery-loss-ratio`**, per item kind: the ingest
@@ -265,12 +265,12 @@ of its own. `GET /views:watch` is one Server-Sent Events stream per tab that car
 new rows from the ingest landing point, each binding resuming from the cursor its `POST /views:run`
 history was read at, with no gap and no duplicate at the seam. It is gated and scoped as the history
 read is, and bounded in lifetime so its scope never goes stale
-([ADR-1830](/architecture/decisions/#adr-1830-a-view-binding-reads-its-history-and-follows-the-tail-from-the-same-cursor),
+([ADR-1830](/architecture/decisions/adr-1830/),
 [views](/architecture/views/)). Beside the rows it names the topics a write moved (a component or a
 system whose health recomputed, which an alarm's raise or clear, a slot or a member change makes), as
 `changed` notices published after the write commits, so the console refetches a record's read only
 when it changed
-([ADR-2731](/architecture/decisions/#adr-2731-the-console-follows-state-over-its-one-live-stream-and-polling-is-guarded-out)).
+([ADR-2731](/architecture/decisions/adr-2731/)).
 
 The tail carries what the ingest lanes land and the entity changes a health recompute names. Rows a
 calc or event rule derives, and a change to a scoped collection (a list page's), are not on it.

@@ -29,14 +29,14 @@ so a client can discover the contract of the version it is talking to.
 ## Shape: resources and `:verb` methods
 
 Paths are derivable, not special-cased
-([ADR-0060](/architecture/decisions/#adr-0060-a-resource-is-one-kebab-case-noun-nesting-means-ownership)):
+([ADR-0060](/architecture/decisions/adr-0060/)):
 
 - **A resource is one plural kebab-case noun**, and nesting means ownership: `/components/{name}/alarms`
   are a component's alarms. Each catalog is its own collection (`/metric-types`, `/event-types`).
 - **Standard methods** are `POST` to create, `GET` to read, `PATCH` to update part of a row, `DELETE`
   to remove. There is no upsert.
 - **Removal has one verb per kind**
-  ([ADR-2916](/architecture/decisions/#adr-2916-one-removal-vocabulary-delete-soft-or-hard-undelete-and-purge-declared-on-every-route)).
+  ([ADR-2916](/architecture/decisions/adr-2916/)).
   `DELETE` is soft where the row is kept (an alarm clear, an instance end, a property clear's
   tombstone, a user's archive) and hard where it is not; `:undelete` brings a soft-deleted resource
   back; `:purge` removes one permanently, and exists only beside a soft `DELETE`. A custom verb never
@@ -54,11 +54,11 @@ Paths are derivable, not special-cased
 - **A rename and a move are their own verbs**, never `PATCH` fields. `:rename` breaks every reference
   someone stored outside Omniglass, and `:move` changes what scope a row falls under, so each is an act
   a grant can withhold on its own
-  ([ADR-0088](/architecture/decisions/#adr-0088-a-placement-change-is-an-authorization-act-so-a-move-is-its-own-verb)).
+  ([ADR-0088](/architecture/decisions/adr-0088/)).
   A component's, system's, location's or user group's `:rename` takes `validate_only`, as the batch
   creates do: it runs every check the rename runs and writes nothing, so a form checks a typed name in
   the rename's own permission and scopes. The collection's `:checkName` serves a create form only
-  ([ADR-3008](/architecture/decisions/#adr-3008-a-checkname-advisory-resolves-its-reference-within-read)).
+  ([ADR-3008](/architecture/decisions/adr-3008/)).
 - **`/auth/me` is the self-service family**: it resolves its target from the session, never a path
   id, so it needs no permission beyond being signed in. Its admin counterparts on `/users/{id}` do.
 
@@ -67,10 +67,10 @@ Paths are derivable, not special-cased
 A row with a name carries two handles: a uuid `id`, which every foreign key stores, and a renameable
 `name`, which an operator reads and types. A create takes the name, the database mints the uuid, and
 every write returns it, so a client that must never drift stores the uuid
-([ADR-0076](/architecture/decisions/#adr-0076-a-renameable-human-typed-identifier-stays-in-the-url-and-the-write-returns-the-uuid)).
+([ADR-0076](/architecture/decisions/adr-0076/)).
 
 Wherever a uuid is accepted, so is the name
-([ADR-1133](/architecture/decisions/#adr-1133-every-operator-resource-answers-to-its-name-and-an-endpoint-is-its-component-and-its-name)):
+([ADR-1133](/architecture/decisions/adr-1133/)):
 
 | Resource | Accepts beside the uuid | Example |
 |---|---|---|
@@ -83,7 +83,7 @@ Wherever a uuid is accepted, so is the name
 
 The slash in an endpoint, secret or variable reference is one path segment, so a URL percent-encodes
 it; the generated CLI does that for you. A dotted address is a positional lookup resolved by structure
-([ADR-0089](/architecture/decisions/#adr-0089-a-uuid-is-the-address-a-dotted-path-is-a-positional-lookup)).
+([ADR-0089](/architecture/decisions/adr-0089/)).
 
 **Scope decides before ambiguity does.** A name is matched only against the rows the caller may read,
 so a row out of scope never makes an in-scope name ambiguous, and an absent row and a hidden one give
@@ -100,7 +100,7 @@ Every catalog route that names a row (metric, property, event and command types,
 and location types, severity levels, notification types, event, action and calc rules, vendors,
 products, drivers and standards; secret types and roles are listed whole and have no item route)
 addresses it as exactly two path segments, `/<collection>/{namespace}/{key}`
-([ADR-0318](/architecture/decisions/#adr-0318-every-catalog-key-is-a-namespace-and-a-key)): `builtin` for
+([ADR-0318](/architecture/decisions/adr-0318/)): `builtin` for
 the platform's shipped rows, `local` for the operator's. So `GET /metric-types/{namespace}/{name}`
 answers `builtin/rtt` and `local/rtt` each with its own row, even where the operator's `rtt` shadows the
 shipped one, and a child route reads each key in its own namespace:
@@ -142,7 +142,7 @@ opaque `page_token` and `next_page_token`, and `GET /audit-log` backward with `b
 
 A `PATCH` writes the fields its body populated and leaves the rest alone. To clear a field that has no
 empty value of its own (an integer, a list, a nullable object), the body names it in `update_mask`,
-AIP-134 exactly ([ADR-0091](/architecture/decisions/#adr-0091-an-update_mask-says-which-fields-a-patch-writes)):
+AIP-134 exactly ([ADR-0091](/architecture/decisions/adr-0091/)):
 
 - **No mask**: the implied mask, the fields the body populated.
 - **A mask**: exactly the named fields change, so one the body leaves empty is cleared.
@@ -153,13 +153,13 @@ The mask rides in the body, top-level names only, resolved by one primitive (`in
 A nullable string keeps the older three-state convention instead: omitted leaves it, `""` clears it, a
 value sets it. A nullable object always clears through the mask, since `{}` is a value and a decoded
 `null` looks like an omitted key
-([ADR-0106](/architecture/decisions/#adr-0106-a-location-type-is-platform-owned-and-a-nullable-object-clears-under-the-mask)).
+([ADR-0106](/architecture/decisions/adr-0106/)).
 
 ## Errors: one problem+json shape
 
 Every error is RFC 9457 `application/problem+json` in Huma's stock shape: `title`, `status`, `detail`,
 and for validation an `errors` array of `{location, message, value}`
-([ADR-0068](/architecture/decisions/#adr-0068-the-api-error-model-is-the-stock-rfc-9457-shape)).
+([ADR-0068](/architecture/decisions/adr-0068/)).
 
 | Status | Meaning |
 |---|---|
@@ -186,7 +186,7 @@ Each operation declares its permission at registration, and the stamp lands in t
 `x-omniglass-permission`. A route whose write lands on the install-wide tier carries a second,
 `x-omniglass-platform-permission`; one whose second check depends on the body (a component create that
 names a system also writes a membership) carries `x-omniglass-conditional-permission`
-([ADR-0107](/architecture/decisions/#adr-0107-a-create-that-writes-a-membership-costs-what-the-membership-route-costs)).
+([ADR-0107](/architecture/decisions/adr-0107/)).
 So the document is a machine-readable map of the authorization contract, and the set of stamps is the
 [permission universe](/architecture/identity-access/#the-permission-universe-published-per-route) the
 Roles page shows.
@@ -217,7 +217,7 @@ question) goes through a [view binding](/architecture/views/) instead: `POST /vi
 and `GET /views:watch` for the live tail, the one scoped read of the sample store.
 
 The same stream is how the console stays current without polling
-([ADR-2731](/architecture/decisions/#adr-2731-the-console-follows-state-over-its-one-live-stream-and-polling-is-guarded-out)):
+([ADR-2731](/architecture/decisions/adr-2731/)):
 beside its bindings a watch names `topics` (`system:<ref>`, `component:<ref>`), and a `changed` event
 says a write moved one. A notice is an invalidation, not the data: the client refetches the route it
 already reads, so authorization, redaction and the answer's shape stay on that route. Each topic
@@ -238,7 +238,7 @@ each system beneath it; each carries the recorded transitions in its range. The 
 the rows served beside it and no read writes anything, so a report can never disagree with its own
 evidence. Raising or clearing an alarm recomputes health in the same transaction as the write
 ([health](/architecture/health/),
-[ADR-0050](/architecture/decisions/#adr-0050-health-is-a-recorded-transition-computed-from-the-alarm-capability-role-chain)).
+[ADR-0050](/architecture/decisions/adr-0050/)).
 
 ## Versioning and evolution
 
@@ -249,7 +249,7 @@ route that cannot be additive is a breaking change, called out in its release no
 ## Also an MCP surface
 
 The same document generates the MCP server, one more client over the same routes
-([ADR-1162](/architecture/decisions/#adr-1162-the-mcp-server-is-a-generated-client-of-the-operations-stamped-for-it-run-as-the-callers-token)).
+([ADR-1162](/architecture/decisions/adr-1162/)).
 An operation becomes a tool when its registration carries the `x-omniglass-mcp` stamp; `cmd/mcpgen`
 turns every stamped operation into one, listed in the [MCP tools reference](/reference/mcp/). It is a
 chosen catalog, not one tool per route, and never a hand-kept list.
@@ -262,12 +262,12 @@ idempotent) so a client can hold a write for its person's confirmation, and its 
 install's [agent policy](/developer/agents/#what-an-agent-may-do) may refuse outright.
 
 The catalog is **credential-blind**
-([ADR-2025](/architecture/decisions/#adr-2025-the-mcp-catalog-is-credential-blind-and-reads-the-fleets-alarms-in-one-call)):
+([ADR-2025](/architecture/decisions/adr-2025/)):
 an operation whose request or answer carries a credential in plaintext is stamped
 `x-omniglass-plaintext`, and the generator never makes a tool of it. Beside the tools the server serves
 embedded **skills** as MCP prompts, workflows such as triaging an alarm, listed in the
 [MCP skills reference](/reference/mcp/skills/)
-([ADR-2026](/architecture/decisions/#adr-2026-the-mcp-server-serves-embedded-skills-as-prompts)). How
+([ADR-2026](/architecture/decisions/adr-2026/)). How
 an agent signs in and what it may do: [connect an agent](/developer/agents/) and [AI](/architecture/ai/).
 
 An agent reaches the view binding through its generated tool, `run-views`, beside the per-resource list tools; there is no dedicated fleet query tool.

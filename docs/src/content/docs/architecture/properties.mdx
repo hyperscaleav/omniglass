@@ -32,15 +32,15 @@ The telemetry model is five lanes with no overlap: a **metric**, a **property**,
 A probe's state is a property (`icmp-reachable` is `up` or `down`, `tcp-open` is `open` or
 `closed`), written once per flip, while its timing beside it (`icmp-rtt-avg`, `tcp-connect-time`)
 is a metric
-([ADR-1592](/architecture/decisions/#adr-1592-a-probes-state-is-a-transition-only-property-not-a-metric-row)).
+([ADR-1592](/architecture/decisions/adr-1592/)).
 
 A **sample** is one timestamped reading, `(owner, type, instance, ts, value, provenance, source,
 lineage)`. A **series** is one stream of them, `(type, owner, instance, provenance, source)`: an
 observed value's observer is its `source`, so two observers of one value are two series
-([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)). Which lane a
+([ADR-2877](/architecture/decisions/adr-2877/)). Which lane a
 name belongs to is decided by catalog membership alone: `volume` is a metric because `metric_type`
 holds it
-([ADR-0079](/architecture/decisions/#adr-0079-five-telemetry-lanes-and-property-stops-being-the-genus)).
+([ADR-0079](/architecture/decisions/adr-0079/)).
 
 ### Ownership: the exclusive-arc
 
@@ -48,20 +48,20 @@ A sample is owned by exactly one component, system, location or outpost
 ([the exclusive-arc](/architecture/core-entities/#ownership-the-exclusive-arc)). A system owns what
 a push or a calc rule reports for it as a whole, and its health; an outpost owns its self-health; a
 location owns only an operator's declared values and its calculated health, never an observed sample
-([ADR-0422](/architecture/decisions/#adr-0422-a-system-owns-its-own-telemetry-and-a-location-owns-no-observed-sample)).
+([ADR-0422](/architecture/decisions/adr-0422/)).
 
 ### The instance dimension: many values of one name on one owner
 
 One owner can hold several values of one name (three fan speeds, per-port counters). The catalog
 holds one row per measurement (`fan-speed`), and an `instance` text column, empty by default,
 discriminates. Each provenance has exactly one stamper
-([ADR-0456](/architecture/decisions/#adr-0456-an-instance-names-which-value-of-one-key-on-one-owner-a-row-is-and-an-owner-level-read-reduces-across-every-instance)):
+([ADR-0456](/architecture/decisions/adr-0456/)):
 
 - **observed**: an outpost-lane sample is the component's own value, at the empty instance, with the
   name of the endpoint whose task collected it in `source`; a driver naming its own instance keeps
   it, and a probe key (`icmp-reachable`, `tcp-connect-time`) keeps its endpoint as its instance,
   since its value is about the endpoint rather than observed by it
-  ([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)).
+  ([ADR-2877](/architecture/decisions/adr-2877/)).
   A one-time migration moved every series that held its endpoint as its instance to the empty
   instance with the endpoint in `source`, its history carried (#2885). The observer is `source`, on
   every lane: the property lane keys an observed series' transition guard
@@ -74,7 +74,7 @@ discriminates. Each provenance has exactly one stamper
   A value a conduit
   fans out to another owner lands owner-level, its observer named in `source` as
   `<conduit>/<endpoint>`
-  ([ADR-1282](/architecture/decisions/#adr-1282-a-conduit-fans-each-identified-value-out-to-the-owner-its-binding-names-and-a-binding-costs-a-write-on-both-of-its-ends)).
+  ([ADR-1282](/architecture/decisions/adr-1282/)).
 - **declared**: owner-level, the empty instance, on every shipped route.
 - **intended**: the command's instance, empty for an owner-level command.
 - **calculated** and **health**: always the empty instance. An entity has one health.
@@ -117,7 +117,7 @@ instance of every emit's type, the endpoint that read it in `source`. A row whos
 empty falls back to its index with a fault, and two rows sharing a name in one read land as
 `<name>#<index>` with a fault naming the duplicate, the read still complete. A poll declaring both an
 `identity` and an `instance` reads an **identified table**
-([ADR-2865](/architecture/decisions/#adr-2865-the-ucc-platform-answers-the-real-room-and-device-shapes),
+([ADR-2865](/architecture/decisions/adr-2865/),
 amending ADR-2877 point 11): each record lands on the owner its identity's binding names, at the row
 its `instance` names, rows named within their owner; no complete read is accounted for it, so its rows
 are not tracked missing or ended (a room's peripherals on a UCC platform are read this way). An SNMP poll reads a table by **walking** its columns
@@ -129,7 +129,7 @@ PoE draw and errors one instance at `ge1` and on (#2892). The shipped PDU driver
 (its OID index), which replaced the four per-outlet types `outlet-1-state` .. `outlet-4-state`: a
 one-time migration carried their history onto those instances and rewrote the event rules naming them,
 and a second one the calc rules reading them, each input held to its outlet's instance (#2905)
-([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)
+([ADR-2877](/architecture/decisions/adr-2877/)
 point 10, #2891).
 **A table instance is live, missing, or ended:**
 
@@ -174,7 +174,7 @@ the second waits for the first to commit and counts what it admitted
 the metric window has pruned their raw samples (their trend hours and blocks go with them), at the
 longer of the metric and property windows,
 so a churning table does not grow without bound
-([ADR-2877](/architecture/decisions/#adr-2877-an-instance-names-the-row-its-observer-is-its-source-and-a-missing-row-ends-after-its-tables-expiry)).
+([ADR-2877](/architecture/decisions/adr-2877/)).
 
 An open alarm on an instance that goes missing is held and annotated, and clears with a reason when
 the instance ends ([alarms and actions](/architecture/alarms-actions/)).
@@ -229,12 +229,12 @@ canonical name is one comparable signal across vendors. The shipped set seeds fr
 **One name space, two tiers.** The metric, property and event catalogs share one name space, so a
 name resolves to one row across all three. Every row has a **namespace**: `builtin` for the platform's,
 which only the boot seed writes, and `local` for an admin's
-([ADR-0318](/architecture/decisions/#adr-0318-every-catalog-key-is-a-namespace-and-a-key)). A bare
+([ADR-0318](/architecture/decisions/adr-0318/)). A bare
 name resolves along a **search path**, `local` first, then `builtin`, through one function,
 `storage.ResolveNameLane`, which ingest, event rules, calc rules and driver emits all share. So when a
 release ships a name an admin already coined, theirs **shadows** it and their series keep landing
 where they did
-([ADR-1307](/architecture/decisions/#adr-1307-an-operators-row-shadows-an-official-row-of-the-same-name-in-another-registry));
+([ADR-1307](/architecture/decisions/adr-1307/));
 the server logs the shadow at catalog build and hourly. An admin's create never takes a name `builtin`
 holds. A shipped rule or driver resolves its own names inside `builtin`.
 
@@ -242,7 +242,7 @@ holds. A shipped rule or driver resolves its own names inside `builtin`.
 (reject-not-project), and a property value must parse as the type's `data_type` and satisfy its
 `validation`. The ingest consumer keeps the catalogs between batches and rebuilds them when their
 fingerprint moves, so a new type is honored within seconds
-([ADR-1279](/architecture/decisions/#adr-1279-the-ingest-registry-is-kept-until-the-catalogs-fingerprint-moves)).
+([ADR-1279](/architecture/decisions/adr-1279/)).
 A sample may name its `namespace` (#1433): its name is then read in that namespace only, so a sample
 naming `builtin` lands on the shipped row even where an admin's row of the same name shadows it, and the
 refusal of one that namespace does not hold names the namespace searched. A qualified sample is
@@ -257,7 +257,7 @@ The `official` flag and the namespace together say whose a row is: a shipped, re
 an admin's `local` one. Every sample is typed by a catalog row (the foreign key is non-null), and a
 driver's emit names a catalog row, checked when the spec is written. A
 [template](/architecture/templates/) is never a scope: it is cloned, never pointed at
-([ADR-0827](/architecture/decisions/#adr-0827-the-template-layer-owns-the-clone-model-and-the-componenttemplate-authoring-model-is-superseded-by-the-driver-spec)).
+([ADR-0827](/architecture/decisions/adr-0827/)).
 
 ## Units: one canonical unit per metric
 
@@ -292,13 +292,13 @@ writes to Postgres. The raw payload is not kept. Two lanes feed one write path: 
 where the server binds the owner from the task's endpoint, and the **push lane**
 (`POST /telemetry:push`), where a scoped caller names the owner and the scope check is the fence.
 Both land a batch in one transaction under its receipt, so a redelivered batch lands once
-([ADR-0311](/architecture/decisions/#adr-0311-a-telemetry-batch-lands-once-in-one-transaction-under-its-receipt)).
+([ADR-0311](/architecture/decisions/adr-0311/)).
 
 ### calculated: derived by a calc rule
 
 A calc rule's tick reduces its inputs' current values and writes the result through the same write
 path as a calculated row naming the rule, on a server tick rather than the stream
-([ADR-0148](/architecture/decisions/#adr-0148-calc-rules-run-on-a-durable-pending-set-and-a-server-tick-not-a-jetstream-consumer)).
+([ADR-0148](/architecture/decisions/adr-0148/)).
 An unchanged result writes nothing. A calculated property resolves as the owner's value where nothing
 is declared, after a declared value and before the contract default. How a rule runs is on
 [calculations](/architecture/calculations/).
@@ -326,7 +326,7 @@ coalesces the classifier's contract default in when the series says nothing.
 ## Who writes a key: the writer class
 
 Provenance says how a row knows its value; the **writer class** says who may write the key at all
-([ADR-0161](/architecture/decisions/#adr-0161-every-key-has-one-writer-class-held-at-the-storage-gateway)).
+([ADR-0161](/architecture/decisions/adr-0161/)).
 Every metric, property and event type has exactly one, resolved from its name and never stored, and
 the [Storage Gateway](/architecture/storage/#every-key-has-one-writer) refuses any write the class
 does not admit. Type reads carry it as `writer_class`:
@@ -353,7 +353,7 @@ calculated, a command intended, an operator declared.
 
 "What is this now?" is answered by reading the series: the latest row per
 `(type, owner, instance, provenance)`. No current-value cache is kept beside it
-([ADR-0079](/architecture/decisions/#adr-0079-five-telemetry-lanes-and-property-stops-being-the-genus)).
+([ADR-0079](/architecture/decisions/adr-0079/)).
 
 - **A declared or intended series orders by insertion.** Neither carries a caller's timestamp, so
   the row id is the sequence, and a database clock stepping backwards cannot make the earlier write
@@ -364,7 +364,7 @@ calculated, a command intended, an operator declared.
 
 The property lane is sparse, so the read is an index probe. A metric is stored narrow,
 `(id, series_id, ts, value)`, beside a `metric_series` row naming what it is a sample of
-([ADR-1275](/architecture/decisions/#adr-1275-the-metric-lane-is-narrow-rows-on-a-series-dimension-partitioned-by-month)),
+([ADR-1275](/architecture/decisions/adr-1275/)),
 partitioned by month, with intended rows in their own table no retention pass touches.
 
 Retention prunes metric samples past `retention.metric_days` (14 by default) and property
@@ -392,13 +392,13 @@ seconds: every regular bucket of the window, oldest first.
 - **A wide metric read is whole hours.** Past 48 hours, the resolution rises to whole hours and
   closed hours come from the series' hourly trend, so a month reads 720 rows rather than 86,400
   samples
-  ([ADR-1566](/architecture/decisions/#adr-1566-a-wide-bucketed-read-is-whole-hours-and-takes-closed-hours-from-the-trends)).
+  ([ADR-1566](/architecture/decisions/adr-1566/)).
 
 ## Reconciliation: want, told, is
 
 An owner's **properties read** (`GET /{components,systems,locations}/{name}/properties`) carries the
 reconciliation on each row
-([ADR-1297](/architecture/decisions/#adr-1297-the-properties-read-carries-reconciliation-and-the-reconciliation-route-retires)):
+([ADR-1297](/architecture/decisions/adr-1297/)):
 
 - **want**: the current declared value, else the contract default; null when nothing declares one.
 - **told**: the newest intended value on any instance a command named.
@@ -409,7 +409,7 @@ reconciliation on each row
 
 An observed value is stored as its text form, so every comparison first reads it typed by the
 property's `data_type`: `3` and `3.0`, or an object's key order, compare equal
-([ADR-1202](/architecture/decisions/#adr-1202-an-observed-property-value-is-read-typed-where-it-is-compared)).
+([ADR-1202](/architecture/decisions/adr-1202/)).
 A reserved key (a probe key, `health`) is not a row here; a probe key reads on the reachability
 read. The [command](/architecture/commands/) adds the windowed form: settlement is told against is,
 gated on the settle window.

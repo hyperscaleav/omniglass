@@ -21,7 +21,7 @@ summary: "A resource is one kebab-case noun; nesting means ownership"
   (`location-type property`, `principal-group member`). Before this, the same registry used both, which
   is what made the rule unstateable.
 - **Found by asking what the rule was**, not by a failure. The CLI naming fix
-  ([ADR-0059](#adr-0059-every-collection-segment-is-a-command-level)) made the two spellings sit next to
+  ([ADR-0059](/architecture/decisions/adr-0059/)) made the two spellings sit next to
   each other in one command tree, where the contradiction was obvious. The generator was correct
   throughout; the routes disagreed with themselves.
 - **Addressing only.** Same handlers, same `<resource>:<action>` gates, same scope injection, no storage

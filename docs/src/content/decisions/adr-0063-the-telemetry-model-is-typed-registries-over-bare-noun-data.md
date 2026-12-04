@@ -1,7 +1,7 @@
 ---
 title: "The telemetry model is typed registries over bare-noun data tables"
 date: 2026-07-23
-status: "Accepted; superseded in part by [ADR-0079](#adr-0079-five-telemetry-lanes-and-property-stops-being-the-genus); revised in part by [ADR-0141](#adr-0141-a-command-settles-when-its-evidence-arrives-from-its-reply-first-and-observation-second)"
+status: "Accepted; superseded in part by [ADR-0079](/architecture/decisions/adr-0079/); revised in part by [ADR-0141](/architecture/decisions/adr-0141/)"
 summary: "The telemetry model is typed registries over bare-noun data tables"
 ---
 
@@ -10,7 +10,7 @@ summary: "The telemetry model is typed registries over bare-noun data tables"
   `_type` (`property_type`, `event_type`, `command_type`), over bare-noun **data tables**
   (`metric`, `state`, `property`, `event`, `command`). A registry is a classification, so it takes the
   `_type` suffix; the bare noun holds the instances. This retires the last confusion left by the
-  [datapoint_type to property rename](#adr-0062-a-registry-takes-a-uuid-primary-key-and-a-renameable-handle):
+  [datapoint_type to property rename](/architecture/decisions/adr-0062/):
   today's `property` registry becomes `property_type` (`kind` in `{metric, state}`), and today's
   `property_value` becomes `property`, the latest-value cache. `event` and `command` gain their own
   registries and are no longer modeled as a `property` kind.

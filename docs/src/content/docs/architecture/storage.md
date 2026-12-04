@@ -49,7 +49,7 @@ Queries are built with hand-written SQL and bound parameters.
 ### Every key has one writer
 
 Scope says which owners a write may reach. The **writer class** says who may write a key at all
-([ADR-0161](/architecture/decisions/#adr-0161-every-key-has-one-writer-class-held-at-the-storage-gateway)).
+([ADR-0161](/architecture/decisions/adr-0161/)).
 Every metric, property and event type has exactly one, resolved from code and the catalogs and never
 stored (`internal/writerclass`), and the type reads report it as `writer_class`
 ([who writes a key](/architecture/properties/#who-writes-a-key-the-writer-class)). Two classes are
@@ -65,30 +65,30 @@ outpost's writer binds both halves of what it holds, the component its task coll
 endpoint it ran against, so every row of a task lands on that component.
 
 Rows written before the ruling are held to it too
-([ADR-1100](/architecture/decisions/#adr-1100-legacy-rows-and-stored-declarations-honor-the-one-writer-ruling)).
+([ADR-1100](/architecture/decisions/adr-1100/)).
 A one-time backfill moved every reserved-key row the ruling refuses into `retired_sample`, with its
 lane, id and reason, so no read serves it and its record survives.
 
 ## Conventions
 
 - **Identity is three columns.** `id` is a uuid: immutable, the primary key, and what every foreign
-  key stores ([ADR-0056](/architecture/decisions/#adr-0056-every-foreign-key-stores-a-primary-key)).
+  key stores ([ADR-0056](/architecture/decisions/adr-0056/)).
   `name` is the renameable identifier an operator types; `storage.ValidateName` is the one validator
   for it. `label` is an optional friendly string. A rename moves only `name`.
 - **A location, system or component name is unique within its placement**, not across the fleet: a
   set of partial unique indexes, one per placement bucket, so a dotted address resolves one hop per
   segment
-  ([ADR-0089](/architecture/decisions/#adr-0089-a-uuid-is-the-address-a-dotted-path-is-a-positional-lookup);
+  ([ADR-0089](/architecture/decisions/adr-0089/);
   scope then narrows a bare name, see
   [a reference resolves within a scope](/architecture/identity-access/#a-reference-resolves-within-a-scope)).
 - **No `tenant_id`.** A tenant is a database: there is no tenant column anywhere
   ([scaling](/architecture/scaling/#multi-tenancy-per-database-per-account-per-deployment)).
 - **A catalog key is a namespace and a name**
-  ([ADR-0318](/architecture/decisions/#adr-0318-every-catalog-key-is-a-namespace-and-a-key)). `builtin`
+  ([ADR-0318](/architecture/decisions/adr-0318/)). `builtin`
   is the platform's, written only by the boot seed and always `official`; `local` is an operator's
   default. An operator's edit of a shipped row forks it into `catalog_shadow`, keyed on the shipped
   row's own uuid, and reads resolve the fork over the shipped row, so no foreign key or URL learns
-  about it ([ADR-0095](/architecture/decisions/#adr-0095-an-operator-forks-a-shipped-registry-row-instead-of-the-platform-writing-it)).
+  about it ([ADR-0095](/architecture/decisions/adr-0095/)).
 - **Ownership is an exclusive arc**: an owner kind plus one typed foreign key and a CHECK that exactly
   one is set ([core entities](/architecture/core-entities/#ownership-the-exclusive-arc)).
 - **Lineage lives on the derived row.** A property row carries its provenance (`observed`,
@@ -97,7 +97,7 @@ lane, id and reason, so no read serves it and its record survives.
   run that wrote it; there is no separate execution table.
 - **A write struct takes the `Write` suffix**, the bare noun is the row (`MetricSampleWrite` in,
   `MetricSample` back)
-  ([ADR-0072](/architecture/decisions/#adr-0072-an-envelope-is-not-named-after-its-passengers-and-an-insert-struct-takes-the-write-suffix)).
+  ([ADR-0072](/architecture/decisions/adr-0072/)).
 - **Logic lives in Go.** The schema carries one deliberate exception: the owner invariant, a
   deferred constraint trigger that refuses to commit a database with no `owner @ all` grant, since
   only commit time can see two transactions each revoking the second-to-last one
@@ -106,7 +106,7 @@ lane, id and reason, so no read serves it and its record survives.
   everything else "current" (a series' latest value, a system's health) is an indexed read of the
   series, with no SQL view and no maintained cache in the schema. A maintained table has to be earned
   by a measured read profile, and each bulk read is held to its index by an access-path assertion
-  ([ADR-0094](/architecture/decisions/#adr-0094-benchmarks-are-the-second-performance-instrument-and-they-gate-nothing)).
+  ([ADR-0094](/architecture/decisions/adr-0094/)).
 
 ## Migrations: three buckets, kept separate
 
@@ -132,7 +132,7 @@ A change that reshapes the schema and needs rows for the shape to be usable neve
   can correct or withdraw a shipped row and never writes an operator's. Two tables with no operator
   write path, whose leftover rows would not sit inert, reconcile to the declared set and delete what
   dropped out: `choice_alternate`
-  ([ADR-0087](/architecture/decisions/#adr-0087-capability-gated-staffing-retires-an-alarm-impairs-its-component-not-a-named-capability))
+  ([ADR-0087](/architecture/decisions/adr-0087/))
   and `reserved_key`, which mirrors the names `writerclass` reserves.
 - **One-time data backfills** (dbmate, data only): transform existing operator rows to meet a new
   constraint, run once, and change nothing on a second run.
@@ -145,14 +145,14 @@ end state.
 
 The metric lane carries every observation of a quantity, so its row is the one the volume is made
 of. It is narrow
-([ADR-1275](/architecture/decisions/#adr-1275-the-metric-lane-is-narrow-rows-on-a-series-dimension-partitioned-by-month)):
+([ADR-1275](/architecture/decisions/adr-1275/)):
 
 - **`metric_series`**: one row per series, keyed by an integer: the type, the owner, the instance,
   the provenance, the source and the collecting outpost. Its unique key leads with the owner, so it
   is also the index every reader asks through.
 - **`metric`**, the hot tier: `(id, series_id, ts, value)`, plus a calculated sample's rule lineage.
   Range partitioned by UTC day on `ts`
-  ([ADR-1527](/architecture/decisions/#adr-1527-the-metric-lane-is-partitioned-by-utc-day)), with one
+  ([ADR-1527](/architecture/decisions/adr-1527/)), with one
   btree on `(series_id, ts desc, id desc)` and block range indexes on `id` and `ts`.
 - **`metric_declared`**: a command's intended rows, with their command lineage, never pruned.
 
@@ -165,23 +165,23 @@ construction.
 
 **Hourly trends.** `metric_trend` holds one row per observed series per UTC hour (count, minimum,
 maximum, sum, first, last), so a chart beyond the hot window still draws every hour
-([ADR-1276](/architecture/decisions/#adr-1276-hourly-trends-close-an-hour-a-day-after-it-ends-and-hold-back-the-prune)).
+([ADR-1276](/architecture/decisions/adr-1276/)).
 The retention pass closes each hour a day after it ends, behind two marks (announced, then
 compacted) and an advisory lock that every metric insert reads, so a pass interrupted anywhere skips
 no hour and a late sample recomputes its hour. A read wider than 48 hours is raised to whole hours and
 takes its closed hours from the trends
-([ADR-1566](/architecture/decisions/#adr-1566-a-wide-bucketed-read-is-whole-hours-and-takes-closed-hours-from-the-trends)).
+([ADR-1566](/architecture/decisions/adr-1566/)).
 
 **Lossless blocks.** Each closed day of a series also folds into `metric_block`: one row per span,
 the samples' millisecond offsets and values in two arrays, every sample exact, about 7 to 9 bytes a
 sample against about 133 for a raw row
-([ADR-1528](/architecture/decisions/#adr-1528-observed-metric-samples-fold-into-lossless-blocks-sized-by-their-sample-count)).
+([ADR-1528](/architecture/decisions/adr-1528/)).
 The span follows the sample count: a dense day is cut into hour blocks, a moderate one is one day
 block, and a sparse week folds into one week block. A block carries one rule lineage, so a calculated
 series splits where its rule was edited
-([ADR-1534](/architecture/decisions/#adr-1534-calculated-metric-series-fold-into-blocks-that-carry-their-rule-lineage)),
+([ADR-1534](/architecture/decisions/adr-1534/)),
 and a late sample merges into the block that covers it
-([ADR-1529](/architecture/decisions/#adr-1529-a-late-metric-sample-merges-into-the-block-that-covers-it)).
+([ADR-1529](/architecture/decisions/adr-1529/)).
 A day folds only once its own close and the trend horizon have passed, so the shortest metric window
 that folds is three days, and a shorter one is refused at every write path.
 
@@ -189,7 +189,7 @@ that folds is three days, and a shorter one is refused at every write path.
 CLI, calc inputs, the event rule judge, rule preview and backtest, settlement, the current value)
 goes through one gateway read that takes a folded day from its blocks and the rest from raw rows, so
 each answers the same before a day folds and after
-([ADR-1530](/architecture/decisions/#adr-1530-a-series-read-takes-a-folded-day-from-its-blocks-and-the-rest-from-raw-rows)).
+([ADR-1530](/architecture/decisions/adr-1530/)).
 `TestNoDirectMetricReads` fails on any read of the raw table outside a short allowlist, each entry
 with its reason.
 
@@ -202,7 +202,7 @@ An outpost publishes one batch a tick, a group per task. The ingest consumer lan
 statement inserts the batch's receipt (`telemetry_receipt`), keyed by the subject and the batch's
 `Nats-Msg-Id`. A batch that already landed lands nothing and counts one more delivery, so a
 redelivery lands each row once
-([ADR-0311](/architecture/decisions/#adr-0311-a-telemetry-batch-lands-once-in-one-transaction-under-its-receipt)).
+([ADR-0311](/architecture/decisions/adr-0311/)).
 The receipt also carries the batch's accounting, what became of every item, which is how a loss is
 read ([accounting](/architecture/messaging/#accounting-every-item-the-loss-ratio)). Receipts are
 pruned past a day.
@@ -210,7 +210,7 @@ pruned past a day.
 The transaction's statement count does not grow with the groups: the gateway preloads every owner's
 arcs once, admits each group against its writer in Go, takes its locks once over the union, and
 writes each lane as set inserts
-([ADR-1928](/architecture/decisions/#adr-1928-a-telemetry-batch-reads-and-locks-once-and-stamps-seen-inside-its-transaction)).
+([ADR-1928](/architecture/decisions/adr-1928/)).
 A value only Postgres refuses (an overflow, a CHECK) sends the batch through an isolate pass, one
 savepoint per group, to find the group to drop; the batch then lands without it.
 
@@ -229,7 +229,7 @@ The ingest lanes confine and persist inline.
 
 The server prunes each telemetry lane to a window, set in the `retention` settings namespace (any
 signed-in caller reads it; an admin writes it on the [Settings page](/admin/settings/))
-([ADR-0417](/architecture/decisions/#adr-0417-the-server-prunes-each-sample-lane-to-a-window-in-bounded-chunks)):
+([ADR-0417](/architecture/decisions/adr-0417/)):
 
 | Lane | Setting | Default (days) |
 | --- | --- | --: |
@@ -245,11 +245,11 @@ A metric or property type can keep a window of its own (`POST /metric-types/{nam
 and the property twin), which the boot seed never writes. An outpost's own logs may keep a band of
 their own (`retention.outpost_log_debug_days` and its siblings), unset by default, and follow the
 shared band while unset
-([ADR-1350](/architecture/decisions/#adr-1350-a-node-log-window-is-an-optional-setting-unset-follows-the-shared-band)).
+([ADR-1350](/architecture/decisions/adr-1350/)).
 The pass runs at server start and hourly after, or a minute later while a lane is behind.
 
 Every sample prune goes through **`PruneSamples`**, which carries the floor
-([ADR-0080](/architecture/decisions/#adr-0080-retention-is-provenance-aware-never-declared-never-the-latest-row-per-series)):
+([ADR-0080](/architecture/decisions/adr-0080/)):
 it never deletes a declared or intended row (an operator's assertion is the whole truth however old),
 and on the property lane never the latest row of a series, since a transition-only series still
 measured may hold one row for months. On the metric lane the floor is the latest row within the
@@ -260,7 +260,7 @@ A prune is bounded so a backlog never holds the database: each statement deletes
 in its own short transaction, and a pass spends at most 40 chunks a lane. Before the chunks, a metric
 day wholly past every window that reaches it, and past the trend's compacted mark, is detached
 concurrently and dropped whole
-([ADR-1957](/architecture/decisions/#adr-1957-the-metric-lanes-prune-leaves-a-droppable-day-to-the-drop)).
+([ADR-1957](/architecture/decisions/adr-1957/)).
 
 ### What a retention pass reports
 
@@ -286,7 +286,7 @@ counted in `retention-pass-failure-count`, and a fault to read in the server log
 for five minutes, and the first pass that reads it 0 clears it. Beside the figures, a pass writes what
 it did as `log_line` rows on the same component (facility `retention`), one per kind of work, and a
 pass that did nothing writes nothing
-([ADR-1708](/architecture/decisions/#adr-1708-the-platforms-self-narration-is-log-lines-on-its-platform-component-not-a-table-of-its-own)).
+([ADR-1708](/architecture/decisions/adr-1708/)).
 
 ## Limits today
 

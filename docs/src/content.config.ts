@@ -2,7 +2,7 @@ import { docsLoader } from '@astrojs/starlight/loaders';
 import { docsSchema } from '@astrojs/starlight/schema';
 import { glob } from 'astro/loaders';
 import { defineCollection, z } from 'astro:content';
-import { withFragments } from './plugins/fragments-loader.mjs';
+import { decisionsLoader } from './lib/decisions-loader.mjs';
 
 // A page declares the screenshots it teaches with in its sidecar,
 // src/content/shots/<page path>.yaml (the recipes would bury the prose in its
@@ -64,10 +64,8 @@ const walkthrough = z.object({
   id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
 });
 
-// withFragments: a page splicing a fragment directory (the build log, the
-// decision log) re-renders when an entry file is added or changed (#1095).
 const docs = defineCollection({
-  loader: withFragments(docsLoader()),
+  loader: docsLoader(),
   schema: docsSchema(),
 });
 
@@ -82,4 +80,26 @@ const shots = defineCollection({
   }),
 });
 
-export const collections = { docs, shots };
+// One entry per ADR file under src/content/decisions/ (#3118): each renders as its
+// own page (src/pages/architecture/decisions/[adr].astro), and the decision log's
+// index table is generated from them (DecisionIndex.astro).
+const decisions = defineCollection({
+  loader: decisionsLoader(),
+  schema: z.object({
+    number: z.string(),
+    value: z.number(),
+    suffix: z.number(),
+    file: z.string(),
+    title: z.string(),
+    plainTitle: z.string(),
+    titleHtml: z.string(),
+    date: z.string(),
+    status: z.string(),
+    statusHtml: z.string(),
+    summary: z.string(),
+    summaryHtml: z.string(),
+    refs: z.array(z.number()),
+  }),
+});
+
+export const collections = { docs, shots, decisions };

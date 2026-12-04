@@ -54,7 +54,7 @@ summary: "A held session (#816) surfaces as the `session-state` property per end
      across segments. An ask whose answer does not come in time recycles the connection, since its
      late reply would otherwise answer the next ask. One window remains: a line the device sends
      after the drain and before it has read the request (a push landing in that instant) is taken
-     as the answer, since nothing on the wire tells the two apart. [ADR-0151](#adr-0151-a-held-line-session-routes-every-inbound-line-listeners-first-answers-by-reply-shape)
+     as the answer, since nothing on the wire tells the two apart. [ADR-0151](/architecture/decisions/adr-0151/)
      (#817) closes it for every request that declares a reply shape, and a line a listener claims is
      never an answer at all. A listen task whose spec
      changes (its content-addressed id re-hashes) keeps the healthy connection; only what the

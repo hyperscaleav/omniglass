@@ -18,7 +18,7 @@ rewritten in any release without migrating a single install (#827). To use one, 
 
 A template is a starting point an instance copies and then forgets, so it can change freely, because no
 instance is watching
-([ADR-0071](/architecture/decisions/#adr-0071-a-template-is-a-clonable-example-not-a-versioned-shape-an-instance-pins)).
+([ADR-0071](/architecture/decisions/adr-0071/)).
 The live relationships are elsewhere, and they are not templates:
 
 | The shape of a... | is its... | and the relationship is |
@@ -30,7 +30,7 @@ Creating from a template applies a template to a row, once. Conformance applies 
 continuously: a standard's contract default resolves for every conforming system until that system binds
 its own value. How to reach and read a class of device is not a template's job either: that is the
 driver's spec
-([ADR-0827](/architecture/decisions/#adr-0827-the-template-layer-owns-the-clone-model-and-the-componenttemplate-authoring-model-is-superseded-by-the-driver-spec)).
+([ADR-0827](/architecture/decisions/adr-0827/)).
 
 This removes the shipped-defaults problem. A vendor-updated row either overwrites operator edits or
 freezes the defaults; a pinned version means persuading every install to re-point. When the thing the
@@ -51,7 +51,7 @@ migration.
   and optional nested locations and system templates.
 
 A location type is not a template kind: it is an official row an operator reshapes through the catalog
-fork ([ADR-0106](/architecture/decisions/#adr-0106-a-location-type-is-platform-owned-and-a-nullable-object-clears-under-the-mask)).
+fork ([ADR-0106](/architecture/decisions/adr-0106/)).
 A location template only builds a subtree whose types its parents allow, with no logic keyed on any
 particular type.
 

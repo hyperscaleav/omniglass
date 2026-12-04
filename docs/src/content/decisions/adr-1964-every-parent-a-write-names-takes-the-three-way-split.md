@@ -45,7 +45,7 @@ refs: [1964, 1499, 1343, 627, 3022]
 - **Amended (#3008):** the `:checkName` advisories now resolve their parent, and a component's or
   system's location, within read, so an unreadable reference answers as a missing one; their
   availability stays bucket-wide
-  ([ADR-3008](/architecture/decisions/#adr-3008-a-checkname-advisory-resolves-its-reference-within-read)).
+  ([ADR-3008](/architecture/decisions/adr-3008/)).
 - **Amended (#3040):** the split reaches every write that resolves a reference on another tier: a
   member or occupant a removal, re-default, unassign or swap reaches, and a secret's or variable's
-  owner on create ([ADR-3040](#adr-3040-a-refusal-answers-a-row-outside-read-as-it-answers-no-row)).
+  owner on create ([ADR-3040](/architecture/decisions/adr-3040/)).

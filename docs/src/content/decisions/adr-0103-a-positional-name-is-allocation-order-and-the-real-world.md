@@ -7,7 +7,7 @@ summary: "A positional name is **allocation order**, never a claim about the wor
 
 - **Date:** 2026-08-11 | **Status:** Accepted | **Pages:** [core entities](/architecture/core-entities/),
   [location types](/admin/location-types/)
-- **Context:** [ADR-0102](#adr-0102-a-name-rule-is-a-declaration-a-type-opts-in-with-and-a-rule-change-renames-nothing)
+- **Context:** [ADR-0102](/architecture/decisions/adr-0102/)
   shipped `floor` as the one auto-nameable location type, positional and stem-less, on the argument
   that "a floor has a name the platform can know". The dev estate is the first real data to meet
   that argument, and it falsifies the sentence as written: the West Building's only seeded floor is
@@ -46,7 +46,7 @@ summary: "A positional name is **allocation order**, never a claim about the wor
   a location's label is operator space by design, and the two floors are where that stops being an
   abstraction. It also means a positional name is not safe to read as a designation anywhere in the
   product, so a console surface that shows a floor must show its label. (The empty half of this is
-  superseded by [ADR-0105](#adr-0105-a-rule-reads-a-name-as-words-and-the-location-tier-ships-the-restatement-it-once-refused),
+  superseded by [ADR-0105](/architecture/decisions/adr-0105/),
   which ships a global location rule; the operator-space half stands.)
 - **Amended (#657), and REVERSED for `floor`:** the architect rejected the divergence on this type,
   taking the option listed as rejected-on-cost above. Two arguments, and the second is the one this

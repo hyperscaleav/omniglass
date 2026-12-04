@@ -6,7 +6,7 @@ through a fixed lifecycle so quality is a process, not a hope. When several rela
 as one approved body of work through an agent loop, the PR granularity changes (one rollup PR
 per approved definition) while this lifecycle holds inside each slice: see
 [feature loops](../../run-feature-loop/references/feature-loops.md) and
-[ADR-0074](https://docs.omniglass.hyperscaleav.com/architecture/decisions/#adr-0074-an-approved-definition-rolls-up-to-one-pr-slices-cascade-on-an-integration-branch).
+[ADR-0074](https://docs.omniglass.hyperscaleav.com/architecture/decisions/adr-0074/).
 
 ## The lifecycle
 
@@ -37,7 +37,7 @@ Not a vibe at each gate, a check:
   at review. The PreToolUse hook (`.claude/hooks/guard-main-branch.sh`) enforces the branch rule
   mechanically: `git commit`, `merge`, `rebase`, and `push` on `main`, and any force push
   targeting `main`, are blocked with a redirect message. The one carve-out is the [autopilot](../../autopilot/references/autopilot.md)
-  ([ADR-0138](https://docs.omniglass.hyperscaleav.com/architecture/decisions/#adr-0138-the-autopilot-ships-a-daily-slice-and-pr-review-is-its-approval-gate)):
+  ([ADR-0138](https://docs.omniglass.hyperscaleav.com/architecture/decisions/adr-0138/)):
   a slice it scopes for itself files the marked definition and proceeds, and the architect's
   approval is paid at the PR instead; what it may self-scope is bounded on that page.
 - **Tests are tiered and fresh.** Unit (pure, fast), integration (real Postgres via
@@ -49,8 +49,8 @@ Not a vibe at each gate, a check:
 - **Pages describe what is built.** A slice writes what it ships into its page as fact, deletes any
   `Limits today` bullet it lifts, and records any divergence from what a page said in the
   [decision log](https://docs.omniglass.hyperscaleav.com/architecture/decisions/), the ADR numbered by the slice's issue (a decision on issue
-  #NNNN is ADR-NNNN). Each ADR is a new file of its own, never an edit to the log page
-  ([the decision log is a fragment directory](../../contribute/references/docs-with-everything.md#the-decision-log-is-one-file-per-entry)).
+  #NNNN is ADR-NNNN). Each ADR is a new file of its own and renders as its own page, never an edit
+  to the log page ([the decision log is one file per entry](../../contribute/references/docs-with-everything.md#the-decision-log-is-one-file-per-entry)).
   A plan written as fact is a drift bug.
 - **The API cannot drift.** `make gen` regenerates the OpenAPI and the clients (the cobra CLI and the
   typed SPA client) from the Go; a non-empty diff fails the slice until committed.

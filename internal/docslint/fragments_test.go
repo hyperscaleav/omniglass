@@ -201,7 +201,6 @@ func TestScanDecisionsIssueNumbers(t *testing.T) {
 		{"a suffix with no plain decision before it", [][3]string{{"990011.2", "orphan", "990011"}}, []string{"adr-990011.2-orphan.md", "ADR-990011.2 has no ADR-990011 before it"}},
 		{"a suffix gap", [][3]string{{"990011", "first", "990011"}, {"990011.3", "third", "990011"}}, []string{"adr-990011.3-third.md", "ADR-990011.3 has no ADR-990011.2 before it"}},
 		{"a suffix on a legacy number", [][3]string{{"0003.2", "legacy-suffix", "-"}}, []string{"adr-0003.2-legacy-suffix.md", "a legacy number takes no suffix"}},
-		{"two numbers that share an anchor", [][3]string{{"990011", "first", "990011"}, {"990011.2", "second", "990011"}, {"9900112", "issue", "9900112"}}, []string{"ADR-9900112 and ADR-990011.2 share the anchor prefix #adr-9900112-"}},
 		{"a number not zero-padded to four digits", [][3]string{{"163", "short", "-"}}, []string{"adr-163-short.md", "adr-NNNN-<slug>.md"}},
 		{"an issue number padded past four digits", [][3]string{{"01100", "padded", "990011"}}, []string{"adr-01100-padded.md", "adr-NNNN-<slug>.md"}},
 		{"a suffix of one", [][3]string{{"990011.1", "one", "990011"}}, []string{"adr-990011.1-one.md", "adr-NNNN-<slug>.md"}},
@@ -229,33 +228,37 @@ func TestScanDecisionsIssueNumbers(t *testing.T) {
 	})
 }
 
-// TestScanLogHostsRefusesAnEntryInThePage is the monolith guard: an entry or
-// an index row written into a host page instead of its fragment directory.
+// TestScanLogHostsRefusesAnEntryInThePage is the monolith guard: the log page
+// renders the generated index once and holds no decision written by hand, an
+// index row or an entry, which belongs in its own file.
 func TestScanLogHostsRefusesAnEntryInThePage(t *testing.T) {
 	host := func(t *testing.T, decisions string) []Finding {
 		t.Helper()
 		root := t.TempDir()
 		docs := filepath.Join(root, "docs")
-		writeFile(t, filepath.Join(docs, "architecture", "decisions.md"), decisions)
+		writeFile(t, filepath.Join(docs, "architecture", "decisions.mdx"), decisions)
 		fs, err := scanLogHosts(docs, filepath.Join(root, "anti-patterns.md"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		return fs
 	}
-	cleanDecisions := "---\ntitle: Decision log\n---\n\n## How it works\n\n- **One entry per decision.**\n\n## Index\n\n::decision-index\n\n## Entries\n\n::decision-log\n"
-	if fs := host(t, cleanDecisions); len(fs) != 0 {
-		t.Fatalf("clean hosts: %s", texts(fs))
+	clean := "---\ntitle: Decision log\n---\n\nimport DecisionIndex from '../../../components/DecisionIndex.astro';\n\n## How it works\n\n- **One page per decision.** Cite ADR-0003 by its page.\n\n## Index\n\n<DecisionIndex />\n"
+	if fs := host(t, clean); len(fs) != 0 {
+		t.Fatalf("clean page: %s", texts(fs))
 	}
-	wantFinding(t, host(t, cleanDecisions+"\n### ADR-0003: Mine\n\nBody.\n"), "decisions.md", "an entry written into the page")
-	wantFinding(t, host(t, strings.Replace(cleanDecisions, "::decision-index\n", "::decision-index\n| [ADR-0003](#adr-0003-mine) | 2026-10-24 | Accepted | Mine |\n", 1)), "decisions.md", "an entry written into the page")
-	wantFinding(t, host(t, "---\ntitle: Decision log\n---\n\nIntro.\n"), "decisions.md", "::decision-index")
+	wantFinding(t, host(t, clean+"\n### ADR-0003: Mine\n\nBody.\n"), "decisions.mdx", "a decision written into the log page")
+	wantFinding(t, host(t, strings.Replace(clean, "<DecisionIndex />\n", "| ID | Date | Status | Decision |\n|---|---|---|---|\n| [ADR-0003](/architecture/decisions/adr-0003/) | 2026-10-24 | Accepted | Mine |\n", 1)), "decisions.mdx", "a decision written into the log page")
+	wantFinding(t, host(t, "---\ntitle: Decision log\n---\n\nIntro.\n"), "decisions.mdx", "<DecisionIndex />", "found 0")
+	wantFinding(t, host(t, clean+"\n<DecisionIndex />\n"), "decisions.mdx", "found 2")
 
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, "docs", "architecture", "decisions.md"), cleanDecisions)
+	writeFile(t, filepath.Join(root, "docs", "architecture", "decisions.mdx"), clean)
+	writeFile(t, filepath.Join(root, "docs", "architecture", "decisions.md"), "---\ntitle: Old log\n---\n")
 	writeFile(t, filepath.Join(root, "anti-patterns.md"), "# The anti-pattern catalog\n")
 	fs, _ := scanLogHosts(filepath.Join(root, "docs"), filepath.Join(root, "anti-patterns.md"))
 	wantFinding(t, fs, "anti-patterns.md", "one file per entry")
+	wantFinding(t, fs, "decisions.md", "claim the same URL")
 }
 
 // TestScanAntiPatternDir pins the catalog's shape: one file per entry, named
@@ -285,8 +288,8 @@ func TestRenumberADR(t *testing.T) {
 		writeFile(t, filepath.Join(dec, name), text)
 	}
 	_, mine := adrFile("0003", "mine", "Mine", "2026-10-24", "")
-	writeFile(t, filepath.Join(dec, "adr-0003-mine.md"), strings.Replace(mine, "status: Accepted", "status: \"Amends [ADR-0002](#adr-0002-second)\"", 1))
-	page := "See [ADR-0003](/architecture/decisions/#adr-0003-mine) and adr-0003-mine.md, not ADR-0030 or ADR-00031 or ADR-0002.\n"
+	writeFile(t, filepath.Join(dec, "adr-0003-mine.md"), strings.Replace(mine, "status: Accepted", "status: \"Amends [ADR-0002](/architecture/decisions/adr-0002/)\"", 1))
+	page := "See [ADR-0003](/architecture/decisions/adr-0003/) and adr-0003-mine.md, not ADR-0030 or ADR-00031 or ADR-0002.\n"
 	writeFile(t, filepath.Join(root, "docs", "src", "content", "docs", "architecture", "x.md"), page)
 	writeFile(t, filepath.Join(root, "internal", "foo", "foo.go"), "package foo\n\n// Per ADR-0003 (and adr-0003), not ADR-0030.\n")
 	writeFile(t, filepath.Join(root, ".claude", "skills", "s", "SKILL.md"), "Read ADR-0003.\n")
@@ -310,10 +313,10 @@ func TestRenumberADR(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dec, "adr-0003-mine.md")); !os.IsNotExist(err) {
 		t.Errorf("the old file is still there: %v", err)
 	}
-	if got := read("docs/src/content/decisions/adr-0004-mine.md"); !strings.Contains(got, "status: \"Amends [ADR-0002](#adr-0002-second)\"") {
+	if got := read("docs/src/content/decisions/adr-0004-mine.md"); !strings.Contains(got, "status: \"Amends [ADR-0002](/architecture/decisions/adr-0002/)\"") {
 		t.Errorf("the moved file lost its content or rewrote another number:\n%s", got)
 	}
-	if got, want := read("docs/src/content/docs/architecture/x.md"), "See [ADR-0004](/architecture/decisions/#adr-0004-mine) and adr-0004-mine.md, not ADR-0030 or ADR-00031 or ADR-0002.\n"; got != want {
+	if got, want := read("docs/src/content/docs/architecture/x.md"), "See [ADR-0004](/architecture/decisions/adr-0004/) and adr-0004-mine.md, not ADR-0030 or ADR-00031 or ADR-0002.\n"; got != want {
 		t.Errorf("page:\n got %q\nwant %q", got, want)
 	}
 	if got, want := read("internal/foo/foo.go"), "package foo\n\n// Per ADR-0004 (and adr-0004), not ADR-0030.\n"; got != want {
@@ -366,7 +369,7 @@ func TestRenumberADR(t *testing.T) {
 func TestWalkDocsReadsLogEntries(t *testing.T) {
 	root := t.TempDir()
 	docs := filepath.Join(root, "content", "docs")
-	writeFile(t, filepath.Join(docs, "architecture", "decisions.md"), "---\ntitle: Decision log\n---\n\n::decision-log\n")
+	writeFile(t, filepath.Join(docs, "architecture", "decisions.mdx"), "---\ntitle: Decision log\n---\n\n<DecisionIndex />\n")
 	writeFile(t, filepath.Join(root, "content", "decisions", "adr-0001-x.md"), "---\ntitle: X\n---\n\nBody.\n")
 	old := DocsRoot
 	DocsRoot = docs
@@ -378,7 +381,7 @@ func TestWalkDocsReadsLogEntries(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"architecture/decisions.md", "../decisions/adr-0001-x.md"}
+	want := []string{"architecture/decisions.mdx", "../decisions/adr-0001-x.md"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("walkDocs = %v, want %v", got, want)
 	}
@@ -432,8 +435,8 @@ func TestRenumberADRRepairsTwoHolders(t *testing.T) {
 	// PR B lands second, also taking 0002, with references in the same page
 	// and in a code comment.
 	_, b := adrFile("0002", "mine", "Mine", "2026-10-24", "")
-	writeFile(t, filepath.Join(dec, "adr-0002-mine.md"), strings.Replace(b, "- **Decision:** Mine.", "- **Decision:** Mine, see [ADR-0002](#adr-0002-mine).", 1))
-	writeFile(t, page, "Intro.\nTheirs is ADR-0002.\nMine is [ADR-0002](/architecture/decisions/#adr-0002-mine).\n")
+	writeFile(t, filepath.Join(dec, "adr-0002-mine.md"), strings.Replace(b, "- **Decision:** Mine.", "- **Decision:** Mine, see [ADR-0002](/architecture/decisions/adr-0002/).", 1))
+	writeFile(t, page, "Intro.\nTheirs is ADR-0002.\nMine is [ADR-0002](/architecture/decisions/adr-0002/).\n")
 	writeFile(t, filepath.Join(root, "internal", "foo", "foo.go"), "package foo\n\n// ADR-0002 (mine).\n")
 	git(t, root, "add", "-A")
 	git(t, root, "commit", "-q", "-m", "PR B")
@@ -452,13 +455,13 @@ func TestRenumberADRRepairsTwoHolders(t *testing.T) {
 		}
 		return string(b)
 	}
-	if got, want := read(page), "Intro.\nTheirs is ADR-0002.\nMine is [ADR-0003](/architecture/decisions/#adr-0003-mine).\n"; got != want {
+	if got, want := read(page), "Intro.\nTheirs is ADR-0002.\nMine is [ADR-0003](/architecture/decisions/adr-0003/).\n"; got != want {
 		t.Errorf("page:\n got %q\nwant %q", got, want)
 	}
 	if got := read(filepath.Join(root, "internal", "foo", "foo.go")); !strings.Contains(got, "// ADR-0003 (mine).") {
 		t.Errorf("code comment: %q", got)
 	}
-	if got := read(filepath.Join(dec, "adr-0003-mine.md")); !strings.Contains(got, "see [ADR-0003](#adr-0003-mine)") {
+	if got := read(filepath.Join(dec, "adr-0003-mine.md")); !strings.Contains(got, "see [ADR-0003](/architecture/decisions/adr-0003/)") {
 		t.Errorf("the moved decision's own reference: %q", got)
 	}
 	if got := read(filepath.Join(dec, "adr-0002-theirs.md")); got != a {
@@ -476,7 +479,7 @@ func TestRenumberADRRepairsTwoHolders(t *testing.T) {
 
 // TestRenumberADRSuffix moves a suffixed decision (the rare clash between two
 // PRs adding a second decision to one issue, #1108): the dot form follows in
-// mentions and file names, the anchor form (the dot dropped) in links, and a
+// mentions and file names, the page form (the dot as a dash) in links, and a
 // neighbour on the same issue keeps its number.
 func TestRenumberADRSuffix(t *testing.T) {
 	root := t.TempDir()
@@ -486,13 +489,13 @@ func TestRenumberADRSuffix(t *testing.T) {
 		writeFile(t, filepath.Join(dec, name), text)
 	}
 	page := filepath.Join(root, "docs", "src", "content", "docs", "architecture", "x.md")
-	writeFile(t, page, "[ADR-990011.2](/architecture/decisions/#adr-9900112-mine) amends ADR-990011 (#adr-990011-first), not ADR-990011.25; adr-990011.2-mine.md.\n")
+	writeFile(t, page, "[ADR-990011.2](/architecture/decisions/adr-990011-2/) amends [ADR-990011](/architecture/decisions/adr-990011/), not ADR-990011.25; adr-990011.2-mine.md.\n")
 	changed, err := RenumberADR(root, "990011.2", "990011.3", RenumberOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(page)
-	if got, want := string(b), "[ADR-990011.3](/architecture/decisions/#adr-9900113-mine) amends ADR-990011 (#adr-990011-first), not ADR-990011.25; adr-990011.3-mine.md.\n"; got != want {
+	if got, want := string(b), "[ADR-990011.3](/architecture/decisions/adr-990011-3/) amends [ADR-990011](/architecture/decisions/adr-990011/), not ADR-990011.25; adr-990011.3-mine.md.\n"; got != want {
 		t.Errorf("page:\n got %q\nwant %q", got, want)
 	}
 	if _, err := os.Stat(filepath.Join(dec, "adr-990011.3-mine.md")); err != nil {
@@ -502,16 +505,32 @@ func TestRenumberADRSuffix(t *testing.T) {
 		t.Errorf("changed = %v", changed)
 	}
 
-	// A plain number moved to a suffix: the anchor drops the dot.
-	writeFile(t, page, "See [ADR-990012](/architecture/decisions/#adr-990012-plain), not ADR-990012.5.\n")
+	// A plain number moved to a suffix: its page takes the dash.
+	writeFile(t, page, "See [ADR-990012](/architecture/decisions/adr-990012/), not ADR-990012.5.\n")
 	if _, err := RenumberADR(root, "990012", "990011.2", RenumberOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	b, _ = os.ReadFile(page)
-	if got, want := string(b), "See [ADR-990011.2](/architecture/decisions/#adr-9900112-plain), not ADR-990012.5.\n"; got != want {
+	if got, want := string(b), "See [ADR-990011.2](/architecture/decisions/adr-990011-2/), not ADR-990012.5.\n"; got != want {
 		t.Errorf("plain to suffix:\n got %q\nwant %q", got, want)
 	}
 	if _, err := RenumberADR(root, "990011.2", "990011.1", RenumberOptions{}); err == nil {
 		t.Error("a suffix of one was accepted")
+	}
+}
+
+// TestADRRewriterPageLinks pins the page form: a plain number's page moves, and
+// the page of a suffixed decision on the same issue (adr-NNNN-2/, ADR-NNNN.2's)
+// is another decision, left alone.
+func TestADRRewriterPageLinks(t *testing.T) {
+	in := "[a](/architecture/decisions/adr-0005/) [b](/architecture/decisions/adr-0005-2/) ADR-0005, ADR-0005.2, adr-0005-x.md"
+	want := "[a](/architecture/decisions/adr-0006/) [b](/architecture/decisions/adr-0005-2/) ADR-0006, ADR-0005.2, adr-0006-x.md"
+	if got := string(adrRewriter("0005", "0006")([]byte(in))); got != want {
+		t.Errorf("plain:\n got %q\nwant %q", got, want)
+	}
+	in = "[b](/architecture/decisions/adr-0005-2/) [a](/architecture/decisions/adr-0005/) ADR-0005.2"
+	want = "[b](/architecture/decisions/adr-0005-3/) [a](/architecture/decisions/adr-0005/) ADR-0005.3"
+	if got := string(adrRewriter("0005.2", "0005.3")([]byte(in))); got != want {
+		t.Errorf("suffix:\n got %q\nwant %q", got, want)
 	}
 }

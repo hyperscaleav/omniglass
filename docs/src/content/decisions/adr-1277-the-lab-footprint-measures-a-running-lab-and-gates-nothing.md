@@ -8,8 +8,8 @@ refs: [1277, 1272, 1265]
 
 - **Date:** 2026-10-29 | **Status:** Accepted | **Pages:** [test-driven](/contributing/test-driven/), [lab](/developer/lab/)
 - **Decision:** (#1277, the half of #1272 that needs Docker; extends
-  [ADR-1272](#adr-1272-the-ingest-footprint-is-counted-and-a-stored-rows-heap-bytes-are-a-count)
-  and [ADR-0094](#adr-0094-benchmarks-are-the-second-performance-instrument-and-they-gate-nothing).)
+  [ADR-1272](/architecture/decisions/adr-1272/)
+  and [ADR-0094](/architecture/decisions/adr-0094/).)
   1. **A running lab is measured, never gated.** `make lab-footprint` (`cmd/labfootprint`,
      `internal/labfootprint`) brings up a throwaway lab of its own project, warms it up, and
      measures N back-to-back windows. Each figure is the median, printed with the lowest and the

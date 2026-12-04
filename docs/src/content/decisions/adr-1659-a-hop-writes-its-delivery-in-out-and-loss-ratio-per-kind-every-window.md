@@ -13,14 +13,14 @@ refs: [1659, 1641, 1623, 1625, 1627, 1628, 1644, 1646, 1692, 1712]
      the node (on its node-self block) and the server (through its window recorder), each on its
      own platform component. They fold `spool-drop-count` and `publish-failure-count` (#1625) and
      `bus-telemetry-drop-count` (#1628, amending
-     [ADR-1628](/architecture/decisions/#adr-1628-ingest-lag-is-the-commit-time-minus-the-sample-ts-read-on-the-server)),
+     [ADR-1628](/architecture/decisions/adr-1628/)),
      which are gone from the seed, the writer class and the platform view.
   2. **Every window, 0 when quiet.** All three land every window for every kind, the counts 0 and
      the ratio 0 when nothing came in. The issue asked that a quiet window emit nothing; the
      architect's 2026-11-10 ruling replaces that: a series that stops writing leaves its last loss
      standing as the latest reading, so a hop that dropped once and then went quiet would read lossy
      until its next item. This diverges from the ledger read
-     ([ADR-1641](/architecture/decisions/#adr-1641-every-telemetry-item-is-accounted-on-its-batchs-receipt-and-read-as-a-loss-ratio)),
+     ([ADR-1641](/architecture/decisions/adr-1641/)),
      where a kind with nothing in reads no ratio: the ledger read is over a chosen span, a platform
      series is a latest value.
   3. **An item counts when it settles, at the hop that settles it.** On the node: a batch the
@@ -46,7 +46,7 @@ refs: [1659, 1641, 1623, 1625, 1627, 1628, 1644, 1646, 1692, 1712]
      answer, it is accounted for. It counts in and out on the server hop and in the ledger read, so
      a healthy fleet with an unassigned identity reads 0, and its count still prints on every row.
      This amends
-     [ADR-1641](/architecture/decisions/#adr-1641-every-telemetry-item-is-accounted-on-its-batchs-receipt-and-read-as-a-loss-ratio)
+     [ADR-1641](/architecture/decisions/adr-1641/)
      decision 4, which counted it as loss; refused, orphaned, unidentified and missing stay loss.
 - **Context:** #1641 defined one loss ratio per kind per hop and read the ingest hop from receipts.
   The node and server still reported their drops as bespoke counts, in batches rather than items,

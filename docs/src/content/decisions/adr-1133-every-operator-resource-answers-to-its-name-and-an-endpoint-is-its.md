@@ -35,7 +35,7 @@ refs: [1133]
      carries it, and `<owner>/<name>` always does: the owner a location, system or component in any
      tree form, or `$platform` for the install-wide tier, which has no name of its own. The `$`
      sigil is the one the address grammar reserves for platform words
-     ([ADR-0089](#adr-0089-a-uuid-is-the-address-a-dotted-path-is-a-positional-lookup)), so it can
+     ([ADR-0089](/architecture/decisions/adr-0089/)), so it can
      never collide with a location named `platform`.
   3. **The rest of the operator surface.** A file answers to its filename where exactly one file the
      caller can see carries it, refusing with each candidate's uuid where several do (a filename is
@@ -69,13 +69,13 @@ refs: [1133]
   5. **The uuid is always first and always returned.** A uuid-shaped reference is used as the id
      before any name is tried, so an id never collides with a name, and every response body still
      carries the uuid
-     ([ADR-0076](#adr-0076-a-renameable-human-typed-identifier-stays-in-the-url-and-the-write-returns-the-uuid)).
+     ([ADR-0076](/architecture/decisions/adr-0076/)).
   6. **The docs and the demos type names.** `TestDocsCarryNoHardCodedUUIDs` (`internal/docslint`)
      fails a uuid in an address position on any docs page, excusing an id field a response returns,
      the generated CLI reference, the append-only log entries, and an explicit allowlist that is
      empty today; `TestDemoScriptsCarryNoHardCodedUUIDs` fails any uuid at all in a committed demo
      under `scripts/demo`, comments included, on the tape linter's own pattern
-     ([ADR-1132](#adr-1132-a-demo-is-one-concept-with-two-recorders-and-every-pr-demos-its-feature)), so whatever that linter
+     ([ADR-1132](/architecture/decisions/adr-1132/)), so whatever that linter
      refuses in typed text it refuses too. A path parameter's OpenAPI example renders in the generated CLI's examples, so the
      help teaches `omniglass endpoint retry 'boi.17c.415a.$comp.display-1/https'`, not `<id>`.
 - **Stated limits, recorded rather than hidden:**

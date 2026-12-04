@@ -21,7 +21,7 @@ refs: [1155]
   2. **Reading needs `command:read`, resolved on the component tier with the split.** The component
      resolves through the caller's `component:read` (outside it, the non-disclosing 404) and its
      `command:read` (inside the read but outside that, the truthful 403), as an action's target does
-     ([ADR-0116](#adr-0116-a-refusal-picks-its-status-from-the-difference-between-two-scopes)).
+     ([ADR-0116](/architecture/decisions/adr-0116/)).
      The viewer floor holds `command:read`, and the read floor gives every issuer it on the grants
      that carry `command:issue`, so the issue's answer carries the read body too.
   3. **Where a command sits is derived, never stored.** The phase (queued, delivered, awaiting the
@@ -50,9 +50,9 @@ refs: [1155]
      stay on the command behind `command:read` rather than on a timeline `event:read` reaches. Before
      this release the three names were ordinary, so a one-time backfill retires an event of them that
      no command wrote into `retired_sample`, as ADR-1100's did for `command-issued`. This amends
-     [ADR-1100](#adr-1100-legacy-rows-and-stored-declarations-honor-the-one-writer-ruling) point 7,
+     [ADR-1100](/architecture/decisions/adr-1100/) point 7,
      which named `command-issued` alone. **Amended by
-     [ADR-1630](#adr-1630-a-fire-and-forget-command-settles-on-its-report):** a fire-and-forget
+     [ADR-1630](/architecture/decisions/adr-1630/):** a fire-and-forget
      command is no longer settled by its issue; its execution report or its delivery window decides
      it, and it writes its lifecycle event then, so `settled_by` is no longer written as `issue`.
   6. **An issue may wait, bounded.** `wait` blocks the issue until the command is terminal or

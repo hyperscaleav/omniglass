@@ -16,9 +16,9 @@ summary: "A create form shows the **stem** a generated name will carry, resolved
   them is knowable. A generated name is `<stem>-<n>`: the **stem** falls out of the classification the
   operator has just chosen, and the **ordinal** is the lowest free number among the LIVE siblings in the
   placement bucket, allocated under an advisory lock inside the create's own transaction
-  ([ADR-0097](#adr-0097-allocation-tests-the-name-it-would-mint-rather-than-reading-the-ordinal-it-stored)).
+  ([ADR-0097](/architecture/decisions/adr-0097/)).
   The label is worse: its data map carries the row's own `Name` and `Ordinal`
-  ([ADR-0098](#adr-0098-a-label-rule-reads-what-an-entity-is-never-where-it-sits)), so it cannot be
+  ([ADR-0098](/architecture/decisions/adr-0098/)), so it cannot be
   rendered before the row it describes exists.
 - **Decision:** the form shows the **shape** and marks the unknown half as unknown. The stem is resolved
   in the browser from the type registry the picker already loaded, and the ordinal is written as the
@@ -104,7 +104,7 @@ summary: "A create form shows the **stem** a generated name will carry, resolved
     where no rule resolves at any tier, and the field then shows the NAME (the read ladder's third
     rung) rather than sitting locked and empty. That state was every location in a fresh estate when
     this was written, because no location label rule shipped at any tier; a global one ships as of
-    [ADR-0105](#adr-0105-a-rule-reads-a-name-as-words-and-the-location-tier-ships-the-restatement-it-once-refused),
+    [ADR-0105](/architecture/decisions/adr-0105/),
     so it is now the state an operator reaches by clearing the rule rather than the state they start in.
 - **Amendment (#657, 2026-08-11): the lock is an inline action, and a locked field is `readonly`
   rather than `disabled`.** The affordance moved INSIDE the field, a square icon button in the

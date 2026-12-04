@@ -2,13 +2,13 @@
 title: "Healthy reads green, tiered so a calm fleet stays calm"
 date: 2026-10-23
 status: "Accepted"
-summary: "Healthy reads green, reversing the grey healthy of [ADR-0137](#adr-0137-explore-is-the-fleets-door-and-it-is-an-outline-of-places) and [ADR-0139](#adr-0139-a-detail-view-is-one-per-system-its-place-a-card-of-context) (#1067): one `--og-healthy` token from the success hue, full weight on the health pill and the history strip, muted (`text-healthy`) on the outline's slots and the uptime figure; unknown keeps the grey chip"
+summary: "Healthy reads green, reversing the grey healthy of [ADR-0137](/architecture/decisions/adr-0137/) and [ADR-0139](/architecture/decisions/adr-0139/) (#1067): one `--og-healthy` token from the success hue, full weight on the health pill and the history strip, muted (`text-healthy`) on the outline's slots and the uptime figure; unknown keeps the grey chip"
 ---
 
 - **Date:** 2026-10-23 | **Status:** Accepted | **Pages:** [health](/architecture/health/), [design system](/contributing/design-system/), [fleet guide](/operator/fleet/)
 - **Decision:** A healthy verdict wears green, reversing the "healthy is grey, only trouble carries
-  a hue" rule of [ADR-0137](#adr-0137-explore-is-the-fleets-door-and-it-is-an-outline-of-places) and
-  [ADR-0139](#adr-0139-a-detail-view-is-one-per-system-its-place-a-card-of-context). One token,
+  a hue" rule of [ADR-0137](/architecture/decisions/adr-0137/) and
+  [ADR-0139](/architecture/decisions/adr-0139/). One token,
   `--og-healthy` (the theme's success hue), in three tiers: `badge-healthy` (the health pill, the
   simulator's running pill) and `bg-healthy` (the history strip's healthy stretch) at the trouble hues'
   weight, and `text-healthy`, a muted green, on the dense views (the outline's healthy slot and glyph,

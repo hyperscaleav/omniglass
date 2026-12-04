@@ -8,7 +8,6 @@ import { defineConfig } from 'astro/config';
 import { fileURLToPath } from 'node:url';
 import remarkDirective from 'remark-directive';
 import starlightOpenAPI, { openAPISidebarGroups } from 'starlight-openapi';
-import { remarkFragments } from './src/plugins/remark-fragments.mjs';
 import { remarkScreenshots } from './src/plugins/remark-screenshots.mjs';
 import { remarkWalkthroughs } from './src/plugins/remark-walkthroughs.mjs';
 
@@ -17,16 +16,13 @@ export default defineConfig({
   // remark-directive parses `::screenshot{#id}` and `::walkthrough{#id}`;
   // remarkScreenshots and remarkWalkthroughs render the embeds from the page's
   // screenshots and walkthroughs sidecar recipes (the latter reading the recorder's
-  // manifest under public/walkthroughs/). remarkFragments splices the decision
-  // log's entries (one file each under src/content/decisions/) into its page
-  // before the parse (#1095).
+  // manifest under public/walkthroughs/).
   //
   // Astro 7 defaults to the Sätteri pipeline; these are remark plugins, so the
   // site keeps the unified (remark/rehype) processor, which .mdx inherits too.
   markdown: {
     processor: unified({
       remarkPlugins: [
-        [remarkFragments, { contentDir: fileURLToPath(new URL('./src/content', import.meta.url)) }],
         remarkDirective,
         remarkScreenshots,
         [remarkWalkthroughs, { publicDir: fileURLToPath(new URL('./public', import.meta.url)) }],

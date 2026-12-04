@@ -9,7 +9,7 @@ A page built into the console reads through typed routes written for it. A dashb
 any system, an agent's question, or a script's chart has no route written for it in advance, so it
 reads through a **view binding**: the one scoped read of the sample store, with its history at
 `POST /views:run` and its live rows at `GET /views:watch`
-([ADR-1830](/architecture/decisions/#adr-1830-a-view-binding-reads-its-history-and-follows-the-tail-from-the-same-cursor)).
+([ADR-1830](/architecture/decisions/adr-1830/)).
 Both are in the [API reference](/reference/api/); this page is how they behave.
 
 ## Bindings: the scoped read of the sample store
@@ -48,7 +48,7 @@ One stream carries up to 32 bindings, as server-sent events:
   runs the history again.
 
 The same stream carries **changed notices** for the `topics` a watch names, a component or a system
-([ADR-2731](/architecture/decisions/#adr-2731-the-console-follows-state-over-its-one-live-stream-and-polling-is-guarded-out)).
+([ADR-2731](/architecture/decisions/adr-2731/)).
 A write that moves one (a health recompute, which every alarm, slot and member change makes) lands a
 notice on the tail's change lane once its transaction commits, and a `changed` event names the topic,
 at most once each 250 ms per stream. It carries no data; the reader refetches the route it reads.
@@ -61,7 +61,7 @@ The reader refetches what shows the topic once, its route answers why, and stops
 
 The tail holds the newest 4,096 commits or 64 MiB of rows, and nothing older than two minutes, whichever
 is least, so a burst cannot grow it without bound and a quiet hour does not fill it. The two minutes are the
-resume window ([ADR-2873](/architecture/decisions/#adr-2873-the-view-tail-keeps-what-a-stream-can-resume-from-and-counts-what-it-holds)):
+resume window ([ADR-2873](/architecture/decisions/adr-2873/)):
 the console's hub retries within 30 seconds and a watch that ends at its lifetime reconnects at once, so a
 stream that comes back inside the window resumes with no gap, and one that was away longer gets a `reset` and
 reads history again. The 64 MiB counts what the ring holds, each commit's slice at its capacity. It is the server's own ingest landing: a value a rule or a calc derives is not on it,

@@ -7,7 +7,7 @@ refs: [1249, 1634, 1163, 1649, 1650, 1651, 1254, 1063, 1625]
 ---
 
 - **Date:** 2026-11-09 | **Status:** Accepted | **Pages:** [nodes](/architecture/nodes/#the-endpoint-lane)
-- **Decision:** (#1249, on the lane pool of [ADR-1634](/architecture/decisions/#adr-1634-each-poll-and-probe-runs-on-its-own-interval-from-a-dispatcher-of-its-own).)
+- **Decision:** (#1249, on the lane pool of [ADR-1634](/architecture/decisions/adr-1634/).)
   1. **The lane is the endpoint.** A lane is keyed on the endpoint's id: one discrete request in
      flight per endpoint, two endpoints of one component running side by side, so a slow device
      holds only its own lane. Scheduled polls and probes, commands, run nows and previews that
@@ -41,12 +41,12 @@ refs: [1249, 1634, 1163, 1649, 1650, 1651, 1254, 1063, 1625]
      endpoint's lane, so they are bounded by that loop.
   7. **The flag names the pool.** `--lane-workers` (`OMNIGLASS_LANE_WORKERS`, default 16) replaces
      `--poll-workers`: the pool runs every kind of lane work, not polls alone.
-- **Amended by [ADR-1869](#adr-1869-a-node-sizes-its-lane-pool-from-its-cpu-and-memory):** the
+- **Amended by [ADR-1869](/architecture/decisions/adr-1869/):** the
   `--lane-workers` default is `auto`, sized from the CPU and memory the node may use, not 16.
-- **Amends:** [ADR-1634](/architecture/decisions/#adr-1634-each-poll-and-probe-runs-on-its-own-interval-from-a-dispatcher-of-its-own)
+- **Amends:** [ADR-1634](/architecture/decisions/adr-1634/)
   (the `--poll-workers` flag, and a run now handed through the run loop and refused while the last
   one waited there) and
-  [ADR-1163](/architecture/decisions/#adr-1163-a-poll-runs-once-on-demand-through-its-node-as-a-preview-that-stores-nothing-or-a-run-now-that-lands)
+  [ADR-1163](/architecture/decisions/adr-1163/)
   (a preview on the request's own goroutine beside any endpoint's work, held only by its host).
 - **Context:** Before this, the lane pool already ran scheduled work and commands per endpoint, but a
   preview of a device already attached ran beside that device's polls and ignored its refusal, a run

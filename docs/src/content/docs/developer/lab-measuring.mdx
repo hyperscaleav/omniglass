@@ -433,7 +433,7 @@ push lane that is keeping up from one whose pushers queue behind each other:
   Healthy is a few milliseconds; a p99 that climbs toward 5,000 is the push lane about to refuse.
   A corporate 3,000 lab pushes about 5 times a second and reads a p99 near 0.01 ms with no
   refusals, the measurement the one publish turn stands on
-  ([ADR-1746.2](/architecture/decisions/#adr-17462-the-push-lanes-single-publisher-holds-at-the-corporate-3000-push-load)).
+  ([ADR-1746.2](/architecture/decisions/adr-1746-2/)).
 
 Platform health shows all four on the server's [Ingest panel](/operator/platform-health/#ingest),
 the refusals as a share of the publishes. The CLI reads the same panel:
@@ -466,7 +466,7 @@ make scale-measure SYSTEMS=1000                            # or bring one up, me
 ### Checking against the baseline
 
 `omniglass lab perf` turns the measurement into a regression gate
-([ADR-1640](/architecture/decisions/#adr-1640-a-scale-lab-measured-end-to-end-gates-against-a-committed-baseline)):
+([ADR-1640](/architecture/decisions/adr-1640/)):
 it measures fresh throwaway labs of a named size and compares them with that size's committed baseline,
 so a change that makes the fleet costlier to run fails before it merges.
 
@@ -573,7 +573,7 @@ pinned baseline refuses it; sample a lab to watch it, and check against a baseli
 
 The gate never runs in CI and is never a required check: a run takes a scale lab for the better part of
 an hour, and its times and usage gate only on the baseline's host class, which a GitHub runner is not
-([ADR-1787](/architecture/decisions/#adr-1787-the-perf-gate-runs-on-a-test-vm-not-in-ci)). Run it by hand
+([ADR-1787](/architecture/decisions/adr-1787/)). Run it by hand
 on a test VM before a change that could move a figure. Every flag is in the [CLI reference](/reference/cli/lab/#omniglass-lab-perf-check).
 
 ### Measuring each driver's cost

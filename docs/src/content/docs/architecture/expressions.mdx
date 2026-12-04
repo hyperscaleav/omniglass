@@ -56,7 +56,7 @@ failed compile included.
 ## Safety
 
 Expressions are **sandboxed**: no I/O, no network, no unbounded loops, bounded execution
-([ADR-0146](/architecture/decisions/#adr-0146-expressions-run-on-pinned-expr-with-an-allowlist-and-per-site-budgets-and-rule-criteria-are-expressions)).
+([ADR-0146](/architecture/decisions/adr-0146/)).
 
 - **An allowlist of builtins.** Every Expr builtin is off, and each site declares the builtins it admits.
   A builtin is admitted only once vetted: its cost linear in what the run is charged for, its output no

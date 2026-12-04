@@ -235,7 +235,7 @@ reachable. Each is the only instrument that sees its own class.
 ### Asserting an access path, never a plan
 
 `internal/storage/storagetest/accesspath` is the primitive, and the distinction it rests on
-is the whole design ([ADR-0094](https://docs.omniglass.hyperscaleav.com/architecture/decisions/#adr-0094-benchmarks-are-the-second-performance-instrument-and-they-gate-nothing),
+is the whole design ([ADR-0094](https://docs.omniglass.hyperscaleav.com/architecture/decisions/adr-0094/),
 as amended). A plan a fixture PREFERS says nothing about production, because preference is a
 function of table statistics and no fixture here is production-sized. Whether a query can
 REACH an index at all is a different question: planned with `set enable_seqscan = off`,
@@ -266,7 +266,7 @@ Three rules, and an assertion that breaks one of them is worse than none:
 ### Counting what ingest costs
 
 `TestIngestFootprint` (`internal/bus/footprint_test.go`) holds what one outpost batch costs the
-database ([ADR-1272](https://docs.omniglass.hyperscaleav.com/architecture/decisions/#adr-1272-the-ingest-footprint-is-counted-and-a-stored-rows-heap-bytes-are-a-count)).
+database ([ADR-1272](https://docs.omniglass.hyperscaleav.com/architecture/decisions/adr-1272/)).
 It seeds the corporate scenario at 20 systems for real and delivers a **standard workload** through the
 telemetry handler exactly as JetStream would: the owner binding, `LandBatch` with its receipt,
 locks, transition guard, rule evaluation and the endpoint's seen stamp. The catalog fingerprint is
@@ -307,7 +307,7 @@ current figures, and `BenchmarkIngestFootprint` in `make bench` times the same p
 
 The ingest footprint counts one batch through the handler; it cannot say what a lab costs to
 run. `make lab-footprint` does
-([ADR-1277](https://docs.omniglass.hyperscaleav.com/architecture/decisions/#adr-1277-the-lab-footprint-measures-a-running-lab-per-container-and-gates-nothing)).
+([ADR-1277](https://docs.omniglass.hyperscaleav.com/architecture/decisions/adr-1277/)).
 It builds the image, brings up a throwaway lab of its own project, the `corporate` scenario at
 20 systems (`-scenario` and `-systems` change it), at a
 [cadence profile](https://docs.omniglass.hyperscaleav.com/developer/lab-running/#what-runs-with-which-privilege), warms it up, and measures N
@@ -315,7 +315,7 @@ back-to-back windows. Every lab level that measures runs the corporate scenario 
 a figure from here compares with the same size on the
 [scale ladder](https://docs.omniglass.hyperscaleav.com/developer/lab-scale/#which-fleet-each-level-measures); the learner's lab (its training scene planting faults) is the
 showcase, never a lab measurement's basis, and the report names the scenario and size it read from the lab's
-labels ([ADR-1719](https://docs.omniglass.hyperscaleav.com/architecture/decisions/#adr-1719-every-measuring-lab-runs-the-corporate-fleet-at-a-stated-size)).
+labels ([ADR-1719](https://docs.omniglass.hyperscaleav.com/architecture/decisions/adr-1719/)).
 
 - **CPU per container** (server, the outposts summed into one row, Postgres), in millicores, from
   each cgroup's CPU time as the Engine reports it.
@@ -406,13 +406,13 @@ deliberately does **not** do is as much of the design as what it does:
 
 Those three refusals hold for a benchmark. A whole scale lab answers each of them differently, and is
 the one instrument that gates on time at all
-([ADR-1640](https://docs.omniglass.hyperscaleav.com/architecture/decisions/#adr-1640-a-scale-lab-measured-end-to-end-gates-against-a-committed-baseline)).
+([ADR-1640](https://docs.omniglass.hyperscaleav.com/architecture/decisions/adr-1640/)).
 `make perf-check SIZE=300|1000` measures three throwaway labs of a rung of the ladder and compares them with
 that size's committed baseline:
 
 - **Run by hand, never in CI.** It runs on a test VM, the host class every rung's baseline was
   generated on, and is never a required check
-  ([ADR-1787](https://docs.omniglass.hyperscaleav.com/architecture/decisions/#adr-1787-the-perf-gate-runs-on-a-test-vm-not-in-ci)).
+  ([ADR-1787](https://docs.omniglass.hyperscaleav.com/architecture/decisions/adr-1787/)).
 - **A stored baseline, but generated and fingerprinted.** `make perf-baseline` writes it on the host
   class it gates (every rung's file on a test VM of 8 cores and 16 GiB), with that host's CPU, cores and
   memory. Times and usage gate only on a matching

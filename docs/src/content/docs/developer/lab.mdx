@@ -9,7 +9,7 @@ A **lab** is a working omniglass on your own machine, brought up by one command,
 runs the real server and console, its own Postgres, and an edge outpost per site, each running the
 simulator in its own process, serving a world of simulated components and collecting from them for
 real. A bare `omniglass lab run` seeds the one simulated world
-([ADR-2863](/architecture/decisions/#adr-2863-one-simulated-world-the-scale-plan-seeds-every-lab-the-dev-fleets-lessons-join-corporate-as-the-training-scene)):
+([ADR-2863](/architecture/decisions/adr-2863/)):
 the `corporate` scenario at 20 systems, three sites, with the [training scene](/developer/lab-scale/#scenes-the-training-scene)
 layered on, so it holds the people, rules and faults to find that a learner's lab carries. Break a
 component on purpose and watch the platform notice. The only thing it needs is Docker, on Linux,

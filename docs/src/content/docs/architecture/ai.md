@@ -17,7 +17,7 @@ An agent authenticates with a bearer token as a person or a machine user, ideall
 [agent token](/architecture/identity-access/#agent-tokens) its person minted for it, and holds at
 most that user's grants. An MCP client with no token is pointed at the server's OAuth 2.1 metadata and
 signs its person in for an agent token of its own
-([ADR-2048](/architecture/decisions/#adr-2048-an-mcp-client-signs-in-with-oauth-21-for-an-agent-token-linked-to-it)).
+([ADR-2048](/architecture/decisions/adr-2048/)).
 There is no agent user with grants of its own.
 
 The richest seam is the [MCP server](/architecture/api/#also-an-mcp-surface), generated from the same
@@ -25,14 +25,14 @@ document as the console client and the CLI. A tool call is a call to a real rout
 token, so the route's permission, scope and audit apply unchanged. The catalog is credential-blind: no
 tool takes or returns a credential in plaintext, so a secret's value or a minted token never enters a
 model's context
-([ADR-2025](/architecture/decisions/#adr-2025-the-mcp-catalog-is-credential-blind-and-reads-the-fleets-alarms-in-one-call)).
+([ADR-2025](/architecture/decisions/adr-2025/)).
 
 Tools say what can be done; **skills** say how a job is done with them. Each is one `SKILL.md` embedded
 in the binary (`internal/mcp/skills`) and served as an MCP prompt, so it ships with the release whose
 tools it names, and a test fails a skill naming a tool the catalog lacks. A skill carries no permission
 of its own; the [MCP skills reference](/reference/mcp/skills/) reads its needs from its tools' gates.
 Every skill reads before it changes anything, asks before every write, and never asks for a credential
-([ADR-2026](/architecture/decisions/#adr-2026-the-mcp-server-serves-embedded-skills-as-prompts)).
+([ADR-2026](/architecture/decisions/adr-2026/)).
 
 ## Provenance
 
@@ -46,13 +46,13 @@ marking rides beside the actor and never replaces it.
 
 An admin sets `always`, `ask` or `never` for each class of operation (read, write, destructive,
 credential destination) in the `agent` [settings](/architecture/settings/)
-([ADR-2063](/architecture/decisions/#adr-2063-an-install-sets-always-ask-or-never-per-class-of-operation-for-every-agent)).
+([ADR-2063](/architecture/decisions/adr-2063/)).
 The server refuses a `never` class to any agent request, an agent token or any call over MCP, before the
 route runs, and audits the refusal. `ask` is the client's to honor: every listed tool carries its
 resolved policy in its metadata, and the person approves in their own client, so nothing waits on the
 server. A role override and a per-tool override can only narrow it; the strictest of the install, the
 person's roles and the tool wins, and the answer names the layer that set it
-([ADR-2088](/architecture/decisions/#adr-2088-role-and-per-tool-overrides-narrow-the-agent-policy-strictest-wins)).
+([ADR-2088](/architecture/decisions/adr-2088/)).
 The policy is a confirmation on top of the person's grants, never a reach beyond them.
 
 ## omnibot
@@ -62,7 +62,7 @@ resolved policy, runs an `always` call, puts an `ask` call to its person, and is
 tool; a declined call does not run, and the model is told so.
 
 **The server runs it**
-([ADR-2121](/architecture/decisions/#adr-2121-the-server-runs-omnibot-as-the-person-streaming-ag-ui)).
+([ADR-2121](/architecture/decisions/adr-2121/)).
 `POST /assistant/conversations/{name}:run` runs the person's last message over the stored
 conversation and streams the run back as [AG-UI](https://docs.ag-ui.com/) events: the model's text and
 reasoning, each call and its result, and the run's end. The run holds a token minted for the person
@@ -78,7 +78,7 @@ conversations: an agent token or an impersonation session is refused. The consol
 `omniglass omnibot` on the CLI are both clients of this route.
 
 **A conversation is its owner's alone**
-([ADR-2113](/architecture/decisions/#adr-2113-a-persons-omnibot-conversations-are-theirs-alone)).
+([ADR-2113](/architecture/decisions/adr-2113/)).
 Conversations are stored by name under `/assistant/conversations`, behind `assistant:use`, and every
 read and write carries the owner as its predicate, so anyone else, an admin included, gets a 404. An
 append names the last message its client saw, so two clients cannot interleave one. A paused run keeps
@@ -86,7 +86,7 @@ only its transcript; there is no server-side pending approval. A conversation is
 `assistant.conversation_days` after it last moved, 30 by default.
 
 **Its model is configured, and its key stays on the server**
-([ADR-2109](/architecture/decisions/#adr-2109-omnibots-model-key-stays-on-the-server-with-no-relay)).
+([ADR-2109](/architecture/decisions/adr-2109/)).
 The `assistant` settings name an OpenAI-compatible provider (OpenRouter by default), its model, and
 `key_secret`, the name of a `$platform` secret. One adapter speaks chat completions with tool calls, so
 the same settings reach a hosted provider or a local one by `base_url`, and the call leaves through the

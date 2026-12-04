@@ -1,13 +1,13 @@
 ---
 title: "A console subject is a stamp on the shared primitives, gathered by one modifier-click handler"
 date: 2026-11-18
-status: "Accepted; superseded in part by [ADR-2162](#adr-2162-omnibot-is-handed-the-page-not-what-the-person-gathers)"
+status: "Accepted; superseded in part by [ADR-2162](/architecture/decisions/adr-2162/)"
 summary: "What a person hands omnibot from the console is references and the page as a query, never what the console rendered. A row says what it is by a subject stamp (data-subject-kind and data-subject-ref) that the shared list, tree, blade and alarm primitives set, read by one console-wide alt-click handler, rather than by the ViewResult renderer, which is still Design. A run takes the gathered subjects as AG-UI context and, for one-click triage, an embedded skill by name the server renders"
 refs: [2122, 523, 2121, 2026, 1167]
 ---
 
-- **Date:** 2026-11-18 | **Status:** Accepted; superseded in part by [ADR-2162](#adr-2162-omnibot-is-handed-the-page-not-what-the-person-gathers) | **Pages:** [UI](/architecture/ui/#handing-the-console-to-omnibot), [AI](/architecture/ai/), [connect an agent](/developer/agents/#omnibot-in-the-console)
-- **Decision:** (#2122, on the server run of [ADR-2121](/architecture/decisions/#adr-2121-the-server-runs-omnibot-as-the-person-streaming-ag-ui).)
+- **Date:** 2026-11-18 | **Status:** Accepted; superseded in part by [ADR-2162](/architecture/decisions/adr-2162/) | **Pages:** [UI](/architecture/ui/#handing-the-console-to-omnibot), [AI](/architecture/ai/), [connect an agent](/developer/agents/#omnibot-in-the-console)
+- **Decision:** (#2122, on the server run of [ADR-2121](/architecture/decisions/adr-2121/).)
   1. **Context is references, not renders.** A subject is a kind and a name, dotted address or rule
      (`alarm` is `component/rule`, else `component@raised_at`), or the page as its route and
      arguments. Never a uuid and never displayed text, so device-written strings and anything revealed
@@ -22,7 +22,7 @@ refs: [2122, 523, 2121, 2026, 1167]
      passes its entity's name or address to the `Page` primitive, which ⌘J puts in place of the
      uuid its route holds.
   4. **Triage is an embedded skill, by name.** A run's `forwardedProps.skill` names a skill and its
-     arguments; the server renders the skill's own prompt ([ADR-2026](/architecture/decisions/#adr-2026-the-mcp-server-serves-embedded-skills-as-prompts)),
+     arguments; the server renders the skill's own prompt ([ADR-2026](/architecture/decisions/adr-2026/)),
      so the console never composes skill text. An unknown skill or a missing argument is a 422.
 - **Divergence:** the [UI page](/architecture/ui/#the-renderer-contract-viewresult-and-the-views-bff)
   puts one renderer per view behind `ViewResult` (#523), where a column could declare what a row is.

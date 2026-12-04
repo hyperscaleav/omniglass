@@ -25,4 +25,4 @@ summary: "Settings resolve down the principal hierarchy reusing the cascade prim
   override is supplied through a narrow function seam so the package never imports storage.
 - **Closes:** issue [#271](https://github.com/hyperscaleav/omniglass/issues/271) (settings engine slice-0), under
   epic [#270](https://github.com/hyperscaleav/omniglass/issues/270).
-- **Amended by [ADR-0057](#adr-0057-the-cascades-least-specific-tier-is-platform-and-a-default-is-not-a-tier):** the model is unchanged, the level names are not: `code` is now `default` (off the axis, the setting's own declaration) and `global` is now `platform` (the install-wide rung).
+- **Amended by [ADR-0057](/architecture/decisions/adr-0057/):** the model is unchanged, the level names are not: `code` is now `default` (off the axis, the setting's own declaration) and `global` is now `platform` (the install-wide rung).

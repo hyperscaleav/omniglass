@@ -1,5 +1,5 @@
-// The docs scripts' shared walk over the docs pages (check-embeds.mjs,
-// check-fragments.mjs, copy-walkthroughs.mjs). A page's embed declarations are
+// The docs scripts' shared walk over the docs pages (check-embeds.mjs and
+// copy-walkthroughs.mjs). A page's embed declarations are
 // not in its frontmatter: they are its sidecar recipes, read through
 // src/plugins/shot-recipes.mjs.
 import { readdirSync, statSync } from 'node:fs';

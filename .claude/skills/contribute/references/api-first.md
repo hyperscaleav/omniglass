@@ -14,7 +14,7 @@ Request/response types are Go structs (Huma). The OpenAPI 3.1 document is *gener
 them, server-less, and committed. Everything downstream is generated from that document.
 This is the rule: **you change a Go route or shape, you regenerate, you commit the derived
 artifacts.** Which method a route takes follows one vocabulary, with removal declared soft, hard or
-purge at registration ([ADR-2916](https://docs.omniglass.hyperscaleav.com/architecture/decisions/#adr-2916-one-removal-vocabulary-delete-soft-or-hard-undelete-and-purge-declared-on-every-route)). The `gen-drift` workflow (`.github/workflows/gen-drift.yml`) enforces it in CI,
+purge at registration ([ADR-2916](https://docs.omniglass.hyperscaleav.com/architecture/decisions/adr-2916/)). The `gen-drift` workflow (`.github/workflows/gen-drift.yml`) enforces it in CI,
 failing the PR on any diff in the committed generated artifacts.
 
 ## The generation pipeline
@@ -125,10 +125,10 @@ One exception, narrow: **an entity addressed by id**, because nobody names it (a
 value, an audit row, a grant). A name that is unique only inside something else is not an exception
 to addressing: it is addressed by that something and its name, `<component>/<endpoint name>` for an
 endpoint named after its transport, `<owner>/<name>` for a secret or a variable
-([ADR-1133](https://docs.omniglass.hyperscaleav.com/architecture/decisions/#adr-1133-every-operator-resource-answers-to-its-name-and-an-endpoint-is-its-component-and-its-name)). A **catalog**
+([ADR-1133](https://docs.omniglass.hyperscaleav.com/architecture/decisions/adr-1133/)). A **catalog**
 used to be a second exception, a slug-keyed catalog whose id *was* its
 name (`product_id: "kestrel-vroom"`); that is gone. Every catalog now has a uuid primary key and
-a renameable `name` ([ADR-0062](https://docs.omniglass.hyperscaleav.com/architecture/decisions/#adr-0062-a-registry-takes-a-uuid-primary-key-and-a-renameable-handle)),
+a renameable `name` ([ADR-0062](https://docs.omniglass.hyperscaleav.com/architecture/decisions/adr-0062/)),
 so it obeys the rule like any fleet entity.
 
 **Every foreign key stores the target's primary key**, a uuid, with no exception: a rename then
@@ -170,11 +170,11 @@ Every operation lives under `/api/v1/*`. The path shape is derivable, not specia
   bookmarks, runbooks, and integration config held outside the platform while nothing inside it
   breaks (every reference stores the uuid). That is why `name` is absent from the `PATCH` body of a
   component, a system, a location, and a user group
-  ([ADR-0076](https://docs.omniglass.hyperscaleav.com/architecture/decisions/)).
+  ([ADR-0076](https://docs.omniglass.hyperscaleav.com/architecture/decisions/adr-0076/)).
 - **Singular kind sub-segments**: `/rules/calc`, `/property-types`,
   `/location-types`, `/types/event`.
 - **A derived CLI name must be unique.** The CLI command path is derived from the route
-  ([ADR-0059](https://docs.omniglass.hyperscaleav.com/architecture/decisions/)), and when two operations derive one path (an item
+  ([ADR-0059](https://docs.omniglass.hyperscaleav.com/architecture/decisions/adr-0059/)), and when two operations derive one path (an item
   `:test` and a collection `:test` on one resource both give `<resource> test`) `make gen`
   fails naming both operations and the path; give one a distinct custom verb.
 - **official / private namespace** on every catalog and rule family (below).

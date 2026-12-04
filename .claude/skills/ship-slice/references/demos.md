@@ -356,9 +356,9 @@ host serves it as a download (GitHub plays no inline video a workflow can attach
 preview stay the inline glance). jsDelivr serves only public repositories, so this depends on the
 repository staying public. What the label runs is described with the rest of the automation labels
 in [labels](../../contribute/references/labels.md); why it is hosted this way is
-[ADR-0149](https://docs.omniglass.hyperscaleav.com/architecture/decisions/#adr-0149-walkthrough-evidence-lives-on-per-pr-refs-its-pr-video-plays-through-jsdelivr-and-the-docs-commit-the-mp4),
+[ADR-0149](https://docs.omniglass.hyperscaleav.com/architecture/decisions/adr-0149/),
 and why both recorders share it is
-[ADR-1132](https://docs.omniglass.hyperscaleav.com/architecture/decisions/#adr-1132-a-demo-is-one-concept-with-two-recorders-and-every-pr-demos-its-feature).
+[ADR-1132](https://docs.omniglass.hyperscaleav.com/architecture/decisions/adr-1132/).
 
 **The evidence refs have a cost, and are pruned.** A ref keeps its commits, so every run adds its
 files (a terminal demo's GIF and MP4 are a few MB together; a walkthrough is about 2 to 3.5 MB,

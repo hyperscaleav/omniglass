@@ -198,7 +198,7 @@ gen-web:
 # was decided under, so two PRs clash only when both add a second decision to one
 # issue (both take ADR-NNNN.2); the decisions lint names both files. On the
 # branch that lands second, this renames docs/src/content/decisions/adr-FROM-*.md
-# and rewrites every ADR-FROM mention and #adr- anchor (docs, code comments,
+# and rewrites every ADR-FROM mention and link to its page (docs, code comments,
 # skills). Before merging main: make adr-renumber FROM=NNNN.2 TO=NNNN.3. Once
 # both decisions are in the tree (after the merge, or on main): add
 # FILE=adr-NNNN.2-<slug>.md, and only the lines the commits after SINCE

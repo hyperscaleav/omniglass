@@ -7,7 +7,7 @@ refs: [2873, 2056, 1830, 2731]
 ---
 
 - **Date:** 2026-12-04 | **Status:** Accepted | **Pages:** [views](/architecture/views/)
-- **Decision:** (#2873) Refines [ADR-1830](#adr-1830-a-view-binding-reads-its-history-and-follows-the-tail-from-the-same-cursor)
+- **Decision:** (#2873) Refines [ADR-1830](/architecture/decisions/adr-1830/)
   item 2.
   1. **An age bound.** The ring drops a commit once it is older than `tailMaxAge`, two minutes, checked
      when the next commit lands (a `tail.MaxAge` option on the hub; the newest commit is held whatever its

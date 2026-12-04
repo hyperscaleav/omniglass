@@ -91,7 +91,7 @@ wrote into the data volume it shares, so no setting carries it; a lab without a 
 
 A scenario is the world: its sites, rooms and what fills them. A **scene** is content layered onto
 that world, and `--scene <name>` layers one on as the lab seeds its plan
-([ADR-2863](/architecture/decisions/#adr-2863-one-simulated-world-the-scale-plan-seeds-every-lab-the-dev-fleets-lessons-join-corporate-as-the-training-scene)).
+([ADR-2863](/architecture/decisions/adr-2863/)).
 Scenes are one set, a file each under
 [`internal/lab/scenario/scenes/`](https://github.com/hyperscaleav/omniglass/tree/main/internal/lab/scenario/scenes),
 each naming the scenario it layers onto. One ships, `training`, on `corporate`: what the dev fleet
@@ -136,7 +136,7 @@ filling no slot (`members`), as it did in the dev fleet.
 A figure from one lab level compares with a figure from the next only when both read the same fleet
 shape, so **every lab level that measures runs the `corporate` scenario at a stated size**, and a size's
 figures are compared only with the same size
-([ADR-1719](/architecture/decisions/#adr-1719-every-measuring-lab-runs-the-corporate-fleet-at-a-stated-size)). The learner's lab, the
+([ADR-1719](/architecture/decisions/adr-1719/)). The learner's lab, the
 corporate world at 20 systems with the training scene, is the showcase: the `make lab` default, the
 docs screenshots, the demos and the console end-to-end tests. The scene carries broken devices on
 purpose, so a lab with it is never a measurement basis: a measuring lab seeds the plan bare.

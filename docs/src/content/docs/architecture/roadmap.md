@@ -6,7 +6,7 @@ sidebar:
 ---
 
 The pages describe only what is built
-([ADR-3115](/architecture/decisions/#adr-3115-the-docs-describe-only-what-is-built)), so direction lives
+([ADR-3115](/architecture/decisions/adr-3115/)), so direction lives
 where it is argued and approved, not here.
 
 - **[Epics](https://github.com/hyperscaleav/omniglass/issues?q=is%3Aissue+is%3Aopen+type%3AEpic)** are the

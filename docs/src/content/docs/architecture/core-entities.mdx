@@ -36,7 +36,7 @@ with them in the console, see [entities](/operator/entities/); the full relation
 
 A system is the logical grouping the business cares about; a location is the physical one. Where a
 location holds exactly one system the two coincide, and the console shows them as one detail view
-([ADR-0139](/architecture/decisions/#adr-0139-a-detail-view-is-one-per-system-its-place-a-card-of-context)).
+([ADR-0139](/architecture/decisions/adr-0139/)).
 A component joins a system through membership ([below](#membership-what-a-slot-attaches-to)), and
 may also carry a location of its own. A system's location is optional, and a component's location is only what was explicitly set.
 
@@ -101,9 +101,9 @@ A **vendor** is an organization behind products, of kind `manufacturer`, `integr
 
 A **component type** is the device class a product belongs to (`display`, `projector`, `dsp`,
 `mic`). It nests: category roots, subcategories and leaves, after the OpenAVCloud AV Device Taxonomy
-([ADR-0131](/architecture/decisions/#adr-0131-the-device-taxonomy-is-oavc-and-the-demo-catalog-is-fictional)).
+([ADR-0131](/architecture/decisions/adr-0131/)).
 It classifies the **product**, never the component directly
-([ADR-0085](/architecture/decisions/#adr-0085-the-component_type-registry-returns-as-the-device-class-genus)),
+([ADR-0085](/architecture/decisions/adr-0085/)),
 so a component's type is read through `component.product_id -> product.component_type_id`.
 
 A type carries the identity facts that span its products, each **inherited down the tree** and
@@ -126,7 +126,7 @@ referenced by a component cannot be deleted (409).
 ### Catalog reference data: `system_type`
 
 A **system type** says what a system is for (meeting, teaching, signage), never the space it sits
-in ([ADR-0096](/architecture/decisions/#adr-0096-the-system_type-name-returns-as-the-coarse-space-taxonomy)).
+in ([ADR-0096](/architecture/decisions/adr-0096/)).
 It nests like `component_type` and carries the same inherited `stem`, `label`, `icon`, `abbrev` and
 `label_rule`, without `default_tags`. A type still classifying a system or parenting another type
 cannot be deleted.
@@ -147,7 +147,7 @@ A classifier also declares what its instances expose. `product_property`, `stand
 with an optional `default_value` and a `required` flag; `product_metric`, `standard_metric` and
 `location_type_metric` do the same for metric types. An operator's value is a `declared` row in the
 property series itself
-([ADR-0079](/architecture/decisions/#adr-0079-five-telemetry-lanes-and-property-stops-being-the-genus)),
+([ADR-0079](/architecture/decisions/adr-0079/)),
 so an edit appends and the history is the series.
 
 One read, `EffectiveProperties(ownerKind, ownerID)`, serves every owner kind. It returns each
@@ -187,7 +187,7 @@ alternate's slots, so the unbuilt alternate never takes the room down.
 
 A slot name means one slot in a system: a system declaring a name its standard already declares is
 refused with a 409, never shadowed
-([ADR-0503](/architecture/decisions/#adr-0503-a-role-name-addresses-one-role-per-system)).
+([ADR-0503](/architecture/decisions/adr-0503/)).
 Assignment is refused when the component cannot fill the slot, naming both parties:
 
 ```
@@ -196,7 +196,7 @@ component "panel-1" is a display; slot "table-mic" wants a video-bar
 
 Changing a system's standard carries each occupant onto the new standard's slot of the same name
 when it still fits, and releases the rest (they keep their membership), in one audited transaction
-([ADR-0506](/architecture/decisions/#adr-0506-changing-a-systems-standard-carries-its-staffing-onto-the-roles-that-still-exist)).
+([ADR-0506](/architecture/decisions/adr-0506/)).
 `EffectiveSlots(system)` is the one read: the standard's slots and the system's own, each with its
 guard, quorum, fillers and how understaffed it is.
 
@@ -215,9 +215,9 @@ with no system in hand; the first membership takes it, and a partial unique inde
 
 A membership writes onto both its ends, so binding, unbinding, re-defaulting or staffing costs
 `system:update` on the system and `component:update` on the component
-([ADR-0510](/architecture/decisions/#adr-0510-a-membership-or-a-role-assignment-costs-a-write-on-both-of-its-ends)).
+([ADR-0510](/architecture/decisions/adr-0510/)).
 A component create that names a system writes the same row, so it costs the same
-([ADR-0107](/architecture/decisions/#adr-0107-a-create-that-writes-a-membership-costs-what-the-membership-route-costs)).
+([ADR-0107](/architecture/decisions/adr-0107/)).
 Membership is its own verb (`/systems/{name}/members`, `:setPrimary`), never a field on the
 component's update. Its list reads name only the far end the caller may read on that end's own tier:
 a system's members and slot occupants follow `component:read`, a component's memberships follow
@@ -234,19 +234,19 @@ Shipped content comes in two kinds, never conflated:
   (`POST /standards:createFromTemplate` and its siblings). The copy is one-time with no link back:
   what lands is an operator-owned row, audited once as a create carrying `from_template`. The boot
   seed plants no standard
-  ([ADR-0827](/architecture/decisions/#adr-0827-the-template-layer-owns-the-clone-model-and-the-componenttemplate-authoring-model-is-superseded-by-the-driver-spec)).
+  ([ADR-0827](/architecture/decisions/adr-0827/)).
 - **Canonical vocabulary** (the metric, property, event and command type catalogs, and the
   classification catalogs `vendor`, `driver`, `component_type`, `product`, `system_type` and
   `location_type`) is the shared namespace a driver maps onto, identical install to install. The
   boot seed writes it with an authoritative upsert on every start, as `builtin` rows an operator never
   writes
-  ([ADR-0106](/architecture/decisions/#adr-0106-a-location-type-is-platform-owned-and-a-nullable-object-clears-under-the-mask)).
+  ([ADR-0106](/architecture/decisions/adr-0106/)).
 
 Copying applies from template to row, never from classifier to instance: a system conforms, it
 never copies.
 
 An admin who wants a shipped row to read differently **forks** it
-([ADR-0095](/architecture/decisions/#adr-0095-an-operator-forks-a-shipped-registry-row-instead-of-the-platform-writing-it)).
+([ADR-0095](/architecture/decisions/adr-0095/)).
 The edit stores the admin's version of the row's mutable facts in `catalog_shadow`, keyed on the
 shipped row's uuid, and every read resolves the shadow over it. The shipped row is never written, so
 the next release can still improve it, and `:restoreDefaults` (on component types and location
@@ -262,11 +262,11 @@ reads three origins: official, custom, and overridden.
 `component`, `system` and `location` each nest by a `parent_id` self-reference to any depth
 (campus, building, floor, room). The trees are what the [cascade](/architecture/cascade/) resolves
 over. A move re-parents through the `:move` custom method, guarded against cycles
-([ADR-0088](/architecture/decisions/#adr-0088-a-placement-change-is-an-authorization-act-so-a-move-is-its-own-verb)):
+([ADR-0088](/architecture/decisions/adr-0088/)):
 placement is an authorization act, so it is its own verb gated `<resource>:move`, and clearing a
 parent needs the same all-scoped grant creating a root does. Classification (product, standard,
 system type, location type) stays on `PATCH`
-([ADR-0064](/architecture/decisions/#adr-0064-placement-and-classification-are-mutable-after-create)).
+([ADR-0064](/architecture/decisions/adr-0064/)).
 
 ```d2
 direction: right
@@ -335,7 +335,7 @@ edge's hold still follows the switch's own gate.
 
 Every kind, `signal` included, also says whose outage explains whose alarms: an alarm on a
 component whose upstream is in outage, along any edge and transitively, is a consequence of that
-outage ([ADR-2895](/architecture/decisions/#adr-2895-a-parents-outage-explains-its-dependents-alarms-along-every-kind-of-dependency)).
+outage ([ADR-2895](/architecture/decisions/adr-2895/)).
 A `signal` edge exists for that alone: the role words the explanation, and every role behaves the same.
 
 <SchemaTable table="component_dependency" notes={{ component_id: 'The dependent', upstream_id: 'What it depends on', outlet: 'The upstream outlet that feeds it; power edges only', port: "The upstream's port it is plugged into; path edges only, optional", signal: 'What flows from the upstream, the edge\'s role (media, audio or control); signal edges only, required there' }} />
@@ -343,7 +343,7 @@ A `signal` edge exists for that alone: the role words the explanation, and every
 ### Proposed dependencies: discovery proposes, an operator decides
 
 A switch already knows what is plugged into each of its ports, so Omniglass reads that and proposes
-the edges rather than asking an operator to type them ([ADR-2875](/architecture/decisions/#adr-2875-a-switch-port-is-a-path-dependency-and-discovery-proposes-edges-an-operator-decides)).
+the edges rather than asking an operator to type them ([ADR-2875](/architecture/decisions/adr-2875/)).
 The switch's driver reads two tables as instance tables: LLDP-MIB's `lldpRemTable` (each port's
 neighbor in its own words: its system name and its chassis ID, usually its MAC address) and
 Q-BRIDGE-MIB's `dot1qTpFdbTable` (each MAC address the switch learned, and the port it learned it on).
@@ -384,7 +384,7 @@ an `owner_kind` column, the matching typed foreign key (`component_id`, `system_
 `command` carry it, so a system and an outpost own telemetry as first-class owners: a
 system owns its health and what a push or a calc rule reports for it as a whole, an outpost its
 self-health. A location owns its declared properties and calculated health, and no observed sample
-([ADR-0422](/architecture/decisions/#adr-0422-a-system-owns-its-own-telemetry-and-a-location-owns-no-observed-sample)).
+([ADR-0422](/architecture/decisions/adr-0422/)).
 Alarms are component-owned ([alarms and actions](/architecture/alarms-actions/)).
 
 The config cells ride a sibling arc with a `platform` arm instead of `outpost`: a variable, secret
@@ -409,10 +409,10 @@ Three things, and no fourth:
   is an allowlist, `^[a-z0-9][a-z0-9-]*$`, so a name never collides with a path separator, an
   accessor, a NATS wildcard or the router's `:verb` suffix. Renaming is its own custom method,
   `:rename`, gated `<resource>:rename`, with no `name` in the `PATCH` body
-  ([ADR-0076](/architecture/decisions/#adr-0076-a-renameable-human-typed-identifier-stays-in-the-url-and-the-write-returns-the-uuid)).
+  ([ADR-0076](/architecture/decisions/adr-0076/)).
 - **label**, an optional friendly string a person reads ("HQ Boardroom DSP"). Absent is SQL `NULL`,
   never the empty string, and a surface with no label renders the name verbatim
-  ([ADR-0118](/architecture/decisions/#adr-0118-the-friendly-string-an-operator-reads-is-a-label-and-unset-is-sql-null)).
+  ([ADR-0118](/architecture/decisions/adr-0118/)).
 
 A name is **unique within its placement**, not across the fleet: a component or system scopes to its
 parent, else its location, else the fleet; a location to its parent, else the fleet. A top
@@ -428,14 +428,14 @@ A **human identifier that is not a name** looks name-shaped and must never acqui
 <IdentityShapes shape="human identifier, not a name" />
 
 Everything else is id-only. Every table an operator names carries a label, or declares why not
-([ADR-0119](/architecture/decisions/#adr-0119-a-table-an-operator-names-carries-a-label-or-declares-why-it-does-not)):
+([ADR-0119](/architecture/decisions/adr-0119/)):
 
 <UnlabelledTables />
 
 ## An address: a uuid or a dotted path
 
 Every component, system and location resolves through one `{ref}` path parameter, three ways,
-tried in order ([ADR-0089](/architecture/decisions/#adr-0089-a-uuid-is-the-address-a-dotted-path-is-a-positional-lookup)):
+tried in order ([ADR-0089](/architecture/decisions/adr-0089/)):
 
 - a **uuid**, the address: the only reference the platform generates or stores;
 - a **bare name**, resolved within the resource's own collection;
@@ -446,7 +446,7 @@ tried in order ([ADR-0089](/architecture/decisions/#adr-0089-a-uuid-is-the-addre
 
 A bare name matching more than one row the caller can read is a **409** listing each match as its
 dotted path and uuid; a name matching nothing is a **404**
-([ADR-2334](/architecture/decisions/#adr-2334-an-ambiguous-name-is-a-409-listing-the-matches-a-missing-one-stays-a-404)).
+([ADR-2334](/architecture/decisions/adr-2334/)).
 A read carries the resolved `path` and `path_segments` beside two display-only renders, dashed
 (`boi-17c-415a-display-1`) and compact (`boi17c415afp1`, the type's `abbrev` for the stem), which do
 not resolve back.
@@ -454,16 +454,16 @@ not resolve back.
 ## Generated names and labels
 
 A name or label the platform derives is a default that **tracks until touched**
-([ADR-0090](/architecture/decisions/#adr-0090-a-derived-value-is-a-default-that-tracks-until-touched)):
+([ADR-0090](/architecture/decisions/adr-0090/)):
 a stored value plus a pen (`name_generated`, `label_generated`) saying who owns it.
 
 **Names.** A component or system created with no name mints its type's resolved `stem` plus the
 lowest free ordinal in its placement bucket (`display-3`). A system suppresses the ordinal on the
 first of a stem in its bucket (`board-meeting`, then `board-meeting-2`)
-([ADR-0101](/architecture/decisions/#adr-0101-the-first-of-its-stem-in-a-bucket-carries-no-ordinal-and-the-mint-that-says-so-is-the-one-allocation-tests)).
+([ADR-0101](/architecture/decisions/adr-0101/)).
 A location type opts in through a nullable `name_rule`; no shipped type carries one, since a floor or
 a room has a real-world name
-([ADR-0103](/architecture/decisions/#adr-0103-a-positional-name-is-allocation-order-and-the-real-world-designation-is-a-label)).
+([ADR-0103](/architecture/decisions/adr-0103/)).
 While the platform owns a name it re-mints only when an input to the mint changes: a reclassify that
 changes the resolved stem, or a move that changes the bucket. `:rename` freezes it, and
 `:resetName` hands it back. Editing a rule renames nothing.
@@ -471,13 +471,13 @@ changes the resolved stem, or a move that changes the bucket. `:rename` freezes 
 A create form previews the name a blank field will get through `:renderLabel`, which reads the next
 free ordinal without allocating it. The create posts that name back as `expected_name`, and is a
 **409** if allocation would now stamp a different one
-([ADR-0104](/architecture/decisions/#adr-0104-a-create-form-shows-the-name-it-can-know-and-never-mints-one-to-preview-it)).
+([ADR-0104](/architecture/decisions/adr-0104/)).
 
 **Labels.** A label reads three rungs: the one an operator typed, else the one a rule rendered, else
 the name. Rules resolve most-specific first: product, then the `component_type` chain, then the
 global rule for components; standard, then the `system_type` chain, then the global rule for systems;
 location type, then the global rule for locations
-([ADR-0098](/architecture/decisions/#adr-0098-a-label-rule-reads-what-an-entity-is-never-where-it-sits)).
+([ADR-0098](/architecture/decisions/adr-0098/)).
 A rule is Go `text/template` over a closed map of strings and a closed grammar, checked when the rule
 is edited (422 if it does not parse or reaches outside the grammar). A rule that fails on one entity
 renders no label rather than failing the write.
@@ -493,10 +493,10 @@ a campus rename restamps nothing beneath it. Where the blast radius is one place
 relabel, a system's reclassify, a primary-membership change), labels restamp inside the act's own
 transaction. Where it is the whole fleet (editing a rule, a type's label, or the acronym list),
 nothing restamps until an admin runs `:previewLabels` and then `:recomputeLabels`
-([ADR-0100](/architecture/decisions/#adr-0100-a-label-cascades-where-the-blast-radius-is-a-placement-and-waits-for-the-verb-where-it-is-the-estate)).
+([ADR-0100](/architecture/decisions/adr-0100/)).
 `title` consults the `label.acronyms` [setting](/architecture/settings/), one replaceable
 install-wide list, so `dsp` renders `DSP`
-([ADR-0099](/architecture/decisions/#adr-0099-the-acronym-list-is-one-replaceable-setting-not-a-shipped-list-plus-operator-additions)).
+([ADR-0099](/architecture/decisions/adr-0099/)).
 
 ## Limits today
 

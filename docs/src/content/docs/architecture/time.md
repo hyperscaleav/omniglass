@@ -56,7 +56,7 @@ the outpost to the stored row (#1526):
 The reason is the clock, not the storage. An outpost's clock is NTP-synced to a few milliseconds, so
 microsecond digits are noise, and a raw row and the compacted block that later holds it (millisecond
 offsets, #1265) then agree exactly. Two samples of one series may land in the same instant: there is no
-unique key on `(series_id, ts)` ([ADR-0061](/architecture/decisions/#adr-0061-a-calculated-series-is-current-at-its-highest-id-not-its-newest-timestamp)), and ids tell them apart. The
+unique key on `(series_id, ts)` ([ADR-0061](/architecture/decisions/adr-0061/)), and ids tell them apart. The
 property, event and log lanes keep their timestamps as sent.
 
 ## Storage

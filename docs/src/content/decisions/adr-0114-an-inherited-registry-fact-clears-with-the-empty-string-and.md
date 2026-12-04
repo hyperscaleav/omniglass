@@ -12,10 +12,10 @@ summary: "`stem`, `abbrev` and `icon` on `component_type` and `system_type` join
   nearest ancestor, and a value sets. All four columns are the same `case ... nullif(...)` line in
   both handlers, and the **fork leg decodes the sentinel too**, since a shadow image is read back as
   the row. The mask is **not** the instrument
-  ([ADR-0106](#adr-0106-a-location-type-is-platform-owned-and-a-nullable-object-clears-under-the-mask)
+  ([ADR-0106](/architecture/decisions/adr-0106/)
   scopes mask-with-no-value to nullable OBJECT fields, on the ground that an object has no empty
   value to overload;
-  [ADR-0091](#adr-0091-an-update_mask-says-which-fields-a-patch-writes) keeps the sentinel for
+  [ADR-0091](/architecture/decisions/adr-0091/) keeps the sentinel for
   strings).
 - **The clearing spelling is a pattern alternation, not a dropped rule.** `stem` carried
   `minLength: 1` and `^[a-z0-9][a-z0-9-]*$` on the PATCH body, so `""` was a 422 in the validator

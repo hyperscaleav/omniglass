@@ -11,7 +11,7 @@ refs: [2037, 2028, 1435, 2079]
 - **Decision:** (#2037.) One word per kind of value.
   - **Declared value** is desired device state: what an operator asserts a device should be, stored as
     a property row with `provenance = 'declared'`
-    ([ADR-0079](/architecture/decisions/#adr-0079-five-telemetry-lanes-and-property-stops-being-the-genus)).
+    ([ADR-0079](/architecture/decisions/adr-0079/)).
     It pairs with **observed**, and the gap between the two on one signal is **drift**. **Config**
     stops naming it in the console and docs: the planned Values entry becomes **Declared values**,
     the page "Config, secrets, and variables" retitles, and "declared config", "desired state" and
@@ -27,7 +27,7 @@ refs: [2037, 2028, 1435, 2079]
     inherited interpolated value, `$var:`), **secret** (an inherited encrypted value),
     **setting** (a platform or user preference, `/settings`), **tag** (an operator `key: value`,
     a governed key with values bound per entity; **label** stays the friendly display string of
-    [ADR-0118](/architecture/decisions/#adr-0118-the-friendly-string-an-operator-reads-is-a-label-and-unset-is-sql-null)),
+    [ADR-0118](/architecture/decisions/adr-0118/)),
     **property** (the categorical signal: a property type is its catalog row and
     `product_property` and its siblings are contract lines declaring one, one concept seen from
     three sides as metric is), and **default** (what a value is when nobody bound it).
@@ -46,7 +46,7 @@ refs: [2037, 2028, 1435, 2079]
   said shadows for the cascade, and the tag combinator becomes union on key, shadow on value.
   Considered and rejected: keeping config as the operator noun (the AV word, but code and
   console would then say two words for one row, what
-  [ADR-2035](/architecture/decisions/#adr-2035-the-catalog-is-what-the-fleet-is-typed-by-a-registry-is-compiled-in)
+  [ADR-2035](/architecture/decisions/adr-2035/)
   rejected); desired, the Kubernetes pairing, which would rename the provenance value and every
   declared-value page for no gain in meaning; and keeping override in both senses with #1435's
   column renamed (a patch), which leaves the cascade and the catalog edit sharing a word an

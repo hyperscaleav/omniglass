@@ -11,11 +11,11 @@ summary: "A principal can be hard-deleted (purge, gated on archival); the audit 
   reversible), and **purge** (an irreversible hard delete of the row). Purge is **gated on prior archival**
   (archive-before-delete) and on the admin-sensitive `principal:purge:admin`, so `admin` (which carries it
   explicitly) and `owner` (`>`) can purge but a two-token `principal:*` cannot reach it
-  ([ADR-0015](#adr-0015-permissions-are-topic-patterns-single-token-and-tail-wildcards)). To keep the audit
+  ([ADR-0015](/architecture/decisions/adr-0015/)). To keep the audit
   trail through a hard delete, the actor's human-readable label is **denormalized** into every `audit_log` row
   at write time, and the audit foreign keys become `ON DELETE SET NULL`: a purge nulls the id link but the text
   survives, so "who did X" outlives the principal. The read side coalesces the live join to the snapshot.
-- **Context:** [ADR-0006](#adr-0006-the-owner-invariant-is-enforced-by-bootstrap-for-now)'s single-owner invariant
+- **Context:** [ADR-0006](/architecture/decisions/adr-0006/)'s single-owner invariant
   meant accounts were **disabled, never hard-deleted**, since audit rows referenced them (`RESTRICT`). But
   operators need to remove accounts created by mistake, a common task, without erasing history or orphaning the
   trail. Denormalizing the actor label decouples the audit record from the principal row, so the row can be
