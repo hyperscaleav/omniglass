@@ -1,6 +1,9 @@
 package docslint
 
-import "testing"
+import (
+	"path/filepath"
+	"testing"
+)
 
 func TestScanBuiltOnlyRefusesBadgesAndFences(t *testing.T) {
 	clean := "---\ntitle: T\nsidebar:\n  order: 3\n---\n\nProse.\n\n```markdown\n:::design[shown, not used]\n:::\n```\n\n:::note\nAn aside is fine.\n:::\n"
@@ -35,4 +38,16 @@ func TestBuiltOnly(t *testing.T) {
 		t.Fatalf("scan: %v", err)
 	}
 	report(t, "built-only", findings, true)
+}
+
+// TestRetiredDirFindingsRefusesABuildLogEntry pins the guard against a retired
+// content directory coming back: a build-log entry written by a PR that predates
+// ADR-3115 renders nowhere, so the lint names it.
+func TestRetiredDirFindingsRefusesABuildLogEntry(t *testing.T) {
+	root := t.TempDir()
+	if fs := retiredDirFindings(root); len(fs) != 0 {
+		t.Fatalf("no build-log directory: %s", texts(fs))
+	}
+	writeFile(t, filepath.Join(root, "build-log", "2026-12-04-x.md"), "---\ntitle: X\n---\n")
+	wantFinding(t, retiredDirFindings(root), "build-log/2026-12-04-x.md", "the build log is retired")
 }

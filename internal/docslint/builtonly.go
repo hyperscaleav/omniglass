@@ -1,6 +1,7 @@
 package docslint
 
 import (
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -69,5 +70,31 @@ func ScanBuiltOnly() ([]Finding, error) {
 		findings = append(findings, scanBuiltOnly(rel, content)...)
 		return nil
 	})
-	return findings, err
+	if err != nil {
+		return findings, err
+	}
+	return append(findings, retiredDirFindings(filepath.Join(DocsRoot, ".."))...), nil
+}
+
+// retiredContentDirs are content directories the docs retired (ADR-3115): a
+// file there renders nowhere, so one coming back is a PR written against the
+// old process.
+var retiredContentDirs = map[string]string{
+	"build-log": "the build log is retired (ADR-3115): the release notes carry what shipped, so delete this entry",
+}
+
+// retiredDirFindings reports every file under a retired content directory
+// beside contentRoot (docs/src/content).
+func retiredDirFindings(contentRoot string) []Finding {
+	var findings []Finding
+	for dir, why := range retiredContentDirs {
+		entries, err := os.ReadDir(filepath.Join(contentRoot, dir))
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			findings = append(findings, Finding{filepath.ToSlash(filepath.Join("..", dir, e.Name())), 1, why})
+		}
+	}
+	return findings
 }

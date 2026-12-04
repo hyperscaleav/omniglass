@@ -98,6 +98,17 @@ make
 ./bin/omniglass lab run
 ```
 
+### Pick a world
+
+The first time it runs, the lab fills itself with a simulated organization to monitor. You can pick which one:
+
+| World | What it holds | Start it with |
+|---|---|---|
+| Corporate (the default) | A headquarters with regional and branch offices: meeting and conference room AV systems and lobby signage | `omniglass lab run` |
+| University | A main campus of colleges and shared facilities, with satellite campuses: lecture hall, classroom and study room AV systems, event spaces and signage | `omniglass lab run --scenario university` |
+
+A lab keeps its world between runs. To switch to the other one later, add `--fresh`, which starts over from scratch. The steps below use the corporate world.
+
 When the lab is up it prints:
 
 ```text

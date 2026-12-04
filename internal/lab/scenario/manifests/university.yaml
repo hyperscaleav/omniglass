@@ -7,7 +7,7 @@
 # room carries a place in the fleet's refresh wave, and every product its
 # manufacturer's warranty term and announced end of support and end of life. `omniglass lab run
 # --scenario university --systems N --plan` resolves it at N systems; the
-# format is in the lab guide (docs/src/content/docs/developer/lab.mdx).
+# format is in the lab guide (docs/src/content/docs/developer/contributing/lab/index.mdx).
 #
 # Every standard is a standard template from the catalog, every system_type a
 # registered system type, and every product a catalog product a simulator
