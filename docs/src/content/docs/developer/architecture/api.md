@@ -1,13 +1,13 @@
 ---
-title: API
+title: API design
 description: "How the API is built: Huma operations that generate the OpenAPI document and every client, AIP-style resources and :verb methods, one error shape, and a permission stamped on every route."
 sidebar:
-  order: 50
+  order: 308
 ---
 
 The API is the one way into Omniglass. The console, the CLI, the [MCP server](#also-an-mcp-surface),
 scripts and integrations all call the same HTTP operations under `/api/v1`, and those operations are
-the only caller of the [Storage Gateway](/architecture/storage/). Outposts are the one exception: past
+the only caller of the [Storage Gateway](/developer/architecture/storage/). Outposts are the one exception: past
 their first claim they speak the NATS contract instead ([below](#the-outpost-path-is-the-nats-contract)).
 
 Every route, its parameters and its body are in the [API reference](/reference/api/), rendered from
@@ -48,11 +48,11 @@ Paths are derivable, not special-cased:
   acts on that row; on the collection (`/systems:checkName`, `/components:batchCreate`) it acts on the
   set.
 - **The verb is the permission.** `:issue` is gated by `command:issue`, so a route and its
-  [authorization](/architecture/identity-access/) share one vocabulary.
+  [authorization](/concepts/access/identity-access/) share one vocabulary.
 - **A rename and a move are their own verbs**, never `PATCH` fields. `:rename` breaks every reference
   someone stored outside Omniglass, and `:move` changes what scope a row falls under, so each is an act
   a grant can withhold on its own
-  ([ADR-0088](/architecture/decisions/adr-0088/)).
+  ([ADR-0088](/developer/architecture/decisions/adr-0088/)).
   A component's, system's, location's or user group's `:rename` takes `validate_only`, as the batch
   creates do: it runs every check the rename runs and writes nothing, so a form checks a typed name in
   the rename's own permission and scopes. The collection's `:checkName` serves a create form only.
@@ -64,7 +64,7 @@ Paths are derivable, not special-cased:
 A row with a name carries two handles: a uuid `id`, which every foreign key stores, and a renameable
 `name`, which an operator reads and types. A create takes the name, the database mints the uuid, and
 every write returns it, so a client that must never drift stores the uuid
-([ADR-0076](/architecture/decisions/adr-0076/)).
+([ADR-0076](/developer/architecture/decisions/adr-0076/)).
 
 Wherever a uuid is accepted, so is the name:
 
@@ -147,13 +147,13 @@ The mask rides in the body, top-level names only, resolved by one primitive (`in
 A nullable string keeps the older three-state convention instead: omitted leaves it, `""` clears it, a
 value sets it. A nullable object always clears through the mask, since `{}` is a value and a decoded
 `null` looks like an omitted key
-([ADR-0106](/architecture/decisions/adr-0106/)).
+([ADR-0106](/developer/architecture/decisions/adr-0106/)).
 
 ## Errors: one problem+json shape
 
 Every error is RFC 9457 `application/problem+json` in Huma's stock shape: `title`, `status`, `detail`,
 and for validation an `errors` array of `{location, message, value}`
-([ADR-0068](/architecture/decisions/adr-0068/)).
+([ADR-0068](/developer/architecture/decisions/adr-0068/)).
 
 | Status | Meaning |
 |---|---|
@@ -167,12 +167,12 @@ and for validation an `errors` array of `{location, message, value}`
 | 503 | a dependency is not there to take it (no telemetry stream, no assistant model) |
 
 The 403 and 404 split by where the target sits in the caller's
-[scope](/architecture/identity-access/): a target the caller cannot read is a 404, so the API never
+[scope](/concepts/access/identity-access/): a target the caller cannot read is a 404, so the API never
 confirms a row exists outside what the caller can see; a target it can read but not act on is a 403,
 which leaks nothing it could not already read. A create, a draft or a move splits on the parent it
 names the same way, so a parent outside read is the 404 of a parent that does not exist, and the
 403s it can earn name their cause: a parent it can read but not place a row under, and a root create
-no grant admits ([the three-way split](/architecture/identity-access/#the-three-way-status-split)).
+no grant admits ([the three-way split](/concepts/access/identity-access/#the-three-way-status-split)).
 
 ## Every route is stamped and scoped
 
@@ -180,14 +180,14 @@ Each operation declares its permission at registration, and the stamp lands in t
 `x-omniglass-permission`. A route whose write lands on the install-wide tier carries a second,
 `x-omniglass-platform-permission`; one whose second check depends on the body (a component create that
 names a system also writes a membership) carries `x-omniglass-conditional-permission`
-([ADR-0107](/architecture/decisions/adr-0107/)).
+([ADR-0107](/developer/architecture/decisions/adr-0107/)).
 So the document is a machine-readable map of the authorization contract, and the set of stamps is the
-[permission universe](/architecture/identity-access/#the-permission-universe-published-per-route) the
+[permission universe](/concepts/access/identity-access/#the-permission-universe-published-per-route) the
 Roles page shows.
 
 Every query carries the caller's scope, injected by the gateway, and every write records its
-[audit](/architecture/audit/) row in the same transaction as the change. Both are
-[identity and access](/architecture/identity-access/) invariants, not conventions a handler opts into.
+[audit](/concepts/access/audit/) row in the same transaction as the change. Both are
+[identity and access](/concepts/access/identity-access/) invariants, not conventions a handler opts into.
 
 ## Long-running work: the command is the handle
 
@@ -196,7 +196,7 @@ command row at once, its `phase` saying where it stands (queued, delivered, awai
 observation, then settled, failed or timed out), and `GET /components/{name}/commands/{id}` follows
 it. A caller that would rather wait passes `wait` and a `wait_timeout` of at most 120 seconds, and is
 answered with the row as it stands when it settles or the wait runs out
-([commands](/architecture/commands/)).
+([commands](/concepts/telemetry/commands/)).
 
 ## Reads shaped for a surface
 
@@ -207,11 +207,11 @@ and `GET /search` (the command palette). Each is read-only, resolves its own sco
 the values the platform already recorded, so two surfaces cannot disagree about one room.
 
 A read nobody could write a route for in advance (a dashboard widget pointed at anything, an agent's
-question) goes through a [view binding](/architecture/views/) instead: `POST /views:run` for history
+question) goes through a [view binding](/developer/architecture/views/) instead: `POST /views:run` for history
 and `GET /views:watch` for the live tail, the one scoped read of the sample store.
 
 The same stream is how the console stays current without polling
-([ADR-2731](/architecture/decisions/adr-2731/)):
+([ADR-2731](/developer/architecture/decisions/adr-2731/)):
 beside its bindings a watch names `topics` (`system:<ref>`, `component:<ref>`), and a `changed` event
 says a write moved one. A notice is an invalidation, not the data: the client refetches the route it
 already reads, so authorization, redaction and the answer's shape stay on that route. Each topic
@@ -231,8 +231,8 @@ health with every slot it needs, the members down in each and the alarms on them
 each system beneath it; each carries the recorded transitions in its range. The value is computed from
 the rows served beside it and no read writes anything, so a report can never disagree with its own
 evidence. Raising or clearing an alarm recomputes health in the same transaction as the write
-([health](/architecture/health/),
-[ADR-0050](/architecture/decisions/adr-0050/)).
+([health](/concepts/health-and-alarms/health/),
+[ADR-0050](/developer/architecture/decisions/adr-0050/)).
 
 ## Versioning and evolution
 
@@ -252,16 +252,16 @@ bearer token the API accepts and dispatches every tool call back through the rou
 call takes the route's permission, scope and audit exactly as a direct call does, its audit row marked
 with the `mcp` channel. Each tool carries the hints its method and gate imply (read-only, destructive,
 idempotent) so a client can hold a write for its person's confirmation, and its agent class, which an
-install's [agent policy](/developer/agents/#what-an-agent-may-do) may refuse outright.
+install's [agent policy](/developer/integration/agents/#what-an-agent-may-do) may refuse outright.
 
 The catalog is **credential-blind**
-([ADR-2025](/architecture/decisions/adr-2025/)):
+([ADR-2025](/developer/architecture/decisions/adr-2025/)):
 an operation whose request or answer carries a credential in plaintext is stamped
 `x-omniglass-plaintext`, and the generator never makes a tool of it. Beside the tools the server serves
 embedded **skills** as MCP prompts, workflows such as triaging an alarm, listed in the
 [MCP skills reference](/reference/mcp/skills/)
-([ADR-2026](/architecture/decisions/adr-2026/)). How
-an agent signs in and what it may do: [connect an agent](/developer/agents/) and [AI](/architecture/ai/).
+([ADR-2026](/developer/architecture/decisions/adr-2026/)). How
+an agent signs in and what it may do: [connect an agent](/developer/integration/agents/) and [AI](/developer/architecture/ai/).
 
 An agent reaches the view binding through its generated tool, `run-views`, beside the per-resource list tools; there is no dedicated fleet query tool.
 
@@ -269,8 +269,8 @@ An agent reaches the view binding through its generated tool, `run-views`, besid
 
 An outpost calls the API once, to claim its enrollment (`POST /outposts:claim`), and is answered with
 where to reach the bus. Everything after that, telemetry up and commands down, rides NATS subjects on
-JetStream, typed and versioned like this document: see [messaging](/architecture/messaging/) and
-[outposts](/architecture/outposts/).
+JetStream, typed and versioned like this document: see [messaging](/developer/architecture/messaging/) and
+[outposts](/concepts/collection/outposts/).
 
 ## Limits today
 

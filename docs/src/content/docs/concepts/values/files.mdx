@@ -1,18 +1,18 @@
 ---
-title: Files and blobs
+title: Files
 description: "How files are built: a searchable file handle over a content-addressed blob store, behind the Storage Gateway."
 sidebar:
-  order: 24
+  order: 504
 ---
 
-import SchemaTable from '../../../components/SchemaTable.astro';
+import SchemaTable from '../../../../components/SchemaTable.astro';
 
 Files keep the opaque bytes that go with a fleet (a firmware image, a config dump, a runbook, a
 capture) searchable and deduplicated: a **file** handle over a content-addressed **blob** store,
-behind the same [Storage Gateway](/architecture/storage/#the-storage-gateway-and-tiering), the one layer every database read and write passes through,
+behind the same [Storage Gateway](/developer/architecture/storage/#the-storage-gateway-and-tiering), the one layer every database read and write passes through,
 as everything else
-([ADR-0029](/architecture/decisions/adr-0029/)).
-To use them, see [the admin Files page](/admin/files/).
+([ADR-0029](/developer/architecture/decisions/adr-0029/)).
+To use them, see [the admin Files page](/admin-guide/values/files/).
 
 ## Two layers: the handle and the blob
 
@@ -31,7 +31,7 @@ types) or to none, so it is install-wide, gated by two layers:
 
 - the `file:<action>` permission on every route (download rides `file:read`);
 - a per-file `sensitive` flag reusing the secret sensitivity tier
-  ([ADR-0025](/architecture/decisions/adr-0025/)):
+  ([ADR-0025](/developer/architecture/decisions/adr-0025/)):
   a flagged file needs `file:read:admin`, is hidden from a lister, and is a non-disclosing 404 to a
   reader without it.
 

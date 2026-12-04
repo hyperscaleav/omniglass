@@ -6,13 +6,13 @@ summary: "A fourth dependency kind, signal, says a component's function depends 
 refs: [2895, 3099, 3100, 3101, 3102, 3108, 2607, 1648, 1652, 2875, 1318, 2927]
 ---
 
-- **Date:** 2026-12-03 | **Status:** Accepted | **Pages:** [core entities](/architecture/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits), [alarms and actions](/architecture/alarms-actions/#a-parents-outage-explains-its-dependents-alarms), [health](/architecture/health/#health-carries-its-cause), [alarms](/operator/alarms/#one-outage-not-a-storm)
+- **Date:** 2026-12-03 | **Status:** Accepted | **Pages:** [core entities](/concepts/fleet/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits), [alarms and actions](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms), [health](/concepts/health-and-alarms/health/#health-carries-its-cause), [alarms](/user-guide/daily-work/alarms/#one-outage-not-a-storm)
 - **Decision:** (#2895, the architect's rulings of 2026-12-03)
   1. **A signal kind beside power, host and path.** Each kind is defined by what it propagates
-     ([ADR-1648](/architecture/decisions/adr-1648/)).
+     ([ADR-1648](/developer/architecture/decisions/adr-1648/)).
      `path` is the management path: Omniglass reaches the component through the upstream, so the
      upstream's closed gate holds the dependent's polls
-     ([ADR-1652](/architecture/decisions/adr-1652/)).
+     ([ADR-1652](/developer/architecture/decisions/adr-1652/)).
      A `signal` edge says the component's function depends on the upstream, and holds nothing: the
      dependent stays reachable and its "no signal" is worth seeing. It carries a `role`, `media`,
      `audio` or `control`, required on this kind and refused on the others (a CHECK and a 422), for
@@ -34,7 +34,7 @@ refs: [2895, 3099, 3100, 3101, 3102, 3108, 2607, 1648, 1652, 2875, 1318, 2927]
      lag that race until either alarm is judged again.
   4. **Suppression through the snooze primitive.** A consequential alarm's notifications are written
      `suppressed` at the queue seam
-     ([ADR-1318](/architecture/decisions/adr-1318/)),
+     ([ADR-1318](/developer/architecture/decisions/adr-1318/)),
      with a neutral reason ("a consequence of an upstream outage"); the root is resolved through the
      alarm at read time and named only within the reader's scope, never denormalized onto the row,
      which its reader reads under the child's scope. Its raise always; its clear only when
@@ -101,10 +101,10 @@ refs: [2895, 3099, 3100, 3101, 3102, 3108, 2607, 1648, 1652, 2875, 1318, 2927]
       back). Its alarm roots only what hangs off its port.
   11. **Planned disruption is not correlation.** A planned power action or reboot raises no alarm
      while its hold stands
-     ([ADR-2927](/architecture/decisions/adr-2927/)),
+     ([ADR-2927](/developer/architecture/decisions/adr-2927/)),
      so it never roots one.
 - **Divergences and follow-ups:** discovery proposes `path` edges only
-  ([ADR-2875](/architecture/decisions/adr-2875/));
+  ([ADR-2875](/developer/architecture/decisions/adr-2875/));
   proposing `signal` edges from routing data (a decoder's subscribed stream, a DSP's channel map)
   is the declared discovery rules of #3087, so `dependency_proposal` keeps its three kinds until then.
 - **Rejected:** `function` or `service` as the kind's name (`signal` is AV's word for what flows);

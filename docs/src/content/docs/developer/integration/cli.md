@@ -1,8 +1,8 @@
 ---
-title: The CLI
+title: CLI
 description: "The omniglass CLI: a generated client of the HTTP API for scripting, how it connects and signs in, and the seam for hand-written commands."
 sidebar:
-  order: 2
+  order: 102
 ---
 
 The `omniglass` binary is both the server and the client. Its data commands are
@@ -21,7 +21,7 @@ for a browser session on Docker: Postgres, the server with the operator console 
 `http://127.0.0.1:8080/web`, and an edge outpost per site running the simulator in its own
 process, serving and collecting from the corporate world at 20 systems with its training scene. The login is `dev` / `dev`. Ctrl-C
 removes the containers and keeps the data for the next run; `--fresh` starts over from the seed.
-The [lab guide](/developer/lab/) covers what runs, its safety rails and its flags. `make` itself
+The [lab guide](/developer/contributing/lab/) covers what runs, its safety rails and its flags. `make` itself
 only builds (`make lab` is `make`, then `./bin/omniglass lab run`). Tests never touch the lab: they spin their own
 ephemeral Postgres via testcontainers.
 
@@ -122,7 +122,7 @@ A field with no scalar type of its own (an object, an array, or a free-shape val
 string flag parsed as JSON**, which is a deliberate choice rather than a leftover. A nested value has
 no shell-native flag type, and the alternatives (repeated `key=value` pairs, or a flag per leaf) can
 express neither an array member nor `null`, which is the value that clears a field named in an
-`update_mask` ([ADR-0106](/architecture/decisions/adr-0106/)):
+`update_mask` ([ADR-0106](/developer/architecture/decisions/adr-0106/)):
 
 ```sh
 omniglass location-type create --name wing --label Wing \
@@ -137,11 +137,11 @@ A bare word that is not valid JSON falls back to itself, so the common case need
 A name is renameable, and a rename is its own command rather than a flag on `update`: `component`,
 `system`, `location`, and `user-group` each carry one, and so do the catalogs `vendor`,
 `driver`, `product`, `standard`, and `location-type`
-([ADR-0555](/architecture/decisions/adr-0555/)),
+([ADR-0555](/developer/architecture/decisions/adr-0555/)),
 each gated by `<resource>:rename`, which is granted separately because moving a name breaks the
 references stored outside Omniglass (bookmarks, runbooks, integration config). Inside it nothing
 breaks, since every reference holds the entity's `id`, which every write returns
-([ADR-0076](/architecture/decisions/adr-0076/)). A taken name is a 409, an illegal or uuid-shaped one a 422,
+([ADR-0076](/developer/architecture/decisions/adr-0076/)). A taken name is a 409, an illegal or uuid-shaped one a 422,
 and an official catalog row keeps the name it ships with (422):
 
 ```sh
@@ -185,7 +185,7 @@ never drift, a credential rotation above all, addresses `<owner>/<name>` or stor
 
 A catalog row's positional is one argument naming its namespace and key, `builtin/icmp-rtt-avg` or
 `local/pump-speed`, the two segments its route takes
-([the API's catalog address](/architecture/api/#a-catalog-key-is-a-namespace-and-a-key)). A bare name
+([the API's catalog address](/developer/architecture/api/#a-catalog-key-is-a-namespace-and-a-key)). A bare name
 follows the search path: the CLI looks the name up in `local` first, then `builtin`, and calls the route for
 the row it found. Name the namespace whenever the platform's row matters, since your `local` row of
 the same name wins the bare lookup. The lookup is a read, so a caller who may not read that catalog
@@ -243,7 +243,7 @@ omniglass token ops --description 'nightly backup' --ttl 720h   # a 30-day token
 # A signed-in user can mint its own token over the API (the console Create token action), which
 # returns the secret once: omniglass auth create-token --description 'my laptop cli'.
 # An AGENT token (--agent NAME, --ttl-days required, optional --roles and --channels as JSON
-# arrays) acts on your behalf and can never reveal a credential; see /developer/agents/. The
+# arrays) acts on your behalf and can never reveal a credential; see /developer/integration/agents/. The
 # owner-lane `omniglass token` above does not mint agent tokens.
 # An MCP client that signs you in with OAuth gets one too: `omniglass auth oauth-client get <id>`
 # reads its request and `authorize <id> --approved --roles '["viewer"]' ...` answers it from the
@@ -280,7 +280,7 @@ normalizes it to a 256x256 JPEG. An administrator manages **any** user's picture
 
 `omniglass location batchCreate`, `omniglass system batchCreate` and `omniglass component
 batchCreate` create many rows of one collection in one write (`POST /locations:batchCreate` and its
-siblings, [ADR-2368](/architecture/decisions/adr-2368/)).
+siblings, [ADR-2368](/developer/architecture/decisions/adr-2368/)).
 `--requests` is a JSON list, each entry exactly the body the single create takes, so rows kept in a
 file go in with `jq`. Dry-run first, then write:
 
@@ -328,14 +328,14 @@ page here restating them would.
   (`bootstrap`, `token`, `set-password`), the idempotent lab seeder
   (`seed-dev`, the same trusted lane, never for production), and `mcp`, which serves the
   [MCP tools](/reference/mcp/) over stdio for a local agent, with `mcp tools` and `mcp call`
-  as a small client of it ([connect an agent](/developer/agents/)), and `omnibot`, the assistant
+  as a small client of it ([connect an agent](/developer/integration/agents/)), and `omnibot`, the assistant
   that runs on the server's model and asks you on the terminal before any write (`--replay` runs it
   here on a recorded model instead)
-  ([omnibot](/developer/agents/#omnibot-the-assistant-in-the-cli)), and with `--resume <name>` carries on
+  ([omnibot](/developer/integration/agents/#omnibot-the-assistant-in-the-cli)), and with `--resume <name>` carries on
   a conversation the generated `assistant conversation` commands list and delete
-  ([carrying a conversation on](/developer/agents/#carrying-a-conversation-on)); the generated
+  ([carrying a conversation on](/developer/integration/agents/#carrying-a-conversation-on)); the generated
   `assistant conversation run` runs the same server run and prints its raw AG-UI event stream
-  ([running omnibot on the server](/developer/agents/#running-omnibot-on-the-server)). The MCP tools are generated
+  ([running omnibot on the server](/developer/integration/agents/#running-omnibot-on-the-server)). The MCP tools are generated
   too, by `cmd/mcpgen` from the same OpenAPI document.
 
 To add a hand-written command, write a `newXxxCmd()` returning a `*cobra.Command` and add

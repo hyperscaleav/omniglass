@@ -2,14 +2,14 @@
 title: UI
 description: "How the operator console is built: a SolidJS SPA over the generated client, flat identity routes grouped by a sidebar, detail views and blades, and reads that follow the tab's one live stream."
 sidebar:
-  order: 51
+  order: 309
 ---
 
 The console is a single-page app the server embeds and serves at `/web`. It reads and writes only
-through the [API](/architecture/api/), with the typed client `make gen` writes from the OpenAPI
+through the [API](/developer/architecture/api/), with the typed client `make gen` writes from the OpenAPI
 document, so it can do nothing a script with the same token could not. The stack and the components it
 is assembled from are the [design system](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/assess-ui/references/design-system.md); using it is the
-[operator](/operator/) and [admin](/admin/) sections. This page is how it is put together.
+[operator](/user-guide/) and [admin](/admin-guide/) sections. This page is how it is put together.
 
 ## The stack
 
@@ -37,7 +37,7 @@ Every sidebar entry is one word, with two exceptions whose page has no good sing
 and Platform health (`nav.test.ts` holds it). **Catalog** is one entry that opens a shell: a subrail
 grouped by the fleet noun each catalog serves (Telemetry, Actions, Components, Systems, Locations,
 Metadata) beside the routed page, and an overview at `/catalog` with a card per group
-([ADR-0083](/architecture/decisions/adr-0083/)).
+([ADR-0083](/developer/architecture/decisions/adr-0083/)).
 The rule its grouping teaches: Telemetry is what you receive, Actions is what you send or run.
 
 Endpoints and tasks are not sidebar entries: an endpoint is a panel on its component, a task a panel on
@@ -52,7 +52,7 @@ chains, and counts systems by health; what may sit under a location is read from
 `allowed_parent_types`, never from a type's name.
 
 A **detail view** is one per system, with its location as context
-([ADR-0139](/architecture/decisions/adr-0139/)): a location card above the system card, then tabs that are URL
+([ADR-0139](/developer/architecture/decisions/adr-0139/)): a location card above the system card, then tabs that are URL
 facts (`?tab=`), Overview, Telemetry, Timeline, and Configure for a caller who may change it, the same four for a system and a component. A
 location holding exactly one system lands on that system; a component's view carries its location
 card. Where a view lands is pure (`web/src/lib/detail.ts`).
@@ -69,7 +69,7 @@ to Explore rather than guess.
 
 `?edit=1` on a detail address lands Configure already editing, and on a blade's address opens it
 editing, behind the same `<resource>:update` permission as the Edit button
-([ADR-0132](/architecture/decisions/adr-0132/)). Leaving the edit
+([ADR-0132](/developer/architecture/decisions/adr-0132/)). Leaving the edit
 strips the parameter with a history replace, so a refresh keeps the mode and Back never re-enters an
 edit someone left (`web/src/lib/editurl.ts`). Every state a URL reaches is one the
 [docs screenshot pipeline](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/docs-with-everything.md) can capture.
@@ -82,7 +82,7 @@ keys a fresh Configure face, so one entity's half-typed edit never shows under a
 ## Tooltips, not prose
 
 An operator surface carries no explanatory paragraphs under its labels
-([ADR-0127](/architecture/decisions/adr-0127/)): every explainer rides its label's `(i)` tooltip (`InfoTip`),
+([ADR-0127](/developer/architecture/decisions/adr-0127/)): every explainer rides its label's `(i)` tooltip (`InfoTip`),
 reachable by keyboard as well as hover, so the page teaches on demand and stays scannable.
 
 ## The renderer contract: ViewResult and the views BFF
@@ -92,7 +92,7 @@ A page built into the console reads through its **typed routes**: a component's 
 shape no row read gives: `GET /views/fleet` for Explore and Home, `GET /views/platform` for Platform
 health, `GET /search` for the `⌘K` command palette.
 
-Where a surface draws samples, it binds a [view binding](/architecture/views/), whose answer is a
+Where a surface draws samples, it binds a [view binding](/developer/architecture/views/), whose answer is a
 `ViewResult`: typed series per entity and key for a metric or a property, a page of rows for events and
 logs. `createViewBinding` (`web/src/lib/binding.ts`) reads the history through the query cache, then
 folds in the live rows from the tab's one `/views:watch` stream, so a chart moves as the server
@@ -101,7 +101,7 @@ records rather than on a poll. Platform health's sparklines are drawn this way.
 ## Live data: one stream per tab
 
 Each tab holds one live stream, `/views:watch`, and the server says on it what changed; the console
-does not poll ([ADR-2731](/architecture/decisions/adr-2731/)).
+does not poll ([ADR-2731](/developer/architecture/decisions/adr-2731/)).
 Two kinds of read ride it, both through the tab's one hub (`web/src/lib/live.ts`):
 
 - **A read of state** (a system's health, its slots, its members) is `liveQuery`: `useQuery` with the
@@ -131,12 +131,12 @@ rule lists follow.
 
 ## Handing the console to omnibot
 
-[omnibot](/architecture/ai/) opens in a panel from the top bar or the command palette. Each prompt
+[omnibot](/developer/architecture/ai/) opens in a panel from the top bar or the command palette. Each prompt
 hands it the page the person is on as a reference, never what the console rendered: its route and
 arguments, with a detail page's uuid replaced by the entity's name or address. The panel shows that
 reference above the composer and reads it at send time, so a prompt follows the person, and dismissing
 it leaves it out of one prompt
-([ADR-2162](/architecture/decisions/adr-2162/)).
+([ADR-2162](/developer/architecture/decisions/adr-2162/)).
 Each turn's reasoning and tool calls fold into one collapsed block, a tool with a renderer shows its
 result the way the console shows that thing elsewhere, and a call waiting on the person is a confirm
 card.

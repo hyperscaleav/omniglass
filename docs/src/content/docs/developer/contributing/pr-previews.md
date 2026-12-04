@@ -1,8 +1,8 @@
 ---
-title: "PR preview environments"
+title: PR previews
 description: "How a pull request gets a live, isolated preview of the console, and how it is torn down."
 sidebar:
-  order: 5
+  order: 220
 ---
 
 Any pull request can get its own live copy of the operator console, at a

@@ -1,12 +1,12 @@
 ---
 title: "An instance names which value of one key on one owner a row is, and an owner-level read reduces across every instance"
 date: 2026-10-26
-status: "Folded into [Metrics and properties](/architecture/properties/)"
+status: "Folded into [Metrics and properties](/concepts/telemetry/properties/)"
 summary: "`instance` has one meaning on every lane: which one of several values of one key on one owner a row is. Each provenance has one stamper: the observer for observed (the node lane's task endpoint, the endpoint a webhook arrives at, an endpoint of the owner a push names, any other refused with a 422), the operator for declared (owner-level on every shipped route), the command for intended, and the empty instance for calculated and, deliberately, for health. A read asking about the owner reduces across every live instance of the key (a deleted endpoint's frozen reading left out); one naming an instance reads that series and never reduces. Reconciliation's is is worst-case and names its instance, told the newest intended; an un-instanced command is judged on the endpoint that carries it (dispatched or queued), else on any live instance agreeing, and one no node took times out rather than failing; a current-value display shows the newest across instances and names it (#1020)"
 refs: [456, 430, 1020]
 ---
 
-- **Date:** 2026-10-26 | **Status:** Folded into [Metrics and properties](/architecture/properties/) | **Pages:** [metrics and properties](/architecture/properties/), [commands](/architecture/commands/), [api](/architecture/api/), [glossary](/reference/glossary/)
+- **Date:** 2026-10-26 | **Status:** Folded into [Metrics and properties](/concepts/telemetry/properties/) | **Pages:** [metrics and properties](/concepts/telemetry/properties/), [commands](/concepts/telemetry/commands/), [api](/developer/architecture/api/), [glossary](/reference/glossary/)
 - **Decision:** (#456, the architect's ruling; a sub-issue of #430.)
   1. **One meaning.** `instance` names which one of several values of one key on one owner a row
      is. Series identity stays `(owner, type, instance, provenance)`, and the empty instance is the
@@ -23,19 +23,19 @@ refs: [456, 430, 1020]
      conduit fans out to another owner is observed at the empty instance, its observer named in
      `source` as `<conduit component>/<endpoint>`, since the conduit's endpoint is no endpoint of
      that owner and would read as a retired observer
-     ([ADR-1282](/architecture/decisions/adr-1282/)).
+     ([ADR-1282](/developer/architecture/decisions/adr-1282/)).
      **Amended (#2877):** an observed value's observer moves out of `instance`
      into `source` on every lane, the instance naming the row (a port, an outlet) and a plain driver
      value landing at the empty instance by a one-time backfill. Built (#2884): the property lane
      keys an observed series on `source`, and the push lane's check moved from the instance to the
      batch's source (a source naming a transport must name an endpoint of the owner); the move of
      plain values and the backfill are design under #2885
-     ([ADR-2877](/architecture/decisions/adr-2877/)). *Declared*: the operator. Every
+     ([ADR-2877](/developer/architecture/decisions/adr-2877/)). *Declared*: the operator. Every
      shipped route (a component's, a system's and a location's properties) declares owner-level,
      the empty instance, and a per-instance declaration waits for a surface that addresses
      instances; the one declared row already written under an endpoint is a key pin
-     ([ADR-0157](/architecture/decisions/adr-0157/),
-     [ADR-0160](/architecture/decisions/adr-0160/)).
+     ([ADR-0157](/developer/architecture/decisions/adr-0157/),
+     [ADR-0160](/developer/architecture/decisions/adr-0160/)).
      *Intended*: the command's instance, empty for an owner-level intent. *Calculated*: empty, since
      a calc output is aggregate. *Health*: empty, always and deliberately. An entity has exactly one
      health, so a health row never carries an instance, and no reader or writer should give it one.
@@ -45,7 +45,7 @@ refs: [456, 430, 1020]
      one, names an endpoint the owner has now, or names no transport (a series a push wrote before
      the push lane required an endpoint, which nothing now extends). One that names a transport the owner has no endpoint
      of is a **retired observer**: an endpoint's name is its transport
-     ([ADR-1133](/architecture/decisions/adr-1133/)),
+     ([ADR-1133](/developer/architecture/decisions/adr-1133/)),
      so it names an endpoint since deleted (a changed transport is a delete and a new endpoint), and
      its last reading is frozen, since nothing prunes a series' latest row. An owner-level read
      leaves it out; its rows stay readable on their own series. Age cannot be the test, because a
@@ -59,7 +59,7 @@ refs: [456, 430, 1020]
      the key, and the conduit's binding for the owner exists), and a table row's instance when
      complete reads of its table still see it; one missing from a complete read is missing, and it
      ends after its table's expiry, by an audited operator end, or with its endpoint or table
-     ([ADR-2877](/architecture/decisions/adr-2877/)).
+     ([ADR-2877](/developer/architecture/decisions/adr-2877/)).
   4. **Reconciliation** (want, told, is): `is` resolves across every observed instance,
      worst-case. Drift is any observed instance disagreeing with want; `is` is then the newest
      disagreeing value, else the newest agreeing one, and the read names the instance it came from
@@ -68,7 +68,7 @@ refs: [456, 430, 1020]
   5. **Settlement.** A command with an instance is judged on that series alone. An un-instanced
      command is judged on the endpoint that carries it, where that driver's observations of the
      target land: the one it was dispatched over (#900,
-     [ADR-0141](/architecture/decisions/adr-0141/),
+     [ADR-0141](/developer/architecture/decisions/adr-0141/),
      kept), or, before a node takes it, the one queued to carry it (the first endpoint, by name,
      whose driver binds its type, the one a node is handed). Only an un-instanced command no
      endpoint can carry is an owner-level intent, judged any-instance-agrees over the live

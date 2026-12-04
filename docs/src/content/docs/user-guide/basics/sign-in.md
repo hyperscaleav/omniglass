@@ -1,9 +1,8 @@
 ---
-title: Sign in and your profile
+title: Sign-in
 description: "Getting into the console with single sign-on, a password or a bearer token, and managing your own label, picture, password and identity links."
 sidebar:
-  label: Sign in
-  order: 1
+  order: 101
 ---
 
 ## Signing in
@@ -53,7 +52,7 @@ at that check, not the moment you were removed. If the provider gives Omniglass 
 it.
 
 The first owner is created on the server with
-`omniglass bootstrap <username> --password <password>` (see [the CLI guide](/developer/cli/)).
+`omniglass bootstrap <username> --password <password>` (see [the CLI guide](/developer/integration/cli/)).
 
 ## Your profile
 
@@ -101,7 +100,7 @@ From the CLI the same actions are `omniglass auth update-profile`, `omniglass au
 `omniglass session list` / `session revoke <session-id>` / `session revoke-all` for your sessions, and
 `omniglass auth create-token --description <what-for>` to mint one for yourself, and
 `omniglass auth me identity-link list` / `unlink` for your identity links (see
-[the CLI guide](/developer/cli/)).
+[the CLI guide](/developer/integration/cli/)).
 
 ## After an administrator resets your password
 

@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "Operator surfaces carry no inline explanatory prose (explainers ride the label's tooltip: `InfoTip`, `Eyebrow`); the system body renders components-first, role as a badge, role chrome only where it earns it (quorum > 1, short, or unstaffed)"
 ---
 
-- **Date:** 2026-08-20 | **Status:** Accepted | **Pages:** [ui](/architecture/ui/), [design system](/contributing/design-system/)
+- **Date:** 2026-08-20 | **Status:** Accepted | **Pages:** [ui](/developer/architecture/ui/), [design system](/contributing/design-system/)
 - **Decision:** Two console rules, ruled together on the system zoom review. First, an operator
   surface carries no inline explanatory prose: every explainer rides its label's `(i)` tooltip
   (`InfoTip`; `Eyebrow` is the section form), and the standard-editor's vocabulary (choices,

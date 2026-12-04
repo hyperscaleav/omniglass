@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "A read that promises write order orders by a bigint identity the database assigns at insert, never by `created_at` or a uuidv7 id: wall-clock steps (reproduced on WSL2 under load) invert clock-derived keys across transactions; audit and principals converted, the rest tracked by #801"
 ---
 
-- **Date:** 2026-08-21 | **Status:** Accepted | **Pages:** [storage](/architecture/storage/)
+- **Date:** 2026-08-21 | **Status:** Accepted | **Pages:** [storage](/developer/architecture/storage/)
 - **Decision:** A read whose contract is "in the order it was written" orders by a
   `bigint generated always as identity` column the database assigns at insert, never by
   `created_at` (or any `now()` stamp) and never by a uuidv7 id. `audit_log` and

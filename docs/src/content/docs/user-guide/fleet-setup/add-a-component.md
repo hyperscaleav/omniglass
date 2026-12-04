@@ -1,9 +1,8 @@
 ---
-title: Add a component
+title: Component onboarding
 description: "Adding a device in one flow: its product and name, the system it serves and its location, its endpoint and driver, the credential it accepts, a test that reads its first values, and its own page."
 sidebar:
-  label: Add a component
-  order: 3
+  order: 301
 ---
 
 Adding a device is one flow that ends with data. **Add a component** walks six steps on one page:
@@ -11,7 +10,7 @@ what it is, where it sits, how the outpost reaches it, the credential it accepts
 it now, and the component's own page with its first values. Each step is a piece of the console you
 also meet elsewhere (the create form's naming, the placement pickers, a driver's inputs, the secret
 form, an endpoint's poll test), so what you learn here is what you read later. The model behind the
-pieces is [the model in one pass](/start/the-model/) and [data collection](/architecture/collection/).
+pieces is [the model in one pass](/getting-started/the-model/) and [data collection](/concepts/collection/).
 
 ::walkthrough{#add-a-component}
 
@@ -72,4 +71,4 @@ when the endpoint is created: a driver attach aimed at a simulated address that 
 attach on the same outpost already holds is refused with a 409 naming the address and its holder when you can read that component,
 and the flow plans again and commits on the next free address without you retyping anything. From the CLI or the
 API the plan is `omniglass simulation plan-component <outpost> --product <product>`
-(`GET /outposts/{name}/simulation/components:plan`); see [simulation](/operator/simulation/).
+(`GET /outposts/{name}/simulation/components:plan`); see [simulation](/user-guide/platform/simulation/).

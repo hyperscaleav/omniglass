@@ -1,9 +1,8 @@
 ---
-title: Follow the catalog
+title: Overview
 description: "Every reference in a catalog drawer is a link to the row it names, and each drawer says what uses it: a product's components, a driver's products, the rules that read a metric. What a product's driver collects, and how a link is addressed."
 sidebar:
-  label: Follow the catalog
-  order: 9
+  order: 300
 ---
 
 The catalog is a web of references: a product names its vendor, its driver and its component type; a rule
@@ -14,7 +13,7 @@ that are that product takes two clicks and no search.
 
 ## What links
 
-- **A product** links its [vendor](/admin/products/#vendors), its [driver](/admin/drivers/) and its component type.
+- **A product** links its [vendor](/admin-guide/catalog/products/#vendors), its [driver](/admin-guide/catalog/drivers/) and its component type.
 - **A component type, a system type and a standard** link their parent (a standard's **Variant of**).
 - **A location type** links each type it may sit under; a **slot** links the component types it accepts and
   the products it is pinned to.
@@ -71,7 +70,7 @@ as text, because a link to nothing would be wrong. The driver's own drawer shows
 
 ## Written by
 
-A metric or property names its writer. When a [calc rule](/admin/calc-rules/) writes the key, **Written by**
+A metric or property names its writer. When a [calc rule](/admin-guide/automation/calc-rules/) writes the key, **Written by**
 is that rule, linked. Otherwise it is the class of writer the API reports: **driver** (a driver's emits, a
 push, a command's or an operator's value), **outpost probe** (an outpost's own probe or session), or
 **platform** (the Omniglass process itself). The metrics and properties lists carry the same column.

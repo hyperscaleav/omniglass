@@ -1,9 +1,8 @@
 ---
-title: The model in one pass
-description: "The words Omniglass is built on, in the order the data travels: the fleet, collecting from it, judging it, acting on it, and seeing it."
+title: Basics
+description: "The model in one pass: the words Omniglass is built on, in the order the data travels: the fleet, collecting from it, judging it, acting on it, and seeing it."
 sidebar:
-  label: The model
-  order: 2
+  order: 1
 ---
 
 Every monitoring system has the same shape: **collect, evaluate, raise, act, and see it the whole
@@ -89,4 +88,4 @@ event**.
 - **Event rules judge components only.** An event rule does not judge a system's own values, such as a calc rule's result, so an alarm is raised on a component and not on the system itself. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002).
 - **No remediation flow or rollup.** An alarm does not run a flow (remediate, wait, check again, escalate), and alarms sharing an owner or a tag are not rolled up by location into one dispatch. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344) and [#1345](https://github.com/hyperscaleav/omniglass/issues/1345).
 
-Next: [your first ten minutes](/start/first-ten-minutes/), on a lab with a simulated fleet.
+Next: [your first ten minutes](/getting-started/first-ten-minutes/), on a lab with a simulated fleet.

@@ -1,16 +1,16 @@
 ---
-title: The driver spec
+title: Driver spec
 description: "The declarative driver spec reference for driver authors: the document one engine interprets, its transports, sessions, ladder, emits, commands and push ingress."
 sidebar:
-  order: 6
+  order: 104
 ---
 
-**For:** someone writing or reading a [driver](/admin/drivers/)'s spec. An admin attaching an existing
-driver does not need this page: the [Drivers](/admin/drivers/) page covers the catalog, the attach
+**For:** someone writing or reading a [driver](/admin-guide/catalog/drivers/)'s spec. An admin attaching an existing
+driver does not need this page: the [Drivers](/admin-guide/catalog/drivers/) page covers the catalog, the attach
 flow and checking a spec. Author a spec with `omniglass driver create --spec ...`, and check it with
-`omniglass driver validate` before you save (see [check, preview, and run a poll now](/admin/drivers/#check-preview-and-run-a-poll-now)).
+`omniglass driver validate` before you save (see [check, preview, and run a poll now](/admin-guide/catalog/drivers/#check-preview-and-run-a-poll-now)).
 
-A driver's body is its **spec** ([ADR-0135](/architecture/decisions/adr-0135/)):
+A driver's body is its **spec** ([ADR-0135](/developer/architecture/decisions/adr-0135/)):
 a versioned declarative document (data, not code) naming the transport it rides, the **inputs**
 an attach must supply (host, port, credentials as secret references), and its three function
 families (poll functions, listeners, command bindings). The detail blade renders the spec as
@@ -25,17 +25,17 @@ those pushes, plus an optional `error` shape (`reply.error`) for the device's re
 answer the request as a failure carrying the device's text instead of timing out. Every `regex` in
 a spec is Go RE2 with **substring** semantics: `INPUT \S+` also matches `EVT INPUT hdmi2`, so anchor
 a pattern meant to match a whole line (`^INPUT \S+$`). `unmatched: collection-failed` makes a line
-nobody claims a collection fault, and `unmatched: log` a log line on the component, rather than a counted discard ([routing](/architecture/collection/#listeners-over-a-held-session)).
+nobody claims a collection fault, and `unmatched: log` a log line on the component, rather than a counted discard ([routing](/concepts/collection/#listeners-over-a-held-session)).
 An emit names a **collected** key. A built-in key (every `outpost-probe` or `platform` key, [listed from
-the code](/architecture/properties/#who-writes-a-key-the-writer-class)),
+the code](/concepts/telemetry/properties/#who-writes-a-key-the-writer-class)),
 `command-issued`, or a key a calc rule outputs is refused at the spec's write, naming the key, since
-each has its own writer ([who writes a key](/architecture/properties/#who-writes-a-key-the-writer-class)):
+each has its own writer ([who writes a key](/concepts/telemetry/properties/#who-writes-a-key-the-writer-class)):
 the outpost would otherwise take a driver's value as its own observation, the pin or the gate. A spec
 stored before that refusal is held to it where it acts: the worklist strips such an emit from the
 tasks an outpost receives (the rest still run), a re-derivation never bakes one, and the server names the
 spec and its tasks in a warning at boot so you can mend it.
 
-An emit lands on **any of the four lanes** ([an emit lands on any lane](/architecture/collection/#an-emit-lands-on-any-lane)).
+An emit lands on **any of the four lanes** ([an emit lands on any lane](/concepts/collection/#an-emit-lands-on-any-lane)).
 A metric or a property names its key and one `extract`. An **event** names its event type and
 carries a `message` and `attributes`, each a constant (`value`) or an `extract` with an optional
 `transform` (a cast to `int` or `float` renders a number in the payload); the message defaults to
@@ -77,7 +77,7 @@ listeners:
 ```
 An emit's name may end in an **instance suffix**, `name[instance]`, naming which of several values
 of one key it is: a fan, a port, a channel
-([the instance dimension](/architecture/properties/#the-instance-dimension-many-values-of-one-name-on-one-owner)).
+([the instance dimension](/concepts/telemetry/properties/#the-instance-dimension-many-values-of-one-name-on-one-owner)).
 `fan-speed[intake]` and `fan-speed[exhaust]` land two series of the one catalog key `fan-speed` on
 the component, each at its instance, the endpoint that collected them in `source`; an emit with no
 suffix is the component's own value, at the empty instance. The spec's write parses the suffix once:
@@ -103,7 +103,7 @@ polls:
 ```
 A poll that reads `records` with no `identity` reads a **table** on its own component: each element
 of the array is a row, and each row is an instance of every emit's type, the endpoint that read it in
-`source` ([records and identity](/admin/drivers/#records-and-identity-one-answer-about-many-owners) is the
+`source` ([records and identity](/admin-guide/catalog/drivers/#records-and-identity-one-answer-about-many-owners) is the
 fan-out an `identity` makes instead). `instance: { jsonpath: <field> }` names each row by a field of
 its own record; with no `instance`, a row is named by its index in the read (`0`, `1`, ...).
 
@@ -128,7 +128,7 @@ counts as complete. The save refuses an `instance` with no `records`, an `instan
 but one `jsonpath`, and a table emit with a `name[instance]` suffix (the row is its instance).
 
 A poll declaring both an `identity` and an `instance` reads an **identified table**
-([ADR-2865](/architecture/decisions/adr-2865/),
+([ADR-2865](/developer/architecture/decisions/adr-2865/),
 amending ADR-2877 point 11): each record is fanned out to the owner its identity's binding names, and
 lands there at the instance its `instance` field names, so one poll lands a room's two cameras as two
 instances on that room. Rows are named within their owner (two rooms may each hold a row of one name);
@@ -147,7 +147,7 @@ rows live. A row the latest complete read lacks is **missing** from that read, a
 table's `expiry` has passed since it was last observed: a duration on the poll, a minute to a year
 (`expiry: 168h`), 7 days when absent, declared only on a poll that reads a table (records with no
 `identity`, or a walk). A row seen again, missing or ended, is live on the series it had
-([the lifecycle](/architecture/properties/#the-instance-dimension-many-values-of-one-name-on-one-owner)).
+([the lifecycle](/concepts/telemetry/properties/#the-instance-dimension-many-values-of-one-name-on-one-owner)).
 A component holds at most 4,096 instances of a key from its tables; a read's new rows past that are
 refused with a fault naming `max_instances`.
 
@@ -208,7 +208,7 @@ named twice or under another, a bound outside its range, an emit reading neither
 OID, an emit reading both, an OID named as both a get and a column, a name column the walk does not
 read, and a column emit with a `name[instance]` suffix.
 A spec may declare a **session** block, the auth step the held session runs before anything rides
-it ([auth and rejection](/architecture/collection/#auth-and-rejection)). `session.login` is a login
+it ([auth and rejection](/concepts/collection/#auth-and-rejection)). `session.login` is a login
 dialog: its `steps` each wait for a prompt (`expect`, a `prefix` or `regex` that may match a prompt
 with no line ending, such as `login: `) and `send` a line, which may name a secret input's field
 (`${secret.login.password}`, the input declared `kind: secret`), and its `ready` match says the
@@ -233,14 +233,14 @@ terminal and `session.exec` runs a command as the channel instead of a shell. Th
 on first use and kept as the endpoint's `ssh-host-key`; when it changes the session reads `rejected`
 naming both keys, which the gate carries as data (the refusal's entry in `endpoint-rejection` ends with the pinned and the
 offered key). The console's **Trust this key** on the session's notice trusts the offered one after
-a confirm ([held sessions](/operator/collection/#a-changed-key)), and so does
+a confirm ([held sessions](/user-guide/collection/outposts/#a-changed-key)), and so does
 `omniglass endpoint retry <component>/ssh --host-key <the offered key>`. While the refusal holds, the key must be
 the offered one it names (any other is refused, 409, and changes nothing; retry without a key first
 to have the outpost read a key the component presents since); with no refusal held, `--host-key`
 declares a pin ahead of time, for a replacement whose key you already know.
 
 A driver on `tls` speaks the line protocol over a TLS connection, its handshake the transport rung
-([tls](/architecture/transports/#tls)). How the handshake judges the certificate is the driver's
+([tls](/concepts/collection/transports/#tls)). How the handshake judges the certificate is the driver's
 `tls-mode` input, a string input the engine reads by name, like `host` and `port`: `verify` (the
 certificate chains to one of the outpost's system roots and names the host), `pin` (the first public
 key offered is trusted, any other refused) or `skip` (nothing is checked). The driver declares its
@@ -277,11 +277,11 @@ ladder:
 ```
 
 A refusal at a rung gates that rung and the ones above it for the endpoint; the rungs below keep
-reporting ([the gate](/architecture/collection/#the-connection-fingerprint-and-the-layered-gate)),
+reporting ([the gate](/concepts/collection/#the-connection-fingerprint-and-the-layered-gate)),
 except an snmp endpoint's get, which carries the community, so beneath its auth gate it is not sent
 and reads up, held (`held: auth since <ts>`): the refusal was an answer.
 
-A udp driver speaks the line protocol as datagrams ([udp](/architecture/transports/#udp)). An open
+A udp driver speaks the line protocol as datagrams ([udp](/concepts/collection/transports/#udp)). An open
 udp port cannot be detected, so it must name its request rung, and it may declare a `listen-port`
 input, the local port its endpoint binds, which its requests leave from and the component's pushes
 arrive on (unset, the outpost picks one, which suits a component that answers to a request's source).
@@ -326,7 +326,7 @@ ladder:
     request: { get: ["1.3.6.1.2.1.1.2.0"] }
 ```
 
-An http or https driver sends real requests ([http and https](/architecture/transports/#http-and-https)).
+An http or https driver sends real requests ([http and https](/concepts/collection/transports/#http-and-https)).
 A request declares its `method` (GET unless it says otherwise), `path`, `query`, `headers`, a `body`
 (a JSON value, encoded by its `body_format`: `json`, `form`, `xml` or `text`) and the answer's
 `format` (`json`, `xml`, `html` or `text`, declared rather than read off the `Content-Type`, which gear
@@ -388,7 +388,7 @@ poll to carry it to the outpost. Over `https` the `tls-mode` input and the pinne
 (above), and `omniglass endpoint retry <component>/https --certificate <the offered key>` trusts a changed key.
 
 Gear whose web API signs in once declares `session.login` instead of a scheme
-([logging in over http](/architecture/transports/#logging-in-over-http)): the login dialog a telnet
+([logging in over http](/concepts/collection/transports/#logging-in-over-http)): the login dialog a telnet
 driver declares, its steps requests. A step names only the secret fields it sends
 (`${secret.login.password}`); the outpost keeps the session it opens (the component's cookies, the
 values `capture` locates in the last answer, the `headers` that send them) in its memory alone, per
@@ -432,7 +432,7 @@ names only a capture, never a secret, `Cookie` or a header a poll or command set
 
 A component whose web page updates live from a server-sent events stream declares the stream in its
 session block, and listeners claim its events ([a server-sent events
-stream](/architecture/transports/#a-server-sent-events-stream)). The stream is a `GET` (a `path`, a
+stream](/concepts/collection/transports/#a-server-sent-events-stream)). The stream is a `GET` (a `path`, a
 `query`, `headers` other than `Accept` and `Last-Event-ID`, which the outpost sends), read as `json`
 (the default) or `text`, and it rides the session's scheme or login like every request. A listener
 over http declares no `arm` (a stream has no upstream); its `match` may name the event (`event:
@@ -458,7 +458,7 @@ stream needs a listener (with none, nothing holds it), and a listener over http 
 
 A component whose control API is a websocket declares `transport: websocket` (or `wss`, over the
 TLS handshake, with a `tls-mode` input as `tls` and `https` take), and one held socket carries its
-polls, its commands and its listeners ([websocket and wss](/architecture/transports/#websocket-and-wss)).
+polls, its commands and its listeners ([websocket and wss](/concepts/collection/transports/#websocket-and-wss)).
 `session.upgrade` is the `GET` that opens it (a `path`, the root when absent, a `query`, `headers`,
 never one the handshake owns), riding the session's scheme (`basic`, `bearer` or `api-key`; not
 `digest`) or an http login. A request is a frame: a `line` sent as is, or a JSON `body` (a
@@ -520,14 +520,14 @@ A row without a spec is a **stub** and cannot be attached; specs are
 authored over the API or CLI (`omniglass driver create --spec ...`) and **validate at write**,
 so a spec that references an unregistered sample name, an unknown secret shape, or a broken
 template refuses with the fault named (422). Attaching a driver to a component happens on the
-component's own detail ([outposts and reachability](/operator/collection/)): the spec
+component's own detail ([outposts and reachability](/user-guide/collection/outposts/)): the spec
 derives the endpoint and its tasks. Its inputs (the host, the port, an attached secret's name) then
 edit in place on the endpoint's blade or with `omniglass endpoint update <component>/<endpoint> --inputs ...`, checked
 against the spec's declared inputs; no re-attach. Clearing an optional input restores its default;
 a required one cannot be cleared.
 
 A cloud service or a component that posts to omniglass declares `transport: webhook`
-([push ingress](/architecture/transports/#push-ingress-webhooks-on-the-server)). Nothing is dialed,
+([push ingress](/concepts/collection/transports/#push-ingress-webhooks-on-the-server)). Nothing is dialed,
 so the spec declares listeners alone (no poll, no command, no ladder), and the server hosts them.
 The session block says how a post is authenticated, never by default: `scheme: hmac` with a
 `credential` naming an `hmac-key` secret input and a `webhook.signature` (the `header` it rides,

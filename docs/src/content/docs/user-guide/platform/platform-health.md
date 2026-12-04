@@ -2,8 +2,7 @@
 title: Platform health
 description: "Platform health: whether Omniglass itself is well, from the build it runs and how long it has been up to where work is lost hop by hop, each server's request timing, ingest lag, queue depths and retention, and whether each outpost is checking in, keeping its schedule and draining its command queue."
 sidebar:
-  label: Platform health
-  order: 9
+  order: 501
 ---
 
 Omniglass monitors a fleet, and it is a fleet of its own: a server, a database and the outposts that
@@ -70,7 +69,7 @@ produced it to the store, one hop at a time, in the order an item crosses them:
 Every hop is read from the same three keys, written by the component that runs the hop:
 `delivery-in-count`, `delivery-out-count` and `delivery-loss-ratio`, one series per item kind
 (metric, property, event, log) as the instance
-([how each hop counts](/architecture/messaging/#measuring-the-pipeline)). So one rule reads every
+([how each hop counts](/developer/architecture/messaging/#measuring-the-pipeline)). So one rule reads every
 hop: its **loss** is the share of what it took in that it did not hand on, `(in - out) / in`, over
 the last hour's summed counts across every component on the hop. It is never an average of the
 components' ratios: an outpost that lost 1 of 2 and one that lost none of 98 are a hop that lost 1 of
@@ -85,7 +84,7 @@ components' ratios: an outpost that lost 1 of 2 and one that lost none of 98 are
   no ratio.
 
 Select a hop for its explainer: what it does, what counts as out and as lost there, the keys it is
-read from with their descriptions from the [metrics catalog](/admin/metrics/), the class of
+read from with their descriptions from the [metrics catalog](/admin-guide/catalog/metrics/), the class of
 platform component that records it, and each component's own share. Each component links to its
 platform component, where its delivery series live with their history.
 
@@ -98,7 +97,7 @@ reads 0 while a broken device answers nothing. A hop's loss is work the platform
 
 The path starts at the outpost's spool. The outpost hop's loss by cause (a spool cap, a bus refusal,
 a dropped self-log line, an encode failure) is not drawn here: each batch's ledger carries it, and a
-lab run reads it per kind ([reading the delivery table](/developer/lab-measuring/#reading-the-delivery-table)).
+lab run reads it per kind ([reading the delivery table](/developer/contributing/lab/measuring/#reading-the-delivery-table)).
 
 Outposts write the figures of the **schedule** hop, whether each run the worklist asks for is run, at the instance `schedule/{kind}` on their own component, where its series read. The page does not draw it as a hop.
 
@@ -116,7 +115,7 @@ own bookkeeping) reads on the component page the server's name, or an outpost's 
 
 A panel row is one key: its last hour as a sparkline beside its current figure. Click a row, or tab
 to it and press Enter or Space, to open the full chart beneath it, and again to close it. Hover a key's name, or tab to it, for what
-it measures, the description from the [metrics catalog](/admin/metrics/); the tooltip links
+it measures, the description from the [metrics catalog](/admin-guide/catalog/metrics/); the tooltip links
 onto the key's series on the server's platform component, the same component view any device has.
 A key the server has not reported reads **not reported**, never 0, and has no sparkline. A key the
 server writes only for a window that saw something (a request, a landed batch, a slow query) is
@@ -131,7 +130,7 @@ A panel turns amber, and names the alarm, only while an alarm is open on one of 
 rules on the server's keys raise those alarms; the page adds no threshold of its own, so an amber
 panel is the same open alarm the console shows everywhere else.
 
-Each open panel's sparklines are one [view binding](/architecture/views/#bindings-the-scoped-read-of-the-sample-store):
+Each open panel's sparklines are one [view binding](/developer/architecture/views/#bindings-the-scoped-read-of-the-sample-store):
 the panel reads its keys' last hour once, then follows the server's new samples live over the page's one
 stream, so a line moves as the server records instead of on a poll. A closed section reads no series:
 its figures are already on the page, and its sparklines load when you open it.
@@ -192,7 +191,7 @@ one publish turn, and a wait past 5 seconds is refused with `503`, so **Push Lan
 a share of **Push Lane Publishes**, 0 when healthy, and **Push Lane Turn Wait** at the 99th
 percentile and at worst says how close the lane runs to refusing. A refused push minted nothing, so
 it is not on the Ingest hop's figures: this pair is where it shows. The lab reads the same figures as
-the [publish row](/developer/lab-measuring/#reading-the-push-lanes-turn) of its delivery table.
+the [publish row](/developer/contributing/lab/measuring/#reading-the-push-lanes-turn) of its delivery table.
 
 ### Queues
 
@@ -227,7 +226,7 @@ keeps up), and the database's size with each table's. **Retention Pass Failures*
 
 ::screenshot{#platform-health-outposts}
 
-One row per outpost. **Status** is the same liveness pill the [Outposts](/operator/collection/)
+One row per outpost. **Status** is the same liveness pill the [Outposts](/user-guide/collection/outposts/)
 page shows (`up`, `down` or `never`), judged at the same moment the uptime is, beside the outpost's
 health. A row's tone is that health: the seeded rules on the platform keys decide it, and the
 page adds no threshold of its own.
@@ -252,7 +251,7 @@ The columns are the platform keys, grouped:
   are on the outpost's platform component, one per kind.
 
 Hover a column's header, or tab to it, for what the key measures; the text is the key's description from the
-[metrics catalog](/admin/metrics/), not prose written into the page. A figure the outpost has
+[metrics catalog](/admin-guide/catalog/metrics/), not prose written into the page. A figure the outpost has
 never reported reads **not reported**, never 0: a 0 would claim the outpost measured nothing wrong.
 
 ::screenshot{#platform-health-outpost-worklist}
@@ -282,7 +281,7 @@ and the Loss column reads not reported. Without a fleet-wide system read the Pla
 
 ## With a simulator
 
-While a [simulator](/operator/simulation/) is connected, and you hold `simulation:read`, the page
+While a [simulator](/user-guide/platform/simulation/) is connected, and you hold `simulation:read`, the page
 gains a section below the outposts: the same condition that shows **Simulation** in the sidebar, so the
 two appear and disappear together. Everything above it is the platform's own account of itself. The
 simulator is the one witness outside the platform: it counts what each simulated component saw arrive and
@@ -350,11 +349,11 @@ server that restarts starts it over, and nothing of it is stored.
   shows no number, since a count from a partial window would read as a whole one. After three reads
   the window is one bracket long; it grows a bracket at a time to ten, then slides.
 - **loss**: nothing explains the count, so a gap above 0 is a fault, and its row and ratio turn red.
-- **impaired**: the outpost's simulator has an [impairment](/operator/simulation/#break-it-on-purpose)
+- **impaired**: the outpost's simulator has an [impairment](/user-guide/platform/simulation/#break-it-on-purpose)
   applied, which loses traffic on purpose below the simulator's view. The gap is expected, not a
   fault, and reads blue. The attribution is outpost-wide: every gap on that outpost reads impaired while
   any device on it is. A fresh lab plants three faults as impairments (see
-  [three faults the lab starts with](/operator/simulation/#three-faults-the-lab-starts-with)), all at the
+  [three faults the lab starts with](/user-guide/platform/simulation/#three-faults-the-lab-starts-with)), all at the
   headquarters, so on its outpost (`edge-hq`) every gap carries the label and the faulted devices' own drops keep their protocol's gap above 0
   until a presenter lifts them. Once the window slides past the repair, it clears.
 - **restarted**: a counter went backwards inside the window, because the outpost or its simulator started

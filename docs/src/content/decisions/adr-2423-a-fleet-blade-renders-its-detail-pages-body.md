@@ -6,7 +6,7 @@ summary: "A component, system or location opened in a blade renders the same bod
 refs: [2423, 872]
 ---
 
-- **Date:** 2026-11-23 | **Status:** Accepted | **Pages:** [design system](/contributing/design-system/), [UI](/architecture/ui/), [work with an entity](/operator/entities/)
+- **Date:** 2026-11-23 | **Status:** Accepted | **Pages:** [design system](/contributing/design-system/), [UI](/developer/architecture/ui/), [work with an entity](/user-guide/fleet-setup/entities/)
 - **Decision:** A fleet kind has one detail body, mounted by its page (`host="page"`) and by its
   blade (`host="blade"`): every section, tab and action the page shows, the blade shows. The
   page is the address around the body (breadcrumb, name-shaped and sole-system landings, the

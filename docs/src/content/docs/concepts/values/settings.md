@@ -2,15 +2,15 @@
 title: Settings
 description: "How settings are built: one typed Go struct declares every setting, layers merge into an effective document with per-key provenance, and only the console's binding is stored."
 sidebar:
-  order: 62
+  order: 505
 ---
 
 A **setting** configures the install itself (how long telemetry is kept, the console theme, the
 identity provider), not the fleet. Fleet values, which resolve down locations, systems and
-components, are [variables](/architecture/variables/). A setting resolves the same way a variable
+components, are [variables](/concepts/values/variables/). A setting resolves the same way a variable
 does, most specific wins with provenance, along its own axis
-([ADR-0035](/architecture/decisions/adr-0035/)).
-To change one, see [the admin Settings page](/admin/settings/).
+([ADR-0035](/developer/architecture/decisions/adr-0035/)).
+To change one, see [the admin Settings page](/admin-guide/values/settings/).
 
 ## Declared once, as a typed struct
 
@@ -66,7 +66,7 @@ returns the effective document beside a `sources` map (each `namespace.key` to t
 `default`) and a `locks` map, and the console badges each set key with its layer.
 
 Only the binding is stored
-([ADR-0033](/architecture/decisions/adr-0033/)):
+([ADR-0033](/developer/architecture/decisions/adr-0033/)):
 the defaults, the file and the environment are recomputed every boot, so restoring a namespace is
 deleting its row and the file never drifts into a second authoritative copy. The one table is
 `setting_binding`, unique on `(scope, user_id, namespace)`, with `scope` held by a CHECK to the
@@ -88,7 +88,7 @@ Each namespace's `settings` tag names its **domain** and whether the console may
 history reaches and the console renders a label from the same acronym list the server did. `sso`,
 `notification` and `agent` are admin-only to read. A caller learns how the agent policy applies to
 them from `GET /auth/me/agent-policy`
-([ADR-2063](/architecture/decisions/adr-2063/)).
+([ADR-2063](/developer/architecture/decisions/adr-2063/)).
 
 ## The API
 
@@ -102,13 +102,13 @@ them from `GET /auth/me/agent-policy`
 
 Every write lands at the platform level by definition, so each takes `settings:update` **and**
 `platform:update`, the install-wide authority a platform-tier variable needs
-([install-wide authority is not fleet scope](/architecture/identity-access/#install-wide-authority-is-not-fleet-scope)).
+([install-wide authority is not fleet scope](/concepts/access/identity-access/#install-wide-authority-is-not-fleet-scope)).
 A patch that names a secret (the mail relay, the assistant's key, the identity provider's client
 secret) also takes `secret:bind` on it. Every write records an audit row in the same transaction.
 
 The settings gateway methods take no fleet scope: settings describe the install, so the permission
 alone gates them, a recorded carve-out from the scope invariant, not a missed one
-([ADR-0034](/architecture/decisions/adr-0034/)).
+([ADR-0034](/developer/architecture/decisions/adr-0034/)).
 
 From the CLI the merge patch is the whole body, since a namespace's keys are its own rather than
 fields the OpenAPI declares:

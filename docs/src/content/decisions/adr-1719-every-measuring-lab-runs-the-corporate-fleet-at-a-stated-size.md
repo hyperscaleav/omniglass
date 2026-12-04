@@ -6,9 +6,9 @@ summary: "Accepted: every lab level that measures runs the corporate scenario at
 refs: [1719, 1277, 1640, 1633]
 ---
 
-- **Date:** 2026-11-10 | **Status:** Accepted | **Pages:** [lab](/developer/lab/), [test-driven](/contributing/test-driven/), [scaling](/architecture/scaling/)
+- **Date:** 2026-11-10 | **Status:** Accepted | **Pages:** [lab](/developer/contributing/lab/), [test-driven](/contributing/test-driven/), [scaling](/developer/architecture/scaling/)
 - **Decision:** (#1719; extends
-  [ADR-1277](/architecture/decisions/adr-1277/).)
+  [ADR-1277](/developer/architecture/decisions/adr-1277/).)
   1. **One fleet shape, one ladder.** `make test-lab` and `make lab-footprint` run corporate at 20
      systems (`lab.MeasureScenario`, `lab.SmokeSystems`); `make scale-lab` and `make scale-measure`
      default to 300; the ladder is 300, 1,000 and 3,000. 20 is the smallest round size past the last

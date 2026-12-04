@@ -1,16 +1,16 @@
 ---
-title: Notifications
+title: Notification rules
 description: "Send an alarm to a chat channel, a group's inbox or email: the targets, the action rule that sends to them, the message it carries, and how a delivery reads on the alarm's timeline."
 sidebar:
-  order: 22
+  order: 403
 ---
 
-import SeededSet from '../../../components/SeededSet.astro';
+import SeededSet from '../../../../components/SeededSet.astro';
 
 A **notification** is the message Omniglass sends somebody when an alarm opens or clears, to the
 chat or paging tool they already watch. This page walks the one task end to end: **send an alarm
 to a chat channel**. Three pieces take part, each answering one question
-([alarms and actions](/architecture/alarms-actions/#notifications)):
+([alarms and actions](/concepts/health-and-alarms/alarms-actions/#notifications)):
 
 - a **notification target** says *where* (a webhook URL, and the secret it signs with);
 - an **action rule** says *when* (on which transitions, under which predicate);
@@ -199,7 +199,7 @@ only when `egress_allow` names it, as for a webhook.
 
 An alarm cannot report the death of the server that raises it, so the server can send a **heartbeat**
 instead: a signed request to a webhook target every interval, whose absence is the alarm
-([why](/architecture/alarms-actions/#the-heartbeat-what-an-alarm-inside-the-platform-cannot-see)). It is
+([why](/concepts/health-and-alarms/alarms-actions/#the-heartbeat-what-an-alarm-inside-the-platform-cannot-see)). It is
 off by default. Name the target in the `heartbeat.target` setting and set `heartbeat.interval_seconds`
 (60 by default, 10 to 86400); the target needs an `hmac-key` secret bound, since a heartbeat is never
 sent unsigned. Each request carries the server's name, its build and the count of open alarms on the
@@ -221,7 +221,7 @@ notify  ops-chat  [on its way]   action rule page-ops
 
 **On its way** while it is queued, **sent** when the receiver answered 2xx, **failed** with the reason
 when it gave up, **snoozed** with the reason when the alarm
-was [snoozed](/operator/alarms/#snoozing-silencing-a-noisy-alarm-for-a-while)
+was [snoozed](/user-guide/daily-work/alarms/#snoozing-silencing-a-noisy-alarm-for-a-while)
 (a snoozed row is final: it is never sent or retried). The same pill, in the same words, marks each row
 of an action rule's or a target's recent notifications. The action rule is labelled, not a "by": the
 rule queued the message, and who snoozed the alarm is on the timeline's own **snoozed by** audit line.

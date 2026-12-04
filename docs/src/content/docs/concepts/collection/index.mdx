@@ -1,12 +1,12 @@
 ---
-title: Data collection
+title: Overview
 description: "How collection is built: an endpoint per device API, a driver's declarative spec attached to it, tasks derived from the spec, and an outpost that runs them, parses at the edge and reports every endpoint's account of itself."
 sidebar:
-  order: 30
+  order: 400
 ---
 
-import SchemaTable from '../../../components/SchemaTable.astro';
-import SeededSet from '../../../components/SeededSet.astro';
+import SchemaTable from '../../../../components/SchemaTable.astro';
+import SeededSet from '../../../../components/SeededSet.astro';
 
 Collection is how a value on a device becomes a sample in Omniglass. Four pieces carry it:
 
@@ -14,19 +14,19 @@ Collection is how a value on a device becomes a sample in Omniglass. Four pieces
 - a **driver**, the declarative spec that says what to read from that API and how to set things on it;
 - the **tasks** an outpost runs, derived from the driver attached to the endpoint;
 - the **outpost**, which runs those tasks near the device, parses each answer on the spot and ships
-  typed samples to the server ([outposts](/architecture/outposts/)).
+  typed samples to the server ([outposts](/concepts/collection/outposts/)).
 
 This page is the model: endpoints, drivers, sessions, the gate that guards every connection, and the
 account every endpoint gives of its own collection. Each transport's wire behavior is on
-[transports](/architecture/transports/), the field-by-field spec on
-[the driver spec](/developer/driver-spec/), and the operator's view on the
-[collection guide](/operator/collection/).
+[transports](/concepts/collection/transports/), the field-by-field spec on
+[the driver spec](/developer/integration/driver-spec/), and the operator's view on the
+[collection guide](/user-guide/collection/outposts/).
 
 ## Endpoints: the device's APIs, declared once
 
 An **endpoint** is an API we intend to call on a component, not a network address: a host or a port is
 an input it consumes, not its identity
-([ADR-0039](/architecture/decisions/adr-0039/)).
+([ADR-0039](/developer/architecture/decisions/adr-0039/)).
 It is typed by its **transport** (`ssh`, `https`, `snmp`), and its name is derived from that
 transport, so a component holds at most one endpoint per transport and a second is a 409. What an
 endpoint is *for* goes in its optional **label** ("Control processor"), settable at create; an endpoint
@@ -43,7 +43,7 @@ cascades its endpoints and their tasks. A component that still owns endpoints ca
 refusal (409) names how many, rather than stranding them.
 An endpoint marked **`out_of_band`** (a BMC, a management port) answers through a reboot of its own
 device, so a reboot command leaves its gate open
-([the hold set](/architecture/commands/#the-hold-set-follows-dependency-edges)).
+([the hold set](/concepts/telemetry/commands/#the-hold-set-follows-dependency-edges)).
 
 Reachability is the bottom of a ladder every endpoint climbs: reached, responsive, authenticated, then
 collecting. Only the first rungs need the transport alone; the ladder and the gate that guards it are
@@ -54,7 +54,7 @@ collecting. Only the first rungs need the transport alone; the ladder and the ga
 A **task** is an outpost's unit of collection work: a poll it runs or a listener it holds on one
 endpoint. It is read-only plumbing (`GET /tasks` and `GET /tasks/{id}` only), its id a content hash of
 its endpoint, mode and spec, and it carries no outpost column: placement projects from its endpoint
-([ADR-0040](/architecture/decisions/adr-0040/)).
+([ADR-0040](/developer/architecture/decisions/adr-0040/)).
 Both endpoints and tasks carry the two authorization layers, with scope cascading through the owning
 component (out of scope is a non-disclosing 404).
 
@@ -76,7 +76,7 @@ All four cells are real:
 
 A **driver** turns a class of device API into a menu of signals and actions. Its body is the **spec**:
 a declarative document stored as `jsonb` on the driver row and interpreted by one generic engine
-([ADR-0135](/architecture/decisions/adr-0135/)). The
+([ADR-0135](/developer/architecture/decisions/adr-0135/)). The
 spec is validated against the catalogs on every write (create, update and the boot seed), so a spec
 that cannot be interpreted is refused when it is authored, never when it runs. A driver row with no
 spec is a stub and cannot be attached. A spec declares:
@@ -91,7 +91,7 @@ spec is a stub and cannot be attached. A spec declares:
   message, and the same emit shape. A listener rides a held session, a udp socket or a webhook; on any
   other transport it is refused at write (#1115);
 - **command bindings**: how a `command_type` actuates over this protocol
-  ([commands](/architecture/commands/));
+  ([commands](/concepts/telemetry/commands/));
 - optionally a **session** block (a login, a credential scheme, the replies that are terminal) and a
   **ladder** (which rung each layer runs), both defaulted from the transport.
 
@@ -119,7 +119,7 @@ speak, refuses.
 official spec, rewrites every attached endpoint's tasks in the same transaction, writing the ones the
 spec now derives and retiring the rest. Task ids are content hashes, so an unchanged function keeps its
 row and a re-seed that changes nothing writes nothing. The outposts concerned are nudged to pull at
-once ([the change nudge](/architecture/outposts/#the-change-nudge)), including for a change to the
+once ([the change nudge](/concepts/collection/outposts/#the-change-nudge)), including for a change to the
 session block or ladder, which no task id hashes (#1997). Until an outpost pulls (under a second, or
 one tick if the nudge is lost), samples it publishes under a retired task id are dropped at ingest as
 orphans, warned and counted like any other.
@@ -129,9 +129,9 @@ orphans, warned and counted like any other.
 A poll runs on its own `schedule.every` interval from the outpost's dispatcher, a new task at once and
 each later run on a stable phase of its interval; a due whose last run is still in flight is skipped,
 and a failed fetch retries on a backoff from one second, capped at the interval
-(the dispatcher is on [outposts](/architecture/outposts/#scheduling-concurrency-and-self-observability)).
+(the dispatcher is on [outposts](/concepts/collection/outposts/#scheduling-concurrency-and-self-observability)).
 Reachability probes run on the outpost's probe interval (`--probe-every`, default 30s,
-[ADR-1273](/architecture/decisions/adr-1273/)).
+[ADR-1273](/developer/architecture/decisions/adr-1273/)).
 
 The outpost fetches over the transport, then interprets the answer against the baked function: locate
 each emit, apply its transform, type it by its baked lane. A metric value that is not numeric is a
@@ -156,7 +156,7 @@ A poll's or a listener's emit maps what it reads onto any of the four collected 
 - a **metric** or a **property** names its key and locates its value with one extract;
 - an **event** names its event type and carries a `message` and `attributes`, each a constant or an
   extract, rendered into its payload and held to the type's `payload_schema`. It lands as a `caught`
-  event ([events](/architecture/events/));
+  event ([events](/concepts/telemetry/events/));
 - a **log line** names no key: it declares `log` with a `severity`, `facility` and `source`, beside a
   `message` and `attributes`.
 
@@ -191,7 +191,7 @@ claimed by event name: a `change` event lands the call's state and participant c
 `event: log` line lands as a log line, its severity, facility and text read off its JSON (#2754).
 
 The two non-sample lanes differ on a miss. A log line is raw arrival
-([ADR-0066](/architecture/decisions/adr-0066/)), so it always
+([ADR-0066](/developer/architecture/decisions/adr-0066/)), so it always
 lands: a message that misses falls back to the whole text, and a severity or attribute that misses is
 left out, each miss a `collection-failed`. An event is an assertion, so an attribute that misses lands
 nothing. On a plain poll an event or a log line lands only when its content changes from what that task
@@ -217,11 +217,11 @@ room, one post naming two. A poll or a listener may declare two fields for it:
   and the function's emits and identity read once per record, at most 2048 per payload. Records ride a
   JSON body only. A listener reading records that emits any sample must declare an identity; a poll
   reading records with none reads a table on its own component instead, each record a row named by its
-  declared `instance` field or its index ([the driver spec](/developer/driver-spec/), #2886).
+  declared `instance` field or its index ([the driver spec](/developer/integration/driver-spec/), #2886).
 - **`identity`**: a match `key` (a registered property type such as `ucc-room-id`) and the extract
   that reads its value off each record. The value is trimmed and bounded (non-empty, at most 256
   bytes, no control character), or it is a fault. The authoring view, with an example, is on
-[records and identity](/admin/drivers/#records-and-identity-one-answer-about-many-owners).
+[records and identity](/admin-guide/catalog/drivers/#records-and-identity-one-answer-about-many-owners).
 
 Every sample a record yields carries its identity on the wire. A record whose identity misses lands
 nothing, and record faults collapse to one per kind per run, so a renamed id field is one fault rather
@@ -233,8 +233,8 @@ is a claim, never an owner: only the conduit's bindings turn it into one
 
 An snmp poll reads a table by declaring **`walk`** on its request; how a driver author declares one,
 with its row cap and what a walk past it or past its timeout lands, is on
-[tables over SNMP](/admin/drivers/#tables-over-snmp-walk), and the field list on
-[the driver spec](/developer/driver-spec/) (#2853). The outpost walks each column by GETBULK (v2c)
+[tables over SNMP](/admin-guide/catalog/drivers/#tables-over-snmp-walk), and the field list on
+[the driver spec](/developer/integration/driver-spec/) (#2853). The outpost walks each column by GETBULK (v2c)
 from the column to the end of its subtree, a declared `max_repetitions` per request, under one
 timeout that covers the whole walk. Each row it finds is an instance of every emit reading a column,
 by the same rules a JSON table's rows take, and only a walk that reached the end of every column says
@@ -279,7 +279,7 @@ connection.
 ### Listeners over a held session
 
 A listener derives a standing listen task, and every listen task on an endpoint runs over that
-endpoint's one session ([ADR-0151](/architecture/decisions/adr-0151/)):
+endpoint's one session ([ADR-0151](/developer/architecture/decisions/adr-0151/)):
 
 - **arm** is the subscribe conversation, sent on establish and on every recover. It is plumbing, not a
   command row: each is an outpost self-log with the device's reply.
@@ -309,7 +309,7 @@ connection only when none is held.
 ### Auth and rejection
 
 **Auth is a layer that gates the session**
-([ADR-0155](/architecture/decisions/adr-0155/)).
+([ADR-0155](/developer/architecture/decisions/adr-0155/)).
 Each attempt runs dial, then the auth step, then the arm, then `up`. The auth step is the driver's
 login dialog or the transport's own handshake, and its result lands as `endpoint-authenticated`.
 
@@ -337,11 +337,11 @@ five minutes). An unrelated edit, such as a label, moves nothing. Each transitio
 
 What the console shows of all this (the session pill and its reason, **Retry**, **Trust this key**,
 and why an endpoint has no reachability yet) is taught on
-[held sessions](/operator/collection/#held-sessions). **Trust this key** is a `:retry` carrying the
+[held sessions](/user-guide/collection/outposts/#held-sessions). **Trust this key** is a `:retry` carrying the
 offered key, which the server refuses (409) unless the refusal on record still names that key
-([ADR-0159](/architecture/decisions/adr-0159/)),
+([ADR-0159](/developer/architecture/decisions/adr-0159/)),
 and an endpoint holding no session reads the same notice from its gate's reason
-([ADR-1110](/architecture/decisions/adr-1110/)).
+([ADR-1110](/developer/architecture/decisions/adr-1110/)).
 Why an endpoint has no reachability yet is a derived `pending` field, never stored: `no-outpost` or
 `awaiting-probe`.
 
@@ -349,7 +349,7 @@ Why an endpoint has no reachability yet is a derived `pending` field, never stor
 
 Every connection to an endpoint, held or stateless (the probe, a throwaway poll, the session), is
 verified bottom up on one ladder
-([ADR-0158](/architecture/decisions/adr-0158/)):
+([ADR-0158](/developer/architecture/decisions/adr-0158/)):
 
 - **reachable**: a ping, **informational only**. A device that blocks ping never reads down for it,
   and a cloud API is never pinged.
@@ -369,13 +369,13 @@ below keep running, so reachability stays observed while auth is rejected, excep
 rung itself carries the credential (an snmp get carries the community).
 
 **The gate is a set of reasons**
-([ADR-1650](/architecture/decisions/adr-1650/)), each with its
+([ADR-1650](/developer/architecture/decisions/adr-1650/)), each with its
 own release rule:
 
 | Reason | Added when | Released when |
 |---|---|---|
 | `refused` | a terminal refusal, on its rung | the fingerprint moves |
-| `unreachable` | the reachability probe reads down twice running | its next up reading ([implicit reachability](/architecture/outposts/#implicit-reachability)) |
+| `unreachable` | the reachability probe reads down twice running | its next up reading ([implicit reachability](/concepts/collection/outposts/#implicit-reachability)) |
 | `upstream` | an endpoint of a `path` upstream holds a closed gate | the upstream opens and the dependent's own probe reads up |
 | `disrupted` | a disruptive command (a reboot) is in flight | the device comes back, or the type's `hold_seconds` backstop |
 
@@ -396,8 +396,8 @@ key declared there without a ruling fails its test.
 
 The refusal is not the push lane's alone: every key has one **writer class**, and the Storage Gateway
 holds every write to it
-([ADR-0161](/architecture/decisions/adr-0161/),
-[the writer class](/architecture/properties/#who-writes-a-key-the-writer-class)). The probe keys are the
+([ADR-0161](/developer/architecture/decisions/adr-0161/),
+[the writer class](/concepts/telemetry/properties/#who-writes-a-key-the-writer-class)). The probe keys are the
 `outpost-probe` class, so a declared value, a command, a calc rule or an event rule is refused on them
 too. On the outpost's own lane a probe key lands only under the endpoint whose task the outpost ran, and
 a driver spec may emit only a `collected` key, so a driver cannot speak for the outpost either.
@@ -406,7 +406,7 @@ a driver spec may emit only a `collected` key, so a driver cannot speak for the 
 
 What an endpoint reports comes in two tiers. **Collected** data is what its driver reads from the
 device. **Built-in** data is what Omniglass knows about the endpoint itself, whatever its driver: the
-probe samples ([transports](/architecture/transports/#poll-protocols-and-their-config)), a session's
+probe samples ([transports](/concepts/collection/transports/#poll-protocols-and-their-config)), a session's
 state, the gate, the pins, and the endpoint's **collection telemetry**, its account of its own
 collection.
 A driver never emits a built-in key. So even a device that reports nothing of its own has telemetry:
@@ -432,21 +432,21 @@ fleet's outposts land theirs spread across the window (#1779). A rate is read fr
 stored. The outpost's keys are `outpost-probe` and the webhook keys `platform`, so neither an outpost
 nor a push may write the other's.
 
-The [lab](/developer/lab/) exercises every collection method on both tiers: each seeded driver and each
+The [lab](/developer/contributing/lab/) exercises every collection method on both tiers: each seeded driver and each
 transport runs on a component of the learner's world and counts only when both its built-in and its collected data
-land ([simulation](/architecture/simulation/#the-learners-world)). The platform's account of itself, the
-outposts' and the server's own figures, is on [self-monitoring](/architecture/self-monitoring/).
+land ([simulation](/concepts/collection/simulation/#the-learners-world)). The platform's account of itself, the
+outposts' and the server's own figures, is on [self-monitoring](/developer/architecture/self-monitoring/).
 
 ## Parsing at the edge
 
 The outpost parses, extracts and types every value before it leaves the site, and publishes typed
 samples on per-lane arrays (metrics, properties, events, logs) of a protobuf batch over JetStream
-([ADR-0037](/architecture/decisions/adr-0037/),
-[ADR-0079](/architecture/decisions/adr-0079/)).
+([ADR-0037](/developer/architecture/decisions/adr-0037/),
+[ADR-0079](/developer/architecture/decisions/adr-0079/)).
 The server never re-parses, and no raw payload is stored: a failed parse lands a `collection-failed`
 event instead. The ingest consumer lands each batch once, in one transaction under its receipt
-([ADR-0311](/architecture/decisions/adr-0311/);
-[messaging](/architecture/messaging/#delivery-a-batch-lands-once)).
+([ADR-0311](/developer/architecture/decisions/adr-0311/);
+[messaging](/developer/architecture/messaging/#delivery-a-batch-lands-once)).
 
 **The owner is bound on the server.** The outpost stamps no component identity: ingest binds each sample
 to the component of its task's endpoint, confines an outpost to its own tasks (another outpost's task id
@@ -468,14 +468,14 @@ a schedule:
   endpoint's polls outside its schedule and **lands** what it reads.
 
 What each answers, and when each is refused, is on
-[check, preview, and run a poll now](/admin/drivers/#check-preview-and-run-a-poll-now) and
-[test a poll now](/operator/collection/#test-a-poll-now).
+[check, preview, and run a poll now](/admin-guide/catalog/drivers/#check-preview-and-run-a-poll-now) and
+[test a poll now](/user-guide/collection/outposts/#test-a-poll-now).
 Preview and run now share one primitive, the on-demand outpost run
-([outposts](/architecture/outposts/#on-demand-runs-asked-answered-once)). A poll's request may be a
+([outposts](/concepts/collection/outposts/#on-demand-runs-asked-answered-once)). A poll's request may be a
 `POST` or any line, so a preview reaches the device as a command does. Both hold a request open while
 an outpost works, so they are bounded more tightly than the API: a few runs in flight per server, fewer
 per caller, and a run past either is refused (429) before anything is asked. On the outpost they are
-operator work on the [endpoint lane](/architecture/outposts/#the-endpoint-lane), ahead of scheduled
+operator work on the [endpoint lane](/concepts/collection/outposts/#the-endpoint-lane), ahead of scheduled
 polls.
 
 ## Shared-API collection: one component, many owners
@@ -489,10 +489,10 @@ credential) whose data **fans out** to the entities it describes:
 - **One fan-out step.** Ingest resolves every identified sample in a batch against the conduit's
   [identity bindings](#identity-binding-a-conduits-identity-tied-to-its-owner) in one read, inside the
   batch's one transaction. On the outpost lane the conduit is the component confinement already holds
-  the outpost to; on the [webhook lane](/architecture/transports/#push-ingress-webhooks-on-the-server)
+  the outpost to; on the [webhook lane](/concepts/collection/transports/#push-ingress-webhooks-on-the-server)
   it is the component the token's endpoint names. Both arrivals land the same rows.
 - **A paged list is one collection.** A conduit's list API pages, so its poll declares how
-  ([ADR-2789](/architecture/decisions/adr-2789/)):
+  ([ADR-2789](/developer/architecture/decisions/adr-2789/)):
   the engine walks every page in one poll, gathers the records, then identifies and fans out once. A
   failed page or a reached bound faults the poll and lands nothing.
 - **Nothing in a payload names an owner.** A payload names an identity, and only the bindings of the
@@ -509,7 +509,7 @@ credential) whose data **fans out** to the entities it describes:
   seven days. Binding a row makes the next value naming it land on its owner, with no restart.
 
 Treat a vendor's own status as an input to a system's health, not the health: corroborate a reported
-"offline" before downing the room ([health](/architecture/health/)). An event rule over a fanned key on
+"offline" before downing the room ([health](/concepts/health-and-alarms/health/)). An event rule over a fanned key on
 a system owner waits on event rules judging system samples (#1002).
 
 ### Identity binding: a conduit's identity tied to its owner
@@ -561,9 +561,9 @@ purpose: it would widen who can place a value on an owner without the conduit en
 ## Storage
 
 The **transports** are a code registry the binary ships (`internal/transport`), not a table
-([ADR-0073](/architecture/decisions/adr-0073/));
-the list is on [transports](/architecture/transports/). The physical layout of every table is on
-[storage](/architecture/storage/).
+([ADR-0073](/developer/architecture/decisions/adr-0073/));
+the list is on [transports](/concepts/collection/transports/). The physical layout of every table is on
+[storage](/developer/architecture/storage/).
 
 `endpoint` is the authored connection:
 

@@ -1,9 +1,8 @@
 ---
-title: Find anything from the keyboard
+title: Search
 description: "The command palette (Ctrl-K or Cmd-K): type a name and jump to the location, system, component, catalog entry or page it names, without leaving the keyboard."
 sidebar:
-  label: Find anything
-  order: 11
+  order: 102
 ---
 
 The palette is the console's one search box. Press **Ctrl-K** (**Cmd-K** on a Mac), or click
@@ -23,7 +22,7 @@ Results come in groups, each shown only when something matched:
 | **Locations**, **Systems** | By name or label. Each shows where it sits. |
 | **Components** | By name or label. Many components share a label (every huddle room has a **Video Bar**), so each row shows the locations it sits under and the system it belongs to, each by its label (a long chain of locations shows its first and last, with an ellipsis between) and the system with the location it sits at. A location or system outside your grants reads by its name. |
 | **Catalog** | Products, drivers, calc rules, event rules and metrics, each tagged with its kind. |
-| **Actions** | **Ask omnibot**, which hands what you typed to [omnibot](/developer/agents/#omnibot-in-the-console) as a draft. It is always the last row and is never the default when anything matched. |
+| **Actions** | **Ask omnibot**, which hands what you typed to [omnibot](/developer/integration/agents/#omnibot-in-the-console) as a draft. It is always the last row and is never the default when anything matched. |
 
 Typing starts a search after a short pause (two characters or more), and each new keystroke
 cancels the search before it. A **Searching** line shows while one is out.
@@ -32,7 +31,7 @@ cancels the search before it. A **Searching** line shows while one is out.
 
 The search runs on the server, inside your own scope, once for each kind. A location, system or
 component outside your grants never appears, exactly as it would not appear in
-[Explore](/operator/fleet/); a catalog group appears only if you may read that catalog. There is
+[Explore](/user-guide/basics/fleet/); a catalog group appears only if you may read that catalog. There is
 no setting for this: the same scope that filters every list filters the palette. The API behind
 it is `GET /search`, in the [CLI reference](/reference/cli/) as `omniglass search`.
 

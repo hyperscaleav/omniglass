@@ -1,23 +1,23 @@
 ---
-title: Roles, groups, and grants
+title: Roles, groups and grants
 description: "Giving a user access: the built-in roles, user groups as shared grant anchors, and the grant builder that assigns a role at a scope."
 sidebar:
-  order: 2
+  order: 102
 ---
 
-import SeededSet from '../../../components/SeededSet.astro';
+import SeededSet from '../../../../components/SeededSet.astro';
 
-Access is a **grant**: a role at a scope. You assign a grant to a [user](/admin/users/)
+Access is a **grant**: a role at a scope. You assign a grant to a [user](/admin-guide/access/users/)
 directly, or to a **group** the user belongs to; the scope decides which slice of the fleet the
 grant reaches. This page is the three parts of that: the **roles** you can assign, the **groups**
 that share a grant across a team, and the **grant builder** that stages and commits both. The
-model underneath is [identity and access](/architecture/identity-access/).
+model underneath is [identity and access](/concepts/access/identity-access/).
 
 ## Roles
 
 :::note[Not a system slot]
 A **role** is an access role: a capability set you grant to a person. A
-**[system slot](/admin/standards/#slots-what-a-conforming-system-needs-filled)** is something else
+**[system slot](/admin-guide/catalog/standards/#slots-what-a-conforming-system-needs-filled)** is something else
 entirely, a position in a room that a component fills (a table microphone, a main display). Neither one can
 grant or deny the other.
 :::
@@ -50,7 +50,7 @@ immediately, and is bounded by the same rule as a direct grant (you cannot grant
 **New user group** creates one (name, label, description); the **name** is an ordinary entity name
 (lowercase letters, digits, and hyphens, no dots and no underscores), while the label is free
 text. The name is not patchable once the group exists: moving it is `POST /user-groups/{group}:rename`,
-gated by `user_group:rename` rather than `:update` ([ADR-0077](/architecture/decisions/adr-0077/)), and the
+gated by `user_group:rename` rather than `:update` ([ADR-0077](/developer/architecture/decisions/adr-0077/)), and the
 console's group blade shows the name read-only. The new group then opens
 **directly in edit mode**, so you add its members and grants right away and one **Save** commits them (they
 are attached to the group once it exists, so creating and populating stay one flow). Deleting a group drops
@@ -101,7 +101,7 @@ their groups at the provider or remove the mapping.
 **No provider group reaches an owner.** A group that carries an `owner` grant at any scope cannot be
 mapped, and a mapped group cannot be given an `owner` grant: both are refused with a `409`. Owner stays
 a grant an owner makes, never one the provider's administrators can hand out
-([ADR-2361](/architecture/decisions/adr-2361/)).
+([ADR-2361](/developer/architecture/decisions/adr-2361/)).
 
 Every add and remove the sync makes is in the audit log as a `user_group_member` change with
 `source: idp` and the issuer; a mapping's create and delete are `user_group_idp_mapping` rows.

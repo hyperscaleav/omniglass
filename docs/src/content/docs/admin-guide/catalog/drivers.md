@@ -2,33 +2,33 @@
 title: Drivers
 description: "The Drivers catalog: official rows read-only, admin-gated custom ones, attaching a driver to an endpoint, built-in and collected data, records and identity, and checking a spec."
 sidebar:
-  order: 11
+  order: 303
 ---
 
 **Catalog, under Components: Drivers** (`/drivers`, with `driver:read`, covered by every viewer's `*:read` floor)
 is the directory of **drivers**: the normalized menu that turns a device family's API into
 what to fetch, how to parse it, and what actuates,
-on the same flat-catalog pattern as [Location Types](/admin/location-types/) and [Tags](/admin/tags/).
-Where a [vendor](/admin/products/#vendors) names who a device comes from, a driver names how it is
+on the same flat-catalog pattern as [Location Types](/admin-guide/catalog/location-types/) and [Tags](/admin-guide/values/tags/).
+Where a [vendor](/admin-guide/catalog/products/#vendors) names who a device comes from, a driver names how it is
 talked to (for example `Generic SNMP` or `Newtron NVP`). Each row shows the **name** (the
 operator-facing name, for example `snmp-generic`), the **label**, an optional
 **version**, and its **origin** (**official** or **custom**). A driver also carries
 an `id`, a uuid minted by the database, the internal address the handle resolves to
-([ADR-0062](/architecture/decisions/adr-0062/)); the handle is what you type and read.
+([ADR-0062](/developer/architecture/decisions/adr-0062/)); the handle is what you type and read.
 
 A driver's body is its **spec**, a versioned declarative document (data, not code) that one engine
-interprets. Writing one is driver-author work, covered by [the driver spec](/developer/driver-spec/);
+interprets. Writing one is driver-author work, covered by [the driver spec](/developer/integration/driver-spec/);
 this page is what an admin does with the catalog around it.
 
 ## The catalog
 
 A driver's drawer lists the products that use it and the components it serves, and links each metric,
-property and command type its spec names: see [Follow the catalog](/admin/catalog-links/).
+property and command type its spec names: see [Follow the catalog](/admin-guide/catalog/).
 
-A driver is consumed by the [product](/admin/products/) catalog: a product references its driver
+A driver is consumed by the [product](/admin-guide/catalog/products/) catalog: a product references its driver
 through an optional `driver_id`, chosen from the driver picker on the product's create and edit forms,
 and three of the shipped official products bind a driver this way. See
-[core entities](/architecture/core-entities/) for where it sits in the fleet model.
+[core entities](/concepts/fleet/core-entities/) for where it sits in the fleet model.
 
 - **New driver** (with `driver:create`, an admin permission) opens a create drawer: give it a
   **name** (unique tenant-wide, e.g. `snmp-generic`), a **label**, and,
@@ -43,23 +43,23 @@ and three of the shipped official products bind a driver this way. See
   the pair never disappears.
 - An **official** row is always read-only: the blade footer shows one note, "Official, read-only", with the reason on hover: "Official: ships with Omniglass and updates with it."
   Omniglass ships a starter set of official drivers, each with a real spec (the set the binary
-  seeds is rendered under [the declarative menu](/architecture/collection/#drivers-the-declarative-menu)),
+  seeds is rendered under [the declarative menu](/concepts/collection/#drivers-the-declarative-menu)),
   upserted idempotently at boot so the
   shared set cannot drift install to install; add a custom driver for anything else.
 - **Delete** refuses while an **endpoint is attached** through the driver (422): an attach
   derives real collection work from the spec, so the driver cannot vanish out from under it.
-  The [product](/admin/products/) link stays soft: `product.driver_id` is
+  The [product](/admin-guide/catalog/products/) link stays soft: `product.driver_id` is
   `on delete set null`, so deleting an unattached driver detaches it from those products
   (their driver clears) rather than blocking. Official rows stay refused outright (422).
 
 Minting a driver is admin-gated; the picker that consumes it lives on the
-[product](/admin/products/) create and edit forms. The same operations are `omniglass driver
+[product](/admin-guide/catalog/products/) create and edit forms. The same operations are `omniglass driver
 list/get/create/update/delete` from the CLI (see the [CLI reference](/reference/cli/)).
 
 ## Attaching a driver to an endpoint
 
 A row without a spec is a **stub** and cannot be attached. Attaching happens on the component's own
-detail ([outposts and reachability](/operator/collection/)): the spec derives the endpoint and its
+detail ([outposts and reachability](/user-guide/collection/outposts/)): the spec derives the endpoint and its
 tasks. The endpoint's inputs (the host, the port, an attached secret's name) then edit in place on its
 blade or with `omniglass endpoint update <component>/<endpoint> --inputs ...`, checked against the
 spec's declared inputs, with no re-attach. Clearing an optional input restores its default; a required
@@ -92,9 +92,9 @@ An endpoint carries two kinds of data, and a driver configures only one of them:
     accepted and refused.
 
   Omniglass produces it from the endpoint's transport. A driver never declares or emits it, and a
-  spec that emits one is refused. A driver only tunes how some of it is gathered: its `ladder` ([the driver spec](/developer/driver-spec/))
+  spec that emits one is refused. A driver only tunes how some of it is gathered: its `ladder` ([the driver spec](/developer/integration/driver-spec/))
   picks the reachability rung and whether to ping. The keys are the `outpost-probe` and `platform` writer
-  classes, listed from the code on [who writes a key](/architecture/properties/#who-writes-a-key-the-writer-class).
+  classes, listed from the code on [who writes a key](/concepts/telemetry/properties/#who-writes-a-key-the-writer-class).
 - **Collected data** is what the device's own API says: a volume, a call state, an input. It is
   exactly what the driver's polls and listeners emit, each a **collected** key, and the driver
   decides what is read and how often (a poll's `schedule.every`).
@@ -130,7 +130,7 @@ no `id` lands nothing while the others land; however many elements miss, the run
 counting them and naming the first ten. At most 2048 elements are read from one answer, and one
 fault says how many past that were not. A listener reading `records` must declare an `identity`
 unless it emits only log lines; a poll reading `records` with no `identity` reads a table on its own
-component instead (a table, one instance per row; see [the driver spec](/developer/driver-spec/)). Log lines carry no
+component instead (a table, one instance per row; see [the driver spec](/developer/integration/driver-spec/)). Log lines carry no
 identity and land as before. A save refuses a key that is not a registered property type, an
 extract the transport cannot read, and `records` on anything but a JSON body. A
 [preview](#check-preview-and-run-a-poll-now) shows each sample's identity.
@@ -185,7 +185,7 @@ A page-number API: `paginate: { style: page, page_param: page, first_page: 1, si
 
 An identified value lands on the system or component its identity is **bound** to on this
 component, never on the component itself ([shared-API
-collection](/architecture/collection/#shared-api-collection-one-component-many-owners)). Bind an
+collection](/concepts/collection/#shared-api-collection-one-component-many-owners)). Bind an
 identity where its values arrive, on the conduit component:
 
 ```bash
@@ -234,7 +234,7 @@ row cap (`max_rows`, 10,000 by default and 100,000 at most) or at the poll's tim
 rows exist only when it read every column to its end: past the cap it lands the rows it read and a
 fault names the cap, and a timeout is a fault naming the column. A `get` beside the `walk` reads its
 scalars as a second read in the same poll. The full field list is in
-[the driver spec](/developer/driver-spec/).
+[the driver spec](/developer/integration/driver-spec/).
 
 `row` says what one row of the table is, as an operator counts them: the console names the table's
 first column by it, counts its rows in it (*24 ports live, 2 missing*) and uses it in the remove
@@ -250,7 +250,7 @@ LLDP-MIB's `lldpRemTable` (`row: neighbor`; `lldp-neighbor-name`, `lldp-neighbor
 walks Q-BRIDGE-MIB's `dot1qTpFdbTable` (`row: address`; `fdb-port` at rows like `1.2.0.0.0.0.1`, the
 filtering database then the address's six octets). Its `ports` poll reads each port's ifIndex as
 `port-index`, the number the simulated switch's two tables name a port by. The server reads these
-keys to [propose which component depends on which port](/architecture/core-entities/#proposed-dependencies-discovery-proposes-an-operator-decides).
+keys to [propose which component depends on which port](/concepts/fleet/core-entities/#proposed-dependencies-discovery-proposes-an-operator-decides).
 It reads LLDP's local port and the forwarding table's port as that ifIndex, which holds for the Gantry
 line and many switches but not all: one whose bridge port numbers or LLDP port numbers differ from
 its ifIndex needs dot1dBasePortIfIndex and lldpLocPortTable read too, which no shipped driver does
@@ -283,4 +283,4 @@ while the endpoint is gated. A preview aimed at a device already attached takes 
 endpoint's own work, never sending beside it, and is refused the same way (409, naming the reason)
 while the endpoint is gated; an outpost too busy to queue another answers 429, so retry in a moment.
 Both are operator grants, audited
-([collection](/architecture/collection/#on-demand-validate-preview-and-run-a-poll-now)).
+([collection](/concepts/collection/#on-demand-validate-preview-and-run-a-poll-now)).

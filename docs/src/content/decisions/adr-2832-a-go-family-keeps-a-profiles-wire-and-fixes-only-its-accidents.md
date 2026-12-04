@@ -6,7 +6,7 @@ summary: "A family that replaces a YAML profile answers every request the profil
 refs: [2832, 2826, 2829]
 ---
 
-- **Date:** 2026-11-27 | **Status:** Accepted | **Pages:** [simulation](/architecture/simulation/)
+- **Date:** 2026-11-27 | **Status:** Accepted | **Pages:** [simulation](/concepts/collection/simulation/)
 - **Decision:** A Go family that replaces a YAML profile is held to the profile's wire, not to its
   author's intent. Before the profile is deleted a recorder plays a fixed script against it (every route
   valid and refused, SNMP gets and walks, the drift a seeded source draws, a pinned room day with and

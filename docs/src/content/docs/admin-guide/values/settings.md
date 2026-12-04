@@ -1,9 +1,8 @@
 ---
-title: Platform settings
+title: Settings
 description: "The install-wide settings on Admin > Settings: how long each kind of data is kept, how often an endpoint reports on itself, and where the other namespaces are taught."
 sidebar:
-  label: Settings
-  order: 7
+  order: 205
 ---
 
 **Admin > Settings** holds the install-wide settings, grouped in **namespaces** (`retention`,
@@ -12,7 +11,7 @@ takes `settings:update` plus `platform:update`, since a platform setting moves e
 once. Each value shows which level it comes from (the declared default, the server's settings file,
 an **environment variable**, or an override set here), and restoring one drops the override. The
 model underneath, including how a setting is declared once in Go and validated from that one
-definition, is [settings](/architecture/settings/).
+definition, is [settings](/concepts/values/settings/).
 
 A single setting may also be fed from the server's environment. Set
 `OMNIGLASS_SETTING__<NAMESPACE>__<KEY>` to override one key, double-underscore between the parts
@@ -38,8 +37,8 @@ omniglass setting update retention --body '{"metric_days": null}'
 
 This page teaches the two namespaces that shape what your fleet keeps. The others are taught where
 they act: `notification` (the mail relay and `egress_allow`) on
-[notifications](/admin/notifications/), `agent` (what an AI agent may do unasked) on
-[agents](/developer/agents/), and `sso` (the identity provider people sign in through) on
+[notifications](/admin-guide/automation/notifications/), `agent` (what an AI agent may do unasked) on
+[agents](/developer/integration/agents/), and `sso` (the identity provider people sign in through) on
 [single sign-on](/deployment/production/#single-sign-on).
 
 ## How long data is kept
@@ -91,7 +90,7 @@ omniglass metric-type setRetention tcp-connect-time --days null    # back to met
 The type's window shows as `retention_days` on `omniglass metric-type get`. A property type keeps the
 floor above (its latest value per series is never removed); a metric type keeps every reading inside
 its window and none past it, so a series no longer measured shows no reading within retention. See
-[storage](/architecture/storage/#retention-what-is-kept-and-for-how-long) for how it works.
+[storage](/developer/architecture/storage/#retention-what-is-kept-and-for-how-long) for how it works.
 
 Events, closed alarms, and the audit log are kept indefinitely: none has a retention window of its own.
 
@@ -99,7 +98,7 @@ Events, closed alarms, and the audit log are kept indefinitely: none has a reten
 
 Every endpoint reports on its own collection once a **report window**. This is built-in data: every
 endpoint gets it, whatever its driver, with nothing to set up
-([built-in and collected data](/admin/drivers/#built-in-and-collected-data)):
+([built-in and collected data](/admin-guide/catalog/drivers/#built-in-and-collected-data)):
 
 - how long its polls took, how much CPU they cost the outpost, and how many failed;
 - how many pushed messages its listeners claimed, and how many they did not;
@@ -111,7 +110,7 @@ still has telemetry. The window is `report_seconds` in the `collection` namespac
 from 10 to 3,600. A shorter window shows a stall sooner and costs more rows; each endpoint lands a few
 rows per window, however fast its driver polls. A change nudges every outpost to pull its worklist at
 once, so it is in force within a second. See
-[collection telemetry](/architecture/collection/#collection-telemetry-every-endpoints-account-of-itself)
+[collection telemetry](/concepts/collection/#collection-telemetry-every-endpoints-account-of-itself)
 for what each count means.
 
 ## Limits today

@@ -361,7 +361,7 @@ describe("ExpressionField's verdict", () => {
   it("links a diagnostic's code to its entry in the docs", async () => {
     mount("sum(c) > 0");
     const link = await screen.findByRole("link", { name: "sum-of-bools" });
-    expect(link.getAttribute("href")).toBe("https://docs.omniglass.hyperscaleav.com/architecture/expressions/#diagnostic-sum-of-bools");
+    expect(link.getAttribute("href")).toBe("https://docs.omniglass.hyperscaleav.com/concepts/rules/expressions/#diagnostic-sum-of-bools");
     expect(link.getAttribute("target")).toBe("_blank");
   });
 });

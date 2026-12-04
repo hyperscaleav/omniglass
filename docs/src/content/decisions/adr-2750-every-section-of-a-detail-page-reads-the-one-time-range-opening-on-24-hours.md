@@ -6,7 +6,7 @@ summary: "A system's or component's detail page reads one time range on every ta
 refs: [2750, 2741, 2304, 2751, 3061]
 ---
 
-- **Date:** 2026-12-03 | **Status:** Accepted | **Pages:** [explore your fleet](/operator/fleet/), [alarms](/operator/alarms/)
+- **Date:** 2026-12-03 | **Status:** Accepted | **Pages:** [explore your fleet](/user-guide/basics/fleet/), [alarms](/user-guide/daily-work/alarms/)
 - **Decision:** (#2750, ruled by the architect while reviewing #2745.) The events and logs reads of a
   component and a system take `since` and `until`, counted on the same range the health read takes:
   with neither, the last 24 hours measured on the database's clock; with only `until`, the 24 hours

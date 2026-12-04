@@ -2,18 +2,18 @@
 title: Cascade
 description: "How a value set once, high in the fleet, resolves onto every entity below it, and how the resolve view explains which binding won."
 sidebar:
-  order: 6
+  order: 501
 ---
 
 The **cascade** lets an operator set a value once, high up, have it apply to everything below, shadow
 it on any one entity, and then see exactly why a given value won. It resolves
-[variables, secrets](/architecture/variables/) and [tags](/architecture/tags/) today; the same
-primitive resolves [settings](/architecture/settings/) along the user axis instead of the fleet.
+[variables, secrets](/concepts/values/variables/) and [tags](/concepts/values/tags/) today; the same
+primitive resolves [settings](/concepts/values/settings/) along the user axis instead of the fleet.
 
 ## The structural chain
 
 A value is a **binding**: a cell owned at one rung of the fleet on the exclusive arc
-([core entities](/architecture/core-entities/#ownership-the-exclusive-arc)). Resolution runs for a
+([core entities](/concepts/fleet/core-entities/#ownership-the-exclusive-arc)). Resolution runs for a
 component over its containment path, least specific first, and the most specific binding wins:
 
 ```text
@@ -25,7 +25,7 @@ band 3  component tree   chassis -> card                          (deepest wins,
 
 - **`platform` is a rung, not a floor.** It is an admin's decision for the whole install, written
   only with the install-wide `platform:<action>` permission on top of the resource's own
-  ([ADR-0057](/architecture/decisions/adr-0057/)).
+  ([ADR-0057](/developer/architecture/decisions/adr-0057/)).
 - **There is no root location.** The location tree is a forest of tops, so a binding at one campus
   misses the next, and a top added next quarter starts uncovered. "Everything" is `platform`.
 - **Within a band, depth decides**: the nearest binding up the tree wins, weight-free.
@@ -38,7 +38,7 @@ deep a tree runs it never overruns into another band.
 ## Structural multi-membership (a component in N systems)
 
 A component can be a member of several systems
-([membership](/architecture/core-entities/#membership-what-a-slot-attaches-to)), but the chain it
+([membership](/concepts/fleet/core-entities/#membership-what-a-slot-attaches-to)), but the chain it
 resolves over is single-valued: two seeds in one band would leave the fold with no tiebreak. So the
 resolution **takes the system to resolve against**. Given one, it resolves through that system, and
 only if the component is a member. Given none, it seeds from the component's **primary** membership,
@@ -51,7 +51,7 @@ What is resolved decides how bindings combine:
 
 - **Variables and secrets: scalar shadow.** One value per name; the most specific binding wins.
 - **Tags: union on key, shadow on value.** Keys accumulate down the chain; for each key the most
-  specific binding's value wins ([tags](/architecture/tags/)).
+  specific binding's value wins ([tags](/concepts/values/tags/)).
 
 ## Bindings cascade; declarations do not
 
@@ -66,9 +66,9 @@ A default lives on a definition row, so a kind with no definition table has none
 
 | Kind | Where its default is declared |
 |---|---|
-| [setting](/architecture/settings/) | The `default:` tag on its field of the `Settings` struct |
-| [property](/architecture/core-entities/#declared-properties-the-classifier-contracts-and-the-declared-rows) | The classifier contract's `default_value` (`product_property` and its siblings), read by `EffectiveProperties` |
-| [variable](/architecture/variables/), secret, [tag](/architecture/tags/) | None |
+| [setting](/concepts/values/settings/) | The `default:` tag on its field of the `Settings` struct |
+| [property](/concepts/fleet/core-entities/#declared-properties-the-classifier-contracts-and-the-declared-rows) | The classifier contract's `default_value` (`product_property` and its siblings), read by `EffectiveProperties` |
+| [variable](/concepts/values/variables/), secret, [tag](/concepts/values/tags/) | None |
 
 A property type carries a name, data type and validation, but no value: a default is what a thing
 is under a contract, and the contract is the classifier's.
@@ -80,7 +80,7 @@ owner, band and depth), and the ordered bindings it shadowed. Each of
 `GET /components/{name}/effective-variables`, `.../effective-secrets` and `.../effective-tags`
 returns that list, every entry marked `winner` or shadowed, and the console draws it as the
 ResolutionPanel on the component's detail. A secret's entries are masked like every other secret
-read. To use it, see [variables](/admin/variables/) and [secrets](/admin/secrets/).
+read. To use it, see [variables](/admin-guide/values/variables/) and [secrets](/admin-guide/values/secrets/).
 
 ## A worked example
 
@@ -104,7 +104,7 @@ RM204: precedence, most specific wins
 ```
 
 The credential binding at HQ Campus covers HQ and nothing else; every other top location is covered
-only by the `platform` binding. The learner's [lab](/developer/lab/) carries three such tops (the
+only by the `platform` binding. The learner's [lab](/developer/contributing/lab/) carries three such tops (the
 headquarters, a regional office and a branch office), and its training scene binds the tag
 `environment` to `staging` at the regional office while the platform's `prod` covers the other two,
 so the rule is inspectable.

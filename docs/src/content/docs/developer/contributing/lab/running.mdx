@@ -1,19 +1,19 @@
 ---
-title: "Running a lab"
+title: Lab usage
 description: "What bringing a lab up does and what ready checks, what the learner's lab holds, its planted faults, how to stop it, what runs with which privilege, its flags, and what to do when it will not start."
 sidebar:
-  order: 4.1
+  order: 211
 ---
 
-import CollectionMethods from '../../../components/CollectionMethods.astro';
-import LabTopology from '../../../components/LabTopology.astro';
+import CollectionMethods from '../../../../../components/CollectionMethods.astro';
+import LabTopology from '../../../../../components/LabTopology.astro';
 
-This page is the first of four about the lab ([the lab overview](/developer/lab/) lists them): bringing a lab up and living with it.
+This page is the first of four about the lab ([the lab overview](/developer/contributing/lab/) lists them): bringing a lab up and living with it.
 
 ## When the lab is ready
 
 `make` builds two things from one Dockerfile, with nothing but Docker: the image, tagged `omniglass:dev-<build id>`
-(and `omniglass:dev`, see [which image runs](/developer/lab-running/#flags)), and this machine's own binary,
+(and `omniglass:dev`, see [which image runs](/developer/contributing/lab/running/#flags)), and this machine's own binary,
 `bin/omniglass`, both stamped with one build id. It builds and runs nothing else. `make lab` is the short form of the last two commands (`make`, then
 `./bin/omniglass lab run`; `LAB_ARGS` passes flags, as in `make lab LAB_ARGS=--fresh`).
 
@@ -45,7 +45,7 @@ Your omniglass lab is ready (it took 47s).
 
 Where to go next: the guided walkthroughs, each recorded on this same lab,
 so every screen matches yours:
-  https://docs.omniglass.hyperscaleav.com/start/walkthroughs/
+  https://docs.omniglass.hyperscaleav.com/getting-started/walkthroughs/
 
 The lab is one Docker project; see it with: docker compose -p omniglass-lab ps
 ```
@@ -71,7 +71,7 @@ The fleet is the corporate world at 20 systems, the same one every walkthrough i
 headquarters campus (`hq`), a regional office (`regional-01`) and a branch office (`branch-01`),
 each room holding one system built to a standard, components of several products from several
 vendors, and one outpost per site (`edge-hq`, `edge-regional-01`, `edge-branch-01`) collecting from
-its own. The [training scene](/developer/lab-scale/#scenes-the-training-scene) layers the rest on: the people and their
+its own. The [training scene](/developer/contributing/lab/scale/#scenes-the-training-scene) layers the rest on: the people and their
 scoped grants (all sharing the password `dev`), rules, subscriptions, the faults below and the
 worked telemetry.
 
@@ -93,10 +93,10 @@ Beside them:
   machine user that may push to those systems and do nothing else. It is an outside actor, not a
   device on the network: the scenario declares it as a pusher, and the simulator beside the site's
   outpost runs it as an emulator device with a
-  [push face](/architecture/simulation/#a-pusher-pushes-on-its-own-cadence). A push carries no
+  [push face](/concepts/collection/simulation/#a-pusher-pushes-on-its-own-cadence). A push carries no
   endpoint, so there is no reachability to read, only the values.
 
-[Simulation](/architecture/simulation/#the-learners-world) lists every method and where it runs.
+[Simulation](/concepts/collection/simulation/#the-learners-world) lists every method and where it runs.
 
 ## Planted faults
 
@@ -105,20 +105,20 @@ is up: the readiness line counts them, with the three impaired devices below, as
 the training scene, with a sentence saying what went wrong, and the lab reads them from
 there, so the count never drifts from the seed. They are the kind of thing that happens in the field:
 a credential rotated under an endpoint, a component reimaged so its key no longer matches the pin, an
-agent that refuses what the endpoint presents. The [walkthroughs](/start/walkthroughs/) that fix a rejected session, trust a
+agent that refuses what the endpoint presents. The [walkthroughs](/getting-started/walkthroughs/) that fix a rejected session, trust a
 changed host key and fix a refused probe each start from one; try finding them on your own first.
 
 Three devices are broken in the simulator itself, so the fleet's first alarms are true ones: the DSP
 in the Hall (the headquarters' auditorium, `hq-auditorium-1-dsp-1`) is unplugged, and the signage
 display's panel (`hq-ds55-1-panel-1`) and the Hall's amplifier (`hq-auditorium-1-amplifier-1`) answer slowly. A rule raised each alarm, the
 device's own page agrees with it, and repairing the device on the Simulation page clears it
-([three faults the lab starts with](/operator/simulation/#three-faults-the-lab-starts-with)). You and
+([three faults the lab starts with](/user-guide/platform/simulation/#three-faults-the-lab-starts-with)). You and
 `operator` are subscribed to the fleet's alarms in the console inbox, so the bell in the top bar
 lights as they raise and your **Inbox** lists each raise and clear (edit or remove the subscription
 under **Profile, Subscriptions**).
 
 Breaking a component yourself works too, from its page or the CLI
-([break it on purpose](/operator/simulation/#break-it-on-purpose)):
+([break it on purpose](/user-guide/platform/simulation/#break-it-on-purpose)):
 
 ```bash
 ./bin/omniglass component impairment set <component> --unplugged   # dark on every protocol
@@ -190,7 +190,7 @@ make test-lab-image LAB_IMAGE=omniglass:mine LAB_RUN=TestIntegrationScaleDeliver
 ```
 
 The lab can also be watched whole while it runs. With its simulator connected,
-[Platform health](/operator/platform-health/#with-a-simulator) closes the loop over a window
+[Platform health](/user-guide/platform/platform-health/#with-a-simulator) closes the loop over a window
 that slides every 10 seconds: every hop a request or a batch travels, from the outpost to the simulated
 device and back to the server, read as a loss ratio. A lab that is whole reads 0 on every gap, and every
 polled protocol draws its requests.
@@ -216,7 +216,7 @@ container's network namespace, never your machine's. The `server` and `db` conta
 How often the outpost checks in, pulls its worklist and probes is its **cadence profile**. Your lab
 runs at `lab`: it checks in often and pulls its worklist every few seconds (`--worklist-every`),
 though a change you make in the console nudges it to pull at once and reaches it within a second
-([the change nudge](/architecture/outposts/#the-change-nudge)), and probes reachability less often
+([the change nudge](/concepts/collection/outposts/#the-change-nudge)), and probes reachability less often
 (`--probe-every`), because a lab may run for days and a probe every 2s wrote most of its rows.
 Each probe and each poll runs on its own interval, on the outpost's own timer, not on the check-in.
 The throwaway lab each walkthrough is recorded on runs at
@@ -224,7 +224,7 @@ The throwaway lab each walkthrough is recorded on runs at
 lab a walkthrough that waits on a probe's reachability (watching a rule raise an alarm, say) waits a few
 seconds longer than its recording. Its seed also sets the platform's report window
 (`collection.report_seconds`) to 10s, so the outpost's and the server's own figures, the ones
-[Platform health](/operator/platform-health/) reads, land inside the recording; your lab
+[Platform health](/user-guide/platform/platform-health/) reads, land inside the recording; your lab
 reports at the platform's 60s, so those figures take up to a minute to appear. `default` is the product's own cadence, what a deployment's
 outpost runs at; the [lab footprint](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/test-driven.md#measuring-a-running-lab) measures a lab
 at each to say what that cadence costs.
@@ -280,10 +280,10 @@ command itself; here is when you would reach for each:
   whose server and binary disagree is yours to debug. A build-keyed `make` image needs no flag; reach
   for it for an image that is not the one this binary's `make` built, such as a private build.
 - `--omnibot-key-env <VAR>` runs omnibot on a live model: the lab hands its server that variable's
-  value as the [env-backed platform secret](/admin/secrets/#secrets-from-the-environment)
+  value as the [env-backed platform secret](/admin-guide/values/secrets/#secrets-from-the-environment)
   `lab-omnibot-key` and sets the assistant's `provider` and `key_secret` to it from the environment
   (`--omnibot-key-env OPENROUTER_API_KEY` runs OpenRouter's default model), so the panel and
-  `omniglass omnibot` answer for real ([pointing omnibot at a model](/developer/agents/#pointing-omnibot-at-a-model)).
+  `omniglass omnibot` answer for real ([pointing omnibot at a model](/developer/integration/agents/#pointing-omnibot-at-a-model)).
   Nothing is sealed: the key lives in the server container's environment, visible to `docker inspect`
   on this machine, as the outpost's token is. Without the flag omnibot plays the lab's recording; a key
   an older lab sealed is removed. A scale lab takes the flag too, so omnibot answers against a
@@ -297,8 +297,8 @@ command itself; here is when you would reach for each:
   `corporate-outage`, and the empty install `default`. A recording scripts only omnibot's words; its tool calls run for real
   against the lab, so a demo shows real data and costs no model.
 - Every `OMNIGLASS_SETTING__<NAMESPACE>__<KEY>` and `OMNIGLASS_SECRET__<NAME>` variable in your shell
-  reaches the lab's server as its [environment settings](/admin/settings/) and
-  [environment secrets](/admin/secrets/#secrets-from-the-environment), and the start line names them
+  reaches the lab's server as its [environment settings](/admin-guide/values/settings/) and
+  [environment secrets](/admin-guide/values/secrets/#secrets-from-the-environment), and the start line names them
   (never their values). One the server would refuse (a key it has no setting for, a value or a
   secret's JSON that does not parse) stops the run before anything is created, naming the variable.
   Amazon Bedrock's gpt-oss is five of them, which `.env.example` carries: put them in `.env.local`
@@ -306,12 +306,12 @@ command itself; here is when you would reach for each:
 - The `omniglass` binary loads `.env`, then `.env.local` over it, from the directory it runs in, under
   whatever your shell already set, so a variable you export wins over the same one in either file.
 
-- `--systems` makes a [scale lab](/developer/lab-scale/#scale-lab-scenarios) of the scenario at that size: bare (no scene
+- `--systems` makes a [scale lab](/developer/contributing/lab/scale/#scale-lab-scenarios) of the scenario at that size: bare (no scene
   unless `--scene`), throwaway unless `--keep`, and its own project, so it runs beside your learning
   lab. Without it the lab is the learner's: 20 systems with the training scene, kept between runs.
   `--plan` previews either with its preflight.
 - `--keep` keeps a scale lab's data when it stops, for a run that lasts days ([a soak
-  run](/developer/lab-measuring/#a-soak-run)). The learner's lab and the empty install's lab keep their data already.
+  run](/developer/contributing/lab/measuring/#a-soak-run)). The learner's lab and the empty install's lab keep their data already.
 
 A few more flags are hidden from the help because they are for scripts, not for you: the repo's
 own browser tests, docs screenshots, demo recorders and probe each bring up a throwaway lab of their
@@ -329,7 +329,7 @@ health storyline (the `health_history` block of its manifest), so every system r
 the 30 days before the lab started and the showcase rooms carry the stretches the storyline names,
 each with the alarm that explained it, raised and cleared at the time. Every row it lands is labelled
 `devseed`, and the seeded past ends before the lab's own record begins, which follows it
-([ADR-2726](/architecture/decisions/adr-2726/)).
+([ADR-2726](/developer/architecture/decisions/adr-2726/)).
 It needs a throwaway scale lab (a kept one refuses it, as the empty install's lab does), so the perf
 labs, which never pass it, measure a fleet with no made-up past. The seed checks the storyline against
 the fleet before it lands anything: a room, component or endpoint the lab does not have is refused.

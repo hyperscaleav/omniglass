@@ -2,7 +2,7 @@
 title: Time
 description: "How time is handled: the server's periodic loops that act on time passing and the timestamp rules every lane follows."
 sidebar:
-  order: 45
+  order: 305
 ---
 
 Everything else in the pipeline is push-driven: a sample arrives, and something reacts. Time is the one
@@ -20,13 +20,13 @@ twice.
 
 | loop | every | what time passing does |
 |---|---|---|
-| event rule sweep, with command settlement | 5 s | fires or clears a rule whose [sustain](/architecture/alarms-actions/#judged-as-samples-land) has run out on an input that reports only on change; settles or times out [commands](/architecture/commands/) |
+| event rule sweep, with command settlement | 5 s | fires or clears a rule whose [sustain](/concepts/health-and-alarms/alarms-actions/#judged-as-samples-land) has run out on an input that reports only on change; settles or times out [commands](/concepts/telemetry/commands/) |
 | rule reconcile | 1 min | re-judges each rule's newest sample, and every trend rule's window, healing a missed decision |
-| calc tick | 1 s | drains pending [calc rule](/architecture/calculations/#how-a-calc-rule-runs) marks, and marks owners whose windowed input has aged out |
-| notification tick | 2 s | sends due [notifications](/architecture/alarms-actions/#delivery-the-notification-row) and their retries, and ends expired [snoozes](/architecture/alarms-actions/#snooze-silencing-an-alarm-for-a-while), announcing an alarm still raised |
+| calc tick | 1 s | drains pending [calc rule](/concepts/rules/calculations/#how-a-calc-rule-runs) marks, and marks owners whose windowed input has aged out |
+| notification tick | 2 s | sends due [notifications](/concepts/health-and-alarms/alarms-actions/#delivery-the-notification-row) and their retries, and ends expired [snoozes](/concepts/health-and-alarms/alarms-actions/#snooze-silencing-an-alarm-for-a-while), announcing an alarm still raised |
 | outpost check-in age | 15 s | writes each claimed outpost's `checkin-age`, which `outpost-silent` reads |
 | sweep ages | 10 s | writes each server's `rule-sweep-age`, which `rule-sweep-stalled` reads |
-| sample retention | 1 h | drops and summarizes what has passed its window ([storage](/architecture/storage/#what-a-retention-pass-reports)) |
+| sample retention | 1 h | drops and summarizes what has passed its window ([storage](/developer/architecture/storage/#what-a-retention-pass-reports)) |
 
 The pattern that makes absence visible is the **age**: rather than a timer that fires when something
 stops, a loop writes how long it has been since something happened, as an ordinary metric, and an
@@ -56,7 +56,7 @@ the outpost to the stored row (#1526):
 The reason is the clock, not the storage. An outpost's clock is NTP-synced to a few milliseconds, so
 microsecond digits are noise, and a raw row and the compacted block that later holds it (millisecond
 offsets, #1265) then agree exactly. Two samples of one series may land in the same instant: there is no
-unique key on `(series_id, ts)` ([ADR-0061](/architecture/decisions/adr-0061/)), and ids tell them apart. The
+unique key on `(series_id, ts)` ([ADR-0061](/developer/architecture/decisions/adr-0061/)), and ids tell them apart. The
 property, event and log lanes keep their timestamps as sent.
 
 ## Storage

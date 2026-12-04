@@ -1,9 +1,8 @@
 ---
-title: Explore your fleet
+title: Fleet explorer
 description: "Explore: every location in the fleet as one outline, and the detail view for each system, with its location as context."
 sidebar:
-  label: Explore the fleet
-  order: 2
+  order: 103
 ---
 
 The fleet has one door in the sidebar: **Explore**. It is an outline of every location you
@@ -21,7 +20,7 @@ screen is the whole fleet in a handful of lines. You open what you want to look 
 
 **A location wears its system.** An operator thinks of a location that holds one system as that
 system, so a location where one system sits shows that system on its own row: the **Standard** column names the
-[standard](/admin/standards/) it conforms to, and **Health** its health. Open it and
+[standard](/admin-guide/catalog/standards/) it conforms to, and **Health** its health. Open it and
 the system's components are directly beneath, each with its product and health, and a
 component's active alarm reads in the **Detail** column. A location holding two systems lists a
 row per system, with its components under each, and counts them in its own **Detail** (**2 systems, 4 components**), never in the Standard column. A component two systems share appears under
@@ -45,7 +44,7 @@ as adding a child under the inner one.
 
 None of this knows the shipped type names. The shipped location types are defaults,
 and a fleet of plots, sectors and coordinates, or any hierarchy your
-[location types](/admin/location-types/) allow, nests, folds and counts by the same
+[location types](/admin-guide/catalog/location-types/) allow, nests, folds and counts by the same
 rules and is described in its own words.
 
 **Placed nowhere you can see** collects what has no location on the page: a system at a
@@ -80,7 +79,7 @@ value; each commit becomes a chip.
 - A bare term matches a name, or any fragment of the path above it, so typing a location's
   name finds everything in it. `health:`, `type:`, `standard:`, `product:` and
   `path:` narrow precisely.
-- Every [tag](/architecture/tags/) in use is a field too: choose the tag's key, then a value,
+- Every [tag](/concepts/values/tags/) in use is a field too: choose the tag's key, then a value,
   to match its **effective** value (a component matches a tag it inherits from its system or
   location, not only one set on it directly). **is set** and **is absent** take no value and
   find the rows that carry the tag at all, or lack it.
@@ -105,8 +104,8 @@ component by its id, or by a name that names exactly one thing, so `?node=hq-hud
 lands on the system Huddle 1 at the headquarters, opened down to it and selected.
 
 **Create where you stand.** A row's **+**, or **New** above the outline, offers a location,
-a system or a component: the same create [form](/operator/entities/), with the
-placement already filled in, or the same thing [from a template](/operator/templates/). It offers a location only where your location types let one
+a system or a component: the same create [form](/user-guide/fleet-setup/entities/), with the
+placement already filled in, or the same thing [from a template](/user-guide/fleet-setup/templates/). It offers a location only where your location types let one
 sit, and only what you hold the create permission for.
 
 Everything on the page is already filtered to [your scope](#scope). Health values here are a
@@ -134,7 +133,7 @@ The view reads top-down:
   while hardware is missing. Each fact is said once; there is no counts line above it.
 - **Four tabs**, the same four a component has. **Overview** is the system itself, with its **Uptime**.
   **Telemetry** lists the values the system holds itself. **Timeline** is what happened to it, in order.
-  **Configure** is the [form](/operator/entities/) that edits it in place. An old link to the retired
+  **Configure** is the [form](/user-guide/fleet-setup/entities/) that edits it in place. An old link to the retired
   **Activity** tab (or to its history, events or logs) opens the Timeline, and one to the old data tab opens
   Telemetry.
 
@@ -238,7 +237,7 @@ no range picked, every tab opens on the last 24 hours, so switching tabs never c
 the picker shows the window the tab reads. Pick a range on any tab and it holds on every tab. The range is part of the
 address (`?range=7d`, or `?from=` and `?to=` for a custom range), so a link you copy opens on
 the same window for whoever follows it, and an address with a range it cannot read opens on the
-default rather than failing. A custom range is read through the [views](/architecture/views/)
+default rather than failing. A custom range is read through the [views](/developer/architecture/views/)
 read, so it is offered only to a caller who holds `view:read`; a preset needs only the
 system's own read. A link carrying a custom range, opened by someone without `view:read`, shows each
 tab's default and says why. A system's panel over another page keeps a range of its own: it opens on
@@ -294,7 +293,7 @@ the label (with the platform's pen) and the name with its advisory precheck; ren
 breaks bookmarks and integrations by design, so the check and the consequence line sit
 beside the field. **Classification** is the standard and type selects (a component's
 product is fixed at creation). **Placement** moves a location under a new parent, its own
-permission and its own audit verb; a component's and a system's edit face carries **Move to...** (see [Work with an entity](/operator/entities/)).
+permission and its own audit verb; a component's and a system's edit face carries **Move to...** (see [Work with an entity](/user-guide/fleet-setup/entities/)).
 A component's **Effective values** list what applies to it; secrets that win from the platform band sit behind **Show platform values**, closed by default. **Tags** edit in place. One save model everywhere: Edit stages drafts, Save commits them
 together (the rename last, so a refusal leaves the rest saved), Cancel reverts. A
 `?edit=1` address lands already editing. A sole system's Configure also carries its location's
@@ -394,7 +393,7 @@ crosses it; the row under the pointer reads that instant in a tooltip (`20% at 0
 key's median and range, or its count per value, across every instance), and the Trend header names
 the time. The Value column stays current. A trend is reachable by keyboard: focus it, and the left
 and right arrows move the instant a hundredth of the range, Home and End jump to its ends, and Escape
-clears it. Trends read through the [views](/architecture/views/) read, so a viewer without
+clears it. Trends read through the [views](/developer/architecture/views/) read, so a viewer without
 `view:read` sees the list without the Trend column.
 
 Each row ends in a **⋯** menu, quiet until you point at or focus the row, offering only what you
@@ -441,14 +440,14 @@ returns you to the row you came from.
 
 A metric's samples are its raw readings, the newest 2,000 in the range; past that the history says
 so and a shorter range reads every one. A property's changes read through the
-[views](/architecture/views/) read, so a viewer without `view:read` is told so in place of its chart
+[views](/developer/architecture/views/) read, so a viewer without `view:read` is told so in place of its chart
 and history.
 
 **Collection** shows each endpoint with its reachability ladder (the ping answers the path, the
 transport answers the service, the login answers the credential; each rung teaches itself on
 hover), a held session's state where the endpoint holds one, with why and **Retry** when it was
 rejected, and both keys with **Trust this key** when what changed was the component's host key
-([held sessions](/operator/collection/#held-sessions)), the outpost, its state, and when
+([held sessions](/user-guide/collection/outposts/#held-sessions)), the outpost, its state, and when
 it was last seen: when the server last
 received anything the endpoint's task delivered, not its last up/down change (hours old on an
 endpoint that never stopped answering) and not a time the outpost wrote on a sample. Every
@@ -463,7 +462,7 @@ service reporting every meeting space it runs, a controller fronting many compon
 names an identity, a match key and its value (`ucc-room-id` `hq-mr86-1`), and an identity
 binding ties that identity to the system or component it is about, so its values land there and
 not on the conduit
-([shared-API collection](/architecture/collection/#shared-api-collection-one-component-many-owners)).
+([shared-API collection](/concepts/collection/#shared-api-collection-one-component-many-owners)).
 The card lists the two halves, with a count of each beside its label. **Fans out to** is every
 binding: the key, the value, and the owner as a link to its page; an owner you cannot read is
 counted (**and 2 more you cannot see**) and never named. **Heard, not bound** is every identity the

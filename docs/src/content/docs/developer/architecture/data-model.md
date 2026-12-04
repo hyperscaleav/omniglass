@@ -2,14 +2,14 @@
 title: Data model
 description: "The whole platform's relational shape in one diagram, generated from the migrated schema: every table, its keys and its foreign keys, grouped by subsystem."
 sidebar:
-  order: 10
+  order: 302
 ---
 
 Every table Omniglass stores, with its primary and foreign keys and the references between them, in
 one diagram. It is **generated from the migrated schema** by `make gen`, so it cannot fall out of
 step with the tables: a schema change that does not regenerate it fails the ERD drift test. What the
-tables mean is on the pages that own them, starting with [core entities](/architecture/core-entities/);
-how they are stored is [storage](/architecture/storage/).
+tables mean is on the pages that own them, starting with [core entities](/concepts/fleet/core-entities/);
+how they are stored is [storage](/developer/architecture/storage/).
 
 ## How to read it
 
@@ -871,13 +871,13 @@ telemetry.property.system_id -> fleet.system.id
   components and their dependency edges, and the endpoints a component is reached through.
 - **catalog**: what the fleet is typed by: vendors, products, drivers, component types, system types
   and standards, their contracts, and the shadow rows an admin's fork of a shipped row lives in.
-- **telemetry**: the five lanes ([metrics and properties](/architecture/properties/),
-  [events](/architecture/events/), [commands](/architecture/commands/), log lines), their catalogs,
+- **telemetry**: the five lanes ([metrics and properties](/concepts/telemetry/properties/),
+  [events](/concepts/telemetry/events/), [commands](/concepts/telemetry/commands/), log lines), their catalogs,
   the rules and alarms raised off them, and the notification lane.
 - **collection**: where telemetry is gathered: outposts, their tasks and self-logs, webhook tokens,
   identity bindings and the inboxes of unclaimed sources.
 - **config**: what parameterizes everything above: settings, [variables and
-  secrets](/architecture/variables/), label rules, credentials and OAuth clients.
-- **content**: blobs, [files](/architecture/files/) and [tag](/architecture/tags/) bindings.
-- **audit**: the [audit log](/architecture/audit/), every privileged mutation and sign-in, and the
+  secrets](/concepts/values/variables/), label rules, credentials and OAuth clients.
+- **content**: blobs, [files](/concepts/values/files/) and [tag](/concepts/values/tags/) bindings.
+- **audit**: the [audit log](/concepts/access/audit/), every privileged mutation and sign-in, and the
   samples a writer-class ruling retired.

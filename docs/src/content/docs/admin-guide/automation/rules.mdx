@@ -2,10 +2,10 @@
 title: Rules and severity
 description: "Writing an event rule: what it reads, when it fires and clears, the events it writes, how long the criteria must hold, the severity level it raises an alarm at (or none, for an informational rule), and how to watch it work, from the console, the CLI, or the API."
 sidebar:
-  order: 20
+  order: 401
 ---
 
-import SeededSet from '../../../components/SeededSet.astro';
+import SeededSet from '../../../../components/SeededSet.astro';
 
 **Catalog, under Actions: Rules** (with `rule:read`) is where alarms come from when nobody raises
 them by hand, and where what happened is recorded when nobody needs paging. An **event rule** watches
@@ -15,13 +15,13 @@ has a severity, raises an alarm; when the value meets its **clear criteria** the
 its own event, and the alarm clears. A rule with no severity is **informational**: it writes its
 events and pages nobody. The alarm it opens is an ordinary alarm: its severity level
 declares what it does to the component's health (none, degraded or outage), a system slot the component
-fills stops counting it only while the level declares outage, and it can be acknowledged like any other ([alarms on a component](/operator/alarms/#alarms-on-a-component)).
-How the evaluator works is on [alarms and actions](/architecture/alarms-actions/#the-event_rule).
+fills stops counting it only while the level declares outage, and it can be acknowledged like any other ([alarms on a component](/user-guide/daily-work/alarms/#alarms-on-a-component)).
+How the evaluator works is on [alarms and actions](/concepts/health-and-alarms/alarms-actions/#the-event_rule).
 
 Beside it, **Catalog, under Actions: Severity** (with `severity_level:read`) lists the levels a rule
 raises at, and is where you add your own (with `severity_level:create` on an all-scope grant).
 **Catalog, under Actions: Calc rules** derives values from others for rules like these to judge
-([calc rules](/admin/calc-rules/)).
+([calc rules](/admin-guide/automation/calc-rules/)).
 
 Rules **read like a catalog**: any grant carrying `rule:read`, wherever it is scoped, lists every
 rule. The live counts and a rule's open alarms and streaks name components, so they cover only the
@@ -39,14 +39,14 @@ These rules ship with Omniglass, rendered here from the seed itself:
 All of them are **official**: they update with Omniglass, so they are read-only, and the blade footer shows one
 "Official, read-only" note in place of Edit and Delete. All but `reachability-lost` watch Omniglass itself. `ingest-lag-high` opens a warning alarm on
 the server's own component when the server lands telemetry more than 30 s behind its samples for 2
-minutes ([messaging](/architecture/messaging/#measuring-the-pipeline)). `outpost-silent` opens a high
+minutes ([messaging](/developer/architecture/messaging/#measuring-the-pipeline)). `outpost-silent` opens a high
 alarm on an outpost's own component once the outpost has gone 90 s, three heartbeats, without checking in,
-and clears when it next does ([outposts](/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself)).
+and clears when it next does ([outposts](/developer/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself)).
 `disk-nearly-full` opens a warning alarm on the server's component when the filesystem holding its
 data directory stays over 90% used for 2 minutes, and clears once it is back at 85% or under
-([collection](/architecture/self-monitoring/#self-monitoring-the-servers-account-of-itself)).
+([collection](/developer/architecture/self-monitoring/#self-monitoring-the-servers-account-of-itself)).
 `retention-behind` opens a warning alarm on the server's component when a retention lane stays
-behind its window for 5 minutes ([storage](/architecture/storage/#what-a-retention-pass-reports)).
+behind its window for 5 minutes ([storage](/developer/architecture/storage/#what-a-retention-pass-reports)).
 Three judge a trend rather than a level ([write a trend rule](#write-a-trend-rule), below), each an
 average alarm: `process-heap-growing` and `process-goroutines-growing` open on a process's platform
 component when its heap or goroutine count has risen steadily by more than a quarter over six hours,
@@ -69,7 +69,7 @@ omniglass event-rule create --name db-growing --label "Database growing" --sampl
 ```
 
 `reachability-lost` is what makes an unplugged component move its system: unplug a
-simulated component ([simulate a fleet](/operator/simulation/#break-it-on-purpose)) and, once
+simulated component ([simulate a fleet](/user-guide/platform/simulation/#break-it-on-purpose)) and, once
 its endpoint has read `down` for the rule's fire sustain (above), the rule's row on the Event rules page
 shows **1 open**, its blade lists the component and the endpoint, and the component and its system
 carry an alarm at the rule's severity with its label as the message. The sustain is timed from the
@@ -80,8 +80,8 @@ for one a person raised. Plug it back in and the next `up` reading clears it.
 
 A planned disruption does not raise it: while a disruptive command (a reboot, an outlet cut) holds an
 endpoint, a `down` reading waits rather than firing, and the alarm opens only if the endpoint is still
-down once the hold ends ([commands](/operator/commands/);
-[how the hold works](/architecture/alarms-actions/#judged-as-samples-land)).
+down once the hold ends ([commands](/user-guide/daily-work/commands/);
+[how the hold works](/concepts/health-and-alarms/alarms-actions/#judged-as-samples-land)).
 
 A person can clear a rule's alarm by hand, and **the hand clear holds until the rule clears and
 fires again**: the rule acts on edges, not on every sample, so a component that keeps reporting `down`
@@ -158,7 +158,7 @@ sits.
   saves but is probably wrong (`value == 21.5`, which a measured number seldom equals exactly) carries a
   **warning** in amber, which never stops the save; where a mistake has a one-click fix, a button beside
   it applies it (Ctrl-Z takes it back), and its code links to the
-  [diagnostics table](/architecture/expressions/#diagnostics-clear-messages-and-quick-fixes). A saved
+  [diagnostics table](/concepts/rules/expressions/#diagnostics-clear-messages-and-quick-fixes). A saved
   rule's warnings show on its blade as a note. A rule written as an expression opens in this
   mode. Switching back to the builder keeps the comparison when the expression still is one; an
   expression the builder cannot say is kept, and comes back when you switch to an expression again. A rule whose criteria no
@@ -176,7 +176,7 @@ sits.
   component out, degraded degrades it, and none leaves it healthy (the alarm is still listed). **None (informational)** makes a rule that records what happened
   as events and raises no alarm: it pages nobody and moves no health. A new rule starts at the worst
   level that does not take its component out; editing a rule never fills a level in for it.
-- **Fire event type** and **Clear event type**: the [events](/architecture/events/) the rule writes,
+- **Fire event type** and **Clear event type**: the [events](/concepts/telemetry/events/) the rule writes,
   from the event type catalog. The fire type is required and is written once when the rule fires
   (after the fire sustain); the clear type is optional (**No clear event**) and is written
   once when it clears (after the clear sustain). `rule-fired` and `rule-cleared` are
@@ -239,7 +239,7 @@ Each value on a component's **Telemetry** tab offers **Alarm on this** in its ro
 It opens **New rule** with **Reads** and **Watches components** already filled in, so only the
 condition is left to write. The same form opens from any address of the shape
 `/event-rules?new=1&reads=<key>&component=<id>`; the intent is read once and then removed from the
-address, so a reload does not reopen it. A key with [instances](/operator/entities/#a-keys-instances)
+address, so a reload does not reopen it. A key with [instances](/user-guide/fleet-setup/entities/#a-keys-instances)
 offers it on the key's row, and on each instance's. A probe's result does not offer it.
 
 ::walkthrough{#alarm-on-what-you-are-looking-at}
@@ -272,7 +272,7 @@ fire_sustain: 1h
 A rule whose `sample_window` its criteria never read, or criteria that read `window` with no
 `sample_window`, is refused when you write it. A trend can move with no new sample, so the server
 rejudges such a rule's series on its periodic reconcile pass as well as on each sample. The
-[alarms page](/architecture/alarms-actions/#a-trend-rule-reads-a-window-not-a-sample) explains the
+[alarms page](/concepts/health-and-alarms/alarms-actions/#a-trend-rule-reads-a-window-not-a-sample) explains the
 window, the age and the thresholds.
 
 ### A worked example
@@ -413,7 +413,7 @@ Every console action is the same API call, with the same checks
 
 The worked example from a terminal, with criteria as JSON and sustains as durations. A criterion is
 an expression, `{"expr": "..."}`, over the sample: `value`, `key`, `instance`, and `component` with
-its `name` and `type` ([alarms and actions](/architecture/alarms-actions/#the-event_rule) names each). The
+its `name` and `type` ([alarms and actions](/concepts/health-and-alarms/alarms-actions/#the-event_rule) names each). The
 short form `{op, value}`, the comparisons the API reference lists for `op`, still works and is stored
 as the expression it means; a rule always reads back as its expression.
 

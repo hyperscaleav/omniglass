@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "Explore (`/explore`) is the fleet's one door, and it draws one thing: an outline of places. A place wears the system that sits there, its components beneath; a chain of single-child places folds into one row; a collapsed row says what it holds in the registry's own labels and counts its systems by verdict, never worst-wins. Depth and what may be added come from `allowed_parent_types`, never a type's name. The filter is a predicate over live state, never a scope. One EntityForm per kind; three tabs and one counts line per workspace; the band canvas, KPI chips, jump anchors, the renderer library and the inventory tables retire (#826, #861, superseding ADR-0132's anchors and ADR-0129's canvas landing)"
 ---
 
-- **Date:** 2026-08-31, rewritten 2026-10-03 | **Status:** Accepted | **Pages:** [ui](/architecture/ui/), [views](/architecture/views/)
+- **Date:** 2026-08-31, rewritten 2026-10-03 | **Status:** Accepted | **Pages:** [ui](/developer/architecture/ui/), [views](/developer/architecture/views/)
 - **Decision:** The sidebar has one door into the fleet, **Explore** (`/explore`), and it
   draws one thing: an **outline of places**, the location tree as an ARIA tree with five
   rules.

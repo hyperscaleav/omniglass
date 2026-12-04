@@ -1,11 +1,11 @@
 ---
-title: "Scenario manifests and sizing"
+title: Manifests and sizing
 description: "The scenario manifest format, the world file, the simulator clock, and how a size becomes sites and systems."
 sidebar:
-  order: 4.4
+  order: 214
 ---
 
-The [lab overview](/developer/lab/) lists the pages about the lab. This one is the reference for the scenario manifest a [scale lab](/developer/lab-scale/) is described by.
+The [lab overview](/developer/contributing/lab/) lists the pages about the lab. This one is the reference for the scenario manifest a [scale lab](/developer/contributing/lab/scale/) is described by.
 
 ## The manifest format
 
@@ -91,19 +91,19 @@ calendar:                       # what every room acts out on the simulator's cl
 ```
 
 The vocabulary is the platform's own, so a scenario never invents a device. Each standard is a
-[standard template](/architecture/templates/) and staffs its slots the way a system template does, through
+[standard template](/concepts/fleet/templates/) and staffs its slots the way a system template does, through
 the same planner: a slot with a quorum of two takes two of its product, and a choice is answered by
 naming the slots of one alternate. Every product is a catalog product a simulator profile serves, so
 the lab can simulate every component it plans. Exactly one archetype is the headquarters, which takes
 no weight; every other archetype repeats and takes one. The site bounds must have a minimum of at least
 one and a maximum no lower than the minimum. A pusher is declared like the devices are: its profile
-must have a [push face](/architecture/simulation/#a-pusher-pushes-on-its-own-cadence), and it needs
+must have a [push face](/concepts/collection/simulation/#a-pusher-pushes-on-its-own-cadence), and it needs
 at least one a site and at least one system to push for, since a pusher scoped to nothing could
 push nowhere; omit `systems` and it is scoped to every system of its site. The profile's face says
 which kind of actor it is. A push face makes a token pusher: a machine user granted
 `telemetry:push` on its systems alone, whose token the lab mints on every run and hands only to the
 simulator that runs it, never the plan or a log. A webhook face (one naming the driver of its
-endpoint and the route that adds a room, [simulation](/architecture/simulation/#a-simulated-service-posts-from-the-start))
+endpoint and the route that adds a room, [simulation](/concepts/collection/simulation/#a-simulated-service-posts-from-the-start))
 makes a webhook sender: a component with an endpoint of that driver, a signing secret minted on
 every run and sealed in the server, and an identity binding per system on the driver's room
 identity, named for the system. A standard's `control` names the slots whose devices also take
@@ -125,7 +125,7 @@ power source powers, one line an outlet: `{ from: power, outlet: 1, slots: [main
 names the slot the PDU fills (its first component when the slot holds several), the outlet as the PDU
 numbers it from 1, and the slots whose every component that outlet powers. It is the room's one
 wiring declaration: the seed records each line as a `power`
-[dependency](/architecture/commands/#the-hold-set-follows-dependency-edges) of the fed components, and each site's simulator is handed
+[dependency](/concepts/telemetry/commands/#the-hold-set-follows-dependency-edges) of the fed components, and each site's simulator is handed
 those dependencies, so the outlet a console command switches is the outlet the simulator darkens. A
 feed's source must be a product whose simulated component has outlets, and each slot it powers one the
 standard fills, not the source's own, once per outlet. The corporate conference room's PDU powers
@@ -140,7 +140,7 @@ command's hold stands, and each one's own up reading ends it. The `calendar` blo
 `meetings` names a standard of the scenario, with its knobs checked at load (a rate between 0 and 1, a
 slot mix of 15, 30 and 60 minutes, an attendance range from at least one, hours inside the day); a
 refusal names the field, as `calendar.meetings.mr65.booking_rate`. What the knobs produce is the
-[lab calendar](/architecture/simulation/#the-lab-calendar). Each of its `problems` is a name, a
+[lab calendar](/concepts/collection/simulation/#the-lab-calendar). Each of its `problems` is a name, a
 cadence (`daily`; `weekly` on a `weekday`; `monthly` on a `day` of 1 to 28 or on the `nth` weekday), a UTC `at`
 and a `for` of up to a day, and a scope: any of a `standard`, a `site` (a site's name or its archetype's) and
 `rooms` (system names), which must all match, plus the `role`, the slot of the room the problem lands on
@@ -160,9 +160,9 @@ corporate.yaml:65: unknown product "boreal-cast-m9": the catalog has no product 
 ## The world file
 
 A scale lab's simulators hold the world they simulate: the lab resolves the plan to a **world file** per
-site outpost and the simulator loads it, so the rooms and the [lab calendar](/architecture/simulation/#the-lab-calendar)
+site outpost and the simulator loads it, so the rooms and the [lab calendar](/concepts/collection/simulation/#the-lab-calendar)
 reach a running simulator without the server saying anything about them
-([the world it holds](/architecture/simulation/#the-world-it-holds)). One pure function turns the plan
+([the world it holds](/concepts/collection/simulation/#the-world-it-holds)). One pure function turns the plan
 into each site's world (`scenario.SiteWorlds`): the site's rooms with their standard, system and capacity
 (the largest attendance their standard's meeting knobs declare), each room's planned devices by the
 name the world gives them (`<system>-<slot>-<n>`, unique across the plan) and the simulator profile that serves them, the services (a pusher
@@ -187,7 +187,7 @@ ahead of real time. A test picks a meeting from the plan's own calendar (the sam
 same size, the world of the site and the calendar it implies), sets the offset to land a minute into it and
 reads each device of the room over the console's fire API. The offset moves what the world reads and
 stamps in its own time, never the outpost's cadence or a timestamp the lab stamps
-([the simulator's clock](/architecture/simulation/#the-lab-calendar)). A speed factor, a simulated day in
+([the simulator's clock](/concepts/collection/simulation/#the-lab-calendar)). A speed factor, a simulated day in
 an hour, is #1362, and joins the same clock.
 
 ## How many sites

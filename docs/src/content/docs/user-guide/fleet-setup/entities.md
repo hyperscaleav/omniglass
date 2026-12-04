@@ -1,12 +1,11 @@
 ---
-title: Work with an entity
+title: Fleet editing
 description: "Opening an entity's blade, drilling into its children, and creating, editing, or deleting through the footer action bar."
 sidebar:
-  label: Create and edit
-  order: 3
+  order: 302
 ---
 
-Once you have [found an entity](/operator/fleet/), you open it, read it, and change
+Once you have [found an entity](/user-guide/basics/fleet/), you open it, read it, and change
 it the same way everywhere in the console.
 
 ## Open an entity
@@ -14,7 +13,7 @@ it the same way everywhere in the console.
 Click a row to open its **blade**, a panel that slides in from the right with the entity's
 details. From a blade you can drill into a child (it stacks another blade behind the first),
 step back with the breadcrumb, or **Expand** to the entity's own page: a fleet entity opens
-its [detail view](/operator/fleet/#one-view-per-system), an identity entity its full detail. The page has its own URL, so it is
+its [detail view](/user-guide/basics/fleet/#one-view-per-system), an identity entity its full detail. The page has its own URL, so it is
 shareable and bookmarkable. A row opened on a list page (any catalog page, users, roles,
 secrets, variables, outposts, files, alarms) is addressed too: its drawer puts
 `?open=<the row's name or id>` in the URL, so you can [link a colleague to it](#link-a-colleague-to-an-open-drawer).
@@ -61,14 +60,14 @@ notice, not a blank drawer. The notice reads the same either way, so it does not
 A blade opens **read-only**, and the header is chrome only (back, full-page, close). A fleet
 blade (a location, a system, a component) is its detail view, so it edits as the page does: on its
 **Configure** tab, whose tab rail carries **Edit** and a **⋯** menu holding **Delete** behind a confirm (see
-[Configure](/operator/fleet/) and [what is in the way](#delete-and-what-is-in-the-way)). The rest of this section is the identity and catalog blades, whose
+[Configure](/user-guide/basics/fleet/) and [what is in the way](#delete-and-what-is-in-the-way)). The rest of this section is the identity and catalog blades, whose
 actions live in the blade's own **footer action bar**: **Edit** turns the whole blade live in place,
 its profile, members and grants.
 On an identity blade, **Edit** (right) opens edit mode: the profile becomes inputs, the members and grants go live, and the right
 cluster swaps to **Cancel** and **Save**. Changes stage locally so you can check your work first; **Save**
 commits them together, **Cancel** discards them. The **destructive** action sits on the **left** and is always
 available, with no need to enter edit mode: a red **Delete** for a group (a user instead has the escalating
-[lifecycle](/admin/users/) of **Disable**, then **Archive**, then **Purge**, so its left slot is
+[lifecycle](/admin-guide/access/users/) of **Disable**, then **Archive**, then **Purge**, so its left slot is
 **Disable / Enable** and the stronger steps sit in the kebab), each behind a confirm. Secondary actions like **Impersonate** fold into a
 **⋯** menu. A blade you may not write keeps its buttons in place, **greyed**, with the
 reason on hover (or on keyboard focus), except an **official** catalog row, whose footer shows one "Official, read-only"
@@ -130,14 +129,14 @@ field, the fields are marked, and the first one takes the focus. The create face
 row; anything that waits for the entity to exist (its tags) appears on the detail after you create it.
 
 - A **component** is added through its own flow, from its product to an endpoint that has answered
-  ([add a component](/operator/add-a-component/)); the plain form below is its **advanced** link.
+  ([add a component](/user-guide/fleet-setup/add-a-component/)); the plain form below is its **advanced** link.
 - **New** opens a **draft** at the entity's own `/create` address, **From scratch** by default; **From a
   template** instead starts from one of the examples Omniglass ships
-  ([starting from a template](/operator/templates/)). From scratch, it asks **what** and **where**
+  ([starting from a template](/user-guide/fleet-setup/templates/)). From scratch, it asks **what** and **where**
   before it asks what to call it, because those are what the naming and labelling rules read.
-  **Classification** comes first: a component picks its [product](/admin/products/), a system
-  its type and the [standard](/admin/standards/) it conforms to, a location its
-  [type](/admin/location-types/). **Placement** comes second (a system, a location, a parent,
+  **Classification** comes first: a component picks its [product](/admin-guide/catalog/products/), a system
+  its type and the [standard](/admin-guide/catalog/standards/) it conforms to, a location its
+  [type](/admin-guide/catalog/location-types/). **Placement** comes second (a system, a location, a parent,
   depending on the entity). **Identity** comes last, and on these three pages both of its fields are
   optional.
 
@@ -176,7 +175,7 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
 
   The lock is a small button with no words on it: an **opening padlock** on a locked field (its tooltip
   reads Override), and the **restore arrow** on one you have taken over (Restore to default, the same
-  button and the same words a [setting](/architecture/settings/) carries, because handing a field back
+  button and the same words a [setting](/concepts/values/settings/) carries, because handing a field back
   to the platform is the same act). Clicking the locked field itself takes it over too, and taking a
   field over empties it: you are writing the value, not editing the platform's. Restoring discards what
   you typed and hands the field back.
@@ -201,7 +200,7 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
   field's **(i)** carries the **rule** that produced it, so the value is traceable rather than arriving from
   nowhere; the hint under the field says the label is rendered, not the template itself.
   Nothing is created to work either of them out: it is a render, not a draft row
-  ([ADR-0104](/architecture/decisions/adr-0104/)).
+  ([ADR-0104](/developer/architecture/decisions/adr-0104/)).
 
   Where **no label rule applies** to what you picked, the field says so and shows the **name** instead,
   because that is what an operator will actually read on the row. You reach that state by clearing the
@@ -209,7 +208,7 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
 
   A location's shipped rule reads its **own name as words**: create a location named `north-boardroom` and
   the locked field shows **North Boardroom**, because the rule splits the name on its hyphens, capitalises
-  each word, and applies your [acronym list](/architecture/settings/) (so `hq-west` reads **HQ West** once
+  each word, and applies your [acronym list](/concepts/values/settings/) (so `hq-west` reads **HQ West** once
   `HQ` is on it). It only re-cases what you typed, so where the location's real name is not in its machine
   name (a `huddle` that everyone calls the Huddle Room), open the lock and type it.
 
@@ -245,7 +244,7 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
   editable until you enter edit.
 - **A label the platform wrote opens locked, and taking it is a deliberate act.** On a
   component, a system, and a location the **Label** can be one a
-  [label rule](/architecture/core-entities/) rendered. Where it is, edit mode shows it in a locked
+  [label rule](/concepts/fleet/core-entities/) rendered. Where it is, edit mode shows it in a locked
   field saying so, exactly as the create form does, and it stays the platform's across every other
   edit you make: changing a type, a standard, or a tag no longer quietly claims the label. The lock
   in the field hands you the pen (the field opens for editing, seeded with the label that was there),
@@ -254,7 +253,7 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
 - **Renaming is a separate act from an update, and separately granted.** It is its own call,
   `<resource>:rename` rather than `<resource>:update`, and **Save** patches the other fields first
   and sends the rename last: an operator holding update but not rename keeps the rest of the edit
-  and leaves the name where it was ([ADR-0076](/architecture/decisions/adr-0076/)). A **group**'s name is
+  and leaves the name where it was ([ADR-0076](/developer/architecture/decisions/adr-0076/)). A **group**'s name is
   read-only in the console and moves from the API or the CLI. Renaming changes the entity's URL, so
   bookmarks, runbooks, and integration config holding the old name stop resolving. Nothing inside
   Omniglass breaks: every reference holds the entity's `id`, so its tags, grants, alarms, and
@@ -310,7 +309,7 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
 ## Labels the platform writes
 
 - **Who wrote a label is shown where you can change it.** A label the platform rendered from a
-  [label rule](/architecture/core-entities/) opens **locked** in the edit form, with the rule
+  [label rule](/concepts/fleet/core-entities/) opens **locked** in the edit form, with the rule
   stated under the field; the lock beside it hands you the pen, and the restore arrow hands it
   back. To see every row a rule edit would rewrite, run `omniglass <entity> previewLabels`: it
   lists exactly the rows the platform still labels, and nothing you typed yourself.
@@ -333,7 +332,7 @@ A component, a system, and a location each carry a **Properties** panel on their
 property their classifier declares, resolved to the value set here or the classifier's default.
 Overrides are staged with the rest of the edit and committed by the same **Save**. It is one
 surface over one resolver, so the panel reads the same on all three; the full walkthrough is in the
-[Properties guide](/admin/properties/#set-a-property-on-an-instance).
+[Properties guide](/admin-guide/catalog/properties/#set-a-property-on-an-instance).
 
 A component and a system also carry a **Reconciliation** panel above it, reading the same rows: for
 every property the owner has it shows **want** (what was declared, the value set here or the
@@ -359,10 +358,10 @@ the origin is in the reconciliation, beside it.
 |---|---|---|
 | **declared** | an operator set the value; nothing observed it | *Declared by an operator, not observed.* |
 | **contract default** | nothing has reported it yet, so the classifier's default stands in | |
-| **by calc rule *name*** | a [calc rule](/admin/calc-rules/) derived it, linked to the rule | *Calculated by calc rule room-occupancy.* |
+| **by calc rule *name*** | a [calc rule](/admin-guide/automation/calc-rules/) derived it, linked to the rule | *Calculated by calc rule room-occupancy.* |
 | ***driver*, poll *name*** | a driver's poll read it over the component's own endpoint | *Read by ucc-rooms' rooms poll over https.* |
 | ***driver*, listener *name*** | a driver's listener heard it (a webhook or a held session) | *Heard by ucc-webhook's meeting-started listener over webhook.* |
-| ***driver*, poll *name*, via *conduit*** | a [conduit](/architecture/collection/) component's poll read it for many owners and fanned it out to this one | *Read by ucc-rooms' rooms poll, via Meeting Platform, which fans each record out to the owner bound to it.* |
+| ***driver*, poll *name*, via *conduit*** | a [conduit](/concepts/collection/) component's poll read it for many owners and fanned it out to this one | *Read by ucc-rooms' rooms poll, via Meeting Platform, which fans each record out to the owner bound to it.* |
 | **pushed by *sender*** | a sender wrote it to the push API | |
 | **seeded by the training scene** | a demo scene wrote it; no device observed it | *Seeded by the training scene, not observed by a device.* |
 | **outpost, *endpoint*** | the outpost itself reported it (a probe, a failed collection), not a driver's function | *Reported by the outpost itself over https, not by a driver's function.* |
@@ -407,7 +406,7 @@ rows stay as the last complete read left them, and their Last observed ages unti
 **ends** at its table's expiry (the poll's `expiry`, 7 days when it declares none), and an ended row
 leaves the table; its history stays readable. A row a later read sees again is live on the series it
 had, missing or ended. An alarm on a missing instance is held, not cleared, until the row returns or
-ends ([alarms](/operator/alarms/)).
+ends ([alarms](/user-guide/daily-work/alarms/)).
 
 **Remove a missing row yourself** when you know it is gone for good (an outlet removed, a port
 decommissioned): **Remove** on its row, with `component:update`, asks first (*Remove outlet 3 from the
@@ -429,12 +428,12 @@ every table of the component that holds it.
 A **system** carries one more panel: **Slots**, the places it needs filled. A slot (a room
 microphone, a main display) is a position, not a component, so the system can say what it needs before anything is
 assigned and an **empty slot stays visible**. A slot is not one of the
-[roles that grant people access](/admin/access/): a role is IAM's word, a slot the system's.
+[roles that grant people access](/admin-guide/access/roles/): a role is IAM's word, a slot the system's.
 
 Each row is one slot with **where it came from**, **who fills it**, and **how many more it wants**:
 
 - **Inherited or declared here.** A slot marked as coming from the standard is declared on the
-  [standard](/admin/standards/) this system conforms to, and every conforming system has it.
+  [standard](/admin-guide/catalog/standards/) this system conforms to, and every conforming system has it.
   A slot declared on this system is this system's own. A **one-off system** (conforming to no standard)
   has only its own.
 - **Assigned and understaffed.** A slot has a **quorum**, how many components should fill it. Two
@@ -444,19 +443,19 @@ Each row is one slot with **where it came from**, **who fills it**, and **how ma
 - **Impact.** Each slot also says what the system loses when the slot is not being filled properly:
   **outage**, **degraded**, or **none**. That is what turns a broken component into a system-level health
   further down this page, and it is declared on the
-  [standard](/admin/standards/#slots-what-a-conforming-system-needs-filled) or on the system.
+  [standard](/admin-guide/catalog/standards/#slots-what-a-conforming-system-needs-filled) or on the system.
 - **Assign** picks a component to fill the slot; **unassign** takes it out and the slot goes back to
   understaffed. Assigning the same component twice changes nothing.
 - **A component staffing a slot cannot be deleted.** Unassign it first. The refusal is deliberate: a
   delete that silently emptied a slot would leave the system quietly wrong.
 
 **An assignment can be refused, and the refusal tells you why.** A slot's [accepted types and pinned
-products](/admin/standards/#slots-what-a-conforming-system-needs-filled) are the typed-slot
+products](/admin-guide/catalog/standards/#slots-what-a-conforming-system-needs-filled) are the typed-slot
 guard: assign a component of the wrong type and you get both parties named
 (`component "panel-1" is a display; slot "Table microphone" wants a video-bar`), which is either a
 sign you picked the wrong component or that the slot needs widening.
 
-Declaring the slots is on the [Standards guide](/admin/standards/#slots-what-a-conforming-system-needs-filled);
+Declaring the slots is on the [Standards guide](/admin-guide/catalog/standards/#slots-what-a-conforming-system-needs-filled);
 this panel is where they get staffed.
 
 

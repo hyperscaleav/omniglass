@@ -2,12 +2,12 @@
 title: Files
 description: "The Files directory under Values: upload, find, download, and delete the opaque bytes kept with a fleet, deduplicated and content-addressed, with a sensitive tier for confidential ones."
 sidebar:
-  order: 6
+  order: 203
 ---
 
 **Files** (under Values) is where you keep the **opaque bytes** that go with a fleet, a firmware
 image, a device config dump, a runbook, a screenshot, a packet capture, each as a searchable **file**
-handle over a deduplicated, content-addressed store ([files and blobs](/architecture/files/)). It sits
+handle over a deduplicated, content-addressed store ([files and blobs](/concepts/values/files/)). It sits
 beside Secrets and Variables as operator-provided content, but unlike them it is not a cascaded value:
 it is flat and tenant-wide, not owned at a scope.
 
@@ -33,7 +33,7 @@ reclaims space rather than leaking it.
 A file can be marked **Sensitive** (shown by a badge in the list). A sensitive file, a competitive
 quote, or a config with internal detail, is visible only to the **admin tier**: it is hidden from an
 ordinary lister and cannot be opened or downloaded without that tier, the same rule a sensitive
-[secret](/admin/secrets/) follows. Ordinary files are shared with anyone who can read files.
+[secret](/admin-guide/values/secrets/) follows. Ordinary files are shared with anyone who can read files.
 Marking a file sensitive, and seeing one, both need the admin tier; you cannot create a sensitive file
 without it.
 

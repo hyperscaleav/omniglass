@@ -1,8 +1,8 @@
 ---
-title: Contributing
+title: Overview
 description: "How Omniglass is built: the five doctrines, the design system, the PR-only workflow, and where the full process pages live."
 sidebar:
-  order: 6
+  order: 200
 ---
 
 Omniglass is public from its first commit and built one vertical slice per pull request. Work
@@ -69,5 +69,5 @@ Full text:
 
 ## Your environment
 
-- [The lab](/developer/lab/): a working Omniglass with a simulated fleet, on Docker.
-- [PR previews](/developer/pr-previews/): a live copy of a pull request, opened by a label.
+- [The lab](/developer/contributing/lab/): a working Omniglass with a simulated fleet, on Docker.
+- [PR previews](/developer/contributing/pr-previews/): a live copy of a pull request, opened by a label.

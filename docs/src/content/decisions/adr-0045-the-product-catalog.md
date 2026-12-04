@@ -5,9 +5,9 @@ status: "Accepted"
 summary: "**`product`** lands as a first-class catalog entity, the concrete SKU that binds a **`vendor`**, a **`driver`**, a **`kind`** (`device` / `app` / `service` / `vm`), and a capability set via the **`product_capability`** join; **`parent_product_id`** models variants, and **`component.product_id`** (`on delete restrict`) points a component at the SKU it is, making the product the source of a component's shape and retiring the `component_type`-as-shape notion. PR3 of the estate-model shift; consumes the vendor / driver / capability catalogs from ADR-0044"
 ---
 
-- **Date:** 2026-07-20 | **Status:** Accepted | **Pages:** [core entities](/architecture/core-entities/), [Products guide](/admin/products/)
+- **Date:** 2026-07-20 | **Status:** Accepted | **Pages:** [core entities](/concepts/fleet/core-entities/), [Products guide](/admin-guide/catalog/products/)
 - **Decision:** **`product`** is a first-class catalog entity, the concrete **SKU** (a Cisco Room Bar, a
-  Samsung QM55) that ties the [ADR-0044](/architecture/decisions/adr-0044/) leaf catalogs
+  Samsung QM55) that ties the [ADR-0044](/developer/architecture/decisions/adr-0044/) leaf catalogs
   together. A product carries a stable `id` and `display_name`, a **`kind`** from a fixed enum (`device` /
   `app` / `service` / `vm`, default `device`, enforced by a DB CHECK and at the API edge), an optional
   **`vendor_id`** (who makes it) and **`driver_id`** (what talks to it), an optional **`parent_product_id`**
@@ -25,7 +25,7 @@ summary: "**`product`** lands as a first-class catalog entity, the concrete SKU 
   pointer, it does not block).
 - **Context:** The estate model is shifting toward property / event / command on the signal side and vendor /
   product / driver / capability / standard / role / health on the component side.
-  [ADR-0044](/architecture/decisions/adr-0044/) landed vendor, driver, and capability as leaf
+  [ADR-0044](/developer/architecture/decisions/adr-0044/) landed vendor, driver, and capability as leaf
   catalogs with nothing to reference them; **product** is **PR3**, the layer they were built for and the first
   consumer of all three. A component's shape used to be a job for a `component_type` genus; binding a component
   to a product instead makes the shape data-driven from the SKU (the same product supplies the same vendor,
@@ -34,7 +34,7 @@ summary: "**`product`** lands as a first-class catalog entity, the concrete SKU 
 - **Deferred:** a product's own template or field-schema binding; and the remaining component-side catalogs
   (standard, role, health).
 - **Supersedes:** the `component_type`-as-shape notion (a component's shape now comes from its `product`, not
-  its genus type). **Consumes** [ADR-0044](/architecture/decisions/adr-0044/) (product is the
+  its genus type). **Consumes** [ADR-0044](/developer/architecture/decisions/adr-0044/) (product is the
   `product` layer that ADR deferred; it references vendor, driver, and capability). One divergence from the
   leaf catalogs' prediction: their deferred delete guard lands only as the `component.product` restrict (409),
   while a product's own vendor / driver references null out (`on delete set null`) rather than blocking the

@@ -2,8 +2,7 @@
 title: Commands
 description: "Sending an instruction to a component, following it from queued to its outcome, and reading the evidence it settled on."
 sidebar:
-  label: Commands
-  order: 5
+  order: 202
 ---
 
 A **command** is an instruction sent to a component: power on, select an input, set a volume. Its
@@ -81,5 +80,5 @@ history and the evidence and gets no Issue button.
 
 From the CLI: `omniglass component command issue <name> --command-type <type> [--value <v>] [--wait]`,
 `omniglass component command list <name> [--status <s>]`, and `omniglass component command get <name> <id>`
-([commands](/admin/commands/#read-a-command-back)).
+([commands](/admin-guide/catalog/commands/#read-a-command-back)).
 

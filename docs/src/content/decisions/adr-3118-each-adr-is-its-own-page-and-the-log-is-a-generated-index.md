@@ -6,8 +6,8 @@ summary: "Each decision file under `docs/src/content/decisions/` renders as its 
 refs: [3118, 3115, 1095]
 ---
 
-- **Date:** 2026-12-04 | **Status:** Accepted | **Pages:** [decision log](/architecture/decisions/), [docs with everything](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/docs-with-everything.md#the-decision-log-is-one-file-per-entry)
-- **Decision:** (#3118, amending [ADR-0162](/architecture/decisions/adr-0162/).)
+- **Date:** 2026-12-04 | **Status:** Accepted | **Pages:** [decision log](/developer/architecture/decisions/), [docs with everything](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/docs-with-everything.md#the-decision-log-is-one-file-per-entry)
+- **Decision:** (#3118, amending [ADR-0162](/developer/architecture/decisions/adr-0162/).)
   1. **One page per ADR.** A decision file renders at `/architecture/decisions/adr-NNNN/`, a suffixed
      ADR-NNNN.2 at `adr-NNNN-2/` (a dash for the dot, so a page path is one plain segment), inside the
      docs shell: searched, themed, with its title, summary, date and status at the head. The pages stay
@@ -24,7 +24,7 @@ refs: [3118, 3115, 1095]
      built page, including an anchor of the old one-page log. The index page still sends such an
      anchor, arriving from outside, on to its page.
   5. **Numbering is unchanged.** An ADR keeps the number of the issue it was decided under
-     ([ADR-1108](/architecture/decisions/adr-1108/)); a plain sequence would bring back the merge
+     ([ADR-1108](/developer/architecture/decisions/adr-1108/)); a plain sequence would bring back the merge
      conflicts that numbering by issue ended, as parallel PRs claimed the same next number.
      `make adr-renumber` rewrites page links for the rare suffix clash.
   6. **A behavior rule is folded, not recorded.** An ADR stays a decision when it records a reversal,
@@ -32,7 +32,7 @@ refs: [3118, 3115, 1095]
      works is folded into the page that owns it: the page states the rule, inline citations of the ADR
      leave the page's prose, and the ADR's status reads `Folded into` that page. Its file and page stay
      as history, listed apart under the index.
-- **Context:** With the build log gone ([ADR-3115](/architecture/decisions/adr-3115/)), the decision log
+- **Context:** With the build log gone ([ADR-3115](/developer/architecture/decisions/adr-3115/)), the decision log
   was the splice's one consumer: a single page of every decision, its links tied to a slug of each title,
   so a reworded title silently broke them until a build check named each one. A page per ADR is what a
   reader links to and searches for, and it needs none of that machinery.

@@ -1,9 +1,8 @@
 ---
-title: Alarms and health
+title: Alarms
 description: "An alarm's life on a component (raise, acknowledge, snooze, clear), how health rolls up from it to a system and a location, and the loop end to end."
 sidebar:
-  label: Alarms and health
-  order: 4
+  order: 201
 ---
 
 An **alarm** says what is wrong with one component. **Health** is what that means for the systems the
@@ -19,7 +18,7 @@ what was wrong underneath.
 Raising one takes two things:
 
 - a **severity**: one of the severity levels, listed with their rank, color and effect under **Catalog,
-  under Actions: Severity** (the [rules guide](/admin/rules/#severity-levels) renders the shipped
+  under Actions: Severity** (the [rules guide](/admin-guide/automation/rules/#severity-levels) renders the shipped
   set, and an admin can add more between them on that page). Every alarm wears its level's label in its color. This is how loudly to treat it, and it sets the
   **component's own** health (any active alarm makes the component degraded, one at a level marked
   outage takes it out). Only an **outage** stops a component occupying a slot it fills: an info or warning
@@ -27,7 +26,7 @@ Raising one takes two things:
   a system on its own;
 - a **message**, for whoever reads it later. Write it for the person who finds this at 8am, not for you.
 
-**Not every alarm is raised by hand.** An [event rule](/admin/rules/) raises and clears its
+**Not every alarm is raised by hand.** An [event rule](/admin-guide/automation/rules/) raises and clears its
 own as telemetry lands: such an alarm says **by rule** and the rule's name, and the rule clears it
 when the rule clears (the official reachability rule does this for every endpoint that stops
 answering). You acknowledge it like any other. Clearing it by hand works too, and **a hand clear of a
@@ -88,7 +87,7 @@ the alarm clears and is raised again, the new alarm is snoozed too, until the de
 the same component is not affected. When the snooze ends, by its deadline or by **Unsnooze**, and the
 alarm is still raised, the people its rules reach are told again; an alarm that cleared meanwhile gets nothing.
 
-It is not acknowledging (nobody is recorded as having looked), not [opting out](/admin/notifications/)
+It is not acknowledging (nobody is recorded as having looked), not [opting out](/admin-guide/automation/notifications/)
 (that silences only you), and not pausing an action rule (that silences a rule for every alarm). It
 changes nothing about the alarm itself: the component stays exactly as broken, and an unacknowledged
 alarm stays in the queue. It needs the `alarm:snooze` permission, which the **Operator** role carries;
@@ -127,14 +126,14 @@ From the CLI: `omniglass component alarm list <name> [--include-cleared] [--unac
 ### Troubleshooting an alarm with omnibot
 
 The **bot** button on an active alarm (in the **Why** strip and the alarms panel) asks
-[omnibot](/developer/agents/#omnibot-in-the-console) to troubleshoot it: the panel opens and runs the
+[omnibot](/developer/integration/agents/#omnibot-in-the-console) to troubleshoot it: the panel opens and runs the
 triage-alarm skill the server ships on that alarm, in a new conversation of its own: an earlier
 conversation stays stored and the triage does not run on top of it. Omnibot is handed the alarm **by reference**, its
 component and the rule that raised it (or, for a hand-raised alarm, when it was raised), never the
 message or anything else the row shows, and it reads the component, its alarms and its reachability
 itself, under your grants. It says whether the alarm is still true, the likely cause with its
 evidence, and one next step, and changes nothing until you agree: any write it proposes waits on your
-[agent policy](/developer/agents/#what-an-agent-may-do) like every other. A cleared alarm offers no
+[agent policy](/developer/integration/agents/#what-an-agent-may-do) like every other. A cleared alarm offers no
 button: there is nothing left to troubleshoot. It needs the `assistant:use` permission; without it the
 row has no button.
 
@@ -188,7 +187,7 @@ closes quietly. One still failing once its rule's own sustain has run since the 
 the same way: pull the cable under a codec and the switch raises one **Port link down** alarm about that
 port (a shipped rule, only for ports a dependency names), and the codec's alarms are its consequences.
 Which alarms are
-consequences follows the [dependencies](/operator/fleet/) recorded on each component (power, host, path
+consequences follows the [dependencies](/user-guide/basics/fleet/) recorded on each component (power, host, path
 and signal), never a guess from timing. A consequence of a component you cannot open reads **consequence
 of an upstream outage**, naming nothing.
 
@@ -282,7 +281,7 @@ From the CLI: `omniglass system health get <name>` and `omniglass location healt
 Once, in order, on a real system:
 
 1. **Declare the slots with their impact.** On the system's
-   [standard](/admin/standards/#slots-what-a-conforming-system-needs-filled), give **Main Display**
+   [standard](/admin-guide/catalog/standards/#slots-what-a-conforming-system-needs-filled), give **Main Display**
    impact **outage** and **Room Microphone** impact **degraded** with quorum 2, accepting `video-bar`.
    Every conforming system inherits both immediately.
 2. **Staff the system.** Assign components to each slot from the system's **Slots** panel. A component
@@ -302,7 +301,7 @@ Once, in order, on a real system:
 
 An alarm storm behind one dead switch already pages once: the alarms of everything that depends on the
 switch are its consequences, grouped under it and written suppressed
-([a parent's outage explains its dependents' alarms](/architecture/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)).
+([a parent's outage explains its dependents' alarms](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)).
 
 ## Limits today
 

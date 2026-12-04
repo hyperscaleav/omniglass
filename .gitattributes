@@ -15,7 +15,7 @@ docs/src/generated/*.json linguist-generated=true
 docs/src/content/docs/reference/cli/*.md linguist-generated=true
 docs/src/content/docs/reference/mcp/index.md linguist-generated=true
 docs/src/content/docs/reference/mcp/tools/*.md linguist-generated=true
-docs/src/content/docs/architecture/data-model.md linguist-generated=true
+docs/src/content/docs/developer/architecture/data-model.md linguist-generated=true
 docs/public/d2/** linguist-generated=true
 
 # Wire transcripts are machine-recorded: the YAML goldens (deleted in #2837, whose

@@ -1,11 +1,11 @@
 ---
-title: The API
+title: API
 description: "Building against the Omniglass HTTP API: where its contract lives, how to call it, and the clients generated from it."
 sidebar:
-  order: 1
+  order: 101
 ---
 
-The API is the only way in. The console, the [CLI](/developer/cli/), the [MCP server](/developer/agents/)
+The API is the only way in. The console, the [CLI](/developer/integration/cli/), the [MCP server](/developer/integration/agents/)
 and your own scripts all call the same HTTP routes, so each passes the same permission and scope
 checks, and anything one can do another can.
 
@@ -19,8 +19,8 @@ rendered document, and a new route shows up in every client on the next generati
 ## Calling it
 
 Send a bearer token in the `Authorization` header. Mint your own with the console's Create token
-action or `omniglass auth create-token`; the [CLI page](/developer/cli/#authentication) covers the first
-owner, and [agent tokens](/developer/agents/#give-the-agent-a-token-of-its-own) are a narrower kind for
+action or `omniglass auth create-token`; the [CLI page](/developer/integration/cli/#authentication) covers the first
+owner, and [agent tokens](/developer/integration/agents/#give-the-agent-a-token-of-its-own) are a narrower kind for
 software acting on your behalf.
 
 ```sh
@@ -47,7 +47,7 @@ the scope your grants reach, so a token sees exactly what its user does.
   transaction, every row or none. `validate_only: true` runs the same transaction and rolls it back,
   answering 200 with what a write would create; a write answers 201 with a `batch_id` every audit row
   it wrote carries as `from_batch`. A refused row is answered as its single create answers it, led by
-  `requests[3]: `. See [creating in batches](/developer/cli/#creating-in-batches).
+  `requests[3]: `. See [creating in batches](/developer/integration/cli/#creating-in-batches).
 - **Names address.** A resource you type the name of answers to it; the id it returns survives a rename.
 - **Lists** filter and order, and the ones that can grow without bound page by cursor: `GET /components`, `/alarms` and `/audit-log`. `GET /components` takes `limit` (at most 1000, the default) and hands back a `next_page_token` to pass as `page_token`, in name order, with `total` counting every match, so a row created or removed between two pages neither repeats nor skips one. **BREAKING (#2942):** it used to return the whole fleet, and `limit=0` no longer means no cap.
 - **Errors** are one `problem+json` envelope, with the field a 422 refused named.
@@ -55,11 +55,11 @@ the scope your grants reach, so a token sees exactly what its user does.
   request open.
 
 The full contract, with the reasoning behind each choice, is on the
-[API architecture page](/architecture/api/).
+[API architecture page](/developer/architecture/api/).
 
 ## Where to go next
 
-- [The CLI](/developer/cli/) for scripting without writing HTTP.
-- [Agents and MCP](/developer/agents/) to put an AI agent on the same API.
+- [The CLI](/developer/integration/cli/) for scripting without writing HTTP.
+- [Agents and MCP](/developer/integration/agents/) to put an AI agent on the same API.
 - [Contributing](/developer/contributing/) to change the API itself: a route starts as a test and a Huma
   struct, and `make gen` does the rest.

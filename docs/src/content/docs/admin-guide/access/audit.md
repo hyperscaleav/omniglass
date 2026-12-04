@@ -1,8 +1,8 @@
 ---
-title: The audit trail
+title: Audit trail
 description: "The read-only record of every privileged action and every sign-in, including who acted behind an impersonation."
 sidebar:
-  order: 3
+  order: 103
 ---
 
 **Admin > Audit** (with `audit:read:admin`, so **administrators and owners** only) is the read-only audit trail:
@@ -40,7 +40,7 @@ one-sided. Auth events (sign-ins, password changes)
 record no row images at all, and the drawer says so. Sealed material never appears: a secret's audit
 row carries its metadata only, and password changes record that the credential changed, never a value.
 
-An action an AI agent took through the [MCP server](/developer/agents/) is the user's own row, and the
+An action an AI agent took through the [MCP server](/developer/integration/agents/) is the user's own row, and the
 trail also records how it arrived. The **Channel** column marks such a row with an `mcp` pill and, under
 it, the client the agent declared about itself (`claude-code/2.1.0`); a direct API call carries no pill.
 An agent acting on its own token adds an `agent <name>` tag beside the person it acted for in **Who**:
@@ -58,4 +58,4 @@ and revoking an API token each write a row too (resource `credential`), naming t
 and description, never its secret.
 
 The model behind the trail, what is recorded and the dual-actor rule for impersonation, is
-[identity and access](/architecture/identity-access/) and [audit](/architecture/audit/).
+[identity and access](/concepts/access/identity-access/) and [audit](/concepts/access/audit/).

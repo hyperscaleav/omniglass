@@ -5,7 +5,7 @@ status: "Accepted"
 summary: "principal_group.name moves to the entity name rule, retiring the looser API-layer pattern"
 ---
 
-- **Date:** 2026-08-04 | **Status:** Accepted | **Pages:** [identity and access](/architecture/identity-access/)
+- **Date:** 2026-08-04 | **Status:** Accepted | **Pages:** [identity and access](/concepts/access/identity-access/)
 - **Decision:** `principal_group.name` obeys the ordinary entity name rule (`^[a-z0-9][a-z0-9-]*$`, 100
   characters, a uuid refused), enforced by the Storage Gateway on create and rename and carried in the OpenAPI
   contract as a `pattern`. The previous rule (`^[a-z0-9][a-z0-9._-]*$`, 200 characters, checked only by the

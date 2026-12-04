@@ -2,15 +2,15 @@
 title: Outposts
 description: "How an outpost works: it pulls its worklist, runs each task on its own interval through its endpoint's lane, holds sessions, gates on reachability, and ships what it collects once."
 sidebar:
-  order: 32
+  order: 402
 ---
 
 An **outpost** is a collection process placed near the fleet that runs tasks and commands over
 endpoints and reports back. It is the same `omniglass` binary in its `outpost run` mode. It pulls its
 **worklist** from the server, runs the work on the spot, parses what it reads at the edge, and ships
-the results over the bus. To operate outposts, see [the operator collection guide](/operator/collection/); what
-an outpost runs is described by [collection](/architecture/collection/), and what it reports of its
-own health by [self-monitoring](/architecture/self-monitoring/).
+the results over the bus. To operate outposts, see [the operator collection guide](/user-guide/collection/outposts/); what
+an outpost runs is described by [collection](/concepts/collection/), and what it reports of its
+own health by [self-monitoring](/developer/architecture/self-monitoring/).
 
 ## The outpost
 
@@ -23,11 +23,11 @@ Its optional **location** is descriptive, not a scope: an outpost serves the who
 location clears if that location is deleted. The create and update still resolve the location within
 the caller's own `location:read` scope, so a location outside it is refused as absent.
 
-An outpost is a **taggable owner**: [tags](/architecture/tags/) whose `applies_to` includes `outpost`
+An outpost is a **taggable owner**: [tags](/concepts/values/tags/) whose `applies_to` includes `outpost`
 bind to it directly, with no cascade. Creating an outpost (`outpost:create`) does not enroll it;
 enrolling is a separate act (`outpost:enroll`, [below](#enrollment)). Decommissioning
 (`DELETE /outposts/{name}`, `outpost:delete`) deletes the outpost and cascades its endpoints, their
-derived tasks, its tags, its self-logs, its [platform component](/architecture/self-monitoring/) and
+derived tasks, its tags, its self-logs, its [platform component](/developer/architecture/self-monitoring/) and
 its credential; the telemetry it collected from components is untouched.
 
 An outpost acts only for itself. Its bus credential is permitted only its own subjects, and the
@@ -37,24 +37,24 @@ task is dropped, warned about once per outpost per minute and counted on the out
 
 ### Serving its own simulated components
 
-`omniglass outpost run --simulate` runs the [simulator](/architecture/simulation/#in-the-outposts-own-process)
+`omniglass outpost run --simulate` runs the [simulator](/concepts/collection/simulation/#in-the-outposts-own-process)
 in the outpost's own process, and the outpost collects from it as it would from hardware. The
 simulator holds the outpost's identity, so there is no second enrollment.
 Its flags, the privileges each needs and how to run it are on
-[running a simulator](/deployment/simulator/); the [lab](/developer/lab/) runs its outpost this way.
+[running a simulator](/deployment/simulator/); the [lab](/developer/contributing/lab/) runs its outpost this way.
 
 ## Getting its instructions
 
 The **worklist** is everything placed on the outpost, resolved by the server: each task with its
 driver function baked (its request, schedule and emits, each emit's lane fixed at attach), its
 driver's `session` block and ladder, its inputs, and the secrets that cascade onto its component
-([ADR-0135](/architecture/decisions/adr-0135/)). The
+([ADR-0135](/developer/architecture/decisions/adr-0135/)). The
 outpost never sees a driver spec, and keeps no endpoint config apart from its last worklist.
 
 A reply travels **grouped by endpoint**: an endpoint's fields (params, ladder, learned pin, last
 rejection, connection fingerprint) ride once however many tasks run over it, and the task specs,
 session blocks and credentials tasks share ride once in dictionaries a task names by index
-([ADR-1583](/architecture/decisions/adr-1583/)). The
+([ADR-1583](/developer/architecture/decisions/adr-1583/)). The
 reply also carries a `config_generation`, the newest `updated_at` among the outpost's endpoints, which
 moves at operator pace, never at telemetry pace.
 
@@ -65,16 +65,16 @@ A poll's interval is its driver's `schedule.every`.
 The pull runs on its own goroutine and interval, apart from the heartbeat (`--worklist-every`, 30 s by
 default, each wait jittered within 10%), over request-reply on `og.v1.worklist.<outpost>`. A pull
 that fails never stops the outpost
-([ADR-1577](/architecture/decisions/adr-1577/)):
+([ADR-1577](/developer/architecture/decisions/adr-1577/)):
 
 - **Retried, never fatal.** Every pull, the first included, retries on a jittered backoff from 1 s to
   a 30 s cap, each failure logged at WARN. After the first success a failed pull keeps the last good
   worklist, every task and session of it. Before it, the outpost still heartbeats and reports itself,
   so an outpost refused from the start reads as up with its pulls refused
-  ([ADR-1882](/architecture/decisions/adr-1882/)).
+  ([ADR-1882](/developer/architecture/decisions/adr-1882/)).
 - **Counted, so a stale worklist reads as loss.** Keeping the last worklist hides the failure, so the
   outpost reports `worklist-pull-loss-ratio` every report window, and the seeded `worklist-stale` rule
-  warns when it holds at 1 ([self-monitoring](/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself)).
+  warns when it holds at 1 ([self-monitoring](/developer/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself)).
 - **Failed whole by the server.** A worklist the server cannot read in full, or one still over the
   bus's `max_payload` once compressed, is answered with an `Omniglass-Error` header and no body. A
   database blip never reaches the outpost as a short worklist, which would tear down the sessions of
@@ -97,7 +97,7 @@ can run: on the 3,000-system corporate seed, headquarters is about 463 KB gzippe
 
 A scheduled pull alone leaves an edit waiting up to one interval. Instead, the commit of any write
 that changes an outpost's worklist **nudges** that outpost, and it pulls at once
-([ADR-1945](/architecture/decisions/adr-1945/)):
+([ADR-1945](/developer/architecture/decisions/adr-1945/)):
 
 - **The write announces, in its transaction.** It issues a Postgres `NOTIFY` naming each outpost it
   touched, which Postgres delivers only on commit, once per outpost. The writers are an endpoint's
@@ -118,7 +118,7 @@ nothing is lost. Once a worklist lands, the outpost reconciles its held sessions
 tasks to its dispatcher at once, so a declared change is running within a second, with no restart and
 nothing to apply. On the server, an endpoint edit or a driver spec change re-derives the affected tasks
 in the same transaction, and a session whose
-[connection fingerprint](/architecture/collection/#the-connection-fingerprint-and-the-layered-gate)
+[connection fingerprint](/concepts/collection/#the-connection-fingerprint-and-the-layered-gate)
 moved is recycled on the pull that carries it.
 
 ## The outpost-server protocol
@@ -139,7 +139,7 @@ subject carrying its own name, which its credential alone is permitted:
 
 The credential is a shared secret: the enrollment token is exchanged for the outpost's bus password.
 The decentralized nkey and JWT model is deferred
-([ADR-0036](/architecture/decisions/adr-0036/)).
+([ADR-0036](/developer/architecture/decisions/adr-0036/)).
 
 ### Commands: a durable server queue, a stateless edge
 
@@ -147,14 +147,14 @@ A command is issued server-side and queued in the database; the edge holds nothi
 pulls its pending commands, rendered for it over the driver's binding, on its heartbeat, actuates them
 one at a time through each endpoint's lane, and reports each outcome. The pull itself marks a command
 dispatched, and one never reported is redelivered or expires, so a restarted outpost loses nothing
-([ADR-0136](/architecture/decisions/adr-0136/),
-[queue health](/architecture/commands/#queue-health-each-outposts-command-queue-measured)).
+([ADR-0136](/developer/architecture/decisions/adr-0136/),
+[queue health](/concepts/telemetry/commands/#queue-health-each-outposts-command-queue-measured)).
 
 ### Delivery: a batch lands once
 
 The outpost publishes **at-least-once** and the platform lands each batch **once**
-([ADR-0453](/architecture/decisions/adr-0453/),
-[ADR-0311](/architecture/decisions/adr-0311/)).
+([ADR-0453](/developer/architecture/decisions/adr-0453/),
+[ADR-0311](/developer/architecture/decisions/adr-0311/)).
 
 - **One spool.** Every telemetry publish (a task's samples, a collection failure, a session
   transition, the self-logs) goes through one spool. A task's result joins as a **group**, and the
@@ -167,7 +167,7 @@ The outpost publishes **at-least-once** and the platform lands each batch **once
   order, so no caller waits on the stream. A batch not acked stays at the spool's head and ships on the
   next tick under the same id. A duplicate inside the stream's five-minute window is stored once, and
   past it the server's batch **receipt** keeps it from landing twice
-  ([messaging](/architecture/messaging/#delivery-a-batch-lands-once)). The connection buffers nothing
+  ([messaging](/developer/architecture/messaging/#delivery-a-batch-lands-once)). The connection buffers nothing
   across a reconnect and reconnects without limit, so order holds, which the property lane's
   transition guard depends on.
 - **Bounded, and told.** The spool is memory, capped at 10,000 batches, 16 MiB or 12 hours. Past a cap
@@ -183,7 +183,7 @@ batch that never lands leaves a hole the server counts by kind. The ledger also 
 own losses: a drop at a cap or a bus refusal as a run of seqs with its cause, and items lost before
 any batch carried them (self-log lines the bounded buffer dropped, a group that failed to encode) as
 running totals. So the read can tell the outpost hop from the ingest hop
-([the loss ratio](/architecture/messaging/#accounting-every-item-the-loss-ratio)).
+([the loss ratio](/developer/architecture/messaging/#accounting-every-item-the-loss-ratio)).
 
 A restart mints a new boot, so batches still spooled when an outpost is killed can never settle. The
 read names that boot unshipped and reads it as far as it landed, but cannot count what it held.
@@ -205,7 +205,7 @@ the run's budget another (504), and a run past the operator queue's cap is refus
 The server resolves an endpoint's secrets down the cascade into the worklist, so device secrets
 travel to the outpost, confined to the components placed on it. The outpost holds them in memory only
 and never writes them; a rotated secret moves the connection fingerprint and recycles the session
-([ADR-0158](/architecture/decisions/adr-0158/)).
+([ADR-0158](/developer/architecture/decisions/adr-0158/)).
 
 ### Enrollment
 
@@ -230,12 +230,12 @@ to re-point them.
 
 A task runs in one of two modes, **poll** (on its schedule) or **listen** (claiming what its endpoint's
 held session or socket delivers); a held connection is a property of the endpoint's transport, not a
-third mode ([collection](/architecture/collection/)). Either way the outpost locates and transforms
+third mode ([collection](/concepts/collection/)). Either way the outpost locates and transforms
 each emit at the edge and lands a `collection-failed` event for anything that does not parse.
 
 Each kind of work runs on its own timer and its own bounded pool, so a slow device holds only its own
 endpoint's lane, never the heartbeat or another endpoint's work
-([ADR-1637](/architecture/decisions/adr-1637/)):
+([ADR-1637](/developer/architecture/decisions/adr-1637/)):
 
 | Kind | When it runs | Where it runs |
 |---|---|---|
@@ -252,8 +252,8 @@ An endpoint whose worklist carries a standing listen task, or a poll over a tran
 needs a held connection, gets a **session**: one connection held across ticks, keyed by the endpoint,
 that its polls and commands borrow instead of dialing per run. Its machine (establish, authenticate,
 operate, recover, teardown), its states and its backoff are on
-[collection](/architecture/collection/#sessions); auth and rejection, and the gate a refusal closes,
-are there too ([auth and rejection](/architecture/collection/#auth-and-rejection)). There is no session
+[collection](/concepts/collection/#sessions); auth and rejection, and the gate a refusal closes,
+are there too ([auth and rejection](/concepts/collection/#auth-and-rejection)). There is no session
 table: each transition lands as the `session-state` property on the endpoint's component, with
 `session-reason` and an outpost self-log.
 
@@ -275,19 +275,19 @@ How the outpost runs its sessions:
 A **tls** endpoint keeps one public key pin, shared by its session and its probe and carried across
 recycles: trusted on first use and published as `tls-certificate`, replaced by a pin the worklist
 delivers, forgotten when the worklist withdraws it (the ssh host key likewise)
-([tls](/architecture/transports/#tls)).
+([tls](/concepts/collection/transports/#tls)).
 
 A held session's reconnect, backoff and keepalive are fixed. The held transports are the line protocol
 over tcp, the http stream and the websocket
-([ADR-0153](/architecture/decisions/adr-0153/)).
+([ADR-0153](/developer/architecture/decisions/adr-0153/)).
 
 ## Inbound handling on a shared connection
 
 One reader per held connection routes every inbound message: **listeners first**, then the exchange in
 flight by its declared reply shape (or, with none declared, the first unclaimed message), then
 unclaimed, counted once a report window as the endpoint's `push-unclaimed-count`
-([ADR-0151](/architecture/decisions/adr-0151/),
-[listeners over a held session](/architecture/collection/#listeners-over-a-held-session)). A websocket
+([ADR-0151](/developer/architecture/decisions/adr-0151/),
+[listeners over a held session](/concepts/collection/#listeners-over-a-held-session)). A websocket
 exchange is matched by an id the outpost mints into it instead.
 
 ## The endpoint lane
@@ -316,7 +316,7 @@ spool, each batch landing once by its receipt.
 ### Sizing the pool
 
 With `--lane-workers auto`, the default, an outpost sizes its pool from the CPU and memory it may use
-([ADR-1869](/architecture/decisions/adr-1869/)).
+([ADR-1869](/developer/architecture/decisions/adr-1869/)).
 The CPU count alone is the wrong measure, because a run spends most of its time waiting on its device.
 The outpost reads its limits from its cgroup (`cpu.max`, `memory.max`, the tightest up the tree) and its
 host (`GOMAXPROCS`, `MemTotal`), takes the tighter of each, and then the tighter of two bounds:
@@ -328,7 +328,7 @@ host (`GOMAXPROCS`, `MemTotal`), takes the tighter of each, and then the tighter
 The result is clamped to 4 to 256; a number sets the pool outright (`--lane-workers`, or
 `OMNIGLASS_LANE_WORKERS`). The outpost logs the count and the limits it read at boot, and reports it as
 `lane-worker-count` beside `worker-busy-fraction`. A cgroup v1 memory limit is not read. The
-[lab](/developer/lab/) caps each outpost container at one CPU, so a scale run's parallelism is one
+[lab](/developer/contributing/lab/) caps each outpost container at one CPU, so a scale run's parallelism is one
 known figure rather than the host's.
 
 ## Implicit reachability
@@ -336,14 +336,14 @@ known figure rather than the host's.
 Every endpoint with a host address gets reachability for free: the outpost's **probe** runs the
 endpoint's ladder on its own interval (`--probe-every`, 30 s by default; keep it under the console's
 150 s staleness window). Its rungs and their samples are on
-[collection](/architecture/collection/#the-connection-fingerprint-and-the-layered-gate): the ping is
+[collection](/concepts/collection/#the-connection-fingerprint-and-the-layered-gate): the ping is
 **informational** and shared once per host per probe slot, the transport rung (a connect, a handshake,
 or for udp and snmp a request answered) is the gate, and the session rung is the login. The endpoint's
 `endpoint-reachable` is their AND.
 
 The probe feeds the endpoint's **gate**, which holds a **set of reasons** and is open only when the
 set is empty
-([ADR-1650](/architecture/decisions/adr-1650/)):
+([ADR-1650](/developer/architecture/decisions/adr-1650/)):
 
 | Reason | Added by | Released by |
 |---|---|---|
@@ -357,16 +357,16 @@ set is empty
   backoff booked, counted as `poll-held-count`, since a poll the outpost chose not to send is not a
   lost sample. Held sessions and listeners are not gated by it; their own reconnect handles a gone
   device.
-- **Disrupted.** A [disruptive command](/architecture/commands/#the-command_type-catalog) arrives with
-  its [hold set](/architecture/commands/#the-hold-set-follows-dependency-edges), and the outpost closes
+- **Disrupted.** A [disruptive command](/concepts/telemetry/commands/#the-command_type-catalog) arrives with
+  its [hold set](/concepts/telemetry/commands/#the-hold-set-follows-dependency-edges), and the outpost closes
   each of those gates before it sends. For the type's quiet period nothing runs against them; then each
   reopens on its own first up reading, and the type's `hold_seconds` backstop reopens the rest, counted
   as `hold-expiry-count`, so a device that never came back is seen
-  ([ADR-1651](/architecture/decisions/adr-1651/)).
+  ([ADR-1651](/developer/architecture/decisions/adr-1651/)).
   The server reads the published reason too: while it stands, the endpoint's reachability rule does
   not fire on the downs its boot reads.
 - **Upstream.** A component reached through another (a `path`
-  [dependency edge](/architecture/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits))
+  [dependency edge](/concepts/fleet/core-entities/#dependency-edges-what-a-component-needs-apart-from-where-it-sits))
   is held while any endpoint of its upstream has a closed gate, so a gateway going down raises one
   root cause, not a storm behind it. The reason names the root of the closure, derived by one pure
   function whenever any reason set moves, and a path cycle never holds itself up. An out-of-band
@@ -386,7 +386,7 @@ The shared ping reports `icmp-reachable` and an averaged `icmp-rtt-avg`, and no 
 The outpost ships a `TelemetryBatch` (generated from `proto/og/v1/telemetry.proto`) on its own
 telemetry subject: a **task group** per task it ran (the task, its observed time, and its metric,
 property, event and log lanes), the outpost's own self-log lines, and its
-[outpost-self block](/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself).
+[outpost-self block](/developer/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself).
 The outpost stamps no component identity: the server binds each group's owner from its task's endpoint
 and lands it under the outpost's confinement. Batches are held and retried until the stream acks them
 ([delivery](#delivery-a-batch-lands-once)).
@@ -412,7 +412,7 @@ poll's interval is its `schedule.every` (the heartbeat interval when it declares
 What the outpost reports of its schedule: per endpoint, `poll-due-count` and `poll-skipped-count` each
 report window (skipped over due is the endpoint's schedule loss); and of itself, the longest pass, the
 dues that met their run in flight, the worst lateness and gap excess, and the pool's busy share, as
-platform metrics ([self-monitoring](/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself)).
+platform metrics ([self-monitoring](/developer/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself)).
 The window's high-water marks (`worker-busy-count`, `dispatch-queue-depth`) are said in a
 `dispatch window` self-log line, only for a window that skipped a due or refused an operator's request,
 so an outpost keeping its schedule logs nothing.

@@ -1,18 +1,18 @@
 ---
-title: Metrics
+title: Metric types
 description: "The Metrics catalog and the series behind it: the canonical numeric names, the unit and precision they carry, the contract a product, standard, or location type declares, and where the values come from."
 sidebar:
-  order: 12
+  order: 306
 ---
 
-import SeededSet from '../../../components/SeededSet.astro';
+import SeededSet from '../../../../components/SeededSet.astro';
 
 **Catalog, under Telemetry: Metrics** (with `metric_type:read`, covered by every viewer's `*:read` floor) is the
 **numeric lane** of the fleet's signal catalog: the directory of the quantities the fleet
 measures. A **metric** is a **quantity**: a numeric reading that **aggregates**, so an average, a
 p95, a rate over time all mean something, and beside its name and data type it carries the numeric
 facts, a display **unit** and a **precision**, that the property lane never holds. A
-[property](/admin/properties/) is the other lane: a **value**, including a number used as a
+[property](/admin-guide/catalog/properties/) is the other lane: a **value**, including a number used as a
 name (a serial number identifies a unit, it measures nothing).
 
 A metric is used in three moves, and this page walks all three: the **catalog** names it, a
@@ -51,9 +51,9 @@ every reader; the write gates decide who may change it.
 - An **official** metric is always read-only: the blade footer shows one note, "Official, read-only", with the reason on hover: "Official: ships with Omniglass and updates with it." The
   shared vocabulary is the same from install to install, the same
   deliberate exception to the operator-owned rule the
-  [Properties catalog](/admin/properties/) makes, and for the same reason: a metric name is
+  [Properties catalog](/admin-guide/catalog/properties/) makes, and for the same reason: a metric name is
   the vocabulary a driver maps onto, so a release has to be able to correct it
-  ([the seed model](/architecture/core-entities/#the-seed-model-templates-versus-canonical-catalogs)).
+  ([the seed model](/concepts/fleet/core-entities/#the-seed-model-templates-versus-canonical-catalogs)).
 
   The baseline ships this catalog, rendered from the seed itself (`make gen`) so the list cannot
   drift from the binary:
@@ -71,11 +71,11 @@ not silently dropped and not invented.
 ## Declare a metric on a classifier
 
 The catalog says a metric **exists**; a **classifier** says which metrics its instances **carry**.
-The contract shape is the same as the [property contract](/admin/properties/#declare-a-property-on-a-classifier),
+The contract shape is the same as the [property contract](/admin-guide/catalog/properties/#declare-a-property-on-a-classifier),
 held in the metric siblings of the property contract tables (`product_metric`,
-`standard_metric`, `location_type_metric`): a [product](/admin/products/) declares for its
-components, a [standard](/admin/standards/) for its systems, and a
-[location type](/admin/location-types/) for the locations of that type. Each line names a catalog
+`standard_metric`, `location_type_metric`): a [product](/admin-guide/catalog/products/) declares for its
+components, a [standard](/admin-guide/catalog/standards/) for its systems, and a
+[location type](/admin-guide/catalog/location-types/) for the locations of that type. Each line names a catalog
 metric, optionally gives it a **default**, and optionally marks it **required**: a product ships a
 default sample rate, a standard requires a seat count. An outpost's own probe metric (`tcp-connect-time`,
 `icmp-rtt-avg` and the rest) is a reserved key no contract declares, as on the property side.
@@ -91,31 +91,31 @@ endpoint's frozen reading left out), falling back to the contract default until 
 per-owner reads (`/components/{name}/metrics` and its system and location siblings) answer that
 resolution beside any off-contract series the owner holds, naming the instance each value came from
 and, where several endpoints collect a metric, each one's latest
-([how an instance resolves](/architecture/properties/#the-instance-dimension-many-values-of-one-name-on-one-owner)).
+([how an instance resolves](/concepts/telemetry/properties/#the-instance-dimension-many-values-of-one-name-on-one-owner)).
 
 ## Where a metric's values come from
 
 A metric's values are **telemetry**, not something typed on an instance's detail:
 
-- An **observed** value arrives through [collection](/operator/collection/): a task samples
+- An **observed** value arrives through [collection](/user-guide/collection/outposts/): a task samples
   the device and pushes the reading. The shipped probes write the timings in the seeded set above:
   the TCP-connect probe `tcp-connect-time`, the ICMP probe `icmp-rtt-avg`. Each probe's state
-  (`tcp-open`, `icmp-reachable`) is a [property](/admin/properties/), stored when it
+  (`tcp-open`, `icmp-reachable`) is a [property](/admin-guide/catalog/properties/), stored when it
   changes, not a metric row every tick.
 - A **calculated** value is produced by a rule from other telemetry, and the row names the rule
   that produced it, so a derived number is never mistaken for a reading.
-- A [command](/architecture/commands/) that targets a metric (set a volume) records the value it
+- A [command](/concepts/telemetry/commands/) that targets a metric (set a volume) records the value it
   **intends**, landing beside the observed series so intent and reality can be compared.
 
 Each metric has exactly one **writer class**, shown on the catalog row as `writer_class`
-([who writes a key](/architecture/properties/#who-writes-a-key-the-writer-class)): the probe metrics
+([who writes a key](/concepts/telemetry/properties/#who-writes-a-key-the-writer-class)): the probe metrics
 above are `outpost-probe`, written only by the outpost that probed the endpoint, a calc rule's output is
 `calc`, and a metric you register is `collected`, written by a driver's emits or a push. A write from
 anyone the class does not admit is refused naming the key, and a new metric cannot take a native probe
 key's name.
 
 The **current value** is derived on read: the newest raw row unless a block holds a newer sample (the metric lane uses `metricNewestSQL`), never from a separately maintained copy
-([the sample lanes](/architecture/properties/)). A **declared** metric value is not writable
+([the sample lanes](/concepts/telemetry/properties/)). A **declared** metric value is not writable
 today: the metric lane refuses `declared` provenance until a writer exists, so a number an
 operator asserts by hand has nowhere to land yet.
 
