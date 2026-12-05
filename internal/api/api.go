@@ -90,9 +90,6 @@ type options struct {
 	// lab marks a server `omniglass lab` started (#1195); /auth/status
 	// reports it so the console shows the lab banner.
 	lab bool
-	// publicGuest is the guest login a public lab publishes (#3226); nil on
-	// every other server.
-	publicGuest *GuestLogin
 	// labCalendar is what GET /lab/calendar reads (#2770); nil is an empty one.
 	labCalendar LabCalendarSource
 	// reportEvery is the server's own collection report window (#1369),
@@ -128,19 +125,6 @@ type Option func(*options)
 // WithLab marks the handler as a lab's (#1195): /auth/status reports lab, so
 // the console says so on every screen.
 func WithLab(b bool) Option { return func(o *options) { o.lab = b } }
-
-// GuestLogin is the login a public lab publishes (#3226): a person granted
-// the guest role, read-only on every route, whose password is no secret.
-type GuestLogin struct {
-	Username string `json:"username" doc:"The guest's username"`
-	Password string `json:"password" doc:"The guest's password, published: the guest reads and changes nothing"`
-}
-
-// WithPublicGuest marks the handler as a public lab's (#3226): /auth/status
-// names its guest login, so the sign-in page offers it to every visitor.
-func WithPublicGuest(username, password string) Option {
-	return func(o *options) { o.publicGuest = &GuestLogin{Username: username, Password: password} }
-}
 
 // WithPresentation says how a lab's console renders (#3225): "lab" or
 // "showcase". /auth/status reports it only on a lab; a server that is not a
@@ -302,7 +286,7 @@ func NewHandler(gw storage.Gateway, opts ...Option) http.Handler {
 // (the live server) and OpenAPIJSON (the server-less spec dump), so the routed
 // surface and the generated spec can never drift.
 func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o options) {
-	a := &authenticator{gw: gw, api: api, secureCookies: o.secureCookies, lab: o.lab, presentation: o.presentation, publicGuest: o.publicGuest, perms: map[string]struct{}{}, sso: o.ssoDialer}
+	a := &authenticator{gw: gw, api: api, secureCookies: o.secureCookies, lab: o.lab, presentation: o.presentation, perms: map[string]struct{}{}, sso: o.ssoDialer}
 	if a.sso == nil {
 		a.sso = &ssoDialer{gw: gw, eo: o.egressOpts, cache: sso.NewCache(ssoClientTTL)}
 	}
@@ -330,7 +314,7 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 		Method:      http.MethodGet,
 		Path:        "/auth/status",
 		Summary:     "Whether the system has an owner yet, and whether it is a lab",
-		Description: "Public: reports whether any owner has been bootstrapped, so the login screen can hide the bootstrap hint, whether this server is a lab (`omniglass lab run`), so the console can say so before anyone signs in, and on a public lab (`omniglass lab run --public`) the guest login it publishes, so the sign-in page can offer it.",
+		Description: "Public: reports whether any owner has been bootstrapped, so the login screen can hide the bootstrap hint, whether this server is a lab (`omniglass lab run`), so the console can say so before anyone signs in, and whether guest sign-in is on, so the sign-in page offers Sign in as guest.",
 	}, a.statusHandler)
 
 	huma.Register(api, huma.Operation{
@@ -352,6 +336,17 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 		Description:   "Revokes the session token and clears the cookie. Public.",
 		DefaultStatus: http.StatusNoContent,
 	}, a.logoutHandler)
+
+	huma.Register(api, huma.Operation{
+		OperationID:   "guest-sign-in",
+		Extensions:    plaintext(),
+		Method:        http.MethodPost,
+		Path:          "/auth/guest",
+		Summary:       "Sign in as the guest",
+		Description:   "Starts a session of its own for the platform guest, read-only on every route, with no password, and sets it as the httpOnly session cookie; the answer carries the same session token for a client with no cookie jar (the CLI). Public, and only while guest sign-in is on (the auth setting guest_enabled, off by default): off, or with no platform guest to sign in as, it is a 404. Each call is a new session, so every visitor holds their own.",
+		DefaultStatus: http.StatusOK,
+		Errors:        []int{http.StatusNotFound},
+	}, a.guestSignInHandler)
 
 	huma.Register(api, huma.Operation{
 		OperationID: "get-auth-me",

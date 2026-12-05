@@ -104,11 +104,9 @@ const (
 	// matches the lesson's.
 	LoginUser     = "dev"
 	LoginPassword = "dev"
-	// The login a public lab publishes (#3226, --public): a person granted
-	// the guest role, read-only on every route, the only login on the lab
-	// that works. Its password is no secret: the sign-in page names it.
-	GuestUser     = "guest"
-	GuestPassword = "guest"
+	// GuestUser is the platform guest every install holds (#3226): a public
+	// lab turns guest sign-in on, and it is the only way in there.
+	GuestUser = "guest"
 	// PostgresImage is the database the lab runs.
 	PostgresImage = "postgres:18"
 	// DSN is the database's address on the lab network.
@@ -373,11 +371,11 @@ type Options struct {
 	// issuer is an address on the lab network, which a learner's browser on
 	// the host cannot reach, so it needs Ephemeral.
 	SSO bool
-	// Public is a public demo's lab (#3226): the seed makes the guest login
-	// (GuestUser) the only one that works, every other person's password
-	// random and never shown, and the server names that login on the sign-in
-	// page. Omnibot plays its recording: a public lab takes no model key and
-	// no assistant setting.
+	// Public is a public demo's lab (#3226): the seed turns guest sign-in on
+	// and gives every person a random password nobody is shown, so guest
+	// sign-in is the only way in; the console renders as the showcase unless
+	// the run names a presentation. Omnibot plays its recording: a public lab
+	// takes no model key and no assistant setting.
 	Public bool
 	// OmnibotReplay names the recording the lab's omnibot plays when no live
 	// model is configured (#2298); empty is the scenario's own (OmnibotReplayFor).
@@ -842,9 +840,6 @@ func Plan(o Options) (Spec, error) {
 		spec.DB.Cmd = postgresCmd(o.SharedBuffersMiB)
 	}
 	serverCmd := []string{"server", "--lab"}
-	if o.Public {
-		serverCmd = append(serverCmd, "--public")
-	}
 	spec.Server = Service{
 		Name: "server", Container: o.Project + "-server-1", Image: o.Image,
 		Cmd: serverCmd,

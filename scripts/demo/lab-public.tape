@@ -1,10 +1,10 @@
 # A public lab: visitors sign in as a read-only guest, and the owner's login is locked out
 #
-# omniglass lab run --public (#3226) seeds the guest login, user guest and password guest, granted
-# the guest role: every read a viewer has and no write of any kind. Every other person, the owner
-# dev included, gets a random password nobody is shown, so dev / dev no longer signs in. The guest
-# reads the fleet like a viewer; a write, here acknowledging an alarm or changing its own password,
-# is refused with a 403.
+# omniglass lab run --public (#3226) turns guest sign-in on: POST /auth/guest, with no username or
+# password, starts a session of its own for the platform guest, which holds the guest role, every
+# read a viewer has and no write of any kind. Every person, the owner dev included, gets a random
+# password nobody is shown, so dev / dev no longer signs in. The guest reads the fleet like a
+# viewer; a write, here acknowledging an alarm or changing its own profile, is refused with a 403.
 
 # demo-needs: docker-socket
 
@@ -26,7 +26,7 @@ Enter
 Wait
 Show
 
-Type "# omniglass lab run --public: the guest is the lab's only login"
+Type "# omniglass lab run --public: guest sign-in is the lab's only way in"
 Enter
 Wait
 Type `grep -E 'sign in|Sign in|public lab' /tmp/pub.log`
@@ -38,16 +38,13 @@ Wait
 Type `omniglass auth login --username dev --password dev 2>&1 | sed -n '/^{/,/^}/p' | jq -c '{status, detail}' || true`
 Enter
 Wait
-Type "# The guest does, and reads the fleet as a viewer would"
+Type "# Guest sign-in needs no password: each sign-in is a session of its own"
 Enter
 Wait
-Type `omniglass auth login --username guest --password guest && echo "guest signed in"`
+Type `guest=$(omniglass auth guest | jq -r .token) && test -n "$guest" && echo "signed in as the guest, no password"`
 Enter
 Wait
-Type "# The lab's ready file holds the guest's own session: a guest mints no token"
-Enter
-Wait
-Type `guest=$LAB_TOKEN`
+Type "# The guest reads the fleet as a viewer would"
 Enter
 Wait
 Type `OMNIGLASS_TOKEN=$guest omniglass auth me | jq -c '{user: .person.username, roles: [.grants[].role], permissions}'`
@@ -65,10 +62,10 @@ Wait
 Type `OMNIGLASS_TOKEN=$guest omniglass component alarm acknowledge main-lecture-hall-1-projection-1 $alarm 2>&1 | sed -n '/^{/,/^}/p' | jq -c '{status, detail}' || true`
 Enter
 Wait
-Type "# And so is changing the shared login's own password"
+Type "# And so is changing the shared guest's own profile"
 Enter
 Wait
-Type `OMNIGLASS_TOKEN=$guest omniglass auth change-password --current-password guest --new-password mine-now-123 2>&1 | sed -n '/^{/,/^}/p' | jq -c '{status, detail}' || true`
+Type `OMNIGLASS_TOKEN=$guest omniglass auth update-profile --label Mallory 2>&1 | sed -n '/^{/,/^}/p' | jq -c '{status, detail}' || true`
 Enter
 Wait
 

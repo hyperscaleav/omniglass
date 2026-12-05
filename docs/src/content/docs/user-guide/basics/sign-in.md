@@ -18,13 +18,15 @@ The login screen also has a **"Use a bearer token instead"** toggle: paste a tok
 machine user, or an operator who works from the CLI) and the console authenticates with the
 `Authorization` header rather than a password. Either path lands you in the same console.
 
-## Signing in to a public demo
+## Signing in as a guest
 
-A public demo ([`omniglass lab run --public`](/developer/contributing/lab/running/#running-the-public-demo))
-names its login on the sign-in screen: user `guest`, password `guest`, with **Use the guest login**
-to fill both in. The guest reads everything a viewer reads and changes nothing, its own profile and
-password included, since every visitor shares it: an action its role lacks is greyed with its
-reason, and a change to its own profile, password or picture is refused when it is saved. No other login works on a public demo.
+When an administrator has turned on guest sign-in ([guest sign-in](/concepts/access/identity-access/#guest-sign-in)),
+the sign-in screen leads with **Sign in as guest**: one click, no username or password, and you are
+in as the guest. Beneath it, **Sign in with another user** opens the usual form, so everyone with an
+account still signs in with it. A public demo ([`omniglass lab run --public`](/developer/contributing/lab/running/#running-the-public-demo))
+turns it on, and there it is the only way in. The guest reads everything a viewer reads and changes
+nothing, its own profile included, since every visitor is the same guest: an action its role lacks
+is greyed with its reason, and a change to its own profile or picture is refused when it is saved.
 
 ## Signing in with single sign-on
 

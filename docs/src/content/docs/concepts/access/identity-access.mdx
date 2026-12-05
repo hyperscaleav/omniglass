@@ -69,8 +69,8 @@ and `purpose` tells a `session` from a `token`:
 - **A password** is at least 12 characters, not on a common-password list, and does not contain the
   username (`auth.ValidatePassword`). Five consecutive misses lock the person for 15 minutes, refused
   with the same 401 as a bad password, so the lock is not an enumeration oracle; changing the
-  password clears it. A guest-only login is never locked, so one visitor cannot lock the shared
-  public demo login for everyone ([sessions and the self-service surface](#sessions-and-the-self-service-surface)). An admin reset can require a change at next sign-in, which refuses every route
+  password clears it. A guest-only person never signs in with a password at all, so it has nothing
+  to lock ([guest sign-in](#guest-sign-in)). An admin reset can require a change at next sign-in, which refuses every route
   but the change itself until it is made.
 - **Every bearer credential carries identifying metadata**: a description, the user agent and client
   address that created it, and when it was last used. The client address believes a forwarded header
@@ -194,7 +194,7 @@ credential. `deploy` is the integrator's role, usually granted with the `subtree
 endpoints of the devices it puts there, so they collect. `admin` adds `platform:*` and the IAM directories but cannot
 grant a role above its own. `owner` is `>`, break-glass, and cannot be impersonated.
 
-`guest` is the login a public demo publishes ([running the public demo](/developer/contributing/lab/running/#running-the-public-demo)):
+`guest` is the role of the platform guest ([guest sign-in](#guest-sign-in)):
 every read `viewer` has and no write of any kind. It is `*:read` alone and inherits nothing, so it
 lacks the two self-service writes `viewer` carries (`notification:subscribe` and `assistant:use`) and
 no write added to `viewer` reaches it. A test over the whole permission catalog, the stamps the
@@ -510,12 +510,31 @@ sessions and identity links belong to a login every visitor shares. A request re
 `GET` or `HEAD`, or a `POST` gated by a `<resource>:read` permission whose query rides in the body
 (`/views:run`, a preview, a validate) outside the caller's own `/auth/me` state; every other request
 is a 403. One grant of any other role makes the user an ordinary one again, whose permissions
-alone decide. Three per-user rules change for a login every visitor shares, so one visitor cannot
-spoil it for the rest: a guest-only user is never locked out by wrong passwords (its password is
-published, so a lock would only let a stranger keep everyone out), its open live views are capped
-per session rather than per user, and its session list shows only the session asking, never the
-addresses and browsers of the other visitors. A test drives the whole route table from the generated spec as a guest and as a
-viewer: every read answers both alike, and every write refuses the guest.
+alone decide. Two per-user rules change for a user every visitor shares, so one visitor cannot
+spoil it for the rest: its open live views are capped per session rather than per user, and its
+session list shows only the session asking, never the addresses and browsers of the other visitors.
+A test drives the whole route table from the generated spec as a guest and as a viewer: every read
+answers both alike, and every write refuses the guest.
+
+### Guest sign-in
+
+Every install holds one **platform guest**: the person `guest`, seeded by the boot seed with the
+`guest` role over the whole fleet and no password, and marked as the platform guest (the mark, not
+the username, says which person it is, so an install's own person named `guest` is left alone and
+guest sign-in then has no guest). It is no one's data: an install that holds only it still offers
+the bootstrap hint, and a lab still counts its database as empty.
+
+Guest sign-in is off until an administrator turns on the `auth` setting `guest_enabled` (through
+`PATCH /settings/auth`, `settings:update`, audited like every setting change). **Turning it on
+exposes everything a viewer can read to anyone who can reach the console, with no login.** On,
+`GET /auth/status` reports `guest_enabled`, the sign-in page leads with **Sign in as guest** (the
+account form waits behind **Sign in with another user**),
+and `POST /auth/guest` (public, like `/auth/login`) starts a new session for the platform guest:
+each visitor holds their own, in a cookie and in the answer for a client with no cookie jar
+(`omniglass auth guest`). Off, or with no guest to sign in as (none seeded, or an administrator
+granted it another role), the route is a 404, and every guest session ends at its next request. The
+guest never signs in with a password: one an administrator sets on it is refused like a wrong one,
+so a stranger guessing has nothing to lock out.
 
 A user's lifecycle is reversible until the end: `:disable` and `:enable`; the soft `DELETE` and
 `:undelete`, which archive the account (hidden, sign-in blocked) and bring it back, both gated by

@@ -4,7 +4,7 @@
   {
    "id": "guest",
    "label": "Guest",
-   "description": "Read-only access to everything a viewer reads, and no write of any kind: no subscriptions, no acknowledging, no omnibot, no token, no change to its own profile or password. The login a public demo publishes.",
+   "description": "Read-only access to everything a viewer reads, and no write of any kind: no subscriptions, no acknowledging, no omnibot, no token, no change to its own profile. The role of the platform guest, whom guest sign-in signs in.",
    "declared": [
     "*:read"
    ],

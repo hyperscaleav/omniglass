@@ -213,7 +213,12 @@ func (UnimplementedGateway) RefreshOAuthToken(context.Context, OAuthRefresh) (OA
 	return OAuthRefreshRefused, nil
 }
 func (UnimplementedGateway) AnyPerson(context.Context) (bool, error)   { return false, nil }
-func (UnimplementedGateway) ListRoles(context.Context) ([]Role, error) { return nil, nil }
+func (UnimplementedGateway) EnsurePlatformGuest(context.Context) error { return nil }
+func (UnimplementedGateway) PlatformGuest(context.Context) (*User, error) {
+	return nil, ErrGuestUnavailable
+}
+func (UnimplementedGateway) GuestEnabled(context.Context) (bool, error) { return false, nil }
+func (UnimplementedGateway) ListRoles(context.Context) ([]Role, error)  { return nil, nil }
 func (UnimplementedGateway) ListAuditLog(context.Context, AuditFilter) ([]AuditEntry, error) {
 	return nil, nil
 }

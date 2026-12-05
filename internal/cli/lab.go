@@ -29,7 +29,6 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/lab"
 	labscenario "github.com/hyperscaleav/omniglass/internal/lab/scenario"
 	"github.com/hyperscaleav/omniglass/internal/migrate"
-	"github.com/hyperscaleav/omniglass/internal/rbac"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/secret"
 	"github.com/hyperscaleav/omniglass/internal/seed"
@@ -130,7 +129,7 @@ func newLabRunCmd(version, imageDigest string) *cobra.Command {
 	cmd.Flags().StringVar(&keyEnv, "omnibot-key-env", "", "run omnibot on a live model (OpenRouter by default) with the key in this environment variable, e.g. OPENROUTER_API_KEY, handed to the server as its env secret lab-omnibot-key; without it, or the shell's own OMNIGLASS_SETTING__ASSISTANT__ and OMNIGLASS_SECRET__ variables, omnibot plays the recording --omnibot-replay names")
 	cmd.Flags().StringVar(&replay, "omnibot-replay", "", "the recording omnibot plays when no live model is configured, by name ("+strings.Join(lab.OmnibotReplays(), ", ")+"); default: the one written for the lab's world (a scene's own for a lab with a scene: training on the learner's, campus on the university's; corporate-outage for the bare corporate world; default, which calls nothing, for the empty install)")
 	// A public demo (#3226, ruled under #2145): the lab a visitor signs in to.
-	cmd.Flags().BoolVar(&public, "public", false, "a public demo: sign visitors in as the read-only guest (user "+lab.GuestUser+", password "+lab.GuestPassword+", named on the sign-in page), disable every other login, the owner's included, play omnibot's recording whatever model key the shell holds, and start over from the seed (implies --fresh, and --presentation showcase unless --presentation is given)")
+	cmd.Flags().BoolVar(&public, "public", false, "a public demo: turn guest sign-in on, so visitors sign in as the read-only guest from the sign-in page, disable every other login, the owner's included, play omnibot's recording whatever model key the shell holds, and start over from the seed (implies --fresh, and --presentation showcase unless --presentation is given)")
 	cmd.Flags().StringVar(&project, "project", lab.DefaultProject, "the Docker compose project name")
 	_ = cmd.Flags().MarkHidden("project")
 	// For scripts, not learners (the demo pipeline's recorders and the
@@ -731,7 +730,7 @@ func newLabSeedCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&healthHistory, "health-history", false, "with --systems: seed the scenario's health storyline, 30 days of made-up health and the alarms behind it (#2728)")
 	cmd.Flags().StringVar(&replay, "omnibot-replay", lab.DefaultOmnibotReplay, "the omnibot recording to write for the server to play")
 	cmd.Flags().BoolVar(&ssoDemo, "sso", false, "configure single sign-on against the lab's Dex and link its demo person (#2362)")
-	cmd.Flags().BoolVar(&public, "public", false, "a public lab (#3226): on an empty database only, seed the guest login and make every other person's password random and unshown")
+	cmd.Flags().BoolVar(&public, "public", false, "a public lab (#3226): on an empty database only, turn guest sign-in on and make every person's password random and unshown")
 	return cmd
 }
 
@@ -875,30 +874,25 @@ func randomPassword() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-// seedPublicGuest makes a public lab's guest (#3226), a person granted the
-// guest role over the whole fleet with the published password, and leaves it
-// the only login that works: every other person the seed made (the owner,
-// the scene's people, who share a well-known password) gets a random password
-// nobody is shown. Run last, after everything else the seed makes.
+// seedPublicGuest opens a public lab to visitors (#3226): it turns guest
+// sign-in on, so the sign-in page offers Sign in as guest and each visitor
+// gets a read-only session of their own, and leaves that the only way in:
+// every person the seed made (the owner, the scene's people, who share a
+// well-known password) gets a random password nobody is shown. The platform
+// guest has none to change. Run last, after everything else the seed makes.
 func seedPublicGuest(ctx context.Context, gw *storage.PG) error {
-	all := scope.Set{All: true}
-	guestHash, err := auth.HashPassword(lab.GuestPassword)
-	if err != nil {
-		return err
+	if _, err := gw.MergePatchSettingBinding(ctx, "", "platform", "auth", map[string]any{"guest_enabled": true}); err != nil {
+		return fmt.Errorf("lab seed: turn guest sign-in on: %w", err)
 	}
-	u, err := gw.CreatePerson(ctx, "", storage.PersonSpec{Username: lab.GuestUser, Label: "Guest", PasswordHash: guestHash}, all)
-	if err != nil {
-		return fmt.Errorf("lab seed: the public lab's guest: %w", err)
+	if _, err := gw.PlatformGuest(ctx); err != nil {
+		return fmt.Errorf("lab seed: a public lab needs the platform guest: %w", err)
 	}
-	if _, err := gw.CreateGrant(ctx, "", u.ID, storage.GrantSpec{Role: rbac.GuestRole, ScopeKind: "all"}, all); err != nil {
-		return fmt.Errorf("lab seed: the guest's grant: %w", err)
-	}
-	users, err := gw.ListUsers(ctx, all, true)
+	users, err := gw.ListUsers(ctx, scope.Set{All: true}, true)
 	if err != nil {
 		return err
 	}
 	for _, p := range users {
-		if p.Person == nil || p.Person.Username == lab.GuestUser {
+		if p.Person == nil || p.Person.PlatformGuest {
 			continue
 		}
 		pw, err := randomPassword()

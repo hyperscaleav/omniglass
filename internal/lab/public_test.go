@@ -13,9 +13,9 @@ import (
 	"testing"
 )
 
-// A public lab (#3226) tells its seed and its server so: the seed makes the
-// guest the only login that works, and the server names it on the sign-in
-// page. A lab that is not public tells neither.
+// A public lab (#3226) tells its seed so: the seed turns guest sign-in on and
+// leaves it the only way in. The server needs no word of it: the setting is
+// what it reads. A lab that is not public tells the seed nothing.
 func TestPlanPublicTellsTheSeedAndTheServer(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -28,7 +28,7 @@ func TestPlanPublicTellsTheSeedAndTheServer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if slices.Contains(s.Seed.Cmd, "--public") || slices.Contains(s.Server.Cmd, "--public") || s.Public {
+		if slices.Contains(s.Seed.Cmd, "--public") || s.Public {
 			t.Fatalf("%s, not public: seed %v server %v, want neither told", tc.name, s.Seed.Cmd, s.Server.Cmd)
 		}
 		o := tc.o()
@@ -36,7 +36,7 @@ func TestPlanPublicTellsTheSeedAndTheServer(t *testing.T) {
 		if s, err = Plan(o); err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Contains(s.Seed.Cmd, "--public") || !slices.Equal(s.Server.Cmd, []string{"server", "--lab", "--public"}) || !s.Public {
+		if !slices.Contains(s.Seed.Cmd, "--public") || slices.Contains(s.Server.Cmd, "--public") || !s.Public {
 			t.Fatalf("%s, public: seed %v server %v, want both told", tc.name, s.Seed.Cmd, s.Server.Cmd)
 		}
 	}
@@ -93,21 +93,17 @@ func TestPublicServerEnvDropsTheAssistantSettings(t *testing.T) {
 	}
 }
 
-// publicFakeServer answers as a public lab's server does: only the guest
-// login signs in, and the guest may mint no token.
+// publicFakeServer answers as a public lab's server does: guest sign-in starts
+// a session, no password signs in, and the guest may mint no token.
 func publicFakeServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-	mux.HandleFunc("POST /api/v1/auth/login", func(w http.ResponseWriter, r *http.Request) {
-		var in struct{ Username, Password string }
-		_ = json.NewDecoder(r.Body).Decode(&in)
-		if in.Username != GuestUser || in.Password != GuestPassword {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
+	mux.HandleFunc("POST /api/v1/auth/login", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) })
+	mux.HandleFunc("POST /api/v1/auth/guest", func(w http.ResponseWriter, _ *http.Request) {
 		http.SetCookie(w, &http.Cookie{Name: "og-session", Value: "ogs_guest", Path: "/"})
-		w.WriteHeader(http.StatusNoContent)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"token": "ogs_guest"})
 	})
 	mux.HandleFunc("GET /api/v1/outposts/edge-hq/simulation", func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprint(w, `{"connected":true,"devices":[{"component_id":"c-1","status":"running"}]}`)
@@ -121,7 +117,7 @@ func publicFakeServer(t *testing.T) *httptest.Server {
 	return srv
 }
 
-// A public lab proves its guest login signs in, prints it as the lab's login
+// A public lab proves guest sign-in works, prints it as the way in
 // and warns that the whole network can use it, and a script's ready file
 // carries the guest's own session, since the guest may mint no token.
 func TestRunAPublicLabSignsInAsTheGuest(t *testing.T) {
@@ -144,12 +140,12 @@ func TestRunAPublicLabSignsInAsTheGuest(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
-	for _, want := range []string{"LAB_TOKEN='ogs_guest'", "LAB_USER='guest'", "LAB_PASSWORD='guest'"} {
+	for _, want := range []string{"LAB_TOKEN='ogs_guest'", "LAB_USER='guest'", "LAB_PASSWORD=''"} {
 		if !strings.Contains(string(b), want+"\n") {
 			t.Errorf("the ready file lacks %s:\n%s", want, b)
 		}
 	}
-	for _, want := range []string{"the guest login guest / guest works", "Sign in    user guest, password guest (read-only)", "a public lab"} {
+	for _, want := range []string{"guest sign-in works", "Sign in    Sign in as guest, on the sign-in page (read-only)", "a public lab"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("the lab's output lacks %q:\n%s", want, out.String())
 		}

@@ -68,10 +68,12 @@ func signsIn(t *testing.T, gw *storage.PG, user, password string) (bool, []strin
 	return true, roles
 }
 
-// A public lab's seed (#3226) makes the guest login the only one that works:
-// the owner's well-known dev / dev does not sign in, nor does any person the
-// scene seeds with the shared password, and guest / guest signs in as a
-// guest and nothing more. Both seeds do it: a world's and the empty install's.
+// A public lab's seed (#3226) turns guest sign-in on and leaves it the only
+// way in: the owner's well-known dev / dev does not sign in, nor does any
+// person the scene seeds with the shared password, and the platform guest is
+// there to sign in as, guest-only, with no password. Both seeds do it: a
+// world's and the empty install's. A lab that is not public leaves guest
+// sign-in off.
 func TestAPublicLabsSeedLeavesTheGuestTheOnlyLogin(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -110,9 +112,19 @@ func TestAPublicLabsSeedLeavesTheGuestTheOnlyLogin(t *testing.T) {
 					t.Errorf("the scene's %s / dev signs in on a public lab", person)
 				}
 			}
-			ok, roles := signsIn(t, gw, lab.GuestUser, lab.GuestPassword)
-			if !ok || !rbac.GuestOnly(roles) {
-				t.Fatalf("%s / %s signs in %v with roles %v, want a guest and nothing more", lab.GuestUser, lab.GuestPassword, ok, roles)
+			if on, err := gw.GuestEnabled(ctx); err != nil || !on {
+				t.Fatalf("guest sign-in on a public lab: %v %v, want on", on, err)
+			}
+			g, err := gw.PlatformGuest(ctx)
+			if err != nil {
+				t.Fatalf("the platform guest on a public lab: %v", err)
+			}
+			var roles []string
+			for _, gr := range g.Grants {
+				roles = append(roles, gr.Role)
+			}
+			if g.Person.Username != lab.GuestUser || !rbac.GuestOnly(roles) {
+				t.Fatalf("the platform guest is %s with roles %v, want %s, a guest and nothing more", g.Person.Username, roles, lab.GuestUser)
 			}
 			users, err := gw.ListUsers(ctx, scope.Set{All: true}, false)
 			if err != nil {
@@ -124,7 +136,7 @@ func TestAPublicLabsSeedLeavesTheGuestTheOnlyLogin(t *testing.T) {
 					persons++
 				}
 			}
-			if persons < 1+len(tc.scene) {
+			if persons < 2+len(tc.scene) {
 				t.Fatalf("the lab holds %d people, want the owner, the guest and the scene's", persons)
 			}
 		})
@@ -140,6 +152,15 @@ func TestAPublicLabsSeedRefusesADatabaseThatHoldsData(t *testing.T) {
 	t.Setenv("OMNIGLASS_DATA_DIR", t.TempDir())
 	if err := runLabSeed(ctx, io.Discard, lab.OutpostName, lab.LoginUser, lab.LoginPassword, "", true, 0, false, false, false); err != nil {
 		t.Fatal(err)
+	}
+	if gw, _, err := openLabDB(ctx); err != nil {
+		t.Fatal(err)
+	} else {
+		on, err := gw.GuestEnabled(ctx)
+		gw.Close()
+		if err != nil || on {
+			t.Fatalf("guest sign-in on a lab that is not public: %v %v, want off", on, err)
+		}
 	}
 	err := runLabSeed(ctx, io.Discard, lab.OutpostName, lab.LoginUser, lab.LoginPassword, "", true, 0, false, false, true)
 	if err == nil || !strings.Contains(err.Error(), "--fresh") {

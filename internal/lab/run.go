@@ -410,13 +410,13 @@ func (r *Runner) upStages(ctx context.Context, spec Spec, cfg Config, stage *str
 	r.step("server", "answering at "+lab.ConsoleURL)
 
 	user, password := Login(spec)
-	client, err := r.signIn(ctx, lab.BaseURL, user, password)
+	client, err := r.signIn(ctx, lab.BaseURL, spec.Public, user, password)
 	if err != nil {
 		return nil, err
 	}
 	lab.client = client
 	if spec.Public {
-		r.step("sign in", fmt.Sprintf("the guest login %s / %s works (read-only; every other login is disabled)", user, password))
+		r.step("sign in", "guest sign-in works (read-only; every other login is disabled)")
 	} else {
 		r.step("sign in", fmt.Sprintf("the login %s / %s works", user, password))
 	}
@@ -510,23 +510,30 @@ func consoleURLs(published string) (console, base string) {
 }
 
 // Login is the login a lab prints and proves: the well-known owner's, or on a
-// public lab (#3226) the guest's, the only one that works there.
+// public lab (#3226) the guest's, which has no password: guest sign-in is the
+// only way in there.
 func Login(s Spec) (user, password string) {
 	if s.Public {
-		return GuestUser, GuestPassword
+		return GuestUser, ""
 	}
 	return LoginUser, LoginPassword
 }
 
-// signIn signs in with the lab's login, proving it works, and returns a
-// client carrying the session for the readiness reads.
-func (r *Runner) signIn(ctx context.Context, base, user, password string) (*http.Client, error) {
+// signIn signs in with the lab's login, or on a public lab through guest
+// sign-in, proving it works, and returns a client carrying the session for
+// the readiness reads.
+func (r *Runner) signIn(ctx context.Context, base string, guest bool, user, password string) (*http.Client, error) {
 	jar, _ := cookiejar.New(nil)
 	c := &http.Client{Jar: jar, Timeout: 10 * time.Second, Transport: r.HTTP.Transport}
 	var last string
 	err := r.waitFor(ctx, "the login to sign in", func() (bool, error) {
+		path, want := "/api/v1/auth/login", http.StatusNoContent
 		body := strings.NewReader(fmt.Sprintf(`{"username":%q,"password":%q}`, user, password))
-		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/v1/auth/login", body)
+		if guest {
+			path, want = "/api/v1/auth/guest", http.StatusOK
+			body = strings.NewReader("")
+		}
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, base+path, body)
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := c.Do(req)
 		if err != nil {
@@ -535,7 +542,7 @@ func (r *Runner) signIn(ctx context.Context, base, user, password string) (*http
 		}
 		resp.Body.Close()
 		last = resp.Status
-		return resp.StatusCode == http.StatusNoContent, nil
+		return resp.StatusCode == want, nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("%w (last answer: %s)", err, last)
@@ -884,7 +891,7 @@ func (r *Runner) readyBanner(lab *Lab, cfg Config) {
 	r.say("  Console    %s", lab.ConsoleURL)
 	user, password := Login(lab.Spec)
 	if lab.Spec.Public {
-		r.say("  Sign in    user %s, password %s (read-only)", user, password)
+		r.say("  Sign in    Sign in as guest, on the sign-in page (read-only)")
 		r.say("             This is a public lab: every other login, the owner's included, is disabled.")
 	} else {
 		r.say("  Sign in    user %s, password %s", user, password)

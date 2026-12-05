@@ -6,7 +6,7 @@
 # label and description are operator-facing (the Roles view and the
 # grant-builder tooltips).
 roles:
-  # guest is the public demo's visitor (#3226, ruled under #2145): every read
+  # guest is the platform guest's role (#3226): guest sign-in's visitor, every read
   # viewer has and no write of any kind. It is viewer's reads alone: viewer's
   # `*:read` floor and nothing of its two self-service writes
   # (notification:subscribe, assistant:use), and it inherits nothing, so a
@@ -22,7 +22,7 @@ roles:
     description: >-
       Read-only access to everything a viewer reads, and no write of any kind:
       no subscriptions, no acknowledging, no omnibot, no token, no change to its
-      own profile or password. The login a public demo publishes.
+      own profile. The role of the platform guest, whom guest sign-in signs in.
     permissions:
       - "*:read"
   - id: viewer

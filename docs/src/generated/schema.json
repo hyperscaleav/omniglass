@@ -3788,9 +3788,19 @@
       "name": "avatar_updated_at",
       "type": "timestamp with time zone",
       "nullable": true
+     },
+     {
+      "name": "platform_guest",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
      }
     ],
     "uniques": [
+     {
+      "name": "person_platform_guest_one",
+      "definition": "CREATE UNIQUE INDEX person_platform_guest_one ON public.person USING btree (platform_guest) WHERE platform_guest"
+     },
      {
       "name": "person_username_key",
       "definition": "CREATE UNIQUE INDEX person_username_key ON public.person USING btree (username)"

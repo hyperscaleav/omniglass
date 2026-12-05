@@ -1,7 +1,6 @@
 package api_test
 
 import (
-	"bytes"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -17,28 +16,11 @@ import (
 func TestAGuestsWatchesAreCappedPerSession(t *testing.T) {
 	t.Parallel()
 	f := newViewsFixture(t, api.WithViewWatchLimits(1, 0, 0))
-	var u struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(f.c.do(f.ownerTok, http.MethodPost, "/users", map[string]string{"username": "guest", "password": "orange-boat-42x"}, http.StatusCreated), &u); err != nil {
-		t.Fatal(err)
-	}
-	f.c.do(f.ownerTok, http.MethodPost, "/users/"+u.ID+"/grants", map[string]any{"role": "guest", "scope_kind": "all"}, http.StatusCreated)
+	f.c.do(f.ownerTok, http.MethodPatch, "/settings/auth", map[string]any{"guest_enabled": true}, http.StatusOK)
 	session := func() string {
 		t.Helper()
-		b, _ := json.Marshal(map[string]string{"username": "guest", "password": "orange-boat-42x"})
-		resp, err := http.Post(f.base+"/api/v1/auth/login", "application/json", bytes.NewReader(b))
-		if err != nil || resp.StatusCode != http.StatusNoContent {
-			t.Fatalf("sign in: %v %v", err, resp)
-		}
-		defer resp.Body.Close()
-		for _, ck := range resp.Cookies() {
-			if ck.Name == "og-session" {
-				return ck.Value
-			}
-		}
-		t.Fatal("no session cookie")
-		return ""
+		_, tok := guestSignIn(t, f.base)
+		return tok
 	}
 	one, two := session(), session()
 	bindings := []map[string]any{metricBinding(nil)}
@@ -59,26 +41,11 @@ func TestAGuestsWatchesAreCappedPerSession(t *testing.T) {
 func TestAGuestsSessionListHoldsOnlyItsOwnSession(t *testing.T) {
 	t.Parallel()
 	f := newViewsFixture(t)
-	var u struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(f.c.do(f.ownerTok, http.MethodPost, "/users", map[string]string{"username": "guest", "password": "orange-boat-42x"}, http.StatusCreated), &u); err != nil {
-		t.Fatal(err)
-	}
-	f.c.do(f.ownerTok, http.MethodPost, "/users/"+u.ID+"/grants", map[string]any{"role": "guest", "scope_kind": "all"}, http.StatusCreated)
+	f.c.do(f.ownerTok, http.MethodPatch, "/settings/auth", map[string]any{"guest_enabled": true}, http.StatusOK)
 	var sessions []string
 	for range 3 {
-		b, _ := json.Marshal(map[string]string{"username": "guest", "password": "orange-boat-42x"})
-		resp, err := http.Post(f.base+"/api/v1/auth/login", "application/json", bytes.NewReader(b))
-		if err != nil || resp.StatusCode != http.StatusNoContent {
-			t.Fatalf("sign in: %v %v", err, resp)
-		}
-		for _, ck := range resp.Cookies() {
-			if ck.Name == "og-session" {
-				sessions = append(sessions, ck.Value)
-			}
-		}
-		resp.Body.Close()
+		_, tok := guestSignIn(t, f.base)
+		sessions = append(sessions, tok)
 	}
 	var list struct {
 		Sessions []struct {

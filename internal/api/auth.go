@@ -169,9 +169,6 @@ type authenticator struct {
 	secureCookies bool
 	// lab is reported by /auth/status (#1195).
 	lab bool
-	// publicGuest is the guest login /auth/status names on a public lab
-	// (#3226).
-	publicGuest *GuestLogin
 	// presentation is a lab's render mode (#3225); reported only on a lab.
 	presentation string
 	// sso dials the identity provider single sign-on goes through (#2362).
@@ -342,6 +339,14 @@ func (a *authenticator) authn(ctx huma.Context, next func(huma.Context)) {
 	// new self-service route cannot forget it. Not applied while
 	// impersonating: act-as is its real actor's, and view-as is read-only
 	// already.
+	// The platform guest's sessions live only while guest sign-in is on
+	// (#3226): turned off, each ends at its next request.
+	if pr.Person != nil && pr.Person.PlatformGuest {
+		if on, err := a.gw.GuestEnabled(c.Context()); err != nil || !on {
+			_ = huma.WriteErr(a.api, ctx, http.StatusUnauthorized, "guest sign-in is off")
+			return
+		}
+	}
 	if impMode == "" && rbac.GuestOnly(grantRoles(pr)) {
 		op := ctx.Operation()
 		perm, _ := op.Extensions["x-omniglass-permission"].(string)
@@ -709,11 +714,11 @@ func (a *authenticator) clearedCookie() http.Cookie {
 // an owner yet. Public, so the login screen can hide the bootstrap hint.
 type authStatusOutput struct {
 	Body struct {
-		Bootstrapped bool        `json:"bootstrapped"`
-		Lab          bool        `json:"lab" doc:"Whether this server is a lab started by omniglass lab run: disposable data and a well-known login, never a real deployment"`
-		Presentation string      `json:"presentation,omitempty" enum:"lab,showcase" doc:"How a lab's console renders: lab shows the lab banner and the simulator surfaces, showcase hides them. Present only on a lab, never on a real deployment"`
-		SSOProviders []string    `json:"sso_providers" nullable:"false" doc:"The identity providers a person may sign in through, by the name /auth/oidc/start/{provider} takes; empty when single sign-on is not configured"`
-		GuestLogin   *GuestLogin `json:"guest_login,omitempty" doc:"The guest login a public lab publishes (omniglass lab run --public): read-only on every route, its password no secret. Absent on every other server, a lab included"`
+		Bootstrapped bool     `json:"bootstrapped"`
+		Lab          bool     `json:"lab" doc:"Whether this server is a lab started by omniglass lab run: disposable data and a well-known login, never a real deployment"`
+		Presentation string   `json:"presentation,omitempty" enum:"lab,showcase" doc:"How a lab's console renders: lab shows the lab banner and the simulator surfaces, showcase hides them. Present only on a lab, never on a real deployment"`
+		SSOProviders []string `json:"sso_providers" nullable:"false" doc:"The identity providers a person may sign in through, by the name /auth/oidc/start/{provider} takes; empty when single sign-on is not configured"`
+		GuestEnabled bool     `json:"guest_enabled" doc:"Whether guest sign-in is on (the auth setting guest_enabled): the sign-in page offers Sign in as guest, which POST /auth/guest answers with a read-only session"`
 	}
 }
 
@@ -731,7 +736,11 @@ func (a *authenticator) statusHandler(ctx context.Context, _ *struct{}) (*authSt
 			out.Body.Presentation = "lab"
 		}
 	}
-	out.Body.GuestLogin = a.publicGuest
+	guest, err := a.gw.GuestEnabled(ctx)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("status")
+	}
+	out.Body.GuestEnabled = guest
 	providers, err := a.gw.SSOProviders(ctx)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("status")
@@ -805,6 +814,55 @@ func (a *authenticator) loginHandler(ctx context.Context, in *loginInput) (*sess
 		return nil, huma.Error500InternalServerError("login failed")
 	}
 	return &sessionOutput{SetCookie: a.sessionCookie(token)}, nil
+}
+
+// guestSignInOutput sets the guest's new session cookie and carries the same
+// token for a client with no cookie jar.
+type guestSignInOutput struct {
+	SetCookie http.Cookie `header:"Set-Cookie"`
+	Body      struct {
+		Token     string    `json:"token" doc:"The guest session's bearer token, the same the cookie carries: send it as Authorization: Bearer on a client with no cookie jar"`
+		ExpiresAt time.Time `json:"expires_at" doc:"When the session ends"`
+	}
+}
+
+// guestSignInHandler starts a session of its own for the platform guest
+// (#3226): only while guest sign-in is on, and only for a guest-only person,
+// so it never hands a visitor more than reads. Off, or with no guest, it is
+// the same 404 either way.
+func (a *authenticator) guestSignInHandler(ctx context.Context, _ *struct{}) (*guestSignInOutput, error) {
+	on, err := a.gw.GuestEnabled(ctx)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("guest sign-in failed")
+	}
+	if !on {
+		return nil, huma.Error404NotFound("guest sign-in is off")
+	}
+	g, err := a.gw.PlatformGuest(ctx)
+	if errors.Is(err, storage.ErrGuestUnavailable) {
+		return nil, huma.Error404NotFound("guest sign-in is off")
+	}
+	if err != nil {
+		return nil, huma.Error500InternalServerError("guest sign-in failed")
+	}
+	token, hash, prefix, err := auth.NewBearerToken()
+	if err != nil {
+		return nil, huma.Error500InternalServerError("guest sign-in failed")
+	}
+	expiresAt := time.Now().Add(sessionCookieLifetime)
+	ua, ip := clientMetaFrom(ctx)
+	if _, err := a.gw.IssueBearerCredential(ctx, storage.BearerIssue{
+		Username: g.Person.Username, SecretHash: hash, Prefix: prefix, Purpose: "session",
+		ExpiresAt: &expiresAt, UserAgent: ua, ClientIP: ip,
+	}); err != nil {
+		return nil, huma.Error500InternalServerError("guest sign-in failed")
+	}
+	if err := a.gw.WriteAuthEvent(ctx, g.ID, "login"); err != nil {
+		return nil, huma.Error500InternalServerError("guest sign-in failed")
+	}
+	out := &guestSignInOutput{SetCookie: a.sessionCookie(token)}
+	out.Body.Token, out.Body.ExpiresAt = token, expiresAt
+	return out, nil
 }
 
 // logoutInput reads the session cookie so the token can be revoked.

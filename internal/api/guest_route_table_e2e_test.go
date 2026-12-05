@@ -18,6 +18,7 @@ import (
 // publicOps are the routes that run no authentication at all, so no
 // user, the guest included, is refused or admitted by its grants there.
 // Each is in the ungated allow-list (asserted below), where its reason lives.
+// The list is pinned: a new public route fails the test until it is added.
 var publicOps = map[string]bool{
 	"POST /auth/login":       true,
 	"POST /auth/logout":      true,
@@ -27,6 +28,9 @@ var publicOps = map[string]bool{
 	"GET /webhooks/{token}":  true,
 	"HEAD /webhooks/{token}": true,
 	"POST /webhooks/{token}": true,
+	// Guest sign-in (#3226): the one public POST beside login that starts a
+	// session, and only for the read-only platform guest, while it is on.
+	"POST /auth/guest": true,
 }
 
 // readPosts are the POSTs a guest may make: each one a read whose query
@@ -137,11 +141,27 @@ func TestGuestReadsWhatAViewerReadsAndWritesNothing(t *testing.T) {
 		return ""
 	}
 	viewer := person("vera", "viewer")
-	guest := person("visitor", "guest")
+	// The guest signs in as a visitor does: guest sign-in, turned on.
+	c.do(owner, http.MethodPatch, "/settings/auth", map[string]any{"guest_enabled": true}, http.StatusOK)
+	_, guest := guestSignIn(t, srv.URL)
 
 	ops := operations(t, gw)
 	sort.Slice(ops, func(i, j int) bool { return ops[i].path+ops[i].method < ops[j].path+ops[j].method })
 	var reads, refusedReads, selfReads, writes int
+	// Every route that runs no authentication is one listed here, and every
+	// listed one is in the spec: a new public route is a security decision.
+	inSpec := map[string]bool{}
+	for _, op := range ops {
+		inSpec[op.method+" "+op.path] = true
+		if code := statusOf(t, srv.URL, "", op.method, strings.NewReplacer("{", "", "}", "").Replace(op.path), map[string]any{}); code != http.StatusUnauthorized && !publicOps[op.method+" "+op.path] && !ungated[op.method+" "+op.path] {
+			t.Errorf("%s answers %d with no credential: a public route not listed in publicOps", op.method+" "+op.path, code)
+		}
+	}
+	for k := range publicOps {
+		if !inSpec[k] {
+			t.Errorf("%s is listed public but is not in the spec", k)
+		}
+	}
 	for _, op := range ops {
 		key := op.method + " " + op.path
 		if publicOps[key] {
