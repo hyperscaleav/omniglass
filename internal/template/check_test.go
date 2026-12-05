@@ -29,8 +29,8 @@ func seeded(t *testing.T) storage.Gateway {
 }
 
 // TestShippedTemplatesDryRunClean is the build's guard on the catalog: every
-// shipped template names only rows the seeded catalogs hold, the boot seed's
-// and the lab catalog's (ADR-3250), so a release
+// shipped template names only rows the boot seed alone holds, since every
+// install offers it (the lab's templates are dry-run on a lab, ADR-3250), so a release
 // that withdraws a product, a type, a driver input or a property a template
 // still names fails here rather than in an operator's fork.
 func TestShippedTemplatesDryRunClean(t *testing.T) {

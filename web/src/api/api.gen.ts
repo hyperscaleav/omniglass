@@ -3020,7 +3020,7 @@ export type CreateComponentFromTemplateInputBody = {
   /** The outpost the endpoint is placed on; needed when inputs carry an address */
   outpost?: string;
   /**
-     * The component template, by name
+     * The component template, by name (a lab offers its own, ADR-3250)
      * @minLength 1
      */
   template: string;
@@ -3449,7 +3449,7 @@ export type CreateLocationsFromTemplateInputBody = {
   /** The location the subtree sits under, by name or dotted path; omitted makes it a new top */
   parent?: string;
   /**
-     * The location template, by name
+     * The location template, by name (a lab offers its own, ADR-3250)
      * @minLength 1
      */
   template: string;
@@ -4004,7 +4004,7 @@ export type CreateSystemFromTemplateInputBody = {
   /** A standard of your own to build to, by name; omitted takes the template's, created from its template in the same write when you hold none of that name */
   standard?: string;
   /**
-     * The system template, by name
+     * The system template, by name (a lab offers its own, ADR-3250)
      * @minLength 1
      */
   template: string;

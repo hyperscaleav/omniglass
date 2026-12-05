@@ -620,4 +620,4 @@ Creates one component from a component template at a location: its product and t
 | `location` | string | no | The location the component sits in, by name or dotted path |
 | `name` | string | no | The component's name; minted as an unnamed create mints it when empty |
 | `outpost` | string | no | The outpost the endpoint is placed on; needed when inputs carry an address |
-| `template` | string | yes | The component template, by name |
+| `template` | string | yes | The component template, by name (a lab offers its own, ADR-3250) |

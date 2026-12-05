@@ -61,8 +61,8 @@ each accepting its slots by component type:
 
 <SeededSet kind="templates" of="standard_template" />
 
-A lab adds the sized variants that pin one of its fictional displays and the training room, each
-hanging off a shipped parent; only a lab offers them
+A lab adds the sized variants that pin one of its fictional displays, each hanging off a shipped
+parent, and a standalone training room that pins one; only a lab offers them
 ([ADR-3250](/developer/architecture/decisions/adr-3250/)):
 
 <SeededSet kind="lab_templates" of="standard_template" />
@@ -82,8 +82,8 @@ omniglass standard createFromTemplate --template meeting-room --name hq-meeting 
 
 - **The name is the template's** unless you give one, and a taken name is refused (409), so the same
   template makes two standards only under two names. Each is independent of the other.
-- **A variant needs its parent first.** `mr55` hangs off `meeting-room`: create a standard from
-  `meeting-room` first (or name the standard it should hang off with `--parent`), or the create is
+- **A variant needs its parent first.** `small-classroom` hangs off `classroom`: create a standard from
+  `classroom` first (or name the standard it should hang off with `--parent`), or the create is
   refused (422) naming the template to create from first. Chains are not created in one call.
 - **Nothing points back at the template.** The standard is audited once as a create, its
   `from_template` naming the template it came from,
