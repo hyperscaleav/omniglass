@@ -176,12 +176,14 @@ type oauthEndpoints struct {
 	// mp is the allow list metadata document fetches run under, never the
 	// install's: see options.metadataPolicy.
 	mp egress.Policy
+	// limits bound anonymous registration (#3235).
+	limits *registerLimits
 }
 
 // mountOAuth puts the metadata, registration, authorization and token
 // endpoints on the root router.
 func mountOAuth(r chi.Router, gw storage.Gateway, trust clientaddr.Trust, eo egress.Options, mp egress.Policy) {
-	e := &oauthEndpoints{gw: gw, trust: trust, eo: eo, mp: mp}
+	e := &oauthEndpoints{gw: gw, trust: trust, eo: eo, mp: mp, limits: newRegisterLimits()}
 	r.Get("/.well-known/oauth-protected-resource", cors(e.resourceMetadata))
 	r.Get("/.well-known/oauth-protected-resource/mcp", cors(e.resourceMetadata))
 	r.Get("/.well-known/oauth-authorization-server", cors(e.serverMetadata))
@@ -283,8 +285,15 @@ func (m clientMetadata) check() (string, string) {
 }
 
 // register is dynamic client registration (RFC 7591). Every client is public
-// (no secret): it proves itself at the exchange with its PKCE verifier.
+// (no secret): it proves itself at the exchange with its PKCE verifier. It is
+// open, so it is rate limited per client address and in total (#3235): past
+// either, a 429 with Retry-After, before the body is read.
 func (e *oauthEndpoints) register(w http.ResponseWriter, r *http.Request) {
+	if ok, wait := e.limits.admit(clientIP(r, e.trust), time.Now()); !ok {
+		w.Header().Set("Retry-After", retryAfter(wait))
+		oauthError(w, http.StatusTooManyRequests, "temporarily_unavailable", "too many registrations; retry after the Retry-After seconds")
+		return
+	}
 	var in clientMetadata
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil {
 		oauthError(w, http.StatusBadRequest, "invalid_client_metadata", "the body is not a JSON client registration")

@@ -34,7 +34,9 @@ replaces its token rather than adding one.
 
 The token shows in your profile's API tokens as `OAuth: <client name>`; revoking it there refuses
 the client's next call and ends its refreshes, and everything it did is in the audit log under its
-name. A client left unused for 30 days signs you in again.
+name. A client left unused for 30 days signs you in again. A client that registers but is never
+approved is removed after a day, so a Connect page left unanswered that long means starting the
+sign-in again from the client.
 
 ## Give the agent a token of its own
 
