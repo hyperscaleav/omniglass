@@ -101,13 +101,29 @@ func (c ClusterConfig) routeURLs() ([]*url.URL, error) {
 		}
 		u, err := url.Parse(r)
 		if err != nil || u.Host == "" {
-			return nil, fmt.Errorf("bus route %q: not a host:port or nats-route:// URL", r)
+			return nil, fmt.Errorf("bus route %q: not a host:port or nats-route:// URL", routeWithoutUserinfo(r))
+		}
+		if u.Port() == "" {
+			return nil, fmt.Errorf("bus route %q: needs a port (host:port); nats-server has no default route port", u.Host)
 		}
 		u.Scheme = "nats-route"
 		u.User = url.UserPassword(routeUser, c.Secret)
 		out = append(out, u)
 	}
 	return out, nil
+}
+
+// routeWithoutUserinfo drops any user:password@ from a route an operator
+// typed, so an error never echoes a credential.
+func routeWithoutUserinfo(r string) string {
+	scheme := ""
+	if i := strings.Index(r, "://"); i >= 0 {
+		scheme, r = r[:i+3], r[i+3:]
+	}
+	if i := strings.LastIndex(r, "@"); i >= 0 {
+		r = r[i+1:]
+	}
+	return scheme + r
 }
 
 // NoClientAdvertise, as Config.ClientAdvertise, stops the node gossiping any

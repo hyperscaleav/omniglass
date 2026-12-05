@@ -27,6 +27,8 @@ func TestClusterConfigValidate(t *testing.T) {
 		{name: "clustered without routes", cfg: ClusterConfig{Port: 6222, Secret: "s"}, node: "bus-0", replicas: 3, wantErr: "routes"},
 		{name: "even replicas", cfg: ok, node: "bus-0", replicas: 2, wantErr: "1, 3 or 5"},
 		{name: "too many replicas", cfg: ok, node: "bus-0", replicas: 7, wantErr: "1, 3 or 5"},
+		{name: "a route with no port", cfg: ClusterConfig{Port: 6222, Secret: "s", Routes: []string{"omniglass-headless"}}, node: "bus-0", replicas: 3, wantErr: `"omniglass-headless"`},
+		{name: "a route with no port never prints its credentials", cfg: ClusterConfig{Port: 6222, Secret: "s", Routes: []string{"nats-route://u:hunter2@seed"}}, node: "bus-0", replicas: 3, wantErr: `"seed"`},
 		{name: "a route that is not a URL", cfg: ClusterConfig{Port: 6222, Secret: "s", Routes: []string{"::bad"}}, node: "bus-0", replicas: 3, wantErr: "route"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -39,6 +41,9 @@ func TestClusterConfigValidate(t *testing.T) {
 			}
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("validate: %v, want an error naming %q", err, tc.wantErr)
+			}
+			if strings.Contains(err.Error(), "hunter2") {
+				t.Fatalf("validate leaked a route credential: %v", err)
 			}
 		})
 	}
