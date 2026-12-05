@@ -224,6 +224,15 @@ func TestLoadRefuses(t *testing.T) {
     name: x
     label: X
     component: { product: p, attach: { inputs: { host: 10.0.0.1 } } }`, `sets "host"`},
+		{"fill written with no value", stdOK + `
+  - kind: system_template
+    name: s
+    label: S
+    system:
+      standard: base
+      slots:
+        display:
+        bar: { product: p }`, `slot "display" has no fill`},
 		{"fill names both", stdOK + `
   - kind: system_template
     name: s

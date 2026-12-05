@@ -10,16 +10,16 @@ refs: [3284, 3250, 827]
 - **Decision:** (#3284) A system template may leave a slot empty.
   1. **An empty slot is declared, never left out.** A fill of `{}` (no component template, no
      product) is an empty slot. The loader still refuses a template that leaves an unconditional slot
-     out, or answers a choice in part, so a forgotten slot is caught as before; `{}` says the author
-     meant it.
+     out, or answers a choice in part, so a forgotten slot is caught as before, and refuses a slot
+     written with no value (`video-bar:`); `{}` says the author meant it.
   2. **It lands with no component, and reads short.** Creating from the template builds the system to
      its standard (created from its template when the fleet lacks it) and assigns nothing to the empty
      slot. Nothing special marks it: the slots read reports it understaffed by its quorum, and health
      reads it as any system missing gear. Attaching to an empty slot in the request is refused, as
      attaching to any slot the template does not fill is.
-  3. **A slot the template fills must still be filled.** A filled slot the plan cannot staff, its
-     product of a type the slot refuses or its alternate not the one the plan takes, refuses the whole
-     create, naming the slot, as before.
+  3. **A slot the template fills must still be filled.** A filled slot the plan cannot staff refuses
+     the whole create, naming the slot and why: its product of a type the slot refuses, or its
+     alternate not the one the plan takes.
   4. **What every install offers.** The shipped catalog gains the **Simple Meeting Room** standard (a
      display and a video bar, by component type, no pins) and the **Meeting Room** system template built
      to it, both slots empty. The lab's `mr55-system` and `ds55-system` retire; its `meeting-floor`

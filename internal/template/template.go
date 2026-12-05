@@ -212,8 +212,30 @@ type System struct {
 	Standard   string `yaml:"standard" json:"standard"`
 	SystemType string `yaml:"system_type,omitempty" json:"system_type,omitempty"`
 	// Slots fills each slot, by slot name.
-	Slots      map[string]SlotFill `yaml:"slots" json:"slots"`
-	Properties Values              `yaml:"properties,omitempty" json:"properties,omitempty"`
+	Slots      SlotFills `yaml:"slots" json:"slots"`
+	Properties Values    `yaml:"properties,omitempty" json:"properties,omitempty"`
+}
+
+// SlotFills is a system template's fill per slot, by slot name.
+type SlotFills map[string]SlotFill
+
+// UnmarshalYAML reads the fills, refusing a slot written with no value
+// (`video-bar:`): an empty slot is declared `{}`, so a fill left half
+// written is caught rather than read as meant empty (#3284).
+func (s *SlotFills) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind == yaml.MappingNode {
+		for i := 1; i < len(n.Content); i += 2 {
+			if v := n.Content[i]; v.Kind == yaml.ScalarNode && v.ShortTag() == "!!null" {
+				return fmt.Errorf("slot %q has no fill: name a component template or a product, or write {} to leave it empty", n.Content[i-1].Value)
+			}
+		}
+	}
+	var raw map[string]SlotFill
+	if err := decodeStrict(n, &raw); err != nil {
+		return err
+	}
+	*s = raw
+	return nil
 }
 
 // SlotFill names what fills a slot: a component template or a bare product,

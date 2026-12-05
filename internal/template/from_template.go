@@ -255,8 +255,17 @@ func plannedSystem(ctx context.Context, gw storage.Gateway, c *Catalog, t *Templ
 	var short []string
 	for _, slot := range sortedKeys(fills) {
 		f, ok := planned[slot]
+		if !ok {
+			// Its alternate was not taken: the planner takes another when none
+			// of the template's own staffs, so say why this one did not.
+			alone, err := planAlone(ctx, gw, slots, slot, fills)
+			if err != nil {
+				return storage.PlannedSystem{}, out, err
+			}
+			f = alone
+		}
 		switch {
-		case !ok:
+		case f.Count > 0 && !ok:
 			short = append(short, fmt.Sprintf("%s (the plan takes another alternate of its choice)", slot))
 		case f.Count == 0:
 			short = append(short, fmt.Sprintf("%s (%s)", slot, f.Reason))
@@ -337,6 +346,22 @@ func planFills(ctx context.Context, gw storage.Gateway, slots []systemplan.Slot,
 		},
 		Noun: "template",
 	}), nil
+}
+
+// planAlone plans one slot outside its choice, so a refusal names why the
+// product the template fills it with does not fit.
+func planAlone(ctx context.Context, gw storage.Gateway, slots []systemplan.Slot, name string, fills map[string]string) (systemplan.SlotFill, error) {
+	for _, r := range slots {
+		if r.Name == name {
+			r.Alternate = ""
+			p, err := planFills(ctx, gw, []systemplan.Slot{r}, map[string]string{name: fills[name]})
+			if err != nil || len(p.Slots) == 0 {
+				return systemplan.SlotFill{Slot: name}, err
+			}
+			return p.Slots[0], nil
+		}
+	}
+	return systemplan.SlotFill{Slot: name}, nil
 }
 
 // LocationRequest is POST /locations:createFromTemplate's input.

@@ -172,6 +172,28 @@ func TestPlanSystemLeavesADeclaredEmptySlotEmpty(t *testing.T) {
 		Attach: map[string][]template.Inputs{"main-display": {{"host": "10.0.0.1"}}}}); !errors.Is(err, template.ErrInvalid) {
 		t.Fatalf("an attach to the empty slot: %v, want an ErrInvalid", err)
 	}
+	// On a choice, a fill of the wrong type is refused for its type, not
+	// for the planner having taken the other alternate (which sorts first).
+	choice, err := template.Load(map[string][]byte{"c.yaml": []byte(`templates:
+  - kind: standard_template
+    name: either-room
+    label: Either room
+    standard:
+      choices: [{ name: c, label: C, alternates: [{ name: b, label: B }, { name: a, label: A }] }]
+      slots:
+        - { name: x, label: X, accepted_types: [display], choice: c, alternate: a }
+        - { name: y, label: Y, accepted_types: [display], choice: c, alternate: b }
+  - kind: system_template
+    name: either-wrong
+    label: Either, wrong
+    system: { standard: either-room, slots: { y: { product: kestrel-vroom } } }
+`)})
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if _, err := template.PlanSystem(ctx, gw, choice, template.SystemRequest{Template: "either-wrong"}); !errors.Is(err, template.ErrInvalid) || !strings.Contains(err.Error(), "y (no template product is a display") {
+		t.Fatalf("a wrong fill on a choice: %v, want the slot refused for its type", err)
+	}
 	_, err = template.PlanSystem(ctx, gw, cat, template.SystemRequest{Template: "test-room-wrong"})
 	if !errors.Is(err, template.ErrInvalid) || !strings.Contains(err.Error(), "video-bar (") || strings.Contains(err.Error(), "main-display") {
 		t.Fatalf("a fill of the wrong type beside an empty slot: %v, want an ErrInvalid naming the filled slot alone", err)
