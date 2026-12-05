@@ -158,8 +158,7 @@
   {
    "key": "OMNIGLASS_INGEST_PARTITIONS",
    "scope": "server",
-   "doc": "the ingest lane count is now the ingest.partitions platform setting, one value stored in Postgres for the whole deployment; this variable only seeds it, read by the first server to boot against an empty setting and ignored once a value is stored, and warns on every boot it is set; 1 to 64, and a value outside that range fails the boot",
-   "deprecated": "OMNIGLASS_SETTING__INGEST__PARTITIONS"
+   "doc": "deprecated: the ingest lane count is now the ingest.partitions platform setting, one value stored in Postgres for the whole deployment; change it through the settings API or console, where the stored value outranks every per-process layer; this variable only seeds it, read by the first server to boot against an empty setting and ignored once a value is stored, and warns on every boot it is set; 1 to 64, and a value outside that range fails the boot"
   },
   {
    "key": "OMNIGLASS_SERVER",

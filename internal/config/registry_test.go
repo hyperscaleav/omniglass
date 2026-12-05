@@ -51,9 +51,6 @@ func TestDeprecatedNamesPointAtTheirReplacement(t *testing.T) {
 			continue
 		}
 		r, ok := byKey[v.Deprecated]
-		if !ok && underFamily(v.Deprecated) {
-			continue // a setting's generated OMNIGLASS_SETTING__ variable
-		}
 		if !ok {
 			t.Errorf("%s is deprecated in favor of %s, which the registry does not declare", v.Key, v.Deprecated)
 			continue
@@ -103,14 +100,3 @@ func TestGetReadsRegistered(t *testing.T) {
 
 // dockerCLIVars are the docker CLI's variables the lab's daemon resolver reads.
 var dockerCLIVars = map[string]bool{"DOCKER_HOST": true, "DOCKER_CONTEXT": true, "DOCKER_CONFIG": true}
-
-// underFamily reports whether name is a variable under a declared prefix
-// family, whose rows are generated rather than listed in the Registry.
-func underFamily(name string) bool {
-	for _, f := range Families {
-		if f.Prefix != "" && strings.HasPrefix(name, f.Prefix) {
-			return true
-		}
-	}
-	return false
-}
