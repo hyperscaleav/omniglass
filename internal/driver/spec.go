@@ -72,6 +72,10 @@ type Spec struct {
 	// Ladder is the reachability ladder (ADR-0158); absent, the transport
 	// registry's defaults.
 	Ladder *Ladder `json:"ladder,omitempty"`
+	// Stars are the keys worth seeing at a glance (#3069), in display order:
+	// each a whole key, spelled as the spec's emits spell it, on the metric or
+	// property lane. Consoles read them through ResolveStars.
+	Stars []string `json:"stars,omitempty"`
 }
 
 // The unmatched-line policies.
@@ -1116,6 +1120,9 @@ func (s *Spec) Validate(cat Catalog) error {
 				}
 			}
 		}
+	}
+	if err := s.validateStars(cat); err != nil {
+		return err
 	}
 	if err := s.validateSNMPCommunity(); err != nil {
 		return err

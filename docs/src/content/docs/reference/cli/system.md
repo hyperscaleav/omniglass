@@ -264,6 +264,25 @@ Example:
 omniglass system get <name>
 ```
 
+### `omniglass system glance`
+
+Read a system's values worth seeing first, and each member's
+
+```
+omniglass system glance <name>
+```
+
+The system's At a glance: its own starred values (a value a conduit's driver stars and fanned out to the system, a room's call state say) and, for each member the caller's component:read admits, that member's, each as the component glance view answers it. A member holding no starred value is left out. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+
+Arguments:
+  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass system glance <name>
+```
+
 ### `omniglass system health`
 
 Commands for the health resource

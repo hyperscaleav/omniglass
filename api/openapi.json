@@ -3242,6 +3242,71 @@
         ],
         "type": "object"
       },
+      "ComponentGlanceBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/ComponentGlanceBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "component": {
+            "type": "string"
+          },
+          "instances": {
+            "description": "A component's instance rows for the starred keys read from a table or declared with static instances, as its instances read answers them; empty on a system",
+            "items": {
+              "$ref": "#/components/schemas/KeyInstancesBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "keys": {
+            "description": "The starred keys the owner holds: ordered by the producing driver's name, then its star order, each key once",
+            "items": {
+              "$ref": "#/components/schemas/GlanceKeyBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "metrics": {
+            "description": "The owner's metric rows for the starred keys, as its metrics read answers them",
+            "items": {
+              "$ref": "#/components/schemas/EffectiveMetricBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "properties": {
+            "description": "The owner's property rows for the starred keys, as its properties read answers them",
+            "items": {
+              "$ref": "#/components/schemas/EffectivePropertyBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "component",
+          "keys",
+          "properties",
+          "metrics",
+          "instances"
+        ],
+        "type": "object"
+      },
       "ComponentMetricsOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -6530,6 +6595,16 @@
           "spec": {
             "description": "The declarative spec body (#813): transports, inputs, poll functions, listeners, command bindings. Absent on a stub that cannot be attached yet"
           },
+          "stars": {
+            "description": "The keys the driver stars, worth seeing at a glance (#3069), in the spec's declared order, each resolved along the search path. Derived from the spec on read; empty when it stars nothing",
+            "items": {
+              "$ref": "#/components/schemas/DriverStarBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "version": {
             "type": "string"
           }
@@ -6539,7 +6614,35 @@
           "name",
           "label",
           "namespace",
-          "official"
+          "official",
+          "stars"
+        ],
+        "type": "object"
+      },
+      "DriverStarBody": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "description": "The key, spelled as the spec's emits spell it; a star covers every instance",
+            "type": "string"
+          },
+          "lane": {
+            "description": "The lane the key resolves to",
+            "enum": [
+              "metric",
+              "property"
+            ],
+            "type": "string"
+          },
+          "namespace": {
+            "description": "The namespace of the catalog row the key resolves to: local shadows builtin",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "lane",
+          "namespace"
         ],
         "type": "object"
       },
@@ -8236,6 +8339,96 @@
         },
         "required": [
           "current"
+        ],
+        "type": "object"
+      },
+      "GlanceKeyBody": {
+        "additionalProperties": false,
+        "properties": {
+          "every_seconds": {
+            "description": "How often the producing driver polls the key, in seconds (its fastest poll that emits it); 0 when no scheduled poll does. A value is read as stale against it",
+            "format": "int64",
+            "type": "integer"
+          },
+          "key": {
+            "description": "The starred key",
+            "type": "string"
+          },
+          "lane": {
+            "description": "The lane the key's rows are on",
+            "enum": [
+              "metric",
+              "property"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "lane",
+          "every_seconds"
+        ],
+        "type": "object"
+      },
+      "GlanceMemberBody": {
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "description": "The member's name",
+            "type": "string"
+          },
+          "id": {
+            "description": "The member's uuid",
+            "type": "string"
+          },
+          "instances": {
+            "description": "A component's instance rows for the starred keys read from a table or declared with static instances, as its instances read answers them; empty on a system",
+            "items": {
+              "$ref": "#/components/schemas/KeyInstancesBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "keys": {
+            "description": "The starred keys the owner holds: ordered by the producing driver's name, then its star order, each key once",
+            "items": {
+              "$ref": "#/components/schemas/GlanceKeyBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "metrics": {
+            "description": "The owner's metric rows for the starred keys, as its metrics read answers them",
+            "items": {
+              "$ref": "#/components/schemas/EffectiveMetricBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "properties": {
+            "description": "The owner's property rows for the starred keys, as its properties read answers them",
+            "items": {
+              "$ref": "#/components/schemas/EffectivePropertyBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "component",
+          "id",
+          "keys",
+          "properties",
+          "metrics",
+          "instances"
         ],
         "type": "object"
       },
@@ -19735,6 +19928,82 @@
         "required": [
           "system",
           "events"
+        ],
+        "type": "object"
+      },
+      "SystemGlanceBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/SystemGlanceBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "instances": {
+            "description": "A component's instance rows for the starred keys read from a table or declared with static instances, as its instances read answers them; empty on a system",
+            "items": {
+              "$ref": "#/components/schemas/KeyInstancesBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "keys": {
+            "description": "The starred keys the owner holds: ordered by the producing driver's name, then its star order, each key once",
+            "items": {
+              "$ref": "#/components/schemas/GlanceKeyBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "members": {
+            "description": "Each member the caller's component:read admits that holds a starred value, by name; a member with none is left out",
+            "items": {
+              "$ref": "#/components/schemas/GlanceMemberBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "metrics": {
+            "description": "The owner's metric rows for the starred keys, as its metrics read answers them",
+            "items": {
+              "$ref": "#/components/schemas/EffectiveMetricBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "properties": {
+            "description": "The owner's property rows for the starred keys, as its properties read answers them",
+            "items": {
+              "$ref": "#/components/schemas/EffectivePropertyBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "system": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "system",
+          "members",
+          "keys",
+          "properties",
+          "metrics",
+          "instances"
         ],
         "type": "object"
       },
@@ -43948,6 +44217,48 @@
         "x-omniglass-permission": "vendor:rename"
       }
     },
+    "/views/components/{name}/glance": {
+      "get": {
+        "description": "The component's At a glance: every key some value of which the driver that produced it stars (its own endpoints' drivers, and a conduit's driver for a value it fanned out here), ordered by that driver's name then its star order, with the component's property, metric and instance rows for those keys exactly as its properties, metrics and instances reads answer them. Starring is worked out from each value's stored provenance, so the caller needs no driver:read. Gated by component:read; an out-of-scope component is a non-disclosing 404.",
+        "operationId": "get-component-glance-view",
+        "parameters": [
+          {
+            "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComponentGlanceBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read a component's values worth seeing first",
+        "x-omniglass-permission": "component:read"
+      }
+    },
     "/views/fleet": {
       "get": {
         "description": "Returns every in-scope location (flat, with parent and health), every in-scope system (with location and health), and one dot per component in each system. A dot carries the component id, its health, and the primary/shared flags, not a full component row. The open_alarms count is the alarms open on the components the caller may read. Each tier is scoped on its own read permission: a caller who can read locations but not components gets locations with empty systems, and a caller with no scope gets an empty result, not an error. Gated by location:read.",
@@ -44036,6 +44347,48 @@
         },
         "summary": "Read what each simulator saw against what the platform collected",
         "x-omniglass-permission": "simulation:read"
+      }
+    },
+    "/views/systems/{name}/glance": {
+      "get": {
+        "description": "The system's At a glance: its own starred values (a value a conduit's driver stars and fanned out to the system, a room's call state say) and, for each member the caller's component:read admits, that member's, each as the component glance view answers it. A member holding no starred value is left out. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+        "operationId": "get-system-glance-view",
+        "parameters": [
+          {
+            "description": "The system's name, or a dotted address (e.g. boi.17c.$sys.av)",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The system's name, or a dotted address (e.g. boi.17c.$sys.av)",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemGlanceBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read a system's values worth seeing first, and each member's",
+        "x-omniglass-permission": "system:read"
       }
     },
     "/views:run": {

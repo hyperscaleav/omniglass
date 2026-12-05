@@ -15,6 +15,7 @@ drivers:
     spec:
       version: 1
       transport: snmp
+      stars: [uptime]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "161" }
@@ -40,6 +41,7 @@ drivers:
       # of the Lyra enterprise arc (1.3.6.1.4.1.55530.1): mute and the input
       # level. Identity sits at .5, sysDescr and sysUpTime are MIB-II's.
       transport: snmp
+      stars: [mute, audio-level]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "161" }
@@ -69,6 +71,7 @@ drivers:
       # and the transmitter's battery from the wireless branch (.55530.2). The
       # Arc has no battery, so it has a driver of its own.
       transport: snmp
+      stars: [mute, audio-level, battery-charge]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "161" }
@@ -103,6 +106,7 @@ drivers:
       # face this driver does not speak. snmp-generic reads only the MIB-II
       # scalars, so it cannot reach either signal.
       transport: snmp
+      stars: [video-input, signal-state]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "161" }
@@ -134,6 +138,7 @@ drivers:
       # and sysUpTime are MIB-II's. An extender has no route, so it has a
       # driver of its own beside the switcher's.
       transport: snmp
+      stars: [link-state, signal-state]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "161" }
@@ -171,6 +176,7 @@ drivers:
       # the shutter and the input are set over the projector's web admin, a
       # control face this driver does not speak.
       transport: snmp
+      stars: [power-state, video-input, shutter-state, light-source-hours]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "161" }
@@ -212,6 +218,7 @@ drivers:
       # and the input are set over the display's web admin, which boreal-edge-web
       # speaks; this driver reads and never writes.
       transport: snmp
+      stars: [power-state, video-input]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "161" }
@@ -245,6 +252,7 @@ drivers:
       # sysUpTime are MIB-II's. Standby and the protect reset are the
       # amplifier's HTTP API, a control face this driver does not speak.
       transport: snmp
+      stars: [power-state, protect-state, temperature]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "161" }
@@ -280,6 +288,7 @@ drivers:
       # driver does not speak; the per-channel strips are a fuller class set
       # (#1360), each strip an instance of its key (`name[instance]`).
       transport: snmp
+      stars: [mute, audio-level, active-channel-count]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "161" }
@@ -346,6 +355,7 @@ drivers:
       # outlet the agent stops serving goes missing after the next complete
       # walk, and one it gains is collected with no driver edit.
       transport: snmp
+      stars: [outlet-state, current, voltage]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "161" }
@@ -410,6 +420,7 @@ drivers:
       # discovery reads the local port and the address out of to propose
       # which component depends on which port.
       transport: snmp
+      stars: [link-state, poe-power-budget-ratio, cpu-utilization]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "161" }
@@ -496,6 +507,7 @@ drivers:
       # outlet table shows the switch at outlet-state[N], which is what
       # set-outlet settles on (#2891); no reply settles it.
       transport: http
+      stars: [firmware-version]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "80" }
@@ -526,6 +538,7 @@ drivers:
       # its own registry entry over the tls handshake, the bar's self-signed
       # key pinned on first use, every request carrying basic auth.
       transport: https
+      stars: [call-state, power-state, content-sharing-state, participant-count]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "443" }
@@ -692,6 +705,7 @@ drivers:
       # peripherals attached to it are polls; the bar's live feed is the
       # VRoom's alone.
       transport: https
+      stars: [call-state, participant-count, peripheral-count]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "443" }
@@ -735,6 +749,7 @@ drivers:
       # carrying basic auth. Where it points (pan, tilt, zoom), the preset it
       # sits on and whether it tracks the presenter.
       transport: https
+      stars: [tracking-state, camera-preset]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "443" }
@@ -773,6 +788,7 @@ drivers:
       # HDMI it passes through), whether it is frozen, its magnification and the
       # resolution it sends.
       transport: http
+      stars: [power-state, lamp-state, camera-source]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "80" }
@@ -812,6 +828,7 @@ drivers:
       # carries back the id the outpost mints into it, whatever pushes arrive
       # between.
       transport: wss
+      stars: [call-state, mute, volume]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "9443" }
@@ -883,6 +900,7 @@ drivers:
     spec:
       version: 1
       transport: tcp
+      stars: [video-input, scene-state]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "51325" }
@@ -950,6 +968,7 @@ drivers:
     spec:
       version: 1
       transport: tcp
+      stars: [video-input, program-state, scene-state]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "51325" }
@@ -1001,6 +1020,7 @@ drivers:
     spec:
       version: 1
       transport: tcp
+      stars: [booking-state]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "51325" }
@@ -1025,6 +1045,7 @@ drivers:
     spec:
       version: 1
       transport: telnet
+      stars: [video-input]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "23" }
@@ -1064,6 +1085,7 @@ drivers:
     spec:
       version: 1
       transport: ssh
+      stars: [video-input]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "22" }
@@ -1096,6 +1118,7 @@ drivers:
     spec:
       version: 1
       transport: tls
+      stars: [video-input]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "51326" }
@@ -1130,6 +1153,7 @@ drivers:
     spec:
       version: 1
       transport: udp
+      stars: [video-input]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "51327" }
@@ -1177,6 +1201,7 @@ drivers:
       # The Tessellate Census answers its JSON API over plain http on 80
       # (#902), every request carrying its api key in the X-Census-Key header.
       transport: http
+      stars: [occupancy-state]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "80" }
@@ -1210,6 +1235,7 @@ drivers:
       # answers, `#COUNT=<n>`; the sensor's welcome banner and its pushes are
       # other lines and are left unread.
       transport: tcp
+      stars: [people-count]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "5000" }
@@ -1239,6 +1265,7 @@ drivers:
       # identity and storage from its status, what it is playing from its
       # playback route.
       transport: http
+      stars: [playback-state, content-name]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "80" }
@@ -1279,6 +1306,7 @@ drivers:
       # (ADR-1282), so each room's recordings in progress and queue depth land
       # on the system bound to that room id on this component (the conduit).
       transport: https
+      stars: [service-state, active-recording-count, queue-depth]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "443" }
@@ -1347,6 +1375,7 @@ drivers:
       # status, what the recorder is doing and how full its disk is, and how
       # many recordings its schedule holds (the week ahead).
       transport: https
+      stars: [recording-state, storage-utilization, scheduled-recording-count]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "443" }
@@ -1388,6 +1417,7 @@ drivers:
       # ago it beat; the computer's identity, uptime and load (processor,
       # memory and disk); and whether someone is signed in at its console.
       transport: http
+      stars: [service-state, login-state, cpu-utilization]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "8085" }
@@ -1431,6 +1461,7 @@ drivers:
       # on, the channel its listeners' receivers are tuned to, and the level
       # of the program audio it carries.
       transport: http
+      stars: [power-state, transmit-channel, audio-level]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "80" }
@@ -1467,6 +1498,7 @@ drivers:
       # The panel sending the login itself back to /login is a wrong
       # password: one attempt, and the endpoint reads rejected.
       transport: https
+      stars: [firmware-version, uptime]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "443" }
@@ -1501,6 +1533,7 @@ drivers:
       # request preemptively; a nonce the display calls stale is answered
       # afresh, and an answer refused outright is a wrong password.
       transport: http
+      stars: [model-number, uptime]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "80" }
@@ -1541,6 +1574,7 @@ drivers:
       # Nothing is dialed: the driver declares listeners only, each claiming
       # a post by the sender's event header and reading the body by jsonpath.
       transport: webhook
+      stars: [call-state]
       inputs:
         - { name: signing-key, kind: secret, secret_type: hmac-key, required: true }
       session:
@@ -1651,6 +1685,7 @@ drivers:
       # id on this component (the conduit). The platform answers over https on
       # 443, its key pinned on first use, every request carrying its token.
       transport: https
+      stars: [booking-state, booking-count]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "443" }
@@ -1705,6 +1740,7 @@ drivers:
       # The platform answers over https on 443, its key pinned on first use,
       # every request carrying its token.
       transport: https
+      stars: [room-status, call-state, platform-health]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "443" }

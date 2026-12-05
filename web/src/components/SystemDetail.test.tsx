@@ -25,6 +25,10 @@ import { TAGS_KEY } from "../lib/tags";
 import { ME_KEY, type Me } from "../lib/auth";
 import { pendingTriage, requestTriage } from "../lib/handover";
 import { uuidFor } from "../lib/testids";
+import { ViewHub } from "../lib/live";
+import { ENDPOINTS_KEY } from "../lib/endpoints";
+import { systemGlanceKey } from "../lib/glance";
+import { DRIVERS_KEY } from "../lib/drivers";
 import { seedSeverityLevels } from "../lib/testseverity";
 import { clickDelete } from "./configure.testkit";
 import { answerConfirms } from "../lib/confirm.testkit";
@@ -93,6 +97,7 @@ function seed(actions: string[] = ["update", "delete", "rename"]) {
   qc.setQueryData([...STANDARDS_KEY], [{ id: uuidFor("sd-std"), name: "huddle-room", label: "Huddle Room Standard" }]);
   qc.setQueryData([...PRODUCTS_KEY], []);
   qc.setQueryData([...TAGS_KEY], []);
+  qc.setQueryData([...systemGlanceKey(SID)], { keys: [], properties: [], metrics: [], instances: [], members: [] });
   return qc;
 }
 
@@ -694,5 +699,113 @@ describe("the Why strip holds the system's own alarms", () => {
     fireEvent.click(within(row).getByRole("button", { name: "Acknowledge" }));
     await waitFor(() => expect(calls).toContain(`POST /api/v1/systems/${SID}/alarms/sa-root:acknowledge`));
     expect(calls.some((c) => c.includes("/components//"))).toBe(false);
+// At a glance (#3163, #3069): the system's own starred values and each
+// member's, from the one system glance view: the server picks them from each
+// value's provenance, so the page reads no endpoint list and no driver catalog.
+describe("a system's At a glance", () => {
+  const mute = { property_type_name: "mute", label: "Mute", value: "on", is_set: false, from_contract: true, observed_at: new Date().toISOString() };
+  const callState = { property_type_name: "call-state", label: "Call State", value: "active", is_set: false, from_contract: false, observed_at: new Date().toISOString() };
+  const empty = { keys: [], properties: [], metrics: [], instances: [] };
+  const glancing = (o: { own?: boolean; member?: boolean } = { member: true }) => {
+    const qc = seed();
+    qc.setQueryData([...systemGlanceKey(SID)], {
+      ...(o.own ? { ...empty, keys: [{ key: "call-state", lane: "property", every_seconds: 30 }], properties: [callState] } : empty),
+      members: o.member ? [{ ...empty, id: MIC, component: "mic-1", keys: [{ key: "mute", lane: "property", every_seconds: 30 }], properties: [mute] }] : [],
+    });
+    return qc;
+  };
+
+  it("lists each member's starred values under the member, below Why", async () => {
+    mountPage(`/web/systems/${SID}`, glancing());
+    const outer = await screen.findByTestId("system-at-a-glance");
+    const card = await within(outer).findByTestId("at-a-glance");
+    expect([...card.querySelectorAll("[data-testid^=key-row-]")].map((r) => r.getAttribute("data-testid"))).toEqual(["key-row-mute"]);
+    expect(within(card).getByText("mic-1")).toBeTruthy();
+    expect(within(card).getByRole("button", { name: "Open mic-1" })).toBeTruthy();
+    expect(within(outer).getByText("At a glance")).toBeTruthy();
+  });
+
+  // A conduit's driver stars a value it fans out to the room (a meeting
+  // platform's call state): the system's own card, first.
+  it("leads with the system's own starred values", async () => {
+    mountPage(`/web/systems/${SID}`, glancing({ own: true, member: true }));
+    const outer = await screen.findByTestId("system-at-a-glance");
+    await waitFor(() => expect(within(outer).getAllByTestId("at-a-glance")).toHaveLength(2));
+    const [own, member] = within(outer).getAllByTestId("at-a-glance");
+    expect(own.querySelector("[data-testid^=key-row-]")?.getAttribute("data-testid")).toBe("key-row-call-state");
+    expect(within(own).getByText("Boardroom")).toBeTruthy();
+    expect(within(member).getByText("mic-1")).toBeTruthy();
+  });
+
+  it("renders no card when nothing is starred", async () => {
+    mountPage(`/web/systems/${SID}`, glancing({}));
+    await screen.findByTestId("overview-tab");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByTestId("at-a-glance")).toBeNull();
+  });
+
+  it("keeps each member's card across a report that rebuilds the member rows", async () => {
+    const qc = glancing();
+    mountPage(`/web/systems/${SID}`, qc);
+    const card = await screen.findByTestId("at-a-glance");
+    qc.setQueryData([...systemMembersKey(SID)], [{ system: "boardroom", system_id: SID, component: "mic-1", component_id: MIC, primary: true, system_count: 1, component_health: "outage" }]);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByTestId("at-a-glance")).toBe(card);
+  });
+
+  // The cards follow the system's one topic, never one per member: a topic
+  // per member would pass the watch's topic cap on a large system and drop
+  // the page's live notices (#3069 review).
+  it("follows the system's topic, never one per member", async () => {
+    const watch = vi.spyOn(ViewHub.prototype, "watch");
+    mountPage(`/web/systems/${SID}`, glancing());
+    await screen.findByTestId("at-a-glance");
+    await waitFor(() => expect(watch.mock.calls.some(([t]) => t.includes(`system:${SID}`))).toBe(true));
+    expect(watch.mock.calls.flatMap(([t]) => t)).not.toContain(`component:${MIC}`);
+  });
+
+  // In a blade, the drawer has no Show on Timeline: leaving for the member's
+  // page would drop the blade stack (ADR-0129); Open pushes the member instead.
+  it("offers no Show on Timeline in a blade", async () => {
+    mountBlade("/web/explore", glancing());
+    const card = await screen.findByTestId("at-a-glance");
+    fireEvent.click(within(within(card).getByTestId("key-row-mute")).getAllByRole("cell")[0]);
+    await screen.findByTestId("value-drawer");
+    expect(screen.queryByRole("button", { name: "Show on Timeline" })).toBeNull();
+  });
+
+  // A reader who may not issue commands: an alarm row's Send command reads
+  // both for one who may (#2466), and that is not the glance's.
+  it("reads neither the endpoint list nor the driver catalog for the cards", async () => {
+    const qc = glancing();
+    qc.removeQueries({ queryKey: [...ENDPOINTS_KEY] });
+    qc.removeQueries({ queryKey: [...DRIVERS_KEY] });
+    qc.setQueryData([...ME_KEY], { ...me, permissions: ["system:read", "component:read", "view:read", "location:read"] });
+    const reads: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      reads.push(String(input instanceof Request ? input.url : input));
+      return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
+    });
+    mountPage(`/web/systems/${SID}`, qc);
+    await screen.findByTestId("at-a-glance");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(reads.filter((u) => /\/(endpoints|drivers)(\?|$)/.test(u))).toEqual([]);
+  });
+
+  it("renders the same in a blade", async () => {
+    mountBlade("/web/explore", glancing());
+    const card = await screen.findByTestId("at-a-glance");
+    expect(card.querySelectorAll("[data-testid^=key-row-]")).toHaveLength(1);
+  });
+
+  it("opens the system's Timeline lanes on its own starred keys", async () => {
+    const qc = glancing({});
+    qc.setQueryData([...systemGlanceKey(SID)], { ...empty, keys: [{ key: "room-temperature", lane: "metric", every_seconds: 60 }], members: [] });
+    mountPage(`/web/systems/${SID}?tab=timeline`, qc);
+    const lane = await screen.findByTestId("timeline-lane-metrics");
+    await waitFor(() => expect(lane.textContent).toContain("1"));
+    cleanup();
+    mountPage(`/web/systems/${SID}?tab=timeline`, glancing({}));
+    expect((await screen.findByTestId("timeline-lane-metrics")).textContent).toContain("0");
   });
 });

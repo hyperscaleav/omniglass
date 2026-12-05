@@ -25,6 +25,7 @@ import { componentCommandsKey } from "../lib/commands";
 import { EVENTS_KEY } from "../lib/events";
 import { ENDPOINTS_KEY } from "../lib/endpoints";
 import { DRIVERS_KEY } from "../lib/drivers";
+import { componentGlanceKey } from "../lib/glance";
 import { uuidFor } from "../lib/testids";
 import { seedSeverityLevels } from "../lib/testseverity";
 import { clickDelete } from "./configure.testkit";
@@ -76,6 +77,7 @@ function seed(actions: string[] = ["update", "delete"]) {
   qc.setQueryData([...ENDPOINTS_KEY], []);
   qc.setQueryData([...DRIVERS_KEY], []);
   qc.setQueryData([...componentInstancesKey(CID)], []);
+  qc.setQueryData([...componentGlanceKey(CID)], { keys: [], properties: [], metrics: [], instances: [] });
   return qc;
 }
 
@@ -704,5 +706,88 @@ describe("the Timeline follows the page's range (#2750, #3096)", () => {
       const since = Date.parse(reads.find((r) => r.primitive === primitive)!.from);
       expect(Math.abs(Date.now() - 3600_000 - since)).toBeLessThan(120_000);
     }
+  });
+});
+
+// At a glance (#3162) and the Timeline's default lanes (#3161): the starred
+// values the component holds, as its glance view answers them (#3069): the
+// server picks them from each value's provenance, so the page reads neither
+// the endpoint list nor the driver catalog for them.
+describe("the component's glance", () => {
+  const serial = { property_type_name: "serial-number", label: "Serial Number", value: "SN-1183", is_set: true, from_contract: true };
+  const rtt = { metric_type_name: "icmp-rtt-avg", label: "RTT avg", data_type: "float", value: 6.1, is_sampled: true, from_contract: false, required: false };
+  const glancing = (keys: { key: string; lane: "property" | "metric" }[], perms: string[] = [">"]) => {
+    const qc = seed();
+    qc.setQueryData([...ME_KEY], { ...me, permissions: perms });
+    qc.setQueryData([...componentGlanceKey(CID)], {
+      keys: keys.map((k) => ({ ...k, every_seconds: 30 })),
+      properties: keys.some((k) => k.key === "serial-number") ? [serial] : [],
+      metrics: keys.some((k) => k.key === "icmp-rtt-avg") ? [rtt] : [],
+      instances: [],
+    });
+    return qc;
+  };
+  const both = [
+    { key: "icmp-rtt-avg", lane: "metric" as const },
+    { key: "serial-number", lane: "property" as const },
+  ];
+
+  it("lists the starred values below Why, in the glance's order", async () => {
+    mountPage(`/web/components/${CID}`, glancing(both));
+    const glance = await screen.findByTestId("at-a-glance");
+    const rows = [...glance.querySelectorAll("[data-testid^=key-row-]")].map((r) => r.getAttribute("data-testid"));
+    expect(rows).toEqual(["key-row-icmp-rtt-avg", "key-row-serial-number"]);
+    expect(within(glance).getByText("At a glance")).toBeTruthy();
+    const order = sections(document.body);
+    expect(order.indexOf("leaf-alarms")).toBeLessThan(order.indexOf("at-a-glance"));
+    expect(order.indexOf("at-a-glance")).toBeLessThan(order.indexOf("leaf-identity"));
+  });
+
+  it("renders the same section in a blade", async () => {
+    mountBlade("/web/explore", glancing(both));
+    const glance = await screen.findByTestId("at-a-glance");
+    expect(glance.querySelectorAll("[data-testid^=key-row-]")).toHaveLength(2);
+  });
+
+  it("follows the glance as it changes, with no component row written", async () => {
+    const qc = glancing(both);
+    mountPage(`/web/components/${CID}`, qc);
+    await screen.findByTestId("at-a-glance");
+    qc.setQueryData([...componentGlanceKey(CID)], { keys: [{ key: "serial-number", lane: "property", every_seconds: 0 }], properties: [serial], metrics: [], instances: [] });
+    await waitFor(() => expect([...screen.getByTestId("at-a-glance").querySelectorAll("[data-testid^=key-row-]")].map((r) => r.getAttribute("data-testid"))).toEqual(["key-row-serial-number"]));
+  });
+
+  it("shows the glance to a reader without driver:read, and has no section when nothing is starred", async () => {
+    mountPage(`/web/components/${CID}`, glancing(both, ["component:read", "property:read", "metric:read"]));
+    expect((await screen.findByTestId("at-a-glance")).querySelectorAll("[data-testid^=key-row-]")).toHaveLength(2);
+    cleanup();
+    mountPage(`/web/components/${CID}`, glancing([]));
+    await screen.findByTestId("leaf-identity");
+    expect(screen.queryByTestId("at-a-glance")).toBeNull();
+  });
+
+  // A reader who may not issue commands: the Issue button reads the catalog
+  // for one who may (#2466), and that is not the glance's.
+  it("reads the glance view, never the driver catalog, for the section", async () => {
+    const qc = glancing(both, ["component:read", "property:read", "metric:read", "view:read"]);
+    qc.removeQueries({ queryKey: [...DRIVERS_KEY] });
+    const reads: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      reads.push(String(input instanceof Request ? input.url : input));
+      return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+    });
+    mountPage(`/web/components/${CID}`, qc);
+    await screen.findByTestId("at-a-glance");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(reads.filter((u) => /\/drivers(\?|$)/.test(u))).toEqual([]);
+  });
+
+  it("opens the Timeline's Metrics lane on the starred metric it holds", async () => {
+    mountPage(`/web/components/${CID}?tab=timeline`, glancing(both));
+    const lane = await screen.findByTestId("timeline-lane-metrics");
+    await waitFor(() => expect(lane.textContent).toContain("1"));
+    cleanup();
+    mountPage(`/web/components/${CID}?tab=timeline`, glancing([]));
+    expect((await screen.findByTestId("timeline-lane-metrics")).textContent).toContain("0");
   });
 });

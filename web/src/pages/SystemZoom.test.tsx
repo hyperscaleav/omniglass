@@ -1136,9 +1136,12 @@ describe("the system view refreshes (#940)", () => {
     // Why strip is the current report's.
     expect(gets.filter((g) => g.startsWith("/api/v1/components/"))).toEqual([]);
     // The whole refetch: health (the current report, which Uptime and the
-    // header both read), slots and members. The Timeline's and Telemetry's
+    // header both read), slots and members, and At a glance's one view read
+    // for the system and every member (#3069). The Timeline's and Telemetry's
     // reads belong to the tabs that are open.
-    expect([...gets].sort()).toEqual(["/health", "/members", "/slots"].map((p) => `/api/v1/systems/${uuidFor("szp-sys")}${p}`).sort());
+    expect([...gets].sort()).toEqual(
+      [...["/health", "/members", "/slots"].map((p) => `/api/v1/systems/${uuidFor("szp-sys")}${p}`), `/api/v1/views/systems/${uuidFor("szp-sys")}/glance`].sort(),
+    );
   });
 
   it("holds what still polls while the tab is hidden", async () => {

@@ -128,6 +128,8 @@ type factsDriver struct {
 	Polls     int    `json:"polls,omitempty"`
 	Listeners int    `json:"listeners,omitempty"`
 	Commands  int    `json:"commands,omitempty"`
+	// Stars are the keys the spec stars (#3069), in declared order.
+	Stars []string `json:"stars,omitempty"`
 }
 
 type factsProductProperty struct {
@@ -389,6 +391,12 @@ func FactsJSON() ([]byte, error) {
 				return len(list)
 			}
 			fd.Polls, fd.Listeners, fd.Commands = count("polls"), count("listeners"), count("commands")
+			stars, _ := d.Spec["stars"].([]any)
+			for _, s := range stars {
+				if k, ok := s.(string); ok {
+					fd.Stars = append(fd.Stars, k)
+				}
+			}
 		}
 		doc.Drivers = append(doc.Drivers, fd)
 	}

@@ -13,6 +13,8 @@ import MemberRows from "./MemberRows";
 import HealthReason from "./HealthReason";
 import OutsideSlotNotice from "./OutsideSlotNotice";
 import AddComponentLink from "./AddComponentLink";
+import AtAGlance from "./AtAGlance";
+import { orderMembers, starredOf, systemGlance, systemGlanceKey } from "../lib/glance";
 import SystemEmpty from "./SystemEmpty";
 import OutlineWorkspace from "./OutlineWorkspace";
 import { FLEET_VIEW_KEY, fleetView, childrenIndex } from "../lib/fleet";
@@ -49,7 +51,7 @@ import TimeRangePicker from "./TimeRangePicker";
 import TimelineOverlay from "./TimelineOverlay";
 import { CursorProvider } from "../lib/cursor";
 import { DEFAULT_RANGE, rangePhrase, useHostTimeRange, type TimeRange } from "../lib/time_range";
-import { memberModel, systemsAtLocation, type MemberContext } from "../lib/detail";
+import { glanceMembers, memberModel, systemsAtLocation, type MemberContext } from "../lib/detail";
 import { systemMembers, systemMembersKey } from "../lib/members";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
 import { liveQuery } from "../lib/live";
@@ -251,6 +253,12 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
     return v >= 99 ? "good" : v >= 95 ? "warn" : "bad";
   };
   const comps = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
+  // At a glance (#3163, #3069): the system's own starred values and each
+  // member's, in one view read the server picks from each value's
+  // provenance. It follows the system's topic (a member's health recompute
+  // notices the system too), never a topic per member.
+  const glanceQ = liveQuery(() => ({ queryKey: systemGlanceKey(id()) as readonly unknown[], queryFn: () => systemGlance(id()), topics: [`system:${id()}`] }));
+  const starred = createMemo(() => starredOf(glanceQ.data), [], { equals: (a, b) => a.map((s) => s.key).join() === b.map((s) => s.key).join() });
   const prods = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts }));
   const ctypes = useQuery(() => ({ queryKey: COMPONENT_TYPES_KEY, queryFn: listComponentTypes }));
 
@@ -418,7 +426,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
           <CursorProvider>
             <div data-testid="timeline-tab" class="flex min-w-0 flex-col gap-5 p-4">
               {/* Keyed on the id: another system is another timeline, its picks and its open detail left behind. */}
-              <Show when={id()} keyed>{(oid) => <TimelineOverlay kind="systems" host={props.host} id={oid} range={range()} />}</Show>
+              <Show when={id()} keyed>{(oid) => <TimelineOverlay kind="systems" host={props.host} id={oid} range={range()} starred={starred()} />}</Show>
             </div>
           </CursorProvider>
         </Show>
@@ -530,6 +538,60 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                       </div>
                     </section>
                   </Show>
+                  {/* At a glance (#3163, #3069): the system's own starred
+                      values (a platform's fanned out to the room), then each
+                      member's, in the Components section's order. The heading
+                      shows only while a card does. */}
+                  <section data-testid="system-at-a-glance" class="hidden flex-col gap-2 has-[[data-testid=at-a-glance]]:flex">
+                    <Eyebrow label="At a glance" hint="The values worth seeing first: each value whose driver stars its key, the system's own (a value a platform fans out to the room) and then each member's, grouped under the member in the order the Components section lists them. A member you cannot read is never listed. Open a member for every value it holds." />
+                    <AtAGlance
+                      owner="systems"
+                      id={id()}
+                      componentId=""
+                      host={props.host}
+                      glance={glanceQ.data}
+                      reporter={system() ? entityLabel(system()!) : "the system"}
+                      canRemove={false}
+                      onRemove={async () => undefined}
+                      onTimeline={() => tabState.select("timeline")}
+                      range={range()}
+                      label={system() ? entityLabel(system()!) : "This system"}
+                      glanceFollow={{ topic: `system:${id()}` }}
+                    />
+                    {/* Keyed by id, not by the glance objects every read
+                        rebuilds, so a report never remounts a card (its open
+                        drawer, its trends). */}
+                    <For each={orderMembers(glanceQ.data?.members ?? [], glanceMembers(members()).map((r) => r.id)).map((g) => g.id)}>
+                      {(mid) => {
+                        const g = () => glanceQ.data?.members.find((x) => x.id === mid);
+                        const label = () => {
+                          const row = members().rows.find((r) => r.id === mid) ?? members().groups.flatMap((x) => x.members).find((r) => r.id === mid);
+                          if (row) return row.label;
+                          return entityLabel({ name: g()?.component ?? mid });
+                        };
+                        return (
+                          <AtAGlance
+                            id={mid}
+                            componentId={mid}
+                            host={props.host}
+                            glance={g()}
+                            reporter={label()}
+                            canRemove={false}
+                            onRemove={async () => undefined}
+                            onTimeline={props.host === "blade" ? undefined : () => navigate(`/components/${mid}?tab=timeline`)}
+                            range={range()}
+                            label={label()}
+                            glanceFollow={{ topic: `system:${id()}` }}
+                            right={
+                              <button type="button" data-testid="glance-open-member" aria-label={`Open ${label()}`} class="cursor-pointer text-xs text-base-content/80 hover:underline" onClick={() => openComponent(mid)}>
+                                Open
+                              </button>
+                            }
+                          />
+                        );
+                      }}
+                    </For>
+                  </section>
                   <section class="flex flex-col gap-2">
                     <div class="flex items-center justify-between gap-2">
                       <Eyebrow label="Components" hint="The pieces of this system, each with the slot it fills. A slot gets its own header only where it says something a column cannot: more than one wanted, a shortfall, or nobody staffing it yet." />
