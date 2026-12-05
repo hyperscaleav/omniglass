@@ -12,6 +12,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/devseed"
 	"github.com/hyperscaleav/omniglass/internal/lab"
 	"github.com/hyperscaleav/omniglass/internal/seed"
+	"github.com/hyperscaleav/omniglass/internal/template"
 )
 
 // A shot or walkthrough that names a component by its label waits for exactly
@@ -39,8 +40,24 @@ var proseLine = regexp.MustCompile(`^\s*(?:#|(?:-\s*)?(?:caption|alt|description
 
 func componentLabelPattern() *regexp.Regexp {
 	var types []string
+	seen := map[string]bool{}
+	add := func(l string) {
+		if l != "" && !seen[l] {
+			seen[l] = true
+			types = append(types, regexp.QuoteMeta(l))
+		}
+	}
 	for _, l := range seed.ShippedComponentTypeLabels() {
-		types = append(types, regexp.QuoteMeta(l))
+		add(l)
+	}
+	// A placed component reads by its slot's label (#3192), so a script may name that too.
+	for _, st := range template.Shipped().List(template.KindStandard) {
+		if st.Standard == nil {
+			continue
+		}
+		for _, sl := range st.Standard.Slots {
+			add(sl.Label)
+		}
 	}
 	sort.Slice(types, func(i, j int) bool { return len(types[i]) > len(types[j]) })
 	t := `(?:` + strings.Join(types, "|") + `)`

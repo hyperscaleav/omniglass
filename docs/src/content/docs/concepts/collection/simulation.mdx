@@ -607,7 +607,7 @@ The scenario declares meetings in its `calendar.meetings` block, a set of knobs 
 `walk_in_rate`, `hours`, `recording_rate`, and the room's timing, `wake_lead_seconds`,
 `cooldown_seconds`, `recording_tail_seconds` and `sharing`, [below](#the-room-phase)); a bad block is refused at load naming the field
 ([the lab guide](/developer/contributing/lab/scale/#scale-lab-scenarios)). Each room's day is generated whole from its
-seed, its room key and the UTC day, so a day reads the same whichever window asks for it, across
+seed, its room key and the day on the lab's clock (its scenario's time zone, UTC when none is declared), so a day reads the same whichever window asks for it, across
 runs and across engines:
 
 - a slot opens on every 15-minute boundary where its length (15, 30 or 60 minutes, weighted by
@@ -918,7 +918,7 @@ the same room cannot disagree. A lab with no world (no plan) has an empty calend
 Not everything on the calendar is a meeting. A scenario scripts **recurring problems** in
 `calendar.problems`: a display dark on Tuesday afternoons, a wireless pack that reads dead every Thursday, a
 codec that takes a firmware window every night. Each is scripted, not drawn: a **cadence** (daily; weekly on
-a weekday; monthly on a date or on the nth weekday), a UTC time of day and a duration, a **scope** (a
+a weekday; monthly on a date or on the nth weekday), a time of day on the lab's clock and a duration, a **scope** (a
 standard, a site or its kind, or named rooms, resolved from the plan and the world) with the **role** of the
 room it lands on (a slot such as `main-display` or `wireless-mic`, never a product), and one
 **impairment**. Only one thing is drawn: with a `spread`, each room's occurrence starts a seeded whole number

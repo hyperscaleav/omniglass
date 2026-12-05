@@ -339,7 +339,7 @@ shots:
       # Beat 2: the room's system, its components as a table.
       - wait: { text: Scheduling Panel }
         focus: '[data-testid=overview-tab] section:has(:text-is("Scheduling Panel"))'
-        expect: ["Display", "Scheduling Panel", "Touch Panel", "Video Bar"]
+        expect: ["Main Display", "Scheduling Panel", "Touch Control", "Video Bar"]
         zoom: 1.4
         hold: 1300
       # Beat 3: each product in its slot.

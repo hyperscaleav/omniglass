@@ -10,6 +10,7 @@ import AlarmTimeline from "./AlarmTimeline";
 import { ChevronDown, ChevronRight, Sliders } from "./icons";
 import { useCursor } from "../lib/cursor";
 import { addAll, createLanePicks, laneDefault, ownedPicks, starredKeys } from "../lib/lane_picks";
+import type { StarredKey } from "../lib/glance";
 import { createClock } from "../lib/clock";
 import { fmtClock, fmtDay, fmtTime } from "../lib/format";
 import { durationText } from "../lib/timeline";
@@ -73,7 +74,7 @@ import Tooltip from "./ui/Tooltip";
 // TimelineOverlay (#2425): one component's or one system's history on one time
 // axis. Lanes stack top down: health (a system adds a row per member), every
 // alarm raised in range as its own span, the properties and metrics the
-// operator picks (by default the keys the driver stars, none until #3069; Pick
+// operator picks (by default the owner's starred keys from its glance view, #3069; Pick
 // offers what changed in range, and the picks live in the page's address), then events, log lines and commands as markers. It
 // reads the page's range and shares the page's cursor (lib/cursor), so the
 // crosshair crosses every lane and any metrics grid under the same provider,
@@ -138,6 +139,9 @@ export default function TimelineOverlay(props: {
   // Where the lane picks live: a page's address, or a blade's own state. A
   // host that does not say keeps them in its own state.
   host?: "page" | "blade";
+  // The owner's starred keys (#3069), the lanes' default before any pick: its
+  // glance view's, the values whose producing driver stars them.
+  starred?: readonly StarredKey[];
 }): JSX.Element {
   // A minute's tick slides a preset, and every lane's key moves with it, so
   // each lane re-reads once a minute without a poll of its own; an absolute
@@ -291,8 +295,8 @@ export default function TimelineOverlay(props: {
 
   const propertySeries = createMemo(() => propsQ.data ?? []);
   const picks = createLanePicks(props.host ?? "blade");
-  const starred = starredKeys();
-  const shownProps = createMemo(() => ownedPicks(picks.properties(), propertyKeys()) ?? laneDefault(starred.properties, propertyKeys()), [], { equals: (a, b) => a.join() === b.join() });
+  const starred = createMemo(() => starredKeys(props.starred ?? []));
+  const shownProps = createMemo(() => ownedPicks(picks.properties(), propertyKeys()) ?? laneDefault(starred().properties, propertyKeys()), [], { equals: (a, b) => a.join() === b.join() });
   // What changed in range (a first observation is no change), for Pick's quick-adds.
   const changedProps = createMemo(() => changedPropertyKeys(propertySeries(), win(), now()).filter((k) => propertyKeys().includes(k)), [], { equals: (a, b) => a.join() === b.join() });
   const propertyRows = createMemo(() =>
@@ -309,7 +313,7 @@ export default function TimelineOverlay(props: {
   );
 
   const metricNames = createMemo(() => [...new Set([...(metricsListQ.data ?? []).filter((m) => m.from_contract || m.is_sampled).map((m) => m.metric_type_name), ...inputs().metrics])]);
-  const shownMetrics = createMemo(() => ownedPicks(picks.metrics(), metricNames()) ?? laneDefault(starred.metrics, metricNames()), [], {
+  const shownMetrics = createMemo(() => ownedPicks(picks.metrics(), metricNames()) ?? laneDefault(starred().metrics, metricNames()), [], {
     equals: (a, b) => a.join() === b.join(),
   });
   const alarmedMetrics = createMemo(() => inputs().metrics.filter((k) => metricNames().includes(k)));

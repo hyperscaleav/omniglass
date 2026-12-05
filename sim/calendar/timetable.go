@@ -11,7 +11,7 @@ import (
 // teaching space books by, and the days it teaches on. Each block is a run of
 // equal periods on the weekdays it names, spelled as a scripted problem
 // spells one (50 minutes Monday, Wednesday and
-// Friday; 75 Tuesday and Thursday), the first starting at a UTC time of day and
+// Friday; 75 Tuesday and Thursday), the first starting at a time of day on the lab's clock and
 // each next one after the passing time. The terms are the stretches of the
 // year classes run, each from its first to its last day of classes, and a break
 // is a stretch inside one with no classes. Every date is a month and a day,
@@ -29,7 +29,7 @@ type Timetable struct {
 }
 
 // PeriodBlock is a run of equal periods on the weekdays it names: Periods of
-// them, Minutes long, the first at First (a UTC "HH:MM") and each next one
+// them, Minutes long, the first at First ("HH:MM" on the lab's clock) and each next one
 // Passing minutes after the last ends.
 type PeriodBlock struct {
 	Days    []string `yaml:"days" json:"days"`
@@ -156,11 +156,10 @@ func fmtClock(d time.Duration) string {
 	return fmt.Sprintf("%02d:%02d", int(d/time.Hour), int(d%time.Hour/time.Minute))
 }
 
-// InSession says whether day (its UTC date) is a day of classes: a weekday a
+// InSession says whether day (its date in its own zone, UTC for a UTC day) is a day of classes: a weekday a
 // block teaches on, inside a term, outside every break. A timetable that does
 // not validate is in session on no day.
 func (t *Timetable) InSession(day time.Time) bool {
-	day = day.UTC()
 	wd := strings.ToLower(day.Weekday().String())
 	taught := false
 	for _, b := range t.Blocks {
@@ -191,10 +190,11 @@ func (t *Timetable) InSession(day time.Time) bool {
 	return true
 }
 
-// Periods is the periods of day's weekday, in start order, whether or not
+// Periods is the periods of day's weekday, read on day's own clock (its zone),
+// in start order, whether or not
 // the day is in session (InSession says that).
 func (t *Timetable) Periods(day time.Time) []Period {
-	day = day.UTC().Truncate(24 * time.Hour)
+	day = midnight(day, day.Location())
 	wd := strings.ToLower(day.Weekday().String())
 	var out []Period
 	for _, b := range t.Blocks {
@@ -207,7 +207,7 @@ func (t *Timetable) Periods(day time.Time) []Period {
 			continue
 		}
 		for i := 0; i < b.Periods; i++ {
-			start := day.Add(first + time.Duration(i)*time.Duration(b.Minutes+b.Passing)*time.Minute)
+			start := wall(day, first+time.Duration(i)*time.Duration(b.Minutes+b.Passing)*time.Minute)
 			out = append(out, Period{Start: start, End: start.Add(time.Duration(b.Minutes) * time.Minute)})
 		}
 	}

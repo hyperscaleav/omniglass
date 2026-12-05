@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { Route, Router, useLocation } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
@@ -17,6 +17,7 @@ import { answerConfirms, resetAnswers } from "../lib/confirm.testkit";
 import { axeViolations } from "../test-axe";
 import { uuidFor } from "../lib/testids";
 import { api } from "../api/client";
+import { ViewHub } from "../lib/live";
 import { DEFAULT_RANGE } from "../lib/time_range";
 import { PROPERTIES_KEY } from "../lib/properties";
 import { seriesId, telemetryTrendsKey, type TelemetryTrends } from "../lib/telemetry_trends";
@@ -139,6 +140,24 @@ function mount(opts: { me?: Me; path?: string; host?: DetailHost; onRemove?: (i:
   ));
   return Object.assign(r, { qc });
 }
+
+// The console shares one view hub, so a stream an earlier test left failing
+// retries on its own backoff and can push this test's stream open by a
+// second or more. Each test follows topics on a hub of its own instead, with
+// no settle, so a stream opens when the test asks for one and not on the
+// clock of whatever ran before.
+const hubs = vi.hoisted(() => ({ current: undefined as unknown }));
+vi.mock("../lib/live", async (importOriginal) => {
+  const live = await importOriginal<typeof import("../lib/live")>();
+  return {
+    ...live,
+    liveQuery: ((o: never, hub?: unknown) => live.liveQuery(o, (hub ?? hubs.current) as never)) as typeof live.liveQuery,
+  };
+});
+
+beforeEach(() => {
+  hubs.current = new ViewHub({ open: (url, signal) => fetch(url, { signal, headers: { Accept: "text/event-stream" } }), settleMs: 0 });
+});
 
 afterEach(() => {
   cleanup();

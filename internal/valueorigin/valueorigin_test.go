@@ -3,6 +3,7 @@ package valueorigin_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/valueorigin"
@@ -221,5 +222,51 @@ func TestEndpointNamedLikeASeedIsStillTheEndpoint(t *testing.T) {
 	l.Endpoints["training-scene"] = valueorigin.Endpoint{Name: "training-scene", Transport: "https", Driver: "ucc-rooms", Spec: spec(t, uccRooms)}
 	if o := l.Observed("call-state", "training-scene", "", writerclass.Collected); o.Kind != valueorigin.KindPolled {
 		t.Fatalf("an owner's endpoint named like a seed: %+v", o)
+	}
+}
+
+// A value is starred when the driver that produced it stars its key (#3069):
+// the star is read off the origin, so a conduit's star lands on the owner the
+// conduit fanned the value out to.
+const uccRoomsStarred = `{"version":1,"transport":"https","stars":["participant-count","call-state"],"polls":[
+ {"name":"rooms","schedule":{"every":"30s"},"request":{"path":"/api/rooms"},"emits":[{"name":"call-state","extract":{"jsonpath":"status"}},{"name":"participant-count","extract":{"jsonpath":"n"}}]},
+ {"name":"fast","schedule":{"every":"10s"},"request":{"path":"/api/fast"},"emits":[{"name":"participant-count","extract":{"jsonpath":"n"}}]},
+ {"name":"devices","schedule":{"every":"30s"},"request":{"path":"/api/devices"},"emits":[{"name":"firmware","extract":{"jsonpath":"fw"}}]}]}`
+
+func starredLookup(t *testing.T) valueorigin.Lookup {
+	return valueorigin.Lookup{
+		Endpoints: map[string]valueorigin.Endpoint{
+			"https": {Name: "https", Transport: "https", Driver: "ucc-rooms", Spec: spec(t, uccRoomsStarred)},
+			"snmp":  {Name: "snmp", Transport: "snmp"},
+		},
+		Conduits: map[string]valueorigin.Conduit{
+			"Meeting Platform": {ID: "c-1", Name: "Meeting Platform", Endpoints: map[string]valueorigin.Endpoint{
+				"https": {Name: "https", Transport: "https", Driver: "ucc-rooms", Spec: spec(t, uccRoomsStarred)},
+			}},
+		},
+	}
+}
+
+func TestTheProducingDriversStarRidesTheOrigin(t *testing.T) {
+	lk := starredLookup(t)
+	for _, c := range []struct {
+		key, source string
+		star        int
+		every       time.Duration
+	}{
+		{"participant-count", "https", 1, 10 * time.Second},
+		{"call-state", "https", 2, 30 * time.Second},
+		{"firmware", "https", 0, 30 * time.Second},
+		{"call-state", "Meeting Platform/https", 2, 30 * time.Second},
+		{"uptime", "snmp", 0, 0},
+		{"call-state", "a-sender", 0, 0},
+	} {
+		o := lk.Observed(c.key, c.source, "", writerclass.Collected)
+		if o.Star != c.star || o.Every != c.every {
+			t.Errorf("%s from %s: star %d every %v, want %d and %v", c.key, c.source, o.Star, o.Every, c.star, c.every)
+		}
+	}
+	if o := lk.Observed("call-state", "Meeting Platform/https", "", writerclass.Collected).Restrict(); o.Star != 2 || o.Every != 0 {
+		t.Errorf("a restricted origin keeps its star, which only selects, and drops its driver's cadence: %+v", o)
 	}
 }

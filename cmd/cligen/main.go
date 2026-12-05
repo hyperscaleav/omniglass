@@ -346,7 +346,11 @@ var nameOverride = map[string]([]string){
 	"get-component-health": {"component", "health", "get"},
 	// A component has one impairment: read and set, not list and update.
 	"get-component-impairment": {"component", "impairment", "get"},
-	"set-component-impairment": {"component", "impairment", "set"},
+	// An owner's At a glance (#3069) is one view read of the owner, so it sits
+	// beside the owner's own commands rather than four words under view.
+	"get-component-glance-view": {"component", "glance"},
+	"get-system-glance-view":    {"system", "glance"},
+	"set-component-impairment":  {"component", "impairment", "set"},
 	// The simulated fleet: one group for the fleet, its catalog and adding a
 	// device; a component's own simulation beside its impairment.
 	"get-simulation":                    {"simulation", "get"},

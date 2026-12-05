@@ -1086,3 +1086,117 @@ func openSeededGateway(t *testing.T) (context.Context, *storage.PG, *pgx.Conn) {
 	t.Cleanup(func() { _ = conn.Close(ctx) })
 	return ctx, gw, conn
 }
+
+// A component placed in a standard's slot reads by the slot's label, not its
+// type's generic one (#3192): the lectern PC is "Lectern PC", not "Computer".
+// A slot of several numbers its members as labels always have; a component
+// outside any slot (a service, a sender) keeps its type's label.
+func TestPlannedComponentsReadBySlotLabel(t *testing.T) {
+	t.Parallel()
+	m, err := scenario.Shipped("university")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat, err := scenario.ShippedCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := scenario.Resolve(m, cat, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, c := range devseed.PlannedComponentLabels(p) {
+		got[c.Component] = c.Label
+	}
+	checked := map[string]bool{}
+	for _, site := range p.Sites {
+		for _, s := range site.Systems {
+			for _, fill := range s.Slots {
+				if fill.Member {
+					continue
+				}
+				for n := 1; n <= fill.Count; n++ {
+					name := scenario.ComponentName(s.Name, fill.Slot, n)
+					switch {
+					case fill.Slot == "lectern-pc" && fill.Count == 1:
+						checked["lectern"] = true
+						if got[name] != "Lectern PC" {
+							t.Errorf("%s reads %q, want %q", name, got[name], "Lectern PC")
+						}
+					case fill.Slot == "capture-appliance" && fill.Count == 1:
+						checked["capture"] = true
+						if got[name] != "Lecture Capture" {
+							t.Errorf("%s reads %q, want %q", name, got[name], "Lecture Capture")
+						}
+					case fill.Slot == "camera" && fill.Count > 1:
+						checked["camera"] = true
+						if want := fmt.Sprintf("Camera %d", n); got[name] != want {
+							t.Errorf("%s reads %q, want %q", name, got[name], want)
+						}
+					}
+				}
+			}
+		}
+	}
+	for _, k := range []string{"lectern", "capture", "camera"} {
+		if !checked[k] {
+			t.Errorf("the university plan has no %s slot to judge", k)
+		}
+	}
+	for _, c := range devseed.PlannedComponentLabels(corporatePlan(t, 20)) {
+		if c.System == "" && (c.Label == "" || strings.Contains(c.Label, "Lectern")) {
+			t.Errorf("unslotted %s reads %q, want its type's label", c.Component, c.Label)
+		}
+	}
+}
+
+// A kept lab seeded before the slot labels (#3192) holds the labels the seed
+// used to write, and a re-seed brings them to the plan's: a component still
+// reading as the seed once labelled it is relabelled, one an operator renamed
+// keeps its name.
+func TestSeedPlanRelabelsOnlyWhatTheSeedLabelledBefore(t *testing.T) {
+	t.Parallel()
+	ctx, gw, conn := openSeededGateway(t)
+	p := corporatePlan(t, 20)
+	if _, err := devseed.SeedPlan(ctx, gw, "", p, devseed.PlanOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	all := scope.Set{All: true}
+	old, renamed := "", ""
+	for _, site := range p.Sites {
+		for _, s := range site.Systems {
+			if s.Standard != "mr65" {
+				continue
+			}
+			old = scenario.ComponentName(s.Name, "touch-control", 1)
+			renamed = scenario.ComponentName(s.Name, "scheduling-panel", 1)
+		}
+	}
+	if old == "" {
+		t.Fatal("the corporate plan has no mr65 room to judge on")
+	}
+	set := func(name, label string) {
+		if _, err := gw.UpdateComponent(ctx, "", name, storage.ComponentPatch{Label: &label}, all, all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(old, "Touch Panel")
+	set(renamed, "Front Desk Panel")
+	if _, err := devseed.SeedPlan(ctx, gw, "", p, devseed.PlanOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	read := func(name string) string {
+		var l string
+		if err := conn.QueryRow(ctx, `select coalesce(label, '') from component where name = $1`, name).Scan(&l); err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	if got := read(old); got != "Touch Control" {
+		t.Errorf("%s reads %q after the re-seed, want the plan's %q", old, got, "Touch Control")
+	}
+	if got := read(renamed); got != "Front Desk Panel" {
+		t.Errorf("%s reads %q after the re-seed, want the operator's rename kept", renamed, got)
+	}
+}

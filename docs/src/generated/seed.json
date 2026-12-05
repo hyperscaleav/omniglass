@@ -4716,77 +4716,127 @@
    "label": "Generic SNMP",
    "version": "1.0.0",
    "transport": "snmp",
-   "polls": 1
+   "polls": 1,
+   "stars": [
+    "uptime"
+   ]
   },
   {
    "id": "lyra-arc-snmp",
    "label": "Lyra Arc SNMP",
    "version": "1.0.0",
    "transport": "snmp",
-   "polls": 2
+   "polls": 2,
+   "stars": [
+    "mute",
+    "audio-level"
+   ]
   },
   {
    "id": "lyra-hx-snmp",
    "label": "Lyra HX SNMP",
    "version": "1.0.0",
    "transport": "snmp",
-   "polls": 2
+   "polls": 2,
+   "stars": [
+    "mute",
+    "audio-level",
+    "battery-charge"
+   ]
   },
   {
    "id": "meridian-mx-snmp",
    "label": "Meridian MX SNMP",
    "version": "1.0.0",
    "transport": "snmp",
-   "polls": 2
+   "polls": 2,
+   "stars": [
+    "video-input",
+    "signal-state"
+   ]
   },
   {
    "id": "meridian-xl-snmp",
    "label": "Meridian XL SNMP",
    "version": "1.0.0",
    "transport": "snmp",
-   "polls": 2
+   "polls": 2,
+   "stars": [
+    "link-state",
+    "signal-state"
+   ]
   },
   {
    "id": "boreal-beam-snmp",
    "label": "Boreal Beam SNMP",
    "version": "1.0.0",
    "transport": "snmp",
-   "polls": 2
+   "polls": 2,
+   "stars": [
+    "power-state",
+    "video-input",
+    "shutter-state",
+    "light-source-hours"
+   ]
   },
   {
    "id": "boreal-edge-snmp",
    "label": "Boreal Edge SNMP",
    "version": "1.0.0",
    "transport": "snmp",
-   "polls": 2
+   "polls": 2,
+   "stars": [
+    "power-state",
+    "video-input"
+   ]
   },
   {
    "id": "polaris-amp-snmp",
    "label": "Polaris Amp SNMP",
    "version": "1.0.0",
    "transport": "snmp",
-   "polls": 2
+   "polls": 2,
+   "stars": [
+    "power-state",
+    "protect-state",
+    "temperature"
+   ]
   },
   {
    "id": "polaris-dsp-snmp",
    "label": "Polaris DSP SNMP",
    "version": "1.0.0",
    "transport": "snmp",
-   "polls": 2
+   "polls": 2,
+   "stars": [
+    "mute",
+    "audio-level",
+    "active-channel-count"
+   ]
   },
   {
    "id": "ferrite-pdu-snmp",
    "label": "Ferrite PDU SNMP",
    "version": "1.0.0",
    "transport": "snmp",
-   "polls": 3
+   "polls": 3,
+   "stars": [
+    "outlet-state",
+    "current",
+    "voltage"
+   ]
   },
   {
    "id": "gantry-poe-snmp",
    "label": "Gantry PoE SNMP",
    "version": "1.0.0",
    "transport": "snmp",
-   "polls": 5
+   "polls": 5,
+   "stars": [
+    "link-state",
+    "poe-power-budget-ratio",
+    "cpu-utilization"
+   ]
   },
   {
    "id": "ferrite-pdu-api",
@@ -4794,7 +4844,10 @@
    "version": "1.0.0",
    "transport": "http",
    "polls": 1,
-   "commands": 1
+   "commands": 1,
+   "stars": [
+    "firmware-version"
+   ]
   },
   {
    "id": "kestrel-api",
@@ -4803,28 +4856,48 @@
    "transport": "https",
    "polls": 4,
    "listeners": 10,
-   "commands": 3
+   "commands": 3,
+   "stars": [
+    "call-state",
+    "power-state",
+    "content-sharing-state",
+    "participant-count"
+   ]
   },
   {
    "id": "kestrel-relay-api",
    "label": "Kestrel Relay API",
    "version": "1.0.0",
    "transport": "https",
-   "polls": 4
+   "polls": 4,
+   "stars": [
+    "call-state",
+    "participant-count",
+    "peripheral-count"
+   ]
   },
   {
    "id": "kestrel-gaze-api",
    "label": "Kestrel Gaze API",
    "version": "1.0.0",
    "transport": "https",
-   "polls": 2
+   "polls": 2,
+   "stars": [
+    "tracking-state",
+    "camera-preset"
+   ]
   },
   {
    "id": "kestrel-folio-api",
    "label": "Kestrel Folio API",
    "version": "1.0.0",
    "transport": "http",
-   "polls": 2
+   "polls": 2,
+   "stars": [
+    "power-state",
+    "lamp-state",
+    "camera-source"
+   ]
   },
   {
    "id": "kestrel-ws",
@@ -4833,7 +4906,12 @@
    "transport": "wss",
    "polls": 3,
    "listeners": 5,
-   "commands": 2
+   "commands": 2,
+   "stars": [
+    "call-state",
+    "mute",
+    "volume"
+   ]
   },
   {
    "id": "newtron-panel-nvp",
@@ -4842,7 +4920,11 @@
    "transport": "tcp",
    "polls": 2,
    "listeners": 2,
-   "commands": 1
+   "commands": 1,
+   "stars": [
+    "video-input",
+    "scene-state"
+   ]
   },
   {
    "id": "newtron-core-nvp",
@@ -4851,7 +4933,12 @@
    "transport": "tcp",
    "polls": 4,
    "listeners": 3,
-   "commands": 1
+   "commands": 1,
+   "stars": [
+    "video-input",
+    "program-state",
+    "scene-state"
+   ]
   },
   {
    "id": "newtron-slate-nvp",
@@ -4859,7 +4946,10 @@
    "version": "1.0.0",
    "transport": "tcp",
    "polls": 1,
-   "listeners": 1
+   "listeners": 1,
+   "stars": [
+    "booking-state"
+   ]
   },
   {
    "id": "newtron-nvp-telnet",
@@ -4868,7 +4958,10 @@
    "transport": "telnet",
    "polls": 1,
    "listeners": 1,
-   "commands": 1
+   "commands": 1,
+   "stars": [
+    "video-input"
+   ]
   },
   {
    "id": "newtron-nvp-ssh",
@@ -4877,7 +4970,10 @@
    "transport": "ssh",
    "polls": 1,
    "listeners": 1,
-   "commands": 1
+   "commands": 1,
+   "stars": [
+    "video-input"
+   ]
   },
   {
    "id": "newtron-nvp-tls",
@@ -4886,7 +4982,10 @@
    "transport": "tls",
    "polls": 1,
    "listeners": 1,
-   "commands": 1
+   "commands": 1,
+   "stars": [
+    "video-input"
+   ]
   },
   {
    "id": "newtron-nvp-udp",
@@ -4895,14 +4994,20 @@
    "transport": "udp",
    "polls": 1,
    "listeners": 1,
-   "commands": 1
+   "commands": 1,
+   "stars": [
+    "video-input"
+   ]
   },
   {
    "id": "tessellate-census-http",
    "label": "Tessellate Census HTTP",
    "version": "1.0.0",
    "transport": "http",
-   "polls": 2
+   "polls": 2,
+   "stars": [
+    "occupancy-state"
+   ]
   },
   {
    "id": "tessellate-census-feed",
@@ -4910,14 +5015,21 @@
    "version": "1.0.0",
    "transport": "tcp",
    "polls": 1,
-   "listeners": 1
+   "listeners": 1,
+   "stars": [
+    "people-count"
+   ]
   },
   {
    "id": "boreal-cast-api",
    "label": "Boreal Cast API",
    "version": "1.0.0",
    "transport": "http",
-   "polls": 2
+   "polls": 2,
+   "stars": [
+    "playback-state",
+    "content-name"
+   ]
   },
   {
    "id": "recording-service-api",
@@ -4925,35 +5037,59 @@
    "version": "1.0.0",
    "transport": "https",
    "polls": 3,
-   "listeners": 1
+   "listeners": 1,
+   "stars": [
+    "service-state",
+    "active-recording-count",
+    "queue-depth"
+   ]
   },
   {
    "id": "shinra-capture-api",
    "label": "Shinra Capture API",
    "version": "1.0.0",
    "transport": "https",
-   "polls": 3
+   "polls": 3,
+   "stars": [
+    "recording-state",
+    "storage-utilization",
+    "scheduled-recording-count"
+   ]
   },
   {
    "id": "basalt-agent-api",
    "label": "Basalt Agent API",
    "version": "1.0.0",
    "transport": "http",
-   "polls": 3
+   "polls": 3,
+   "stars": [
+    "service-state",
+    "login-state",
+    "cpu-utilization"
+   ]
   },
   {
    "id": "lyra-assist-api",
    "label": "Lyra Assist API",
    "version": "1.0.0",
    "transport": "http",
-   "polls": 2
+   "polls": 2,
+   "stars": [
+    "power-state",
+    "transmit-channel",
+    "audio-level"
+   ]
   },
   {
    "id": "newtron-panel-web",
    "label": "Newtron Panel Web",
    "version": "1.0.0",
    "transport": "https",
-   "polls": 1
+   "polls": 1,
+   "stars": [
+    "firmware-version",
+    "uptime"
+   ]
   },
   {
    "id": "boreal-edge-web",
@@ -4961,28 +5097,44 @@
    "version": "1.0.0",
    "transport": "http",
    "polls": 1,
-   "commands": 2
+   "commands": 2,
+   "stars": [
+    "model-number",
+    "uptime"
+   ]
   },
   {
    "id": "ucc-webhook",
    "label": "UCC Webhooks",
    "version": "1.0.0",
    "transport": "webhook",
-   "listeners": 9
+   "listeners": 9,
+   "stars": [
+    "call-state"
+   ]
   },
   {
    "id": "scheduling-service-api",
    "label": "Scheduling Service Rooms",
    "version": "1.0.0",
    "transport": "https",
-   "polls": 1
+   "polls": 1,
+   "stars": [
+    "booking-state",
+    "booking-count"
+   ]
   },
   {
    "id": "ucc-rooms",
    "label": "UCC Rooms and Devices",
    "version": "1.0.0",
    "transport": "https",
-   "polls": 4
+   "polls": 4,
+   "stars": [
+    "room-status",
+    "call-state",
+    "platform-health"
+   ]
   }
  ],
  "products": [

@@ -1,0 +1,36 @@
+# Read a component at a glance (#3069): a driver stars the values worth seeing
+# first, and a value is At a glance when the driver that read it stars its key.
+# A component's Overview opens on them below Why, each as its Telemetry row;
+# the same keys open the Timeline's Properties and Metrics lanes. A system's
+# Overview leads with its own (the meeting platform's ucc-rooms driver stars
+# the room status and call state it fans out to the room), then its members'
+# cards. The Huddle 1 video bar is read by the shipped kestrel-api driver (call
+# state, power, content sharing, participant count) and its display by
+# boreal-edge-snmp (power, input).
+title: Read a component at a glance
+description: Open a video bar and read its driver's starred values on Overview, see the same keys open its Timeline's lanes, then read its room's own starred values, a meeting platform's, and every member's on the system's Overview.
+ready:
+  goto: /components/hq-huddle-room-1-conf-bar-1?range=1h
+  wait: { selector: '[data-testid=at-a-glance] [data-testid^=key-row-]', timeout: 120000 }
+steps:
+  - goto: /components/hq-huddle-room-1-conf-bar-1?range=1h
+    caption: The Huddle 1 video bar. Its Overview opens At a glance, below Why.
+  - wait: { selector: '[data-testid=at-a-glance] [data-testid=key-row-call-state]' }
+    caption: The values its driver stars, in the driver's order, each its Telemetry row with when it was last observed and its trend.
+    hold: 2500
+    poster: true
+  - hover: '[data-testid=at-a-glance] [aria-label="More about At a glance"]'
+    caption: The driver that read each value decides, so a change to its stars changes every page it reads for.
+  - click: { role: tab, name: Timeline }
+    caption: The Timeline opens its Properties and Metrics lanes on the same starred keys, until you pick others.
+  - wait: { selector: '[data-testid=timeline-property-row]' }
+    caption: Call state, content sharing and power, and the participant count, with nothing picked.
+    hold: 2000
+  - goto: /systems/hq-huddle-room-1?range=1h
+    caption: Its system, Huddle 1.
+  - wait: { selector: '[data-testid=system-at-a-glance] [data-testid=at-a-glance] [data-testid=key-row-room-status]' }
+    caption: The room's own values lead, the room status and call state the meeting platform's driver stars and fans out to the room.
+    hold: 2500
+  - wait: { selector: '[data-testid=system-at-a-glance] [data-testid=glance-open-member]' }
+    caption: Then a card per member filling a slot, in the order the components list, each opening its member.
+    hold: 2500

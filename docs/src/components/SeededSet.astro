@@ -247,7 +247,7 @@ if (nested && tree.length !== rows.length) {
     </table>
   ) : kind === 'drivers' ? (
     <table class="seeded-set">
-      <thead><tr><th>Name</th><th>Version</th><th>Rides</th><th>Menu</th></tr></thead>
+      <thead><tr><th>Name</th><th>Version</th><th>Rides</th><th>Menu</th><th>Stars</th></tr></thead>
       <tbody>
         {rows.map((d) => (
           <tr>
@@ -260,6 +260,7 @@ if (nested && tree.length !== rows.length) {
                  d.commands ? `${d.commands} command${d.commands === 1 ? '' : 's'}` : '']
                   .filter(Boolean).join(', ')
               : 'stub, no spec yet'}</td>
+            <td>{(d.stars ?? []).map((k, i) => <>{i ? ', ' : ''}<code>{k}</code></>)}</td>
           </tr>
         ))}
       </tbody>

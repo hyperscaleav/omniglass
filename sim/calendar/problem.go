@@ -66,7 +66,7 @@ func (s Scope) Matches(standard, site, archetype, system string) bool {
 }
 
 // ProblemSpec is one recurring problem a scenario scripts: when it happens
-// (a cadence, a time of day and a duration, all UTC), where (a scope) and
+// (a cadence, a time of day on the lab's clock and a duration), where (a scope) and
 // what it does (an impairment). Scripted, not drawn: only Spread draws, and
 // only an offset inside the cadence, from the seed.
 type ProblemSpec struct {
@@ -77,16 +77,21 @@ type ProblemSpec struct {
 	Weekday string `yaml:"weekday" json:"weekday,omitempty"`
 	Day     int    `yaml:"day" json:"day,omitempty"`
 	Nth     int    `yaml:"nth" json:"nth,omitempty"`
-	// At is the UTC time of day it starts, "15:04"; For how long it lasts.
+	// At is the time of day it starts on the lab's clock, "15:04"; For how
+	// long it lasts.
 	At  string        `yaml:"at" json:"at"`
 	For time.Duration `yaml:"for" json:"for"`
 	// Spread, above zero, starts each room's occurrence a seeded whole number
 	// of minutes after At, up to Spread, so a fleet does not break at one
 	// instant. The offset is a pure function of the seed, the room, the
 	// problem and the day.
-	Spread     time.Duration `yaml:"spread" json:"spread,omitempty"`
-	Scope      Scope         `yaml:"scope" json:"scope"`
-	Impairment Impairment    `yaml:"impairment" json:"impairment"`
+	Spread time.Duration `yaml:"spread" json:"spread,omitempty"`
+	// TimeZone is the IANA zone At and the cadence's days are read in, UTC
+	// when empty (#3219). The world sets it per room from the room's site, so
+	// it is not read from a problem's own YAML.
+	TimeZone   string     `yaml:"-" json:"time_zone,omitempty"`
+	Scope      Scope      `yaml:"scope" json:"scope"`
+	Impairment Impairment `yaml:"impairment" json:"impairment"`
 }
 
 var weekdays = map[string]time.Weekday{
@@ -101,7 +106,7 @@ const maxProblemFor = 24 * time.Hour
 func parseAt(at string) (time.Duration, error) {
 	t, err := time.Parse("15:04", at)
 	if err != nil {
-		return 0, fmt.Errorf("at %q is not a UTC time of day like 13:30", at)
+		return 0, fmt.Errorf("at %q is not a time of day like 13:30", at)
 	}
 	return time.Duration(t.Hour())*time.Hour + time.Duration(t.Minute())*time.Minute, nil
 }
@@ -150,6 +155,9 @@ func (p ProblemSpec) Validate() error {
 	}
 	if _, err := parseAt(p.At); err != nil {
 		return err
+	}
+	if _, err := LoadZone(p.TimeZone); err != nil {
+		return fmt.Errorf("time_zone %v", err)
 	}
 	if p.For <= 0 || p.For > maxProblemFor {
 		return fmt.Errorf("for %v is not a duration up to %v", p.For, maxProblemFor)
@@ -200,7 +208,7 @@ type Problem struct {
 
 func (Problem) kind() Kind { return KindProblem }
 
-// matchesDay says whether the cadence fires on the UTC day.
+// matchesDay says whether the cadence fires on the day (read in its zone).
 func (p ProblemSpec) matchesDay(day time.Time) bool {
 	switch p.Cadence {
 	case "daily":
@@ -238,11 +246,16 @@ func (p ProblemSpec) entries(room Room, seed int64, from, to time.Time) []Entry 
 	// An occurrence lasts at most a day and starts at most a day plus a
 	// spread after its day opens: look back two days so none that overlaps
 	// the window is missed.
-	for day := from.UTC().Truncate(24*time.Hour).AddDate(0, 0, -2); day.Before(to); day = day.AddDate(0, 0, 1) {
+	loc := zoneOf(p.TimeZone)
+	day := midnight(from, loc)
+	for back := 0; back < 2; back++ {
+		day = midnight(day.Add(-time.Hour), loc)
+	}
+	for ; day.Before(to); day = nextDay(day) {
 		if !p.matchesDay(day) {
 			continue
 		}
-		start := day.Add(at).Add(p.offset(seed, room, day))
+		start := wall(day, at).Add(p.offset(seed, room, day))
 		end := start.Add(p.For)
 		if end.After(from) && start.Before(to) {
 			out = append(out, ProblemEntry(start, end, room, Problem{Name: p.Name, Role: p.Scope.Role, Impairment: p.Impairment}))

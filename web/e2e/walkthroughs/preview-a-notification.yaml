@@ -21,7 +21,7 @@ steps:
     caption: Notifications says what a message about an alarm says. Two ship with Omniglass; Page on-call is an operator's own.
   - click: 'text=Page on-call'
     caption: Open it. A subject and a text, each a rule over the alarm's facts.
-  - select: { target: 'aside[data-blade] select >> nth=0', value: Touch Panel (hq-mr86-1-touch-control-1) }
+  - select: { target: 'aside[data-blade] select >> nth=0', value: Touch Control (hq-mr86-1-touch-control-1) }
     caption: Preview it against a real component, the Hubble room's touch panel. Its most recent alarm is the one rendered.
   - click: 'aside[data-blade] button:has-text("Preview")'
     caption: Preview renders through the same engine a delivery uses, and writes nothing.

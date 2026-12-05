@@ -259,3 +259,30 @@ func TestARoomKeepsItsComponentsWireKey(t *testing.T) {
 		t.Errorf("a room marshals as %s, want the devices key", b)
 	}
 }
+
+// A site's zone reaches its rooms' calendar (#3219): a problem at 14:00 starts
+// at 21:00 UTC in January in a Denver site and at 14:00 UTC in a UTC one.
+func TestASitesTimeZoneReadsItsRoomsProblems(t *testing.T) {
+	spec := calendar.ProblemSpec{
+		Name: "p", Cadence: "daily", At: "14:00", For: time.Hour,
+		Scope: calendar.Scope{Standard: "std", Role: "r"}, Impairment: calendar.Impairment{Unplugged: true},
+	}
+	w := &World{
+		Problems: []calendar.ProblemSpec{spec},
+		Sites: []Site{
+			{Name: "denver", TimeZone: "America/Denver", Rooms: []Room{{Name: "r1", Building: "b", Standard: "std", System: "s1"}}},
+			{Name: "utc", Rooms: []Room{{Name: "r1", Building: "b", Standard: "std", System: "s2"}}},
+		},
+	}
+	day := time.Date(2027, 1, 11, 0, 0, 0, 0, time.UTC)
+	for site, want := range map[string]int{"denver": 21, "utc": 14} {
+		room := calendar.Room{Site: site, Building: "b", Room: "r1"}
+		found := false
+		for _, e := range w.Calendar().Entries(room, day, day.Add(24*time.Hour), calendar.ProblemKinds) {
+			found = found || (e.Start.UTC().Hour() == want && e.Start.UTC().Minute() == 0)
+		}
+		if !found {
+			t.Errorf("site %s: no problem starting at %02d:00 UTC", site, want)
+		}
+	}
+}

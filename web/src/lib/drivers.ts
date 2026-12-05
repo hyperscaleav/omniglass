@@ -1,5 +1,6 @@
 import { api } from "../api/client";
 import type { CatalogIdRef } from "./catalog_key";
+import type { DriverStarBody } from "../api/api.gen";
 
 // The drivers data layer: thin typed wrappers over the generated client for the
 // driver catalog (the driver picker on the product form). A driver is the
@@ -95,6 +96,8 @@ export type Driver = {
   version?: string;
   // The declarative body; absent on a stub that cannot be attached yet.
   spec?: DriverSpec;
+  // The keys the spec stars, resolved on read (#3069), in declared order.
+  stars?: DriverStarBody[] | null;
 };
 
 export const DRIVERS_KEY = ["drivers"] as const;

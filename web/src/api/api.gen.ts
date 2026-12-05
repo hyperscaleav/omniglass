@@ -2030,15 +2030,14 @@ export type ComponentFaultBody = {
 };
 
 /**
- * live while the latest complete read of its table saw it (and always for a value that is no table's row), missing once one did not, ended after its table's expiry, an operator's end, or its table no longer read
+ * live while some observer still reads it (a table's row: while its table's latest complete read saw it); missing once a complete read of its table no longer did
  */
-export type MetricInstanceBodyPresence = typeof MetricInstanceBodyPresence[keyof typeof MetricInstanceBodyPresence];
+export type KeyInstanceBodyPresence = typeof KeyInstanceBodyPresence[keyof typeof KeyInstanceBodyPresence];
 
 
-export const MetricInstanceBodyPresence = {
+export const KeyInstanceBodyPresence = {
   live: 'live',
   missing: 'missing',
-  ended: 'ended',
 } as const;
 
 /**
@@ -2095,6 +2094,137 @@ export type ValueOriginBody = {
   /** One sentence of what collection did to produce the value, the line the console teaches from */
   summary: string;
 };
+
+export type KeyInstanceBody = {
+  /** True when the instance names an endpoint of the component (a probe key's instance) */
+  endpoint: boolean;
+  /** When a missing row ends unless it returns: last_observed_at plus the expiry; missing rows only */
+  ends_at?: string;
+  /** A missing row's table expiry: it ends this long after it was last observed unless a read sees it again; missing rows only */
+  expiry_seconds?: number;
+  /** Which value of the key it is (a port, an outlet, a channel), empty for the component's own value */
+  instance: string;
+  /** When a complete read of its table last saw the row; absent for a value that is no table's row */
+  last_observed_at?: string;
+  /** When the first complete read of its table without the row arrived; missing rows only */
+  missing_since?: string;
+  /** live while some observer still reads it (a table's row: while its table's latest complete read saw it); missing once a complete read of its table no longer did */
+  presence: KeyInstanceBodyPresence;
+  /** Who observed that value: the endpoint whose task collected it, a push sender, or <conduit>/<endpoint> */
+  source: string;
+  /**
+     * Every live observer of the instance, newest first; a missing row's last observer alone
+     * @nullable
+     */
+  sources: string[] | null;
+  /** The endpoint whose table holds the row; absent for a value that is no table's row */
+  table_endpoint?: string;
+  /** The poll that reads that table; absent for a value that is no table's row */
+  table_poll?: string;
+  /** When that value was taken */
+  ts: string;
+  /** Its latest value: the newest live observer's, or a missing row's last */
+  value: unknown;
+  /** Where the shown value came from (#2864): for a table's row the driver and the very poll that read the table, with the conduit it was fanned through when it was */
+  value_origin?: ValueOriginBody;
+};
+
+/**
+ * Which catalog the key is: a property (a state) or a metric (a number)
+ */
+export type KeyInstancesBodyLane = typeof KeyInstancesBodyLane[keyof typeof KeyInstancesBodyLane];
+
+
+export const KeyInstancesBodyLane = {
+  property: 'property',
+  metric: 'metric',
+} as const;
+
+export type KeyPollBody = {
+  /** The component's endpoint whose driver declares the poll */
+  endpoint: string;
+  /** The poll (a function of the endpoint's driver) that emits the key */
+  poll: string;
+  /** What one row the poll reads is, as its driver names it (outlet, port); absent when it names none, read as instance */
+  row?: string;
+};
+
+export type InstanceTableBody = {
+  /** The component's endpoint whose poll reads the table */
+  endpoint: string;
+  /** How long after it was last observed a missing row of the table ends: the poll's expiry, 7 days when it declares none */
+  expiry_seconds: number;
+  /** The poll (a function of the endpoint's driver) that reads the table */
+  poll: string;
+  /** When the table's latest complete read arrived; a row it saw is live */
+  read_at: string;
+  /** Since when the table's reads have failed (a timeout, a refusal, a cap) or its endpoint's gate has held them (unreachable, disrupted, upstream: no read is attempted), the earlier of the two: its rows are as the read at read_at left them, none made missing; absent while its reads complete and its gate is open */
+  stale_since?: string;
+};
+
+export type KeyInstancesBody = {
+  /** The key's value type, from its catalog */
+  data_type: string;
+  /**
+     * The key's live instances in natural order (outlet 2 before outlet 10), then its missing ones; an ended instance is left out
+     * @nullable
+     */
+  instances: KeyInstanceBody[] | null;
+  /** The property or metric name */
+  key: string;
+  /** The key's human label; omitted when unset */
+  label?: string;
+  /** Which catalog the key is: a property (a state) or a metric (a number) */
+  lane: KeyInstancesBodyLane;
+  /**
+     * The polls of the component's endpoints that emit the key (a table read, or a poll declaring its static instances), by endpoint then poll, each with the noun its row takes. The keys one table read emits are one table, a column each
+     * @nullable
+     */
+  polls: KeyPollBody[] | null;
+  /** True when a driver of the component's endpoints declares static instances of the key (an emit named key[instance], such as fan-speed[intake]) */
+  static: boolean;
+  /** True when a table one of the component's endpoints reads emits the key, one instance per row */
+  table: boolean;
+  /**
+     * Those tables, each with its expiry, latest complete read and staleness
+     * @nullable
+     */
+  tables: InstanceTableBody[] | null;
+  /** A metric's display unit; omitted when it names none */
+  unit?: string;
+};
+
+/**
+ * The lane the key's rows are on
+ */
+export type GlanceKeyBodyLane = typeof GlanceKeyBodyLane[keyof typeof GlanceKeyBodyLane];
+
+
+export const GlanceKeyBodyLane = {
+  metric: 'metric',
+  property: 'property',
+} as const;
+
+export type GlanceKeyBody = {
+  /** How often the producing driver polls the key, in seconds (its fastest poll that emits it); 0 when no scheduled poll does. A value is read as stale against it */
+  every_seconds: number;
+  /** The starred key */
+  key: string;
+  /** The lane the key's rows are on */
+  lane: GlanceKeyBodyLane;
+};
+
+/**
+ * live while the latest complete read of its table saw it (and always for a value that is no table's row), missing once one did not, ended after its table's expiry, an operator's end, or its table no longer read
+ */
+export type MetricInstanceBodyPresence = typeof MetricInstanceBodyPresence[keyof typeof MetricInstanceBodyPresence];
+
+
+export const MetricInstanceBodyPresence = {
+  live: 'live',
+  missing: 'missing',
+  ended: 'ended',
+} as const;
 
 export type MetricInstanceBody = {
   /** True when the instance names an endpoint the owner has (a probe key's instance); false for the owner's own value and a value of the key */
@@ -2183,14 +2313,6 @@ export type EffectiveMetricBody = {
   value_origin?: ValueOriginBody;
 };
 
-export type ComponentMetricsOutputBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  component: string;
-  /** @nullable */
-  metrics: EffectiveMetricBody[] | null;
-};
-
 export type ReconciliationBody = {
   /** True when any live observed instance differs from want; false when nothing is declared, since there is nothing to drift from */
   drift: boolean;
@@ -2246,6 +2368,40 @@ export type EffectivePropertyBody = {
   value_id?: string;
   /** Where the row's standing value came from (#2864): declared by an operator, calculated by a calc rule, or the contract default; absent when nothing gives the property a value, so a value only observed carries its origin on the reconciliation, not here */
   value_origin?: ValueOriginBody;
+};
+
+export type ComponentGlanceBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  component: string;
+  /**
+     * A component's instance rows for the starred keys read from a table or declared with static instances, as its instances read answers them; empty on a system
+     * @nullable
+     */
+  instances: KeyInstancesBody[] | null;
+  /**
+     * The starred keys the owner holds: ordered by the producing driver's name, then its star order, each key once
+     * @nullable
+     */
+  keys: GlanceKeyBody[] | null;
+  /**
+     * The owner's metric rows for the starred keys, as its metrics read answers them
+     * @nullable
+     */
+  metrics: EffectiveMetricBody[] | null;
+  /**
+     * The owner's property rows for the starred keys, as its properties read answers them
+     * @nullable
+     */
+  properties: EffectivePropertyBody[] | null;
+};
+
+export type ComponentMetricsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  component: string;
+  /** @nullable */
+  metrics: EffectiveMetricBody[] | null;
 };
 
 export type ComponentPropertiesOutputBody = {
@@ -4103,6 +4259,26 @@ export type DraftLabelOutputBody = {
 };
 
 /**
+ * The lane the key resolves to
+ */
+export type DriverStarBodyLane = typeof DriverStarBodyLane[keyof typeof DriverStarBodyLane];
+
+
+export const DriverStarBodyLane = {
+  metric: 'metric',
+  property: 'property',
+} as const;
+
+export type DriverStarBody = {
+  /** The key, spelled as the spec's emits spell it; a star covers every instance */
+  key: string;
+  /** The lane the key resolves to */
+  lane: DriverStarBodyLane;
+  /** The namespace of the catalog row the key resolves to: local shadows builtin */
+  namespace: string;
+};
+
+/**
  * The declared recipe that collects from a product, what to fetch, how to read it and what it can set.
  */
 export type DriverBody = {
@@ -4118,6 +4294,11 @@ export type DriverBody = {
   official: boolean;
   /** The declarative spec body (#813): transports, inputs, poll functions, listeners, command bindings. Absent on a stub that cannot be attached yet */
   spec?: unknown;
+  /**
+     * The keys the driver stars, worth seeing at a glance (#3069), in the spec's declared order, each resolved along the search path. Derived from the spec on read; empty when it stars nothing
+     * @nullable
+     */
+  stars: DriverStarBody[] | null;
   version?: string;
 };
 
@@ -5064,6 +5245,33 @@ export type FleetViewOutputBody = {
   systems: FleetSystemBody[] | null;
 };
 
+export type GlanceMemberBody = {
+  /** The member's name */
+  component: string;
+  /** The member's uuid */
+  id: string;
+  /**
+     * A component's instance rows for the starred keys read from a table or declared with static instances, as its instances read answers them; empty on a system
+     * @nullable
+     */
+  instances: KeyInstancesBody[] | null;
+  /**
+     * The starred keys the owner holds: ordered by the producing driver's name, then its star order, each key once
+     * @nullable
+     */
+  keys: GlanceKeyBody[] | null;
+  /**
+     * The owner's metric rows for the starred keys, as its metrics read answers them
+     * @nullable
+     */
+  metrics: EffectiveMetricBody[] | null;
+  /**
+     * The owner's property rows for the starred keys, as its properties read answers them
+     * @nullable
+     */
+  properties: EffectivePropertyBody[] | null;
+};
+
 /**
  * How the scope root matches the tree: subtree (root + descendants), subtree_excl_root (descendants only for update/delete, root kept for read/create), or self (the root row only). Empty means subtree. Moot for the all scope.
  */
@@ -5238,19 +5446,6 @@ export type ImpersonateOutputBody = {
   token: string;
 };
 
-export type InstanceTableBody = {
-  /** The component's endpoint whose poll reads the table */
-  endpoint: string;
-  /** How long after it was last observed a missing row of the table ends: the poll's expiry, 7 days when it declares none */
-  expiry_seconds: number;
-  /** The poll (a function of the endpoint's driver) that reads the table */
-  poll: string;
-  /** When the table's latest complete read arrived; a row it saw is live */
-  read_at: string;
-  /** Since when the table's reads have failed (a timeout, a refusal, a cap) or its endpoint's gate has held them (unreachable, disrupted, upstream: no read is attempted), the earlier of the two: its rows are as the read at read_at left them, none made missing; absent while its reads complete and its gate is open */
-  stale_since?: string;
-};
-
 export type IssueCommandInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -5265,103 +5460,6 @@ export type IssueCommandInputBody = {
   params?: unknown;
   /** The intended value for the target property (a settleable command) */
   value?: unknown;
-};
-
-/**
- * live while some observer still reads it (a table's row: while its table's latest complete read saw it); missing once a complete read of its table no longer did
- */
-export type KeyInstanceBodyPresence = typeof KeyInstanceBodyPresence[keyof typeof KeyInstanceBodyPresence];
-
-
-export const KeyInstanceBodyPresence = {
-  live: 'live',
-  missing: 'missing',
-} as const;
-
-export type KeyInstanceBody = {
-  /** True when the instance names an endpoint of the component (a probe key's instance) */
-  endpoint: boolean;
-  /** When a missing row ends unless it returns: last_observed_at plus the expiry; missing rows only */
-  ends_at?: string;
-  /** A missing row's table expiry: it ends this long after it was last observed unless a read sees it again; missing rows only */
-  expiry_seconds?: number;
-  /** Which value of the key it is (a port, an outlet, a channel), empty for the component's own value */
-  instance: string;
-  /** When a complete read of its table last saw the row; absent for a value that is no table's row */
-  last_observed_at?: string;
-  /** When the first complete read of its table without the row arrived; missing rows only */
-  missing_since?: string;
-  /** live while some observer still reads it (a table's row: while its table's latest complete read saw it); missing once a complete read of its table no longer did */
-  presence: KeyInstanceBodyPresence;
-  /** Who observed that value: the endpoint whose task collected it, a push sender, or <conduit>/<endpoint> */
-  source: string;
-  /**
-     * Every live observer of the instance, newest first; a missing row's last observer alone
-     * @nullable
-     */
-  sources: string[] | null;
-  /** The endpoint whose table holds the row; absent for a value that is no table's row */
-  table_endpoint?: string;
-  /** The poll that reads that table; absent for a value that is no table's row */
-  table_poll?: string;
-  /** When that value was taken */
-  ts: string;
-  /** Its latest value: the newest live observer's, or a missing row's last */
-  value: unknown;
-  /** Where the shown value came from (#2864): for a table's row the driver and the very poll that read the table, with the conduit it was fanned through when it was */
-  value_origin?: ValueOriginBody;
-};
-
-/**
- * Which catalog the key is: a property (a state) or a metric (a number)
- */
-export type KeyInstancesBodyLane = typeof KeyInstancesBodyLane[keyof typeof KeyInstancesBodyLane];
-
-
-export const KeyInstancesBodyLane = {
-  property: 'property',
-  metric: 'metric',
-} as const;
-
-export type KeyPollBody = {
-  /** The component's endpoint whose driver declares the poll */
-  endpoint: string;
-  /** The poll (a function of the endpoint's driver) that emits the key */
-  poll: string;
-  /** What one row the poll reads is, as its driver names it (outlet, port); absent when it names none, read as instance */
-  row?: string;
-};
-
-export type KeyInstancesBody = {
-  /** The key's value type, from its catalog */
-  data_type: string;
-  /**
-     * The key's live instances in natural order (outlet 2 before outlet 10), then its missing ones; an ended instance is left out
-     * @nullable
-     */
-  instances: KeyInstanceBody[] | null;
-  /** The property or metric name */
-  key: string;
-  /** The key's human label; omitted when unset */
-  label?: string;
-  /** Which catalog the key is: a property (a state) or a metric (a number) */
-  lane: KeyInstancesBodyLane;
-  /**
-     * The polls of the component's endpoints that emit the key (a table read, or a poll declaring its static instances), by endpoint then poll, each with the noun its row takes. The keys one table read emits are one table, a column each
-     * @nullable
-     */
-  polls: KeyPollBody[] | null;
-  /** True when a driver of the component's endpoints declares static instances of the key (an emit named key[instance], such as fan-speed[intake]) */
-  static: boolean;
-  /** True when a table one of the component's endpoints reads emits the key, one instance per row */
-  table: boolean;
-  /**
-     * Those tables, each with its expiry, latest complete read and staleness
-     * @nullable
-     */
-  tables: InstanceTableBody[] | null;
-  /** A metric's display unit; omitted when it names none */
-  unit?: string;
 };
 
 export type Keybindings = {
@@ -9700,6 +9798,37 @@ export type SystemEventsOutputBody = {
   readonly $schema?: string;
   /** @nullable */
   events: SystemEventBody[] | null;
+  system: string;
+};
+
+export type SystemGlanceBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * A component's instance rows for the starred keys read from a table or declared with static instances, as its instances read answers them; empty on a system
+     * @nullable
+     */
+  instances: KeyInstancesBody[] | null;
+  /**
+     * The starred keys the owner holds: ordered by the producing driver's name, then its star order, each key once
+     * @nullable
+     */
+  keys: GlanceKeyBody[] | null;
+  /**
+     * Each member the caller's component:read admits that holds a starred value, by name; a member with none is left out
+     * @nullable
+     */
+  members: GlanceMemberBody[] | null;
+  /**
+     * The owner's metric rows for the starred keys, as its metrics read answers them
+     * @nullable
+     */
+  metrics: EffectiveMetricBody[] | null;
+  /**
+     * The owner's property rows for the starred keys, as its properties read answers them
+     * @nullable
+     */
+  properties: EffectivePropertyBody[] | null;
   system: string;
 };
 
@@ -29565,6 +29694,50 @@ export const renameVendor = async (namespace: string,
 
 
 
+export type getComponentGlanceViewResponse200 = {
+  data: ComponentGlanceBody
+  status: 200
+}
+
+export type getComponentGlanceViewResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getComponentGlanceViewResponseSuccess = (getComponentGlanceViewResponse200) & {
+  headers: Headers;
+};
+export type getComponentGlanceViewResponseError = (getComponentGlanceViewResponseDefault) & {
+  headers: Headers;
+};
+
+export type getComponentGlanceViewResponse = (getComponentGlanceViewResponseSuccess | getComponentGlanceViewResponseError)
+
+export const getGetComponentGlanceViewUrl = (name: string,) => {
+
+
+
+
+  return `/views/components/${name}/glance`
+}
+
+/**
+ * The component's At a glance: every key some value of which the driver that produced it stars (its own endpoints' drivers, and a conduit's driver for a value it fanned out here), ordered by that driver's name then its star order, with the component's property, metric and instance rows for those keys exactly as its properties, metrics and instances reads answer them. Starring is worked out from each value's stored provenance, so the caller needs no driver:read. Gated by component:read; an out-of-scope component is a non-disclosing 404.
+ * @summary Read a component's values worth seeing first
+ */
+export const getComponentGlanceView = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getComponentGlanceViewResponse> => {
+
+  return ogFetch<getComponentGlanceViewResponse>(getGetComponentGlanceViewUrl(name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
 export type getFleetViewResponse200 = {
   data: FleetViewOutputBody
   status: 200
@@ -29687,6 +29860,50 @@ export const getGetPlatformSimulationViewUrl = () => {
 export const getPlatformSimulationView = async ( options?: Parameters<typeof ogFetch>[1]): Promise<getPlatformSimulationViewResponse> => {
 
   return ogFetch<getPlatformSimulationViewResponse>(getGetPlatformSimulationViewUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getSystemGlanceViewResponse200 = {
+  data: SystemGlanceBody
+  status: 200
+}
+
+export type getSystemGlanceViewResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getSystemGlanceViewResponseSuccess = (getSystemGlanceViewResponse200) & {
+  headers: Headers;
+};
+export type getSystemGlanceViewResponseError = (getSystemGlanceViewResponseDefault) & {
+  headers: Headers;
+};
+
+export type getSystemGlanceViewResponse = (getSystemGlanceViewResponseSuccess | getSystemGlanceViewResponseError)
+
+export const getGetSystemGlanceViewUrl = (name: string,) => {
+
+
+
+
+  return `/views/systems/${name}/glance`
+}
+
+/**
+ * The system's At a glance: its own starred values (a value a conduit's driver stars and fanned out to the system, a room's call state say) and, for each member the caller's component:read admits, that member's, each as the component glance view answers it. A member holding no starred value is left out. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * @summary Read a system's values worth seeing first, and each member's
+ */
+export const getSystemGlanceView = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getSystemGlanceViewResponse> => {
+
+  return ogFetch<getSystemGlanceViewResponse>(getGetSystemGlanceViewUrl(name),
   {
     ...options,
     method: 'GET'

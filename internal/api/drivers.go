@@ -4,30 +4,57 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
 // driverBody is the wire shape of a driver catalog row. The catalog lists
 // alphabetically by label, like vendor.
 type driverBody struct {
-	ID        string          `json:"id" doc:"The driver's uuid, the stable handle that survives a rename"`
-	Name      string          `json:"name" doc:"The name an operator reads and types; renameable"`
-	Label     string          `json:"label"`
-	Version   string          `json:"version,omitempty"`
-	Namespace string          `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
-	Official  bool            `json:"official"`
-	Spec      json.RawMessage `json:"spec,omitempty" doc:"The declarative spec body (#813): transports, inputs, poll functions, listeners, command bindings. Absent on a stub that cannot be attached yet"`
+	ID        string           `json:"id" doc:"The driver's uuid, the stable handle that survives a rename"`
+	Name      string           `json:"name" doc:"The name an operator reads and types; renameable"`
+	Label     string           `json:"label"`
+	Version   string           `json:"version,omitempty"`
+	Namespace string           `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
+	Official  bool             `json:"official"`
+	Spec      json.RawMessage  `json:"spec,omitempty" doc:"The declarative spec body (#813): transports, inputs, poll functions, listeners, command bindings. Absent on a stub that cannot be attached yet"`
+	Stars     []driverStarBody `json:"stars" doc:"The keys the driver stars, worth seeing at a glance (#3069), in the spec's declared order, each resolved along the search path. Derived from the spec on read; empty when it stars nothing"`
 }
 
-func toDriverBody(d *storage.Driver) driverBody {
-	return driverBody{
+// driverStarBody is one starred key as a reader sees it: the key, and the lane
+// and namespace the search path resolves it to (ADR-0318).
+type driverStarBody struct {
+	Key       string `json:"key" doc:"The key, spelled as the spec's emits spell it; a star covers every instance"`
+	Lane      string `json:"lane" enum:"metric,property" doc:"The lane the key resolves to"`
+	Namespace string `json:"namespace" doc:"The namespace of the catalog row the key resolves to: local shadows builtin"`
+}
+
+func toDriverBody(d *storage.Driver, stars []driver.Star) driverBody {
+	body := driverBody{
 		ID: d.ID, Name: d.Name, Label: d.Label, Version: d.Version, Official: d.Official, Namespace: catalogNamespaceOf(d.Official),
-		Spec: json.RawMessage(d.Spec),
+		Spec:  json.RawMessage(d.Spec),
+		Stars: make([]driverStarBody, 0, len(stars)),
 	}
+	for _, s := range stars {
+		body.Stars = append(body.Stars, driverStarBody{Key: s.Key, Lane: s.Lane, Namespace: s.Namespace})
+	}
+	return body
+}
+
+// driverOut is one driver's body with its stars resolved. It answers a write
+// that has already landed, so a failure to resolve the stars reads as none
+// (and is logged) rather than turning a committed write into a 500.
+func driverOut(ctx context.Context, gw storage.Gateway, d *storage.Driver) (*driverOutput, error) {
+	stars, err := gw.DriverStars(ctx, []storage.Driver{*d})
+	if err != nil {
+		slog.Warn("driver: resolve stars", "driver", d.Name, "error", err)
+	}
+	return &driverOutput{Body: toDriverBody(d, stars[d.ID])}, nil
 }
 
 type listDriversOutput struct {
@@ -80,10 +107,14 @@ func registerDriverRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err != nil {
 			return nil, huma.Error500InternalServerError("list drivers")
 		}
+		stars, err := gw.DriverStars(ctx, drivers)
+		if err != nil {
+			return nil, huma.Error500InternalServerError("resolve driver stars")
+		}
 		out := &listDriversOutput{}
 		out.Body.Drivers = make([]driverBody, 0, len(drivers))
 		for i := range drivers {
-			out.Body.Drivers = append(out.Body.Drivers, toDriverBody(&drivers[i]))
+			out.Body.Drivers = append(out.Body.Drivers, toDriverBody(&drivers[i], stars[drivers[i].ID]))
 		}
 		return out, nil
 	})
@@ -104,7 +135,7 @@ func registerDriverRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err != nil {
 			return nil, mapDriverErr(err)
 		}
-		return &driverOutput{Body: toDriverBody(d)}, nil
+		return driverOut(ctx, gw, d)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -119,7 +150,7 @@ func registerDriverRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err != nil {
 			return nil, mapTypeErr(err, "driver")
 		}
-		return &driverOutput{Body: toDriverBody(d)}, nil
+		return driverOut(ctx, gw, d)
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -136,7 +167,7 @@ func registerDriverRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err != nil {
 			return nil, mapDriverErr(err)
 		}
-		return &driverOutput{Body: toDriverBody(d)}, nil
+		return driverOut(ctx, gw, d)
 	})
 
 	huma.Register(api, a.gated(removes(removalHard, huma.Operation{

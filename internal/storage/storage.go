@@ -411,6 +411,9 @@ type Gateway interface {
 	UpsertDriver(ctx context.Context, d Driver) error
 	ListDrivers(ctx context.Context) ([]Driver, error)
 	GetDriver(ctx context.Context, id string) (*Driver, error)
+	// DriverStars resolves each driver's starred keys along the search path
+	// (#3069), keyed by driver id: derived from the spec on read, never stored.
+	DriverStars(ctx context.Context, drivers []Driver) (map[string][]driver.Star, error)
 	CreateDriver(ctx context.Context, actorID string, d Driver) (*Driver, error)
 	UpdateDriver(ctx context.Context, actorID, id string, patch DriverPatch) (*Driver, error)
 	DeleteDriver(ctx context.Context, actorID, id string) error
