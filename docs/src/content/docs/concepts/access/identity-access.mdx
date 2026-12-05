@@ -534,7 +534,15 @@ each visitor holds their own, in a cookie and in the answer for a client with no
 (`omniglass auth guest`). Off, or with no guest to sign in as (none seeded, or an administrator
 granted it another role), the route is a 404, and every guest session ends at its next request. The
 guest never signs in with a password: one an administrator sets on it is refused like a wrong one,
-so a stranger guessing has nothing to lock out.
+so a stranger guessing has nothing to lock out. The guest's sessions also end the moment it stops
+being guest-only: an administrator who grants it another role ends every open guest session at its
+next request, and guest sign-in refuses until the role is taken back.
+
+Guest sign-in is public, so it is bounded. Each client address (as the trusted proxies resolve it)
+starts five sessions at once and then one a minute, past which it is a 429 with `Retry-After`, and all
+addresses together share a ceiling; the buckets live in the server's memory, since a rate is not a
+record worth keeping. The guest holds at most 1000 live sessions: past that, each new sign-in ends the
+oldest, so a loop of sign-ins cannot grow the credential table or the session list without bound.
 
 A user's lifecycle is reversible until the end: `:disable` and `:enable`; the soft `DELETE` and
 `:undelete`, which archive the account (hidden, sign-in blocked) and bring it back, both gated by

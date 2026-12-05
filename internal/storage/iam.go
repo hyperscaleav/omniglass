@@ -2173,3 +2173,24 @@ func (p *PG) GuestEnabled(ctx context.Context) (bool, error) {
 	}
 	return s.Auth.GuestEnabled, nil
 }
+
+// TrimSessions keeps a user's newest keep live sessions and deletes the rest,
+// with any of its sessions that have expired (#3226): the cap guest sign-in
+// holds the platform guest to, so sign-ins in a loop end the oldest visitors'
+// sessions rather than growing the credential table without bound. Tokens
+// and agent tokens are not sessions and are never touched.
+func (p *PG) TrimSessions(ctx context.Context, userID string, keep int) error {
+	if _, err := p.pool.Exec(ctx, `
+		delete from credential
+		where user_id = $1 and kind = 'bearer' and purpose = 'session'
+			and id not in (
+				select id from credential
+				where user_id = $1 and kind = 'bearer' and purpose = 'session'
+					and (expires_at is null or expires_at > now())
+				order by created_at desc, id desc
+				limit $2)`, userID, keep); err != nil {
+		return fmt.Errorf("storage: trim sessions: %w", err)
+	}
+	return nil
+}
+

@@ -96,7 +96,7 @@ Sign in as the guest
 omniglass auth guest
 ```
 
-Starts a session of its own for the platform guest, read-only on every route, with no password, and sets it as the httpOnly session cookie; the answer carries the same session token for a client with no cookie jar (the CLI). Public, and only while guest sign-in is on (the auth setting guest_enabled, off by default): off, or with no platform guest to sign in as, it is a 404. Each call is a new session, so every visitor holds their own.
+Starts a session of its own for the platform guest, read-only on every route, with no password, and sets it as the httpOnly session cookie; the answer carries the same session token for a client with no cookie jar (the CLI). Public, and only while guest sign-in is on (the auth setting guest_enabled, off by default): off, or with no platform guest to sign in as, it is a 404. Each call is a new session, so every visitor holds their own. Bounded: each client address starts a few sessions at once and then one a minute (past it a 429 with Retry-After), and the guest holds at most 1000 live sessions, the oldest ended as a new one starts.
 
 Example:
 

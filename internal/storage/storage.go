@@ -241,6 +241,8 @@ type Gateway interface {
 	EnsurePlatformGuest(ctx context.Context) error
 	PlatformGuest(ctx context.Context) (*User, error)
 	GuestEnabled(ctx context.Context) (bool, error)
+	// TrimSessions keeps a user's newest keep live sessions (#3226).
+	TrimSessions(ctx context.Context, userID string, keep int) error
 	// ListRoles returns every role, for building the in-process role index.
 	ListRoles(ctx context.Context) ([]Role, error)
 	// ListAuditLog returns recent audit rows (newest first) for the audit read

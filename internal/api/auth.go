@@ -173,6 +173,8 @@ type authenticator struct {
 	presentation string
 	// sso dials the identity provider single sign-on goes through (#2362).
 	sso *ssoDialer
+	// guest bounds guest sign-in (#3226).
+	guest *guestLimits
 
 	once   sync.Once
 	index  rbac.RoleIndex
@@ -339,10 +341,13 @@ func (a *authenticator) authn(ctx huma.Context, next func(huma.Context)) {
 	// new self-service route cannot forget it. Not applied while
 	// impersonating: act-as is its real actor's, and view-as is read-only
 	// already.
-	// The platform guest's sessions live only while guest sign-in is on
-	// (#3226): turned off, each ends at its next request.
+	// The platform guest's sessions live only while guest sign-in is
+	// available (#3226), the same rule guest sign-in starts one under: the
+	// setting on and the guest guest-only. Turned off, or the guest granted
+	// any other role, each ends at its next request, so no visitor's session
+	// ever carries more than reads.
 	if pr.Person != nil && pr.Person.PlatformGuest {
-		if on, err := a.gw.GuestEnabled(c.Context()); err != nil || !on {
+		if on, err := a.gw.GuestEnabled(c.Context()); err != nil || !on || !rbac.GuestOnly(grantRoles(pr)) {
 			_ = huma.WriteErr(a.api, ctx, http.StatusUnauthorized, "guest sign-in is off")
 			return
 		}
@@ -831,6 +836,10 @@ type guestSignInOutput struct {
 // so it never hands a visitor more than reads. Off, or with no guest, it is
 // the same 404 either way.
 func (a *authenticator) guestSignInHandler(ctx context.Context, _ *struct{}) (*guestSignInOutput, error) {
+	_, ip := clientMetaFrom(ctx)
+	if ok, wait := a.guest.admit(ip, time.Now()); !ok {
+		return nil, tooManyErr(wait)
+	}
 	on, err := a.gw.GuestEnabled(ctx)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("guest sign-in failed")
@@ -858,6 +867,9 @@ func (a *authenticator) guestSignInHandler(ctx context.Context, _ *struct{}) (*g
 		return nil, huma.Error500InternalServerError("guest sign-in failed")
 	}
 	if err := a.gw.WriteAuthEvent(ctx, g.ID, "login"); err != nil {
+		return nil, huma.Error500InternalServerError("guest sign-in failed")
+	}
+	if err := a.gw.TrimSessions(ctx, g.ID, a.guest.sessions); err != nil {
 		return nil, huma.Error500InternalServerError("guest sign-in failed")
 	}
 	out := &guestSignInOutput{SetCookie: a.sessionCookie(token)}
