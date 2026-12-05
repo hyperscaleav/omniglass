@@ -88,6 +88,10 @@ type SystemEventRuleSpec struct {
 	// Explains names the rules whose alarms this rule's alarm explains on a
 	// slot both name (#3209); nil leaves it.
 	Explains []string
+	// BindStandard, on a create, binds the new rule to this standard (a name
+	// or uuid) in the same transaction, so a bind the standard refuses leaves
+	// no rule behind. Ignored on an update.
+	BindStandard string
 }
 
 // System event rule sentinels.
@@ -289,7 +293,8 @@ func (p *PG) GetSystemEventRule(ctx context.Context, ref string) (*SystemEventRu
 // compiled at save against the slots they name and the catalog: a criteria
 // that does not compile is ErrSystemEventRuleInvalid wrapping the
 // *rules.CriteriaError that names the field, line and column. A new rule is
-// bound nowhere, so it evaluates nothing until bound. It needs an all-scope
+// bound nowhere, so it evaluates nothing until bound, unless spec.BindStandard
+// binds it to a standard in the same transaction. It needs an all-scope
 // grant (ErrSystemEventRuleForbidden), since its bindings may reach any
 // system. Audited.
 func (p *PG) CreateSystemEventRule(ctx context.Context, actorID string, spec SystemEventRuleSpec, action scope.Set) (*SystemEventRule, error) {
@@ -304,6 +309,13 @@ func (p *PG) CreateSystemEventRule(ctx context.Context, actorID string, spec Sys
 	out, err := p.createSystemEventRuleTx(ctx, tx, actorID, spec)
 	if err != nil {
 		return nil, err
+	}
+	if spec.BindStandard != "" {
+		// The rule is this transaction's alone until it commits, so taking
+		// the standard's row after it breaks no lock order.
+		if _, err := p.createSystemBindingTx(ctx, tx, actorID, out.ID, SystemEventRuleBindingSpec{Standard: spec.BindStandard}, action, action, action); err != nil {
+			return nil, err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit create system event rule: %w", err)

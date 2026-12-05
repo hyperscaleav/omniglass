@@ -235,3 +235,36 @@ func TestASystemBindingCriteriaOverrideTakesTheMembersRead(t *testing.T) {
 	f.c.do(f.owner, http.MethodPatch, bindings+"/system:blind-room", map[string]any{"clear_criteria": `slot.projection["signal-state"] == "present"`},
 		http.StatusOK)
 }
+
+// A rule created bound to a standard is written and bound in one
+// transaction (#3253 review): a bind the standard refuses leaves no orphan
+// rule behind, so the retry is not a 409.
+func TestARuleCreatedBoundToAStandardIsOneWrite(t *testing.T) {
+	t.Parallel()
+	f := newStaffingFixture(t)
+	for _, name := range []string{"atomic-std", "atomic-bare"} {
+		if err := f.gw.UpsertStandard(f.ctx, storage.Standard{Name: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "atomic-std", storage.SystemSlotSpec{Name: "projection", Quorum: 1}); err != nil {
+		t.Fatal(err)
+	}
+	rule := map[string]any{"name": "atomic-dark", "fire_criteria": `slot.projection["signal-state"] == "absent"`, "fire_event_type": "rule-fired",
+		"standard": "atomic-bare"}
+	if body := f.c.do(f.owner, http.MethodPost, "/system-event-rules", rule, http.StatusUnprocessableEntity); !strings.Contains(string(body), "projection") {
+		t.Errorf("an unfit bind at create: %s, want the slot named", body)
+	}
+	f.c.do(f.owner, http.MethodGet, "/system-event-rules/local/atomic-dark", nil, http.StatusNotFound)
+	rule["standard"] = "atomic-std"
+	f.c.do(f.owner, http.MethodPost, "/system-event-rules", rule, http.StatusCreated)
+	var list struct {
+		Bindings []struct {
+			Address string `json:"address"`
+		} `json:"bindings"`
+	}
+	if err := json.Unmarshal(f.c.do(f.owner, http.MethodGet, "/system-event-rules/local/atomic-dark/bindings", nil, http.StatusOK), &list); err != nil ||
+		len(list.Bindings) != 1 || list.Bindings[0].Address != "standard:atomic-std" {
+		t.Fatalf("bindings = %+v (%v), want the standard's", list, err)
+	}
+}
