@@ -82,10 +82,16 @@ counts. The first server to boot seeds it from the deprecated `OMNIGLASS_INGEST_
 wins from then on. A change to the setting applies at the next restart of every server, and moves
 outposts between lanes, so it follows a drain of the telemetry backlog (#1934).
 
-The worklist and heartbeat are plain request-reply, so their server side is a plain subscription, not a
-durable. On a shared bus every server subscribed to `og.v1.worklist.*` and the heartbeat subject
-answers, so an outpost gets one reply per server (#3266). A second server attaching the telemetry
-durables joins them and splits the deliveries ([scaling](/developer/architecture/scaling/)).
+The worklist and heartbeat are plain request-reply, so their server side is a subscription, not a
+durable. On a shared bus every server holds each subscription, so the rule is per subject
+([ADR-3266](/developer/architecture/decisions/adr-3266/)): a handler that writes to Postgres or replies is a queue
+subscription in one group, `omniglass-server`, so one server takes each request. That is the worklist pull,
+the heartbeat, the command pull, the command status and the sim list's reply. A handler that only fills this
+server's in-memory state, which the API on every server reads, stays a plain subscription so every server
+hears it: the sim hits, and the sim list's record of the simulator (the sim list is subscribed both ways).
+The command pull also claims its rows: the stamp that marks commands dispatched takes them `FOR UPDATE SKIP
+LOCKED`, so a retry reaching a second server cannot deliver a command twice. A second server attaching the
+telemetry durables joins them and splits the deliveries ([scaling](/developer/architecture/scaling/)).
 
 ## A clustered bus
 
@@ -334,5 +340,4 @@ calc or event rule derives, and a change to a scoped collection (a list page's),
 - **The live tail is partial.** The live stream does not carry rows a calc or event rule derives, or a change to a scoped collection such as a list page's. Tracked in [#1830](https://github.com/hyperscaleav/omniglass/issues/1830) and [#2732](https://github.com/hyperscaleav/omniglass/issues/2732).
 - **Little uses the KV, and no object store.** JetStream KV is the sanctioned home for [non-durable hot-path state](#non-durable-hot-path-state), and only the clock's `OG_CLOCK` lease bucket uses it so far; config, locks, keyed leader election and the permission cache do not use the KV or object store. Tracked in [#529](https://github.com/hyperscaleav/omniglass/issues/529).
 - **Routes are not encrypted.** A clustered bus authenticates routes by the cluster secret but does not put TLS on them, so keep the route network private. Tracked in [#3293](https://github.com/hyperscaleav/omniglass/issues/3293).
-- **Every server answers the control plane.** On a shared bus the worklist and heartbeat subjects are plain subscriptions, so each server replies. Tracked in [#3266](https://github.com/hyperscaleav/omniglass/issues/3266).
 - **The chart does not cluster.** The Helm chart still refuses more than one server replica. Tracked in [#3274](https://github.com/hyperscaleav/omniglass/issues/3274).

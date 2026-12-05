@@ -46,8 +46,7 @@ store directory and a unique `OMNIGLASS_SERVER_NAME`, point `OMNIGLASS_BUS_CLUST
 `OMNIGLASS_BUS_ROUTES` at each other, share one `OMNIGLASS_BUS_CLUSTER_SECRET`, and run three members with
 `OMNIGLASS_BUS_REPLICAS=3`. Keep the route network private: routes carry the secret but are not
 encrypted yet (#3293). The Helm chart does not do this yet (#3274), and several servers are not
-supported until the [high-availability epic](https://github.com/hyperscaleav/omniglass/issues/3218): each
-server still answers the worklist and heartbeat (#3266).
+supported until the [high-availability epic](https://github.com/hyperscaleav/omniglass/issues/3218) lands.
 
 ## Upgrades and rollback
 
