@@ -162,8 +162,10 @@ an owner minted from a password session is not an SSO credential and is not re-c
 Each link is claimed in the database before its refresh token is redeemed, and the token redeemed is
 the one that claim read. Two servers sweeping at once therefore never redeem one token twice, which a
 provider that rotates refresh tokens would refuse as a reuse and the re-check would then treat as a
-removal. A claim is released once the provider answers; one held by a server that stopped mid-pass
-lapses after five minutes, and that link is re-checked at the next pass.
+removal. A sign-in that brings a new refresh token while a link is claimed ends the claim: the sign-in's
+token stands, and the re-check neither keeps what it redeemed nor revokes anything for that link. A
+claim is released once the provider answers; one held by a server that stopped mid-pass lapses after
+five minutes, and that link is re-checked at the next pass.
 
 How soon a refusal comes depends on the provider (as each one's documentation stood in November
 2026):

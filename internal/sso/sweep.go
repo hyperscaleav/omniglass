@@ -41,9 +41,9 @@ type Store interface {
 	EgressPolicy(ctx context.Context) (egress.Policy, error)
 	LinksToRecheck(ctx context.Context, issuer string) ([]storage.LinkRecheck, error)
 	ClaimLinkRecheck(ctx context.Context, linkID string, lease time.Duration) (storage.LinkRecheck, bool, error)
-	ReleaseLinkRecheck(ctx context.Context, linkID string) error
-	AcceptLinkRefresh(ctx context.Context, linkID, rotated string, grace time.Duration, groups *storage.IdPGroups) error
-	RevokeLink(ctx context.Context, linkID, reason string) (int, error)
+	ReleaseLinkRecheck(ctx context.Context, linkID string, claim time.Time) error
+	AcceptLinkRefresh(ctx context.Context, linkID string, claim time.Time, rotated string, grace time.Duration, groups *storage.IdPGroups) error
+	RevokeLink(ctx context.Context, linkID string, claim time.Time, reason string) (int, error)
 }
 
 // Sweeper runs the re-check.
@@ -62,9 +62,11 @@ func NewSweeper(store Store, opts egress.Options, log *slog.Logger) *Sweeper {
 	return &Sweeper{store: store, opts: opts, log: log}
 }
 
-// Pass is one sweep's outcome.
+// Pass is one sweep's outcome. Superseded counts links whose claim a
+// sign-in ended mid-redemption: the sign-in's newer token stands, and the
+// pass neither keeps the rotation it got nor revokes on a refusal.
 type Pass struct {
-	Accepted, Revoked, Failed int
+	Accepted, Revoked, Failed, Superseded int
 }
 
 // RunOnce sweeps every link of the configured provider once; the next delay
@@ -108,12 +110,23 @@ func (s *Sweeper) RunOnce(ctx context.Context) (Pass, time.Duration, error) {
 			if r.ClaimsErr != nil {
 				s.log.Warn("sso: a refresh's id_token did not verify; its groups are not synced", "link", l.LinkID, "err", r.ClaimsErr.Error())
 			}
-			if err := s.store.AcceptLinkRefresh(ctx, l.LinkID, r.Rotated, p.Grace, RefreshGroups(r.Claims, l.Identifier, p.GroupsClaim)); err != nil {
+			err := s.store.AcceptLinkRefresh(ctx, l.LinkID, l.Claim, r.Rotated, p.Grace, RefreshGroups(r.Claims, l.Identifier, p.GroupsClaim))
+			if errors.Is(err, storage.ErrRecheckClaimLost) {
+				s.log.Info("sso: a sign-in replaced a link's token during its re-check; the sign-in's stands", "link", l.LinkID)
+				out.Superseded++
+				continue
+			}
+			if err != nil {
 				return out, p.Recheck, err
 			}
 			out.Accepted++
 		case errors.Is(err, ErrRefused):
-			n, err := s.store.RevokeLink(ctx, l.LinkID, "the identity provider refused the refresh")
+			n, err := s.store.RevokeLink(ctx, l.LinkID, l.Claim, "the identity provider refused the refresh")
+			if errors.Is(err, storage.ErrRecheckClaimLost) {
+				s.log.Info("sso: a sign-in replaced a link's token during its re-check; the refusal of the old one revokes nothing", "link", l.LinkID)
+				out.Superseded++
+				continue
+			}
 			if err != nil {
 				return out, p.Recheck, err
 			}
@@ -121,7 +134,7 @@ func (s *Sweeper) RunOnce(ctx context.Context) (Pass, time.Duration, error) {
 			out.Revoked++
 		default:
 			s.log.Warn("sso: a link's refresh failed; retried at the next pass", "link", l.LinkID, "err", err.Error())
-			if err := s.store.ReleaseLinkRecheck(ctx, l.LinkID); err != nil {
+			if err := s.store.ReleaseLinkRecheck(ctx, l.LinkID, l.Claim); err != nil {
 				return out, p.Recheck, err
 			}
 			out.Failed++

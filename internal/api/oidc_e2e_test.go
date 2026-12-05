@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -756,13 +757,61 @@ func TestSSORecheckClaimHoldsUntilReleasedOrLapsed(t *testing.T) {
 	}
 
 	s.exec(t, `update credential set recheck_claimed_until = now() - interval '1 second' where id = $1`, id)
-	if _, ok, err := s.gw.ClaimLinkRecheck(s.ctx, id, time.Hour); err != nil || !ok {
+	lapsed, ok, err := s.gw.ClaimLinkRecheck(s.ctx, id, time.Hour)
+	if err != nil || !ok {
 		t.Fatalf("claim after the lapse = %v, %v; want taken", ok, err)
 	}
-	if err := s.gw.ReleaseLinkRecheck(s.ctx, id); err != nil {
+	// The first pass's claim is gone: its release must not free the new one.
+	if err := s.gw.ReleaseLinkRecheck(s.ctx, id, first.Claim); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := s.gw.ClaimLinkRecheck(s.ctx, id, time.Hour); err != nil || ok {
+		t.Fatalf("claim after a stale release = %v, %v; want still held", ok, err)
+	}
+	if err := s.gw.ReleaseLinkRecheck(s.ctx, id, lapsed.Claim); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok, err := s.gw.ClaimLinkRecheck(s.ctx, id, time.Hour); err != nil || !ok {
 		t.Fatalf("claim after the release = %v, %v; want taken", ok, err)
+	}
+}
+
+// A sign-in that brings a new refresh token during a re-check (#3265) ends
+// the pass's claim: the pass neither keeps the rotation of the token it read
+// nor revokes when the provider refuses that token, and the sign-in's session
+// stands.
+func TestSSOSignInDuringARecheckSupersedesItsClaim(t *testing.T) {
+	t.Parallel()
+	s := newSSOStack(t)
+	alice := s.person(t, "alice")
+	s.link(t, alice, "alice-sub")
+	b := s.browser(t)
+	b.signIn()
+	links, err := s.gw.LinksToRecheck(s.ctx, s.idp.Issuer())
+	if err != nil || len(links) != 1 {
+		t.Fatalf("links to re-check = %v, %v; want one", links, err)
+	}
+	l, ok, err := s.gw.ClaimLinkRecheck(s.ctx, links[0].LinkID, time.Hour)
+	if err != nil || !ok {
+		t.Fatalf("claim = %v, %v", ok, err)
+	}
+	// The person signs in again (on any server) while the pass holds the claim.
+	b2 := s.browser(t)
+	b2.signIn()
+	sess := b2.session()
+
+	if _, err := s.gw.RevokeLink(s.ctx, l.LinkID, l.Claim, "the identity provider refused the refresh"); !errors.Is(err, storage.ErrRecheckClaimLost) {
+		t.Fatalf("revoke on a superseded claim = %v, want ErrRecheckClaimLost", err)
+	}
+	if err := s.gw.AcceptLinkRefresh(s.ctx, l.LinkID, l.Claim, "rotated-from-the-old-token", time.Hour, nil); !errors.Is(err, storage.ErrRecheckClaimLost) {
+		t.Fatalf("accept on a superseded claim = %v, want ErrRecheckClaimLost", err)
+	}
+	if code, _ := s.username(t, sess); code != http.StatusOK {
+		t.Fatalf("the new session after the superseded re-check: %d, want 200", code)
+	}
+	// The link still holds the sign-in's token: the next pass accepts it.
+	sw := sso.NewSweeper(s.gw, egress.Options{RootCAs: s.idp.Roots()}, nil)
+	if p, _, err := sw.RunOnce(s.ctx); err != nil || p.Accepted != 1 {
+		t.Fatalf("next pass = %+v, %v; want one accepted", p, err)
 	}
 }

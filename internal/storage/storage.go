@@ -1377,9 +1377,9 @@ type Gateway interface {
 	SignInByIdentity(ctx context.Context, in SSOSignIn) (*User, time.Time, error)
 	LinksToRecheck(ctx context.Context, issuer string) ([]LinkRecheck, error)
 	ClaimLinkRecheck(ctx context.Context, linkID string, lease time.Duration) (LinkRecheck, bool, error)
-	ReleaseLinkRecheck(ctx context.Context, linkID string) error
-	AcceptLinkRefresh(ctx context.Context, linkID, rotated string, grace time.Duration, groups *IdPGroups) error
-	RevokeLink(ctx context.Context, linkID, reason string) (int, error)
+	ReleaseLinkRecheck(ctx context.Context, linkID string, claim time.Time) error
+	AcceptLinkRefresh(ctx context.Context, linkID string, claim time.Time, rotated string, grace time.Duration, groups *IdPGroups) error
+	RevokeLink(ctx context.Context, linkID string, claim time.Time, reason string) (int, error)
 	// The action rule (#618): reads catalog-shaped, writes all-scope.
 	ListActionRules(ctx context.Context) ([]ActionRule, error)
 	// UpsertNotificationTarget and UpsertActionRule install the shipped

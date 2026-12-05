@@ -1443,11 +1443,13 @@ func (UnimplementedGateway) LinksToRecheck(context.Context, string) ([]LinkReche
 func (UnimplementedGateway) ClaimLinkRecheck(context.Context, string, time.Duration) (LinkRecheck, bool, error) {
 	return LinkRecheck{}, false, nil
 }
-func (UnimplementedGateway) ReleaseLinkRecheck(context.Context, string) error { return nil }
-func (UnimplementedGateway) AcceptLinkRefresh(context.Context, string, string, time.Duration, *IdPGroups) error {
+func (UnimplementedGateway) ReleaseLinkRecheck(context.Context, string, time.Time) error { return nil }
+func (UnimplementedGateway) AcceptLinkRefresh(context.Context, string, time.Time, string, time.Duration, *IdPGroups) error {
 	return nil
 }
-func (UnimplementedGateway) RevokeLink(context.Context, string, string) (int, error) { return 0, nil }
+func (UnimplementedGateway) RevokeLink(context.Context, string, time.Time, string) (int, error) {
+	return 0, nil
+}
 
 func (UnimplementedGateway) ListPersonalRules(context.Context, string) ([]ActionRule, error) {
 	return []ActionRule{}, nil
