@@ -3752,8 +3752,37 @@ export type CreateStandardInputBody = {
 export type CreateStandardRuleInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /** When a firing rule clears; empty clears on the negation of fire */
+  clear_criteria?: string;
+  /**
+     * How long clear must hold before the alarm clears; 0 on create
+     * @minimum 0
+     */
+  clear_sustain_seconds?: number;
+  /** What the rule says about a room, in a sentence */
+  description?: string;
+  /** Whether the rule judges; true on create. Disabling it clears its open alarms */
+  enabled?: boolean;
+  /**
+     * The rules of this standard (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another rule of the standard is a 422
+     * @nullable
+     */
+  explains?: string[] | null;
+  /** When the rule fires (required on create): an expression over the standard's slots. A slot or key the standard and the catalog do not hold is refused, naming the line and column */
+  fire_criteria?: string;
+  /**
+     * How long fire must hold before the alarm raises; 0 on create
+     * @minimum 0
+     */
+  fire_sustain_seconds?: number;
+  /** The rule's label */
+  label?: string;
+  /** The alarm's message */
+  message?: string;
   /** The rule's name within the standard */
   name: string;
+  /** The severity level the alarm is raised at, by name (required on create) */
+  severity?: string;
 };
 
 export type CreateSystemFromTemplateInputBodyAttachItem = {[key: string]: string};
@@ -10550,8 +10579,37 @@ export type UpdateStandardInputBody = {
 export type UpdateStandardRuleInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /** When a firing rule clears; empty clears on the negation of fire */
+  clear_criteria?: string;
+  /**
+     * How long clear must hold before the alarm clears; 0 on create
+     * @minimum 0
+     */
+  clear_sustain_seconds?: number;
+  /** What the rule says about a room, in a sentence */
+  description?: string;
+  /** Whether the rule judges; true on create. Disabling it clears its open alarms */
+  enabled?: boolean;
+  /**
+     * The rules of this standard (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another rule of the standard is a 422
+     * @nullable
+     */
+  explains?: string[] | null;
+  /** When the rule fires (required on create): an expression over the standard's slots. A slot or key the standard and the catalog do not hold is refused, naming the line and column */
+  fire_criteria?: string;
+  /**
+     * How long fire must hold before the alarm raises; 0 on create
+     * @minimum 0
+     */
+  fire_sustain_seconds?: number;
+  /** The rule's label */
+  label?: string;
+  /** The alarm's message */
+  message?: string;
   /** A new name for the rule */
   name?: string;
+  /** The severity level the alarm is raised at, by name (required on create) */
+  severity?: string;
 };
 
 export type UpdateSystemInputBody = {

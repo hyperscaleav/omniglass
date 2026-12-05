@@ -8838,7 +8838,17 @@ func generatedCommands() []*cobra.Command {
 			}
 			parent.AddCommand(func() *cobra.Command {
 				cmd := func() *cobra.Command {
+					var fClearCriteria string
+					var fClearSustainSeconds int
+					var fDescription string
+					var fEnabled bool
+					var fExplains string
+					var fFireCriteria string
+					var fFireSustainSeconds int
+					var fLabel string
+					var fMessage string
 					var fName string
+					var fSeverity string
 					cmd := &cobra.Command{
 						Use:     "create <id>",
 						Short:   "Declare a rule on a standard",
@@ -8852,14 +8862,54 @@ func generatedCommands() []*cobra.Command {
 							}
 							path := fmt.Sprintf("/api/v1/standards/%s/%s/rules", ns0, key0)
 							body := map[string]any{}
+							if cmd.Flags().Changed("clear-criteria") {
+								body["clear_criteria"] = fClearCriteria
+							}
+							if cmd.Flags().Changed("clear-sustain-seconds") {
+								body["clear_sustain_seconds"] = fClearSustainSeconds
+							}
+							if cmd.Flags().Changed("description") {
+								body["description"] = fDescription
+							}
+							if cmd.Flags().Changed("enabled") {
+								body["enabled"] = fEnabled
+							}
+							if cmd.Flags().Changed("explains") {
+								body["explains"] = jsonOrString(fExplains)
+							}
+							if cmd.Flags().Changed("fire-criteria") {
+								body["fire_criteria"] = fFireCriteria
+							}
+							if cmd.Flags().Changed("fire-sustain-seconds") {
+								body["fire_sustain_seconds"] = fFireSustainSeconds
+							}
+							if cmd.Flags().Changed("label") {
+								body["label"] = fLabel
+							}
+							if cmd.Flags().Changed("message") {
+								body["message"] = fMessage
+							}
 							if cmd.Flags().Changed("name") {
 								body["name"] = fName
+							}
+							if cmd.Flags().Changed("severity") {
+								body["severity"] = fSeverity
 							}
 							return runAPICommand(cmd, "POST", path, body)
 						},
 					}
+					cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "When a firing rule clears; empty clears on the negation of fire")
+					cmd.Flags().IntVar(&fClearSustainSeconds, "clear-sustain-seconds", 0, "How long clear must hold before the alarm clears; 0 on create")
+					cmd.Flags().StringVar(&fDescription, "description", "", "What the rule says about a room, in a sentence")
+					cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether the rule judges; true on create. Disabling it clears its open alarms")
+					cmd.Flags().StringVar(&fExplains, "explains", "", "The rules of this standard (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another rule of the standard is a 422")
+					cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "When the rule fires (required on create): an expression over the standard's slots. A slot or key the standard and the catalog do not hold is refused, naming the line and column")
+					cmd.Flags().IntVar(&fFireSustainSeconds, "fire-sustain-seconds", 0, "How long fire must hold before the alarm raises; 0 on create")
+					cmd.Flags().StringVar(&fLabel, "label", "", "The rule's label")
+					cmd.Flags().StringVar(&fMessage, "message", "", "The alarm's message")
 					cmd.Flags().StringVar(&fName, "name", "", "The rule's name within the standard")
 					_ = cmd.MarkFlagRequired("name")
+					cmd.Flags().StringVar(&fSeverity, "severity", "", "The severity level the alarm is raised at, by name (required on create)")
 					return cmd
 				}()
 				return cmd
@@ -8972,7 +9022,17 @@ func generatedCommands() []*cobra.Command {
 			}())
 			parent.AddCommand(func() *cobra.Command {
 				cmd := func() *cobra.Command {
+					var fClearCriteria string
+					var fClearSustainSeconds int
+					var fDescription string
+					var fEnabled bool
+					var fExplains string
+					var fFireCriteria string
+					var fFireSustainSeconds int
+					var fLabel string
+					var fMessage string
 					var fName string
+					var fSeverity string
 					cmd := &cobra.Command{
 						Use:     "update <id> <rule>",
 						Short:   "Revise a standard rule",
@@ -8986,13 +9046,53 @@ func generatedCommands() []*cobra.Command {
 							}
 							path := fmt.Sprintf("/api/v1/standards/%s/%s/rules/%s", ns0, key0, pathSegment(args[1]))
 							body := map[string]any{}
+							if cmd.Flags().Changed("clear-criteria") {
+								body["clear_criteria"] = fClearCriteria
+							}
+							if cmd.Flags().Changed("clear-sustain-seconds") {
+								body["clear_sustain_seconds"] = fClearSustainSeconds
+							}
+							if cmd.Flags().Changed("description") {
+								body["description"] = fDescription
+							}
+							if cmd.Flags().Changed("enabled") {
+								body["enabled"] = fEnabled
+							}
+							if cmd.Flags().Changed("explains") {
+								body["explains"] = jsonOrString(fExplains)
+							}
+							if cmd.Flags().Changed("fire-criteria") {
+								body["fire_criteria"] = fFireCriteria
+							}
+							if cmd.Flags().Changed("fire-sustain-seconds") {
+								body["fire_sustain_seconds"] = fFireSustainSeconds
+							}
+							if cmd.Flags().Changed("label") {
+								body["label"] = fLabel
+							}
+							if cmd.Flags().Changed("message") {
+								body["message"] = fMessage
+							}
 							if cmd.Flags().Changed("name") {
 								body["name"] = fName
+							}
+							if cmd.Flags().Changed("severity") {
+								body["severity"] = fSeverity
 							}
 							return runAPICommand(cmd, "PATCH", path, body)
 						},
 					}
+					cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "When a firing rule clears; empty clears on the negation of fire")
+					cmd.Flags().IntVar(&fClearSustainSeconds, "clear-sustain-seconds", 0, "How long clear must hold before the alarm clears; 0 on create")
+					cmd.Flags().StringVar(&fDescription, "description", "", "What the rule says about a room, in a sentence")
+					cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether the rule judges; true on create. Disabling it clears its open alarms")
+					cmd.Flags().StringVar(&fExplains, "explains", "", "The rules of this standard (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another rule of the standard is a 422")
+					cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "When the rule fires (required on create): an expression over the standard's slots. A slot or key the standard and the catalog do not hold is refused, naming the line and column")
+					cmd.Flags().IntVar(&fFireSustainSeconds, "fire-sustain-seconds", 0, "How long fire must hold before the alarm raises; 0 on create")
+					cmd.Flags().StringVar(&fLabel, "label", "", "The rule's label")
+					cmd.Flags().StringVar(&fMessage, "message", "", "The alarm's message")
 					cmd.Flags().StringVar(&fName, "name", "", "A new name for the rule")
+					cmd.Flags().StringVar(&fSeverity, "severity", "", "The severity level the alarm is raised at, by name (required on create)")
 					return cmd
 				}()
 				return cmd

@@ -255,7 +255,17 @@ Declares a judgment over the standard's slots together, compiled at save against
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--clear-criteria` | string | (none) | When a firing rule clears; empty clears on the negation of fire |
+| `--clear-sustain-seconds` | int | `0` | How long clear must hold before the alarm clears; 0 on create |
+| `--description` | string | (none) | What the rule says about a room, in a sentence |
+| `--enabled` | bool | `false` | Whether the rule judges; true on create. Disabling it clears its open alarms |
+| `--explains` | string | (none) | The rules of this standard (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another rule of the standard is a 422 |
+| `--fire-criteria` | string | (none) | When the rule fires (required on create): an expression over the standard's slots. A slot or key the standard and the catalog do not hold is refused, naming the line and column |
+| `--fire-sustain-seconds` | int | `0` | How long fire must hold before the alarm raises; 0 on create |
+| `--label` | string | (none) | The rule's label |
+| `--message` | string | (none) | The alarm's message |
 | `--name` | string | (none) | The rule's name within the standard |
+| `--severity` | string | (none) | The severity level the alarm is raised at, by name (required on create) |
 
 Example:
 
@@ -346,7 +356,17 @@ Changes the fields the body carries. A changed criteria, severity or sustain clo
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--clear-criteria` | string | (none) | When a firing rule clears; empty clears on the negation of fire |
+| `--clear-sustain-seconds` | int | `0` | How long clear must hold before the alarm clears; 0 on create |
+| `--description` | string | (none) | What the rule says about a room, in a sentence |
+| `--enabled` | bool | `false` | Whether the rule judges; true on create. Disabling it clears its open alarms |
+| `--explains` | string | (none) | The rules of this standard (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another rule of the standard is a 422 |
+| `--fire-criteria` | string | (none) | When the rule fires (required on create): an expression over the standard's slots. A slot or key the standard and the catalog do not hold is refused, naming the line and column |
+| `--fire-sustain-seconds` | int | `0` | How long fire must hold before the alarm raises; 0 on create |
+| `--label` | string | (none) | The rule's label |
+| `--message` | string | (none) | The alarm's message |
 | `--name` | string | (none) | A new name for the rule |
+| `--severity` | string | (none) | The severity level the alarm is raised at, by name (required on create) |
 
 Example:
 

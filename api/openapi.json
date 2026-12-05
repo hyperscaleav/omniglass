@@ -5494,8 +5494,58 @@
             "readOnly": true,
             "type": "string"
           },
+          "clear_criteria": {
+            "description": "When a firing rule clears; empty clears on the negation of fire",
+            "type": "string"
+          },
+          "clear_sustain_seconds": {
+            "description": "How long clear must hold before the alarm clears; 0 on create",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "description": {
+            "description": "What the rule says about a room, in a sentence",
+            "type": "string"
+          },
+          "enabled": {
+            "description": "Whether the rule judges; true on create. Disabling it clears its open alarms",
+            "type": "boolean"
+          },
+          "explains": {
+            "description": "The rules of this standard (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another rule of the standard is a 422",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "fire_criteria": {
+            "description": "When the rule fires (required on create): an expression over the standard's slots. A slot or key the standard and the catalog do not hold is refused, naming the line and column",
+            "type": "string"
+          },
+          "fire_sustain_seconds": {
+            "description": "How long fire must hold before the alarm raises; 0 on create",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "label": {
+            "description": "The rule's label",
+            "type": "string"
+          },
+          "message": {
+            "description": "The alarm's message",
+            "type": "string"
+          },
           "name": {
             "description": "The rule's name within the standard",
+            "type": "string"
+          },
+          "severity": {
+            "description": "The severity level the alarm is raised at, by name (required on create)",
             "type": "string"
           }
         },
@@ -22096,8 +22146,58 @@
             "readOnly": true,
             "type": "string"
           },
+          "clear_criteria": {
+            "description": "When a firing rule clears; empty clears on the negation of fire",
+            "type": "string"
+          },
+          "clear_sustain_seconds": {
+            "description": "How long clear must hold before the alarm clears; 0 on create",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "description": {
+            "description": "What the rule says about a room, in a sentence",
+            "type": "string"
+          },
+          "enabled": {
+            "description": "Whether the rule judges; true on create. Disabling it clears its open alarms",
+            "type": "boolean"
+          },
+          "explains": {
+            "description": "The rules of this standard (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another rule of the standard is a 422",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "fire_criteria": {
+            "description": "When the rule fires (required on create): an expression over the standard's slots. A slot or key the standard and the catalog do not hold is refused, naming the line and column",
+            "type": "string"
+          },
+          "fire_sustain_seconds": {
+            "description": "How long fire must hold before the alarm raises; 0 on create",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "label": {
+            "description": "The rule's label",
+            "type": "string"
+          },
+          "message": {
+            "description": "The alarm's message",
+            "type": "string"
+          },
           "name": {
             "description": "A new name for the rule",
+            "type": "string"
+          },
+          "severity": {
+            "description": "The severity level the alarm is raised at, by name (required on create)",
             "type": "string"
           }
         },

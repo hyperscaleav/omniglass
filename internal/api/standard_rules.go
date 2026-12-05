@@ -55,7 +55,10 @@ func toStandardRuleBody(r *storage.StandardRule) standardRuleBody {
 		Reads: reads, CompileError: r.CompileError, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
 }
 
-type standardRuleSpecBody struct {
+// StandardRuleSpecBody is the rule spec create and update share. It is
+// exported because Huma leaves an unexported embedded struct's fields out of
+// the generated schema, which then refuses them as unknown properties.
+type StandardRuleSpecBody struct {
 	Label         *string  `json:"label,omitempty" doc:"The rule's label"`
 	Description   *string  `json:"description,omitempty" doc:"What the rule says about a room, in a sentence"`
 	FireCriteria  *string  `json:"fire_criteria,omitempty" doc:"When the rule fires (required on create): an expression over the standard's slots. A slot or key the standard and the catalog do not hold is refused, naming the line and column"`
@@ -75,7 +78,7 @@ func explainsOr(e []string) []string {
 	return e
 }
 
-func (b standardRuleSpecBody) spec(name string) storage.StandardRuleSpec {
+func (b StandardRuleSpecBody) spec(name string) storage.StandardRuleSpec {
 	sec := func(v *int) *time.Duration {
 		if v == nil {
 			return nil
@@ -97,7 +100,7 @@ type createStandardRuleInput struct {
 	ID   string `path:"id" doc:"The standard, by name or uuid" example:"medium-classroom"`
 	Body struct {
 		Name string `json:"name" doc:"The rule's name within the standard"`
-		standardRuleSpecBody
+		StandardRuleSpecBody
 	}
 }
 
@@ -106,7 +109,7 @@ type updateStandardRuleInput struct {
 	Rule string `path:"rule" doc:"The rule's name within the standard"`
 	Body struct {
 		Name string `json:"name,omitempty" doc:"A new name for the rule"`
-		standardRuleSpecBody
+		StandardRuleSpecBody
 	}
 }
 
