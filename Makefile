@@ -545,13 +545,16 @@ probe: all
 probe-replay: probe
 	node web/e2e/replay-gate.mjs web/e2e/probe/out/digest.json
 
-# Backstop cleanup: force-remove any orphaned Postgres test containers left by
-# an interrupted run (a hard kill before the harness TestMain or the ryuk reaper
-# could reclaim them). Scoped by the testcontainers label AND the postgres:18
-# image so it never touches a lab's database or a running ryuk.
-# Destructive by design; run it deliberately.
+# Last-resort cleanup: force-remove every Postgres test container and its
+# anonymous data volume (-v; without it each removal leaks the volume). Killed
+# runs are normally reclaimed by the owner sweep every container start runs
+# (internal/containerowner, #3232); this target is for unlabelled or stuck
+# leftovers. Scoped by the testcontainers label AND the postgres:18 image so it
+# never touches a lab's database or a running ryuk. It does not check owners, so
+# it also removes a running test's container: run it deliberately, when no test
+# is running.
 clean-testcontainers:
-	docker ps -aq --filter "label=org.testcontainers=true" --filter "ancestor=postgres:18" | xargs -r docker rm -f
+	docker ps -aq --filter "label=org.testcontainers=true" --filter "ancestor=postgres:18" | xargs -r docker rm -fv
 
 # ---- release ---------------------------------------------------------------
 # Releases are cut only by merging release-please's release PR on main

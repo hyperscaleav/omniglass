@@ -22,6 +22,7 @@ import (
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
 
+	"github.com/hyperscaleav/omniglass/internal/containerowner"
 	"github.com/hyperscaleav/omniglass/internal/erd"
 	"github.com/hyperscaleav/omniglass/internal/migrate"
 )
@@ -88,7 +89,9 @@ func acquireDSN(ctx context.Context) (string, func(), error) {
 	if env := os.Getenv("DATABASE_URL"); env != "" {
 		return env, func() {}, nil
 	}
+	containerowner.SweepLogged(ctx)
 	c, err := tcpostgres.Run(ctx, "postgres:18",
+		containerowner.WithOwner(),
 		tcpostgres.WithDatabase("omniglass"),
 		tcpostgres.WithUsername("omniglass"),
 		tcpostgres.WithPassword("omniglass"),
@@ -97,6 +100,7 @@ func acquireDSN(ctx context.Context) (string, func(), error) {
 				WithOccurrence(2).WithStartupTimeout(60*time.Second)),
 	)
 	if err != nil {
+		_ = testcontainers.TerminateContainer(c)
 		return "", nil, err
 	}
 	dsn, err := c.ConnectionString(ctx, "sslmode=disable")

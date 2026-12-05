@@ -11,6 +11,7 @@ import (
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
 
+	"github.com/hyperscaleav/omniglass/internal/containerowner"
 	"github.com/hyperscaleav/omniglass/internal/labfootprint"
 )
 
@@ -25,7 +26,9 @@ type Server struct {
 // command, which replaces the image's, so the preload arguments are passed
 // here rather than relied on from the image.
 func Start(ctx context.Context, img Image) (*Server, error) {
+	containerowner.SweepLogged(ctx)
 	c, err := tcpostgres.Run(ctx, img.Ref,
+		containerowner.WithOwner(),
 		tcpostgres.WithDatabase("postgres"),
 		tcpostgres.WithUsername("postgres"),
 		tcpostgres.WithPassword("bench"),
@@ -34,14 +37,17 @@ func Start(ctx context.Context, img Image) (*Server, error) {
 			WithOccurrence(2).WithStartupTimeout(2*time.Minute)),
 	)
 	if err != nil {
+		_ = testcontainers.TerminateContainer(c)
 		return nil, fmt.Errorf("start %s: %w", img.Ref, err)
 	}
 	dsn, err := c.ConnectionString(ctx, "sslmode=disable", "timezone=UTC")
 	if err != nil {
+		_ = testcontainers.TerminateContainer(c)
 		return nil, err
 	}
 	cfg, err := pgx.ParseConfig(dsn)
 	if err != nil {
+		_ = testcontainers.TerminateContainer(c)
 		return nil, err
 	}
 	return &Server{Image: img, Container: c, base: cfg}, nil

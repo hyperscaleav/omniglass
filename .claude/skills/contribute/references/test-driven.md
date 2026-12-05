@@ -145,10 +145,21 @@ run; a doc comment is not a mechanism. The check sits exactly on the defect,
 since the call that would start an unreclaimed container is the one that fails,
 inside the offending package.
 
-For orphans left by a genuinely hard kill (a `SIGKILL` or a Docker restart before
-either mechanism fires), sweep them with `make clean-testcontainers`. It
-force-removes leftover Postgres test containers, scoped by the testcontainers
-label and the `postgres:18` image so it never touches the compose dev stack.
+A hard kill (a `SIGKILL`: a test timeout, an interrupted make, an agent session
+torn down) skips `Main`, so every container the repo starts also carries owner
+labels (the host and the starting process's pid), and every start first removes
+this host's containers whose owner process has died, volumes included
+(`internal/containerowner`, #3232). A leak from a killed run therefore lasts only
+until the next start on the same machine. A container it cannot attribute (no
+labels, another host, a live pid) is never touched. Any new code that starts a
+container calls `containerowner.SweepLogged` before the start and passes
+`containerowner.WithOwner()` to it.
+
+For anything older or unlabelled, `make clean-testcontainers` force-removes every
+Postgres test container and its volume, scoped by the testcontainers label and
+the `postgres:18` image so it never touches the compose dev stack. It does not
+check owners, so it also removes a running test's container: run it only when no
+test is running.
 
 ### Tests run in parallel, and a fixture is seeded once
 
