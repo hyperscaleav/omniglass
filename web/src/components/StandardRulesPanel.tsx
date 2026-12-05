@@ -222,8 +222,11 @@ const VERDICT_CLASS: Record<string, string> = {
 function BindingRow(p: { b: StandardRuleBinding }): JSX.Element {
   const tone = () => (p.b.error ? "badge-soft badge-warning" : p.b.applies ? VERDICT_CLASS[p.b.would] ?? "badge-ghost" : "badge-ghost");
   return (
-    <div data-testid="rule-binding" class="flex flex-wrap items-start gap-x-3 gap-y-1 py-1.5 text-xs">
-      <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+    <div data-testid="rule-binding" class="flex flex-col items-start gap-1 py-1.5 text-xs">
+      {/* The outcome first, the answer the preview is asked for; the
+          members and their readings under it, at the row's full width. */}
+      <span class={`badge badge-xs h-auto min-h-4 whitespace-normal ${tone()}`}>{bindingOutcome(p.b)}</span>
+      <div class="flex min-w-0 flex-col gap-0.5">
         <For each={p.b.slots ?? []}>
           {(s) => (
             <span class="font-data">
@@ -233,7 +236,6 @@ function BindingRow(p: { b: StandardRuleBinding }): JSX.Element {
           )}
         </For>
       </div>
-      <span class={`badge badge-xs h-auto min-h-4 whitespace-normal ${tone()}`}>{bindingOutcome(p.b)}</span>
     </div>
   );
 }
@@ -331,11 +333,11 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
           <For each={rows()}>
             {(r) => (
               <div class="flex flex-col gap-1.5 px-3 py-2" data-testid={`standard-rule-${r.name}`}>
-                <div class="flex items-start gap-2">
+                <div class="flex flex-wrap items-start gap-2">
                   {/* The label wraps rather than truncate: it is the rule's
                       meaning. Its name sits under it, the handle a criteria's
                       explains and the API use. */}
-                  <span class="flex min-w-0 flex-1 flex-col">
+                  <span class="flex min-w-56 flex-1 flex-col">
                     <span class="break-words text-sm">{ruleLabel(r)}</span>
                     <Show when={r.label && r.label !== r.name}>
                       <span class="truncate font-data text-[11px] text-faint">{r.name}</span>

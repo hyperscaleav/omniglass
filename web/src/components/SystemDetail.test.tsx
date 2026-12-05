@@ -682,7 +682,8 @@ describe("the Why strip holds the system's own alarms", () => {
     expect(within(rows[1]).getByTestId("why-rule")).toHaveTextContent("No picture on the display");
     // The slots by name; their members ride the tooltip.
     expect(within(rows[1]).getByTestId("why-slots")).toHaveTextContent(/^display, source$/);
-    expect(within(rows[1]).getByTestId("why-root")).toHaveTextContent("Routing mismatch");
+    // Nested under its root, it names no root: the indent says what explains it.
+    expect(within(rows[1]).queryByTestId("why-root")).toBeNull();
     // A rule with no label in reach reads by its name.
     expect(within(rows[0]).getByTestId("why-rule")).toHaveTextContent("routing-mismatch");
   });

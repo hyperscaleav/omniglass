@@ -172,7 +172,7 @@ export default function Alarms() {
           <Show when={isSystemAlarm(a) && (a.slots ?? []).length > 0}>
             <span data-testid="alarm-slots" class="text-[11px] text-faint">{slotWords(a.slots)}</span>
           </Show>
-          <span class="flex min-w-0 items-baseline gap-1.5 text-xs text-muted">
+          <span class="flex min-w-0 max-w-[26rem] items-baseline gap-1.5 text-xs text-muted">
             <Tooltip as="span" class="min-w-0 truncate" content={a.instance ? `${a.message} on ${a.instance}` : a.message}>{a.message}<AlarmInstance instance={a.instance} /></Tooltip>
             <Show when={a.raised_by_rule}>
               {(rule) => (

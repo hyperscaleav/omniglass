@@ -506,7 +506,8 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                                 </Show>
                               </Show>
                               <span class="text-xs text-faint">{a.where} · {durationText(now() - Date.parse(a.raisedAt))}</span>
-                              <Show when={a.consequential}>
+                              {/* Nested under its root, the indent says what explains it. */}
+                              <Show when={a.consequential && !a.nested}>
                                 <span data-testid="why-root" class="text-xs text-base-content/80">
                                   <Show when={a.root} fallback="upstream outage">
                                     {(r) => (
