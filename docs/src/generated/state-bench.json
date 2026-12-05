@@ -3,9 +3,9 @@
   "date": "2026-12-05",
   "host": {
     "cpu": "QEMU Virtual CPU version 2.5+",
-    "cores": 12,
-    "memory_gib": 31.35,
-    "kernel": "6.12.118+deb13-cloud-amd64",
+    "cores": 8,
+    "memory_gib": 7.76,
+    "kernel": "6.12.116+deb13-cloud-amd64",
     "go": "go1.26.11",
     "platform": "linux/amd64"
   },
@@ -13,7 +13,7 @@
     "postgres": "18.7 (Debian 18.7-1.pgdg13+5)",
     "nats_server": "2.15.3",
     "postgres_settings": {
-      "fsync": "off",
+      "fsync": "on",
       "full_page_writes": "on",
       "shared_buffers": "128MB",
       "synchronous_commit": "on",
@@ -21,10 +21,10 @@
     }
   },
   "settings": {
-    "iterations": 300,
-    "warmup": 30,
-    "keys": 500,
-    "batch": 50,
+    "iterations": 10000,
+    "warmup": 500,
+    "keys": 10000,
+    "batch": 100,
     "value_bytes": [
       64,
       1024
@@ -90,7 +90,7 @@
       "storage": "file",
       "replicas": 3,
       "default": true,
-      "durability": "acknowledged once a quorum of 3 nodes holds it, each syncing on its own interval",
+      "durability": "acknowledged once a quorum of the 3 servers holds it, each syncing on its own interval",
       "survives_server_restart": "yes: the cluster outlives any one server",
       "survives_nats_restart": "yes, while a quorum (2 of 3) is up",
       "visible_to_replicas": "yes, to every server on the bus",
@@ -121,12 +121,12 @@
       "about": "Postgres: one statement upserting a batch of keys in one transaction; latency per transaction, throughput and bytes per row"
     },
     {
-      "id": "get",
-      "about": "a point read of one key (Postgres by primary key, JetStream KV get, map lookup)"
-    },
-    {
       "id": "put",
       "about": "JetStream KV put (history 1), or a map write; acknowledged before the next"
+    },
+    {
+      "id": "get",
+      "about": "a point read of one key (Postgres by primary key, JetStream KV get, map lookup)"
     },
     {
       "id": "cas",
@@ -147,21 +147,21 @@
       "op": "upsert",
       "value_bytes": 64,
       "batch": 1,
-      "p50_us": 54.89,
-      "p99_us": 120.91,
-      "ops_per_sec": 17468,
-      "bytes_per_op": 411.65,
+      "p50_us": 4056.46,
+      "p99_us": 29486.39,
+      "ops_per_sec": 163,
+      "bytes_per_op": 460.28,
       "bytes_kind": "wal"
     },
     {
       "home": "postgres",
       "op": "upsert-batch",
       "value_bytes": 64,
-      "batch": 50,
-      "p50_us": 320.82,
-      "p99_us": 555.75,
-      "ops_per_sec": 141943,
-      "bytes_per_op": 249.5,
+      "batch": 100,
+      "p50_us": 6033.24,
+      "p99_us": 30006.58,
+      "ops_per_sec": 12821,
+      "bytes_per_op": 230.85,
       "bytes_kind": "wal"
     },
     {
@@ -169,9 +169,9 @@
       "op": "get",
       "value_bytes": 64,
       "batch": 1,
-      "p50_us": 27.02,
-      "p99_us": 55.65,
-      "ops_per_sec": 34543,
+      "p50_us": 51.15,
+      "p99_us": 213.91,
+      "ops_per_sec": 16576,
       "bytes_per_op": null
     },
     {
@@ -179,10 +179,10 @@
       "op": "put",
       "value_bytes": 64,
       "batch": 1,
-      "p50_us": 54.94,
-      "p99_us": 571.81,
-      "ops_per_sec": 11530,
-      "bytes_per_op": 368.64,
+      "p50_us": 90.56,
+      "p99_us": 298.92,
+      "ops_per_sec": 9834,
+      "bytes_per_op": 136.81,
       "bytes_kind": "disk"
     },
     {
@@ -190,9 +190,9 @@
       "op": "get",
       "value_bytes": 64,
       "batch": 1,
-      "p50_us": 48.19,
-      "p99_us": 155.3,
-      "ops_per_sec": 17054,
+      "p50_us": 67.22,
+      "p99_us": 394.46,
+      "ops_per_sec": 11833,
       "bytes_per_op": null
     },
     {
@@ -200,10 +200,10 @@
       "op": "cas",
       "value_bytes": 64,
       "batch": 1,
-      "p50_us": 126.49,
-      "p99_us": 381.52,
-      "ops_per_sec": 7571,
-      "bytes_per_op": 191.15,
+      "p50_us": 84.34,
+      "p99_us": 348.09,
+      "ops_per_sec": 10086,
+      "bytes_per_op": 197.02,
       "bytes_kind": "disk"
     },
     {
@@ -211,20 +211,20 @@
       "op": "publish",
       "value_bytes": 64,
       "batch": 1,
-      "p50_us": 68.12,
-      "p99_us": 694.96,
-      "ops_per_sec": 10756,
-      "bytes_per_op": 136.53,
+      "p50_us": 80.68,
+      "p99_us": 436.41,
+      "ops_per_sec": 9890,
+      "bytes_per_op": 132.71,
       "bytes_kind": "disk"
     },
     {
       "home": "jetstream-file-r1",
       "op": "fetch",
       "value_bytes": 64,
-      "batch": 50,
-      "p50_us": 266.35,
-      "p99_us": 1194.3,
-      "ops_per_sec": 120573,
+      "batch": 100,
+      "p50_us": 320.88,
+      "p99_us": 1448.05,
+      "ops_per_sec": 246668,
       "bytes_per_op": null
     },
     {
@@ -232,10 +232,10 @@
       "op": "put",
       "value_bytes": 64,
       "batch": 1,
-      "p50_us": 3786.18,
-      "p99_us": 13812.28,
-      "ops_per_sec": 221,
-      "bytes_per_op": 4232.53,
+      "p50_us": 6327.96,
+      "p99_us": 32848.99,
+      "ops_per_sec": 131,
+      "bytes_per_op": 4287.69,
       "bytes_kind": "disk"
     },
     {
@@ -243,10 +243,10 @@
       "op": "cas",
       "value_bytes": 64,
       "batch": 1,
-      "p50_us": 3209.16,
-      "p99_us": 9961.57,
-      "ops_per_sec": 284,
-      "bytes_per_op": 4287.15,
+      "p50_us": 5889.86,
+      "p99_us": 27130.06,
+      "ops_per_sec": 143,
+      "bytes_per_op": 4295.48,
       "bytes_kind": "disk"
     },
     {
@@ -254,20 +254,20 @@
       "op": "publish",
       "value_bytes": 64,
       "batch": 1,
-      "p50_us": 2997.4,
-      "p99_us": 8718.37,
-      "ops_per_sec": 287,
-      "bytes_per_op": 4232.53,
+      "p50_us": 5777.25,
+      "p99_us": 29236.34,
+      "ops_per_sec": 143,
+      "bytes_per_op": 4231.99,
       "bytes_kind": "disk"
     },
     {
       "home": "jetstream-file-sync-r1",
       "op": "fetch",
       "value_bytes": 64,
-      "batch": 50,
-      "p50_us": 362.62,
-      "p99_us": 528.6,
-      "ops_per_sec": 131688,
+      "batch": 100,
+      "p50_us": 399.78,
+      "p99_us": 538.35,
+      "ops_per_sec": 248112,
       "bytes_per_op": null
     },
     {
@@ -275,9 +275,9 @@
       "op": "put",
       "value_bytes": 64,
       "batch": 1,
-      "p50_us": 32.71,
-      "p99_us": 169.91,
-      "ops_per_sec": 18525,
+      "p50_us": 77.3,
+      "p99_us": 373.38,
+      "ops_per_sec": 10893,
       "bytes_per_op": null
     },
     {
@@ -285,9 +285,9 @@
       "op": "get",
       "value_bytes": 64,
       "batch": 1,
-      "p50_us": 36.92,
-      "p99_us": 175.14,
-      "ops_per_sec": 20343,
+      "p50_us": 52.92,
+      "p99_us": 265.83,
+      "ops_per_sec": 15679,
       "bytes_per_op": null
     },
     {
@@ -295,9 +295,9 @@
       "op": "cas",
       "value_bytes": 64,
       "batch": 1,
-      "p50_us": 37.33,
-      "p99_us": 214.45,
-      "ops_per_sec": 16944,
+      "p50_us": 88.96,
+      "p99_us": 515.54,
+      "ops_per_sec": 9146,
       "bytes_per_op": null
     },
     {
@@ -305,19 +305,19 @@
       "op": "publish",
       "value_bytes": 64,
       "batch": 1,
-      "p50_us": 27.46,
-      "p99_us": 212.45,
-      "ops_per_sec": 24555,
+      "p50_us": 53.18,
+      "p99_us": 159.08,
+      "ops_per_sec": 15911,
       "bytes_per_op": null
     },
     {
       "home": "jetstream-memory-r1",
       "op": "fetch",
       "value_bytes": 64,
-      "batch": 50,
-      "p50_us": 347.88,
-      "p99_us": 421.75,
-      "ops_per_sec": 139943,
+      "batch": 100,
+      "p50_us": 354.62,
+      "p99_us": 585.01,
+      "ops_per_sec": 281448,
       "bytes_per_op": null
     },
     {
@@ -325,10 +325,10 @@
       "op": "put",
       "value_bytes": 64,
       "batch": 1,
-      "p50_us": 221.07,
-      "p99_us": 1261.85,
-      "ops_per_sec": 3456,
-      "bytes_per_op": 1146.88,
+      "p50_us": 244.72,
+      "p99_us": 1260.65,
+      "ops_per_sec": 3324,
+      "bytes_per_op": 1166.13,
       "bytes_kind": "disk"
     },
     {
@@ -336,9 +336,9 @@
       "op": "get",
       "value_bytes": 64,
       "batch": 1,
-      "p50_us": 30.12,
-      "p99_us": 253.1,
-      "ops_per_sec": 20910,
+      "p50_us": 125.58,
+      "p99_us": 537.81,
+      "ops_per_sec": 6524,
       "bytes_per_op": null
     },
     {
@@ -346,10 +346,10 @@
       "op": "cas",
       "value_bytes": 64,
       "batch": 1,
-      "p50_us": 292.07,
-      "p99_us": 1743.85,
-      "ops_per_sec": 2574,
-      "bytes_per_op": 1501.87,
+      "p50_us": 236.3,
+      "p99_us": 873.7,
+      "ops_per_sec": 3555,
+      "bytes_per_op": 1515.11,
       "bytes_kind": "disk"
     },
     {
@@ -357,20 +357,20 @@
       "op": "publish",
       "value_bytes": 64,
       "batch": 1,
-      "p50_us": 334.67,
-      "p99_us": 1723.67,
-      "ops_per_sec": 2389,
-      "bytes_per_op": 1105.92,
+      "p50_us": 167.64,
+      "p99_us": 718.29,
+      "ops_per_sec": 5131,
+      "bytes_per_op": 1139.51,
       "bytes_kind": "disk"
     },
     {
       "home": "jetstream-file-r3",
       "op": "fetch",
       "value_bytes": 64,
-      "batch": 50,
-      "p50_us": 929.35,
-      "p99_us": 1124.71,
-      "ops_per_sec": 54109,
+      "batch": 100,
+      "p50_us": 1132.51,
+      "p99_us": 2291.55,
+      "ops_per_sec": 58496,
       "bytes_per_op": null
     },
     {
@@ -378,9 +378,9 @@
       "op": "put",
       "value_bytes": 64,
       "batch": 1,
-      "p50_us": 0.026010000000000002,
-      "p99_us": 0.04424,
-      "ops_per_sec": 33980750,
+      "p50_us": 0.04113,
+      "p99_us": 0.08227,
+      "ops_per_sec": 22362116,
       "bytes_per_op": null
     },
     {
@@ -388,9 +388,9 @@
       "op": "get",
       "value_bytes": 64,
       "batch": 1,
-      "p50_us": 0.02186,
-      "p99_us": 0.026539999999999998,
-      "ops_per_sec": 45412415,
+      "p50_us": 0.03814,
+      "p99_us": 0.05454,
+      "ops_per_sec": 25232709,
       "bytes_per_op": null
     },
     {
@@ -398,21 +398,21 @@
       "op": "upsert",
       "value_bytes": 1024,
       "batch": 1,
-      "p50_us": 72.9,
-      "p99_us": 244.14,
-      "ops_per_sec": 10985,
-      "bytes_per_op": 2349.49,
+      "p50_us": 3042.21,
+      "p99_us": 17326.76,
+      "ops_per_sec": 265,
+      "bytes_per_op": 2323.82,
       "bytes_kind": "wal"
     },
     {
       "home": "postgres",
       "op": "upsert-batch",
       "value_bytes": 1024,
-      "batch": 50,
-      "p50_us": 905.47,
-      "p99_us": 1984,
-      "ops_per_sec": 51094,
-      "bytes_per_op": 1347.11,
+      "batch": 100,
+      "p50_us": 5343.61,
+      "p99_us": 31304.95,
+      "ops_per_sec": 14257,
+      "bytes_per_op": 1254.69,
       "bytes_kind": "wal"
     },
     {
@@ -420,9 +420,9 @@
       "op": "get",
       "value_bytes": 1024,
       "batch": 1,
-      "p50_us": 32.02,
-      "p99_us": 83.48,
-      "ops_per_sec": 28319,
+      "p50_us": 52.2,
+      "p99_us": 218.64,
+      "ops_per_sec": 15765,
       "bytes_per_op": null
     },
     {
@@ -430,10 +430,10 @@
       "op": "put",
       "value_bytes": 1024,
       "batch": 1,
-      "p50_us": 77.15,
-      "p99_us": 218.5,
-      "ops_per_sec": 12097,
-      "bytes_per_op": 1092.27,
+      "p50_us": 85.36,
+      "p99_us": 282.94,
+      "ops_per_sec": 10357,
+      "bytes_per_op": 1099.37,
       "bytes_kind": "disk"
     },
     {
@@ -441,9 +441,9 @@
       "op": "get",
       "value_bytes": 1024,
       "batch": 1,
-      "p50_us": 39.86,
-      "p99_us": 162.76,
-      "ops_per_sec": 19019,
+      "p50_us": 50.55,
+      "p99_us": 298.59,
+      "ops_per_sec": 14758,
       "bytes_per_op": null
     },
     {
@@ -451,10 +451,10 @@
       "op": "cas",
       "value_bytes": 1024,
       "batch": 1,
-      "p50_us": 97.13,
-      "p99_us": 579.5,
-      "ops_per_sec": 6463,
-      "bytes_per_op": 1146.88,
+      "p50_us": 102.19,
+      "p99_us": 419.65,
+      "ops_per_sec": 8564,
+      "bytes_per_op": 1159.17,
       "bytes_kind": "disk"
     },
     {
@@ -462,20 +462,20 @@
       "op": "publish",
       "value_bytes": 1024,
       "batch": 1,
-      "p50_us": 84.47,
-      "p99_us": 215.75,
-      "ops_per_sec": 11064,
-      "bytes_per_op": 1092.27,
+      "p50_us": 110.52,
+      "p99_us": 381.29,
+      "ops_per_sec": 8382,
+      "bytes_per_op": 1095.68,
       "bytes_kind": "disk"
     },
     {
       "home": "jetstream-file-r1",
       "op": "fetch",
       "value_bytes": 1024,
-      "batch": 50,
-      "p50_us": 419.58,
-      "p99_us": 452.09,
-      "ops_per_sec": 122680,
+      "batch": 100,
+      "p50_us": 595.98,
+      "p99_us": 4587.08,
+      "ops_per_sec": 125718,
       "bytes_per_op": null
     },
     {
@@ -483,10 +483,10 @@
       "op": "put",
       "value_bytes": 1024,
       "batch": 1,
-      "p50_us": 2933.3,
-      "p99_us": 8422.79,
-      "ops_per_sec": 305,
-      "bytes_per_op": 5188.27,
+      "p50_us": 5104.23,
+      "p99_us": 19591.7,
+      "ops_per_sec": 164,
+      "bytes_per_op": 5237.96,
       "bytes_kind": "disk"
     },
     {
@@ -494,10 +494,10 @@
       "op": "cas",
       "value_bytes": 1024,
       "batch": 1,
-      "p50_us": 2693.52,
-      "p99_us": 9505.97,
-      "ops_per_sec": 308,
-      "bytes_per_op": 5256.53,
+      "p50_us": 5821.72,
+      "p99_us": 28644.96,
+      "ops_per_sec": 140,
+      "bytes_per_op": 5255.58,
       "bytes_kind": "disk"
     },
     {
@@ -505,91 +505,91 @@
       "op": "publish",
       "value_bytes": 1024,
       "batch": 1,
-      "p50_us": 2934.79,
-      "p99_us": 8870.49,
-      "ops_per_sec": 294,
-      "bytes_per_op": 5188.27,
+      "p50_us": 6833.32,
+      "p99_us": 39596.86,
+      "ops_per_sec": 116,
+      "bytes_per_op": 5191.68,
       "bytes_kind": "disk"
     },
     {
       "home": "jetstream-file-sync-r1",
       "op": "fetch",
       "value_bytes": 1024,
-      "batch": 50,
-      "p50_us": 599.17,
-      "p99_us": 942.54,
-      "ops_per_sec": 79722,
+      "batch": 100,
+      "p50_us": 381,
+      "p99_us": 1000.44,
+      "ops_per_sec": 236228,
       "bytes_per_op": null
     },
     {
       "home": "jetstream-memory-r1",
       "op": "put",
-      "value_bytes": 1024,
-      "batch": 1,
-      "p50_us": 40.12,
-      "p99_us": 369.6,
-      "ops_per_sec": 17069,
-      "bytes_per_op": null
-    },
-    {
-      "home": "jetstream-memory-r1",
-      "op": "get",
-      "value_bytes": 1024,
-      "batch": 1,
-      "p50_us": 40.09,
-      "p99_us": 150.39,
-      "ops_per_sec": 18136,
-      "bytes_per_op": null
-    },
-    {
-      "home": "jetstream-memory-r1",
-      "op": "cas",
-      "value_bytes": 1024,
-      "batch": 1,
-      "p50_us": 41.37,
-      "p99_us": 161.92,
-      "ops_per_sec": 20501,
-      "bytes_per_op": null
-    },
-    {
-      "home": "jetstream-memory-r1",
-      "op": "publish",
-      "value_bytes": 1024,
-      "batch": 1,
-      "p50_us": 27.74,
-      "p99_us": 133.37,
-      "ops_per_sec": 25867,
-      "bytes_per_op": null
-    },
-    {
-      "home": "jetstream-memory-r1",
-      "op": "fetch",
-      "value_bytes": 1024,
-      "batch": 50,
-      "p50_us": 461.46,
-      "p99_us": 534.47,
-      "ops_per_sec": 106844,
-      "bytes_per_op": null
-    },
-    {
-      "home": "jetstream-file-r3",
-      "op": "put",
-      "value_bytes": 1024,
-      "batch": 1,
-      "p50_us": 234.44,
-      "p99_us": 1749.77,
-      "ops_per_sec": 3168,
-      "bytes_per_op": 6840.32,
-      "bytes_kind": "disk"
-    },
-    {
-      "home": "jetstream-file-r3",
-      "op": "get",
       "value_bytes": 1024,
       "batch": 1,
       "p50_us": 75.98,
-      "p99_us": 639.11,
-      "ops_per_sec": 9254,
+      "p99_us": 285.56,
+      "ops_per_sec": 11553,
+      "bytes_per_op": null
+    },
+    {
+      "home": "jetstream-memory-r1",
+      "op": "get",
+      "value_bytes": 1024,
+      "batch": 1,
+      "p50_us": 74.34,
+      "p99_us": 329.65,
+      "ops_per_sec": 11509,
+      "bytes_per_op": null
+    },
+    {
+      "home": "jetstream-memory-r1",
+      "op": "cas",
+      "value_bytes": 1024,
+      "batch": 1,
+      "p50_us": 69.27,
+      "p99_us": 316.96,
+      "ops_per_sec": 11527,
+      "bytes_per_op": null
+    },
+    {
+      "home": "jetstream-memory-r1",
+      "op": "publish",
+      "value_bytes": 1024,
+      "batch": 1,
+      "p50_us": 68.1,
+      "p99_us": 230.57,
+      "ops_per_sec": 12477,
+      "bytes_per_op": null
+    },
+    {
+      "home": "jetstream-memory-r1",
+      "op": "fetch",
+      "value_bytes": 1024,
+      "batch": 100,
+      "p50_us": 522.63,
+      "p99_us": 1058.77,
+      "ops_per_sec": 180708,
+      "bytes_per_op": null
+    },
+    {
+      "home": "jetstream-file-r3",
+      "op": "put",
+      "value_bytes": 1024,
+      "batch": 1,
+      "p50_us": 269.75,
+      "p99_us": 1012.72,
+      "ops_per_sec": 3169,
+      "bytes_per_op": 6937.8,
+      "bytes_kind": "disk"
+    },
+    {
+      "home": "jetstream-file-r3",
+      "op": "get",
+      "value_bytes": 1024,
+      "batch": 1,
+      "p50_us": 124.72,
+      "p99_us": 609.08,
+      "ops_per_sec": 6389,
       "bytes_per_op": null
     },
     {
@@ -597,10 +597,10 @@
       "op": "cas",
       "value_bytes": 1024,
       "batch": 1,
-      "p50_us": 316.08,
-      "p99_us": 3278.74,
-      "ops_per_sec": 2402,
-      "bytes_per_op": 7222.61,
+      "p50_us": 284.62,
+      "p99_us": 1378.7,
+      "ops_per_sec": 2932,
+      "bytes_per_op": 7289.65,
       "bytes_kind": "disk"
     },
     {
@@ -608,20 +608,20 @@
       "op": "publish",
       "value_bytes": 1024,
       "batch": 1,
-      "p50_us": 281.9,
-      "p99_us": 2858.3,
-      "ops_per_sec": 2505,
-      "bytes_per_op": 7004.16,
+      "p50_us": 268.31,
+      "p99_us": 1280.4,
+      "ops_per_sec": 3117,
+      "bytes_per_op": 6914.87,
       "bytes_kind": "disk"
     },
     {
       "home": "jetstream-file-r3",
       "op": "fetch",
       "value_bytes": 1024,
-      "batch": 50,
-      "p50_us": 1120.99,
-      "p99_us": 1622.25,
-      "ops_per_sec": 41915,
+      "batch": 100,
+      "p50_us": 1445.41,
+      "p99_us": 9546.55,
+      "ops_per_sec": 46066,
       "bytes_per_op": null
     },
     {
@@ -629,9 +629,9 @@
       "op": "put",
       "value_bytes": 1024,
       "batch": 1,
-      "p50_us": 0.026,
-      "p99_us": 0.06253,
-      "ops_per_sec": 27446328,
+      "p50_us": 0.02355,
+      "p99_us": 0.040240000000000005,
+      "ops_per_sec": 40705345,
       "bytes_per_op": null
     },
     {
@@ -639,9 +639,9 @@
       "op": "get",
       "value_bytes": 1024,
       "batch": 1,
-      "p50_us": 0.024300000000000002,
-      "p99_us": 0.0315,
-      "ops_per_sec": 41087965,
+      "p50_us": 0.02014,
+      "p99_us": 0.038810000000000004,
+      "ops_per_sec": 47520334,
       "bytes_per_op": null
     }
   ],
