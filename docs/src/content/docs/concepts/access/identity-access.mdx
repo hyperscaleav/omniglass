@@ -69,7 +69,8 @@ and `purpose` tells a `session` from a `token`:
 - **A password** is at least 12 characters, not on a common-password list, and does not contain the
   username (`auth.ValidatePassword`). Five consecutive misses lock the person for 15 minutes, refused
   with the same 401 as a bad password, so the lock is not an enumeration oracle; changing the
-  password clears it. An admin reset can require a change at next sign-in, which refuses every route
+  password clears it. A guest-only login is never locked, so one visitor cannot lock the shared
+  public demo login for everyone ([sessions and the self-service surface](#sessions-and-the-self-service-surface)). An admin reset can require a change at next sign-in, which refuses every route
   but the change itself until it is made.
 - **Every bearer credential carries identifying metadata**: a description, the user agent and client
   address that created it, and when it was last used. The client address believes a forwarded header
