@@ -25,8 +25,28 @@ type natsHome struct {
 }
 
 // startNATS starts n servers (1, or a 3-node cluster on loopback routes) with
-// their stores under dir; syncAlways fsyncs every write.
+// their stores under dir; syncAlways fsyncs every write. A cluster's route
+// ports are picked free and released before its servers bind them, so a
+// parallel test can take one first; a cluster that does not come up is
+// started again on fresh ports, in a fresh store, a few times.
 func startNATS(dir string, n int, syncAlways bool) (*natsHome, error) {
+	var err error
+	for attempt := 0; attempt < natsStartAttempts; attempt++ {
+		var h *natsHome
+		if h, err = startNATSOnce(filepath.Join(dir, fmt.Sprintf("a%d", attempt)), n, syncAlways); err == nil {
+			return h, nil
+		}
+		if n == 1 {
+			break // no route port to lose: retrying would not help
+		}
+	}
+	return nil, err
+}
+
+// natsStartAttempts bounds startNATS's retries of a cluster.
+const natsStartAttempts = 3
+
+func startNATSOnce(dir string, n int, syncAlways bool) (*natsHome, error) {
 	h := &natsHome{}
 	var routes []string
 	ports := make([]int, n)

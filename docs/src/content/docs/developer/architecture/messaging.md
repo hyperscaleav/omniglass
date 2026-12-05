@@ -8,7 +8,7 @@ sidebar:
 Omniglass has two typed contracts. The [public API](/developer/architecture/api/) is HTTP. This page is the
 other one: a **NATS subject contract** over JetStream, carrying the server's traffic with its
 outposts. The server embeds the NATS server (`internal/bus`), so there is no broker to run.
-**Postgres is the system of record; the bus only moves.** Operators never connect to the bus: the
+**Postgres is the system of record; the bus moves, and holds only [hot-path state that need not survive](#non-durable-hot-path-state).** Operators never connect to the bus: the
 console reads over HTTP, live included ([below](#the-live-console)).
 
 ## Subjects and grants
@@ -196,7 +196,7 @@ reconcile pass that reads only what changed since its watermark, by index) and h
 it. Every use also: keys a cached value by a version Postgres owns, or invalidates it after the commit
 that changes it, and trusts Postgres when they disagree; takes ownership by create or compare-and-swap
 on the revision, never from a direct-get read a follower may serve stale; flushes or re-epochs when the
-database's restore generation changes; sets a maximum size and a TTL and reports size, hit rate and
+database's restore generation changes; sets a maximum size and, where entries age, a TTL, and reports size, hit rate and
 evictions on platform health; and stays on server-side subjects the outpost and push grants cannot
 reach. Anything that guards an external effect (a notification's, command's or webhook's dedup or
 already-sent marker) is not this kind of state: losing it sends twice, so it stays in Postgres with the
@@ -302,4 +302,4 @@ calc or event rule derives, and a change to a scoped collection (a list page's),
 - **Unshipped tail is uncounted.** Counting a killed boot's unshipped tail on the outpost hop is not built; the read names the boot but not how many items it held. Tracked in [#1733](https://github.com/hyperscaleav/omniglass/issues/1733).
 - **Ingest is inline.** One stream's ingest lanes do admission and persistence inline, and the record lane runs on ticks over Postgres rows, with no admission consumer, persistence consumer or CDC publisher. Tracked in [#2611](https://github.com/hyperscaleav/omniglass/issues/2611).
 - **The live tail is partial.** The live stream does not carry rows a calc or event rule derives, or a change to a scoped collection such as a list page's. Tracked in [#1830](https://github.com/hyperscaleav/omniglass/issues/1830) and [#2732](https://github.com/hyperscaleav/omniglass/issues/2732).
-- **No JetStream KV or object store yet.** JetStream KV is the sanctioned home for non-durable hot-path state (below), but nothing uses it yet; config, locks, leader election and the permission cache do not use the KV or object store either. Tracked in [#529](https://github.com/hyperscaleav/omniglass/issues/529).
+- **No JetStream KV or object store yet.** JetStream KV is the sanctioned home for [non-durable hot-path state](#non-durable-hot-path-state), but nothing uses it yet; config, locks, leader election and the permission cache do not use the KV or object store either. Tracked in [#529](https://github.com/hyperscaleav/omniglass/issues/529).
