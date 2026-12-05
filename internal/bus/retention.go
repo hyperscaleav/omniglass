@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/clock"
 	"github.com/hyperscaleav/omniglass/internal/logline"
 	"github.com/hyperscaleav/omniglass/internal/settings"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -313,51 +314,49 @@ func retentionPass(ctx context.Context, store retentionStore, now time.Time, chu
 	return rep, errors.Join(errs...)
 }
 
-// startSampleRetention keeps the sample tables to their retention windows
-// (#417): once at start and again after nextRetentionWait, on a goroutine of
-// its own, as the receipt prune does. A failed pass is logged and retried at the
-// next; a sample kept a little longer only costs its row.
-func (s *Server) startSampleRetention() {
-	ctx, cancel := context.WithCancel(context.Background())
-	s.stopRetention = cancel
-	s.sweepDone.Add(1)
-	go func() {
-		defer s.sweepDone.Done()
-		// The lanes the last recorded pass flagged behind, so a lane that
-		// stops being reported is written 0 (#1673).
-		// Seeded from the stored flags, so a restart keeps it (#1673).
-		var flagged []string
-		if r, ok := s.store.(behindReader); ok {
-			flagged = seedFlaggedLanes(ctx, r, s.platformComponentID, sampleRetentionTimeout)
+// sampleRetentionJob is the clock's name for the sample retention pass.
+const sampleRetentionJob = "sample-retention"
+
+// startSampleRetention puts the sample retention pass (#417) on the clock
+// (ADR-0419): it runs on whichever server holds the job's lease, once when
+// first due and again after nextRetentionWait. A failed pass is logged and
+// retried at the next; a sample kept a little longer only costs its row, and
+// a pass run twice (a lease lost mid-pass, a lost bucket) prunes nothing twice.
+func (s *Server) startSampleRetention() error {
+	// The lanes the last recorded pass flagged behind, so a lane that stops
+	// being reported is written 0 (#1673). Seeded from the stored flags each
+	// time this server takes the lease, so a restart, or a pass another server
+	// ran meanwhile, is not forgotten.
+	var flagged []string
+	var seededUnder uint64
+	return s.clock.Register(clock.Job{Name: sampleRetentionJob, Every: sampleRetentionEvery, Run: func(ctx context.Context, f clock.Fire) time.Duration {
+		if f.Token != seededUnder {
+			flagged = nil
+			if r, ok := s.store.(behindReader); ok {
+				flagged = seedFlaggedLanes(ctx, r, s.platformComponentID, sampleRetentionTimeout)
+			}
+			seededUnder = f.Token
 		}
-		for {
-			start := time.Now()
-			rep, err := retentionPass(ctx, s.store, start, sampleRetentionChunk, sampleRetentionMaxChunks, sampleRetentionTimeout)
-			rep.Duration = time.Since(start)
-			// What the pass did is told to the process's log and as log lines
-			// on the server's platform component (#1708); a pass cut short by
-			// shutdown is not a failure.
-			if ctx.Err() != nil {
-				err = nil
-			}
-			tellHousekeeping(ctx, s.store, s.platformComponentID, retentionNotes(rep, err), time.Now(), sampleRetentionTimeout)
-			// The pass's figures land on the server's platform component
-			// (#1629); a failed write loses one pass's points, logged.
-			if err := recordRetention(ctx, s.store, s.platformComponentID, rep, flagged, time.Now(), sampleRetentionTimeout); err != nil && ctx.Err() == nil {
-				slog.Warn("retention figures not recorded", "facility", "retention", "error", err.Error())
-				flagged = slices.Compact(slices.Sorted(slices.Values(append(flagged, rep.Behind...))))
-			} else {
-				flagged = slices.Clone(rep.Behind)
-			}
-			t := time.NewTimer(nextRetentionWait(rep))
-			select {
-			case <-ctx.Done():
-				t.Stop()
-				return
-			case <-t.C:
-			}
+		start := time.Now()
+		rep, err := retentionPass(ctx, s.store, start, sampleRetentionChunk, sampleRetentionMaxChunks, sampleRetentionTimeout)
+		rep.Duration = time.Since(start)
+		// What the pass did is told to the process's log and as log lines
+		// on the server's platform component (#1708); a pass cut short by
+		// shutdown or a lost lease is not a failure.
+		if ctx.Err() != nil {
+			err = nil
 		}
-	}()
+		tellHousekeeping(ctx, s.store, s.platformComponentID, retentionNotes(rep, err), time.Now(), sampleRetentionTimeout)
+		// The pass's figures land on the server's platform component
+		// (#1629); a failed write loses one pass's points, logged.
+		if err := recordRetention(ctx, s.store, s.platformComponentID, rep, flagged, time.Now(), sampleRetentionTimeout); err != nil && ctx.Err() == nil {
+			slog.Warn("retention figures not recorded", "facility", "retention", "error", err.Error())
+			flagged = slices.Compact(slices.Sorted(slices.Values(append(flagged, rep.Behind...))))
+		} else {
+			flagged = slices.Clone(rep.Behind)
+		}
+		return nextRetentionWait(rep)
+	}})
 }
 
 // behindReader is the store half seedFlaggedLanes needs.
