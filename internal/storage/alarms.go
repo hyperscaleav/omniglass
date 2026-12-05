@@ -755,8 +755,13 @@ func (p *PG) ListFleetAlarms(ctx context.Context, read, systemRead scope.Set, fi
 			), comp_t as (
 				select id from component where parent_id is null and location_id in (select id from loc_t)
 				union all select c.id from component c join comp_t on c.parent_id = comp_t.id
+			), sys_t as (
+				-- a system's own alarm (#3204): systems placed there, and the
+				-- systems nested in them, which sit where their parent does
+				select id from system where location_id in (select id from loc_t)
+				union all select s.id from system s join sys_t on s.parent_id = sys_t.id where s.location_id is null
 			)`
-		where = append(where, "(a.component_id in (select id from comp_t) or a.system_id in (select id from system where location_id in (select id from loc_t)))")
+		where = append(where, "(a.component_id in (select id from comp_t) or a.system_id in (select id from sys_t))")
 	}
 	if cur != nil {
 		r, at, id := bind(cur.rank), bind(cur.raisedAt), bind(cur.id)

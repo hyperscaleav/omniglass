@@ -29,7 +29,9 @@ refs: [3200, 3204, 3205, 3206, 3207, 3208, 3209, 3210, 3211, 3212, 3213, 3175, 2
 - **Why:** A routing mismatch is the control processor and the projector disagreeing; neither is
   broken alone, and an alarm on either would tell the wrong team the wrong story. The room is what is
   broken, so the room carries the alarm and its health says so.
-- **Divergences:** A system alarm is not snoozed (a snooze is a component alarm identity's) and is not
+- **Divergences:** A notification about a system alarm is retried only by a caller whose
+  `notification:retry` covers every row (all-scoped): that permission resolves on the component tier,
+  so a component-scoped retrier is refused on a system's row (it fails closed). A system alarm is not snoozed (a snooze is a component alarm identity's) and is not
   correlated along component dependencies. Each system recompute reads its own open alarms, one
   statement per system on every alarm write that reaches it (the alarm cost pin moves from
   `16 + 5*S + 4*L` to `16 + 6*S + 4*L`).

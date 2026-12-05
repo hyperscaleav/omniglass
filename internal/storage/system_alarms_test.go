@@ -209,3 +209,47 @@ func TestAnActionRuleNotifiesOnASystemAlarm(t *testing.T) {
 		t.Fatalf("notifications read without the system's read = %d, want none", len(none))
 	}
 }
+
+// Changing what a level declares moves a system whose own alarm is open at it
+// (#3204): the level's recompute reaches the system, not only components.
+func TestALevelsEffectMovesASystemAlarmedAtIt(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	if _, err := f.gw.CreateSeverityLevel(f.ctx, "", storage.SeverityLevel{Name: "room-down", Rank: 45, Color: "darkred", HealthEffect: "outage"}, f.all); err != nil {
+		t.Fatal(err)
+	}
+	f.raise(t, "room-down")
+	if got := f.verdict(t, f.all).Verdict; got != "outage" {
+		t.Fatalf("at an outage level the system reads %s", got)
+	}
+	none := "none"
+	if _, err := f.gw.UpdateSeverityLevel(f.ctx, "", "room-down", storage.SeverityLevelPatch{HealthEffect: &none}, f.all); err != nil {
+		t.Fatalf("change the level's effect under an open system alarm: %v", err)
+	}
+	rep := f.verdict(t, f.all)
+	if rep.Verdict != "healthy" || rep.Transitions[len(rep.Transitions)-1].Value != "healthy" {
+		t.Fatalf("after the level moved to none the system reads %s, recorded %v", rep.Verdict, rep.Transitions)
+	}
+}
+
+// The fleet queue's location filter keeps a nested system's own alarm: it
+// sits where its parent system does (#3204).
+func TestTheQueuesLocationFilterKeepsANestedSystemsAlarm(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	parent := "room-101"
+	sub, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "room-101-sub", ParentName: &parent}, f.all, f.all, f.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.gw.ExportRaiseSystemAlarm(f.ctx, sub.ID, storage.SystemAlarmSpec{Severity: "average", Message: "nested", DedupKey: "nested"}); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := f.gw.ListFleetAlarms(f.ctx, f.all, f.all, storage.AlarmFilter{Location: "hq", LocationRead: f.all}, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].SystemName != "room-101-sub" {
+		t.Fatalf("queue filtered to hq = %+v, want the nested system's alarm", got)
+	}
+}
