@@ -353,7 +353,7 @@ server that restarts starts it over, and nothing of it is stored.
   applied, which loses traffic on purpose below the simulator's view. The gap is expected, not a
   fault, and reads blue. The attribution is outpost-wide: every gap on that outpost reads impaired while
   any device on it is. A fresh lab plants three faults as impairments (see
-  [three faults the lab starts with](/user-guide/platform/simulation/#three-faults-the-lab-starts-with)), all at the
+  [the faults the lab starts with](/user-guide/platform/simulation/#the-faults-the-lab-starts-with)), all at the
   headquarters, so on its outpost (`edge-hq`) every gap carries the label and the faulted devices' own drops keep their protocol's gap above 0
   until a presenter lifts them. Once the window slides past the repair, it clears.
 - **restarted**: a counter went backwards inside the window, because the outpost or its simulator started

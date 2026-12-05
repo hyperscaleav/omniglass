@@ -245,9 +245,9 @@ out, as the slot's impact says). **Catalog > Actions > Event rules** shows the r
 lasts. Repair it and the next `up` reading clears the alarm and the health recovers. The
 [rules guide](/admin-guide/automation/rules/) walks the same loop with a rule of your own.
 
-### Three faults the lab starts with
+### The faults the lab starts with
 
-The learner's lab comes up with three of these already set, a fourth inside a display and a fifth inside a microphone (the training scene's faults), so its first alarms are true ones a presenter
+The learner's lab comes up with five faults already set (three network impairments, one inside a display and one inside a microphone: the training scene's faults), so its first alarms are true ones a presenter
 can lift live. The seed sets each impairment once, as it wires the device, and never again, so a
 fault you repair stays repaired across a lab restart (`omniglass lab run --fresh` puts them all back).
 
