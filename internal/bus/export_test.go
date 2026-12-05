@@ -173,3 +173,20 @@ func (s *Server) InternalToken() string { return s.internalToken }
 
 // RouteAddr is where the bus node listens for its peers' routes (#3267).
 func (s *Server) RouteAddr() string { return s.ns.ClusterAddr().String() }
+
+// PrepareTelemetryLanes creates the lane durables as a boot attempt does and
+// reports how many it made, without starting any of them (#3267).
+func (s *Server) PrepareTelemetryLanes() (int, error) {
+	pending, err := s.prepareTelemetryLanes(s.telemetry, 0)
+	return len(pending), err
+}
+
+// NumLanes is how many ingest lanes are consuming.
+func (s *Server) NumLanes() int {
+	s.lanesMu.Lock()
+	defer s.lanesMu.Unlock()
+	return len(s.lanes)
+}
+
+// Partitions is the lane count the server runs.
+func (s *Server) Partitions() int { return s.partitions }

@@ -1007,3 +1007,28 @@ func TestRedeliveredBatchReadsAsDeduplicated(t *testing.T) {
 		wantRow(t, rows, k, 5, 5, 1, map[delivery.Outcome]uint64{delivery.Stored: 5, delivery.Deduplicated: 1})
 	}
 }
+
+// Creating the lane durables starts no consume loop: a boot attempt that is
+// retried after a slow raft group creates them again and must never leave a
+// second loop on a lane (#3267).
+func TestPreparingTheLanesStartsNoConsumeLoop(t *testing.T) {
+	f := newDeliveryFixture(t)
+	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, f.gw)
+	if err != nil {
+		t.Fatalf("start bus: %v", err)
+	}
+	defer srv.Shutdown()
+	started := srv.NumLanes()
+	for attempt := 0; attempt < 2; attempt++ {
+		n, err := srv.PrepareTelemetryLanes()
+		if err != nil {
+			t.Fatalf("prepare attempt %d: %v", attempt, err)
+		}
+		if want := 1 + srv.Partitions(); n < want {
+			t.Fatalf("prepared %d lanes, want at least %d", n, want)
+		}
+		if got := srv.NumLanes(); got != started {
+			t.Fatalf("preparing started consume loops: %d lanes, was %d", got, started)
+		}
+	}
+}

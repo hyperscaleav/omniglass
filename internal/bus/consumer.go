@@ -111,21 +111,60 @@ func (s *Server) startTelemetryConsumer() error {
 	s.streamEpoch = stream.CachedInfo().Created.UTC().Format(time.RFC3339Nano)
 	s.telemetry = stream
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	// The durable that keeps the unpartitioned subjects is filtered first: a
-	// work queue refuses two durables whose filters overlap, and one an older
-	// server created takes every subject.
-	other := s.tallies[s.partitions]
-	if err := s.consumeLane(ctx, stream, telemetryConsumer, []string{collection.TelemetryWildcard, collection.APITelemetrySubject}, other); err != nil {
+	pending, err := s.prepareTelemetryLanes(stream, prior)
+	if err != nil {
 		return err
 	}
-	for i := range s.partitions {
-		if err := s.consumeLane(ctx, stream, partitionDurable(i), []string{partitionFilter(i)}, s.tallies[i]); err != nil {
+	// The consume loops start only once every durable exists, so a retried
+	// creation attempt never leaves a second loop on a lane.
+	for _, l := range pending {
+		if err := s.consume(l.name, l.cons, l.tally); err != nil {
 			return err
 		}
 	}
-	return s.drainPastPartitions(ctx, stream, prior, other)
+	return nil
+}
+
+// pendingLane is a created durable not yet consumed.
+type pendingLane struct {
+	name  string
+	cons  jetstream.Consumer
+	tally *laneTally
+}
+
+// prepareTelemetryLanes creates (or updates) every lane's durable, and the
+// drain's, and returns those to consume. In a cluster each durable needs a
+// raft group, so many lanes can outlast one short deadline: the whole creation
+// is retried under untilJetStream, each attempt with a fresh deadline, and it
+// is idempotent. It starts no consume loop.
+func (s *Server) prepareTelemetryLanes(stream jetstream.Stream, prior int) ([]pendingLane, error) {
+	var pending []pendingLane
+	err := untilJetStream(s.jetStreamWait, func(ctx context.Context) error {
+		pending = pending[:0]
+		// The durable that keeps the unpartitioned subjects is filtered first: a
+		// work queue refuses two durables whose filters overlap, and one an older
+		// server created takes every subject.
+		other := s.tallies[s.partitions]
+		l, err := s.createLane(ctx, stream, telemetryConsumer, []string{collection.TelemetryWildcard, collection.APITelemetrySubject}, other)
+		if err != nil {
+			return err
+		}
+		pending = append(pending, l)
+		for i := range s.partitions {
+			l, err := s.createLane(ctx, stream, partitionDurable(i), []string{partitionFilter(i)}, s.tallies[i])
+			if err != nil {
+				return err
+			}
+			pending = append(pending, l)
+		}
+		draining, err := s.drainPastPartitions(ctx, stream, prior, other)
+		if err != nil {
+			return err
+		}
+		pending = append(pending, draining...)
+		return nil
+	})
+	return pending, err
 }
 
 // ensureTelemetryStream creates or updates OG_TELEMETRY at this server's
@@ -201,14 +240,14 @@ func priorPartitions(ctx context.Context, js jetstream.JetStream) (int, uint64, 
 	return transformPartitions(info.Config.SubjectTransform), info.State.Msgs, nil
 }
 
-// consumeLane creates (or updates) the durable name over filters and
-// consumes it, each batch's time in the handler kept in tally.
-func (s *Server) consumeLane(ctx context.Context, stream jetstream.Stream, name string, filters []string, tally *laneTally) error {
+// createLane creates (or updates) the durable name over filters, each batch's
+// time in the handler to be kept in tally once it is consumed.
+func (s *Server) createLane(ctx context.Context, stream jetstream.Stream, name string, filters []string, tally *laneTally) (pendingLane, error) {
 	cons, err := stream.CreateOrUpdateConsumer(ctx, laneConfig(name, filters))
 	if err != nil {
-		return fmt.Errorf("durable %s: %w", name, err)
+		return pendingLane{}, fmt.Errorf("durable %s: %w", name, err)
 	}
-	return s.consume(name, cons, tally)
+	return pendingLane{name: name, cons: cons, tally: tally}, nil
 }
 
 // laneConfig is a lane's durable name over filters.
@@ -249,41 +288,40 @@ func (s *Server) consume(name string, cons jetstream.Consumer, tally *laneTally)
 // drainPastPartitions drains each partition past the count (pastPartitions:
 // every one the prior count filed under, and every durable left past it):
 // its durable, created again if it is gone, is deleted when it holds nothing
-// and consumed while it still does, so a server started with fewer lanes
+// and returned to be consumed while it still does, so a server started with fewer lanes
 // lands what one with more left behind. The stream files no new batch under
 // it, so it empties and a later start deletes it.
-func (s *Server) drainPastPartitions(ctx context.Context, stream jetstream.Stream, prior int, tally *laneTally) error {
+func (s *Server) drainPastPartitions(ctx context.Context, stream jetstream.Stream, prior int, tally *laneTally) ([]pendingLane, error) {
 	names := stream.ConsumerNames(ctx)
 	var durables []string
+	var draining []pendingLane
 	for name := range names.Name() {
 		durables = append(durables, name)
 	}
 	if err := names.Err(); err != nil {
-		return fmt.Errorf("list telemetry durables: %w", err)
+		return nil, fmt.Errorf("list telemetry durables: %w", err)
 	}
 	for _, i := range pastPartitions(s.partitions, prior, durables) {
 		name := partitionDurable(i)
 		cons, err := stream.CreateOrUpdateConsumer(ctx, laneConfig(name, []string{partitionFilter(i)}))
 		if err != nil {
-			return fmt.Errorf("durable %s: %w", name, err)
+			return nil, fmt.Errorf("durable %s: %w", name, err)
 		}
 		info, err := cons.Info(ctx)
 		if err != nil {
-			return fmt.Errorf("durable %s: %w", name, err)
+			return nil, fmt.Errorf("durable %s: %w", name, err)
 		}
 		if info.NumPending+uint64(info.NumAckPending) == 0 {
 			if err := stream.DeleteConsumer(ctx, name); err != nil {
-				return fmt.Errorf("delete durable %s: %w", name, err)
+				return nil, fmt.Errorf("delete durable %s: %w", name, err)
 			}
 			continue
 		}
 		slog.Info("ingest partition draining", "facility", "ingest", "durable", name,
 			"pending", info.NumPending, "partitions", s.partitions)
-		if err := s.consume(name, cons, tally); err != nil {
-			return err
-		}
+		draining = append(draining, pendingLane{name: name, cons: cons, tally: tally})
 	}
-	return nil
+	return draining, nil
 }
 
 // laneStopWait bounds how long stopLanes waits for the pull loops to let go
