@@ -210,8 +210,9 @@ breaks:
   (`lamp-near-end`), its filter due a clean (`filter-due`), or no picture on an input (`no-sync`, on
   the input picked, or the one the device has selected). The device reports each on its own faces,
   so its page shows the reading (its signal, its light-source life, its filter). The lamp and the
-  filter raise their shipped rules (`light-source-worn`, `filter-due`); `no-sync` shows as a reading
-  only, since no picture is judged by the room's standard, not by one box (#3200).
+  filter raise their shipped rules (`light-source-worn`, `filter-due`); `no-sync` is judged by the
+  room's standard, not by one box: on the input the slot expects, with the device on, the standard's
+  no-picture rule raises an alarm on the room (#3200).
   Two faults break the routing between boxes (#3208). A control processor holds the display input it
   has routed to each of its four outputs (`out1` to `out4`, `hdmi1` until a macro says otherwise, and
   the start-meeting macro routes every output back to `hdmi1`), and reports them as the
@@ -266,9 +267,10 @@ fault you repair stays repaired across a lab restart (`omniglass lab run --fresh
 - **The Hall's amplifier answers 400 ms late too** (`hq-auditorium-1-amplifier-1`). The same rule opens
   a second **Warning**, so the Hall carries two open alarms at once, the DSP's and the amplifier's.
 - **The Hubble room's display shows no picture** (`hq-mr86-1-main-display-1`, a `no-sync` fault
-  inside it). It answers on every protocol and its **Signal State** reads `absent`, a reading and no
-  alarm: no picture on the input a room expects is a system-level standard rule's, not one box's.
-  Lift the fault in the drawer and the signal reads `present` again.
+  inside it). It answers on every protocol and its **Signal State** reads `absent`; no picture on the
+  input a room expects is the room's, so the meeting room's standard raises **No picture on the Main
+  Display** on the room, its Why strip naming the slot and the display. Lift the fault in the drawer
+  and the signal reads `present` again, and the room's alarm clears.
 
 The scene also carries a rule for a fault it does not start with: `display-powered-off` opens a
 **Warning** on a display whose own power report reads `off` (standby pages no one, and a projector is

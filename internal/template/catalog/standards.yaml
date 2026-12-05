@@ -307,7 +307,7 @@ templates:
           fire_sustain_seconds: 15
           severity: high
         - name: no-picture-projection
-          label: No picture on the Projection
+          label: No picture on the Projector
           description: The Projection is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.
           fire: 'slot.projection["power-state"] == "on" && slot.projection["video-input"] == slot.projection.expected_input && slot.projection["signal-state"] == "absent"'
           clear: 'slot.projection["signal-state"] == "present" || slot.projection["video-input"] != slot.projection.expected_input'
@@ -322,7 +322,7 @@ templates:
           severity: high
           explains: [no-picture-main-display]
         - name: routing-projection
-          label: Routing mismatch on the Projection
+          label: Routing mismatch on the Projector
           description: The control processor routes one source to the output feeding the Projection while it shows another input. Explains the no-picture alarm it causes.
           fire: 'slot["control-system"]["selected-source"][slot.projection.route_instance] != slot.projection["video-input"]'
           clear: 'slot["control-system"]["selected-source"][slot.projection.route_instance] == slot.projection["video-input"]'
@@ -778,7 +778,7 @@ templates:
           fire_sustain_seconds: 15
           severity: average
         - name: no-picture-projection
-          label: No picture on the Projection
+          label: No picture on the Projector
           description: The Projection is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.
           fire: 'slot.projection["power-state"] == "on" && slot.projection["video-input"] == slot.projection.expected_input && slot.projection["signal-state"] == "absent"'
           clear: 'slot.projection["signal-state"] == "present" || slot.projection["video-input"] != slot.projection.expected_input'
@@ -793,7 +793,7 @@ templates:
           severity: average
           explains: [no-picture-confidence-display]
         - name: routing-projection
-          label: Routing mismatch on the Projection
+          label: Routing mismatch on the Projector
           description: The control processor routes one source to the output feeding the Projection while it shows another input. Explains the no-picture alarm it causes.
           fire: 'slot["control-system"]["selected-source"][slot.projection.route_instance] != slot.projection["video-input"]'
           clear: 'slot["control-system"]["selected-source"][slot.projection.route_instance] == slot.projection["video-input"]'
@@ -890,7 +890,7 @@ templates:
           fire_sustain_seconds: 15
           severity: average
         - name: no-picture-projection
-          label: No picture on the Projection
+          label: No picture on the Projector
           description: The Projection is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.
           fire: 'slot.projection["power-state"] == "on" && slot.projection["video-input"] == slot.projection.expected_input && slot.projection["signal-state"] == "absent"'
           clear: 'slot.projection["signal-state"] == "present" || slot.projection["video-input"] != slot.projection.expected_input'
@@ -905,7 +905,7 @@ templates:
           severity: average
           explains: [no-picture-confidence-display]
         - name: routing-projection
-          label: Routing mismatch on the Projection
+          label: Routing mismatch on the Projector
           description: The control processor routes one source to the output feeding the Projection while it shows another input. Explains the no-picture alarm it causes.
           fire: 'slot["control-system"]["selected-source"][slot.projection.route_instance] != slot.projection["video-input"]'
           clear: 'slot["control-system"]["selected-source"][slot.projection.route_instance] == slot.projection["video-input"]'

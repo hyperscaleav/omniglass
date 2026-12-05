@@ -42,6 +42,12 @@
         },
         {
           "section": "faults",
+          "item": "the lecture hall's control processor selected the lectern PC for the confidence monitor but the route never took, so the monitor shows the wrong source",
+          "role": "main/lecture-hall/control-system",
+          "at": "main-lecture-hall-1-control-system-1"
+        },
+        {
+          "section": "faults",
           "item": "the classroom's projector lamp has run 97% of its rated life, so its picture is dim and a replacement is due",
           "role": "main/medium-classroom#2/projection",
           "at": "main-medium-classroom-2-projection-1"
