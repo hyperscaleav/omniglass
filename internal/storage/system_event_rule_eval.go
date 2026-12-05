@@ -595,7 +595,7 @@ func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.
 				seen[key] = true
 				action := rules.Hold
 				if b.missing == "" {
-					a, _, err := r.evaluate.Decide(b.values)
+					a, _, err := r.evaluate.Decide(b.values, nil)
 					if err != nil {
 						slog.Warn("system event rule could not evaluate a fill", "facility", "rules", "rule", r.Name, "system", systemID, "error", err.Error())
 					} else {

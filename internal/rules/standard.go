@@ -78,6 +78,8 @@ type StandardEvaluator struct {
 	indexes   map[SlotRead][]indexRef
 	fireProg  *expression.Program
 	clearProg *expression.Program
+	// vars are the variables the criteria read, sorted (#3255).
+	vars []string
 }
 
 var standardCompiles atomic.Int64
@@ -309,11 +311,17 @@ func CompileStandard(spec StandardEnvSpec, fire, clear string) (*StandardEvaluat
 	}
 	instanced := map[[2]string]bool{}
 	scalar := map[[2]string]bool{}
+	var varUses [][]variableUse
 	for _, s := range srcs {
 		uses, src, bad := slotUses(s.src)
 		if bad != nil {
 			return nil, &CriteriaError{Field: s.field, Err: bad}
 		}
+		vu, _, bad := variableUses(s.src)
+		if bad != nil {
+			return nil, &CriteriaError{Field: s.field, Err: bad}
+		}
+		varUses = append(varUses, vu)
 		for _, u := range uses {
 			if !known[u.slot] {
 				return nil, &CriteriaError{Field: s.field, Err: posError(src, u.node, "%q is not a slot of this standard (its slots: %s)", u.slot, strings.Join(spec.Slots, ", "))}
@@ -374,6 +382,7 @@ func CompileStandard(spec StandardEnvSpec, fire, clear string) (*StandardEvaluat
 		j.slots = append(j.slots, s)
 	}
 	sort.Strings(j.slots)
+	j.vars = variableNames(varUses...)
 	j.top = j.envType(spec.Slots)
 	env, err := expression.EnvFor(j.top, expression.Bool, expression.WithBuiltins(expression.CriteriaBuiltins()...),
 		expression.WithListFunctions(expression.ListFunctions()...), expression.WithSite("standard"))
@@ -428,8 +437,12 @@ func (j *StandardEvaluator) envType(slots []string) reflect.Type {
 		j.slotField[s] = i
 		slotFields = append(slotFields, reflect.StructField{Name: fmt.Sprintf("S%d", i), Type: reflect.StructOf(fs), Tag: reflect.StructTag(fmt.Sprintf("expr:%q", s))})
 	}
-	return reflect.StructOf([]reflect.StructField{{Name: "Slot", Type: reflect.StructOf(slotFields), Tag: `expr:"slot"`}})
+	return reflect.StructOf([]reflect.StructField{{Name: "Slot", Type: reflect.StructOf(slotFields), Tag: `expr:"slot"`},
+		{Name: "Var", Type: reflect.TypeFor[map[string]float64](), Tag: `expr:"var"`}})
 }
+
+// Variables are the variables the criteria read, sorted, each once (#3255).
+func (j *StandardEvaluator) Variables() []string { return slices.Clone(j.vars) }
 
 // Reads are the keys the rule reads, by slot: the dispatch index's rows.
 func (j *StandardEvaluator) Reads() []SlotRead { return slices.Clone(j.reads) }
@@ -507,12 +520,18 @@ func (j *StandardEvaluator) Missing(b map[string]SlotMember) string {
 // when it meets the fire criteria, else Clear when it meets the clear
 // criteria (absent: the negation of fire), else Hold. A binding that does
 // not apply (Missing) is Hold with applies false: it neither fires nor
-// clears. Pure.
-func (j *StandardEvaluator) Decide(b map[string]SlotMember) (action Action, applies bool, err error) {
+// clears. vars are the system's number variables, resolved down its
+// cascade, by name; one the criteria read that vars does not hold is an
+// error, the rule unable to evaluate. Pure.
+func (j *StandardEvaluator) Decide(b map[string]SlotMember, vars map[string]float64) (action Action, applies bool, err error) {
 	if j.Missing(b) != "" {
 		return Hold, false, nil
 	}
+	if n := missingVariable(j.vars, vars); n != "" {
+		return Hold, true, fmt.Errorf("variable %q does not resolve to a number on this system", n)
+	}
 	in := reflect.New(j.top).Elem()
+	in.Field(1).Set(reflect.ValueOf(vars))
 	slots := in.Field(0)
 	for s, m := range b {
 		i, ok := j.slotField[s]

@@ -364,6 +364,11 @@
        "doc": "The component's ports that a declared path dependency names (a switch port a codec is plugged into), sorted; empty when none. instance in component.dependent_ports judges only the ports something depends on"
       },
       {
+       "name": "var",
+       "type": "map[string]float64",
+       "doc": "The owner's number variables (int and float), resolved down its cascade (platform, location, system, component), read by name: var[\"max-temperature\"]. A variable that resolves to nothing for the owner holds the rule there"
+      },
+      {
        "name": "window",
        "type": "[]record",
        "doc": "The series' samples over the rule's sample_window, oldest first, each a record of value and at (unix seconds), in at most 360 even buckets, each the mean of its newest 4 samples; empty for a rule with no sample_window. Read it with slope, growth and span"
@@ -423,6 +428,11 @@
        "name": "component.dependent_ports",
        "type": "[]string",
        "doc": "The component's ports that a declared path dependency names (a switch port a codec is plugged into), sorted; empty when none. instance in component.dependent_ports judges only the ports something depends on"
+      },
+      {
+       "name": "var",
+       "type": "map[string]float64",
+       "doc": "The owner's number variables (int and float), resolved down its cascade (platform, location, system, component), read by name: var[\"max-temperature\"]. A variable that resolves to nothing for the owner holds the rule there"
       }
      ]
     },
@@ -464,6 +474,11 @@
        "name": "component.dependent_ports",
        "type": "[]string",
        "doc": "The component's ports that a declared path dependency names (a switch port a codec is plugged into), sorted; empty when none. instance in component.dependent_ports judges only the ports something depends on"
+      },
+      {
+       "name": "var",
+       "type": "map[string]float64",
+       "doc": "The owner's number variables (int and float), resolved down its cascade (platform, location, system, component), read by name: var[\"max-temperature\"]. A variable that resolves to nothing for the owner holds the rule there"
       }
      ]
     }

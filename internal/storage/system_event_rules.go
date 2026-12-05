@@ -842,7 +842,7 @@ func (p *PG) PreviewSystemEventRule(ctx context.Context, ref, systemName string,
 			pb.Slots = append(pb.Slots, rd)
 		}
 		if pb.Applies && !hidden {
-			action, _, err := j.Decide(b.values)
+			action, _, err := j.Decide(b.values, nil)
 			switch {
 			case err != nil:
 				pb.Error = err.Error()

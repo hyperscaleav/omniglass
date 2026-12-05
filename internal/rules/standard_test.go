@@ -58,7 +58,7 @@ func TestNoPictureOnTheExpectedInput(t *testing.T) {
 		{"the signal returns", projector("on", "hdmi1", "present"), rules.Clear},
 		{"moved off the expected input", projector("on", "hdmi2", "absent"), rules.Clear},
 	} {
-		got, applies, err := j.Decide(map[string]rules.SlotMember{"projection": c.p})
+		got, applies, err := j.Decide(map[string]rules.SlotMember{"projection": c.p}, nil)
 		if err != nil || !applies || got != c.want {
 			t.Errorf("%s: Decide = %v (applies %v, err %v), want %v", c.name, got, applies, err, c.want)
 		}
@@ -77,11 +77,11 @@ func TestRoutingMismatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := map[string]rules.SlotMember{"control-system": processor("hdmi1"), "projection": projector("on", "hdmi3", "present")}
-	if got, _, err := j.Decide(b); err != nil || got != rules.Fire {
+	if got, _, err := j.Decide(b, nil); err != nil || got != rules.Fire {
 		t.Fatalf("hdmi1 routed while the projector sits on hdmi3 = %v (%v), want Fire", got, err)
 	}
 	b["control-system"] = processor("hdmi3")
-	if got, _, _ := j.Decide(b); got != rules.Clear {
+	if got, _, _ := j.Decide(b, nil); got != rules.Clear {
 		t.Fatalf("routes agreeing = %v, want Clear", got)
 	}
 	var reads []string
@@ -111,7 +111,7 @@ func TestARuleThatReadsWhatIsNotThereDoesNotApply(t *testing.T) {
 		"no route":         {"control-system": processor("hdmi1"), "projection": noRoute},
 		"nothing reported": {"control-system": {Member: "core-1"}, "projection": projector("on", "hdmi3", "present")},
 	} {
-		if got, applies, err := j.Decide(b); applies || got != rules.Hold || err != nil {
+		if got, applies, err := j.Decide(b, nil); applies || got != rules.Hold || err != nil {
 			t.Errorf("%s: Decide = %v applies %v (%v), want Hold, not applying", name, got, applies, err)
 		}
 	}
@@ -170,7 +170,7 @@ func TestABoolKeyReadsAsABool(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, _, err := j.Decide(map[string]rules.SlotMember{"room-mic": {Member: "mic-1", Values: map[string]string{"muted": "true"}}})
+	got, _, err := j.Decide(map[string]rules.SlotMember{"room-mic": {Member: "mic-1", Values: map[string]string{"muted": "true"}}}, nil)
 	if err != nil || got != rules.Fire {
 		t.Fatalf("muted true = %v (%v), want Fire", got, err)
 	}
@@ -185,11 +185,11 @@ func TestAMetricKeyReadsAsANumber(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := map[string]rules.SlotMember{"projection": {Member: "proj-1", Values: map[string]string{"light-source-hours": "21000.5"}}}
-	if got, applies, err := j.Decide(b); err != nil || !applies || got != rules.Fire {
+	if got, applies, err := j.Decide(b, nil); err != nil || !applies || got != rules.Fire {
 		t.Fatalf("21000.5 hours = %v applies %v (%v), want Fire", got, applies, err)
 	}
 	b["projection"].Values["light-source-hours"] = "12"
-	if got, _, _ := j.Decide(b); got != rules.Clear {
+	if got, _, _ := j.Decide(b, nil); got != rules.Clear {
 		t.Fatalf("12 hours = %v, want Clear", got)
 	}
 	if r := j.Reads(); len(r) != 1 || !r[0].Metric {
@@ -209,7 +209,7 @@ func TestAnInstanceNotReportedDoesNotApply(t *testing.T) {
 		"control-system": {Member: "core-1", Instances: map[string]map[string]string{"selected-source": {"out2": "hdmi1"}}},
 		"projection":     projector("on", "hdmi1", "present"),
 	}
-	if got, applies, err := j.Decide(b); applies || got != rules.Hold || err != nil {
+	if got, applies, err := j.Decide(b, nil); applies || got != rules.Hold || err != nil {
 		t.Fatalf("out1 unreported = %v applies %v (%v), want Hold, not applying", got, applies, err)
 	}
 	if _, err := rules.CompileStandard(classroom, `slot["control-system"]["selected-source"][slot.projection["video-input"]] == "x"`, ""); err == nil {
@@ -229,7 +229,7 @@ func TestTheWalkSeesSlotsInsideListForms(t *testing.T) {
 	if got := strings.Join(j.SlotsRead(), ","); got != "projection,room-mic" {
 		t.Fatalf("slots read = %s, want projection,room-mic", got)
 	}
-	if got, applies, _ := j.Decide(map[string]rules.SlotMember{"projection": projector("on", "hdmi1", "present")}); applies || got != rules.Hold {
+	if got, applies, _ := j.Decide(map[string]rules.SlotMember{"projection": projector("on", "hdmi1", "present")}, nil); applies || got != rules.Hold {
 		t.Fatalf("no room-mic member = %v applies %v, want Hold, not applying", got, applies)
 	}
 	if _, err := rules.CompileStandard(classroom, `all([slot.projection["power-state"] == "on", slot.projection["signal-state"] == "absent"])`, ""); err != nil {
