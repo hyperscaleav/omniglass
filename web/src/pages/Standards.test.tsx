@@ -261,7 +261,7 @@ describe("Standards page", () => {
   it("opens the created standard's blade and says it is the operator's own", async () => {
     mount(admin, "/standards?open=huddle-space&from=huddle");
     await waitFor(() => expect(asides()).toHaveLength(1));
-    expect(screen.getByTestId("template-notice")).toHaveTextContent("Started from the template Huddle space template.");
+    expect(screen.getByTestId("template-notice")).toHaveTextContent("Started from template Huddle space template.");
   });
 
   it("hides New standard from a caller without standard:create", () => {

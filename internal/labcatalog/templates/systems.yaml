@@ -4,7 +4,7 @@
 templates:
   - kind: system_template
     name: mr55-system
-    label: Meeting Room 55, staffed
+    label: Meeting Room 55
     description: >-
       A Meeting Room 55 system with a video bar, its pinned 55-inch display,
       touch control and a scheduling panel.
@@ -18,7 +18,7 @@ templates:
         scheduling-panel: { component: newtron-slate-5 }
   - kind: system_template
     name: ds55-system
-    label: Digital Sign 55, staffed
+    label: Digital Sign 55
     description: A Digital Sign 55 system with its pinned 55-inch panel and a media player.
     system:
       standard: ds55

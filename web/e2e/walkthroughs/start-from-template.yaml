@@ -20,6 +20,6 @@ steps:
   - click: { role: button, name: Start system }
     caption: Start it. The system, a component per slot and their assignments land together, or not at all.
   - wait: { selector: '[data-testid="template-notice"]' }
-    caption: The new system, with its components filled. It is yours now; a release that changes the template never touches it.
+    caption: The new system, with its components filled.
     hold: 1500
     poster: true

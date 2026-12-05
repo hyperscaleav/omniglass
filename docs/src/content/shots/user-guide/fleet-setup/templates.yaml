@@ -22,5 +22,5 @@ screenshots:
     path: /web/templates?kind=system_template
     steps:
       - action: click
-        selector: "text=Meeting Room 55, staffed"
+        selector: 'text="Meeting Room 55"'
     alt: "A system template's panel: the standard it is built to, its system type, and a component for each slot with the component template that fills it, above the Start from this template action."
