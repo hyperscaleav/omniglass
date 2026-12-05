@@ -28,6 +28,7 @@ func TestOnlyStorageAndToolingImportPgx(t *testing.T) {
 		"internal/storage":       "the Storage Gateway: the only production DB path",
 		"internal/erd":           "schema introspection tooling used by cmd/erdgen",
 		"internal/compressbench": "compression benchmark, runs against a live Postgres",
+		"internal/statebench":    "state placement benchmark, runs against a live Postgres",
 		"cmd/erdgen":             "ERD generator: connects to Postgres to read the schema",
 	}
 

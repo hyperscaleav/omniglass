@@ -1,0 +1,666 @@
+{
+  "generated_by": "make state-bench (internal/statebench)",
+  "date": "2026-12-05",
+  "host": {
+    "cpu": "QEMU Virtual CPU version 2.5+",
+    "cores": 8,
+    "memory_gib": 7.76,
+    "kernel": "6.12.116+deb13-cloud-amd64",
+    "go": "go1.26.11",
+    "platform": "linux/amd64"
+  },
+  "versions": {
+    "postgres": "18.7 (Debian 18.7-1.pgdg13+5)",
+    "nats_server": "2.15.3",
+    "postgres_settings": {
+      "fsync": "on",
+      "full_page_writes": "on",
+      "shared_buffers": "128MB",
+      "synchronous_commit": "on",
+      "wal_sync_method": "fdatasync"
+    }
+  },
+  "settings": {
+    "iterations": 10000,
+    "warmup": 500,
+    "keys": 10000,
+    "batch": 100,
+    "value_bytes": [
+      64,
+      1024
+    ],
+    "memory_ops_per_sample": 1000
+  },
+  "homes": [
+    {
+      "id": "postgres",
+      "store": "Postgres",
+      "storage": "table, synchronous_commit on",
+      "replicas": 1,
+      "default": true,
+      "durability": "WAL flushed to disk (fsync) before the commit returns",
+      "survives_server_restart": "yes",
+      "survives_nats_restart": "yes",
+      "visible_to_replicas": "yes",
+      "consistency": "transactional: atomic with every other row in the same transaction",
+      "cost_driver": "a commit: a round trip, the WAL record and its fsync"
+    },
+    {
+      "id": "jetstream-file-r1",
+      "store": "JetStream",
+      "storage": "file",
+      "replicas": 1,
+      "default": true,
+      "durability": "written to the store's files; fsynced every 2 minutes by default, not per write",
+      "survives_server_restart": "yes, with its store directory (today the bus is embedded, so a server restart is a NATS restart)",
+      "survives_nats_restart": "yes after a clean stop or a process crash; a host crash can lose writes since the last sync",
+      "visible_to_replicas": "yes, to every server on the bus",
+      "consistency": "one leader per bucket or stream orders writes; compare-and-swap on a key's revision",
+      "cost_driver": "a round trip to the leader and an append to a block file"
+    },
+    {
+      "id": "jetstream-file-sync-r1",
+      "store": "JetStream",
+      "storage": "file, sync every write",
+      "replicas": 1,
+      "default": false,
+      "durability": "fsynced before the write is acknowledged (sync_interval: always); measured to compare like for like with Postgres",
+      "survives_server_restart": "yes, with its store directory",
+      "survives_nats_restart": "yes, including a host crash",
+      "visible_to_replicas": "yes, to every server on the bus",
+      "consistency": "as file storage",
+      "cost_driver": "a round trip, an append and its fsync"
+    },
+    {
+      "id": "jetstream-memory-r1",
+      "store": "JetStream",
+      "storage": "memory",
+      "replicas": 1,
+      "default": true,
+      "durability": "none: held in the NATS server's memory",
+      "survives_server_restart": "no (today the bus is embedded in the server)",
+      "survives_nats_restart": "no",
+      "visible_to_replicas": "yes, to every server on the bus",
+      "consistency": "as file storage",
+      "cost_driver": "a round trip to the leader"
+    },
+    {
+      "id": "jetstream-file-r3",
+      "store": "JetStream",
+      "storage": "file",
+      "replicas": 3,
+      "default": true,
+      "durability": "acknowledged once a quorum of the 3 servers holds it, each syncing on its own interval",
+      "survives_server_restart": "yes: the cluster outlives any one server",
+      "survives_nats_restart": "yes, while a quorum (2 of 3) is up",
+      "visible_to_replicas": "yes, to every server on the bus",
+      "consistency": "Raft: the leader commits on quorum; a direct get may be served by a follower and lag",
+      "cost_driver": "a round trip to the leader plus a quorum round of replication"
+    },
+    {
+      "id": "process-memory",
+      "store": "Process memory",
+      "storage": "a mutex-guarded map",
+      "replicas": 1,
+      "default": true,
+      "durability": "none",
+      "survives_server_restart": "no",
+      "survives_nats_restart": "yes (it never touched the bus)",
+      "visible_to_replicas": "no: each replica holds its own",
+      "consistency": "one process only; another replica's copy can disagree",
+      "cost_driver": "a lock and a map lookup"
+    }
+  ],
+  "ops": [
+    {
+      "id": "upsert",
+      "about": "Postgres: one INSERT ... ON CONFLICT DO UPDATE of an existing key, one per transaction"
+    },
+    {
+      "id": "upsert-batch",
+      "about": "Postgres: one statement upserting a batch of keys in one transaction; latency per transaction, throughput and bytes per row"
+    },
+    {
+      "id": "put",
+      "about": "JetStream KV put (history 1), or a map write; acknowledged before the next"
+    },
+    {
+      "id": "get",
+      "about": "a point read of one key (Postgres by primary key, JetStream KV get, map lookup)"
+    },
+    {
+      "id": "cas",
+      "about": "JetStream KV update on the key's last revision (compare-and-swap), the way ownership is taken"
+    },
+    {
+      "id": "publish",
+      "about": "a publish to a stream with MaxMsgsPerSubject 1 (a coalesced mark), acknowledged before the next"
+    },
+    {
+      "id": "fetch",
+      "about": "a durable pull consumer fetching a batch of marks and acknowledging it (ack-all, one double ack per batch); latency per fetch, throughput per mark"
+    }
+  ],
+  "results": [
+    {
+      "home": "postgres",
+      "op": "upsert",
+      "value_bytes": 64,
+      "batch": 1,
+      "p50_us": 4056.46,
+      "p99_us": 29486.39,
+      "ops_per_sec": 163,
+      "bytes_per_op": 460.28,
+      "bytes_kind": "wal"
+    },
+    {
+      "home": "postgres",
+      "op": "upsert-batch",
+      "value_bytes": 64,
+      "batch": 100,
+      "p50_us": 6033.24,
+      "p99_us": 30006.58,
+      "ops_per_sec": 12821,
+      "bytes_per_op": 230.85,
+      "bytes_kind": "wal"
+    },
+    {
+      "home": "postgres",
+      "op": "get",
+      "value_bytes": 64,
+      "batch": 1,
+      "p50_us": 51.15,
+      "p99_us": 213.91,
+      "ops_per_sec": 16576,
+      "bytes_per_op": null
+    },
+    {
+      "home": "jetstream-file-r1",
+      "op": "put",
+      "value_bytes": 64,
+      "batch": 1,
+      "p50_us": 90.56,
+      "p99_us": 298.92,
+      "ops_per_sec": 9834,
+      "bytes_per_op": 136.81,
+      "bytes_kind": "disk"
+    },
+    {
+      "home": "jetstream-file-r1",
+      "op": "get",
+      "value_bytes": 64,
+      "batch": 1,
+      "p50_us": 67.22,
+      "p99_us": 394.46,
+      "ops_per_sec": 11833,
+      "bytes_per_op": null
+    },
+    {
+      "home": "jetstream-file-r1",
+      "op": "cas",
+      "value_bytes": 64,
+      "batch": 1,
+      "p50_us": 84.34,
+      "p99_us": 348.09,
+      "ops_per_sec": 10086,
+      "bytes_per_op": 197.02,
+      "bytes_kind": "disk"
+    },
+    {
+      "home": "jetstream-file-r1",
+      "op": "publish",
+      "value_bytes": 64,
+      "batch": 1,
+      "p50_us": 80.68,
+      "p99_us": 436.41,
+      "ops_per_sec": 9890,
+      "bytes_per_op": 132.71,
+      "bytes_kind": "disk"
+    },
+    {
+      "home": "jetstream-file-r1",
+      "op": "fetch",
+      "value_bytes": 64,
+      "batch": 100,
+      "p50_us": 320.88,
+      "p99_us": 1448.05,
+      "ops_per_sec": 246668,
+      "bytes_per_op": null
+    },
+    {
+      "home": "jetstream-file-sync-r1",
+      "op": "put",
+      "value_bytes": 64,
+      "batch": 1,
+      "p50_us": 6327.96,
+      "p99_us": 32848.99,
+      "ops_per_sec": 131,
+      "bytes_per_op": 4287.69,
+      "bytes_kind": "disk"
+    },
+    {
+      "home": "jetstream-file-sync-r1",
+      "op": "cas",
+      "value_bytes": 64,
+      "batch": 1,
+      "p50_us": 5889.86,
+      "p99_us": 27130.06,
+      "ops_per_sec": 143,
+      "bytes_per_op": 4295.48,
+      "bytes_kind": "disk"
+    },
+    {
+      "home": "jetstream-file-sync-r1",
+      "op": "publish",
+      "value_bytes": 64,
+      "batch": 1,
+      "p50_us": 5777.25,
+      "p99_us": 29236.34,
+      "ops_per_sec": 143,
+      "bytes_per_op": 4231.99,
+      "bytes_kind": "disk"
+    },
+    {
+      "home": "jetstream-file-sync-r1",
+      "op": "fetch",
+      "value_bytes": 64,
+      "batch": 100,
+      "p50_us": 399.78,
+      "p99_us": 538.35,
+      "ops_per_sec": 248112,
+      "bytes_per_op": null
+    },
+    {
+      "home": "jetstream-memory-r1",
+      "op": "put",
+      "value_bytes": 64,
+      "batch": 1,
+      "p50_us": 77.3,
+      "p99_us": 373.38,
+      "ops_per_sec": 10893,
+      "bytes_per_op": null
+    },
+    {
+      "home": "jetstream-memory-r1",
+      "op": "get",
+      "value_bytes": 64,
+      "batch": 1,
+      "p50_us": 52.92,
+      "p99_us": 265.83,
+      "ops_per_sec": 15679,
+      "bytes_per_op": null
+    },
+    {
+      "home": "jetstream-memory-r1",
+      "op": "cas",
+      "value_bytes": 64,
+      "batch": 1,
+      "p50_us": 88.96,
+      "p99_us": 515.54,
+      "ops_per_sec": 9146,
+      "bytes_per_op": null
+    },
+    {
+      "home": "jetstream-memory-r1",
+      "op": "publish",
+      "value_bytes": 64,
+      "batch": 1,
+      "p50_us": 53.18,
+      "p99_us": 159.08,
+      "ops_per_sec": 15911,
+      "bytes_per_op": null
+    },
+    {
+      "home": "jetstream-memory-r1",
+      "op": "fetch",
+      "value_bytes": 64,
+      "batch": 100,
+      "p50_us": 354.62,
+      "p99_us": 585.01,
+      "ops_per_sec": 281448,
+      "bytes_per_op": null
+    },
+    {
+      "home": "jetstream-file-r3",
+      "op": "put",
+      "value_bytes": 64,
+      "batch": 1,
+      "p50_us": 244.72,
+      "p99_us": 1260.65,
+      "ops_per_sec": 3324,
+      "bytes_per_op": 1166.13,
+      "bytes_kind": "disk"
+    },
+    {
+      "home": "jetstream-file-r3",
+      "op": "get",
+      "value_bytes": 64,
+      "batch": 1,
+      "p50_us": 125.58,
+      "p99_us": 537.81,
+      "ops_per_sec": 6524,
+      "bytes_per_op": null
+    },
+    {
+      "home": "jetstream-file-r3",
+      "op": "cas",
+      "value_bytes": 64,
+      "batch": 1,
+      "p50_us": 236.3,
+      "p99_us": 873.7,
+      "ops_per_sec": 3555,
+      "bytes_per_op": 1515.11,
+      "bytes_kind": "disk"
+    },
+    {
+      "home": "jetstream-file-r3",
+      "op": "publish",
+      "value_bytes": 64,
+      "batch": 1,
+      "p50_us": 167.64,
+      "p99_us": 718.29,
+      "ops_per_sec": 5131,
+      "bytes_per_op": 1139.51,
+      "bytes_kind": "disk"
+    },
+    {
+      "home": "jetstream-file-r3",
+      "op": "fetch",
+      "value_bytes": 64,
+      "batch": 100,
+      "p50_us": 1132.51,
+      "p99_us": 2291.55,
+      "ops_per_sec": 58496,
+      "bytes_per_op": null
+    },
+    {
+      "home": "process-memory",
+      "op": "put",
+      "value_bytes": 64,
+      "batch": 1,
+      "p50_us": 0.04113,
+      "p99_us": 0.08227,
+      "ops_per_sec": 22362116,
+      "bytes_per_op": null
+    },
+    {
+      "home": "process-memory",
+      "op": "get",
+      "value_bytes": 64,
+      "batch": 1,
+      "p50_us": 0.03814,
+      "p99_us": 0.05454,
+      "ops_per_sec": 25232709,
+      "bytes_per_op": null
+    },
+    {
+      "home": "postgres",
+      "op": "upsert",
+      "value_bytes": 1024,
+      "batch": 1,
+      "p50_us": 3042.21,
+      "p99_us": 17326.76,
+      "ops_per_sec": 265,
+      "bytes_per_op": 2323.82,
+      "bytes_kind": "wal"
+    },
+    {
+      "home": "postgres",
+      "op": "upsert-batch",
+      "value_bytes": 1024,
+      "batch": 100,
+      "p50_us": 5343.61,
+      "p99_us": 31304.95,
+      "ops_per_sec": 14257,
+      "bytes_per_op": 1254.69,
+      "bytes_kind": "wal"
+    },
+    {
+      "home": "postgres",
+      "op": "get",
+      "value_bytes": 1024,
+      "batch": 1,
+      "p50_us": 52.2,
+      "p99_us": 218.64,
+      "ops_per_sec": 15765,
+      "bytes_per_op": null
+    },
+    {
+      "home": "jetstream-file-r1",
+      "op": "put",
+      "value_bytes": 1024,
+      "batch": 1,
+      "p50_us": 85.36,
+      "p99_us": 282.94,
+      "ops_per_sec": 10357,
+      "bytes_per_op": 1099.37,
+      "bytes_kind": "disk"
+    },
+    {
+      "home": "jetstream-file-r1",
+      "op": "get",
+      "value_bytes": 1024,
+      "batch": 1,
+      "p50_us": 50.55,
+      "p99_us": 298.59,
+      "ops_per_sec": 14758,
+      "bytes_per_op": null
+    },
+    {
+      "home": "jetstream-file-r1",
+      "op": "cas",
+      "value_bytes": 1024,
+      "batch": 1,
+      "p50_us": 102.19,
+      "p99_us": 419.65,
+      "ops_per_sec": 8564,
+      "bytes_per_op": 1159.17,
+      "bytes_kind": "disk"
+    },
+    {
+      "home": "jetstream-file-r1",
+      "op": "publish",
+      "value_bytes": 1024,
+      "batch": 1,
+      "p50_us": 110.52,
+      "p99_us": 381.29,
+      "ops_per_sec": 8382,
+      "bytes_per_op": 1095.68,
+      "bytes_kind": "disk"
+    },
+    {
+      "home": "jetstream-file-r1",
+      "op": "fetch",
+      "value_bytes": 1024,
+      "batch": 100,
+      "p50_us": 595.98,
+      "p99_us": 4587.08,
+      "ops_per_sec": 125718,
+      "bytes_per_op": null
+    },
+    {
+      "home": "jetstream-file-sync-r1",
+      "op": "put",
+      "value_bytes": 1024,
+      "batch": 1,
+      "p50_us": 5104.23,
+      "p99_us": 19591.7,
+      "ops_per_sec": 164,
+      "bytes_per_op": 5237.96,
+      "bytes_kind": "disk"
+    },
+    {
+      "home": "jetstream-file-sync-r1",
+      "op": "cas",
+      "value_bytes": 1024,
+      "batch": 1,
+      "p50_us": 5821.72,
+      "p99_us": 28644.96,
+      "ops_per_sec": 140,
+      "bytes_per_op": 5255.58,
+      "bytes_kind": "disk"
+    },
+    {
+      "home": "jetstream-file-sync-r1",
+      "op": "publish",
+      "value_bytes": 1024,
+      "batch": 1,
+      "p50_us": 6833.32,
+      "p99_us": 39596.86,
+      "ops_per_sec": 116,
+      "bytes_per_op": 5191.68,
+      "bytes_kind": "disk"
+    },
+    {
+      "home": "jetstream-file-sync-r1",
+      "op": "fetch",
+      "value_bytes": 1024,
+      "batch": 100,
+      "p50_us": 381,
+      "p99_us": 1000.44,
+      "ops_per_sec": 236228,
+      "bytes_per_op": null
+    },
+    {
+      "home": "jetstream-memory-r1",
+      "op": "put",
+      "value_bytes": 1024,
+      "batch": 1,
+      "p50_us": 75.98,
+      "p99_us": 285.56,
+      "ops_per_sec": 11553,
+      "bytes_per_op": null
+    },
+    {
+      "home": "jetstream-memory-r1",
+      "op": "get",
+      "value_bytes": 1024,
+      "batch": 1,
+      "p50_us": 74.34,
+      "p99_us": 329.65,
+      "ops_per_sec": 11509,
+      "bytes_per_op": null
+    },
+    {
+      "home": "jetstream-memory-r1",
+      "op": "cas",
+      "value_bytes": 1024,
+      "batch": 1,
+      "p50_us": 69.27,
+      "p99_us": 316.96,
+      "ops_per_sec": 11527,
+      "bytes_per_op": null
+    },
+    {
+      "home": "jetstream-memory-r1",
+      "op": "publish",
+      "value_bytes": 1024,
+      "batch": 1,
+      "p50_us": 68.1,
+      "p99_us": 230.57,
+      "ops_per_sec": 12477,
+      "bytes_per_op": null
+    },
+    {
+      "home": "jetstream-memory-r1",
+      "op": "fetch",
+      "value_bytes": 1024,
+      "batch": 100,
+      "p50_us": 522.63,
+      "p99_us": 1058.77,
+      "ops_per_sec": 180708,
+      "bytes_per_op": null
+    },
+    {
+      "home": "jetstream-file-r3",
+      "op": "put",
+      "value_bytes": 1024,
+      "batch": 1,
+      "p50_us": 269.75,
+      "p99_us": 1012.72,
+      "ops_per_sec": 3169,
+      "bytes_per_op": 6937.8,
+      "bytes_kind": "disk"
+    },
+    {
+      "home": "jetstream-file-r3",
+      "op": "get",
+      "value_bytes": 1024,
+      "batch": 1,
+      "p50_us": 124.72,
+      "p99_us": 609.08,
+      "ops_per_sec": 6389,
+      "bytes_per_op": null
+    },
+    {
+      "home": "jetstream-file-r3",
+      "op": "cas",
+      "value_bytes": 1024,
+      "batch": 1,
+      "p50_us": 284.62,
+      "p99_us": 1378.7,
+      "ops_per_sec": 2932,
+      "bytes_per_op": 7289.65,
+      "bytes_kind": "disk"
+    },
+    {
+      "home": "jetstream-file-r3",
+      "op": "publish",
+      "value_bytes": 1024,
+      "batch": 1,
+      "p50_us": 268.31,
+      "p99_us": 1280.4,
+      "ops_per_sec": 3117,
+      "bytes_per_op": 6914.87,
+      "bytes_kind": "disk"
+    },
+    {
+      "home": "jetstream-file-r3",
+      "op": "fetch",
+      "value_bytes": 1024,
+      "batch": 100,
+      "p50_us": 1445.41,
+      "p99_us": 9546.55,
+      "ops_per_sec": 46066,
+      "bytes_per_op": null
+    },
+    {
+      "home": "process-memory",
+      "op": "put",
+      "value_bytes": 1024,
+      "batch": 1,
+      "p50_us": 0.02355,
+      "p99_us": 0.040240000000000005,
+      "ops_per_sec": 40705345,
+      "bytes_per_op": null
+    },
+    {
+      "home": "process-memory",
+      "op": "get",
+      "value_bytes": 1024,
+      "batch": 1,
+      "p50_us": 0.02014,
+      "p99_us": 0.038810000000000004,
+      "ops_per_sec": 47520334,
+      "bytes_per_op": null
+    }
+  ],
+  "not_measured": [
+    {
+      "what": "Concurrent throughput",
+      "why": "every figure is one client issuing one operation at a time; Postgres group commit and NATS pipelining under many writers are not measured"
+    },
+    {
+      "what": "A network hop between hosts",
+      "why": "every store runs on the one host; a real cluster adds the network round trip to every Postgres and JetStream figure, and none to process memory"
+    },
+    {
+      "what": "Postgres bytes beyond the WAL",
+      "why": "the Postgres bytes are WAL only (the insert position's delta); heap and index pages written back at checkpoint are not counted"
+    },
+    {
+      "what": "JetStream R3 across hosts",
+      "why": "R3 is three NATS servers in one process on loopback routes, so its replication cost is CPU and loopback, not a network"
+    }
+  ]
+}

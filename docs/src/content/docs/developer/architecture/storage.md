@@ -19,8 +19,8 @@ Postgres is **bring your own**: an install points the server at a database it ru
 
 `internal/storage` is the only package that may open a database connection. A guard test
 (`internal/build/import_boundary_guard_test.go`) fails on any non-test file outside it that imports
-`pgx` or `database/sql`, except three named schema tools (`internal/erd`, `internal/compressbench`,
-`cmd/erdgen`), and fails again if an allowlisted directory stops needing its entry. A second guard
+`pgx` or `database/sql`, except four named schema and bench tools (`internal/erd`,
+`internal/compressbench`, `internal/statebench`, `cmd/erdgen`), and fails again if an allowlisted directory stops needing its entry. A second guard
 keeps the outpost binary from importing the storage or API packages at all. There is no row-level
 security and no PostgREST: the gateway is the only door, and the API is its only caller.
 
@@ -68,6 +68,18 @@ Rows written before the ruling are held to it too
 ([ADR-1100](/developer/architecture/decisions/adr-1100/)).
 A one-time backfill moved every reserved-key row the ruling refuses into `retired_sample`, with its
 lane, id and reason, so no read serves it and its record survives.
+
+## What goes in Postgres, and what does not
+
+Postgres holds what must survive: every row an outcome depends on after a restart is written through
+the gateway and replicated with the database, and no `UNLOGGED` or non-replicated store carries it.
+Hot-path state that need not survive, and can be rebuilt from these rows (a cache, an input
+fingerprint, a coalesced work mark, which server owns which work), lives in NATS JetStream instead,
+so it costs the database nothing ([ADR-3216](/developer/architecture/decisions/adr-3216/); the
+[messaging](/developer/architecture/messaging/) page says which JetStream primitive fits). Losing it
+may only repeat or delay work, never change an outcome. [Where state lives](/developer/architecture/state-placement/)
+walks the choice between Postgres, JetStream and process memory, with worked examples and measured
+costs.
 
 ## Conventions
 

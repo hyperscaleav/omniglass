@@ -1,0 +1,193 @@
+---
+title: Where state lives
+description: "Where each kind of server state lives: Postgres through the Storage Gateway for what must survive, NATS JetStream for shared hot-path state that need not, process memory for what one replica derives; the decision flow, worked examples, and measured costs."
+sidebar:
+  order: 301.5
+---
+
+import StateBench from '../../../../components/StateBench.astro';
+
+Every piece of server state has one of three homes, and the choice is made by what losing it would
+cost, not by what is fastest. **Postgres** through the [Storage Gateway](/developer/architecture/storage/)
+holds what must survive and decides outcomes. **NATS JetStream** (a key-value bucket or a stream) holds
+hot-path state every replica shares and that can be rebuilt from Postgres. **Process memory** holds
+what one replica derives for itself. The ruling is
+[ADR-3216](/developer/architecture/decisions/adr-3216/); this page is how to apply it, and what each
+home costs, measured.
+
+## Designed for several replicas
+
+Every component is designed for **several server replicas against one database and one bus**, so the
+server tier scales out by adding replicas and survives losing one. That is a design rule, not a later
+retrofit, and it shapes every placement below:
+
+- **Process memory is never the only place a decision lives.** A replica may hold a cache, a ring or
+  a set of marks, but anything an outcome depends on is in Postgres, where every replica reads the
+  same answer.
+- **Anything per-replica names its owner and its epoch.** State one replica holds for work it owns
+  says which replica owns it and since when, so a second replica, or the same one after a restart,
+  can tell its own state from a stale copy and rebuild instead of trusting it.
+- **Work that two replicas might both do is claimed, not assumed.** Postgres work rows are claimed
+  with `FOR UPDATE SKIP LOCKED` ([workers](/developer/architecture/workers/)); JetStream ownership is
+  taken by compare-and-swap on a key's revision.
+
+Today one server process owns the bus and the background loops, so this rule is what keeps the
+second replica a deployment change rather than a rewrite; see [Limits today](#limits-today).
+
+## The three homes
+
+| Home | What it is for | Reached through |
+|---|---|---|
+| Postgres | the source of truth: anything that must survive a restart, decides an outcome, or guards an external effect | the [Storage Gateway](/developer/architecture/storage/), the only database path |
+| JetStream | shared hot-path state that need not be durable: caches, input fingerprints, coalesced work marks, ownership and epochs | a key-value bucket (history 1, a TTL where entries age) or a stream with `MaxMsgsPerSubject`; [messaging](/developer/architecture/messaging/#non-durable-hot-path-state) |
+| Process memory | what one replica derives for itself, safe to lose and rebuilt on a miss | a Go structure owned by one component, keyed by an ownership epoch where ownership matters |
+
+JetStream state is **available as NATS is**: a NATS cluster replicates a bucket across its servers, so
+the state outlives any one server without costing the database a write; a single-server install holds
+one replica, which is enough because the state is rebuildable.
+
+## Choosing a home
+
+Ask the questions in order; the first yes places the state.
+
+```d2
+direction: down
+classes: {
+  node: { style.border-radius: 8 }
+  key: { style: { border-radius: 8; bold: true } }
+}
+q1: "Must it survive a restart,\ndecide an outcome, or guard\nan external effect?" { class: node }
+q2: "Is it shared across replicas,\nor does it coordinate\nwho does what?" { class: node }
+q3: "Is it derived, owned by this replica,\nsafe to lose, rebuilt on a miss?" { class: node }
+pg: "Postgres\nthrough the Storage Gateway" { class: key }
+js: "JetStream" { class: key }
+kv: "KV bucket\nCAS on the revision\nfor ownership and epochs" { class: node }
+st: "stream, MaxMsgsPerSubject 1\nfor coalesced marks" { class: node }
+mem: "process memory\nkeyed by owner and epoch" { class: key }
+q1 -> pg: yes
+q1 -> q2: no
+q2 -> js: yes
+js -> kv
+js -> st
+q2 -> q3: no
+q3 -> mem: yes
+q3 -> pg: "no: make it durable" { style.stroke-dash: 4 }
+```
+
+1. **Must it survive a restart, decide an outcome, or guard an external effect?** Postgres. That
+   covers samples, alarms and their transitions, audit, configuration, and any queue whose loss would
+   lose work. It also covers a mark that must commit atomically with a Postgres write (a publish after
+   the commit can be lost between the two), and anything that stops an external effect happening twice:
+   a dedup window, an already-sent marker, an idempotency key. Losing one of those sends twice, which
+   is an outcome, not repeated work.
+2. **Is it shared across replicas, or does it coordinate who does what?** JetStream. A key-value
+   bucket with compare-and-swap on the key's revision for ownership and epochs, and with history 1 and
+   a TTL for caches and fingerprints; a stream with `MaxMsgsPerSubject: 1`, one subject per item, for
+   work marks that should coalesce. Its loss may only repeat or delay work: a cache miss recomputes,
+   a lost mark is caught by a reconcile pass that reads only what changed since its watermark, by
+   index.
+3. **Is it derived, owned by this replica, safe to lose, and rebuilt on a miss?** Process memory,
+   keyed by an ownership epoch where ownership matters, so a replica that loses or changes ownership
+   drops what it held rather than acting on it. If the answer is no, the state is not as disposable as
+   it looked: go back to the first question.
+
+Every JetStream use also meets the requirements ADR-3216 lists: Postgres wins a disagreement (a
+cached value is keyed by a version Postgres owns, or invalidated after the commit that changes it);
+ownership is taken through the bucket's leader, never from a direct-get read a follower may serve
+stale; a restored database re-epochs the buckets; each bucket and stream is bounded and reports its
+size and hit rate; and the subjects are server-only, out of reach of outpost and push credentials.
+
+## Worked examples
+
+- **Samples and alarms: Postgres.** A sample is the record an outcome is judged from, and an alarm is
+  the outcome. Both land through the gateway, a batch in one transaction under its receipt
+  ([storage](/developer/architecture/storage/#ingest-lands-a-batch-in-one-transaction)); an alarm's
+  raise and clear are conditional writes, so two replicas judging at once never double-raise or lose
+  a clear.
+- **The calc pending set: Postgres, atomic with the sample write.** A sample write that feeds a calc
+  rule inserts its `calc_pending` mark in the same transaction, and a server tick drains the marks
+  with `SKIP LOCKED` ([ADR-0148](/developer/architecture/decisions/adr-0148/)). It is coordination
+  state, the kind JetStream holds, but it stays in Postgres because a mark published after the commit
+  could be lost between the commit and the publish, and a lost mark here is a calculated value that
+  never lands.
+- **The view tail ring: process memory.** The live tail a views watch follows (`internal/tail`) is a
+  bounded ring of the commits this server landed, newest 4,096 commits, 64 MiB or two minutes
+  ([views](/developer/architecture/views/)). It is derived from writes Postgres already holds, and
+  safe to lose: a watch that falls off it gets a `reset` and reads history again. It is per-replica by
+  nature, so it carries its owner's identity: the hub's boot id is in every cursor, and a cursor from
+  another boot, or another replica, is a `reset`, never a wrong read. Across replicas a watch sees only
+  the commits of the server it is connected to, which the views page names as a limit.
+- **Standard-rule judging: process memory now, JetStream with HA.** [#3200](https://github.com/hyperscaleav/omniglass/issues/3200)
+  judges a standard's rules per system. The design holds the coalesced due marks in memory behind a
+  `JudgeOwner` that today owns every system with an epoch fixed at start; correctness is the persisted
+  state (open alarms, streaks) plus ownership, and a reconcile pass over the property lane's index,
+  from its watermark, catches a mark lost to a crash. With several replicas the marks move to a
+  JetStream stream (one subject per system, `MaxMsgsPerSubject: 1`) and ownership to a KV bucket
+  taken by compare-and-swap, so a system's judging moves to another replica when its owner goes.
+- **The notifier's sends: Postgres, the outbox.** An alarm transition writes its notification rows
+  in its own transaction, and a tick sends each row under `FOR UPDATE SKIP LOCKED`, the send made
+  while the row is locked ([ADR-0618](/developer/architecture/decisions/adr-0618/)). Whether a row was
+  sent guards an external effect, so it never moves to JetStream: a lost already-sent marker is a
+  second page to someone's phone.
+
+## What each home costs
+
+The table below is rendered from a committed run of `make state-bench`, which measures one operation
+at a time in each home at the same value sizes, on one host:
+
+<StateBench part="host" />
+
+<StateBench part="results" />
+
+The operations:
+
+<StateBench part="ops" />
+
+What each home promises for that cost:
+
+<StateBench part="homes" />
+
+### Reading the numbers
+
+These are **microbenchmarks on one host**, one client issuing one operation at a time. They compare
+the homes' own costs; they are not end-to-end latency, and they do not say what a judge or an ingest
+lane costs.
+
+- **Durability is most of the price.** A Postgres commit waits for its WAL record to be flushed to
+  disk. JetStream file storage, by default, writes to its files and syncs them every two minutes, so a
+  put is acknowledged before it is on disk; memory storage never touches a disk. The `sync every write`
+  row is JetStream made to pay the same fsync Postgres pays on every commit, measured so the
+  comparison is like for like; it is not a configuration Omniglass uses.
+- **Batching is how Postgres stays cheap.** One commit carrying a batch spreads its flush across the
+  rows; that is why ingest lands a batch per transaction, and why a mark that rides an existing write
+  (the calc pending set) costs little.
+- **Replication costs a quorum round.** R3 waits for two of three NATS servers before it acknowledges. Here
+  the three servers share one process and talk over loopback, so the figure is the protocol's cost, not
+  a network's.
+- **A real cluster adds a network hop** to every Postgres and JetStream operation, and none to process
+  memory. On one host that hop is loopback; between hosts it is a round trip that often outweighs the
+  operation.
+- **Bytes per operation are not like for like.** Postgres counts the WAL each write made (the insert
+  position's delta), not the heap and index pages written back at a checkpoint; JetStream counts what
+  the embedded servers sent to disk (all three servers for R3); process memory and JetStream memory
+  storage write nothing.
+
+What the run does not measure:
+
+<StateBench part="omitted" />
+
+To rerun it, use a quiet host of the perf baseline's class (8 cores, 16 GiB), since the figures move
+with the neighbours: `make state-bench` writes `docs/src/generated/state-bench.json`, and the page
+renders whatever run is committed.
+
+## Limits today
+
+- **One server.** A single server process owns the bus and every background loop, and the bus is
+  embedded in it, so a server restart is also a NATS restart and JetStream state shares the server's
+  fate. Several replicas against one database and one bus, with leases for the singletons, are tracked
+  in [#2617](https://github.com/hyperscaleav/omniglass/issues/2617),
+  [#419](https://github.com/hyperscaleav/omniglass/issues/419) and the HA epic
+  [#3218](https://github.com/hyperscaleav/omniglass/issues/3218).
+- **No JetStream key-value use yet.** JetStream KV is the sanctioned home for shared hot-path state,
+  but nothing uses it yet; standard-rule judging is the first planned use. Config, locks and leader
+  election on KV are tracked in [#529](https://github.com/hyperscaleav/omniglass/issues/529).
