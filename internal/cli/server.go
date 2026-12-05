@@ -412,18 +412,31 @@ func resolveIngestPartitions(ctx context.Context, gw ingestPartitionSeeder, c co
 	if err != nil {
 		return 0, fmt.Errorf("server: seed ingest partitions: %w", err)
 	}
-	if legacy {
-		log.Warn("OMNIGLASS_INGEST_PARTITIONS is deprecated: the ingest lane count is now the ingest.partitions setting, one value for the deployment; this variable only seeds it on first boot",
-			"seeded", stored)
-	}
 	s, err := gw.Settings().EffectiveTyped(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("server: resolve ingest partitions: %w", err)
+	}
+	if legacy {
+		log.Warn(legacyPartitionsNotice(seed, stored, s.Ingest.Partitions))
 	}
 	if _, err := bus.ParseIngestPartitions(strconv.Itoa(s.Ingest.Partitions)); err != nil {
 		return 0, fmt.Errorf("setting ingest.partitions (stored value %d): %w", s.Ingest.Partitions, err)
 	}
 	return s.Ingest.Partitions, nil
+}
+
+// legacyPartitionsNotice is the warning for a set OMNIGLASS_INGEST_PARTITIONS:
+// it only seeds ingest.partitions on the first boot, so a later boot says the
+// variable was ignored when the stored value differs.
+func legacyPartitionsNotice(env int, seeded bool, effective int) string {
+	const deprecated = "OMNIGLASS_INGEST_PARTITIONS is deprecated: the ingest lane count is now the ingest.partitions setting, one value for the deployment"
+	switch {
+	case seeded:
+		return fmt.Sprintf("%s; OMNIGLASS_INGEST_PARTITIONS=%d seeded it on this first boot", deprecated, env)
+	case env != effective:
+		return fmt.Sprintf("%s; OMNIGLASS_INGEST_PARTITIONS=%d is ignored and the stored ingest.partitions value %d is used (change it through the settings API)", deprecated, env, effective)
+	}
+	return deprecated + "; the variable only seeds it on first boot and can be removed"
 }
 
 // busClusterFromConfig reads the bus cluster settings (#3267): the route

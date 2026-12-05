@@ -89,3 +89,22 @@ func TestIngestPartitionsRefuseAStoredCountOutOfRange(t *testing.T) {
 		}
 	}
 }
+
+// The deprecation warning says which value won: the env value when it seeded
+// the setting, else the stored one, with the env value ignored (#3267).
+func TestLegacyPartitionsNotice(t *testing.T) {
+	seeded := legacyPartitionsNotice(8, true, 8)
+	if !strings.Contains(seeded, "seeded") {
+		t.Errorf("seeded notice %q does not say it seeded the setting", seeded)
+	}
+	same := legacyPartitionsNotice(8, false, 8)
+	if strings.Contains(same, "ignored") {
+		t.Errorf("a matching value was not ignored: %q", same)
+	}
+	differs := legacyPartitionsNotice(16, false, 8)
+	for _, want := range []string{"OMNIGLASS_INGEST_PARTITIONS=16", "ignored", "ingest.partitions", "8", "settings API"} {
+		if !strings.Contains(differs, want) {
+			t.Errorf("differing notice %q lacks %q", differs, want)
+		}
+	}
+}
