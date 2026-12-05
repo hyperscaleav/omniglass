@@ -311,7 +311,8 @@
     "uniq",
     "upper",
     "value",
-    "values"
+    "values",
+    "var"
    ],
    "budget": {
     "iterations": 100000,

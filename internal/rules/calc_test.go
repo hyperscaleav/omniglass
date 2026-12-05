@@ -24,8 +24,9 @@ func TestCompileCalcComponentExpression(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := c.Env.Bindings()
-	if len(got) != 3 || got[0].Name != "power" || got[0].Type != "[]string" || got[1].Type != "[]bool" || got[2].Type != "[]float64" {
-		t.Fatalf("bindings %+v, want power []string, call []bool, people []float64", got)
+	if len(got) != 4 || got[0].Name != "power" || got[0].Type != "[]string" || got[1].Type != "[]bool" || got[2].Type != "[]float64" ||
+		got[3].Name != "var" || got[3].Type != "map[string]float64" {
+		t.Fatalf("bindings %+v, want power []string, call []bool, people []float64, var map[string]float64", got)
 	}
 	if c.Env.Result() != expression.Bool || c.Program == nil {
 		t.Fatalf("compiled %+v, want a bool expression", c)
@@ -59,7 +60,7 @@ func TestCompileCalcSystemExpression(t *testing.T) {
 		got[b.Name] = b.Type
 	}
 	want := map[string]string{"temps": "[]float64", "on": "[]bool", "members": "[]record", "members[].id": "string", "members[].name": "string",
-		"members[].value.temps": "float64", "members[].value.on": "bool", "members[].has.temps": "bool", "members[].has.on": "bool"}
+		"members[].value.temps": "float64", "members[].value.on": "bool", "members[].has.temps": "bool", "members[].has.on": "bool", "var": "map[string]float64"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("bindings %v, want %v", got, want)
 	}

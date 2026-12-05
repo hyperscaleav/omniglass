@@ -102,6 +102,7 @@ export const CALC_RESERVED_NAMES: readonly string[] = [
   "upper",
   "value",
   "values",
+  "var",
 ];
 
 export const CALC_LIST_FUNCTIONS: readonly string[] = [

@@ -90,13 +90,23 @@ func (c *CalcProgram) ReduceSystem(members []CalcMember) (any, error) {
 	return c.ReduceSystemOwn(nil, members)
 }
 
-// ReduceSystemOwn is ReduceSystem with the system's own fold values (#3171):
-// own[i] is input i's one number when it is a fold (nil when its key held no
-// value in the span: missing), and is not read for a plain input, which binds
-// every member's values. A member's Values and Record at a fold are not read.
+// ReduceSystemOwn is ReduceSystemVars with no variables.
 func (c *CalcProgram) ReduceSystemOwn(own []any, members []CalcMember) (any, error) {
+	return c.ReduceSystemVars(own, members, nil)
+}
+
+// ReduceSystemVars is ReduceSystem with the system's own fold values (#3171)
+// and its number variables (#3256): own[i] is input i's one number when it is
+// a fold (nil when its key held no value in the span: missing), and is not
+// read for a plain input, which binds every member's values. A member's
+// Values and Record at a fold are not read. vars are the system's variables
+// by name; one the reduce reads that vars does not hold is an error.
+func (c *CalcProgram) ReduceSystemVars(own []any, members []CalcMember, vars map[string]float64) (any, error) {
 	if c.ownerKind != OwnerSystem {
 		return nil, fmt.Errorf("a %s rule reduces with Reduce", c.ownerKind)
+	}
+	if err := c.checkVars(vars); err != nil {
+		return nil, err
 	}
 	members = slices.Clone(members)
 	slices.SortFunc(members, func(a, b CalcMember) int {
@@ -155,6 +165,7 @@ func (c *CalcProgram) ReduceSystemOwn(own []any, members []CalcMember) (any, err
 		list.Index(j).Set(r)
 	}
 	recs.Set(list)
+	in.Field(len(c.inputs) + 1).Set(reflect.ValueOf(vars))
 	return c.finish(c.Program.Run(in.Interface()))
 }
 
@@ -163,8 +174,17 @@ func (c *CalcProgram) ReduceSystemOwn(own []any, members []CalcMember) (any, err
 // each value of the input's type (CalcValue). An input with no value is a
 // MissingInputError; a number output must be finite. Pure.
 func (c *CalcProgram) Reduce(values [][]any) (any, error) {
+	return c.ReduceVars(values, nil)
+}
+
+// ReduceVars is Reduce with the component's number variables by name (#3256);
+// one the reduce reads that vars does not hold is an error.
+func (c *CalcProgram) ReduceVars(values [][]any, vars map[string]float64) (any, error) {
 	if c.ownerKind == OwnerSystem {
 		return nil, errors.New("a system rule reduces with ReduceSystem")
+	}
+	if err := c.checkVars(vars); err != nil {
+		return nil, err
 	}
 	if len(values) != len(c.inputs) {
 		return nil, fmt.Errorf("%d inputs given, the rule reads %d", len(values), len(c.inputs))
@@ -176,7 +196,17 @@ func (c *CalcProgram) Reduce(values [][]any) (any, error) {
 	if err := c.bindLists(in, values); err != nil {
 		return nil, err
 	}
+	in.Field(len(c.inputs)).Set(reflect.ValueOf(vars))
 	return c.finish(c.Program.Run(in.Interface()))
+}
+
+// checkVars refuses a variable the reduce reads that the owner does not
+// resolve to a number.
+func (c *CalcProgram) checkVars(vars map[string]float64) error {
+	if n := missingVariable(c.vars, vars); n != "" {
+		return fmt.Errorf("variable %q does not resolve to a number on this owner", n)
+	}
+	return nil
 }
 
 // checkLists refuses an input with no value (missing) and a value of the
