@@ -41,17 +41,25 @@ const trendDrainTimeout = 5 * time.Second
 // recomputes.
 const trendDirtyChunk = 500
 
+// trendColumns is a trend row's columns, in trendAggregates' order.
+const trendColumns = `(series_id, hour, count, min, max, sum, first, last, first_ts, last_ts)`
+
 // trendAggregates is the select list that folds one series' samples of one
-// hour (alias m) into a trend row; hour is the bucket expression.
+// hour (alias m) into a trend row; hour is the bucket expression. first_ts and
+// last_ts are when the first and last samples fell (#3170), so a reader can
+// place the hour's first and last against another series' samples, and a
+// rate over a window divides by the exact seconds between them.
 func trendAggregates(hour string) string {
 	return `m.series_id, ` + hour + `, count(*), min(m.value), max(m.value), sum(m.value),
-		(array_agg(m.value order by m.ts, m.id))[1], (array_agg(m.value order by m.ts desc, m.id desc))[1]`
+		(array_agg(m.value order by m.ts, m.id))[1], (array_agg(m.value order by m.ts desc, m.id desc))[1],
+		min(m.ts), max(m.ts)`
 }
 
 // trendUpsert replaces a recomputed hour whole: a trend row is always the
 // fold of every sample its hour holds, never an increment.
 const trendUpsert = `on conflict (series_id, hour) do update set count = excluded.count, min = excluded.min,
-	max = excluded.max, sum = excluded.sum, first = excluded.first, last = excluded.last`
+	max = excluded.max, sum = excluded.sum, first = excluded.first, last = excluded.last,
+	first_ts = excluded.first_ts, last_ts = excluded.last_ts`
 
 // TrendCompaction is what one compaction did.
 type TrendCompaction struct {
@@ -246,7 +254,7 @@ func (p *PG) foldTrendHour(ctx context.Context, h time.Time) error {
 		return fmt.Errorf("storage: compact the hour from %s: %w", h.Format(time.RFC3339), err)
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
-	if _, err := tx.Exec(ctx, `insert into metric_trend (series_id, hour, count, min, max, sum, first, last)
+	if _, err := tx.Exec(ctx, `insert into metric_trend `+trendColumns+`
 		select `+trendAggregates("$1::timestamptz")+`
 		from metric m join metric_series s on s.id = m.series_id and `+trendedSeries("s")+`
 		where m.ts >= $1 and m.ts < $2
@@ -302,7 +310,11 @@ func (p *PG) recomputeDirtyTrends(ctx context.Context, laneDays int) (int64, err
 // intact a day the merge found not: the merge records that on the hour's
 // dirty mark (raw_only, #1560), and an hour so marked reads the series read
 // with its blocks switched off, its raw rows whatever the window is now. An
-// observed series has one lineage, so each hour reads exactly one source. Raw rows are what raw_only reads, so the raw drop
+// observed series has one lineage, so each hour reads exactly one source.
+// Every mark taken, recomputed or dropped past retention, writes a fold
+// generation for its owner's key and hour in the same statement, so a fold
+// that kept the hour while it was dirty (read from its samples) folds it
+// again as the trend now has it. Raw rows are what raw_only reads, so the raw drop
 // (#1530) must leave a raw_only hour's day alone until the mark is cleared.
 func (p *PG) recomputeDirtyChunk(ctx context.Context, laneDays int) (int64, error) {
 	tx, err := p.pool.BeginTx(ctx, trendTxOptions)
@@ -320,6 +332,14 @@ func (p *PG) recomputeDirtyChunk(ctx context.Context, laneDays int) (int64, erro
 				order by hour limit $1 for update skip locked) y
 			where x.series_id = y.series_id and x.hour = y.hour
 			returning x.series_id, x.hour, x.raw_only),
+		-- Every hour taken writes a fold generation (#3103), recomputed or not:
+		-- the hour's trend is what the folds read of it from now on, and a fold
+		-- may have kept it from its samples while it was dirty.
+		fold_dirtied as (
+			insert into calc_fold_dirty (owner_id, type_id, hour, gen)
+			select g.owner_id, g.metric_type_id, g.hour, nextval('calc_fold_dirty_gen')
+			from (select distinct s.owner_id, s.metric_type_id, d.hour from d join metric_series s on s.id = d.series_id order by 1, 2, 3) g
+			on conflict (owner_id, type_id, hour) do update set gen = excluded.gen, dirtied_at = excluded.dirtied_at),
 		intact as (
 			select d.series_id, d.hour, d.raw_only
 			from d
@@ -329,7 +349,7 @@ func (p *PG) recomputeDirtyChunk(ctx context.Context, laneDays int) (int64, erro
 		samples as (
 			select f.series_id, f.hour, r.ts, r.ord as id, r.value
 			from intact f cross join lateral (`+metricReadFromSQL("f.series_id", "f.hour", "f.hour + interval '1 hour'", "$2", "not f.raw_only")+`) r)
-		insert into metric_trend (series_id, hour, count, min, max, sum, first, last)
+		insert into metric_trend `+trendColumns+`
 		select `+trendAggregates("m.hour")+`
 		from samples m
 		group by m.series_id, m.hour `+trendUpsert, trendDirtyChunk, laneDays)

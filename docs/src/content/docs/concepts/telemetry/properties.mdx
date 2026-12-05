@@ -364,8 +364,16 @@ partitioned by month, with intended rows in their own table no retention pass to
 
 Retention prunes metric samples past `retention.metric_days` (14 by default) and property
 transitions past `retention.property_days` (90), or a type's own `retention_days` (`:setRetention`).
-A prune never deletes a declared or intended row, and on the property lane never deletes the latest
-row of a series, since a steady value may hold one row for months.
+A prune never deletes a declared or intended row, and on the property lane keeps the newest row of a
+series at or before the cutoff, the value the series held as the window opens: a steady value may hold
+one row for months, and a fold over a window carries that value into its span
+([windows and folds](/concepts/rules/calculations/#windows-and-folds)). An older row goes once a newer one
+is itself past the cutoff. The prune never passes the hours the
+[time-in-state rollup](/developer/architecture/storage/#the-narrow-metric-lane) has not closed yet, by at
+most seven days: a stuck hour delays
+property retention but never stops it. That rollup keeps, per
+series and closed hour, the seconds each value was held, for `retention.trend_days` (730), so a
+`time_in_state` fold reaches back two years however short the transitions' window is.
 
 ### When a value was last observed
 

@@ -358,6 +358,18 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) e
 	// sample's rule lineage, $12 the collecting outpost (null for none), $13 a
 	// fanned sample's conduit (source_conduit_id, #1282; null for none).
 	//
+	// A sample dated before an hour the calc folds have announced closed
+	// (#3103) dirties its owner's key at that hour (calc_fold_dirty), so a fold
+	// that kept the hour's partial folds it again. The fold mark and the trend's
+	// are read from one row under the trend lock (metric_fold_announced, the
+	// later of the two), so an on-time sample, before neither, costs the insert
+	// the one read it always paid; the trend's own mark is read only for a
+	// sample late to the folds. The generation is an upsert, so two
+	// transactions landing late samples of one owner's key in one hour take
+	// its row in turn, each statement in (owner, type, hour) order; only late
+	// samples take it, and a deadlock between two batches is retried whole
+	// like any other (sampleWriteAttempts).
+	//
 	// A sample dated in an hour the trend compaction has announced (#1276: a
 	// late sample, a spool replayed past the horizon) is late. A late observed
 	// sample marks its series' hour dirty in the same statement, so a
@@ -415,14 +427,24 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) e
 			and s.instance = u.instance and s.source = u.source
 		order by u.ord
 		returning series_id, ts, id, value),
-	late as (
+	fold_late as (
 		select l.series_id, l.ts, l.id, l.value from landed l
+		where l.ts < (select metric_fold_announced())),
+	late as (
+		select l.series_id, l.ts, l.id, l.value from fold_late l
 		where l.ts < (select metric_trend_announced())),
 	hour_dirtied as (
 		insert into metric_trend_dirty (series_id, hour)
 		select distinct series_id, date_bin('1 hour', ts, timestamptz '2000-01-01 00:00:00+00') from late
 		where $8::text = 'observed'
-		on conflict do nothing)
+		on conflict do nothing),
+	fold_dirtied as (
+		insert into calc_fold_dirty (owner_id, type_id, hour, gen)
+		select d.owner_id, d.metric_type_id, d.hour, nextval('calc_fold_dirty_gen')
+		from (select distinct s.owner_id, s.metric_type_id, date_bin('1 hour', l.ts, timestamptz '2000-01-01 00:00:00+00') as hour
+			from fold_late l join series s on s.id = l.series_id
+			where $8::text in ('observed', 'calculated') order by 1, 2, 3) d
+		on conflict (owner_id, type_id, hour) do update set gen = excluded.gen, dirtied_at = excluded.dirtied_at)
 	select series_id, ts, id, value from late`
 	// insert lands the samples at idx in one statement, in their order, so the
 	// rows take ids in the order the batch carried them (metricInsertSQL: each

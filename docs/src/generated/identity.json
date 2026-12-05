@@ -55,6 +55,18 @@
       "no_label": "no operator surface of its own: a blob is reached through the file that references it, and nothing renders a blob row for a label to appear on"
     },
     {
+      "table": "calc_fold_dirty",
+      "shape": "id only",
+      "reason": "a closed hour of an owner's key that changed after a fold kept it (#3103), keyed by owner, type and hour; the folds' invalidation, never named",
+      "labelled": false
+    },
+    {
+      "table": "calc_fold_hour",
+      "shape": "id only",
+      "reason": "a calc fold's kept partial of one closed hour (#3103), keyed by rule, input, owner and hour; nothing addresses it by name",
+      "labelled": false
+    },
+    {
       "table": "calc_pending",
       "shape": "id only",
       "reason": "a calc rule's pending work on an owner, keyed by rule and owner; nothing addresses it by name",
@@ -398,6 +410,30 @@
       "table": "property_observed",
       "shape": "id only",
       "reason": "when a property series last observed its value (#3091), keyed by owner, type, instance, provenance and observer as the transition guard's series is; nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "property_state_trend",
+      "shape": "id only",
+      "reason": "the seconds a property series held a value in an hour something happened to it (#3169), keyed by series, hour and value; nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "property_state_trend_dirty",
+      "shape": "id only",
+      "reason": "a closed hour a late property transition landed in (#3169), keyed by series and hour; the rollup compaction's work list, never named",
+      "labelled": false
+    },
+    {
+      "table": "property_state_trend_end",
+      "shape": "id only",
+      "reason": "when a property series lost its last transition (#3169), keyed by series and instant; the rollup compaction's input, never named",
+      "labelled": false
+    },
+    {
+      "table": "property_state_trend_mark",
+      "shape": "id only",
+      "reason": "how far the time-in-state rollup has announced, folded and kept hours (#3169): one row, keyed by a constant true; nothing addresses it by name",
       "labelled": false
     },
     {

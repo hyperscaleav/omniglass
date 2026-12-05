@@ -49,7 +49,8 @@ lists the first twelve; **and N more** shows the rest.
   a letter or underscore, then letters, digits or underscores, at most 64 characters, not a word the
   expression language or the rule keeps for itself (a keyword, a function's name, `members`, `value`,
   `has`, `component`, `system`), and not one another input uses; the form says why as you type. `health`
-  is never an input. The rule holds each key by its id, so renaming the key changes nothing here.
+  is never a plain input; a system rule may fold it over a window from the CLI or API
+  ([system rules](/concepts/rules/calculations/#system-rules), [ADR-3171](/developer/architecture/decisions/adr-3171/)). The rule holds each key by its id, so renaming the key changes nothing here.
   An input may also name an **Instance**: one value of a key that has several on an owner, such as
   outlet 3 of a PDU's `outlet-state` (instance `3`). The alias is then that one value alone, and one
   key may be read at two instances as two inputs (`video` at `1`, `amp` at `3`). Empty reads every
@@ -141,8 +142,10 @@ omniglass calc-rule create --name rtt-5m --owner-kind component \
 ```
 
 The value moves as samples arrive and again as old ones leave the window, with no new sample needed;
-a window left empty writes nothing and the rule's state names the input missing. Windows are for
-component rules ([how they read](/concepts/rules/calculations/#windowed-inputs)).
+a window left empty writes nothing and the rule's state names the input missing. A `window_seconds`
+input is for component rules ([how they read](/concepts/rules/calculations/#windowed-inputs)). For a
+calendar month, the last 30 days or a share of time in a state, fold the key over a standard window
+instead, on a component or a system rule ([windows and folds](/concepts/rules/calculations/#windows-and-folds)).
 
 ## Limits today
 

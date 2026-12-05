@@ -287,6 +287,21 @@ telemetry: {
     dedup_key: text {constraint: primary_key}
     snoozed_by: uuid {constraint: foreign_key}
   }
+  calc_fold_dirty: {
+    shape: sql_table
+    hour: timestamp with time zone {constraint: primary_key}
+    owner_id: uuid {constraint: primary_key}
+    type_id: uuid {constraint: primary_key}
+  }
+  calc_fold_hour: {
+    shape: sql_table
+    hour: timestamp with time zone {constraint: primary_key}
+    owner_id: uuid {constraint: primary_key}
+    position: integer {constraint: primary_key}
+    rule_id: uuid {constraint: primary_key}
+    component_id: uuid {constraint: foreign_key}
+    system_id: uuid {constraint: foreign_key}
+  }
   calc_pending: {
     shape: sql_table
     component_id: uuid {constraint: foreign_key}
@@ -455,6 +470,36 @@ telemetry: {
     outpost_id: uuid {constraint: foreign_key}
     property_type_id: uuid {constraint: foreign_key}
     system_id: uuid {constraint: foreign_key}
+  }
+  property_state_trend: {
+    shape: sql_table
+    hour: timestamp with time zone {constraint: primary_key}
+    instance: text {constraint: primary_key}
+    owner_id: uuid {constraint: primary_key}
+    property_type_id: uuid {constraint: primary_key}
+    value_hash: bytea {constraint: primary_key}
+    component_id: uuid {constraint: foreign_key}
+    location_id: uuid {constraint: foreign_key}
+    outpost_id: uuid {constraint: foreign_key}
+    system_id: uuid {constraint: foreign_key}
+  }
+  property_state_trend_dirty: {
+    shape: sql_table
+    hour: timestamp with time zone {constraint: primary_key}
+    instance: text {constraint: primary_key}
+    owner_id: uuid {constraint: primary_key}
+    property_type_id: uuid {constraint: primary_key}
+  }
+  property_state_trend_end: {
+    shape: sql_table
+    ended_at: timestamp with time zone {constraint: primary_key}
+    instance: text {constraint: primary_key}
+    owner_id: uuid {constraint: primary_key}
+    property_type_id: uuid {constraint: primary_key}
+  }
+  property_state_trend_mark: {
+    shape: sql_table
+    id: boolean {constraint: primary_key}
   }
   property_type: {
     shape: sql_table
@@ -792,6 +837,10 @@ telemetry.alarm.root_alarm_id -> telemetry.alarm.id
 telemetry.alarm.severity -> telemetry.severity_level.name
 telemetry.alarm_snooze.component_id -> fleet.component.id
 telemetry.alarm_snooze.snoozed_by -> identity.users.id
+telemetry.calc_fold_hour.component_id -> fleet.component.id
+telemetry.calc_fold_hour.position -> telemetry.calc_rule_input.position
+telemetry.calc_fold_hour.rule_id -> telemetry.calc_rule_input.rule_id
+telemetry.calc_fold_hour.system_id -> fleet.system.id
 telemetry.calc_pending.component_id -> fleet.component.id
 telemetry.calc_pending.rule_id -> telemetry.calc_rule.id
 telemetry.calc_pending.system_id -> fleet.system.id
@@ -858,6 +907,11 @@ telemetry.property.location_id -> fleet.location.id
 telemetry.property.outpost_id -> collection.outpost.user_id
 telemetry.property.property_type_id -> telemetry.property_type.id
 telemetry.property.system_id -> fleet.system.id
+telemetry.property_state_trend.component_id -> fleet.component.id
+telemetry.property_state_trend.location_id -> fleet.location.id
+telemetry.property_state_trend.outpost_id -> collection.outpost.user_id
+telemetry.property_state_trend.property_type_id -> telemetry.property_type.id
+telemetry.property_state_trend.system_id -> fleet.system.id
 ```
 
 <!-- erd:end -->

@@ -836,6 +836,15 @@ func (UnimplementedGateway) CompactMetricBlocks(context.Context, BlockFold) (Blo
 func (UnimplementedGateway) PruneMetricTrends(context.Context, time.Time, int) (int64, error) {
 	return 0, nil
 }
+func (UnimplementedGateway) CompactPropertyStateTrends(context.Context, int, int) (TrendCompaction, error) {
+	return TrendCompaction{}, nil
+}
+func (UnimplementedGateway) PrunePropertyStateTrends(context.Context, time.Time, int) (int64, error) {
+	return 0, nil
+}
+func (UnimplementedGateway) PruneCalcFoldHours(context.Context, time.Time, int) (int64, error) {
+	return 0, nil
+}
 func (UnimplementedGateway) MetricPartitions(context.Context) ([]MetricPartition, error) {
 	return nil, nil
 }
@@ -1106,6 +1115,10 @@ func (UnimplementedGateway) SearchFleet(context.Context, string, int, scope.Set,
 }
 
 func (UnimplementedGateway) PlatformView(context.Context, scope.Set, scope.Set, scope.Set) (*PlatformView, error) {
+	return nil, nil
+}
+
+func (UnimplementedGateway) ReadWindowedValue(context.Context, WindowedRead) (*WindowedValue, error) {
 	return nil, nil
 }
 

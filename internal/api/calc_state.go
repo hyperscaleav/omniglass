@@ -41,6 +41,10 @@ type calcOwnerStateBody struct {
 	NoMembersSince *time.Time       `json:"no_members_since,omitempty" required:"false" doc:"A system with no slot-bound members since then: the rule writes nothing and its last value stands, unsupported"`
 	Pending        bool             `json:"pending" doc:"The owner is marked for the next tick"`
 	DueAt          *time.Time       `json:"due_at,omitempty" required:"false" doc:"When a deferred mark (a failed computation backing off) is due"`
+	WindowStart    *time.Time       `json:"window_start,omitempty" required:"false" doc:"Where the span of the rule's first fold input began when it last computed: its window resolved at the database clock's now; absent when the rule reads no fold"`
+	WindowEnd      *time.Time       `json:"window_end,omitempty" required:"false" doc:"Where that span ends (a calendar period's end, past now while the period runs); absent when the rule reads no fold"`
+	CoveredFrom    *time.Time       `json:"covered_from,omitempty" required:"false" doc:"Where the part of the span recorded data covers began: the span's start when a value was carried into it, else the key's first transition (a property) or first sample (a metric) in it (an owner created mid-window covers less); absent when the fold found no value"`
+	CoveredThrough *time.Time       `json:"covered_through,omitempty" required:"false" doc:"Where the covered part ends: the sooner of the span's end and now; absent when the fold found no value"`
 }
 
 type calcRuleStateInput struct {
@@ -136,7 +140,8 @@ func registerCalcRuleStateRoutes(api huma.API, a *authenticator, gw storage.Gate
 			out.Body.Owners = append(out.Body.Owners, calcOwnerStateBody{OwnerKind: o.OwnerKind, Owner: o.OwnerName, OwnerID: o.OwnerID,
 				Value: o.Value, ComputedAt: o.ComputedAt, RuleVersion: o.RuleVersion, Missing: missing,
 				Skipped: toMemberBodies(o.Skipped), SkippedHidden: o.SkippedHidden, Stale: toStaleBodies(o.Stale), StaleHidden: o.StaleHidden,
-				Error: o.Error, NoMembersSince: o.NoMembersSince, Pending: o.Pending, DueAt: o.DueAt})
+				Error: o.Error, NoMembersSince: o.NoMembersSince, Pending: o.Pending, DueAt: o.DueAt,
+				WindowStart: o.WindowStart, WindowEnd: o.WindowEnd, CoveredFrom: o.CoveredFrom, CoveredThrough: o.CoveredThrough})
 		}
 		return out, nil
 	})

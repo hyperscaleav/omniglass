@@ -79,7 +79,11 @@ attempts, so a loss reads as a ratio where 0 is healthy.
 - **Calc**: `calc-pending-depth` is the deepest the pending set stood at any pass in the window,
   marks still waiting out their debounce included; `calc-served-count` the marks the window's passes
   computed; `calc-pass-duration` a pass's mean milliseconds. Healthy is a depth that falls back toward
-  0 between bursts and a pass well under its second.
+  0 between bursts and a pass well under its second. The windowed folds' cost sits beside them
+  (#3103): `calc-fold-count` the fold computations (one per fold input per owner), `calc-fold-rows`
+  the rows they read (samples, trend rows, rollup rows, transitions and kept hours), so
+  `calc-fold-rows` over `calc-fold-count` is what one owner's fold reads, and `calc-fold-duration` one
+  fold's mean milliseconds.
 - **Notifications**: `outbox-queued-depth` is the rows still queued at the window's close, due or
   waiting out a retry backoff; `outbox-due-age` how long the oldest due row has waited past its send
   time, 0 when none is due. A failing webhook holds the depth up while the due age stays near 0, since

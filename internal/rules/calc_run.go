@@ -87,6 +87,14 @@ type CalcMember struct {
 // members as one record per member. An input no member holds a value of
 // (every input, for a system with no members) is a MissingInputError. Pure.
 func (c *CalcProgram) ReduceSystem(members []CalcMember) (any, error) {
+	return c.ReduceSystemOwn(nil, members)
+}
+
+// ReduceSystemOwn is ReduceSystem with the system's own fold values (#3171):
+// own[i] is input i's one number when it is a fold (nil when its key held no
+// value in the span: missing), and is not read for a plain input, which binds
+// every member's values. A member's Values and Record at a fold are not read.
+func (c *CalcProgram) ReduceSystemOwn(own []any, members []CalcMember) (any, error) {
 	if c.ownerKind != OwnerSystem {
 		return nil, fmt.Errorf("a %s rule reduces with Reduce", c.ownerKind)
 	}
@@ -102,8 +110,15 @@ func (c *CalcProgram) ReduceSystem(members []CalcMember) (any, error) {
 		if len(m.Values) != len(c.inputs) || (m.Record != nil && len(m.Record) != len(c.inputs)) {
 			return nil, fmt.Errorf("member %s has %d inputs, the rule reads %d", m.ID, len(m.Values), len(c.inputs))
 		}
-		for i := range c.inputs {
-			lists[i] = append(lists[i], m.Values[i]...)
+		for i, in := range c.inputs {
+			if !in.Folded() {
+				lists[i] = append(lists[i], m.Values[i]...)
+			}
+		}
+	}
+	for i, in := range c.inputs {
+		if in.Folded() && i < len(own) && own[i] != nil {
+			lists[i] = []any{own[i]}
 		}
 	}
 	if err := c.checkLists(lists); err != nil {
@@ -120,15 +135,22 @@ func (c *CalcProgram) ReduceSystem(members []CalcMember) (any, error) {
 		r := reflect.New(rec).Elem()
 		r.Field(0).SetString(m.ID)
 		r.Field(1).SetString(m.Name)
+		// A member's record holds the plain inputs alone, in order: field
+		// f is the f-th plain input.
+		f := -1
 		for i, in := range c.inputs {
+			if in.Folded() {
+				continue
+			}
+			f++
 			if m.Record == nil || m.Record[i] == nil {
 				continue
 			}
 			if !valueIs(in.ValueType, m.Record[i]) {
 				return nil, fmt.Errorf("input %s: %v is not a %s", in.Alias, m.Record[i], in.ValueType)
 			}
-			r.Field(2).Field(i).Set(reflect.ValueOf(m.Record[i]))
-			r.Field(3).Field(i).SetBool(true)
+			r.Field(2).Field(f).Set(reflect.ValueOf(m.Record[i]))
+			r.Field(3).Field(f).SetBool(true)
 		}
 		list.Index(j).Set(r)
 	}
@@ -164,6 +186,12 @@ func (c *CalcProgram) checkLists(lists [][]any) error {
 		if len(vs) == 0 {
 			return &MissingInputError{Alias: c.inputs[i].Alias, Key: c.inputs[i].Name()}
 		}
+		if c.inputs[i].Folded() {
+			if _, ok := vs[0].(float64); !ok || len(vs) != 1 {
+				return fmt.Errorf("input %s: a fold binds one number, not %d values (%T)", c.inputs[i].Alias, len(vs), vs[0])
+			}
+			continue
+		}
 		for _, v := range vs {
 			if c.inputs[i].Window > 0 {
 				s, ok := v.(CalcSample)
@@ -184,6 +212,10 @@ func (c *CalcProgram) checkLists(lists [][]any) error {
 func (c *CalcProgram) bindLists(in reflect.Value, lists [][]any) error {
 	for i, vs := range lists {
 		f := in.Field(i)
+		if c.inputs[i].Folded() {
+			f.Set(reflect.ValueOf(vs[0]))
+			continue
+		}
 		l := reflect.MakeSlice(f.Type(), len(vs), len(vs))
 		for j, v := range vs {
 			if s, ok := v.(CalcSample); ok {

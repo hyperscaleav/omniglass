@@ -90,6 +90,13 @@ func (b *batchTx) heldMarks(marks *calcMarks, exceptRule string) bool {
 			}
 		}
 	}
+	for owner, ks := range marks.systems {
+		for k := range ks {
+			if !held.systems[owner][k] {
+				return false
+			}
+		}
+	}
 	return true
 }
 

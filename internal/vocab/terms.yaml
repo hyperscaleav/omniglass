@@ -166,6 +166,14 @@ terms:
     plural: table reads
     definition: A driver poll that reads a whole list from an endpoint, such as a power unit's outlets or a switch's ports, so each row becomes an instance and a row it stops reporting goes missing.
     audience: admin
+  - word: standard window
+    plural: standard windows
+    definition: A named span of time resolved at the database clock, such as last_30d, month or previous(week), that a fold or a windowed read takes its span from.
+    audience: admin
+  - word: fold
+    plural: folds
+    definition: What a calc rule input's key is reduced to over a standard window, such as the share of time in a state, an average or a percentile, bound as one number.
+    audience: admin
   - word: row noun
     plural: row nouns
     definition: The word a table read gives its rows, such as outlet or port, which the console shows in place of instance.

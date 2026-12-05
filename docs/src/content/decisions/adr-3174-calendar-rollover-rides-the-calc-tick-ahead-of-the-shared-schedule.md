@@ -1,0 +1,11 @@
+---
+title: "Calendar rollover rides the calc tick ahead of the shared schedule"
+date: 2026-12-04
+status: Accepted
+summary: "A fold over a window that moves with the clock (a calendar rollover, a growing covered part, a rolling window) is re-marked by the calc tick from `calc_rule_state.window_due_at`, set to the sooner of the window's next boundary and a minute on, instead of waiting for #419's shared schedule and timer store"
+refs: [3174, 3103, 419]
+---
+
+- **Date:** 2026-12-04 | **Status:** Accepted | **Pages:** [calculations](/concepts/rules/calculations/#windows-and-folds), [time](/developer/architecture/time/#standard-windows)
+- **Decision:** (#3174, slice 8 of #3103; architect ruling 4 on #3103.) A fold has no new sample to wake it when its calendar window rolls over or its rolling window slides, so the calc tick re-marks it. Each computation records `window_due_at` as the sooner of the window's next boundary and one minute on, and the tick marks every owner whose due time has passed, the mechanism an aging `window_seconds` input already used. A `previous(...)` calendar window is closed, so it is due at its boundary alone. A fold over the default window is due a minute on whatever its window. Long rolling windows therefore refresh every minute, not at a cadence tied to their length (ruling 6, the recommended option). No timer, schedule table or new loop was added.
+- **Context:** #419 is to give every time-driven job one shared schedule and timer store, and a calendar-window reset is one of the jobs it would run. Blocking the windows epic on it would have left availability over a month with no way to roll over. The calc tick already runs once a second, takes marks `FOR UPDATE SKIP LOCKED` and keeps its state in Postgres, so a due column on the rule's state costs one indexed probe per tick. The cost of riding it is a granularity of one minute: a calendar figure reads its new period up to a minute after the boundary, and a share over a window moves by at most that minute's seconds of the covered span. The divergence from the architecture the time page described (a calendar reset has nothing to run on) is that this one job runs on the calc tick until #419 lands; #419 can take `window_due_at` over without changing what a rule stores.

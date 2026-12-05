@@ -3772,6 +3772,16 @@ export interface paths {
       error: og.getSystemGlanceViewResponseError["data"];
     };
   };
+  "/views/windowed-value": {
+    get: {
+      path: never;
+      query: NonNullable<Parameters<typeof og.getWindowedValueView>[0]>;
+      body: never;
+      bodyRequired: false;
+      data: og.getWindowedValueViewResponseSuccess["data"];
+      error: og.getWindowedValueViewResponseError["data"];
+    };
+  };
   "/views:run": {
     post: {
       path: never;

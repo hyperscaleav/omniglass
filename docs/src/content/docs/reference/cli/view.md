@@ -114,3 +114,31 @@ Example:
 omniglass view watch
 ```
 
+### `omniglass view windowed-value`
+
+Commands for the windowed-value resource
+
+#### `omniglass view windowed-value list`
+
+Read a key's value period over period
+
+```
+omniglass view windowed-value list [flags]
+```
+
+Reads one metric or property on one component or system as of the end of a standard window's current span (or now, while that span runs) and of its previous span, with both spans and their change, computed at read time from the recorded series: no rule computes twice and no output key is duplicated. The window is month, last_30d, previous(week) and the like, in an IANA zone for a calendar window. A value is the newest observed or calculated sample on the owner's aggregate instance before the instant, of any age; one with nothing recorded before the previous span's end has no previous and no change. A text or bool key has current and previous but no change. Metric samples are read through the series read; an observed metric's instants older than its raw samples come from its hourly trend (the last value of the newest hour that ended by then), so it reaches back as far as retention.trend_days, and covered_from says the earliest instant the key's tier holds. A calculated metric is not trended: a window whose spans reach past its raw retention (retention.metric_days) is a 422 naming the limit. Instants are the database's. Gated by view:read, and by the owner kind's read (component:read or system:read) in whose scope the owner resolves: an owner outside it is a non-disclosing 404.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--key` | string | (none) | The metric or property read, by name or id (a property is looked for first, then a metric), as a calc rule's input names a key |
+| `--kind` | string | (none) | The owner's kind. The read needs <kind>:read on top of view:read, and resolves the owner only inside that read's scope |
+| `--ref` | string | (none) | The owner, by name, uuid or dotted address; one outside the caller's scope is the same 404 as one that does not exist |
+| `--window` | string | (none) | A standard window: last_<N><m|h|d>, day, week, week(<weekday>), month, quarter or year, optionally inside over(...) or previous(...). default is refused: it is a rule owner's default window, resolved per owner, not here |
+| `--zone` | string | (none) | The IANA zone a calendar window is resolved in; UTC when unset, ignored by a rolling window |
+
+Example:
+
+```sh
+omniglass view windowed-value list
+```
+

@@ -468,3 +468,30 @@ func TestAPushLandsItsTurnOnTheServerComponent(t *testing.T) {
 		t.Errorf("push-lane-refusal-count = %v, want a landed 0", n)
 	}
 }
+
+// deadlineDrain is the store with a calc drain that served folds and then
+// ran out of its pass's deadline.
+type deadlineDrain struct{ *storage.PG }
+
+func (deadlineDrain) DrainCalcPending(context.Context, int) (storage.CalcDrain, error) {
+	return storage.CalcDrain{Served: 3, Folds: storage.FoldCost{Folds: 3, Rows: 120, Time: 30 * time.Millisecond}}, context.DeadlineExceeded
+}
+
+// TestCalcFoldCostLandsFromAPassThatHitItsDeadline: a calc pass that ends on
+// its deadline still reports what its folds cost (#3103), since a saturated
+// drain is when the figure matters most.
+func TestCalcFoldCostLandsFromAPassThatHitItsDeadline(t *testing.T) {
+	r := newPipelineRig(t)
+	srv := r.start(t, deadlineDrain{r.gw})
+	srv.CalcPassNow(r.ctx)
+	r.report(t, srv)
+	if n := r.latest(t, writerclass.CalcFoldCount, ""); n != 3 {
+		t.Errorf("calc-fold-count = %v, want the 3 folds served before the deadline", n)
+	}
+	if n := r.latest(t, writerclass.CalcFoldRows, ""); n != 120 {
+		t.Errorf("calc-fold-rows = %v, want 120", n)
+	}
+	if ms := r.latest(t, writerclass.CalcFoldDuration, ""); ms != 10 {
+		t.Errorf("calc-fold-duration = %v ms, want 10, a fold's mean", ms)
+	}
+}

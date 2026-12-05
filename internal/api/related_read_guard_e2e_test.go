@@ -102,6 +102,36 @@ func TestNoReadNamesARowItsReaderCannotOpen(t *testing.T) {
 		}
 	}
 
+	// A calc rule on vis-comp reading the default window, which resolves to
+	// a binding on the hidden location past its fold's tier: the rule's
+	// state and preview say why it did not compute, and must not name the
+	// location the window came from (#3172).
+	c.do(owner, http.MethodPost, "/property-types", map[string]any{"name": "guard-status", "data_type": "string"}, http.StatusCreated)
+	for _, m := range []string{"guard-avail", "guard-avail-preview"} {
+		c.do(owner, http.MethodPost, "/metric-types", map[string]any{"name": m, "data_type": "float"}, http.StatusCreated)
+	}
+	if err := gw.InsertPropertySamples(ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: "vis-comp",
+		Key: "guard-status", Value: "up", Source: "test", TS: now.Add(-time.Hour)}}); err != nil {
+		t.Fatalf("insert guard-status: %v", err)
+	}
+	guardRule := map[string]any{"name": "guard-calc", "owner_kind": "component", "selector": map[string]any{"components": []string{entityID(t, c, owner, "/components", "vis-comp")}},
+		"inputs": []map[string]any{{"alias": "up", "key": "guard-status", "window": "default", "fold": `time_in_state("up")`}},
+		"reduce": map[string]any{"expr": "up"}, "output_key": "guard-avail"}
+	c.do(owner, http.MethodPost, "/calc-rules", guardRule, http.StatusCreated)
+	// The preview reads every owner its reader may read, so it names no
+	// component in its selector (a reader that cannot open vis-comp would
+	// be refused the selector, not shown the leak).
+	guardPreview := map[string]any{"name": "guard-calc-preview", "owner_kind": "component", "inputs": guardRule["inputs"],
+		"reduce": guardRule["reduce"], "output_key": "guard-avail-preview"}
+	c.do(owner, http.MethodPost, "/variables", map[string]any{"name": "calc-window", "value_type": "json", "owner_kind": "location",
+		"owner": "zq-site", "value": map[string]any{"window": "previous(year)"}}, http.StatusCreated)
+	if _, err := gw.DrainCalcPending(ctx, 10); err != nil {
+		t.Fatalf("drain calc: %v", err)
+	}
+	if st := c.do(owner, http.MethodGet, "/calc-rules/local/guard-calc/state", nil, http.StatusOK); !strings.Contains(string(st), "from a location's calc-window") {
+		t.Fatalf("guard-calc state %s, want the error naming the default window's rung", st)
+	}
+
 	hidden := map[string]string{}
 	for _, r := range []struct{ base, name string }{
 		{"/locations", "zq-site"}, {"/systems", "zq-sys"}, {"/systems", "zq-psys"}, {"/components", "zq-parent"}, {"/components", "zq-member"},
@@ -116,11 +146,11 @@ func TestNoReadNamesARowItsReaderCannotOpen(t *testing.T) {
 		fill map[string]string
 	}{
 		{"component reader", grant{role: "viewer", scopeKind: "component", scopeID: entityID(t, c, owner, "/components", "vis-comp")},
-			map[string]string{"/components/": "vis-comp", "/systems/": "vis-sys", "/locations/": "zq-site"}},
+			map[string]string{"/components/": "vis-comp", "/systems/": "vis-sys", "/locations/": "zq-site", "/calc-rules/": "guard-calc"}},
 		{"system reader", grant{role: "viewer", scopeKind: "system", scopeID: entityID(t, c, owner, "/systems", "vis-sys")},
-			map[string]string{"/components/": "vis-comp", "/systems/": "vis-sys", "/locations/": "zq-site"}},
+			map[string]string{"/components/": "vis-comp", "/systems/": "vis-sys", "/locations/": "zq-site", "/calc-rules/": "guard-calc"}},
 		{"location reader", grant{role: "viewer", scopeKind: "location", scopeID: entityID(t, c, owner, "/locations", "vis-floor")},
-			map[string]string{"/components/": "vis-comp", "/systems/": "vis-sys", "/locations/": "vis-floor"}},
+			map[string]string{"/components/": "vis-comp", "/systems/": "vis-sys", "/locations/": "vis-floor", "/calc-rules/": "guard-calc"}},
 	}
 	// The routes the sweep reaches, and the ones it cannot fill, so a route
 	// it silently skips is at least counted.
@@ -168,6 +198,14 @@ func TestNoReadNamesARowItsReaderCannotOpen(t *testing.T) {
 				}
 			}
 		}
+		// The calc preview is a POST that computes as the state does: its
+		// error must not name the default window's hidden source either.
+		raw := c.do(tok, http.MethodPost, "/calc-rules:preview", guardPreview, http.StatusOK)
+		for name, id := range hidden {
+			if strings.Contains(string(raw), name) || strings.Contains(string(raw), id) {
+				t.Errorf("%s: POST /calc-rules:preview names %s, which it cannot open: %s", r.name, name, clip(raw, name, id))
+			}
+		}
 	}
 	sort.Strings(skipped)
 	t.Logf("swept %d GET routes; %d need a parameter the sweep does not fill: %v", len(swept), len(skipped), skipped)
@@ -191,6 +229,10 @@ func fillPath(route string, params []string, fill map[string]string) (string, bo
 			}
 		case "component":
 			v = fill["/components/"]
+		case "namespace":
+			if strings.HasPrefix(route, "/calc-rules/") {
+				v = "local"
+			}
 		}
 		if v == "" {
 			return "", false
