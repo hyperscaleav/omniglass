@@ -167,8 +167,8 @@ type productEventRulesInput struct {
 
 // bindingGate is the permission a binding write takes beyond rule:read, by
 // its point: product:update on a product, component:update on a component
-// (scoped there by the Gateway), rule:update on a transport, since a
-// transport binding reaches every endpoint of it.
+// (scoped there by the Gateway), rule:update on a transport; a product or
+// transport binding also takes an all-scope grant.
 func (a *authenticator) bindingGate(ctx context.Context, point string) error {
 	if !a.allows(ctx, "rule", "read") {
 		return huma.Error403Forbidden("binding an event rule takes rule:read")
@@ -179,6 +179,12 @@ func (a *authenticator) bindingGate(ctx context.Context, point string) error {
 	}
 	if !a.allows(ctx, resource, action) {
 		return huma.Error403Forbidden("binding an event rule to a " + point + " takes " + resource + ":" + action)
+	}
+	// A product or transport binding reaches components past any one scope,
+	// so it takes an all-scope grant, as a rule write does (the Gateway holds
+	// the same line).
+	if point != "component" && !a.scopeFor(ctx, "component", "update").All {
+		return huma.Error403Forbidden("binding an event rule to a " + point + " reaches the whole fleet, so it takes an all-scope grant")
 	}
 	return nil
 }
@@ -251,7 +257,7 @@ func registerEventRuleBindingRoutes(api huma.API, a *authenticator, gw storage.G
 		Path:          "/event-rules/{namespace}/{name}/bindings",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Bind an event rule",
-		Description:   "Binds a rule to exactly one point: a product (every component of it), a component, or a transport (every endpoint on it; an official probe rule only), with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: a product must report the rule's key (its contract declares it, its driver emits it, a component calc rule derives it, or it is a probe key), as must a component's product, else a 422 naming the key. A second binding of the rule to one point is a 409. Every component the binding reaches is judged at once, so a condition that already holds opens without waiting for a sample. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus product:update for a product, component:update (scoped to the component) for a component, or rule:update for a transport.",
+		Description:   "Binds a rule to exactly one point: a product (every component of it), a component, or a transport (every endpoint on it; an official probe rule only), with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: a product must report the rule's key (its contract declares it, its driver emits it, a component calc rule derives it, or it is a probe key), as must a component's product, else a 422 naming the key. A second binding of the rule to one point is a 409. Every component the binding reaches is judged at once, so a condition that already holds opens without waiting for a sample. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus product:update for a product, component:update (scoped to the component) for a component, or rule:update for a transport; a product or transport binding also takes an all-scope grant, since it reaches components past any one scope.",
 	}, []string{"component", "update"}, []string{"product", "update"}), "rule", "update"), func(ctx context.Context, in *createEventRuleBindingInput) (*eventRuleBindingOutput, error) {
 		b := in.Body
 		point := "product"
@@ -282,7 +288,7 @@ func registerEventRuleBindingRoutes(api huma.API, a *authenticator, gw storage.G
 		Method:      http.MethodPatch,
 		Path:        "/event-rules/{namespace}/{name}/bindings/{binding}",
 		Summary:     "Override an event rule where it is bound",
-		Description: "Patches a binding's overrides: an absent field is unchanged, null (an empty object {} for criteria) inherits the rule's value again, and a value overrides it. Criteria take {expr} or {op, value} and compile on the rule's key (a 422 names the criteria, line and column). Every component the binding reaches is judged again: an override changing the criteria, the severity or a sustain re-judges there, and one disabling the rule ends what it held. A shipped binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport.",
+		Description: "Patches a binding's overrides: an absent field is unchanged, null (an empty object {} for criteria) inherits the rule's value again, and a value overrides it. Criteria take {expr} or {op, value} and compile on the rule's key (a 422 names the criteria, line and column). Every component the binding reaches is judged again: an override changing the criteria, the severity or a sustain re-judges there, and one disabling the rule ends what it held. A shipped binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport, a product or transport binding with an all-scope grant.",
 	}, []string{"component", "update"}, []string{"product", "update"}), "rule", "update"), func(ctx context.Context, in *updateEventRuleBindingInput) (*eventRuleBindingOutput, error) {
 		cur, err := gw.GetEventRuleBinding(ctx, in.Name, in.Binding, a.scopeFor(ctx, "component", "read"))
 		if err != nil {
@@ -309,7 +315,7 @@ func registerEventRuleBindingRoutes(api huma.API, a *authenticator, gw storage.G
 		Path:          "/event-rules/{namespace}/{name}/bindings/{binding}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Unbind an event rule",
-		Description:   "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event and the alarm it resolves). A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport.",
+		Description:   "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event and the alarm it resolves). A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport, a product or transport binding with an all-scope grant.",
 	}), []string{"component", "update"}, []string{"product", "update"}), "rule", "update"), func(ctx context.Context, in *eventRuleBindingPathInput) (*struct{}, error) {
 		cur, err := gw.GetEventRuleBinding(ctx, in.Name, in.Binding, a.scopeFor(ctx, "component", "read"))
 		if err != nil {
@@ -422,6 +428,8 @@ func mapEventRuleBindingErr(err error) error {
 		return huma.Error404NotFound("component not found")
 	case errors.Is(err, storage.ErrTypeNotFound):
 		return huma.Error404NotFound("product not found")
+	case errors.Is(err, storage.ErrEventRuleForbidden):
+		return huma.Error403Forbidden("a product or transport binding reaches the whole fleet, so it takes an all-scope grant")
 	case errors.Is(err, storage.ErrComponentForbidden):
 		return huma.Error403Forbidden("binding an event rule to this component takes component:update over it")
 	case errors.Is(err, storage.ErrEventRuleBindingExists):

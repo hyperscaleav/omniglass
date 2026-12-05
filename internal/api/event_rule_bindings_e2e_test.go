@@ -110,6 +110,12 @@ func TestEventRuleBindingAPI(t *testing.T) {
 	c.do(operator, http.MethodPost, bindings, map[string]any{"component": "bind-site-b-c"}, http.StatusUnprocessableEntity)
 	c.do(operator, http.MethodPost, bindings, map[string]any{"component": "bind-site-a-c"}, http.StatusConflict)
 
+	// An admin over one component holds product:update, yet a product
+	// binding reaches past its scope: refused, as is a transport binding.
+	scopedAdmin := setupScopedUser(t, ctx, dsn, "binding-admin", grantSpec{role: "admin", scopeKind: "component", scopeID: compA})
+	c.do(scopedAdmin, http.MethodPost, bindings, map[string]any{"product": "generic-device"}, http.StatusForbidden)
+	c.do(scopedAdmin, http.MethodPost, "/event-rules/builtin/reachability-lost/bindings", map[string]any{"transport": "telnet"}, http.StatusForbidden)
+
 	// The owner binds the product; one point, once; a binding that does not
 	// fit names the key; an operator's rule binds to no transport.
 	c.do(ownerTok, http.MethodPost, bindings, map[string]any{"product": "generic-device"}, http.StatusCreated)
@@ -135,6 +141,8 @@ func TestEventRuleBindingAPI(t *testing.T) {
 
 	// An override: null inherits again; the point's permission gates it.
 	c.do(operator, http.MethodPatch, bindings+"/product:generic-device", map[string]any{"enabled": false}, http.StatusForbidden)
+	c.do(scopedAdmin, http.MethodPatch, bindings+"/product:generic-device", map[string]any{"enabled": false}, http.StatusForbidden)
+	c.do(scopedAdmin, http.MethodDelete, bindings+"/product:generic-device", nil, http.StatusForbidden)
 	var patched bindingResp
 	if err := json.Unmarshal(c.do(operator, http.MethodPatch, bindings+"/component:bind-site-a-c", map[string]any{"severity": nil, "enabled": false},
 		http.StatusOK), &patched); err != nil {

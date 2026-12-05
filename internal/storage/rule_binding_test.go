@@ -403,3 +403,41 @@ func bindOfficialRules(t testing.TB, gw *storage.PG, product string) {
 		}
 	}
 }
+
+// A product or transport binding reaches components past any one scope, so
+// a caller whose component update scope is one component may neither make,
+// override nor delete one (ErrEventRuleForbidden), as it may write no rule;
+// it overrides a component binding inside its scope and not one outside.
+func TestScopedCallerWritesOnlyItsOwnComponentsBindings(t *testing.T) {
+	t.Parallel()
+	r := newBindRig(t)
+	r.rule("scoped", 0)
+	a1 := scalar(t, r.f.conn, `select id::text from component where name = 'a-1'`)
+	one := scope.Set{Resource: "component", IDs: []string{a1}}
+	warning := "warning"
+	patch := storage.EventRuleBindingPatch{Severity: storage.PatchField[string]{Set: true, Value: &warning}}
+	if _, err := r.f.gw.CreateEventRuleBinding(r.ctx, "", "scoped", storage.EventRuleBindingSpec{Product: r.a.Name}, r.f.all, one); !errors.Is(err, storage.ErrEventRuleForbidden) {
+		t.Errorf("a scoped product binding: %v, want ErrEventRuleForbidden", err)
+	}
+	if _, err := r.f.gw.CreateEventRuleBinding(r.ctx, "", "reachability-lost", storage.EventRuleBindingSpec{Transport: "telnet"}, r.f.all, one); !errors.Is(err, storage.ErrEventRuleForbidden) {
+		t.Errorf("a scoped transport binding: %v, want ErrEventRuleForbidden", err)
+	}
+	r.bind("scoped", storage.EventRuleBindingSpec{Product: r.a.Name})
+	if _, err := r.f.gw.UpdateEventRuleBinding(r.ctx, "", "scoped", "product:"+r.a.Name, patch, r.f.all, one); !errors.Is(err, storage.ErrEventRuleForbidden) {
+		t.Errorf("a scoped override of a product binding: %v, want ErrEventRuleForbidden", err)
+	}
+	if _, err := r.f.gw.UpdateEventRuleBinding(r.ctx, "", "reachability-lost", "transport:tcp", patch, r.f.all, one); !errors.Is(err, storage.ErrEventRuleForbidden) {
+		t.Errorf("a scoped override of a transport binding: %v, want ErrEventRuleForbidden", err)
+	}
+	if err := r.f.gw.DeleteEventRuleBinding(r.ctx, "", "scoped", "product:"+r.a.Name, r.f.all, one); !errors.Is(err, storage.ErrEventRuleForbidden) {
+		t.Errorf("a scoped delete of a product binding: %v, want ErrEventRuleForbidden", err)
+	}
+	r.bind("scoped", storage.EventRuleBindingSpec{Component: "a-1"})
+	r.bind("scoped", storage.EventRuleBindingSpec{Component: "a-2"})
+	if _, err := r.f.gw.UpdateEventRuleBinding(r.ctx, "", "scoped", "component:a-1", patch, r.f.all, one); err != nil {
+		t.Errorf("a scoped override of its own component's binding: %v", err)
+	}
+	if _, err := r.f.gw.UpdateEventRuleBinding(r.ctx, "", "scoped", "component:a-2", patch, r.f.all, one); !errors.Is(err, storage.ErrComponentForbidden) {
+		t.Errorf("a scoped override of another component's binding: %v, want ErrComponentForbidden", err)
+	}
+}

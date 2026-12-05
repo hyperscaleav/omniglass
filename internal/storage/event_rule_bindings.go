@@ -236,6 +236,12 @@ func resolvePoint(ctx context.Context, tx pgx.Tx, r EventRule, spec EventRuleBin
 			pt.productID = *c.ProductID
 		}
 	case spec.Product != "":
+		// A product binding reaches every component of the product,
+		// wherever it sits, so it takes an all-scope grant, as a rule write
+		// does.
+		if !action.All {
+			return pt, ErrEventRuleForbidden
+		}
 		err := tx.QueryRow(ctx, `select p.id::text, p.name from `+refRows("product", spec.Product)+` p where p.`+catalogRefCol(spec.Product)+` = $1`,
 			spec.Product).Scan(&pt.productID, &pt.prodName)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -246,6 +252,10 @@ func resolvePoint(ctx context.Context, tx pgx.Tx, r EventRule, spec EventRuleBin
 		}
 		pt.kind, pt.display = bindProduct, "product "+pt.prodName
 	default:
+		// A transport binding reaches every endpoint on it, fleet-wide.
+		if !action.All {
+			return pt, ErrEventRuleForbidden
+		}
 		if !r.Official {
 			return pt, invalidBinding("only an official rule binds to a transport; bind %s to products or components", r.Name)
 		}
@@ -446,9 +456,9 @@ func getBinding(ctx context.Context, q querier, id string) (EventRuleBinding, er
 // CreateEventRuleBinding binds a rule to a product, a component or a
 // transport, with any overrides, audited. The rule must fit the point
 // (resolvePoint); a component binding takes the caller's update scope on the
-// component (read picks the refusal), a product binding and a transport
-// binding none (a product is a catalog row; the API gates a transport
-// binding behind rule:update). Every component the binding reaches is
+// component (read picks the refusal), and a product binding or a transport
+// binding an all-scope grant (ErrEventRuleForbidden), since either reaches
+// components past any one scope. Every component the binding reaches is
 // rebound in the same transaction, so a condition already holding opens
 // without waiting for a sample.
 func (p *PG) CreateEventRuleBinding(ctx context.Context, actorID, rule string, spec EventRuleBindingSpec, read, action scope.Set) (*EventRuleBinding, error) {
@@ -569,6 +579,11 @@ func lockBindingForWrite(ctx context.Context, tx pgx.Tx, rule, ref string, read,
 	b, err := resolveBinding(ctx, tx, r, ref, read)
 	if err != nil {
 		return r, b, err
+	}
+	// A product or transport binding reaches past any one scope, so its
+	// override and delete take an all-scope grant, as its create does.
+	if b.Point != bindComponent && !action.All {
+		return r, b, ErrEventRuleForbidden
 	}
 	if b.Point == bindComponent {
 		ok, err := inScopeTree(ctx, tx, componentTable, b.ComponentID, action)

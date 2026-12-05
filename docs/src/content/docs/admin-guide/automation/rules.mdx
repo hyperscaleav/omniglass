@@ -341,9 +341,10 @@ bind it. A binding names one point:
 One rule bound to two products evaluates on the components of both, with no copy. A binding must
 **fit**: the product (or the component's product) must report the rule's key, through its contract,
 its driver's emits, a component calc rule, or a probe every endpoint answers; one that does not is
-refused, naming the key. Binding to a product takes `rule:read` and `product:update`; binding to a
-component takes `rule:read` and `component:update` over that component; binding to a transport takes
-`rule:update`. Every binding write is audited.
+refused, naming the key. Binding to a component takes `rule:read` and `component:update` over that
+component. Binding to a product takes `rule:read` and `product:update`, and binding to a transport
+`rule:update`, each on an all-scope grant, since either reaches components past any one scope; the
+same holds for overriding or removing one. Every binding write is audited.
 
 A binding may **override** the rule where it binds: whether it evaluates there, its severity, its fire
 and clear criteria, and its sustains, each left out to inherit the rule's. A component's own binding

@@ -25,7 +25,7 @@ const LINKED: Record<string, string[]> = {
   "pages/Standards.tsx": ["standard"],
   "pages/LocationTypes.tsx": ["location_type"],
   "pages/CommandTypes.tsx": ["property", "metric"],
-  "pages/Rules.tsx": ["severity_level", "event_type", "component_type"],
+  "pages/Rules.tsx": ["severity_level", "event_type"],
   "pages/CalcRules.tsx": ["system_type", "component_type", "metric", "property"],
   "pages/ActionRules.tsx": ["notification_type", "notification_target"],
   "pages/NotificationTargets.tsx": ["secret", "group", "user", "role", "action_rule"],
