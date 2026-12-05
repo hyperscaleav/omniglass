@@ -33,6 +33,12 @@ label reads as its name exactly.
   owner) sits behind a confirm. On a **Platform** row both also need the matching `platform:<action>`;
   holding only the variable half leaves the blade read-only with a note naming what is missing.
 
+A rule's criteria may read a number variable (`int` or `float`) by name, `var["max-temperature"]`
+([reading a variable](/concepts/rules/expressions/#reading-a-variable)). Saving a variable a rule reads
+judges again, at once, the components and systems under its owner whose rules read it. Its last row
+cannot be deleted while a rule reads it, nor a row of another type created under its name: either is
+refused (409) naming the rules.
+
 From the CLI the same surface is `omniglass variable list` / `create` / `update` / `delete` (see the
 [CLI reference](/reference/cli/)), each taking the variable by name, or by `<owner>/<name>` where the
 cascade has it at more than one owner (`omniglass variable update '$platform/poll-interval' --value 60`).

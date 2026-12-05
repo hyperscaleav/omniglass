@@ -162,7 +162,9 @@ sits.
 - **Write as an expression**: switches the criteria to an expression, starting from the one the
   comparison lowers to. Write any true-or-false expression over the sample: `value`, `key`,
   `instance`, and the `component` with its `name` and `type`, with comparisons, `&&`, `||`, `!` and a
-  few functions (`value == "down" && instance != "aux"`). The field is a code editor: it colors the
+  few functions (`value == "down" && instance != "aux"`). A threshold one room changes is a
+  [variable](/admin-guide/values/variables/) the criteria read by name, `value > var["max-temperature"]`,
+  resolved for each component the rule judges ([reading a variable](/concepts/rules/expressions/#reading-a-variable)). The field is a code editor: it colors the
   expression as you write it, offers the names it may use and the functions it may call as you begin a
   word (Ctrl-Space asks at any point; Enter takes the highlighted one, Tab moves on to the next field),
   and shows what a name holds when you hover it. It is checked as you type: a mistake is underlined
@@ -351,7 +353,8 @@ A binding may **override** the rule where it binds: whether it evaluates there, 
 and clear criteria, and its sustains, each left out to inherit the rule's. A component's own binding
 wins over its product's (or its transport's), and either over the rule; the rule's own **Enabled**
 still turns it off everywhere. A component bound through its product and directly holds one
-evaluation and raises one alarm. A binding made, changed or removed judges the components it reaches
+evaluation and raises one alarm. Criteria that read a variable, the rule's or an override's, take
+`variable:read` over the component a binding reaches (all-scope for a product or transport binding). A binding made, changed or removed judges the components it reaches
 at once: a condition that already holds opens without waiting for a reading, and one the rule no
 longer evaluates ends there, its alarm cleared.
 
@@ -500,6 +503,15 @@ name, or a result that is not true or false; the 422 names the criterion, line a
 severity level that does not exist is refused with a 422; a name already taken is a 409 (on create and
 on rename); an official rule refuses every write, a rename included, with a 409. Every write is audited,
 and every write answers the rule with its `id`, the handle a client keeps across renames.
+
+### When a variable changes
+
+A rule whose criteria read a variable judges each component by the value its cascade resolves there.
+Creating, changing or deleting that variable at a location, a system, a component or the platform judges
+again, in the same write, the newest samples of every component under it that a rule reading it is bound
+to: a room whose `max-temperature` drops below its reading raises at once, with no new sample, and a room
+elsewhere is not touched. The last row of a variable a rule reads cannot be deleted (409, naming the
+rules); change the rule first.
 
 ## Limits today
 

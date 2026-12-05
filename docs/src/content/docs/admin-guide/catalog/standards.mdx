@@ -246,6 +246,11 @@ clear: slot["control-system"]["selected-source"][slot.projection.route_instance]
   `slot.<name>["<key>"][<instance>]` reads one instance of it (a processor's output, a switch's port).
   `slot.<name>.expected_input`, `.route_instance` and `.member` are the
   [declarations](#what-a-slot-expects-its-declarations) and the member's name.
+- `var["<name>"]` reads a number [variable](/admin-guide/values/variables/) resolved for the system
+  (platform, its location, the system): `slot.projection["light-source-hours"] > var["lamp-hours"]` lets
+  one room retire its lamps earlier. A name no number variable holds is refused at save with its line
+  and column, and a write of the variable marks every system under it due at once
+  ([reading a variable](/concepts/rules/expressions/#reading-a-variable)).
 - A rule is **compiled at save** against the slots it names and the catalog: a key the catalog does not
   hold (`signal_state` for `signal-state` included) is refused naming the field, line and column. A
   rule that reads no slot is refused too. The rule records the **slots** it reads.
