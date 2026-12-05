@@ -20,6 +20,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/auth"
 	"github.com/hyperscaleav/omniglass/internal/collection"
+	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -108,6 +109,10 @@ func TestOperatorMonitorsAndConfiguresSimulatedDevices(t *testing.T) {
 	sum := sha256.Sum256([]byte(outpostTok))
 	if _, err := gw.SetEnrollmentToken(ctx, "", "edge-p", hex.EncodeToString(sum[:]), all); err != nil {
 		t.Fatal(err)
+	}
+	// The simulated products are a lab's (ADR-3250): write its catalog first.
+	if err := labcatalog.Seed(ctx, gw, ""); err != nil {
+		t.Fatalf("seed the lab catalog: %v", err)
 	}
 	snmpProduct, nvpProduct := simulatedProductOn(t, "snmp-generic"), simulatedProductOn(t, "newtron-panel-nvp")
 	conn, err := pgx.Connect(ctx, dsn)

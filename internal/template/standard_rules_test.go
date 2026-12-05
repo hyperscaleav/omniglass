@@ -27,6 +27,7 @@ func TestTheShippedStandardsCarryTheRoomRules(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatal(err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	if _, err := template.CreateAllStandards(ctx, gw, template.Shipped(), ""); err != nil {
 		t.Fatal(err)
 	}

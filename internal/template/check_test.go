@@ -13,6 +13,8 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/template"
 )
 
+// seeded is a database a lab seeded: the boot seed, then the lab catalog,
+// whose products the shipped templates name (ADR-3250).
 func seeded(t *testing.T) storage.Gateway {
 	t.Helper()
 	if testing.Short() {
@@ -22,11 +24,13 @@ func seeded(t *testing.T) storage.Gateway {
 	if err := seed.Run(context.Background(), gw); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	return gw
 }
 
 // TestShippedTemplatesDryRunClean is the build's guard on the catalog: every
-// shipped template names only rows the seeded catalogs hold, so a release
+// shipped template names only rows the seeded catalogs hold, the boot seed's
+// and the lab catalog's (ADR-3250), so a release
 // that withdraws a product, a type, a driver input or a property a template
 // still names fails here rather than in an operator's fork.
 func TestShippedTemplatesDryRunClean(t *testing.T) {

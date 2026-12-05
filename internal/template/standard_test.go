@@ -231,6 +231,7 @@ func TestAStandardFromATemplateIgnoresTheNextRelease(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatalf("reboot seed: %v", err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	if forked, err := template.CreateAllStandards(ctx, gw, next, ""); err != nil || len(forked) != 0 {
 		t.Fatalf("the next release's fork pass forked %v (%v), want nothing", forked, err)
 	}
