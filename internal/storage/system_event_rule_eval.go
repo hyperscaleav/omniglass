@@ -240,7 +240,7 @@ func (p *PG) clearReplacedTx(ctx context.Context, tx pgx.Tx, actorID, systemID, 
 	if err := lockAdvisory(ctx, tx, standardRulesSystemLockKey(systemID)); err != nil {
 		return err
 	}
-	if err := lockSystemRulesShared(ctx, tx, systemID); err != nil {
+	if _, err := lockSystemRulesShared(ctx, tx, systemID); err != nil {
 		return err
 	}
 	// What a rule holds on a fill naming the leaving member ends as
@@ -392,35 +392,48 @@ func standardRulesSystemLockKey(systemID string) string { return "standard-rules
 // rules out. It was a standard's lock while a rule belonged to one standard.
 func systemRuleLockKey(ruleID string) string { return "system-event-rule:" + ruleID }
 
-// lockSystemRulesShared takes, shared and in id order, the evaluating lock
-// of every rule that can act on a system: each rule a binding reaching it
-// binds (its own, its standard's), and each rule holding a firing or an open
-// alarm on it (a rule whose binding no longer reaches it). A writer that
-// clears a system's rule alarms takes it right after the system's lock, so it
-// serializes with a rule or binding write (which holds one rule's lock
-// exclusive before any alarm row) instead of taking alarm rows and the health
-// lock in the write's opposite order.
-func lockSystemRulesShared(ctx context.Context, tx pgx.Tx, systemID string) error {
-	rows, err := tx.Query(ctx, `select b.rule_id::text from system_event_rule_binding b join system s on s.id = $1::uuid
-			where b.system_id = s.id or b.standard_id = s.standard_id
-		union
-		select rule_id::text from system_event_rule_firing where system_id = $1::uuid
-		union
-		select system_event_rule_id::text from alarm where system_id = $1::uuid and cleared_at is null and system_event_rule_id is not null
-		order by 1`, systemID)
-	if err != nil {
-		return fmt.Errorf("storage: rules of system %s: %w", systemID, err)
-	}
-	ids, err := scanNames(rows, "rules of a system")
-	if err != nil {
-		return err
-	}
-	for _, id := range ids {
-		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock_shared(hashtextextended($1, 0))`, systemRuleLockKey(id)); err != nil {
-			return fmt.Errorf("storage: share the evaluating lock of rule %s: %w", id, err)
+// lockSystemRulesShared takes, shared, the evaluating lock of every rule that
+// can act on a system: each rule a binding reaching it binds (its own, its
+// standard's), and each rule holding a firing or an open alarm on it (a rule
+// whose binding no longer reaches it). It takes them in id order, then reads
+// the set again and takes any rule a binding committed meanwhile added,
+// until a read finds none new, and returns the rules it holds: a caller acts
+// on those alone. A writer that clears a system's rule alarms takes it right
+// after the system's lock, so it serializes with a rule or binding write
+// (which holds one rule's lock exclusive before any alarm row) instead of
+// taking alarm rows and the health lock in the write's opposite order.
+func lockSystemRulesShared(ctx context.Context, tx pgx.Tx, systemID string) (map[string]bool, error) {
+	held := map[string]bool{}
+	for {
+		rows, err := tx.Query(ctx, `select b.rule_id::text from system_event_rule_binding b join system s on s.id = $1::uuid
+				where b.system_id = s.id or b.standard_id = s.standard_id
+			union
+			select rule_id::text from system_event_rule_firing where system_id = $1::uuid
+			union
+			select system_event_rule_id::text from alarm where system_id = $1::uuid and cleared_at is null and system_event_rule_id is not null
+			order by 1`, systemID)
+		if err != nil {
+			return nil, fmt.Errorf("storage: rules of system %s: %w", systemID, err)
+		}
+		ids, err := scanNames(rows, "rules of a system")
+		if err != nil {
+			return nil, err
+		}
+		fresh := 0
+		for _, id := range ids {
+			if held[id] {
+				continue
+			}
+			if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock_shared(hashtextextended($1, 0))`, systemRuleLockKey(id)); err != nil {
+				return nil, fmt.Errorf("storage: share the evaluating lock of rule %s: %w", id, err)
+			}
+			held[id] = true
+			fresh++
+		}
+		if fresh == 0 {
+			return held, nil
 		}
 	}
-	return nil
 }
 
 // systemRuleDedupPrefix is the start of a rule's alarm identities: the rule,
@@ -458,8 +471,13 @@ func standardRuleDedup(ruleID, identity string) string {
 //  2. A system's evaluating lock (standardRulesSystemLockKey): an evaluation
 //     and an unassign clearing a member's alarms.
 //  3. Rules' evaluating locks (systemRuleLockKey): an evaluation and an
-//     unassign take every rule acting on the system shared, in id order; a
-//     rule edit or delete, or a binding write, its one rule's exclusive.
+//     unassign take every rule acting on the system shared, in id order,
+//     then read the set again and take any rule a binding added meanwhile,
+//     until none is new; they act on the rules they hold alone, so a binding
+//     landing mid-evaluation is evaluated on the next tick (the system is
+//     kept due), never under no lock. A rule edit or delete, or a binding
+//     write, takes its one rule's exclusive; a standard created from a
+//     template takes its rules' exclusive in id order, before binding any.
 //  4. Rule rows FOR UPDATE, then alarm rows and the health locks a raise or
 //     clear takes, in whatever order the rules interleave them.
 //
@@ -474,7 +492,8 @@ func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.
 	if err := lockAdvisory(ctx, tx, standardRulesSystemLockKey(systemID)); err != nil {
 		return err
 	}
-	if err := lockSystemRulesShared(ctx, tx, systemID); err != nil {
+	locked, err := lockSystemRulesShared(ctx, tx, systemID)
+	if err != nil {
 		return err
 	}
 	if p.evaluationHook != nil {
@@ -498,8 +517,16 @@ func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.
 	}
 	var evaluated []evaluatedRule
 	if stdID != nil {
-		if evaluated, err = p.boundEvaluators(ctx, tx, systemID, *stdID); err != nil {
+		var unlocked bool
+		if evaluated, unlocked, err = p.boundEvaluators(ctx, tx, systemID, *stdID, locked); err != nil {
 			return err
+		}
+		// A rule a binding added after the locks were taken is not
+		// evaluated here; the system stays due, so the next tick does.
+		if unlocked {
+			if _, err := tx.Exec(ctx, `insert into system_event_rule_due (system_id) values ($1::uuid) on conflict (system_id) do nothing`, systemID); err != nil {
+				return fmt.Errorf("storage: keep %s due: %w", systemID, err)
+			}
 		}
 	}
 	held, err := heldOn(ctx, tx, systemID)
@@ -632,18 +659,28 @@ func ruleForRelease(ctx context.Context, q querier, ruleID string) (*SystemEvent
 	return r, nil
 }
 
-// boundEvaluators loads the rules bound to a system, each merged with the
-// bindings reaching it (boundOn decides whether it evaluates there) and
+// boundEvaluators loads the rules bound to a system that the evaluation holds
+// locked (unlocked reports a bound rule it does not hold), each merged with
+// the bindings reaching it (boundOn decides whether it evaluates there) and
 // compiled against the system's standard once per rule, binding and standard
 // version; a rule that does not compile there evaluates nothing.
-func (p *PG) boundEvaluators(ctx context.Context, tx pgx.Tx, systemID, standardID string) ([]evaluatedRule, error) {
+func (p *PG) boundEvaluators(ctx context.Context, tx pgx.Tx, systemID, standardID string, locked map[string]bool) ([]evaluatedRule, bool, error) {
 	by, err := systemBindingsReaching(ctx, tx, systemID, "")
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	rs, err := systemRulesByID(ctx, tx, boundSystemRuleIDs(by))
+	var ids []string
+	unlocked := false
+	for _, id := range boundSystemRuleIDs(by) {
+		if locked[id] {
+			ids = append(ids, id)
+		} else {
+			unlocked = true
+		}
+	}
+	rs, err := systemRulesByID(ctx, tx, ids)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	var spec *rules.StandardEnvSpec
 	var out []evaluatedRule
@@ -660,7 +697,7 @@ func (p *PG) boundEvaluators(ctx context.Context, tx pgx.Tx, systemID, standardI
 		if spec == nil {
 			s, err := standardEnvSpec(ctx, tx, standardID)
 			if err != nil {
-				return nil, err
+				return nil, false, err
 			}
 			spec = &s
 		}
@@ -673,7 +710,7 @@ func (p *PG) boundEvaluators(ctx context.Context, tx pgx.Tx, systemID, standardI
 		standardEvaluators.Store(cacheKey, j)
 		out = append(out, evaluatedRule{e, j})
 	}
-	return out, nil
+	return out, unlocked, nil
 }
 
 // stepStandardRule advances one fill's streak by a decision and applies

@@ -207,3 +207,94 @@ func TestAnEditAndAnUnassignThatClearTheSameMembersAlarmsNeverDeadlock(t *testin
 		t.Fatalf("open = %d after the unassign and the disable, want none", len(open))
 	}
 }
+
+// A binding that lands while an evaluation is under way, its rule then
+// edited, never deadlocks the evaluation and the edit (#3253 review): the
+// evaluation holds every rule it evaluates shared, so a rule whose binding
+// landed after it read its rule set is locked too before it is evaluated, and
+// the edit waits for the evaluation rather than holding the rule's row
+// against the evaluation's raise.
+func TestABindingLandingMidEvaluationThenAnEditNeverDeadlocks(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	f.rule(t, "a-raise", `slot.projection["signal-state"] == "absent"`, `slot.projection["signal-state"] == "present"`)
+	f.catalogRule(t, storage.SystemEventRuleSpec{Name: "z-late", FireCriteria: sp(`slot.projection["signal-state"] == "absent"`),
+		ClearCriteria: sp(`slot.projection["signal-state"] == "present"`), Severity: sp("high")})
+	f.report(t, f.projectorN, "signal-state", "absent")
+
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(f.ctx)
+	blocker, err := conn.Begin(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = blocker.Rollback(f.ctx) }()
+	if _, err := blocker.Exec(f.ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, storage.ExportHealthLockKey("system", f.sysID)); err != nil {
+		t.Fatal(err)
+	}
+	probe, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer probe.Close(f.ctx)
+	waitFor := func(n int, what string) {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			var got int
+			if err := probe.QueryRow(f.ctx, `select count(*) from pg_stat_activity where datname = current_database()
+				and wait_event_type = 'Lock'`).Scan(&got); err != nil {
+				t.Fatal(err)
+			}
+			if got >= n {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s never waited on a lock", what)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	// The binding lands after the evaluation read its rules and before it
+	// evaluates them.
+	bound := false
+	f.gw.ExportSetEvaluationHook(func(string) error {
+		if bound {
+			return nil
+		}
+		bound = true
+		_, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "z-late", storage.SystemEventRuleBindingSpec{Standard: "classroom-std"}, f.all, f.all)
+		return err
+	})
+	evaluated := make(chan error, 1)
+	go func() { evaluated <- f.gw.ExportEvaluateSystemRules(f.ctx, f.sysID, time.Now()) }()
+	waitFor(1, "the evaluation")
+	edited := make(chan error, 1)
+	go func() {
+		_, err := f.gw.UpdateSystemEventRule(f.ctx, "", "z-late", storage.SystemEventRuleSpec{Severity: sp("average")}, f.all)
+		edited <- err
+	}()
+	waitFor(2, "the edit")
+	if err := blocker.Rollback(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	for what, ch := range map[string]chan error{"the evaluation": evaluated, "the edit": edited} {
+		select {
+		case err := <-ch:
+			if err != nil {
+				t.Fatalf("%s failed: %v", what, err)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatalf("%s never finished", what)
+		}
+	}
+	// No alarm stands at the severity the edit replaced.
+	for _, a := range f.openOn(t, "room-101") {
+		if a == "z-late high" {
+			t.Fatalf("open = %v: z-late's alarm stands at the severity its edit replaced", f.openOn(t, "room-101"))
+		}
+	}
+}

@@ -53,3 +53,9 @@ func (p *PG) ExportEvaluateSystem(ctx context.Context, systemID string) error {
 func (p *PG) ExportSystemIDByName(ctx context.Context, name string, id *string) error {
 	return p.pool.QueryRow(ctx, `select id::text from system where name = $1`, name).Scan(id)
 }
+
+// ExportEvaluateSystemRules evaluates one system's rules now, as the sweep
+// does, returning its error rather than logging it.
+func (p *PG) ExportEvaluateSystemRules(ctx context.Context, systemID string, now time.Time) error {
+	return p.evaluateSystemRules(ctx, systemID, now)
+}
