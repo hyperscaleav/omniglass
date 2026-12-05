@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/egress"
 )
@@ -21,7 +23,7 @@ import (
 // minute, and every address together is held to a shared ceiling (that one
 // is pinned with a frozen clock in internal/ingress). Past either, a 429 with
 // Retry-After. A metadata-document client is stored by authorize, so a read
-// that would store one is charged to the same bounds. Skipped under -short.
+// that would store a new one is charged to the same bounds. Skipped under -short.
 
 // registerFrom registers a client as a caller at addr, forwarded by the
 // loopback proxy the default trust believes, returning the status and the
@@ -118,6 +120,25 @@ func TestMetadataDocumentReadsShareTheRegistrationLimit(t *testing.T) {
 	// neither fetches nor is refused.
 	if code, _ := authorize("/c/0"); code != http.StatusFound {
 		t.Errorf("a fresh stored document client past the burst = %d, want 302", code)
+	}
+	// A stored document client whose read has gone stale is read again
+	// without a charge: the read updates its row and adds no client, so an
+	// address (or a flood elsewhere) that spent the limit never stops a
+	// known client signing in.
+	conn, err := pgx.Connect(s.ctx, s.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(s.ctx)
+	if _, err := conn.Exec(s.ctx, `update oauth_client set fetched_at = now() - interval '11 minutes' where metadata_url = $1`, srv.URL+"/c/1"); err != nil {
+		t.Fatal(err)
+	}
+	before := fetches.Load()
+	if code, _ := authorize("/c/1"); code != http.StatusFound {
+		t.Errorf("a stale stored document client past the burst = %d, want 302", code)
+	}
+	if fetches.Load() != before+1 {
+		t.Error("a stale stored document client was not read again")
 	}
 	if code, _ := registerFrom(t, s.base, "203.0.113.9"); code != http.StatusTooManyRequests {
 		t.Errorf("a registration from the address that spent its burst on documents = %d, want 429", code)

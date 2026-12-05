@@ -16,8 +16,9 @@ refs: [3235, 2048, 2074, 3226]
      address (as the trusted proxies resolve it; an IPv6 caller by its /64, so rotating through
      one prefix is one caller) registers ten clients at once and then one a minute; every address
      together, sixty at once and then one a second, per server. Past either, a 429 with
-     `Retry-After`, before the body is read. Authorize stores a metadata-document client on a new or
-     stale read, so that read is charged to the same buckets first. The buckets are the
+     `Retry-After`, before the body is read. Authorize stores a metadata-document client on its first read,
+     so that read is charged to the same buckets first; re-reading a stored client adds none and is
+     not charged. The buckets are the
      `ingress.Admission` primitive guest sign-in also uses
      ([#3226](https://github.com/hyperscaleav/omniglass/issues/3226)): a rate, not a record, so they
      live in the server's memory, a restart resets them and each server bounds its own share.

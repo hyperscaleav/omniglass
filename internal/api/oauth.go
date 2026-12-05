@@ -439,8 +439,10 @@ const oauthMetadataLimit = 5 << 10
 // through the egress contract with no allow list, checked against its URL, and stored. A
 // document that cannot be read or does not hold is no client (false), even
 // when an older read is stored: what the URL serves now is what it says.
-// A read that would store a client is charged to addr's admission first, as a
-// registration is (#3235); refused, it reads nothing and returns the wait.
+// A read that would store a new client is charged to addr's admission first,
+// as a registration is (#3235); refused, it reads nothing and returns the
+// wait. Re-reading a stored client updates its row and adds none, so it is
+// not charged: a flood never stops a known client signing in.
 func (e *oauthEndpoints) metadataClient(ctx context.Context, clientID, addr string) (storage.OAuthClient, bool, time.Duration, error) {
 	c, found, err := e.gw.GetOAuthClientByURL(ctx, clientID)
 	if err != nil {
@@ -449,8 +451,10 @@ func (e *oauthEndpoints) metadataClient(ctx context.Context, clientID, addr stri
 	if found && time.Since(c.FetchedAt) < oauthMetadataFresh {
 		return c, true, 0, nil
 	}
-	if ok, wait := e.limits.Admit(addr, time.Now()); !ok {
-		return storage.OAuthClient{}, false, max(wait, time.Nanosecond), nil
+	if !found {
+		if ok, wait := e.limits.Admit(addr, time.Now()); !ok {
+			return storage.OAuthClient{}, false, max(wait, time.Nanosecond), nil
+		}
 	}
 	body, err := egress.New(e.mp, e.eo).Fetch(ctx, clientID, oauthMetadataLimit)
 	if err != nil {

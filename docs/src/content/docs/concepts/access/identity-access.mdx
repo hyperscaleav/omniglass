@@ -138,7 +138,7 @@ Omniglass is both the resource server and the authorization server:
   its /64) registers ten clients at once and then one a minute, and every address together is held
   to sixty at once and then one a second, per server; past either, `POST /oauth/register` answers
   429 with `Retry-After`. Authorize charges the same limits before it reads a metadata document it
-  would store (a new or stale one), answering 429 with `Retry-After` and no redirect. These limits
+  would store as a new client, answering 429 with `Retry-After` and no redirect. These limits
   live in each server's memory, so a restart resets them. What is stored is bounded in Postgres: a
   client nobody has consented to expires a day after it registered (a metadata-document client, a
   day after its document was last read), and at most 1000 such clients are kept, the oldest removed
