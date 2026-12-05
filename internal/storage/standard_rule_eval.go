@@ -16,27 +16,27 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/rules"
 )
 
-// Judging a standard rule (#3207, ADR-3200). A write that could move a
+// Evaluating a standard rule (#3207, ADR-3200). A write that could move a
 // system's standard rules marks the system due (standard_rule_due, one row
 // per system): a member's sample of a key a rule reads, found through the
 // dispatch index from (component, key) to the systems whose rules read it,
-// and a membership or declaration change. The rule sweep, on its tick, judges
+// and a membership or declaration change. The rule sweep, on its tick, evaluates
 // each due system once in a transaction of its own, however many samples
-// marked it, and judges again a system whose streak's sustain has run. A
+// marked it, and evaluates again a system whose streak's sustain has run. A
 // component in no conforming system, or a key no rule reads, marks nothing,
 // and a fleet is never swept.
 
-var standardRuleMarks, standardRuleJudgments atomic.Int64
+var standardRuleMarks, standardRuleEvaluations atomic.Int64
 
 // StandardRuleMarkCount is how many systems a write has marked due, so a test
 // can prove a sample no rule reads does no standard-rule work.
 func StandardRuleMarkCount() int64 { return standardRuleMarks.Load() }
 
-// StandardRuleJudgeCount is how many system judgments the sweep has made.
-func StandardRuleJudgeCount() int64 { return standardRuleJudgments.Load() }
+// StandardRuleEvaluationCount is how many system evaluations the sweep has made.
+func StandardRuleEvaluationCount() int64 { return standardRuleEvaluations.Load() }
 
 // markStandardRulesDue marks systems that conform to a standard with rules
-// due to have them judged.
+// due to have them evaluated.
 func (p *PG) markStandardRulesDue(ctx context.Context, q txQuerier, systemIDs ...string) error {
 	if len(systemIDs) == 0 {
 		return nil
@@ -57,7 +57,7 @@ func (p *PG) markStandardRulesDue(ctx context.Context, q txQuerier, systemIDs ..
 // batch with no key any standard rule reads (the process's key set,
 // standardKeys) costs no statement at all, and one with such a key costs one
 // read, the dispatch index probed per (component, key), the systems it
-// finds held in memory until the commit and judged on the next sweep tick,
+// finds held in memory until the commit and evaluated on the next sweep tick,
 // once however many samples land. A system another process owns (#2617) is
 // marked durably for its owner instead.
 func (p *PG) noteSampledDue(ctx context.Context, q txQuerier, componentIDs, keys []string) error {
@@ -98,7 +98,7 @@ func (p *PG) noteSampledDue(ctx context.Context, q txQuerier, componentIDs, keys
 	}
 	var owned, elsewhere []string
 	for _, id := range systems {
-		if _, ok := p.judgeOwner().Owns(id); ok {
+		if _, ok := p.evaluationOwner().Owns(id); ok {
 			owned = append(owned, id)
 		} else {
 			elsewhere = append(elsewhere, id)
@@ -157,7 +157,7 @@ func (d *dueSet) drain() []string {
 // batch no rule reads costs nothing. It is refreshed after a rule write in
 // this process and on every sweep tick; a key it gained since the last
 // refresh (a rule another process wrote) marks every system whose rules read
-// it, so a sample landed while the set was stale is judged anyway.
+// it, so a sample landed while the set was stale is evaluated anyway.
 type keySet struct {
 	mu     sync.RWMutex
 	keys   map[string]bool
@@ -197,12 +197,12 @@ func (p *PG) refreshStandardKeys(ctx context.Context, q querier) ([]string, erro
 	return gained, nil
 }
 
-// JudgeOwner decides which process judges a system's standard rules (#3207).
+// EvaluationOwner decides which process evaluates a system's standard rules (#3207).
 // Owns reports whether this process does, and the epoch of that ownership:
 // a cache entry is good only within the epoch it was made in, so an
 // ownership change makes every entry a miss. Partitioned ownership across
 // replicas is #2617; today one server owns every system for its lifetime.
-type JudgeOwner interface {
+type EvaluationOwner interface {
 	Owns(systemID string) (epoch uint64, ok bool)
 }
 
@@ -214,7 +214,7 @@ func (o soleOwner) Owns(string) (uint64, bool) { return o.epoch, true }
 
 var processEpoch = uint64(time.Now().UnixNano())
 
-func (p *PG) judgeOwner() JudgeOwner {
+func (p *PG) evaluationOwner() EvaluationOwner {
 	if p.owner != nil {
 		return p.owner
 	}
@@ -225,7 +225,7 @@ func (p *PG) judgeOwner() JudgeOwner {
 // system that name a member leaving one of its slots: the old member's alarm
 // is not the new one's (the architect's ruling of 2026-12-05).
 func (p *PG) clearReplacedTx(ctx context.Context, tx pgx.Tx, actorID, systemID, componentID string) error {
-	// The system's judging lock before any alarm row: a judgment holds it
+	// The system's evaluating lock before any alarm row: a evaluation holds it
 	// across raises that take the health lock, so taking an alarm row first
 	// and the health lock second would deadlock with it.
 	if err := lockAdvisory(ctx, tx, standardRulesSystemLockKey(systemID)); err != nil {
@@ -248,9 +248,9 @@ func (p *PG) clearReplacedTx(ctx context.Context, tx pgx.Tx, actorID, systemID, 
 	return nil
 }
 
-// SweepStandardRules judges every system marked due, and every system whose
+// SweepStandardRules evaluates every system marked due, and every system whose
 // pending streak's sustain has run by now, each in a transaction of its own.
-// A system that fails to judge is logged and judged again when next marked.
+// A system that fails to evaluate is logged and evaluated again when next marked.
 func (p *PG) SweepStandardRules(ctx context.Context, now time.Time) error {
 	// The key set first: a key a rule gained elsewhere marks the systems
 	// whose rules read it.
@@ -267,7 +267,7 @@ func (p *PG) SweepStandardRules(ctx context.Context, now time.Time) error {
 	}
 	// The reconcile: a mark lost between a sample's commit and this process
 	// noting it (a crash, a dropped hook) costs a tick, never an alarm. The
-	// systems whose members' read keys changed since the watermark are judged
+	// systems whose members' read keys changed since the watermark are evaluated
 	// again; one read over the property rows landed since the last tick.
 	if err := p.reconcileStandardMarks(ctx); err != nil {
 		return err
@@ -295,39 +295,39 @@ func (p *PG) SweepStandardRules(ctx context.Context, now time.Time) error {
 		}
 	}
 	for _, id := range ids {
-		if _, ok := p.judgeOwner().Owns(id); !ok {
+		if _, ok := p.evaluationOwner().Owns(id); !ok {
 			continue
 		}
-		if err := p.judgeSystemRules(ctx, id, now); err != nil {
-			slog.Warn("standard rule judgment failed; judged again when next marked", "facility", "rules", "system", id, "error", err.Error())
+		if err := p.evaluateSystemRules(ctx, id, now); err != nil {
+			slog.Warn("standard rule evaluation failed; evaluated again when next marked", "facility", "rules", "system", id, "error", err.Error())
 		}
 	}
 	return nil
 }
 
-// standardJudges caches a rule's compiled judge by its id and version.
-var standardJudges sync.Map // rule id @ updated_at -> *rules.StandardJudge
+// standardEvaluators caches a rule's compiled evaluate by its id and version.
+var standardEvaluators sync.Map // rule id @ updated_at -> *rules.StandardEvaluator
 
-type judgedRule struct {
+type evaluatedRule struct {
 	StandardRule
-	judge *rules.StandardJudge
+	evaluate *rules.StandardEvaluator
 }
 
-// standardRulesSystemLockKey serializes one system's judgments with each
+// standardRulesSystemLockKey serializes one system's evaluations with each
 // other and with an unassign clearing its member's alarms.
 func standardRulesSystemLockKey(systemID string) string { return "standard-rules:" + systemID }
 
-// standardRulesLockKey is a standard's judging lock: every judgment of a
+// standardRulesLockKey is a standard's evaluating lock: every evaluation of a
 // system built to it holds it shared, and a rule edit or delete holds it
 // exclusive before it locks the rule row or any alarm. A raise's foreign key
 // takes a share lock on its rule's row, so an edit holding that row while a
-// judgment waits for it, and waiting itself for the judgment's health lock,
+// evaluation waits for it, and waiting itself for the evaluation's health lock,
 // is the other half of the deadlock this lock rules out.
 func standardRulesLockKey(standardID string) string { return "standard-rules-of:" + standardID }
 
 func lockStandardRulesShared(ctx context.Context, tx pgx.Tx, standardID string) error {
 	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock_shared(hashtextextended($1, 0))`, standardRulesLockKey(standardID)); err != nil {
-		return fmt.Errorf("storage: share the judging lock of standard %s: %w", standardID, err)
+		return fmt.Errorf("storage: share the evaluating lock of standard %s: %w", standardID, err)
 	}
 	return nil
 }
@@ -338,28 +338,28 @@ func standardRuleDedup(ruleID, identity string) string {
 	return "standard-rule:" + ruleID + ":" + identity
 }
 
-// judgeSystemRules judges one system's standard rules in a transaction of
+// evaluateSystemRules evaluates one system's standard rules in a transaction of
 // its own: each enabled rule's bindings (one per member of a multi-member
 // slot), each binding's streak stepped by its decision, alarms raised and
 // cleared as streaks take effect. Open alarms whose binding is gone (a
-// member left its slot) clear as replaced; those whose rule no longer judges
+// member left its slot) clear as replaced; those whose rule no longer evaluates
 // the system (disabled, deleted, the system's standard changed) as rule.
-// Lock order: the system's judging lock, then its standard's judging lock
+// Lock order: the system's evaluating lock, then its standard's evaluating lock
 // shared, then alarm rows and the health locks a raise or clear takes, in
 // whatever order the rules interleave them. Every other writer that clears a
-// standard rule's alarm therefore takes one of the judging locks before any
+// standard rule's alarm therefore takes one of the evaluating locks before any
 // alarm row: a rule edit takes its standard's exclusive, an unassign the
 // system's (#3200 review, blocking finding 1).
-func (p *PG) judgeSystemRules(ctx context.Context, systemID string, now time.Time) error {
+func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.Time) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("storage: begin standard rule judgment: %w", err)
+		return fmt.Errorf("storage: begin standard rule evaluation: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	if err := lockAdvisory(ctx, tx, standardRulesSystemLockKey(systemID)); err != nil {
 		return err
 	}
-	standardRuleJudgments.Add(1)
+	standardRuleEvaluations.Add(1)
 	sys := ownerRef{ID: systemID}
 	var stdID *string
 	if err := tx.QueryRow(ctx, `select standard_id::text from system where id = $1::uuid`, systemID).Scan(&stdID); err != nil {
@@ -368,12 +368,12 @@ func (p *PG) judgeSystemRules(ctx context.Context, systemID string, now time.Tim
 		}
 		return fmt.Errorf("storage: standard of %s: %w", systemID, err)
 	}
-	var judged []judgedRule
+	var evaluated []evaluatedRule
 	if stdID != nil {
 		if err := lockStandardRulesShared(ctx, tx, *stdID); err != nil {
 			return err
 		}
-		if judged, err = p.enabledJudges(ctx, tx, *stdID); err != nil {
+		if evaluated, err = p.enabledEvaluators(ctx, tx, *stdID); err != nil {
 			return err
 		}
 	}
@@ -397,34 +397,34 @@ func (p *PG) judgeSystemRules(ctx context.Context, systemID string, now time.Tim
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	// A rule that explains others is judged first, so its alarm is open
+	// A rule that explains others is evaluated first, so its alarm is open
 	// when the alarms it explains raise.
-	sort.SliceStable(judged, func(i, j int) bool { return len(judged[i].Explains) > 0 && len(judged[j].Explains) == 0 })
+	sort.SliceStable(evaluated, func(i, j int) bool { return len(evaluated[i].Explains) > 0 && len(evaluated[j].Explains) == 0 })
 	seen := map[string]bool{}
-	judging := map[string]bool{}
-	if len(judged) > 0 {
+	evaluating := map[string]bool{}
+	if len(evaluated) > 0 {
 		slots, err := p.systemRuleSlots(ctx, tx, systemID)
 		if err != nil {
 			return err
 		}
-		for _, r := range judged {
-			judging[r.ID] = true
-			values, err := p.memberValues(ctx, tx, componentIDsOf(r.judge, slots), r.judge)
+		for _, r := range evaluated {
+			evaluating[r.ID] = true
+			values, err := p.memberValues(ctx, tx, componentIDsOf(r.evaluate, slots), r.evaluate)
 			if err != nil {
 				return err
 			}
-			for _, b := range bindingsOf(r.judge, slots, values) {
-				if len(b.members) < len(r.judge.SlotsRead()) {
-					continue // a read slot with no member: no binding, nothing to judge
+			for _, b := range bindingsOf(r.evaluate, slots, values) {
+				if len(b.members) < len(r.evaluate.SlotsRead()) {
+					continue // a read slot with no member: no binding, nothing to evaluate
 				}
-				identity := b.identity(r.judge.SlotsRead())
+				identity := b.identity(r.evaluate.SlotsRead())
 				key := standardRuleDedup(r.ID, identity)
 				seen[key] = true
 				action := rules.Hold
 				if b.missing == "" {
-					a, _, err := r.judge.Decide(b.values)
+					a, _, err := r.evaluate.Decide(b.values)
 					if err != nil {
-						slog.Warn("standard rule could not judge a binding", "facility", "rules", "rule", r.Name, "system", systemID, "error", err.Error())
+						slog.Warn("standard rule could not evaluate a binding", "facility", "rules", "rule", r.Name, "system", systemID, "error", err.Error())
 					} else {
 						action = a
 					}
@@ -438,12 +438,12 @@ func (p *PG) judgeSystemRules(ctx context.Context, systemID string, now time.Tim
 	for key, a := range opens {
 		switch {
 		case seen[key]:
-		case judging[a.ruleID]:
+		case evaluating[a.ruleID]:
 			if _, err := p.clearSystemAlarmTx(ctx, tx, "", sys, a.id, ClearReasonReplaced, "its member left the slot"); err != nil {
 				return err
 			}
 		default:
-			if _, err := p.clearSystemAlarmTx(ctx, tx, "", sys, a.id, ClearReasonRule, "its rule no longer judges this system"); err != nil {
+			if _, err := p.clearSystemAlarmTx(ctx, tx, "", sys, a.id, ClearReasonRule, "its rule no longer evaluates this system"); err != nil {
 				return err
 			}
 		}
@@ -456,7 +456,7 @@ func (p *PG) judgeSystemRules(ctx context.Context, systemID string, now time.Tim
 		return fmt.Errorf("storage: drop stale standard rule streaks: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("storage: commit standard rule judgment: %w", err)
+		return fmt.Errorf("storage: commit standard rule evaluation: %w", err)
 	}
 	return nil
 }
@@ -469,9 +469,9 @@ func keysOfSet(m map[string]bool) []string {
 	return out
 }
 
-// enabledJudges loads a standard's enabled rules with their judges, compiled
-// once per rule version; a rule that no longer compiles judges nothing.
-func (p *PG) enabledJudges(ctx context.Context, tx pgx.Tx, standardID string) ([]judgedRule, error) {
+// enabledEvaluators loads a standard's enabled rules with their evaluates, compiled
+// once per rule version; a rule that no longer compiles evaluates nothing.
+func (p *PG) enabledEvaluators(ctx context.Context, tx pgx.Tx, standardID string) ([]evaluatedRule, error) {
 	rows, err := tx.Query(ctx, `select `+standardRuleCols+` from standard_rule r join standard s on s.id = r.standard_id
 		where r.standard_id = $1::uuid and r.enabled order by r.name`, standardID)
 	if err != nil {
@@ -491,11 +491,11 @@ func (p *PG) enabledJudges(ctx context.Context, tx pgx.Tx, standardID string) ([
 		return nil, err
 	}
 	var spec *rules.StandardEnvSpec
-	var out []judgedRule
+	var out []evaluatedRule
 	for _, r := range rs {
 		cacheKey := r.ID + "@" + r.UpdatedAt.String()
-		if j, ok := standardJudges.Load(cacheKey); ok {
-			out = append(out, judgedRule{r, j.(*rules.StandardJudge)})
+		if j, ok := standardEvaluators.Load(cacheKey); ok {
+			out = append(out, evaluatedRule{r, j.(*rules.StandardEvaluator)})
 			continue
 		}
 		if spec == nil {
@@ -507,11 +507,11 @@ func (p *PG) enabledJudges(ctx context.Context, tx pgx.Tx, standardID string) ([
 		}
 		j, err := rules.CompileStandard(*spec, r.FireCriteria, r.ClearCriteria)
 		if err != nil {
-			slog.Warn("standard rule does not compile; it judges nothing", "facility", "rules", "rule", r.Name, "error", err.Error())
+			slog.Warn("standard rule does not compile; it evaluates nothing", "facility", "rules", "rule", r.Name, "error", err.Error())
 			continue
 		}
-		standardJudges.Store(cacheKey, j)
-		out = append(out, judgedRule{r, j})
+		standardEvaluators.Store(cacheKey, j)
+		out = append(out, evaluatedRule{r, j})
 	}
 	return out, nil
 }
@@ -519,7 +519,7 @@ func (p *PG) enabledJudges(ctx context.Context, tx pgx.Tx, standardID string) ([
 // stepStandardRule advances one binding's streak by a decision and applies
 // whatever takes effect: an action already in force (fire while open, clear
 // while not) breaks any contrary streak and does nothing.
-func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r judgedRule, b ruleBinding, identity, openID string, action rules.Action, now time.Time) error {
+func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r evaluatedRule, b ruleBinding, identity, openID string, action rules.Action, now time.Time) error {
 	var prev rules.Streak
 	var pending string
 	var since time.Time
@@ -556,7 +556,7 @@ func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r ju
 	switch effect {
 	case rules.Fire:
 		slots := make([]AlarmSlot, 0, len(b.members))
-		for _, s := range r.judge.SlotsRead() {
+		for _, s := range r.evaluate.SlotsRead() {
 			slots = append(slots, AlarmSlot{Slot: s, ComponentID: b.members[s].componentID})
 		}
 		id := r.ID
@@ -728,7 +728,7 @@ func (p *PG) correlateSystemAlarms(ctx context.Context, tx pgx.Tx, sys ownerRef)
 			moved = true
 		}
 	}
-	// A mid rule judged before its own explainer raised unrooted and its
+	// A mid rule evaluated before its own explainer raised unrooted and its
 	// consequences were rooted under it; rooting it since leaves them two
 	// levels deep. Lift each onto its root's root until none is (a root is
 	// never itself rooted, so a chain lifts in as many passes as it is long).

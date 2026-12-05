@@ -15,17 +15,17 @@ import (
 )
 
 // A system alarm (#3204, ADR-3200 amending ADR-0050) is a standard rule's
-// judgment over a system's slots together: a routing mismatch between the
+// evaluation over a system's slots together: a routing mismatch between the
 // control processor and a display, no picture on the input the room's
 // standard expects. It is owned by the system (alarm.owner_kind 'system'),
-// names the slots it is about with the member it judged in each
+// names the slots it is about with the member it evaluated in each
 // (alarm_slot), moves the system's health directly by its level's health
 // effect, and is read by whoever may read the system, each member named only
 // within the reader's component read.
 
 // SystemAlarmSpec is a system alarm's raise input: a severity level, the
 // message, the dedup key naming what it is about (one open alarm per
-// (system, dedup_key)), and the slots with the member judged in each.
+// (system, dedup_key)), and the slots with the member evaluated in each.
 type SystemAlarmSpec struct {
 	Severity string
 	Message  string

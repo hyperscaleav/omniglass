@@ -6,7 +6,7 @@ import Picker, { type PickerOption } from "./ui/Picker";
 import Tooltip from "./ui/Tooltip";
 import { Check, Pencil, Plus, Trash, X } from "./icons";
 import {
-  bindingVerdict,
+  bindingOutcome,
   createStandardRule,
   deleteStandardRule,
   listStandardRules,
@@ -31,10 +31,10 @@ import { describeError } from "../lib/format";
 import { confirmAction } from "../lib/confirm";
 
 // StandardRulesPanel (#3211) is the standard blade's Rules panel: the
-// standard's judgments over its slots together (#3200). Each rule reads keys
-// on the members filling its slots and, judged on every conforming system at
+// standard's evaluations over its slots together (#3200). Each rule reads keys
+// on the members filling its slots and, evaluated on every conforming system at
 // once, raises its alarm on the system, naming the slots and members it
-// judged. The panel lists them (label, severity, enabled, the keys each reads,
+// evaluated. The panel lists them (label, severity, enabled, the keys each reads,
 // a rule that no longer compiles as a warning), previews them against one
 // conforming system as it reads now (what each member reports and whether each
 // rule would fire, clear or hold there, or why it does not apply), and lets a
@@ -233,7 +233,7 @@ function BindingRow(p: { b: StandardRuleBinding }): JSX.Element {
           )}
         </For>
       </div>
-      <span class={`badge badge-xs h-auto min-h-4 whitespace-normal ${tone()}`}>{bindingVerdict(p.b)}</span>
+      <span class={`badge badge-xs h-auto min-h-4 whitespace-normal ${tone()}`}>{bindingOutcome(p.b)}</span>
     </div>
   );
 }
@@ -290,7 +290,7 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
     if (editing() === r.name) setEditing(null);
   }
 
-  // The preview: a conforming system, chosen by the reader, judged as it reads now.
+  // The preview: a conforming system, chosen by the reader, evaluated as it reads now.
   const systems = useQuery(() => ({ queryKey: SYSTEMS_KEY, queryFn: listSystems }));
   const conforming = createMemo<PickerOption[]>(() =>
     (systems.data ?? [])
@@ -313,11 +313,11 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
     <div class="flex flex-col gap-2" data-testid="standard-rules">
       <div class="flex items-baseline justify-between gap-2">
         <span class="eyebrow">Rules</span>
-        <span class="shrink-0 text-[10.5px] text-faint">{props.official ? "official rules, read-only" : "judged on every conforming system"}</span>
+        <span class="shrink-0 text-[10.5px] text-faint">{props.official ? "official rules, read-only" : "evaluated on every conforming system"}</span>
       </div>
       <p class="text-[11px] text-faint">
-        A rule judges a conforming system's slots together, reading what the members filling them report
-        (slot.display["power"]), and raises its alarm on the system, naming the slots and members it judged.
+        A rule evaluates a conforming system's slots together, reading what the members filling them report
+        (slot.display["power"]), and raises its alarm on the system, naming the slots and members it evaluated.
       </p>
 
       <ErrorLine message={err()} />
@@ -339,7 +339,7 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
                     </Show>
                   </span>
                   <SeverityBadge name={r.severity} />
-                  <Tooltip as="span" tabIndex={0} class={`badge badge-sm shrink-0 ${r.enabled ? "badge-healthy" : "badge-ghost"}`} content={r.enabled ? "It judges every conforming system" : "It judges nothing, and raises no alarm"}>
+                  <Tooltip as="span" tabIndex={0} class={`badge badge-sm shrink-0 ${r.enabled ? "badge-healthy" : "badge-ghost"}`} content={r.enabled ? "It evaluates every conforming system" : "It evaluates nothing, and raises no alarm"}>
                     {r.enabled ? "enabled" : "disabled"}
                   </Tooltip>
                   <Show when={canAuthor()}>
@@ -353,7 +353,7 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
                   </Show>
                 </div>
                 <Show when={r.compile_error}>
-                  {(e) => <div role="alert" class="alert alert-warning alert-soft py-1 text-xs"><span>Does not compile, so it judges nothing: {e()}</span></div>}
+                  {(e) => <div role="alert" class="alert alert-warning alert-soft py-1 text-xs"><span>Does not compile, so it evaluates nothing: {e()}</span></div>}
                 </Show>
                 <Show
                   when={canAuthor() && editing() === r.name}
@@ -386,7 +386,7 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
             value={system()}
             onChange={setSystem}
             aria-label="Preview against system"
-            placeholder="Judge the rules against a conforming system…"
+            placeholder="Evaluate the rules against a conforming system…"
             emptyText="No system is built to this standard."
           />
           <Show when={preview.error}><ErrorLine message={describeError(preview.error)} /></Show>

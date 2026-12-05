@@ -184,7 +184,7 @@ From the CLI: `omniglass standard slot list meeting-room`,
 
 ### What a slot expects: its declarations
 
-A slot can also declare what it **should be**, so a [standard rule](#standard-rules) can judge what its
+A slot can also declare what it **should be**, so a [standard rule](#standard-rules) can evaluate what its
 members report against it. The set is small and fixed:
 
 - **`expected_input`**, on the slot: the input a display or projector slot is expected to show, for
@@ -210,8 +210,8 @@ over the member.
 
 Some problems are true of no single box. The control processor routes `hdmi1` to the projection slot
 while the projector sits on `hdmi3`; the projector is on, on the input the room expects, and shows no
-picture. Neither device is broken on its own, so neither carries the alarm: a **standard rule** judges
-the room's slots together, and its alarm is **the system's**, naming the slots and the members it judged
+picture. Neither device is broken on its own, so neither carries the alarm: a **standard rule** evaluates
+the room's slots together, and its alarm is **the system's**, naming the slots and the members it evaluated
 ([health](/concepts/health-and-alarms/health/#a-systems-own-alarm),
 [ADR-3200](/developer/architecture/decisions/adr-3200/)). A component alarm stays what it is: one box's
 truth, a worn lamp or a due filter.
@@ -244,7 +244,7 @@ clear: slot["control-system"]["selected-source"][slot.projection.route_instance]
   key the member has not reported, or an instance it indexes that the member does not report (the output
   a route names) **does not apply**: it neither fires nor clears. An instance is named by a constant or
   by a slot's route, `[slot.projection.route_instance]`. A rule a later slot withdrawal breaks reads
-  why (`compile_error`), judges nothing, and can still be disabled or deleted.
+  why (`compile_error`), evaluates nothing, and can still be disabled or deleted.
 - **Clear means resolved.** A rule that gates on what the room's schedule moves (power, occupancy) carries
   its own clear on the fault's reading, so the alarm holds when the room empties or the projector powers
   off, and is still open at the next meeting if the picture is still missing.
@@ -267,10 +267,10 @@ expects `hdmi1`; a room cabled otherwise overrides it. Both hold fire for 15 sec
 a confidence monitor's rules raise at `average`, the rest at `high`.
 
 **Preview before you save.** `omniglass standard rule preview <standard> --system <room>` (or the
-standard's Rules panel) judges the saved rules, or a draft, against one conforming system as it reads
+standard's Rules panel) evaluates the saved rules, or a draft, against one conforming system as it reads
 now, writing nothing: what each slot's member reports and whether the rule would fire, clear or hold. A
 member you may not read is not named, nothing it reports is shown, and a binding holding one is not
-judged for you, so a draft cannot read it back.
+evaluated for you, so a draft cannot read it back.
 
 **The Rules panel.** A standard's blade lists its rules under **Rules**, each with its label, its
 severity, whether it is **enabled**, the keys it reads slot by slot and its fire criteria; a rule that

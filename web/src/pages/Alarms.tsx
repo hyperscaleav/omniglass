@@ -49,9 +49,9 @@ import { groupByRoot, rootWords } from "../lib/consequence";
 // page, cleared, or on a component the reader cannot open) is listed after
 // every root, naming the root as far as the reader may see it.
 //
-// A system's own alarm (#3200), a standard rule's judgment over its slots
+// A system's own alarm (#3200), a standard rule's evaluation over its slots
 // together, has no component: its row links the system, names the slots it is
-// about with the member judged in each (a member outside the reader's
+// about with the member evaluated in each (a member outside the reader's
 // component:read unnamed), and its Acknowledge and Snooze write to the
 // system's routes. Only an event rule's alarm links to the event rule; a
 // standard rule is named in plain text (its standard is not on the row).
@@ -67,7 +67,7 @@ const ROW_ACTIONS = { ack: true, snooze: true, troubleshoot: true, command: true
 // it is stored on the component and dedup key and quiets a flapping one.
 const CLEARED_ACTIONS = { snooze: true, troubleshoot: true };
 const actionsFor = (a: Alarm) => (a.cleared_at ? CLEARED_ACTIONS : ROW_ACTIONS);
-const STANDARD_RULE_TIP = "A standard rule raised this: a judgment over the system's slots together, kept on the system's standard";
+const STANDARD_RULE_TIP = "A standard rule raised this: a evaluation over the system's slots together, kept on the system's standard";
 // An alarm from before rule kinds were recorded is an event rule's.
 const isEventRule = (a: Alarm) => !!a.raised_by_rule && a.raised_by_rule_kind !== "standard";
 const systemOf = (a: Alarm) => (isSystemAlarm(a) && a.system ? { names: [a.system], ids: a.system_id ? [a.system_id] : [] } : { names: a.systems ?? [], ids: a.system_ids ?? [] });
@@ -135,7 +135,7 @@ export default function Alarms() {
               fallback={<A href={`/components/${a.component_id}`} class="font-data text-sm hover:underline" onClick={(e) => e.stopPropagation()}>{a.component}</A>}
             >
               <span data-testid="alarm-system-owner" class="flex items-baseline gap-1.5">
-                <Tooltip as="span" tabIndex={0} class="badge badge-ghost badge-xs" content="This alarm is the system's own: a rule judged its slots together">system</Tooltip>
+                <Tooltip as="span" tabIndex={0} class="badge badge-ghost badge-xs" content="This alarm is the system's own: a rule evaluated its slots together">system</Tooltip>
                 <Show when={a.system_id} fallback={<span class="font-data text-sm">{a.system}</span>}>
                   {(sid) => <A href={`/systems/${sid()}`} class="font-data text-sm hover:underline" onClick={(e) => e.stopPropagation()}>{a.system}</A>}
                 </Show>

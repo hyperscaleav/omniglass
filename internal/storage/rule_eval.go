@@ -1056,7 +1056,7 @@ func (p *PG) SweepEventRules(ctx context.Context, now time.Time) error {
 	if err := p.recomputeHealthDue(ctx); err != nil {
 		return err
 	}
-	// The same tick judges the systems whose standard rules a write moved
+	// The same tick evaluates the systems whose standard rules a write moved
 	// (#3207), and those whose streak's sustain has run.
 	return p.SweepStandardRules(ctx, now)
 }

@@ -14,7 +14,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/expression"
 )
 
-// A standard rule (#3205, ADR-3200) is a judgment over a standard's slots
+// A standard rule (#3205, ADR-3200) is a evaluation over a standard's slots
 // together: an event-rule-shaped fire criteria, an optional clear criteria,
 // sustains and a severity, whose environment is generated from the standard
 // itself rather than one component's sample. Its expressions read
@@ -60,10 +60,10 @@ type SlotRead struct {
 	Metric bool
 }
 
-// StandardJudge is a standard rule's criteria compiled against its
+// StandardEvaluator is a standard rule's criteria compiled against its
 // standard's generated environment: compile once per rule version, then
 // decide any number of bindings. Safe for concurrent use.
-type StandardJudge struct {
+type StandardEvaluator struct {
 	top       reflect.Type
 	slotField map[string]int    // slot name -> field index under Slot
 	keyField  map[SlotRead]int  // read -> field index within its slot record
@@ -82,7 +82,7 @@ type StandardJudge struct {
 var standardCompiles atomic.Int64
 
 // StandardCompileCount is how many standard rules have been compiled, so a
-// caller can prove it compiles once per rule version and not per judgment.
+// caller can prove it compiles once per rule version and not per evaluation.
 func StandardCompileCount() int64 { return standardCompiles.Load() }
 
 // slotUse is one place an expression reads a slot: the slot, and the field
@@ -262,12 +262,12 @@ func posError(source string, n ast.Node, format string, args ...any) *expression
 // environment its standard generates. fire is required; clear empty clears
 // on the negation of fire, !(fire). A refusal is a *CriteriaError naming the
 // field, wrapping an *expression.Error with its line and column.
-func CompileStandard(spec StandardEnvSpec, fire, clear string) (*StandardJudge, error) {
+func CompileStandard(spec StandardEnvSpec, fire, clear string) (*StandardEvaluator, error) {
 	standardCompiles.Add(1)
 	if strings.TrimSpace(fire) == "" {
 		return nil, &CriteriaError{Field: "fire_criteria", Err: &expression.Error{Phase: expression.PhaseParse, Line: 1, Column: 1, Message: "a standard rule needs a fire criteria"}}
 	}
-	j := &StandardJudge{slotField: map[string]int{}, keyField: map[SlotRead]int{}, declField: map[[2]string]int{},
+	j := &StandardEvaluator{slotField: map[string]int{}, keyField: map[SlotRead]int{}, declField: map[[2]string]int{},
 		decls: map[string][]string{}, types: map[string]string{}, indexes: map[SlotRead][]indexRef{}}
 	reads := map[SlotRead]bool{}
 	slotsRead := map[string]bool{}
@@ -331,7 +331,7 @@ func CompileStandard(spec StandardEnvSpec, fire, clear string) (*StandardJudge, 
 	}
 	if len(slotsRead) == 0 {
 		return nil, &CriteriaError{Field: "fire_criteria", Err: &expression.Error{Phase: expression.PhaseType, Line: 1, Column: 1,
-			Message: "the rule reads no slot: a standard rule judges its slots, for example slot.projection[\"signal-state\"]"}}
+			Message: "the rule reads no slot: a standard rule evaluates its slots, for example slot.projection[\"signal-state\"]"}}
 	}
 	for r := range reads {
 		j.reads = append(j.reads, r)
@@ -382,7 +382,7 @@ func goType(dataType string, instanced bool) reflect.Type {
 // envType generates the environment: a slot record per standard slot (so an
 // unknown slot reads as no field of the standard's), each carrying the
 // declarations and the keys the rule reads on it.
-func (j *StandardJudge) envType(slots []string) reflect.Type {
+func (j *StandardEvaluator) envType(slots []string) reflect.Type {
 	var slotFields []reflect.StructField
 	for i, s := range slots {
 		var fs []reflect.StructField
@@ -404,21 +404,21 @@ func (j *StandardJudge) envType(slots []string) reflect.Type {
 }
 
 // Reads are the keys the rule reads, by slot: the dispatch index's rows.
-func (j *StandardJudge) Reads() []SlotRead { return slices.Clone(j.reads) }
+func (j *StandardEvaluator) Reads() []SlotRead { return slices.Clone(j.reads) }
 
 // SlotsRead are the slots the rule reads, sorted: a rule that reads a slot
 // with no member does not apply.
-func (j *StandardJudge) SlotsRead() []string { return slices.Clone(j.slots) }
+func (j *StandardEvaluator) SlotsRead() []string { return slices.Clone(j.slots) }
 
 // Warnings are the warnings the criteria compiled with, fire's first.
-func (j *StandardJudge) Warnings() []FieldDiagnostic {
+func (j *StandardEvaluator) Warnings() []FieldDiagnostic {
 	return append(warningsOf("fire_criteria", j.fireProg), warningsOf("clear_criteria", j.clearProg)...)
 }
 
 // HasClear reports whether the rule declares its own clear criteria.
-func (j *StandardJudge) HasClear() bool { return j.clearProg != nil }
+func (j *StandardEvaluator) HasClear() bool { return j.clearProg != nil }
 
-// SlotMember is one slot's member as a judgment binds it: who it is, the
+// SlotMember is one slot's member as a evaluation binds it: who it is, the
 // declarations in force for it, and its current values of the keys the rule
 // reads: Values at the empty instance, Instances by instance.
 type SlotMember struct {
@@ -432,7 +432,7 @@ type SlotMember struct {
 // Missing names why a binding does not apply: a slot the rule reads with no
 // member, a declaration it reads left unset, or a key with no current value
 // on the member. Empty when the binding applies.
-func (j *StandardJudge) Missing(b map[string]SlotMember) string {
+func (j *StandardEvaluator) Missing(b map[string]SlotMember) string {
 	for _, s := range j.slots {
 		m, ok := b[s]
 		if !ok {
@@ -480,7 +480,7 @@ func (j *StandardJudge) Missing(b map[string]SlotMember) string {
 // criteria (absent: the negation of fire), else Hold. A binding that does
 // not apply (Missing) is Hold with applies false: it neither fires nor
 // clears. Pure.
-func (j *StandardJudge) Decide(b map[string]SlotMember) (action Action, applies bool, err error) {
+func (j *StandardEvaluator) Decide(b map[string]SlotMember) (action Action, applies bool, err error) {
 	if j.Missing(b) != "" {
 		return Hold, false, nil
 	}

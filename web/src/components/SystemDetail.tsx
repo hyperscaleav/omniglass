@@ -489,8 +489,8 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                                   </Show>
                                 }
                               >
-                                {/* A standard rule's judgment over the slots together
-                                    (#3211): the rule, then the slots and members it judged. */}
+                                {/* A standard rule's evaluation over the slots together
+                                    (#3211): the rule, then the slots and members it evaluated. */}
                                 <Show when={a.rule}>
                                   <Show when={rulesHref()} fallback={<span data-testid="why-rule" class="font-data text-xs text-base-content/80">{ruleWords(a.rule)}</span>}>
                                     {(href) => <A data-testid="why-rule" href={href()} class="font-data text-xs text-base-content/80 hover:underline">{ruleWords(a.rule)}</A>}

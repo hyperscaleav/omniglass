@@ -215,8 +215,8 @@ func TestAlarmRecomputeCostIsFlatInAlarmCount(t *testing.T) {
 // fills and L the number of distinct locations above the systems holding them.
 // Every staffed system pays an advisory lock, a slot resolution, a read of its
 // own open alarms (#3204: a standard rule's alarm moves it beside its slots)
-// and a recorded verdict (which re-takes the lock); every ancestor location
-// pays a lock, a verdict query and a record.
+// and a recorded health state (which re-takes the lock); every ancestor location
+// pays a lock, a health state query and a record.
 //
 // Whether that is reducible is deliberately NOT decided here: some of it is
 // genuinely per-owner work, and #674 puts a reduction explicitly out of scope

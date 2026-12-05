@@ -1143,7 +1143,7 @@ type Gateway interface {
 	AssignSlot(ctx context.Context, actorID, systemName, slotName, componentName string, read, action, componentRead, componentAction scope.Set) error
 	// AssignSlotWith is AssignSlot with the assignment's own declarations
 	// (#3206): the control processor output feeding the component.
-	// Standard rules (#3205): a standard's judgments over its slots.
+	// Standard rules (#3205): a standard's evaluations over its slots.
 	// AcknowledgeSystemAlarm records a human seeing a system's own alarm
 	// (#3204); the system is resolved in scope by the caller.
 	AcknowledgeSystemAlarm(ctx context.Context, actorID, systemID, alarmID string) (*Alarm, error)
@@ -1480,12 +1480,12 @@ type PG struct {
 	// changes publishes the change lane's notices on tail when the
 	// transaction that noted them commits (#2731).
 	changes *changeTracer
-	// The standard rule judge's process state (#3207): the systems this
+	// The standard rule evaluator's process state (#3207): the systems this
 	// process marked due, the keys any rule reads, who owns a system's
-	// judgment (nil: this process, soleOwner).
+	// evaluation (nil: this process, soleOwner).
 	standardDue  dueSet
 	standardKeys keySet
-	owner        JudgeOwner
+	owner        EvaluationOwner
 	// standardWatermark is how far the reconcile has read the property lane
 	// (#3207): a mark lost to a crash is caught on the next tick.
 	standardWatermark atomic.Int64

@@ -13,7 +13,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// Standard rules (#3205, ADR-3200): a standard's judgments over its slots
+// Standard rules (#3205, ADR-3200): a standard's evaluations over its slots
 // together. They are the standard's catalog data, read at standard:read and
 // authored at standard:update (the architect's default of 2026-12-05: no
 // permission of their own); a preview against a system also needs the
@@ -38,8 +38,8 @@ type standardRuleBody struct {
 	Message       string                 `json:"message,omitempty" doc:"The alarm's message; the rule's label or name when empty"`
 	Enabled       bool                   `json:"enabled"`
 	Explains      []string               `json:"explains" doc:"The rules of this standard whose alarms this rule's alarm explains on a slot and member both name: a routing mismatch explains the no-picture it causes, so the no-picture alarm is its consequence, its notifications suppressed while it is one"`
-	Reads         []standardRuleReadBody `json:"reads" doc:"The keys the rule reads on each slot, derived from its criteria: a member's sample of one of them judges the rule on its system"`
-	CompileError  string                 `json:"compile_error,omitempty" doc:"Why the rule no longer compiles against its standard as it stands (a slot withdrawn, a key retired); absent when it does. While present the rule judges nothing, and it can still be disabled or deleted"`
+	Reads         []standardRuleReadBody `json:"reads" doc:"The keys the rule reads on each slot, derived from its criteria: a member's sample of one of them evaluates the rule on its system"`
+	CompileError  string                 `json:"compile_error,omitempty" doc:"Why the rule no longer compiles against its standard as it stands (a slot withdrawn, a key retired); absent when it does. While present the rule evaluates nothing, and it can still be disabled or deleted"`
 	CreatedAt     time.Time              `json:"created_at"`
 	UpdatedAt     time.Time              `json:"updated_at"`
 }
@@ -67,7 +67,7 @@ type StandardRuleSpecBody struct {
 	ClearSustain  *int     `json:"clear_sustain_seconds,omitempty" minimum:"0" doc:"How long clear must hold before the alarm clears; 0 on create"`
 	Severity      *string  `json:"severity,omitempty" doc:"The severity level the alarm is raised at, by name (required on create)"`
 	Message       *string  `json:"message,omitempty" doc:"The alarm's message"`
-	Enabled       *bool    `json:"enabled,omitempty" doc:"Whether the rule judges; true on create. Disabling it clears its open alarms"`
+	Enabled       *bool    `json:"enabled,omitempty" doc:"Whether the rule evaluates; true on create. Disabling it clears its open alarms"`
 	Explains      []string `json:"explains,omitempty" doc:"The rules of this standard (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another rule of the standard is a 422"`
 }
 
@@ -126,7 +126,7 @@ type listStandardRulesOutput struct {
 type previewStandardRulesInput struct {
 	ID   string `path:"id" doc:"The standard, by name or uuid" example:"medium-classroom"`
 	Body struct {
-		System        string  `json:"system" doc:"The conforming system to judge against, by name or dotted address"`
+		System        string  `json:"system" doc:"The conforming system to evaluate against, by name or dotted address"`
 		Rule          string  `json:"rule,omitempty" doc:"One saved rule to preview, by name; absent previews every rule, or the draft when fire_criteria is given"`
 		FireCriteria  *string `json:"fire_criteria,omitempty" doc:"A draft rule's fire criteria, previewed unsaved"`
 		ClearCriteria *string `json:"clear_criteria,omitempty" doc:"A draft rule's clear criteria"`
@@ -135,7 +135,7 @@ type previewStandardRulesInput struct {
 
 type standardRuleSlotReadingBody struct {
 	Slot          string                       `json:"slot"`
-	Component     string                       `json:"component,omitempty" doc:"The member the binding judges, by name; absent when the slot has none, or when the caller may not read it (and then nothing it reports is shown)"`
+	Component     string                       `json:"component,omitempty" doc:"The member the binding evaluates, by name; absent when the slot has none, or when the caller may not read it (and then nothing it reports is shown)"`
 	ComponentID   string                       `json:"component_id,omitempty"`
 	ExpectedInput string                       `json:"expected_input,omitempty"`
 	RouteInstance string                       `json:"route_instance,omitempty"`
@@ -170,7 +170,7 @@ func registerStandardRuleRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		Method:      http.MethodGet,
 		Path:        "/standards/{namespace}/{id}/rules",
 		Summary:     "List a standard's rules",
-		Description: "The rules this standard declares over its slots, by name, each with the keys it reads on each slot. A rule judges every conforming system's slots together and raises its alarm on the system. An unknown standard is a 404. Gated by standard:read.",
+		Description: "The rules this standard declares over its slots, by name, each with the keys it reads on each slot. A rule evaluates every conforming system's slots together and raises its alarm on the system. An unknown standard is a 404. Gated by standard:read.",
 	}, "standard", "read"), func(ctx context.Context, in *standardPathInput) (*listStandardRulesOutput, error) {
 		rs, err := gw.ListStandardRules(ctx, in.ID)
 		if err != nil {
@@ -204,7 +204,7 @@ func registerStandardRuleRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		Path:          "/standards/{namespace}/{id}/rules",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Declare a rule on a standard",
-		Description:   "Declares a judgment over the standard's slots together, compiled at save against an environment generated from the standard: slot.<name>[\"<key>\"] reads a member's current value of a property by its exact name, slot.<name>[\"<key>\"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A slot the standard does not declare, a key the catalog does not hold, or an expression that does not compile is a 422 naming the field, line and column. Every conforming system is judged at once, and the alarm it raises is the system's. Gated by standard:update.",
+		Description:   "Declares a evaluation over the standard's slots together, compiled at save against an environment generated from the standard: slot.<name>[\"<key>\"] reads a member's current value of a property by its exact name, slot.<name>[\"<key>\"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A slot the standard does not declare, a key the catalog does not hold, or an expression that does not compile is a 422 naming the field, line and column. Every conforming system is evaluated at once, and the alarm it raises is the system's. Gated by standard:update.",
 	}, "standard", "update"), func(ctx context.Context, in *createStandardRuleInput) (*standardRuleOutput, error) {
 		r, err := gw.CreateStandardRule(ctx, actorID(ctx), in.ID, in.Body.spec(in.Body.Name))
 		if err != nil {
@@ -218,7 +218,7 @@ func registerStandardRuleRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		Method:      http.MethodPatch,
 		Path:        "/standards/{namespace}/{id}/rules/{rule}",
 		Summary:     "Revise a standard rule",
-		Description: "Changes the fields the body carries. A changed criteria, severity or sustain closes the alarms the rule raised before (reason: rule) and judges every conforming system again; disabling it closes them too. Refused as create is, naming the field, line and column. Gated by standard:update.",
+		Description: "Changes the fields the body carries. A changed criteria, severity or sustain closes the alarms the rule raised before (reason: rule) and evaluates every conforming system again; disabling it closes them too. Refused as create is, naming the field, line and column. Gated by standard:update.",
 	}, "standard", "update"), func(ctx context.Context, in *updateStandardRuleInput) (*standardRuleOutput, error) {
 		r, err := gw.UpdateStandardRule(ctx, actorID(ctx), in.ID, in.Rule, in.Body.spec(in.Body.Name))
 		if err != nil {
@@ -246,7 +246,7 @@ func registerStandardRuleRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		Method:      http.MethodPost,
 		Path:        "/standards/{namespace}/{id}/rules:preview",
 		Summary:     "Preview a standard's rules against a system",
-		Description: "Judges the standard's rules (one by name, or an unsaved draft) against a conforming system as it reads now, writing nothing: for each binding (one per member of a multi-member slot), what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. The system must be in the caller's system:read (else a 404) and conform to the standard (else a 422); a member outside component:read is not named, nor anything it reports, and a binding holding one is not judged for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. A draft that does not compile is a 422 naming the field, line and column. Gated by standard:read.",
+		Description: "Evaluates the standard's rules (one by name, or an unsaved draft) against a conforming system as it reads now, writing nothing: for each binding (one per member of a multi-member slot), what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. The system must be in the caller's system:read (else a 404) and conform to the standard (else a 422); a member outside component:read is not named, nor anything it reports, and a binding holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. A draft that does not compile is a 422 naming the field, line and column. Gated by standard:read.",
 	}, "standard", "read"), func(ctx context.Context, in *previewStandardRulesInput) (*previewStandardRulesOutput, error) {
 		var draft *storage.StandardRuleSpec
 		if in.Body.FireCriteria != nil {

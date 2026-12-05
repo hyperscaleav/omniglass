@@ -8869,7 +8869,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "create <id>",
 						Short:   "Declare a rule on a standard",
-						Long:    "Declares a judgment over the standard's slots together, compiled at save against an environment generated from the standard: slot.<name>[\"<key>\"] reads a member's current value of a property by its exact name, slot.<name>[\"<key>\"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A slot the standard does not declare, a key the catalog does not hold, or an expression that does not compile is a 422 naming the field, line and column. Every conforming system is judged at once, and the alarm it raises is the system's. Gated by standard:update.",
+						Long:    "Declares a evaluation over the standard's slots together, compiled at save against an environment generated from the standard: slot.<name>[\"<key>\"] reads a member's current value of a property by its exact name, slot.<name>[\"<key>\"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A slot the standard does not declare, a key the catalog does not hold, or an expression that does not compile is a 422 naming the field, line and column. Every conforming system is evaluated at once, and the alarm it raises is the system's. Gated by standard:update.",
 						Example: "  omniglass standard rule create medium-classroom --name name",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -8918,7 +8918,7 @@ func generatedCommands() []*cobra.Command {
 					cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "When a firing rule clears; empty clears on the negation of fire")
 					cmd.Flags().IntVar(&fClearSustainSeconds, "clear-sustain-seconds", 0, "How long clear must hold before the alarm clears; 0 on create")
 					cmd.Flags().StringVar(&fDescription, "description", "", "What the rule says about a room, in a sentence")
-					cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether the rule judges; true on create. Disabling it clears its open alarms")
+					cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether the rule evaluates; true on create. Disabling it clears its open alarms")
 					cmd.Flags().StringVar(&fExplains, "explains", "", "The rules of this standard (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another rule of the standard is a 422")
 					cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "When the rule fires (required on create): an expression over the standard's slots. A slot or key the standard and the catalog do not hold is refused, naming the line and column")
 					cmd.Flags().IntVar(&fFireSustainSeconds, "fire-sustain-seconds", 0, "How long fire must hold before the alarm raises; 0 on create")
@@ -8978,7 +8978,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "list <id>",
 						Short:   "List a standard's rules",
-						Long:    "The rules this standard declares over its slots, by name, each with the keys it reads on each slot. A rule judges every conforming system's slots together and raises its alarm on the system. An unknown standard is a 404. Gated by standard:read.",
+						Long:    "The rules this standard declares over its slots, by name, each with the keys it reads on each slot. A rule evaluates every conforming system's slots together and raises its alarm on the system. An unknown standard is a 404. Gated by standard:read.",
 						Example: "  omniglass standard rule list meeting-room",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -9003,7 +9003,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "preview <id>",
 						Short:   "Preview a standard's rules against a system",
-						Long:    "Judges the standard's rules (one by name, or an unsaved draft) against a conforming system as it reads now, writing nothing: for each binding (one per member of a multi-member slot), what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. The system must be in the caller's system:read (else a 404) and conform to the standard (else a 422); a member outside component:read is not named, nor anything it reports, and a binding holding one is not judged for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. A draft that does not compile is a 422 naming the field, line and column. Gated by standard:read.",
+						Long:    "Evaluates the standard's rules (one by name, or an unsaved draft) against a conforming system as it reads now, writing nothing: for each binding (one per member of a multi-member slot), what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. The system must be in the caller's system:read (else a 404) and conform to the standard (else a 422); a member outside component:read is not named, nor anything it reports, and a binding holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. A draft that does not compile is a 422 naming the field, line and column. Gated by standard:read.",
 						Example: "  omniglass standard rule preview medium-classroom --system system",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -9031,7 +9031,7 @@ func generatedCommands() []*cobra.Command {
 					cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "A draft rule's clear criteria")
 					cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "A draft rule's fire criteria, previewed unsaved")
 					cmd.Flags().StringVar(&fRule, "rule", "", "One saved rule to preview, by name; absent previews every rule, or the draft when fire_criteria is given")
-					cmd.Flags().StringVar(&fSystem, "system", "", "The conforming system to judge against, by name or dotted address")
+					cmd.Flags().StringVar(&fSystem, "system", "", "The conforming system to evaluate against, by name or dotted address")
 					_ = cmd.MarkFlagRequired("system")
 					return cmd
 				}()
@@ -9053,7 +9053,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "update <id> <rule>",
 						Short:   "Revise a standard rule",
-						Long:    "Changes the fields the body carries. A changed criteria, severity or sustain closes the alarms the rule raised before (reason: rule) and judges every conforming system again; disabling it closes them too. Refused as create is, naming the field, line and column. Gated by standard:update.",
+						Long:    "Changes the fields the body carries. A changed criteria, severity or sustain closes the alarms the rule raised before (reason: rule) and evaluates every conforming system again; disabling it closes them too. Refused as create is, naming the field, line and column. Gated by standard:update.",
 						Example: "  omniglass standard rule update medium-classroom <rule>",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -9102,7 +9102,7 @@ func generatedCommands() []*cobra.Command {
 					cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "When a firing rule clears; empty clears on the negation of fire")
 					cmd.Flags().IntVar(&fClearSustainSeconds, "clear-sustain-seconds", 0, "How long clear must hold before the alarm clears; 0 on create")
 					cmd.Flags().StringVar(&fDescription, "description", "", "What the rule says about a room, in a sentence")
-					cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether the rule judges; true on create. Disabling it clears its open alarms")
+					cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether the rule evaluates; true on create. Disabling it clears its open alarms")
 					cmd.Flags().StringVar(&fExplains, "explains", "", "The rules of this standard (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another rule of the standard is a 422")
 					cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "When the rule fires (required on create): an expression over the standard's slots. A slot or key the standard and the catalog do not hold is refused, naming the line and column")
 					cmd.Flags().IntVar(&fFireSustainSeconds, "fire-sustain-seconds", 0, "How long fire must hold before the alarm raises; 0 on create")
@@ -10396,7 +10396,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "override <name> <slot>",
 						Short:   "Override a slot's expected input in a system",
-						Long:    "Sets what this system expects the slot to show, over the declaration's expected_input (the standard's, or the system's own): a room whose projector is cabled to hdmi3 while its standard expects hdmi1. The override survives a change of the declaration's default, and the system's standard rules judge by it. A null or absent expected_input withdraws the override. Gated by system:update; read and update scopes drive the 404 versus 403 split, and an unknown slot is a 404.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Long:    "Sets what this system expects the slot to show, over the declaration's expected_input (the standard's, or the system's own): a room whose projector is cabled to hdmi3 while its standard expects hdmi1. The override survives a change of the declaration's default, and the system's standard rules evaluate by it. A null or absent expected_input withdraws the override. Gated by system:update; read and update scopes drive the 404 versus 403 split, and an unknown slot is a 404.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
 						Example: "  omniglass system slot override <name> <slot>",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {

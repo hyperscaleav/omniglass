@@ -560,7 +560,7 @@ components:
         id:
           type: string
         instance:
-          description: "What a rule's alarm is about within its component: the instance of the sample its rule judged, such as the endpoint a reachability alarm names. Two alarms of one rule on one component differ only here. Absent for a hand-raised alarm and for a rule that judges one series per component"
+          description: "What a rule's alarm is about within its component: the instance of the sample its rule evaluated, such as the endpoint a reachability alarm names. Two alarms of one rule on one component differ only here. Absent for a hand-raised alarm and for a rule that evaluates one series per component"
           type: string
         instance_missing_since:
           description: "Since when the instance a rule's open alarm is about, a table row, has been missing from every complete read of its table: the alarm is held, never resolved by the absence, and clears when the instance ends (expired, ended by an operator, or its table or endpoint gone), with that reason on its timeline. Absent while the row is live, and on a cleared or hand-raised alarm"
@@ -578,7 +578,7 @@ components:
         message:
           type: string
         owner_kind:
-          description: "What the alarm is on: a component, or a system for a standard rule's judgment over its slots together (#3200)"
+          description: "What the alarm is on: a component, or a system for a standard rule's evaluation over its slots together (#3200)"
           enum:
             - component
             - system
@@ -609,7 +609,7 @@ components:
           description: The severity level the alarm was raised at, by name (see /severity-levels)
           type: string
         slots:
-          description: The slots a system's alarm is about, each with the member it judged; a member outside the caller's component:read is left unnamed, its slot still named. Absent for a component's alarm
+          description: The slots a system's alarm is about, each with the member it evaluated; a member outside the caller's component:read is left unnamed, its slot still named. Absent for a component's alarm
           items:
             $ref: "#/components/schemas/AlarmSlotBody"
           type:
@@ -699,7 +699,7 @@ components:
       additionalProperties: false
       properties:
         component:
-          description: The member in it the rule judged, by name; absent when the caller may not read it
+          description: The member in it the rule evaluated, by name; absent when the caller may not read it
           type: string
         component_id:
           description: That member's uuid
@@ -4188,7 +4188,7 @@ components:
           description: What the rule says about a room, in a sentence
           type: string
         enabled:
-          description: Whether the rule judges; true on create. Disabling it clears its open alarms
+          description: Whether the rule evaluates; true on create. Disabling it clears its open alarms
           type: boolean
         explains:
           description: The rules of this standard (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another rule of the standard is a 422
@@ -6084,7 +6084,7 @@ components:
           readOnly: true
           type: string
         alarms:
-          description: "A system's own open alarms (#3200): a standard rule's judgments over its slots together, each naming its slots and, within the caller's component:read, the members it judged. They move the health beside the slots, by their level's health effect. Absent for a location and a component"
+          description: "A system's own open alarms (#3200): a standard rule's evaluations over its slots together, each naming its slots and, within the caller's component:read, the members it evaluated. They move the health beside the slots, by their level's health effect. Absent for a location and a component"
           items:
             $ref: "#/components/schemas/AlarmBody"
           type:
@@ -9285,7 +9285,7 @@ components:
           description: The rendered subject
           type: string
         system:
-          description: The system a system's alarm is on, by name (a standard rule's judgment over its slots); absent for a component's alarm
+          description: The system a system's alarm is on, by name (a standard rule's evaluation over its slots); absent for a component's alarm
           type: string
         system_id:
           description: That system's uuid
@@ -10947,7 +10947,7 @@ components:
           description: One saved rule to preview, by name; absent previews every rule, or the draft when fire_criteria is given
           type: string
         system:
-          description: The conforming system to judge against, by name or dotted address
+          description: The conforming system to evaluate against, by name or dotted address
           type: string
       required:
         - system
@@ -14458,7 +14458,7 @@ components:
           format: int64
           type: integer
         compile_error:
-          description: Why the rule no longer compiles against its standard as it stands (a slot withdrawn, a key retired); absent when it does. While present the rule judges nothing, and it can still be disabled or deleted
+          description: Why the rule no longer compiles against its standard as it stands (a slot withdrawn, a key retired); absent when it does. While present the rule evaluates nothing, and it can still be disabled or deleted
           type: string
         created_at:
           format: date-time
@@ -14490,7 +14490,7 @@ components:
           description: The rule's name within its standard
           type: string
         reads:
-          description: "The keys the rule reads on each slot, derived from its criteria: a member's sample of one of them judges the rule on its system"
+          description: "The keys the rule reads on each slot, derived from its criteria: a member's sample of one of them evaluates the rule on its system"
           items:
             $ref: "#/components/schemas/StandardRuleReadBody"
           type:
@@ -14554,7 +14554,7 @@ components:
       additionalProperties: false
       properties:
         component:
-          description: The member the binding judges, by name; absent when the slot has none, or when the caller may not read it (and then nothing it reports is shown)
+          description: The member the binding evaluates, by name; absent when the slot has none, or when the caller may not read it (and then nothing it reports is shown)
           type: string
         component_id:
           type: string
@@ -16674,7 +16674,7 @@ components:
           description: What the rule says about a room, in a sentence
           type: string
         enabled:
-          description: Whether the rule judges; true on create. Disabling it clears its open alarms
+          description: Whether the rule evaluates; true on create. Disabling it clears its open alarms
           type: boolean
         explains:
           description: The rules of this standard (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another rule of the standard is a 422
@@ -27051,7 +27051,7 @@ paths:
       x-omniglass-permission: standard:update
   /standards/{namespace}/{id}/rules:
     get:
-      description: The rules this standard declares over its slots, by name, each with the keys it reads on each slot. A rule judges every conforming system's slots together and raises its alarm on the system. An unknown standard is a 404. Gated by standard:read.
+      description: The rules this standard declares over its slots, by name, each with the keys it reads on each slot. A rule evaluates every conforming system's slots together and raises its alarm on the system. An unknown standard is a 404. Gated by standard:read.
       operationId: list-standard-rules
       parameters:
         - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
@@ -27086,7 +27086,7 @@ paths:
       summary: List a standard's rules
       x-omniglass-permission: standard:read
     post:
-      description: "Declares a judgment over the standard's slots together, compiled at save against an environment generated from the standard: slot.<name>[\"<key>\"] reads a member's current value of a property by its exact name, slot.<name>[\"<key>\"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A slot the standard does not declare, a key the catalog does not hold, or an expression that does not compile is a 422 naming the field, line and column. Every conforming system is judged at once, and the alarm it raises is the system's. Gated by standard:update."
+      description: "Declares a evaluation over the standard's slots together, compiled at save against an environment generated from the standard: slot.<name>[\"<key>\"] reads a member's current value of a property by its exact name, slot.<name>[\"<key>\"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A slot the standard does not declare, a key the catalog does not hold, or an expression that does not compile is a 422 naming the field, line and column. Every conforming system is evaluated at once, and the alarm it raises is the system's. Gated by standard:update."
       operationId: create-standard-rule
       parameters:
         - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
@@ -27209,7 +27209,7 @@ paths:
       summary: Read a standard rule
       x-omniglass-permission: standard:read
     patch:
-      description: "Changes the fields the body carries. A changed criteria, severity or sustain closes the alarms the rule raised before (reason: rule) and judges every conforming system again; disabling it closes them too. Refused as create is, naming the field, line and column. Gated by standard:update."
+      description: "Changes the fields the body carries. A changed criteria, severity or sustain closes the alarms the rule raised before (reason: rule) and evaluates every conforming system again; disabling it closes them too. Refused as create is, naming the field, line and column. Gated by standard:update."
       operationId: update-standard-rule
       parameters:
         - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
@@ -27258,7 +27258,7 @@ paths:
       x-omniglass-permission: standard:update
   /standards/{namespace}/{id}/rules:preview:
     post:
-      description: "Judges the standard's rules (one by name, or an unsaved draft) against a conforming system as it reads now, writing nothing: for each binding (one per member of a multi-member slot), what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. The system must be in the caller's system:read (else a 404) and conform to the standard (else a 422); a member outside component:read is not named, nor anything it reports, and a binding holding one is not judged for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. A draft that does not compile is a 422 naming the field, line and column. Gated by standard:read."
+      description: "Evaluates the standard's rules (one by name, or an unsaved draft) against a conforming system as it reads now, writing nothing: for each binding (one per member of a multi-member slot), what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. The system must be in the caller's system:read (else a 404) and conform to the standard (else a 422); a member outside component:read is not named, nor anything it reports, and a binding holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. A draft that does not compile is a 422 naming the field, line and column. Gated by standard:read."
       operationId: preview-standard-rules
       parameters:
         - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
@@ -28748,7 +28748,7 @@ paths:
       x-omniglass-permission: system:update
   /systems/{name}/slots/{slot}:override:
     post:
-      description: "Sets what this system expects the slot to show, over the declaration's expected_input (the standard's, or the system's own): a room whose projector is cabled to hdmi3 while its standard expects hdmi1. The override survives a change of the declaration's default, and the system's standard rules judge by it. A null or absent expected_input withdraws the override. Gated by system:update; read and update scopes drive the 404 versus 403 split, and an unknown slot is a 404."
+      description: "Sets what this system expects the slot to show, over the declaration's expected_input (the standard's, or the system's own): a room whose projector is cabled to hdmi3 while its standard expects hdmi1. The override survives a change of the declaration's default, and the system's standard rules evaluate by it. A null or absent expected_input withdraws the override. Gated by system:update; read and update scopes drive the 404 versus 403 split, and an unknown slot is a 404."
       operationId: override-system-slot
       parameters:
         - description: The system's name, or a dotted address (e.g. boi.17c.$sys.av)

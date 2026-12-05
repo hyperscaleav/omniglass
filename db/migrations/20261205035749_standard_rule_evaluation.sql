@@ -1,10 +1,10 @@
 -- migrate:up
 
--- #3207 (epic #3200, ADR-3200): a standard rule is judged on a member's
+-- #3207 (epic #3200, ADR-3200): a standard rule is evaluated on a member's
 -- sample of a key it reads and on a membership change, never by a fleet
 -- sweep. The write that could move a system's rules marks the system due
 -- here (one row per system, so however many samples land between two sweep
--- ticks the system is judged once); the rule sweep judges each marked system
+-- ticks the system is evaluated once); the rule sweep evaluates each marked system
 -- in a transaction of its own.
 CREATE TABLE IF NOT EXISTS public.standard_rule_due (
     system_id uuid NOT NULL PRIMARY KEY REFERENCES public.system(id) ON DELETE CASCADE,

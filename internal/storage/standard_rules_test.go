@@ -96,7 +96,7 @@ func TestAStandardDeclaresRulesOverItsSlots(t *testing.T) {
 	}
 }
 
-// A preview judges a rule against a conforming system as it reads now,
+// A preview evaluates a rule against a conforming system as it reads now,
 // writing nothing, naming a member only within the reader's component read.
 func TestAStandardRuleIsPreviewedAgainstASystem(t *testing.T) {
 	t.Parallel()
@@ -126,7 +126,7 @@ func TestAStandardRuleIsPreviewedAgainstASystem(t *testing.T) {
 		t.Fatalf("a preview outside system read = %v, want not found", err)
 	}
 	// Nothing was raised.
-	if rep := f.verdict(t, f.all); len(rep.Alarms) != 0 {
+	if rep := f.healthReport(t, f.all); len(rep.Alarms) != 0 {
 		t.Fatalf("a preview raised %+v", rep.Alarms)
 	}
 }

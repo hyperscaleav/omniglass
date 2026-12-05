@@ -14,10 +14,10 @@ import (
 )
 
 // A preview is no oracle (#3205): a caller who may author a standard's rules
-// and read the room, but not a member of it, gets no verdict for a binding
+// and read the room, but not a member of it, gets no outcome for a binding
 // that member is in, nor anything it reports. Otherwise a draft criteria over
 // the member's keys would read its hidden values back as fire or clear. An
-// in-scope caller gets the real verdict.
+// in-scope caller gets the real outcome.
 func TestAPreviewIsNoOracleForAMemberOutsideComponentRead(t *testing.T) {
 	t.Parallel()
 	f := newStaffingFixture(t)
@@ -82,11 +82,11 @@ func TestAPreviewIsNoOracleForAMemberOutsideComponentRead(t *testing.T) {
 		return p
 	}
 	if b := ask(f.owner).Rules[0].Bindings[0]; !b.Applies || b.Would != "fire" {
-		t.Fatalf("the owner's preview = %+v, want the real verdict, fire", b)
+		t.Fatalf("the owner's preview = %+v, want the real outcome, fire", b)
 	}
 	b := ask(author).Rules[0].Bindings[0]
 	if b.Applies || b.Would != "hold" || b.Error != "" || b.Slots[0].Component != "" || b.Slots[0].Values != nil {
-		t.Fatalf("a caller without the member's read = %+v, want no verdict and nothing the member reports", b)
+		t.Fatalf("a caller without the member's read = %+v, want no outcome and nothing the member reports", b)
 	}
 	// Its reason is the same whatever the member reports, so it says nothing.
 	if b.Missing != "a member of this binding is outside your component read" {

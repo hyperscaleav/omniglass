@@ -12,7 +12,7 @@ import { uuidFor } from "../lib/testids";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { pickInPicker } from "./ui/Picker.testkit";
 
-// A standard's rules (#3211): its judgments over its slots together, listed on
+// A standard's rules (#3211): its evaluations over its slots together, listed on
 // the standard's blade, previewed against a conforming system, and authored by
 // a standard:update holder while the blade is in edit mode. The cache is
 // seeded; the writes and the preview are faked at fetch.

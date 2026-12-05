@@ -691,10 +691,10 @@ func TestSweepTimesOutAFireAndForgetCommandPastItsDeliveryWindow(t *testing.T) {
 }
 
 // A reply recorded as an observation of a key a standard rule reads marks
-// the member's system for judging, as a polled or pushed sample of it does
+// the member's system for evaluating, as a polled or pushed sample of it does
 // (#3200 review, finding 2). The reconcile's watermark cannot be relied on to
 // catch it: a property row's id is not in commit order.
-func TestAReplyObservationMarksItsSystemForJudging(t *testing.T) {
+func TestAReplyObservationMarksItsSystemForEvaluation(t *testing.T) {
 	// Serial: the mark counter is the process's, so a parallel test's marks would count.
 	r := newSettleRig(t, valueReply)
 	all := scope.Set{All: true}

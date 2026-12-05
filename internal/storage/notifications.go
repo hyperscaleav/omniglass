@@ -197,7 +197,7 @@ func (p *PG) queueNotificationsTx(ctx context.Context, tx pgx.Tx, componentID, a
 }
 
 // queueSystemNotificationsTx is queueNotificationsTx for a system's own alarm
-// (#3204): the same rules judged over the same facts, each person kept only
+// (#3204): the same rules evaluated over the same facts, each person kept only
 // when their system read admits the system.
 func (p *PG) queueSystemNotificationsTx(ctx context.Context, tx pgx.Tx, systemID, alarmID, transition string) error {
 	return p.queueOwnerNotificationsTx(ctx, tx, alarmOwner{kind: "system", id: systemID}, alarmID, transition)

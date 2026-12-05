@@ -32,7 +32,7 @@ func TestSystemValueWithAlarms(t *testing.T) {
 	}
 }
 
-// A system alarm at the verdict's level pulls the system there for its own
+// A system alarm at the health state's level pulls the system there for its own
 // reason unless it is itself a consequence: a routing root's no-picture alarm
 // is impacted, naming its root.
 func TestSystemCauseWithAlarms(t *testing.T) {

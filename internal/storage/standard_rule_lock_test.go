@@ -9,18 +9,18 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// A judgment that raises one rule's alarm and then clears another's takes the
+// A evaluation that raises one rule's alarm and then clears another's takes the
 // system's health lock before that second alarm row. An edit that clears the
 // same alarm (disabling its rule, unassigning its member) must not hold that
 // row while it waits for the health lock, or the two deadlock and one of them
-// is lost: the operator's edit fails, or the judgment, whose due mark is
+// is lost: the operator's edit fails, or the evaluation, whose due mark is
 // already spent, never lands (#3200 review, blocking finding 1).
 //
 // The race is made deterministic by holding the system's health lock from a
-// third transaction: the judgment blocks there after its first raise, the
+// third transaction: the evaluation blocks there after its first raise, the
 // edit starts and blocks wherever it blocks, then the lock is let go. Both
-// must finish, and the judgment's raise must stand.
-func TestJudgingAndAnEditThatClearsItsAlarmsNeverDeadlock(t *testing.T) {
+// must finish, and the evaluation's raise must stand.
+func TestEvaluatingAndAnEditThatClearsItsAlarmsNeverDeadlock(t *testing.T) {
 	t.Parallel()
 	edits := map[string]func(f *sysAlarmFixture) error{
 		"disable the rule": func(f *sysAlarmFixture) error {
@@ -39,8 +39,8 @@ func TestJudgingAndAnEditThatClearsItsAlarmsNeverDeadlock(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newRuleFixture(t)
-			// a-raise is judged first (by name) and raises; b-held is open and
-			// the same judgment clears it.
+			// a-raise is evaluated first (by name) and raises; b-held is open and
+			// the same evaluation clears it.
 			f.rule(t, "a-raise", `slot.projection["signal-state"] == "absent"`, `slot.projection["signal-state"] == "present"`)
 			f.rule(t, "b-held", `slot.projection["signal-state"] == "present"`, `slot.projection["signal-state"] == "absent"`)
 			f.report(t, f.projectorN, "signal-state", "present")
@@ -89,16 +89,16 @@ func TestJudgingAndAnEditThatClearsItsAlarmsNeverDeadlock(t *testing.T) {
 				}
 			}
 
-			judged := make(chan error, 1)
-			go func() { judged <- f.gw.SweepStandardRules(f.ctx, time.Now()) }()
-			waitFor(1, "the judgment")
+			evaluated := make(chan error, 1)
+			go func() { evaluated <- f.gw.SweepStandardRules(f.ctx, time.Now()) }()
+			waitFor(1, "the evaluation")
 			edited := make(chan error, 1)
 			go func() { edited <- edit(f) }()
 			waitFor(2, "the edit")
 			if err := blocker.Rollback(f.ctx); err != nil {
 				t.Fatal(err)
 			}
-			for what, ch := range map[string]chan error{"the judgment": judged, "the edit": edited} {
+			for what, ch := range map[string]chan error{"the evaluation": evaluated, "the edit": edited} {
 				select {
 				case err := <-ch:
 					if err != nil {
@@ -108,7 +108,7 @@ func TestJudgingAndAnEditThatClearsItsAlarmsNeverDeadlock(t *testing.T) {
 					t.Fatalf("%s never finished", what)
 				}
 			}
-			// The sweep logs a lost judgment rather than failing, so its raise
+			// The sweep logs a lost evaluation rather than failing, so its raise
 			// is the proof it landed: a-raise's alarm was raised by it, and
 			// only the unassign may have cleared it since (as replaced).
 			var raised int
@@ -117,7 +117,7 @@ func TestJudgingAndAnEditThatClearsItsAlarmsNeverDeadlock(t *testing.T) {
 				t.Fatal(err)
 			}
 			if raised != 1 {
-				t.Fatalf("a-raise raised %d alarms, want 1: the judgment was lost", raised)
+				t.Fatalf("a-raise raised %d alarms, want 1: the evaluation was lost", raised)
 			}
 		})
 	}

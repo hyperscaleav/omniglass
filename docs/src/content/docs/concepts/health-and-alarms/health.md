@@ -28,7 +28,7 @@ an alarm on a component
           -> the system takes the worst contribution, and the worst of its own alarms
             -> a location takes the worst of the systems and locations under it
 
-an alarm on a system (a standard rule's judgment over its slots together)
+an alarm on a system (a standard rule's evaluation over its slots together)
   -> the system's health moves directly by the effect its severity level declares
 ```
 
@@ -54,8 +54,8 @@ A component that fills no slot still records its own health, and moves nothing a
 Some faults are true of no single box: the control processor routes `hdmi1` to the projection slot
 while the projector sits on `hdmi3`, or the projector is on, on the input the room's standard
 expects, and shows no picture. A [standard rule](/admin-guide/catalog/standards/#standard-rules)
-judges the system's slots together and raises such a fault **on the system**, naming the slots and
-the members it judged in them. A system alarm moves the system's health **directly**, by its
+evaluates the system's slots together and raises such a fault **on the system**, naming the slots and
+the members it evaluated in them. A system alarm moves the system's health **directly**, by its
 severity level's `health_effect`, beside its slots: the system takes the worst of its slot
 contributions and its own open alarms. An `outage` system alarm takes a fully staffed system to
 `outage`; clearing it returns the system to the worst of its slots. Its recorded cause is `own`,

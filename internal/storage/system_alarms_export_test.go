@@ -40,9 +40,9 @@ func (p *PG) ExportClearSystemAlarm(ctx context.Context, systemID, alarmID, reas
 // rule marks, as a crash between a commit and the mark would.
 func (p *PG) ExportDropStandardMarks(drop bool) { p.dropStandardMarks.Store(drop) }
 
-// ExportJudgeSystem judges one system's standard rules now.
-func (p *PG) ExportJudgeSystem(ctx context.Context, systemID string) error {
-	return p.judgeSystemRules(ctx, systemID, time.Now())
+// ExportEvaluateSystem evaluates one system's standard rules now.
+func (p *PG) ExportEvaluateSystem(ctx context.Context, systemID string) error {
+	return p.evaluateSystemRules(ctx, systemID, time.Now())
 }
 
 // ExportSystemIDByName resolves a system's id.

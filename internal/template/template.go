@@ -89,7 +89,7 @@ type Standard struct {
 	// same {aspect, positions} value a standard's map column holds.
 	Map *Map `yaml:"map,omitempty" json:"map,omitempty"`
 	// Rules are the standard rules the standard is created with (#3210),
-	// judgments over its slots together that raise on the system.
+	// evaluations over its slots together that raise on the system.
 	Rules []Rule `yaml:"rules,omitempty" json:"rules,omitempty"`
 }
 

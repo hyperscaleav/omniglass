@@ -34,9 +34,9 @@ beginning `rule:` is reserved for rules and refused (a 422).
 
 **An alarm is owned by a component or by a system.** A component's alarm states something true of
 one box (a lamp worn, a filter due, unreachable). A system's alarm is a
-[standard rule](/admin-guide/catalog/standards/#standard-rules)'s judgment over the system's slots
+[standard rule](/admin-guide/catalog/standards/#standard-rules)'s evaluation over the system's slots
 together (a routing mismatch, no picture on the input the room expects): `owner_kind` is `system`,
-its identity is `(system, dedup_key)`, and it names the slots it is about with the member it judged
+its identity is `(system, dedup_key)`, and it names the slots it is about with the member it evaluated
 in each. It is read by whoever reads its system (`system:read`, on the system's alarm list, its
 health report and the fleet queue), each member named only where the reader's `component:read`
 admits it, so a reader with the room but not the projector sees the slot `projection`, never the
@@ -794,6 +794,6 @@ with the targets it sends to and its opt-outs, and the `notification` delivery r
 
 ## Limits today
 
-- **No event rules over a system's samples, or expression selector.** A system's alarm is raised by a standard rule over its members' readings; an event rule cannot judge a system-owned sample (a system calc output), and a rule's scope is a type-and-id selector with no expression. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002) and [#1023](https://github.com/hyperscaleav/omniglass/issues/1023).
+- **No event rules over a system's samples, or expression selector.** A system's alarm is raised by a standard rule over its members' readings; an event rule cannot evaluate a system-owned sample (a system calc output), and a rule's scope is a type-and-id selector with no expression. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002) and [#1023](https://github.com/hyperscaleav/omniglass/issues/1023).
 - **No flows or lineage guard.** An action rule runs one `notify` step. There are no multi-step flows (notify, wait, re-check, escalate), no action runs a command, and there is no lineage guard that would suppress an action whose own command caused the event it reacts to. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344).
 - **No action-level grouping.** Each alarm dispatches its own notification: alarms that share an owner, a tag or a correlation are not coalesced into one ticket (a consequence of an upstream outage is suppressed, not merged), and notifications are not rolled up by location. Tracked in [#1345](https://github.com/hyperscaleav/omniglass/issues/1345).

@@ -339,7 +339,7 @@ describe("Alarms page, a storm", () => {
   });
 });
 
-// A standard rule's judgment over a system's slots together (#3200): the alarm
+// A standard rule's evaluation over a system's slots together (#3200): the alarm
 // is the system's, with no component, so its row links the system, names its
 // slots and members, and its actions go to the system's routes.
 describe("Alarms page, a system's alarm", () => {

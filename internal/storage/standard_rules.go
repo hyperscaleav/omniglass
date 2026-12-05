@@ -15,10 +15,10 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/scope"
 )
 
-// A standard rule (#3205, ADR-3200) judges a standard's slots together. It is
+// A standard rule (#3205, ADR-3200) evaluates a standard's slots together. It is
 // catalog reference data on the standard (authored under standard:update),
 // compiled against an environment generated from the standard's slots and
-// the catalog's properties, and judged on each conforming system: the alarm
+// the catalog's properties, and evaluated on each conforming system: the alarm
 // it raises is the system's (#3204).
 
 // StandardRule is one rule a standard declares over its slots.
@@ -44,7 +44,7 @@ type StandardRule struct {
 	Reads []rules.SlotRead
 	// CompileError is why the rule no longer compiles against its standard
 	// as it stands (a slot withdrawn, a key retired), "" when it does. While
-	// set the rule judges nothing; it can still be disabled or deleted.
+	// set the rule evaluates nothing; it can still be disabled or deleted.
 	CompileError string
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
@@ -140,7 +140,7 @@ func standardEnvSpec(ctx context.Context, q querier, standardID string) (rules.S
 }
 
 // compileStandardRule compiles a rule's criteria against its standard.
-func compileStandardRule(ctx context.Context, q querier, standardID, fire, clear string) (*rules.StandardJudge, error) {
+func compileStandardRule(ctx context.Context, q querier, standardID, fire, clear string) (*rules.StandardEvaluator, error) {
 	spec, err := standardEnvSpec(ctx, q, standardID)
 	if err != nil {
 		return nil, err
@@ -232,7 +232,7 @@ func getStandardRule(ctx context.Context, q querier, standardID, name string, fo
 // CreateStandardRule declares a rule on a standard, compiled against it at
 // save: a criteria that does not compile is ErrStandardRuleInvalid wrapping
 // the *rules.CriteriaError that names the field, line and column. Audited;
-// every conforming system's rules are due to be judged.
+// every conforming system's rules are due to be evaluated.
 func (p *PG) CreateStandardRule(ctx context.Context, actorID, stdRef string, spec StandardRuleSpec) (*StandardRule, error) {
 	if err := ValidateName("standard_rule", spec.Name); err != nil {
 		return nil, err
@@ -280,7 +280,7 @@ func (p *PG) CreateStandardRule(ctx context.Context, actorID, stdRef string, spe
 
 // UpdateStandardRule revises a rule in place: the fields the spec sets.
 // Disabling it clears its open alarms (reason rule); a changed criteria is
-// judged again on every conforming system.
+// evaluated again on every conforming system.
 func (p *PG) UpdateStandardRule(ctx context.Context, actorID, stdRef, name string, spec StandardRuleSpec) (*StandardRule, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
@@ -291,7 +291,7 @@ func (p *PG) UpdateStandardRule(ctx context.Context, actorID, stdRef, name strin
 	if err != nil {
 		return nil, err
 	}
-	// No judgment of this standard's systems is in flight past here, so
+	// No evaluation of this standard's systems is in flight past here, so
 	// clearing the rule's alarms cannot deadlock with one (see
 	// standardRulesLockKey).
 	if err := lockAdvisory(ctx, tx, standardRulesLockKey(stdID)); err != nil {
@@ -323,7 +323,7 @@ func (p *PG) UpdateStandardRule(ctx context.Context, actorID, stdRef, name strin
 		return nil, err
 	}
 	// A rule whose criteria, severity or sustains changed no longer stands
-	// behind the alarms it raised before: they close, and the rule judges
+	// behind the alarms it raised before: they close, and the rule evaluates
 	// again (a still-failing system raises at once under the new rule).
 	if !out.Enabled || criteriaMoved(before, out) {
 		if err := p.clearStandardRuleAlarms(ctx, tx, actorID, out.ID, "the rule was "+map[bool]string{true: "changed", false: "disabled"}[out.Enabled]); err != nil {
@@ -343,7 +343,7 @@ func (p *PG) UpdateStandardRule(ctx context.Context, actorID, stdRef, name strin
 	return out, nil
 }
 
-// criteriaMoved reports whether a rule's judgment changed.
+// criteriaMoved reports whether a rule's evaluation changed.
 func criteriaMoved(a, b *StandardRule) bool {
 	return a.FireCriteria != b.FireCriteria || a.ClearCriteria != b.ClearCriteria || a.Severity != b.Severity ||
 		a.FireSustain != b.FireSustain || a.ClearSustain != b.ClearSustain
@@ -361,7 +361,7 @@ func (p *PG) DeleteStandardRule(ctx context.Context, actorID, stdRef, name strin
 	if err != nil {
 		return err
 	}
-	// No judgment of this standard's systems is in flight past here, so
+	// No evaluation of this standard's systems is in flight past here, so
 	// clearing the rule's alarms cannot deadlock with one (see
 	// standardRulesLockKey).
 	if err := lockAdvisory(ctx, tx, standardRulesLockKey(stdID)); err != nil {
@@ -380,7 +380,7 @@ func (p *PG) DeleteStandardRule(ctx context.Context, actorID, stdRef, name strin
 	if err := writeAuditRes(ctx, tx, actorID, "delete", "standard_rule", before.ID, before, nil); err != nil {
 		return err
 	}
-	// Its cleared alarms may root others' consequences: the next judgment
+	// Its cleared alarms may root others' consequences: the next evaluation
 	// promotes them, as it does when a root clears on its own.
 	if err := p.markStandardSystemsDue(ctx, tx, stdID); err != nil {
 		return err
@@ -427,7 +427,7 @@ func (p *PG) writeStandardRuleTx(ctx context.Context, tx pgx.Tx, r *StandardRule
 	if r.FireSustain < 0 || r.ClearSustain < 0 {
 		return "", fmt.Errorf("%w: a sustain is never negative", ErrStandardRuleInvalid)
 	}
-	var j *rules.StandardJudge
+	var j *rules.StandardEvaluator
 	if compile {
 		var err error
 		if j, err = compileStandardRule(ctx, tx, r.StandardID, r.FireCriteria, r.ClearCriteria); err != nil {
@@ -579,7 +579,7 @@ func (p *PG) systemRuleSlots(ctx context.Context, q txQuerier, systemID string) 
 // each property series' newest observed or calculated value, and each
 // metric series' newest sample, across its observers, by component, key and
 // instance.
-func (p *PG) memberValues(ctx context.Context, q txQuerier, componentIDs []string, j *rules.StandardJudge) (map[string]map[string]map[string]string, error) {
+func (p *PG) memberValues(ctx context.Context, q txQuerier, componentIDs []string, j *rules.StandardEvaluator) (map[string]map[string]map[string]string, error) {
 	var props, metrics []string
 	for _, r := range j.Reads() {
 		if r.Metric {
@@ -661,7 +661,7 @@ func propertyMemberValues(ctx context.Context, q txQuerier, componentIDs, keys [
 }
 
 // ruleBinding is one way a rule's read slots are filled on a system: a
-// member per slot. A multi-member slot is judged once per member, so a rule
+// member per slot. A multi-member slot is evaluated once per member, so a rule
 // reading it has one binding per member (the architect's ruling of
 // 2026-12-05), and the member is part of the alarm's identity.
 type ruleBinding struct {
@@ -686,7 +686,7 @@ func (b ruleBinding) identity(slots []string) string {
 // bindingsOf enumerates a rule's bindings on a system: the product of its
 // read slots' members. A read slot that is empty, or inactive (on the choice
 // not taken), makes one binding that does not apply.
-func bindingsOf(j *rules.StandardJudge, slots map[string]*ruleSlot, values map[string]map[string]map[string]string) []ruleBinding {
+func bindingsOf(j *rules.StandardEvaluator, slots map[string]*ruleSlot, values map[string]map[string]map[string]string) []ruleBinding {
 	read := j.SlotsRead()
 	out := []ruleBinding{{members: map[string]ruleMember{}}}
 	for _, s := range read {
@@ -745,7 +745,7 @@ func bindingsOf(j *rules.StandardJudge, slots map[string]*ruleSlot, values map[s
 }
 
 // componentIDsOf lists the members of every slot a rule reads.
-func componentIDsOf(j *rules.StandardJudge, slots map[string]*ruleSlot) []string {
+func componentIDsOf(j *rules.StandardEvaluator, slots map[string]*ruleSlot) []string {
 	var ids []string
 	for _, s := range j.SlotsRead() {
 		if rs, ok := slots[s]; ok {
@@ -779,7 +779,7 @@ type StandardRuleBinding struct {
 	Error   string
 }
 
-// PreviewMemberHidden is why a preview binding is not judged for a caller
+// PreviewMemberHidden is why a preview binding is not evaluated for a caller
 // who may not read one of its members: the same words whatever the member
 // reports.
 const PreviewMemberHidden = "a member of this binding is outside your component read"
@@ -795,7 +795,7 @@ type StandardRuleSlotReading struct {
 	Instances     map[string]map[string]string
 }
 
-// PreviewStandardRules judges a standard's rules (or, with draft set, one
+// PreviewStandardRules evaluates a standard's rules (or, with draft set, one
 // unsaved rule) against a conforming system as it reads now, writing
 // nothing: what each reads and whether it would fire. The system resolves in
 // read (system:read; out of scope ErrSystemNotFound); its members are named
@@ -885,8 +885,8 @@ func (p *PG) PreviewStandardRules(ctx context.Context, stdRef, systemName string
 		}
 		for _, b := range bindingsOf(j, slots, values) {
 			pb := StandardRuleBinding{Applies: b.missing == "", Missing: b.missing, Would: "hold"}
-			// A binding naming a member outside compRead is never judged
-			// for this caller: its verdict, its reason and its error are
+			// A binding naming a member outside compRead is never evaluated
+			// for this caller: its outcome, its reason and its error are
 			// all functions of what that member reports, so any of them
 			// would read the hidden values back (a draft criteria over
 			// them is an oracle). It reads the same whatever they are.
@@ -966,7 +966,7 @@ func (p *PG) clearStandardRuleAlarms(ctx context.Context, tx pgx.Tx, actorID, ru
 }
 
 // markStandardSystemsDue marks every system conforming to a standard due to
-// have its standard rules judged (#3207).
+// have its standard rules evaluated (#3207).
 func (p *PG) markStandardSystemsDue(ctx context.Context, q txQuerier, standardID string) error {
 	rows, err := q.Query(ctx, `select id::text from system where standard_id = $1::uuid`, standardID)
 	if err != nil {

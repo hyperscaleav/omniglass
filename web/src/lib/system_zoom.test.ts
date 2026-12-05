@@ -384,7 +384,7 @@ describe("componentCards", () => {
   });
 });
 
-// A system's own alarms (#3200): a standard rule's judgment over its slots
+// A system's own alarms (#3200): a standard rule's evaluation over its slots
 // together rides the health report's alarms, on the system, not a member.
 describe("alarmRows, the system's own alarms", () => {
   const sysAlarm = (over: Record<string, unknown>) => ({

@@ -70,7 +70,7 @@ func TestABatchCarryingARuleReadKeyCostsOneRead(t *testing.T) {
 // BenchmarkStandardRuleDecide is the evaluation alone: one compiled rule
 // deciding one binding, no database.
 func BenchmarkStandardRuleDecide(b *testing.B) {
-	j := mustNoPictureJudge(b)
+	j := mustNoPictureEvaluator(b)
 	bind := noPictureBinding()
 	b.ReportAllocs()
 	for b.Loop() {
@@ -81,7 +81,7 @@ func BenchmarkStandardRuleDecide(b *testing.B) {
 }
 
 // BenchmarkStandardRuleBurst lands one batch changing a key the rules read on
-// every member of M systems (two members each), then judges them: the cost
+// every member of M systems (two members each), then evaluates them: the cost
 // per system of a burst, the batch and the sweep timed apart.
 func BenchmarkStandardRuleBurst(b *testing.B) {
 	for _, systems := range []int{1, 10, 50} {
@@ -111,12 +111,12 @@ func BenchmarkStandardRuleBurst(b *testing.B) {
 			}
 			n := time.Duration(i)
 			b.ReportMetric(float64(landNs/n)/1e6, "batch-ms")
-			b.ReportMetric(float64(sweepNs/n)/1e6/float64(systems), "judge-ms/system")
+			b.ReportMetric(float64(sweepNs/n)/1e6/float64(systems), "evaluate-ms/system")
 		})
 	}
 }
 
-func mustNoPictureJudge(tb testing.TB) *rules.StandardJudge {
+func mustNoPictureEvaluator(tb testing.TB) *rules.StandardEvaluator {
 	tb.Helper()
 	j, err := rules.CompileStandard(rules.StandardEnvSpec{Slots: []string{"projection"},
 		Property: func(string) (string, bool) { return "string", true }}, noPictureFire, noPictureClear)
@@ -198,17 +198,17 @@ func newRuleBench(tb testing.TB, systems int) *ruleBench {
 	return bf
 }
 
-// BenchmarkJudgeUnchangedSystem is one system judged with nothing changed
-// since its last judgment: the reads alone, the steady cost a fingerprint
+// BenchmarkEvaluateUnchangedSystem is one system evaluated with nothing changed
+// since its last evaluation: the reads alone, the steady cost a fingerprint
 // cache would save at best beside the evaluation.
-func BenchmarkJudgeUnchangedSystem(b *testing.B) {
+func BenchmarkEvaluateUnchangedSystem(b *testing.B) {
 	bf := newRuleBench(b, 1)
 	var sysID string
 	if err := bf.gw.ExportSystemIDByName(bf.ctx, "bench-room-0", &sysID); err != nil {
 		b.Fatal(err)
 	}
 	for b.Loop() {
-		if err := bf.gw.ExportJudgeSystem(bf.ctx, sysID); err != nil {
+		if err := bf.gw.ExportEvaluateSystem(bf.ctx, sysID); err != nil {
 			b.Fatal(err)
 		}
 	}

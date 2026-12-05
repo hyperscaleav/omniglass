@@ -650,9 +650,9 @@ describe("the page's range and the current report (#2741, #3097)", () => {
   });
 });
 
-// A system's own alarms (#3200, #3211): a standard rule's judgment over its
+// A system's own alarms (#3200, #3211): a standard rule's evaluation over its
 // slots together reads in the Why strip with the rule's label, the slots and
-// members it judged, a consequence under its root, and acts on the system.
+// members it evaluated, a consequence under its root, and acts on the system.
 describe("the Why strip holds the system's own alarms", () => {
   const sys = (over: Record<string, unknown>) => ({
     id: "sa-1", owner_kind: "system", component: "", component_id: "", system: "boardroom", system_id: SID,

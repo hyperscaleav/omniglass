@@ -9,11 +9,11 @@ import type {
 import type { CatalogIdRef } from "./catalog_key";
 import { entityLabel } from "./entities";
 
-// Standard rules (#3200, #3211): a standard's judgments over its slots
+// Standard rules (#3200, #3211): a standard's evaluations over its slots
 // together. A rule reads the members filling its slots (slot.<name>["<key>"])
-// and, judged on every conforming system, raises its alarm on the system,
-// naming the slots and members it judged. Read at standard:read, authored at
-// standard:update; the preview judges them against one conforming system as it
+// and, evaluated on every conforming system, raises its alarm on the system,
+// naming the slots and members it evaluated. Read at standard:read, authored at
+// standard:update; the preview evaluates them against one conforming system as it
 // reads now, writing nothing.
 
 export type StandardRule = StandardRuleBody;
@@ -81,9 +81,9 @@ export function readsWords(reads: { slot: string; key: string }[] | null | undef
   return [...by.entries()].map(([slot, keys]) => `${slot}: ${keys.join(", ")}`).join("; ");
 }
 
-// bindingVerdict is what a preview binding says the rule would do: fire,
+// bindingOutcome is what a preview binding says the rule would do: fire,
 // clear or hold, or "not applicable: <why>" when the rule does not apply.
-export function bindingVerdict(b: Pick<StandardRuleBinding, "applies" | "missing" | "would" | "error">): string {
+export function bindingOutcome(b: Pick<StandardRuleBinding, "applies" | "missing" | "would" | "error">): string {
   if (b.error) return `error: ${b.error}`;
   if (!b.applies) return b.missing ? `not applicable: ${b.missing}` : "not applicable";
   return `would ${b.would}`;

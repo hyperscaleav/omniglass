@@ -87,7 +87,7 @@ var alarmFactKeys = []labelKey[alarmFactRow]{
 		}
 		return strings.TrimRight(f.consoleURL, "/") + "/components/" + f.componentID
 	}},
-	{Name: "System", Summary: "The system a system's alarm is on, by name (a standard rule's judgment over its slots); empty on a component's alarm.", value: func(f alarmFactRow) string { return f.system }},
+	{Name: "System", Summary: "The system a system's alarm is on, by name (a standard rule's evaluation over its slots); empty on a component's alarm.", value: func(f alarmFactRow) string { return f.system }},
 	{Name: "SystemLabel", Summary: "How that system reads: its label, else its name; empty on a component's alarm.", value: func(f alarmFactRow) string {
 		if f.systemLabel != "" {
 			return f.systemLabel

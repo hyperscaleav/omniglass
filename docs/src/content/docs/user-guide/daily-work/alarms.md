@@ -193,9 +193,9 @@ of an upstream outage**, naming nothing.
 
 ### A system's own alarm
 
-A [standard rule](/admin-guide/catalog/standards/#standard-rules) judges a system's slots together, and
+A [standard rule](/admin-guide/catalog/standards/#standard-rules) evaluates a system's slots together, and
 its alarm is **the system's**, not a component's. Its row in the queue wears a **system** chip and links
-to the system's page, and names the slots it is about with the member judged in each, for example
+to the system's page, and names the slots it is about with the member evaluated in each, for example
 **projection (proj-1), control-system (cp-1)** (a member you may not read leaves its slot named and the
 member unnamed). The rule that raised it is named in plain text: an event rule's name links to that rule,
 a standard rule's lives on the system's standard. **Acknowledge** and **Snooze** act on the system's

@@ -37,12 +37,12 @@ import (
 
 type alarmBody struct {
 	ID          string          `json:"id"`
-	OwnerKind   string          `json:"owner_kind" enum:"component,system" doc:"What the alarm is on: a component, or a system for a standard rule's judgment over its slots together (#3200)"`
+	OwnerKind   string          `json:"owner_kind" enum:"component,system" doc:"What the alarm is on: a component, or a system for a standard rule's evaluation over its slots together (#3200)"`
 	Component   string          `json:"component" doc:"The component the alarm is on, by name; empty for a system's alarm"`
 	ComponentID string          `json:"component_id" doc:"The component's uuid, the stable form of component; empty for a system's alarm"`
 	System      string          `json:"system,omitempty" doc:"The system a system's alarm is on, by name; absent for a component's alarm"`
 	SystemID    string          `json:"system_id,omitempty" doc:"That system's uuid"`
-	Slots       []alarmSlotBody `json:"slots,omitempty" doc:"The slots a system's alarm is about, each with the member it judged; a member outside the caller's component:read is left unnamed, its slot still named. Absent for a component's alarm"`
+	Slots       []alarmSlotBody `json:"slots,omitempty" doc:"The slots a system's alarm is about, each with the member it evaluated; a member outside the caller's component:read is left unnamed, its slot still named. Absent for a component's alarm"`
 	// The rule that raised the alarm (#919), absent on a hand-raised one.
 	RaisedByRule     string     `json:"raised_by_rule,omitempty" doc:"The rule that raised the alarm, by name: an event rule on a component's alarm, a standard rule on a system's; absent when an operator raised it"`
 	RaisedByRuleID   string     `json:"raised_by_rule_id,omitempty" doc:"The raising rule's uuid"`
@@ -50,7 +50,7 @@ type alarmBody struct {
 	Severity         string     `json:"severity" doc:"The severity level the alarm was raised at, by name (see /severity-levels)"`
 	Message          string     `json:"message"`
 	DedupKey         string     `json:"dedup_key" doc:"What the alarm is about: one open alarm per (component, dedup_key)"`
-	Instance         string     `json:"instance,omitempty" doc:"What a rule's alarm is about within its component: the instance of the sample its rule judged, such as the endpoint a reachability alarm names. Two alarms of one rule on one component differ only here. Absent for a hand-raised alarm and for a rule that judges one series per component"`
+	Instance         string     `json:"instance,omitempty" doc:"What a rule's alarm is about within its component: the instance of the sample its rule evaluated, such as the endpoint a reachability alarm names. Two alarms of one rule on one component differ only here. Absent for a hand-raised alarm and for a rule that evaluates one series per component"`
 	RaisedAt         time.Time  `json:"raised_at"`
 	ClearedAt        *time.Time `json:"cleared_at,omitempty" doc:"Null while the alarm is active"`
 	Active           bool       `json:"active"`
@@ -81,7 +81,7 @@ type alarmBody struct {
 // alarmSlotBody is one slot a system alarm names (#3204).
 type alarmSlotBody struct {
 	Slot        string `json:"slot" doc:"The slot, by name"`
-	Component   string `json:"component,omitempty" doc:"The member in it the rule judged, by name; absent when the caller may not read it"`
+	Component   string `json:"component,omitempty" doc:"The member in it the rule evaluated, by name; absent when the caller may not read it"`
 	ComponentID string `json:"component_id,omitempty" doc:"That member's uuid"`
 }
 

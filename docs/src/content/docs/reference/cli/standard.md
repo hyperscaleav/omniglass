@@ -251,14 +251,14 @@ Declare a rule on a standard
 omniglass standard rule create <id> [flags]
 ```
 
-Declares a judgment over the standard's slots together, compiled at save against an environment generated from the standard: slot.<name>["<key>"] reads a member's current value of a property by its exact name, slot.<name>["<key>"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A slot the standard does not declare, a key the catalog does not hold, or an expression that does not compile is a 422 naming the field, line and column. Every conforming system is judged at once, and the alarm it raises is the system's. Gated by standard:update.
+Declares a evaluation over the standard's slots together, compiled at save against an environment generated from the standard: slot.<name>["<key>"] reads a member's current value of a property by its exact name, slot.<name>["<key>"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A slot the standard does not declare, a key the catalog does not hold, or an expression that does not compile is a 422 naming the field, line and column. Every conforming system is evaluated at once, and the alarm it raises is the system's. Gated by standard:update.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--clear-criteria` | string | (none) | When a firing rule clears; empty clears on the negation of fire |
 | `--clear-sustain-seconds` | int | `0` | How long clear must hold before the alarm clears; 0 on create |
 | `--description` | string | (none) | What the rule says about a room, in a sentence |
-| `--enabled` | bool | `false` | Whether the rule judges; true on create. Disabling it clears its open alarms |
+| `--enabled` | bool | `false` | Whether the rule evaluates; true on create. Disabling it clears its open alarms |
 | `--explains` | string | (none) | The rules of this standard (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another rule of the standard is a 422 |
 | `--fire-criteria` | string | (none) | When the rule fires (required on create): an expression over the standard's slots. A slot or key the standard and the catalog do not hold is refused, naming the line and column |
 | `--fire-sustain-seconds` | int | `0` | How long fire must hold before the alarm raises; 0 on create |
@@ -313,7 +313,7 @@ List a standard's rules
 omniglass standard rule list <id>
 ```
 
-The rules this standard declares over its slots, by name, each with the keys it reads on each slot. A rule judges every conforming system's slots together and raises its alarm on the system. An unknown standard is a 404. Gated by standard:read.
+The rules this standard declares over its slots, by name, each with the keys it reads on each slot. A rule evaluates every conforming system's slots together and raises its alarm on the system. An unknown standard is a 404. Gated by standard:read.
 
 Example:
 
@@ -329,14 +329,14 @@ Preview a standard's rules against a system
 omniglass standard rule preview <id> [flags]
 ```
 
-Judges the standard's rules (one by name, or an unsaved draft) against a conforming system as it reads now, writing nothing: for each binding (one per member of a multi-member slot), what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. The system must be in the caller's system:read (else a 404) and conform to the standard (else a 422); a member outside component:read is not named, nor anything it reports, and a binding holding one is not judged for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. A draft that does not compile is a 422 naming the field, line and column. Gated by standard:read.
+Evaluates the standard's rules (one by name, or an unsaved draft) against a conforming system as it reads now, writing nothing: for each binding (one per member of a multi-member slot), what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. The system must be in the caller's system:read (else a 404) and conform to the standard (else a 422); a member outside component:read is not named, nor anything it reports, and a binding holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. A draft that does not compile is a 422 naming the field, line and column. Gated by standard:read.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--clear-criteria` | string | (none) | A draft rule's clear criteria |
 | `--fire-criteria` | string | (none) | A draft rule's fire criteria, previewed unsaved |
 | `--rule` | string | (none) | One saved rule to preview, by name; absent previews every rule, or the draft when fire_criteria is given |
-| `--system` | string | (none) | The conforming system to judge against, by name or dotted address |
+| `--system` | string | (none) | The conforming system to evaluate against, by name or dotted address |
 
 Example:
 
@@ -352,14 +352,14 @@ Revise a standard rule
 omniglass standard rule update <id> <rule> [flags]
 ```
 
-Changes the fields the body carries. A changed criteria, severity or sustain closes the alarms the rule raised before (reason: rule) and judges every conforming system again; disabling it closes them too. Refused as create is, naming the field, line and column. Gated by standard:update.
+Changes the fields the body carries. A changed criteria, severity or sustain closes the alarms the rule raised before (reason: rule) and evaluates every conforming system again; disabling it closes them too. Refused as create is, naming the field, line and column. Gated by standard:update.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--clear-criteria` | string | (none) | When a firing rule clears; empty clears on the negation of fire |
 | `--clear-sustain-seconds` | int | `0` | How long clear must hold before the alarm clears; 0 on create |
 | `--description` | string | (none) | What the rule says about a room, in a sentence |
-| `--enabled` | bool | `false` | Whether the rule judges; true on create. Disabling it clears its open alarms |
+| `--enabled` | bool | `false` | Whether the rule evaluates; true on create. Disabling it clears its open alarms |
 | `--explains` | string | (none) | The rules of this standard (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another rule of the standard is a 422 |
 | `--fire-criteria` | string | (none) | When the rule fires (required on create): an expression over the standard's slots. A slot or key the standard and the catalog do not hold is refused, naming the line and column |
 | `--fire-sustain-seconds` | int | `0` | How long fire must hold before the alarm raises; 0 on create |

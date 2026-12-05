@@ -210,7 +210,7 @@ breaks:
   (`lamp-near-end`), its filter due a clean (`filter-due`), or no picture on an input (`no-sync`, on
   the input picked, or the one the device has selected). The device reports each on its own faces,
   so its page shows the reading (its signal, its light-source life, its filter). The lamp and the
-  filter raise their shipped rules (`light-source-worn`, `filter-due`); `no-sync` is judged by the
+  filter raise their shipped rules (`light-source-worn`, `filter-due`); `no-sync` is evaluated by the
   room's standard, not by one box: on the input the slot expects, with the device on, the standard's
   no-picture rule raises an alarm on the room (#3200).
   Two faults break the routing between boxes (#3208). A control processor holds the display input it
@@ -221,7 +221,7 @@ breaks:
   display never followed. `input-ignored` (on a projector or display, naming the input) keeps the
   device on that input and ignores set-input: the pin undoes a changed input within ten seconds. Each
   shows as a reading only: the processor's `selected-source` and the display's `video-input` now
-  disagree, which is for the room's standard to judge (#3200).
+  disagree, which is for the room's standard to evaluate (#3200).
 
 **Save impairment** sets the whole impairment at once (a field left empty is zero), and **Repair**
 clears it.

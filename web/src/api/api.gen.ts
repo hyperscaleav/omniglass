@@ -633,7 +633,7 @@ export type AguiResumeInput = {
  };
 
 /**
- * What the alarm is on: a component, or a system for a standard rule's judgment over its slots together (#3200)
+ * What the alarm is on: a component, or a system for a standard rule's evaluation over its slots together (#3200)
  */
 export type AlarmBodyOwnerKind = typeof AlarmBodyOwnerKind[keyof typeof AlarmBodyOwnerKind];
 
@@ -670,7 +670,7 @@ export type AlarmRootBody = {
 };
 
 export type AlarmSlotBody = {
-  /** The member in it the rule judged, by name; absent when the caller may not read it */
+  /** The member in it the rule evaluated, by name; absent when the caller may not read it */
   component?: string;
   /** That member's uuid */
   component_id?: string;
@@ -702,7 +702,7 @@ export type AlarmBody = {
   /** What the alarm is about: one open alarm per (component, dedup_key) */
   dedup_key: string;
   id: string;
-  /** What a rule's alarm is about within its component: the instance of the sample its rule judged, such as the endpoint a reachability alarm names. Two alarms of one rule on one component differ only here. Absent for a hand-raised alarm and for a rule that judges one series per component */
+  /** What a rule's alarm is about within its component: the instance of the sample its rule evaluated, such as the endpoint a reachability alarm names. Two alarms of one rule on one component differ only here. Absent for a hand-raised alarm and for a rule that evaluates one series per component */
   instance?: string;
   /** Since when the instance a rule's open alarm is about, a table row, has been missing from every complete read of its table: the alarm is held, never resolved by the absence, and clears when the instance ends (expired, ended by an operator, or its table or endpoint gone), with that reason on its timeline. Absent while the row is live, and on a cleared or hand-raised alarm */
   instance_missing_since?: string;
@@ -713,7 +713,7 @@ export type AlarmBody = {
   /** That location's dotted ancestor path, root first (for example boi.17c) */
   location_path?: string;
   message: string;
-  /** What the alarm is on: a component, or a system for a standard rule's judgment over its slots together (#3200) */
+  /** What the alarm is on: a component, or a system for a standard rule's evaluation over its slots together (#3200) */
   owner_kind: AlarmBodyOwnerKind;
   /** When this alarm stopped being a consequence and became a root of its own: its root cleared and it was still failing once its rule's fire sustain had run since. root_alarm still names the outage that once explained it. Absent otherwise */
   promoted_at?: string;
@@ -729,7 +729,7 @@ export type AlarmBody = {
   /** The severity level the alarm was raised at, by name (see /severity-levels) */
   severity: string;
   /**
-     * The slots a system's alarm is about, each with the member it judged; a member outside the caller's component:read is left unnamed, its slot still named. Absent for a component's alarm
+     * The slots a system's alarm is about, each with the member it evaluated; a member outside the caller's component:read is left unnamed, its slot still named. Absent for a component's alarm
      * @nullable
      */
   slots?: AlarmSlotBody[] | null;
@@ -3917,7 +3917,7 @@ export type CreateStandardRuleInputBody = {
   clear_sustain_seconds?: number;
   /** What the rule says about a room, in a sentence */
   description?: string;
-  /** Whether the rule judges; true on create. Disabling it clears its open alarms */
+  /** Whether the rule evaluates; true on create. Disabling it clears its open alarms */
   enabled?: boolean;
   /**
      * The rules of this standard (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another rule of the standard is a 422
@@ -5233,7 +5233,7 @@ export type FleetHealthOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * A system's own open alarms (#3200): a standard rule's judgments over its slots together, each naming its slots and, within the caller's component:read, the members it judged. They move the health beside the slots, by their level's health effect. Absent for a location and a component
+     * A system's own open alarms (#3200): a standard rule's evaluations over its slots together, each naming its slots and, within the caller's component:read, the members it evaluated. They move the health beside the slots, by their level's health effect. Absent for a location and a component
      * @nullable
      */
   alarms?: AlarmBody[] | null;
@@ -5894,7 +5894,7 @@ export type NotificationBody = {
   status: NotificationBodyStatus;
   /** The rendered subject */
   subject: string;
-  /** The system a system's alarm is on, by name (a standard rule's judgment over its slots); absent for a component's alarm */
+  /** The system a system's alarm is on, by name (a standard rule's evaluation over its slots); absent for a component's alarm */
   system?: string;
   /** That system's uuid */
   system_id?: string;
@@ -6682,7 +6682,7 @@ export type StandardRuleBody = {
   clear_criteria?: string;
   /** How long clear must hold before the alarm clears */
   clear_sustain_seconds: number;
-  /** Why the rule no longer compiles against its standard as it stands (a slot withdrawn, a key retired); absent when it does. While present the rule judges nothing, and it can still be disabled or deleted */
+  /** Why the rule no longer compiles against its standard as it stands (a slot withdrawn, a key retired); absent when it does. While present the rule evaluates nothing, and it can still be disabled or deleted */
   compile_error?: string;
   created_at: string;
   description?: string;
@@ -6702,7 +6702,7 @@ export type StandardRuleBody = {
   /** The rule's name within its standard */
   name: string;
   /**
-     * The keys the rule reads on each slot, derived from its criteria: a member's sample of one of them judges the rule on its system
+     * The keys the rule reads on each slot, derived from its criteria: a member's sample of one of them evaluates the rule on its system
      * @nullable
      */
   reads: StandardRuleReadBody[] | null;
@@ -8371,7 +8371,7 @@ export type PreviewStandardRulesInputBody = {
   fire_criteria?: string;
   /** One saved rule to preview, by name; absent previews every rule, or the draft when fire_criteria is given */
   rule?: string;
-  /** The conforming system to judge against, by name or dotted address */
+  /** The conforming system to evaluate against, by name or dotted address */
   system: string;
 };
 
@@ -8386,7 +8386,7 @@ export type StandardRuleSlotReadingBodyInstances = {[key: string]: {[key: string
 export type StandardRuleSlotReadingBodyValues = {[key: string]: string};
 
 export type StandardRuleSlotReadingBody = {
-  /** The member the binding judges, by name; absent when the slot has none, or when the caller may not read it (and then nothing it reports is shown) */
+  /** The member the binding evaluates, by name; absent when the slot has none, or when the caller may not read it (and then nothing it reports is shown) */
   component?: string;
   component_id?: string;
   expected_input?: string;
@@ -10717,7 +10717,7 @@ export type UpdateStandardRuleInputBody = {
   clear_sustain_seconds?: number;
   /** What the rule says about a room, in a sentence */
   description?: string;
-  /** Whether the rule judges; true on create. Disabling it clears its open alarms */
+  /** Whether the rule evaluates; true on create. Disabling it clears its open alarms */
   enabled?: boolean;
   /**
      * The rules of this standard (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another rule of the standard is a 422
@@ -24789,7 +24789,7 @@ export const getListStandardRulesUrl = (namespace: string,
 }
 
 /**
- * The rules this standard declares over its slots, by name, each with the keys it reads on each slot. A rule judges every conforming system's slots together and raises its alarm on the system. An unknown standard is a 404. Gated by standard:read.
+ * The rules this standard declares over its slots, by name, each with the keys it reads on each slot. A rule evaluates every conforming system's slots together and raises its alarm on the system. An unknown standard is a 404. Gated by standard:read.
  * @summary List a standard's rules
  */
 export const listStandardRules = async (namespace: string,
@@ -24835,7 +24835,7 @@ export const getCreateStandardRuleUrl = (namespace: string,
 }
 
 /**
- * Declares a judgment over the standard's slots together, compiled at save against an environment generated from the standard: slot.<name>["<key>"] reads a member's current value of a property by its exact name, slot.<name>["<key>"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A slot the standard does not declare, a key the catalog does not hold, or an expression that does not compile is a 422 naming the field, line and column. Every conforming system is judged at once, and the alarm it raises is the system's. Gated by standard:update.
+ * Declares a evaluation over the standard's slots together, compiled at save against an environment generated from the standard: slot.<name>["<key>"] reads a member's current value of a property by its exact name, slot.<name>["<key>"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A slot the standard does not declare, a key the catalog does not hold, or an expression that does not compile is a 422 naming the field, line and column. Every conforming system is evaluated at once, and the alarm it raises is the system's. Gated by standard:update.
  * @summary Declare a rule on a standard
  */
 export const createStandardRule = async (namespace: string,
@@ -24979,7 +24979,7 @@ export const getUpdateStandardRuleUrl = (namespace: string,
 }
 
 /**
- * Changes the fields the body carries. A changed criteria, severity or sustain closes the alarms the rule raised before (reason: rule) and judges every conforming system again; disabling it closes them too. Refused as create is, naming the field, line and column. Gated by standard:update.
+ * Changes the fields the body carries. A changed criteria, severity or sustain closes the alarms the rule raised before (reason: rule) and evaluates every conforming system again; disabling it closes them too. Refused as create is, naming the field, line and column. Gated by standard:update.
  * @summary Revise a standard rule
  */
 export const updateStandardRule = async (namespace: string,
@@ -25027,7 +25027,7 @@ export const getPreviewStandardRulesUrl = (namespace: string,
 }
 
 /**
- * Judges the standard's rules (one by name, or an unsaved draft) against a conforming system as it reads now, writing nothing: for each binding (one per member of a multi-member slot), what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. The system must be in the caller's system:read (else a 404) and conform to the standard (else a 422); a member outside component:read is not named, nor anything it reports, and a binding holding one is not judged for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. A draft that does not compile is a 422 naming the field, line and column. Gated by standard:read.
+ * Evaluates the standard's rules (one by name, or an unsaved draft) against a conforming system as it reads now, writing nothing: for each binding (one per member of a multi-member slot), what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. The system must be in the caller's system:read (else a 404) and conform to the standard (else a 422); a member outside component:read is not named, nor anything it reports, and a binding holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. A draft that does not compile is a 422 naming the field, line and column. Gated by standard:read.
  * @summary Preview a standard's rules against a system
  */
 export const previewStandardRules = async (namespace: string,
@@ -26828,7 +26828,7 @@ export const getOverrideSystemSlotUrl = (name: string,
 }
 
 /**
- * Sets what this system expects the slot to show, over the declaration's expected_input (the standard's, or the system's own): a room whose projector is cabled to hdmi3 while its standard expects hdmi1. The override survives a change of the declaration's default, and the system's standard rules judge by it. A null or absent expected_input withdraws the override. Gated by system:update; read and update scopes drive the 404 versus 403 split, and an unknown slot is a 404.
+ * Sets what this system expects the slot to show, over the declaration's expected_input (the standard's, or the system's own): a room whose projector is cabled to hdmi3 while its standard expects hdmi1. The override survives a change of the declaration's default, and the system's standard rules evaluate by it. A null or absent expected_input withdraws the override. Gated by system:update; read and update scopes drive the 404 versus 403 split, and an unknown slot is a 404.
  * @summary Override a slot's expected input in a system
  */
 export const overrideSystemSlot = async (name: string,

@@ -29,7 +29,7 @@ type changeTracer struct {
 	pending map[*pgx.Conn][]tail.Row
 	// hooks run once their transaction commits and are dropped on rollback:
 	// what a write learns that must not act before it is durable (#3207, a
-	// system due to have its standard rules judged).
+	// system due to have its standard rules evaluated).
 	hooks map[*pgx.Conn][]func()
 }
 

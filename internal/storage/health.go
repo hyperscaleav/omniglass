@@ -122,9 +122,9 @@ type HealthReport struct {
 	RootComponentID   string
 	RootComponentName string
 	// Alarms (system reports) are the system's own open alarms (#3204,
-	// ADR-3200): a standard rule's judgments over its slots together, each
-	// naming its slots and the members it judged within the reader's
-	// component read. They move the verdict beside the slots.
+	// ADR-3200): a standard rule's evaluations over its slots together, each
+	// naming its slots and the members it evaluated within the reader's
+	// component read. They move the health state beside the slots.
 	Alarms []Alarm
 }
 
@@ -1321,7 +1321,7 @@ func (p *PG) SystemHealth(ctx context.Context, systemName string, rng HealthRang
 	}
 	rep.Reason = health.SystemReasonWithAlarms(unconditional, choices, own)
 	// The system's own open alarms (#3204), each naming its slots and, within
-	// compRead, the members it judged: what the Why strip reads.
+	// compRead, the members it evaluated: what the Why strip reads.
 	if rep.Alarms, err = p.openSystemAlarms(ctx, p.pool, sys.ID, compRead); err != nil {
 		return nil, err
 	}

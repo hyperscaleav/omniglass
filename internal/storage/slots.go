@@ -860,7 +860,7 @@ func (p *PG) UnassignSlot(ctx context.Context, actorID, systemName, slotName, co
 		return err
 	}
 	// The member's open system alarms close at once, as replaced (#3207):
-	// whoever fills the slot next is judged afresh.
+	// whoever fills the slot next is evaluated afresh.
 	if err := p.clearReplacedTx(ctx, tx, actorID, sys.ID, component.ID); err != nil {
 		return err
 	}

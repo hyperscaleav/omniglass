@@ -1,7 +1,7 @@
 -- migrate:up
 
 -- #3206 (epic #3200, ADR-3200): a slot declares what it should be, so a
--- standard rule can judge what its members report against it. A small fixed
+-- standard rule can evaluate what its members report against it. A small fixed
 -- set of declarations for now (the architect's ruling of 2026-12-05):
 -- expected_input, the input a display or projector slot is expected to show,
 -- declared on the slot (a standard's, or a system's own) ...

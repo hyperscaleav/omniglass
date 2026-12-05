@@ -102,20 +102,20 @@ type Alarm struct {
 	// addresses the one system rather than a name two locations may share.
 	SystemIDs []string
 	// OwnerKind is what the alarm is on (#3204, ADR-3200): "component", or
-	// "system" for a standard rule's judgment over a system's slots
+	// "system" for a standard rule's evaluation over a system's slots
 	// together. A system alarm carries no ComponentID; SystemID and
 	// SystemName name its system, and Slots the slots it is about.
 	OwnerKind  string
 	SystemID   string
 	SystemName string
 	// Slots are the slots a system alarm names, each with the member it
-	// judged; a member outside the reader's component read is left unnamed
+	// evaluated; a member outside the reader's component read is left unnamed
 	// (its slot still is). Nil on a component's alarm.
 	Slots []AlarmSlot
 }
 
 // AlarmSlot is one slot a system alarm is about, and the member in it the
-// rule judged (#3204): ComponentID and ComponentName are empty when the
+// rule evaluated (#3204): ComponentID and ComponentName are empty when the
 // reader may not read that member, or the member has since been deleted.
 type AlarmSlot struct {
 	Slot          string

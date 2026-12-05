@@ -51,7 +51,7 @@
   },
   {
    "name": "System",
-   "summary": "The system a system's alarm is on, by name (a standard rule's judgment over its slots); empty on a component's alarm."
+   "summary": "The system a system's alarm is on, by name (a standard rule's evaluation over its slots); empty on a component's alarm."
   },
   {
    "name": "SystemLabel",

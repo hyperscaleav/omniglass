@@ -222,10 +222,10 @@ export type AlarmRow = {
   consequential: boolean;
   root: AlarmRoot | null;
   // Who owns it (#3200): a member, or the system itself for a standard
-  // rule's judgment over its slots together (componentId is then null).
+  // rule's evaluation over its slots together (componentId is then null).
   owner: "component" | "system";
   // The raising rule by name ("" for a hand-raised alarm), and for a system's
-  // alarm the slots it is about, each with the member judged there.
+  // alarm the slots it is about, each with the member evaluated there.
   rule: string;
   slots: string;
   // Drawn under its root: a consequence whose root is on the strip.
@@ -300,7 +300,7 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
       });
     }
   }
-  // The system's own open alarms (#3200), a standard rule's judgment over its
+  // The system's own open alarms (#3200), a standard rule's evaluation over its
   // slots together: on the system, about the slots it names.
   for (const a of health.alarms ?? []) {
     rows.push({

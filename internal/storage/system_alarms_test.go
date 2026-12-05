@@ -65,7 +65,7 @@ func newSysAlarmFixture(t *testing.T) *sysAlarmFixture {
 	return f
 }
 
-func (f *sysAlarmFixture) verdict(t *testing.T, compRead scope.Set) *storage.HealthReport {
+func (f *sysAlarmFixture) healthReport(t *testing.T, compRead scope.Set) *storage.HealthReport {
 	t.Helper()
 	rep, err := f.gw.SystemHealth(f.ctx, "room-101", storage.HealthRange{Window: time.Hour}, f.all, compRead)
 	if err != nil {
@@ -94,14 +94,14 @@ func (f *sysAlarmFixture) raise(t *testing.T, severity string) *storage.Alarm {
 func TestASystemAlarmMovesItsSystemsHealth(t *testing.T) {
 	t.Parallel()
 	f := newSysAlarmFixture(t)
-	if got := f.verdict(t, f.all).Verdict; got != "healthy" {
+	if got := f.healthReport(t, f.all).Verdict; got != "healthy" {
 		t.Fatalf("staffed system before any alarm = %s, want healthy", got)
 	}
 	a := f.raise(t, "high")
 	if a.OwnerKind != "system" || a.SystemID != f.sysID || a.ComponentID != "" {
 		t.Fatalf("raised alarm owner = %q system %q component %q, want the system's", a.OwnerKind, a.SystemID, a.ComponentID)
 	}
-	rep := f.verdict(t, f.all)
+	rep := f.healthReport(t, f.all)
 	if rep.Verdict != "outage" {
 		t.Fatalf("with a high system alarm the system reads %s, want outage", rep.Verdict)
 	}
@@ -121,7 +121,7 @@ func TestASystemAlarmMovesItsSystemsHealth(t *testing.T) {
 	if ok, err := f.gw.ExportClearSystemAlarm(f.ctx, f.sysID, a.ID, storage.ClearReasonResolved); err != nil || !ok {
 		t.Fatalf("clear = %v, %v", ok, err)
 	}
-	rep = f.verdict(t, f.all)
+	rep = f.healthReport(t, f.all)
 	if rep.Verdict != "healthy" || len(rep.Alarms) != 0 {
 		t.Fatalf("after clearing the system reads %s with %d alarms, want healthy and none", rep.Verdict, len(rep.Alarms))
 	}
@@ -221,14 +221,14 @@ func TestALevelsEffectMovesASystemAlarmedAtIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.raise(t, "room-down")
-	if got := f.verdict(t, f.all).Verdict; got != "outage" {
+	if got := f.healthReport(t, f.all).Verdict; got != "outage" {
 		t.Fatalf("at an outage level the system reads %s", got)
 	}
 	none := "none"
 	if _, err := f.gw.UpdateSeverityLevel(f.ctx, "", "room-down", storage.SeverityLevelPatch{HealthEffect: &none}, f.all); err != nil {
 		t.Fatalf("change the level's effect under an open system alarm: %v", err)
 	}
-	rep := f.verdict(t, f.all)
+	rep := f.healthReport(t, f.all)
 	if rep.Verdict != "healthy" || rep.Transitions[len(rep.Transitions)-1].Value != "healthy" {
 		t.Fatalf("after the level moved to none the system reads %s, recorded %v", rep.Verdict, rep.Transitions)
 	}

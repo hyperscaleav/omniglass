@@ -75,7 +75,7 @@ func TestNoPictureRaisesOnTheSystemAndClearsOnlyWhenResolved(t *testing.T) {
 	if open[0].RaisedByRule == nil || *open[0].RaisedByRule != "no-picture" || open[0].RaisedByRuleKind != "standard" {
 		t.Fatalf("raised by %v (%s), want the standard rule no-picture", open[0].RaisedByRule, open[0].RaisedByRuleKind)
 	}
-	if v := f.verdict(t, f.all).Verdict; v != "outage" {
+	if v := f.healthReport(t, f.all).Verdict; v != "outage" {
 		t.Fatalf("the room reads %s, want outage under a high system alarm", v)
 	}
 	f.report(t, f.projectorN, "power-state", "standby")
@@ -113,7 +113,7 @@ func TestRoutingMismatchRaisesOnTheSystem(t *testing.T) {
 	}
 }
 
-// Reassigning a member re-judges at once: the old member's alarm clears as
+// Reassigning a member re-evaluates at once: the old member's alarm clears as
 // replaced, not resolved.
 func TestAReassignedMembersAlarmClearsAsReplaced(t *testing.T) {
 	t.Parallel()
@@ -136,9 +136,9 @@ func TestAReassignedMembersAlarmClearsAsReplaced(t *testing.T) {
 	}
 }
 
-// A slot with two members is judged once per member: one dark display, one
+// A slot with two members is evaluated once per member: one dark display, one
 // alarm naming it; fixing it clears that alarm only.
-func TestAMultiMemberSlotIsJudgedPerMember(t *testing.T) {
+func TestAMultiMemberSlotIsEvaluatedPerMember(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
 	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{Name: "projection", Quorum: 2, Capacity: intp(2)}); err != nil {
@@ -190,31 +190,31 @@ func TestARuleOverAnEmptySlotDoesNotApply(t *testing.T) {
 // conforming system, does no standard-rule work (a counter, as CompileCount
 // is for event rules).
 func TestASampleNoRuleReadsDoesNoStandardRuleWork(t *testing.T) {
-	// Serial: the mark and judge counters are the process's, so a parallel test's marks would count.
+	// Serial: the mark and evaluate counters are the process's, so a parallel test's marks would count.
 	f := newRuleFixture(t)
 	f.rule(t, "no-picture", noPictureFire, noPictureClear)
 	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "loose-1"}, f.all, f.all, f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
 	f.sweep(t) // drain what the setup marked
-	marks, judged := storage.StandardRuleMarkCount(), storage.StandardRuleJudgeCount()
+	marks, evaluated := storage.StandardRuleMarkCount(), storage.StandardRuleEvaluationCount()
 	f.report(t, "loose-1", "signal-state", "absent")
 	f.report(t, f.projectorN, "lamp-state", "ok")
 	f.sweep(t)
-	if storage.StandardRuleMarkCount() != marks || storage.StandardRuleJudgeCount() != judged {
-		t.Fatalf("unread samples marked %d and judged %d systems, want none",
-			storage.StandardRuleMarkCount()-marks, storage.StandardRuleJudgeCount()-judged)
+	if storage.StandardRuleMarkCount() != marks || storage.StandardRuleEvaluationCount() != evaluated {
+		t.Fatalf("unread samples marked %d and evaluated %d systems, want none",
+			storage.StandardRuleMarkCount()-marks, storage.StandardRuleEvaluationCount()-evaluated)
 	}
 }
 
-// A metric a rule reads is judged too, however many samples land before the
+// A metric a rule reads is evaluated too, however many samples land before the
 // sweep: the system is marked once (Fred's ruling: coalesced per tick).
-func TestAMetricRuleIsJudgedOncePerTick(t *testing.T) {
-	// Serial: the mark and judge counters are the process's, so a parallel test's marks would count.
+func TestAMetricRuleIsEvaluatedOncePerTick(t *testing.T) {
+	// Serial: the mark and evaluate counters are the process's, so a parallel test's marks would count.
 	f := newRuleFixture(t)
 	f.rule(t, "lamp-hours", `slot.projection["light-source-hours"] > 20000`, `slot.projection["light-source-hours"] < 19000`)
 	f.sweep(t)
-	judged := storage.StandardRuleJudgeCount()
+	evaluated := storage.StandardRuleEvaluationCount()
 	for i := range 3 {
 		if err := insertMetrics(f.ctx, f.gw, []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: f.projectorN,
 			Key: "light-source-hours", Value: float64(21000 + i), TS: time.Now().UTC().Add(time.Duration(i) * time.Millisecond)}}); err != nil {
@@ -222,8 +222,8 @@ func TestAMetricRuleIsJudgedOncePerTick(t *testing.T) {
 		}
 	}
 	f.sweep(t)
-	if n := storage.StandardRuleJudgeCount() - judged; n < 1 || n > 1 {
-		t.Fatalf("three metric samples judged the system %d times in one tick, want once", n)
+	if n := storage.StandardRuleEvaluationCount() - evaluated; n < 1 || n > 1 {
+		t.Fatalf("three metric samples evaluated the system %d times in one tick, want once", n)
 	}
 	if len(f.open(t)) != 1 {
 		t.Fatal("the lamp-hours rule did not raise on the metric")
@@ -233,7 +233,7 @@ func TestAMetricRuleIsJudgedOncePerTick(t *testing.T) {
 func intp(n int) *int { return &n }
 
 // A mark lost between the sample's commit and the process noting it (a
-// crash) costs a tick, never an alarm: the sweep's reconcile re-judges the
+// crash) costs a tick, never an alarm: the sweep's reconcile re-evaluates the
 // systems whose members' read keys changed since its watermark.
 func TestALostMarkIsCaughtByTheReconcile(t *testing.T) {
 	t.Parallel()
@@ -249,9 +249,9 @@ func TestALostMarkIsCaughtByTheReconcile(t *testing.T) {
 	}
 }
 
-// Two judges sharing one database (two server processes) never leave a stale
-// alarm, whichever judges which sample, and a raise both make lands once.
-func TestTwoJudgesNeverLeaveAStaleAlarm(t *testing.T) {
+// Two evaluators sharing one database (two server processes) never leave a stale
+// alarm, whichever evaluates which sample, and a raise both make lands once.
+func TestTwoEvaluatorsNeverLeaveAStaleAlarm(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
 	other, err := storage.NewPG(f.ctx, f.dsn)
@@ -266,7 +266,7 @@ func TestTwoJudgesNeverLeaveAStaleAlarm(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// H1 judged on A, H2 on B, H1 again on A.
+	// H1 evaluated on A, H2 on B, H1 again on A.
 	f.report(t, f.projectorN, "power-state", "on", "video-input", "hdmi1", "signal-state", "present")
 	sweepOn(f.gw)
 	if err := insertProperties(f.ctx, other, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: f.projectorN,
@@ -275,25 +275,25 @@ func TestTwoJudgesNeverLeaveAStaleAlarm(t *testing.T) {
 	}
 	sweepOn(other)
 	if len(f.open(t)) != 1 {
-		t.Fatal("B judged H2 and raised nothing")
+		t.Fatal("B evaluated H2 and raised nothing")
 	}
 	f.report(t, f.projectorN, "signal-state", "present")
 	sweepOn(f.gw)
 	if len(f.open(t)) != 0 {
-		t.Fatal("A judged H1 again and left B's alarm open")
+		t.Fatal("A evaluated H1 again and left B's alarm open")
 	}
-	// Both judge the same failing state: one alarm.
+	// Both evaluate the same failing state: one alarm.
 	f.report(t, f.projectorN, "signal-state", "absent")
 	sweepOn(other)
 	sweepOn(f.gw)
-	if err := f.gw.ExportJudgeSystem(f.ctx, f.sysID); err != nil {
+	if err := f.gw.ExportEvaluateSystem(f.ctx, f.sysID); err != nil {
 		t.Fatal(err)
 	}
-	if err := other.ExportJudgeSystem(f.ctx, f.sysID); err != nil {
+	if err := other.ExportEvaluateSystem(f.ctx, f.sysID); err != nil {
 		t.Fatal(err)
 	}
 	if n := len(f.open(t)); n != 1 {
-		t.Fatalf("two judges of one failing state = %d alarms, want 1", n)
+		t.Fatalf("two evaluators of one failing state = %d alarms, want 1", n)
 	}
 }
 
@@ -363,14 +363,14 @@ func TestDeletingARootsRulePromotesItsConsequence(t *testing.T) {
 }
 
 // In a chain (root explains mid, mid explains leaf) every consequence is
-// rooted under the ultimate root, whichever order the rules are judged in
+// rooted under the ultimate root, whichever order the rules are evaluated in
 // (#3200 review, finding 8): the leaf never raises unexplained, and no
 // consequence is left under a root that is itself a consequence.
 func TestAChainOfExplainedRulesRootsUnderTheUltimateRoot(t *testing.T) {
 	t.Parallel()
 	for name, names := range map[string][3]string{
-		"root judged first": {"a-root", "b-mid", "c-leaf"},
-		"mid judged first":  {"z-root", "b-mid", "c-leaf"},
+		"root evaluated first": {"a-root", "b-mid", "c-leaf"},
+		"mid evaluated first":  {"z-root", "b-mid", "c-leaf"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

@@ -7,7 +7,7 @@ import (
 )
 
 // SystemAlarm is one open alarm owned by a system itself (#3200): a standard
-// rule's judgment over the system's slots together. Its level's health effect
+// rule's evaluation over the system's slots together. Its level's health effect
 // moves the system directly, beside its slots (ADR-0050 as amended by
 // ADR-3200); Root names the alarm it is a consequence of, "" for a root.
 type SystemAlarm struct {
@@ -35,7 +35,7 @@ func SystemValueWithAlarms(unconditional []Slot, choices []Choice, alarms []Syst
 }
 
 // SystemCauseWithAlarms is SystemCause with the system's own alarms among the
-// pullers: an alarm at the verdict's level pulls the system there, for its
+// pullers: an alarm at the health state's level pulls the system there, for its
 // own reason unless it is a consequence (#2895's root model), and an alarm
 // below it decides nothing, as a lesser slot does not. Pure.
 func SystemCauseWithAlarms(unconditional []Slot, choices []Choice, alarms []SystemAlarm) Cause {

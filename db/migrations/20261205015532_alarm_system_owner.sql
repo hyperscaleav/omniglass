@@ -1,7 +1,7 @@
 -- migrate:up
 
 -- #3204 (epic #3200, ADR-3200 amending ADR-0050): an alarm may be owned by a
--- system. A standard rule judges a system's slots together and raises on the
+-- system. A standard rule evaluates a system's slots together and raises on the
 -- system, so the alarm gains the owner arc event, sample and property value
 -- already have: owner_kind names the arc, exactly one of component_id and
 -- system_id is set. Every alarm before this one is a component's.
@@ -25,7 +25,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS alarm_open_system_identity_key
     ON public.alarm (system_id, dedup_key) WHERE cleared_at IS NULL AND system_id IS NOT NULL;
 
 -- A system alarm names the slots it is about, and in each the member it
--- judged (a multi-member slot is judged once per member, so the member is
+-- evaluated (a multi-member slot is evaluated once per member, so the member is
 -- part of what the alarm is about). The component is kept as an id and named
 -- at read time, within the reader's component read; a member deleted leaves
 -- the slot named.

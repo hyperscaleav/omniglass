@@ -69,7 +69,7 @@ export async function clearAlarm(name: string, id: string): Promise<void> {
 }
 
 // An alarm's OWNER (#3200): a component, or a system for a standard rule's
-// judgment over its slots together. A system's alarm has no component
+// evaluation over its slots together. A system's alarm has no component
 // (component and component_id are empty), so every link and write goes by the
 // owner, never by component_id: that would build /components//...
 export type AlarmOwner = { kind: "component" | "system"; id: string };
@@ -92,7 +92,7 @@ export function alarmOwnerName(a: Owned): string {
 }
 
 // slotWords names the slots a system's alarm is about, each with the member
-// the rule judged there; a member outside the reader's component:read arrives
+// the rule evaluated there; a member outside the reader's component:read arrives
 // unnamed, and its slot is still named.
 export function slotWords(slots: { slot: string; component?: string }[] | null | undefined): string {
   return (slots ?? []).map((s) => (s.component ? `${s.slot} (${s.component})` : s.slot)).join(", ");
