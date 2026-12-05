@@ -62,10 +62,9 @@ Migrations only move forward: a `helm rollback` to an image older than the
 newest migration the schema carries stops at `migrate`. Roll back the image only
 together with the database backup taken before the upgrade, or roll forward.
 
-Both `migrate` and `bootstrap` are safe to re-run on every rollout. At
-`server.replicas` > 1 each replica's `migrate` runs, but they take turns on a
-Postgres advisory lock: the first applies the pending migrations and the others
-wait for it, then find nothing left to do.
+Both `migrate` and `bootstrap` are safe to re-run on every rollout. Concurrent
+`migrate` runs take turns on a Postgres advisory lock: the first applies the
+pending migrations and the others wait for it, then find nothing left to do.
 
 ## Durable state
 
@@ -148,7 +147,7 @@ the bundled preview Postgres is an `emptyDir` and goes with the release.
 | `image.repository` | `ghcr.io/hyperscaleav/omniglass` | image to run |
 | `image.tag` | `latest` | pin to `sha-<full-sha>` for an exact, immutable build |
 | `image.pullPolicy` | `IfNotPresent` | |
-| `server.replicas` | `1` | server pod count |
+| `server.replicas` | `1` | server pod count; the chart refuses more than 1 ([limits](#limits-today)) |
 | `server.resources` | small requests/limits | |
 | `server.extraEnv` | `[]` | additional environment variables as `EnvVar` entries |
 | `server.envFrom` | `[]` | additional environment sources (ConfigMap or Secret refs) as `EnvFromSource` entries |
@@ -245,3 +244,7 @@ the versions with `TRAEFIK_VERSIONS`). If you tighten the entry point's
 `http.encodedCharacters` options (for example `allowEncodedSlash: false`), Traefik
 answers `400` at the edge for these requests while direct access still works; the
 uuid form is unaffected.
+
+## Limits today
+
+- **One server replica.** The chart fails to render with `server.replicas` above 1: each server embeds its own bus and JetStream store, so a second replica would share the one store on the data volume and corrupt it. Tracked in [#3218](https://github.com/hyperscaleav/omniglass/issues/3218).
