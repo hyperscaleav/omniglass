@@ -673,6 +673,11 @@ unclustered: {
     slot_name: text {constraint: primary_key}
     component_id: uuid {constraint: foreign_key}
   }
+  system_slot_override: {
+    shape: sql_table
+    slot_id: uuid {constraint: primary_key}
+    system_id: uuid {constraint: primary_key}
+  }
 }
 
 audit.audit_log.actor_user_id -> identity.users.id
@@ -873,6 +878,8 @@ telemetry.property.property_type_id -> telemetry.property_type.id
 telemetry.property.system_id -> fleet.system.id
 unclustered.alarm_slot.alarm_id -> telemetry.alarm.id
 unclustered.alarm_slot.component_id -> fleet.component.id
+unclustered.system_slot_override.slot_id -> identity.system_slot.id
+unclustered.system_slot_override.system_id -> fleet.system.id
 ```
 
 <!-- erd:end -->

@@ -1137,6 +1137,15 @@ type Gateway interface {
 	// Staffing takes the read/action pair for the same reason membership does
 	// (#736), and the component end the same way membership does (#510).
 	AssignSlot(ctx context.Context, actorID, systemName, slotName, componentName string, read, action, componentRead, componentAction scope.Set) error
+	// AssignSlotWith is AssignSlot with the assignment's own declarations
+	// (#3206): the control processor output feeding the component.
+	AssignSlotWith(ctx context.Context, actorID, systemName, slotName, componentName string, opts AssignOptions, read, action, componentRead, componentAction scope.Set) error
+	// SetSlotOverride sets or withdraws (nil) a system's override of a
+	// slot's expected input (#3206).
+	SetSlotOverride(ctx context.Context, actorID, systemName, slotName string, expectedInput *string, read, action scope.Set) error
+	// SetAssignmentRoute sets or clears ("") an assignment's route instance
+	// (#3206).
+	SetAssignmentRoute(ctx context.Context, actorID, systemName, slotName, componentName, route string, read, action, componentRead, componentAction scope.Set) error
 	UnassignSlot(ctx context.Context, actorID, systemName, slotName, componentName string, read, action, componentRead, componentAction scope.Set) error
 	// SwapPositions exchanges two occupants' positions within a slot: an
 	// ordering change only, so it takes no read counterpart of its own

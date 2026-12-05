@@ -43,6 +43,7 @@ type systemSlotBody struct {
 	PinnedProducts []string `json:"pinned_products" doc:"If set, a filling component's product must be one of these; empty accepts any product of an accepted type"`
 	Impact         string   `json:"impact" doc:"What an impaired slot means for its system: outage, degraded, or none"`
 	Alternate      string   `json:"alternate,omitempty" doc:"The choice/alternate this slot joins, addressed as \"choice-name/alternate-name\" (#626); absent when the slot is unconditional. The same form the write body takes, so a read round-trips into a write"`
+	ExpectedInput  string   `json:"expected_input,omitempty" doc:"The input a display or projector slot is expected to show (for example hdmi1), a declaration a standard rule reads as slot.<name>.expected_input; absent when none is declared. A system may override it"`
 }
 
 func toSystemSlotBody(r *storage.SystemSlot) systemSlotBody {
@@ -66,6 +67,7 @@ func toSystemSlotBody(r *storage.SystemSlot) systemSlotBody {
 		PinnedProducts: products,
 		Impact:         r.Impact,
 		Alternate:      r.Alternate,
+		ExpectedInput:  r.ExpectedInput,
 	}
 }
 
@@ -83,7 +85,13 @@ type effectiveSlotBody struct {
 	Impact         string   `json:"impact" doc:"What an impaired slot means for its system: outage, degraded, or none"`
 	Alternate      string   `json:"alternate,omitempty" doc:"The choice/alternate this slot joins, addressed as \"choice-name/alternate-name\" (#626); absent when the slot is unconditional. The same form the write body takes, so a read round-trips into a write"`
 	FromStandard   bool     `json:"from_standard" doc:"True when the slot is inherited from the system's standard; false when declared on the system"`
-	AssignedTo     []string `json:"assigned_to" doc:"The components filling this slot in this system that the caller may read (component:read), by name; assigned and understaffed count every one"`
+	ExpectedInput  string   `json:"expected_input,omitempty" doc:"The input this slot is expected to show in this system: the system's override when it has one, else the declaration's; absent when neither declares one"`
+	// The declaration's own value and whether this system overrides it
+	// (#3206), so a surface can say the room differs from its standard.
+	ExpectedInputDefault    string   `json:"expected_input_default,omitempty" doc:"The declaration's own expected input, whatever this system overrides it to"`
+	ExpectedInputOverridden bool     `json:"expected_input_overridden,omitempty" doc:"True when this system overrides the slot's expected input"`
+	RouteInstances          []string `json:"route_instances" doc:"assigned_to's route instance, index for index: the control processor output feeding each occupant (for example out1), empty where none is set. A standard rule reads it as slot.<name>.route_instance"`
+	AssignedTo              []string `json:"assigned_to" doc:"The components filling this slot in this system that the caller may read (component:read), by name; assigned and understaffed count every one"`
 	// Positions is index-for-index with AssignedTo: Positions[i] is
 	// AssignedTo[i]'s own 1-based position. A gap left by an unassign is
 	// never compacted (#626), so the array is not assumed dense; a caller
@@ -118,21 +126,29 @@ func toEffectiveSlotBody(e *storage.EffectiveSlot) effectiveSlotBody {
 	if positions == nil {
 		positions = []int{}
 	}
+	routes := e.RouteInstances
+	if routes == nil {
+		routes = []string{}
+	}
 	return effectiveSlotBody{
-		Name:           e.Name,
-		Label:          e.Label,
-		Quorum:         e.Quorum,
-		Capacity:       e.Capacity,
-		PositionLabels: labels,
-		AcceptedTypes:  types,
-		PinnedProducts: products,
-		Impact:         e.Impact,
-		Alternate:      e.Alternate,
-		FromStandard:   e.FromStandard,
-		Positions:      positions,
-		AssignedTo:     to,
-		Assigned:       e.Assigned(),
-		Understaffed:   e.Understaffed(),
+		Name:                    e.Name,
+		Label:                   e.Label,
+		Quorum:                  e.Quorum,
+		Capacity:                e.Capacity,
+		PositionLabels:          labels,
+		AcceptedTypes:           types,
+		PinnedProducts:          products,
+		Impact:                  e.Impact,
+		Alternate:               e.Alternate,
+		FromStandard:            e.FromStandard,
+		ExpectedInput:           e.ExpectedInput,
+		ExpectedInputDefault:    e.ExpectedInputDefault,
+		ExpectedInputOverridden: e.ExpectedInputOverridden,
+		RouteInstances:          routes,
+		Positions:               positions,
+		AssignedTo:              to,
+		Assigned:                e.Assigned(),
+		Understaffed:            e.Understaffed(),
 	}
 }
 
@@ -178,6 +194,8 @@ type slotSpecBody struct {
 	// way back except raw SQL, so a set pointer always means the caller said
 	// something about this field.
 	Alternate *string `json:"alternate,omitempty" doc:"The choice/alternate this slot joins, addressed as \"choice-name/alternate-name\" (#626). An empty string detaches the slot, making it unconditional; an unknown choice or alternate is a 422"`
+	// ExpectedInput is a declaration a standard rule reads (#3206).
+	ExpectedInput string `json:"expected_input,omitempty" doc:"The input a display or projector slot is expected to show (for example hdmi1), which a standard rule reads as slot.<name>.expected_input. Clearing it means naming expected_input in update_mask"`
 }
 
 // resolveSlotWrite turns the body's update_mask into the write set the write
@@ -222,6 +240,25 @@ type slotAssignmentPathInput struct {
 	Name      string `path:"name" doc:"The system's name, or a dotted address (e.g. boi.17c.$sys.av)"`
 	Slot      string `path:"slot" doc:"The slot name"`
 	Component string `path:"component" doc:"The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)"`
+}
+
+// setAssignmentRouteInput is the assignment's :setRoute verb (#3206).
+type setAssignmentRouteInput struct {
+	Name      string `path:"name" doc:"The system's name, or a dotted address (e.g. boi.17c.$sys.av)"`
+	Slot      string `path:"slot" doc:"The slot name"`
+	Component string `path:"component" doc:"The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)"`
+	Body      *struct {
+		RouteInstance string `json:"route_instance,omitempty" doc:"The control processor output feeding this component in this slot (for example out1), which a standard rule reads as slot.<name>.route_instance; empty or absent clears it"`
+	} `required:"false"`
+}
+
+// slotOverrideInput sets a system's override of a slot's expected input.
+type slotOverrideInput struct {
+	Name string `path:"name" doc:"The system's name, or a dotted address (e.g. boi.17c.$sys.av)"`
+	Slot string `path:"slot" doc:"The slot name: one the system's standard declares, or the system's own"`
+	Body struct {
+		ExpectedInput *string `json:"expected_input,omitempty" doc:"The input this slot is expected to show in this system, overriding the declaration's (for example hdmi3 where the room's projector is cabled differently); null or absent withdraws the override, returning the slot to the declaration's"`
+	}
 }
 
 // swapSlotPositionsInput is the :swapPositions verb's input: the slot,
@@ -399,6 +436,44 @@ func registerSystemSlotRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		return nil, nil
 	})
 
+	huma.Register(api, a.conditionalGated(a.gated(huma.Operation{
+		OperationID:   "set-system-slot-route",
+		Method:        http.MethodPost,
+		Path:          "/systems/{name}/slots/{slot}/assignments/{component}:setRoute",
+		DefaultStatus: http.StatusNoContent,
+		Summary:       "Set the route feeding a component in a slot",
+		Description:   "Records which control processor output feeds this component in this slot of this system (for example out1), the route_instance a standard rule reads to compare what the processor routes with what the display shows; an empty route_instance clears it. Output numbering is per installation, so it is the system's assignment that carries it. A component that does not fill the slot is a 404. Gated by system:update, and also needs component:update, as assigning does: an occupant outside the caller's component:read is a 404, a readable one outside component:update a 403.",
+	}, "system", "update"), "component", "update"), func(ctx context.Context, in *setAssignmentRouteInput) (*struct{}, error) {
+		if err := requireComponentEndPermission(ctx, a); err != nil {
+			return nil, err
+		}
+		route := ""
+		if in.Body != nil {
+			route = in.Body.RouteInstance
+		}
+		if err := gw.SetAssignmentRoute(ctx, actorID(ctx), in.Name, in.Slot, in.Component, route,
+			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update"),
+			a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "update")); err != nil {
+			return nil, mapSlotErr(err)
+		}
+		return nil, nil
+	})
+
+	huma.Register(api, a.gated(huma.Operation{
+		OperationID:   "override-system-slot",
+		Method:        http.MethodPost,
+		Path:          "/systems/{name}/slots/{slot}:override",
+		DefaultStatus: http.StatusNoContent,
+		Summary:       "Override a slot's expected input in a system",
+		Description:   "Sets what this system expects the slot to show, over the declaration's expected_input (the standard's, or the system's own): a room whose projector is cabled to hdmi3 while its standard expects hdmi1. The override survives a change of the declaration's default, and the system's standard rules judge by it. A null or absent expected_input withdraws the override. Gated by system:update; read and update scopes drive the 404 versus 403 split, and an unknown slot is a 404.",
+	}, "system", "update"), func(ctx context.Context, in *slotOverrideInput) (*struct{}, error) {
+		if err := gw.SetSlotOverride(ctx, actorID(ctx), in.Name, in.Slot, in.Body.ExpectedInput,
+			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update")); err != nil {
+			return nil, mapSlotErr(err)
+		}
+		return nil, nil
+	})
+
 	huma.Register(api, a.conditionalGated(a.gated(removes(removalHard, huma.Operation{
 		OperationID:   "unassign-system-slot",
 		Method:        http.MethodDelete,
@@ -459,6 +534,7 @@ func slotSpec(name string, body slotSpecBody, altID *string) storage.SystemSlotS
 		PinnedProducts: body.PinnedProducts,
 		Impact:         body.Impact,
 		AlternateID:    altID,
+		ExpectedInput:  body.ExpectedInput,
 	}
 }
 

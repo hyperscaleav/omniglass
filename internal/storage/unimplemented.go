@@ -1485,3 +1485,15 @@ func (UnimplementedGateway) SetMachineToken(context.Context, string, string, []b
 	return false, nil
 }
 func (UnimplementedGateway) EnsureRole(context.Context, string, Role) error { return nil }
+
+func (UnimplementedGateway) AssignSlotWith(context.Context, string, string, string, string, AssignOptions, scope.Set, scope.Set, scope.Set, scope.Set) error {
+	return nil
+}
+
+func (UnimplementedGateway) SetSlotOverride(context.Context, string, string, string, *string, scope.Set, scope.Set) error {
+	return nil
+}
+
+func (UnimplementedGateway) SetAssignmentRoute(context.Context, string, string, string, string, string, scope.Set, scope.Set, scope.Set, scope.Set) error {
+	return nil
+}

@@ -4187,6 +4187,12 @@ export type EffectiveSlotBody = {
   assigned_to: string[] | null;
   /** The most components the slot will accept; null means no upper bound beyond quorum */
   capacity?: number;
+  /** The input this slot is expected to show in this system: the system's override when it has one, else the declaration's; absent when neither declares one */
+  expected_input?: string;
+  /** The declaration's own expected input, whatever this system overrides it to */
+  expected_input_default?: string;
+  /** True when this system overrides the slot's expected input */
+  expected_input_overridden?: boolean;
   /** True when the slot is inherited from the system's standard; false when declared on the system */
   from_standard: boolean;
   /** What an impaired slot means for its system: outage, degraded, or none */
@@ -4209,6 +4215,11 @@ export type EffectiveSlotBody = {
      */
   positions: number[] | null;
   quorum: number;
+  /**
+     * assigned_to's route instance, index for index: the control processor output feeding each occupant (for example out1), empty where none is set. A standard rule reads it as slot.<name>.route_instance
+     * @nullable
+     */
+  route_instances: string[] | null;
   /** How many more assignment rows the slot wants before quorum, health-blind; zero when enough are assigned regardless of their own health. See the health read's short for the occupancy-aware figure */
   understaffed: number;
 };
@@ -6522,6 +6533,8 @@ export type SystemSlotBody = {
   alternate?: string;
   /** The most components the slot will accept; null means no upper bound beyond quorum */
   capacity?: number;
+  /** The input a display or projector slot is expected to show (for example hdmi1), a declaration a standard rule reads as slot.<name>.expected_input; absent when none is declared. A system may override it */
+  expected_input?: string;
   /** What an impaired slot means for its system: outage, degraded, or none */
   impact: string;
   /** The slot's human label */
@@ -9311,6 +9324,13 @@ export type SearchOutputBody = {
   systems: SearchEntityBody[] | null;
 };
 
+export type SetAssignmentRouteInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The control processor output feeding this component in this slot (for example out1), which a standard rule reads as slot.<name>.route_instance; empty or absent clears it */
+  route_instance?: string;
+};
+
 export type SetAvatarInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -9581,6 +9601,13 @@ export type SimulationOutputBody = {
   last_seen?: string;
 };
 
+export type SlotOverrideInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The input this slot is expected to show in this system, overriding the declaration's (for example hdmi3 where the room's projector is cabled differently); null or absent withdraws the override, returning the slot to the declaration's */
+  expected_input?: string;
+};
+
 /**
  * What an impaired slot means for its system; degraded on first declare. The same broken component matters differently depending on the slot it was filling: a dead confidence monitor is not a dead main display
  */
@@ -9608,6 +9635,8 @@ export type SlotSpecBody = {
      * @minimum 1
      */
   capacity?: number;
+  /** The input a display or projector slot is expected to show (for example hdmi1), which a standard rule reads as slot.<name>.expected_input. Clearing it means naming expected_input in update_mask */
+  expected_input?: string;
   /** What an impaired slot means for its system; degraded on first declare. The same broken component matters differently depending on the slot it was filling: a dead confidence monitor is not a dead main display */
   impact?: SlotSpecBodyImpact;
   /** The slot's human label; defaults to the slot name on first declare */
@@ -25947,6 +25976,102 @@ export const assignSystemSlot = async (name: string,
     method: 'PUT'
 
 
+  }
+);}
+
+
+
+export type setSystemSlotRouteResponse204 = {
+  data: void
+  status: 204
+}
+
+export type setSystemSlotRouteResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type setSystemSlotRouteResponseSuccess = (setSystemSlotRouteResponse204) & {
+  headers: Headers;
+};
+export type setSystemSlotRouteResponseError = (setSystemSlotRouteResponseDefault) & {
+  headers: Headers;
+};
+
+export type setSystemSlotRouteResponse = (setSystemSlotRouteResponseSuccess | setSystemSlotRouteResponseError)
+
+export const getSetSystemSlotRouteUrl = (name: string,
+    slot: string,
+    component: string,) => {
+
+
+
+
+  return `/systems/${name}/slots/${slot}/assignments/${component}:setRoute`
+}
+
+/**
+ * Records which control processor output feeds this component in this slot of this system (for example out1), the route_instance a standard rule reads to compare what the processor routes with what the display shows; an empty route_instance clears it. Output numbering is per installation, so it is the system's assignment that carries it. A component that does not fill the slot is a 404. Gated by system:update, and also needs component:update, as assigning does: an occupant outside the caller's component:read is a 404, a readable one outside component:update a 403.
+ * @summary Set the route feeding a component in a slot
+ */
+export const setSystemSlotRoute = async (name: string,
+    slot: string,
+    component: string,
+    setAssignmentRouteInputBody?: NonReadonly<SetAssignmentRouteInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<setSystemSlotRouteResponse> => {
+
+  return ogFetch<setSystemSlotRouteResponse>(getSetSystemSlotRouteUrl(name,slot,component),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(setAssignmentRouteInputBody)
+  }
+);}
+
+
+
+export type overrideSystemSlotResponse204 = {
+  data: void
+  status: 204
+}
+
+export type overrideSystemSlotResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type overrideSystemSlotResponseSuccess = (overrideSystemSlotResponse204) & {
+  headers: Headers;
+};
+export type overrideSystemSlotResponseError = (overrideSystemSlotResponseDefault) & {
+  headers: Headers;
+};
+
+export type overrideSystemSlotResponse = (overrideSystemSlotResponseSuccess | overrideSystemSlotResponseError)
+
+export const getOverrideSystemSlotUrl = (name: string,
+    slot: string,) => {
+
+
+
+
+  return `/systems/${name}/slots/${slot}:override`
+}
+
+/**
+ * Sets what this system expects the slot to show, over the declaration's expected_input (the standard's, or the system's own): a room whose projector is cabled to hdmi3 while its standard expects hdmi1. The override survives a change of the declaration's default, and the system's standard rules judge by it. A null or absent expected_input withdraws the override. Gated by system:update; read and update scopes drive the 404 versus 403 split, and an unknown slot is a 404.
+ * @summary Override a slot's expected input in a system
+ */
+export const overrideSystemSlot = async (name: string,
+    slot: string,
+    slotOverrideInputBody: NonReadonly<SlotOverrideInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<overrideSystemSlotResponse> => {
+
+  return ogFetch<overrideSystemSlotResponse>(getOverrideSystemSlotUrl(name,slot),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(slotOverrideInputBody)
   }
 );}
 

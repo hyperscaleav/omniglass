@@ -164,6 +164,7 @@ func TestStaffingWritesNeedTheComponentInScope(t *testing.T) {
 		{"POST /systems/{name}/members/{component}:setPrimary", "set-primary", http.MethodPost, "/systems/probe-room/members/victim-member:setPrimary", http.StatusNotFound, http.StatusForbidden},
 		{"DELETE /systems/{name}/members/{component}", "remove-member", http.MethodDelete, "/systems/probe-room/members/victim-member", http.StatusNotFound, http.StatusForbidden},
 		{"DELETE /systems/{name}/slots/{slot}/assignments/{component}", "unassign-slot", http.MethodDelete, "/systems/probe-room/slots/second/assignments/victim-staffed", http.StatusNotFound, http.StatusForbidden},
+		{"POST /systems/{name}/slots/{slot}/assignments/{component}:setRoute", "set-route", http.MethodPost, "/systems/probe-room/slots/second/assignments/victim-staffed:setRoute", http.StatusNotFound, http.StatusForbidden},
 	}
 	// Every cross-tier write the spec carries is driven here: a new one fails
 	// this until it gets a row (TestEveryCrossTierPathWriteGuardsBothEnds finds

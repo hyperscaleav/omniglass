@@ -62,8 +62,13 @@ type SystemSlot struct {
 	// read is not a contract, and it cannot be confirmed by the generated
 	// client or the CLI.
 	Alternate string
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	// ExpectedInput is the input a display or projector slot is expected to
+	// show (#3206): a declaration a standard rule reads as
+	// slot.<name>.expected_input, empty when none is declared. On a system's
+	// read of a standard's slot, the system's override when it has one.
+	ExpectedInput string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 // The field names a slot declaration patches, spelled the way the wire body
@@ -80,13 +85,14 @@ const (
 	SlotFieldPinnedProducts = "pinned_products"
 	SlotFieldImpact         = "impact"
 	SlotFieldAlternate      = "alternate"
+	SlotFieldExpectedInput  = "expected_input"
 )
 
 // SlotPatchFields is every field a slot declaration lets a write set, in the
 // order a refusal lists them.
 var SlotPatchFields = []string{
 	SlotFieldLabel, SlotFieldQuorum, SlotFieldCapacity, SlotFieldPositionLabels,
-	SlotFieldAcceptedTypes, SlotFieldPinnedProducts, SlotFieldImpact, SlotFieldAlternate,
+	SlotFieldAcceptedTypes, SlotFieldPinnedProducts, SlotFieldImpact, SlotFieldAlternate, SlotFieldExpectedInput,
 }
 
 // SystemSlotSpec is the declaration input. Which of its fields a write writes
@@ -122,6 +128,9 @@ type SystemSlotSpec struct {
 	// different owner, mapped to ErrSlotRefNotFound the same way an unknown
 	// accepted type or pinned product is.
 	AlternateID *string
+	// ExpectedInput is the slot's expected input declaration (#3206); empty
+	// leaves it unset, and a masked empty value clears it.
+	ExpectedInput string
 	// Write is the resolved update_mask (#666): the fields this write
 	// writes. NIL means the caller sent no mask, which AIP-134 reads as the
 	// implied mask of the fields the spec populated, and which is what every
@@ -156,6 +165,7 @@ func (s SystemSlotSpec) Populated() updatemask.Fields {
 	set(SlotFieldPinnedProducts, len(s.PinnedProducts) > 0)
 	set(SlotFieldImpact, s.Impact != "")
 	set(SlotFieldAlternate, s.AlternateID != nil)
+	set(SlotFieldExpectedInput, s.ExpectedInput != "")
 	return p
 }
 
@@ -176,6 +186,16 @@ func (s SystemSlotSpec) writeFields() updatemask.Fields {
 type EffectiveSlot struct {
 	SystemSlot
 	FromStandard bool
+	// ExpectedInputDefault is the declaration's own expected input (#3206),
+	// whatever the system overrides it to; ExpectedInput is the one in force.
+	ExpectedInputDefault string
+	// ExpectedInputOverridden is whether the system overrides the slot's
+	// expected input.
+	ExpectedInputOverridden bool
+	// RouteInstances is AssignedTo's route instance, index for index: the
+	// control processor output feeding each occupant (#3206), empty where
+	// none is set.
+	RouteInstances []string
 	// AssignedTo is the components filling this slot in this system that the
 	// caller may read (its component:read set), by name (#3032). An occupant
 	// outside that set is counted in AssignedCount and never named.
@@ -484,6 +504,11 @@ func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read, compRe
 		select slots.id, slots.name, coalesce(slots.label, ''), slots.quorum, slots.capacity, slots.position_labels,
 		       slots.impact, `+alternateRefExpr("slots")+` as alternate,
 		       slots.from_standard, slots.created_at, slots.updated_at,
+		       -- the expected input (#3206): the system's override, else the declaration's
+		       coalesce(o.expected_input, slots.expected_input, ''), coalesce(slots.expected_input, ''), o.slot_id is not null,
+		       coalesce((select array_agg(coalesce(ra.route_instance, '') order by ra.position)
+		                   from system_slot_assignment ra
+		                  where ra.slot_id = slots.id and ra.system_id = sys.id and `+shown+`), '{}') as routes,
 		       coalesce((select array_agg(ct.name order by ct.name)
 		                   from system_slot_type rt join component_type ct on ct.id = rt.component_type_id
 		                  where rt.slot_id = slots.id), '{}') as types,
@@ -498,7 +523,8 @@ func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read, compRe
 		                  where ra.slot_id = slots.id and ra.system_id = sys.id and `+shown+`), '{}') as positions,
 		       (select count(*) from system_slot_assignment ra
 		         where ra.slot_id = slots.id and ra.system_id = sys.id) as assigned_count
-		from slots, sys
+		from sys, slots
+		left join system_slot_override o on o.slot_id = slots.id and o.system_id = (select id from sys)
 		order by slots.name`, append([]any{sys.ID}, comp.Args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: effective slots %s: %w", systemName, err)
@@ -510,6 +536,7 @@ func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read, compRe
 		var e EffectiveSlot
 		if err := rows.Scan(&e.ID, &e.Name, &e.Label, &e.Quorum, &e.Capacity, &e.PositionLabels,
 			&e.Impact, &e.Alternate, &e.FromStandard, &e.CreatedAt, &e.UpdatedAt,
+			&e.ExpectedInput, &e.ExpectedInputDefault, &e.ExpectedInputOverridden, &e.RouteInstances,
 			&e.AcceptedTypes, &e.PinnedProducts, &e.AssignedTo, &e.Positions, &e.AssignedCount); err != nil {
 			return nil, fmt.Errorf("storage: scan effective slot: %w", err)
 		}
@@ -533,12 +560,26 @@ func (p *PG) EffectiveSlots(ctx context.Context, systemName string, read, compRe
 // componentAction its component:read and component:update sets. Staffing a slot
 // is membership, so it writes onto the component as well as the system.
 func (p *PG) AssignSlot(ctx context.Context, actorID, systemName, slotName, componentName string, read, action, componentRead, componentAction scope.Set) error {
+	return p.AssignSlotWith(ctx, actorID, systemName, slotName, componentName, AssignOptions{}, read, action, componentRead, componentAction)
+}
+
+// AssignOptions are what an assignment may carry beyond the slot (#3206).
+// RouteInstance, when set, is the control processor output feeding the
+// component in this slot; a pointer to "" clears it, nil leaves it alone.
+type AssignOptions struct {
+	RouteInstance *string
+}
+
+// AssignSlotWith is AssignSlot with the assignment's own declarations
+// (#3206), in the one transaction: idempotent on the slot, and an existing
+// assignment's route instance is set (or cleared) in place.
+func (p *PG) AssignSlotWith(ctx context.Context, actorID, systemName, slotName, componentName string, opts AssignOptions, read, action, componentRead, componentAction scope.Set) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin assign slot: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err := p.assignSlotTx(ctx, tx, actorID, systemName, slotName, componentName, read, action, componentRead, componentAction, nil); err != nil {
+	if err := p.assignSlotTx(ctx, tx, actorID, systemName, slotName, componentName, opts.RouteInstance, read, action, componentRead, componentAction, nil); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -550,7 +591,7 @@ func (p *PG) AssignSlot(ctx context.Context, actorID, systemName, slotName, comp
 // assignSlotTx is AssignSlot inside a transaction the caller owns, so a composite write (adding
 // a simulated system) can create it alongside the rest and commit once. A composite passes a
 // non-nil deferred to recompute health once at its own end (#915); nil recomputes here.
-func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, slotName, componentName string, read, action, componentRead, componentAction scope.Set, deferred *healthDeferral) error {
+func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, slotName, componentName string, route *string, read, action, componentRead, componentAction scope.Set, deferred *healthDeferral) error {
 
 	// system and component are each resolved once here, inside this
 	// transaction, and their ids bound everywhere below: under scoped name
@@ -717,6 +758,12 @@ func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, s
 		sys.ID, slotID, component.ID, position); err != nil {
 		return mapSlotWriteErr(err)
 	}
+	if route != nil {
+		if _, err := tx.Exec(ctx, `update system_slot_assignment set route_instance = nullif($4, '')
+			where system_id = $1::uuid and slot_id = $2 and component_id = $3::uuid`, sys.ID, slotID, component.ID, *route); err != nil {
+			return fmt.Errorf("storage: set route instance %s/%s/%s: %w", systemName, slotName, componentName, err)
+		}
+	}
 	afterAssign, err := assignmentImage(ctx, tx, sys.ID, slotID, component.ID, systemName, slotName, componentName)
 	if err != nil {
 		return err
@@ -831,10 +878,11 @@ func (p *PG) UnassignSlot(ctx context.Context, actorID, systemName, slotName, co
 func assignmentImage(ctx context.Context, q txQuerier, systemID, slotID, componentID, systemName, slotName, componentName string) (map[string]any, error) {
 	img := map[string]any{"system": systemName, "slot": slotName, "component": componentName, "assigned": false}
 	var position int
+	var route *string
 	err := q.QueryRow(ctx, `
-		select position from system_slot_assignment
+		select position, route_instance from system_slot_assignment
 		 where system_id = $1::uuid and slot_id = $2 and component_id = $3::uuid`,
-		systemID, slotID, componentID).Scan(&position)
+		systemID, slotID, componentID).Scan(&position, &route)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return img, nil
@@ -843,6 +891,9 @@ func assignmentImage(ctx context.Context, q txQuerier, systemID, slotID, compone
 	}
 	img["assigned"] = true
 	img["position"] = position
+	if route != nil {
+		img["route_instance"] = *route
+	}
 	return img, nil
 }
 

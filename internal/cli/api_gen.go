@@ -8883,6 +8883,7 @@ func generatedCommands() []*cobra.Command {
 					var fAcceptedTypes string
 					var fAlternate string
 					var fCapacity int
+					var fExpectedInput string
 					var fImpact string
 					var fLabel string
 					var fPinnedProducts string
@@ -8911,6 +8912,9 @@ func generatedCommands() []*cobra.Command {
 							if cmd.Flags().Changed("capacity") {
 								body["capacity"] = fCapacity
 							}
+							if cmd.Flags().Changed("expected-input") {
+								body["expected_input"] = fExpectedInput
+							}
 							if cmd.Flags().Changed("impact") {
 								body["impact"] = fImpact
 							}
@@ -8935,6 +8939,7 @@ func generatedCommands() []*cobra.Command {
 					cmd.Flags().StringVar(&fAcceptedTypes, "accepted-types", "", "The component_types a filling component's product must be classified within (self or a descendant); replaces the accepted set wholesale when written, and an empty set accepts any type. Clearing it means naming accepted_types in update_mask")
 					cmd.Flags().StringVar(&fAlternate, "alternate", "", "The choice/alternate this slot joins, addressed as \"choice-name/alternate-name\" (#626). An empty string detaches the slot, making it unconditional; an unknown choice or alternate is a 422")
 					cmd.Flags().IntVar(&fCapacity, "capacity", 0, "The most components the slot will accept; must be at least quorum, and unbounded on first declare. Name capacity in update_mask with no value here to clear it back to unbounded")
+					cmd.Flags().StringVar(&fExpectedInput, "expected-input", "", "The input a display or projector slot is expected to show (for example hdmi1), which a standard rule reads as slot.<name>.expected_input. Clearing it means naming expected_input in update_mask")
 					cmd.Flags().StringVar(&fImpact, "impact", "", "What an impaired slot means for its system; degraded on first declare. The same broken component matters differently depending on the slot it was filling: a dead confidence monitor is not a dead main display")
 					cmd.Flags().StringVar(&fLabel, "label", "", "The slot's human label; defaults to the slot name on first declare")
 					cmd.Flags().StringVar(&fPinnedProducts, "pinned-products", "", "If set, a filling component's product must be one of these; replaces the pinned set wholesale when written, and an empty set accepts any product of an accepted type. Clearing it means naming pinned_products in update_mask")
@@ -9951,6 +9956,29 @@ func generatedCommands() []*cobra.Command {
 				}())
 				parent.AddCommand(func() *cobra.Command {
 					cmd := func() *cobra.Command {
+						var fRouteInstance string
+						cmd := &cobra.Command{
+							Use:     "setRoute <name> <slot> <component>",
+							Short:   "Set the route feeding a component in a slot",
+							Long:    "Records which control processor output feeds this component in this slot of this system (for example out1), the route_instance a standard rule reads to compare what the processor routes with what the display shows; an empty route_instance clears it. Output numbering is per installation, so it is the system's assignment that carries it. A component that does not fill the slot is a 404. Gated by system:update, and also needs component:update, as assigning does: an occupant outside the caller's component:read is a 404, a readable one outside component:update a 403.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.\n  <component>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+							Example: "  omniglass system slot assignment setRoute <name> <slot> <component>",
+							Args:    pathArgs(3),
+							RunE: func(cmd *cobra.Command, args []string) error {
+								path := fmt.Sprintf("/api/v1/systems/%s/slots/%s/assignments/%s:setRoute", pathSegment(args[0]), pathSegment(args[1]), pathSegment(args[2]))
+								body := map[string]any{}
+								if cmd.Flags().Changed("route-instance") {
+									body["route_instance"] = fRouteInstance
+								}
+								return runAPICommand(cmd, "POST", path, body)
+							},
+						}
+						cmd.Flags().StringVar(&fRouteInstance, "route-instance", "", "The control processor output feeding this component in this slot (for example out1), which a standard rule reads as slot.<name>.route_instance; empty or absent clears it")
+						return cmd
+					}()
+					return cmd
+				}())
+				parent.AddCommand(func() *cobra.Command {
+					cmd := func() *cobra.Command {
 						cmd := &cobra.Command{
 							Use:     "update <name> <slot> <component>",
 							Short:   "Assign a component to a slot",
@@ -10004,6 +10032,29 @@ func generatedCommands() []*cobra.Command {
 			}())
 			parent.AddCommand(func() *cobra.Command {
 				cmd := func() *cobra.Command {
+					var fExpectedInput string
+					cmd := &cobra.Command{
+						Use:     "override <name> <slot>",
+						Short:   "Override a slot's expected input in a system",
+						Long:    "Sets what this system expects the slot to show, over the declaration's expected_input (the standard's, or the system's own): a room whose projector is cabled to hdmi3 while its standard expects hdmi1. The override survives a change of the declaration's default, and the system's standard rules judge by it. A null or absent expected_input withdraws the override. Gated by system:update; read and update scopes drive the 404 versus 403 split, and an unknown slot is a 404.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass system slot override <name> <slot>",
+						Args:    pathArgs(2),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/systems/%s/slots/%s:override", pathSegment(args[0]), pathSegment(args[1]))
+							body := map[string]any{}
+							if cmd.Flags().Changed("expected-input") {
+								body["expected_input"] = fExpectedInput
+							}
+							return runAPICommand(cmd, "POST", path, body)
+						},
+					}
+					cmd.Flags().StringVar(&fExpectedInput, "expected-input", "", "The input this slot is expected to show in this system, overriding the declaration's (for example hdmi3 where the room's projector is cabled differently); null or absent withdraws the override, returning the slot to the declaration's")
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
 					var fPosition int
 					var fWith int
 					cmd := &cobra.Command{
@@ -10037,6 +10088,7 @@ func generatedCommands() []*cobra.Command {
 					var fAcceptedTypes string
 					var fAlternate string
 					var fCapacity int
+					var fExpectedInput string
 					var fImpact string
 					var fLabel string
 					var fPinnedProducts string
@@ -10060,6 +10112,9 @@ func generatedCommands() []*cobra.Command {
 							}
 							if cmd.Flags().Changed("capacity") {
 								body["capacity"] = fCapacity
+							}
+							if cmd.Flags().Changed("expected-input") {
+								body["expected_input"] = fExpectedInput
 							}
 							if cmd.Flags().Changed("impact") {
 								body["impact"] = fImpact
@@ -10085,6 +10140,7 @@ func generatedCommands() []*cobra.Command {
 					cmd.Flags().StringVar(&fAcceptedTypes, "accepted-types", "", "The component_types a filling component's product must be classified within (self or a descendant); replaces the accepted set wholesale when written, and an empty set accepts any type. Clearing it means naming accepted_types in update_mask")
 					cmd.Flags().StringVar(&fAlternate, "alternate", "", "The choice/alternate this slot joins, addressed as \"choice-name/alternate-name\" (#626). An empty string detaches the slot, making it unconditional; an unknown choice or alternate is a 422")
 					cmd.Flags().IntVar(&fCapacity, "capacity", 0, "The most components the slot will accept; must be at least quorum, and unbounded on first declare. Name capacity in update_mask with no value here to clear it back to unbounded")
+					cmd.Flags().StringVar(&fExpectedInput, "expected-input", "", "The input a display or projector slot is expected to show (for example hdmi1), which a standard rule reads as slot.<name>.expected_input. Clearing it means naming expected_input in update_mask")
 					cmd.Flags().StringVar(&fImpact, "impact", "", "What an impaired slot means for its system; degraded on first declare. The same broken component matters differently depending on the slot it was filling: a dead confidence monitor is not a dead main display")
 					cmd.Flags().StringVar(&fLabel, "label", "", "The slot's human label; defaults to the slot name on first declare")
 					cmd.Flags().StringVar(&fPinnedProducts, "pinned-products", "", "If set, a filling component's product must be one of these; replaces the pinned set wholesale when written, and an empty set accepts any product of an accepted type. Clearing it means naming pinned_products in update_mask")

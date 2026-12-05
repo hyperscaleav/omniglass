@@ -58,8 +58,11 @@ type PlannedSystem struct {
 // a system sits where the system sits; a standalone one where its spec says,
 // or in the location LocationKey names. Each endpoint's Component is filled in.
 type PlannedComponent struct {
-	Slot        string
-	LocationKey string
+	Slot string
+	// RouteInstance is the control processor output feeding it in its
+	// slot (#3206), empty for none.
+	RouteInstance string
+	LocationKey   string
 	Component   ComponentSpec
 	Endpoints   []EndpointSpec
 	Properties  []PlannedValue
@@ -226,7 +229,11 @@ func (p *PG) createPlanTx(ctx context.Context, tx pgx.Tx, actorID string, plan P
 				return nil, err
 			}
 			if pc.Slot != "" {
-				if err := p.assignSlotTx(ctx, tx, actorID, sys.ID, pc.Slot, c.ID, sc.SystemRead, sc.SystemUpdate, sc.ComponentRead, sc.ComponentUpdate, deferred); err != nil {
+				var route *string
+				if pc.RouteInstance != "" {
+					route = &pc.RouteInstance
+				}
+				if err := p.assignSlotTx(ctx, tx, actorID, sys.ID, pc.Slot, c.ID, route, sc.SystemRead, sc.SystemUpdate, sc.ComponentRead, sc.ComponentUpdate, deferred); err != nil {
 					return nil, &PlanError{Stage: "slot", Slot: pc.Slot, Err: err}
 				}
 			}

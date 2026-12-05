@@ -182,6 +182,30 @@ From the CLI: `omniglass standard slot list meeting-room`,
 `omniglass standard slot update meeting-room <slot> --label <label> --quorum <n> --accepted-types <types>
 --pinned-products <ids> --impact <outage|degraded|none>`, and `omniglass standard slot delete meeting-room <slot>`.
 
+### What a slot expects: its declarations
+
+A slot can also declare what it **should be**, so a [standard rule](#standard-rules) can judge what its
+members report against it. The set is small and fixed:
+
+- **`expected_input`**, on the slot: the input a display or projector slot is expected to show, for
+  example `hdmi1` for a classroom's `projection` slot. A system can **override** it (a room whose
+  projector is cabled to `hdmi3`), and the override survives a change of the standard's default, the
+  same live conformance the contract has. The system's Slots read shows the input in force, the
+  declaration's own, and whether the room overrides it.
+- **`route_instance`**, on a system's **assignment**: the control processor output feeding that member
+  (`out1`, `out2`), because output numbering is per installation and the two displays of a training room
+  are fed by different outputs.
+
+```bash
+omniglass standard slot update medium-classroom projection --expected-input hdmi1
+omniglass system slot override room-101 projection --expected-input hdmi3
+omniglass system slot assignment setRoute room-101 projection proj-1 --route-instance out1
+```
+
+A rule reads them as `slot.projection.expected_input` and `slot.projection.route_instance`. Overriding
+and setting a route need `system:update`; setting a route, like staffing, also needs `component:update`
+over the member.
+
 ## Staff a system against its standard
 
 Declaring the slot is half of it; the other half happens on the system. Open a system from

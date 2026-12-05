@@ -2986,6 +2986,26 @@ export interface paths {
       error: og.unassignSystemSlotResponseError["data"];
     };
   };
+  "/systems/{name}/slots/{slot}/assignments/{component}:setRoute": {
+    post: {
+      path: { "name": string; "slot": string; "component": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.setSystemSlotRoute>[3]>;
+      bodyRequired: false;
+      data: og.setSystemSlotRouteResponseSuccess["data"];
+      error: og.setSystemSlotRouteResponseError["data"];
+    };
+  };
+  "/systems/{name}/slots/{slot}:override": {
+    post: {
+      path: { "name": string; "slot": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.overrideSystemSlot>[2]>;
+      bodyRequired: true;
+      data: og.overrideSystemSlotResponseSuccess["data"];
+      error: og.overrideSystemSlotResponseError["data"];
+    };
+  };
   "/systems/{name}/slots/{slot}:swapPositions": {
     post: {
       path: { "name": string; "slot": string };

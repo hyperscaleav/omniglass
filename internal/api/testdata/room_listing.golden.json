@@ -273,6 +273,9 @@
       "match": "GET MACRO"
      },
      {
+      "match": "GET ROUTES"
+     },
+     {
       "match": "SUBSCRIBE PROGRAM",
       "action": "subscribe"
      },
@@ -297,7 +300,11 @@
     "writes": [
      "status.control.macro",
      "status.control.macro_at",
-     "status.control.room_power"
+     "status.control.room_power",
+     "status.control.routes.out1",
+     "status.control.routes.out2",
+     "status.control.routes.out3",
+     "status.control.routes.out4"
     ]
    },
    {

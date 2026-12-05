@@ -4034,6 +4034,11 @@
       "nullable": true,
       "fk": true,
       "fk_target": "choice_alternate.owner_ref"
+     },
+     {
+      "name": "expected_input",
+      "type": "text",
+      "nullable": true
      }
     ],
     "checks": [
@@ -4105,6 +4110,11 @@
       "name": "position",
       "type": "integer",
       "nullable": false
+     },
+     {
+      "name": "route_instance",
+      "type": "text",
+      "nullable": true
      }
     ],
     "checks": [
@@ -7356,6 +7366,37 @@
       "nullable": true,
       "fk": true,
       "fk_target": "component.id"
+     }
+    ]
+   },
+   "system_slot_override": {
+    "columns": [
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "slot_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "system_slot.id"
+     },
+     {
+      "name": "expected_input",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
      }
     ]
    }
