@@ -444,6 +444,9 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 	})), "system", "delete"), func(ctx context.Context, in *systemPathInput) (*struct{}, error) {
 		if err := gw.DeleteSystem(ctx, actorID(ctx), in.Name,
 			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "delete")); err != nil {
+			if e := a.variableInUse(ctx, gw, err); e != nil {
+				return nil, e
+			}
 			return nil, a.deleteRefusal(ctx, gw, "system", in.Name, err, mapSystemErr(err))
 		}
 		return nil, nil

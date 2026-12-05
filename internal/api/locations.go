@@ -546,6 +546,9 @@ func registerLocationRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 	})), "location", "delete"), func(ctx context.Context, in *locationPathInput) (*struct{}, error) {
 		if err := gw.DeleteLocation(ctx, actorID(ctx), in.Name,
 			a.scopeFor(ctx, "location", "read"), a.scopeFor(ctx, "location", "delete")); err != nil {
+			if e := a.variableInUse(ctx, gw, err); e != nil {
+				return nil, e
+			}
 			return nil, a.deleteRefusal(ctx, gw, "location", in.Name, err, mapLocationErr(err))
 		}
 		return nil, nil

@@ -81,3 +81,52 @@ func TestRuleVariablesAPI(t *testing.T) {
 		t.Fatalf("the 409 = %s, want it naming both rules", raw)
 	}
 }
+
+// A variable write refused because rules read the name names only the rules
+// the caller may read: a rule reading it in its own criteria to anyone with
+// rule:read, one reading it only through a binding's override on a
+// component the caller cannot read never (#3255 review).
+func TestAVariableInUseRefusalNamesOnlyReadableRules(t *testing.T) {
+	t.Parallel()
+	dsn := seededDSN(t)
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	ownerTok, hash, prefix, err := auth.NewBearerToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.BootstrapOwner(ctx, storage.OwnerSpec{Username: "root", SecretHash: hash, Prefix: prefix}); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(api.NewHandler(gw))
+	defer srv.Close()
+	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
+
+	var east struct {
+		ID string `json:"id"`
+	}
+	json.Unmarshal(c.do(ownerTok, http.MethodPost, "/locations", map[string]any{"name": "east", "location_type": "campus"}, http.StatusCreated), &east)
+	c.do(ownerTok, http.MethodPost, "/locations", map[string]any{"name": "west", "location_type": "campus"}, http.StatusCreated)
+	c.do(ownerTok, http.MethodPost, "/components", map[string]any{"name": "w-1", "location": "west", "product": "generic-device"}, http.StatusCreated)
+	c.do(ownerTok, http.MethodPost, "/variables", varReq("max-rtt", "float", "platform", "", 100), http.StatusCreated)
+	c.do(ownerTok, http.MethodPost, "/event-rules", map[string]any{"name": "catalog-reader", "sample_key": "room-temperature",
+		"fire_criteria": map[string]any{"expr": `value > var["max-rtt"]`}, "fire_event_type": "rule-fired"}, http.StatusCreated)
+	c.do(ownerTok, http.MethodPost, "/event-rules", map[string]any{"name": "hidden-reader", "sample_key": "icmp-rtt-avg",
+		"fire_criteria": map[string]any{"expr": `value > 1.0`}, "fire_event_type": "rule-fired"}, http.StatusCreated)
+	c.do(ownerTok, http.MethodPost, "/event-rules/local/hidden-reader/bindings", map[string]any{"component": "w-1",
+		"fire_criteria": map[string]any{"expr": `value > var["max-rtt"]`}}, http.StatusCreated)
+
+	op := setupScopedViewer(t, ctx, dsn, "east-operator", "operator", "location", east.ID)
+	raw := c.do(op, http.MethodPost, "/variables", varReq("max-rtt", "string", "location", "east", "fast"), http.StatusConflict)
+	if !strings.Contains(string(raw), "catalog-reader") || strings.Contains(string(raw), "hidden-reader") {
+		t.Fatalf("the operator's 409 = %s, want catalog-reader named and hidden-reader not", raw)
+	}
+	raw = c.do(ownerTok, http.MethodPost, "/variables", varReq("max-rtt", "string", "location", "east", "fast"), http.StatusConflict)
+	if !strings.Contains(string(raw), "catalog-reader") || !strings.Contains(string(raw), "hidden-reader") {
+		t.Fatalf("the owner's 409 = %s, want both rules named", raw)
+	}
+}
