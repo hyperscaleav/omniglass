@@ -10,7 +10,7 @@
 --   - an empty selector (every component) becomes a binding on each product
 --     reporting the rule's key (its contract, its driver's emits, or a sample
 --     its components already hold), or, for an official rule on a probe key,
---     on each dialed transport; an operator's rule on a probe key, which every
+--     on each transport whose probe lands it; an operator's rule on a probe key, which every
 --     endpoint is probed for, or on a key no product reports yet, binds to
 --     every product.
 -- Rules, firings, streaks and alarms are untouched.
@@ -52,21 +52,36 @@ BEGIN
     ON CONFLICT (rule_id, product_id) WHERE product_id IS NOT NULL DO NOTHING;
 
     -- An official rule on a probe key that watched every component: each
-    -- dialed transport (the registry as this migration ships).
+    -- transport whose probe lands the key, dialed or not (a udp endpoint's
+    -- probe reports reachability too): the registry's pairs as this
+    -- migration ships.
     INSERT INTO public.component_event_rule_binding (rule_id, transport, official)
-    SELECT r.id, tr.name, true
+    SELECT r.id, pk.transport, true
       FROM public.component_event_rule r
-      CROSS JOIN unnest(ARRAY['icmp', 'tcp', 'tls', 'telnet', 'ssh', 'http', 'https', 'websocket', 'wss', 'snmp']) tr(name)
+      JOIN (VALUES
+        ('icmp', 'icmp-reachable'), ('icmp', 'icmp-rtt-avg'), ('icmp', 'endpoint-reachable'), ('tcp', 'tcp-open'),
+        ('tcp', 'tcp-connect-time'), ('tcp', 'endpoint-reachable'), ('tls', 'tcp-open'), ('tls', 'tcp-connect-time'),
+        ('tls', 'tls-handshake-time'), ('tls', 'endpoint-responsive'), ('tls', 'tls-certificate-expiry'),
+        ('tls', 'tls-certificate-days-left'), ('tls', 'endpoint-reachable'), ('udp', 'endpoint-responsive'),
+        ('udp', 'endpoint-responsive-reason'), ('udp', 'udp-response-time'), ('udp', 'endpoint-reachable'),
+        ('telnet', 'tcp-open'), ('telnet', 'tcp-connect-time'), ('telnet', 'telnet-response-time'),
+        ('telnet', 'endpoint-responsive'), ('telnet', 'endpoint-reachable'), ('ssh', 'tcp-open'),
+        ('ssh', 'tcp-connect-time'), ('ssh', 'ssh-handshake-time'), ('ssh', 'endpoint-responsive'),
+        ('ssh', 'endpoint-authenticated'), ('ssh', 'endpoint-reachable'), ('http', 'tcp-open'),
+        ('http', 'tcp-connect-time'), ('http', 'http-response-time'), ('http', 'endpoint-responsive'),
+        ('http', 'endpoint-reachable'), ('https', 'tcp-open'), ('https', 'tcp-connect-time'),
+        ('https', 'tls-handshake-time'), ('https', 'http-response-time'), ('https', 'endpoint-responsive'),
+        ('https', 'tls-certificate-expiry'), ('https', 'tls-certificate-days-left'), ('https', 'endpoint-reachable'),
+        ('websocket', 'tcp-open'), ('websocket', 'tcp-connect-time'), ('websocket', 'http-response-time'),
+        ('websocket', 'endpoint-responsive'), ('websocket', 'endpoint-reachable'), ('wss', 'tcp-open'),
+        ('wss', 'tcp-connect-time'), ('wss', 'tls-handshake-time'), ('wss', 'http-response-time'),
+        ('wss', 'endpoint-responsive'), ('wss', 'tls-certificate-expiry'), ('wss', 'tls-certificate-days-left'),
+        ('wss', 'endpoint-reachable'), ('snmp', 'endpoint-responsive'), ('snmp', 'endpoint-responsive-reason'),
+        ('snmp', 'snmp-response-time'), ('snmp', 'endpoint-authenticated'), ('snmp', 'endpoint-reachable')
+      ) pk(transport, key) ON pk.key = r.sample_key
      WHERE r.official
        AND coalesce(jsonb_array_length(r.selector->'components'), 0) = 0
        AND coalesce(jsonb_array_length(r.selector->'component_types'), 0) = 0
-       AND r.sample_key = ANY (ARRAY['collection-failed', 'endpoint-authenticated', 'endpoint-reachable', 'endpoint-rejection',
-           'endpoint-rejection-reason', 'endpoint-responsive', 'endpoint-responsive-reason', 'hold-expiry-count',
-           'http-response-time', 'icmp-reachable', 'icmp-rtt-avg', 'poll-cpu-time', 'poll-due-count', 'poll-duration',
-           'poll-failure-count', 'poll-held-count', 'poll-skipped-count', 'push-message-count', 'push-unclaimed-count',
-           'session-reason', 'session-state', 'snmp-response-time', 'ssh-handshake-time', 'ssh-host-key', 'tcp-connect-time',
-           'tcp-open', 'telnet-response-time', 'tls-certificate', 'tls-certificate-days-left', 'tls-certificate-expiry',
-           'tls-handshake-time', 'udp-response-time'])
     ON CONFLICT (rule_id, transport) WHERE transport IS NOT NULL DO NOTHING;
 
     -- Any other rule that watched every component: each product reporting

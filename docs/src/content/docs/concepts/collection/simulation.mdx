@@ -460,8 +460,8 @@ A component can also be broken through its own API. A family's control route tha
 list of values is a **quick set** (#2462), offered in the console as a named action (Power off,
 Input: hdmi2), and the simulator reports each component's **faults**, the settable paths held off their
 defaults, which the component's row in the fleet read carries. An unplugged component's endpoint reads
-`down`, and the official `reachability-lost` [event rule](/concepts/health-and-alarms/alarms-actions/#the-component_event_rule)
-opens an alarm on it after its sustain.
+`down`, and the official `reachability-lost` [event rule](/concepts/health-and-alarms/alarms-actions/#the-component_event_rule),
+bound to every transport whose probe reports reachability, opens an alarm on it after its sustain.
 
 ### Faults inside a component
 

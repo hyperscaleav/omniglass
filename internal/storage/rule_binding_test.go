@@ -441,3 +441,24 @@ func TestScopedCallerWritesOnlyItsOwnComponentsBindings(t *testing.T) {
 		t.Errorf("a scoped override of another component's binding: %v, want ErrComponentForbidden", err)
 	}
 }
+
+// A udp endpoint's probe reports endpoint-reachable though udp is not
+// dialed, so the shipped reachability rule reaches a udp-only device
+// through its transport and raises when it goes down.
+func TestProbeRuleReachesAUdpEndpoint(t *testing.T) {
+	t.Parallel()
+	r := newBindRig(t)
+	mustExec(t, r.f.conn, `update component_event_rule set enabled = true where name = 'reachability-lost'`)
+	if _, err := r.f.gw.CreateOutpost(r.ctx, "", storage.OutpostSpec{Name: "edge"}, r.f.all, r.f.all); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, r.f.conn, `insert into endpoint (name, transport, component, outpost_id, params) values
+		('udp', 'udp', (select id from component where name = 'a-1'), (select user_id from outpost where name = 'edge'), '{"target":"10.0.0.1:5000"}'::jsonb)`)
+	r.observe("a-1", "udp", "down")
+	if err := r.f.gw.SweepEventRules(r.ctx, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.alarms("a-1", "reachability-lost"); len(got) != 1 {
+		t.Errorf("a-1's udp endpoint is down: %v reachability alarms, want one", got)
+	}
+}

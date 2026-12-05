@@ -295,9 +295,9 @@ func Run(ctx context.Context, gw storage.Gateway) error {
 		return err
 	}
 	// The official event rules bind to the products reporting their keys, and
-	// a probe rule to every dialed transport (#3252, #3254), after the rules,
-	// the drivers and the products' contracts they read. Insert only: an
-	// override on a shipped binding stands.
+	// a probe rule to every transport whose probe lands its key (#3252,
+	// #3254), after the rules, the drivers and the products' contracts they
+	// read. Insert only: an override on a shipped binding stands.
 	if err := gw.BindOfficialEventRules(ctx, storage.NamespaceBuiltin); err != nil {
 		return fmt.Errorf("seed: bind official event rules: %w", err)
 	}

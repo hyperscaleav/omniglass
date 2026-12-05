@@ -210,8 +210,9 @@ sits.
 Every field is checked as you type. **Create rule** is never greyed: pressed with the rule not
 whole, it says so in one sentence above the form (**To create the rule, fill in Name, Reads and Fires
 when it reads.**), puts the focus on the first field that needs fixing, and each name in the sentence
-takes you to its field, with the reason beside it. When it is created, the rule judges the newest sample of every series it selects at once, so criteria
-that already hold start their sustain then rather than waiting for the next change.
+takes you to its field, with the reason beside it. A rule created is bound nowhere, so it judges nothing
+yet; when it is [bound](#bind-a-rule), it judges the newest sample of every series the binding reaches at
+once, so criteria that already hold start their sustain then rather than waiting for the next change.
 
 **Preview**, at the foot of the drawer, runs the draft against the last day of its key's samples on
 the components you can read, without saving or writing anything. It opens with a sentence in the
@@ -355,7 +356,8 @@ at once: a condition that already holds opens without waiting for a reading, and
 longer evaluates ends there, its alarm cleared.
 
 The shipped rules come bound: each to the shipped products that report its key, the platform's rules
-to the server and outpost products, and `reachability-lost` to every probed transport. A shipped rule
+to the server and outpost products, and `reachability-lost` to every transport whose probe reports
+`endpoint-reachable` (udp included, which is not dialed). A shipped rule
 is never edited, but it is overridden: a shipped binding cannot be deleted, so to turn a shipped rule
 off on one product or transport, override it there with **enabled** off, and to turn it off on one
 component, bind it to that component with **enabled** off.

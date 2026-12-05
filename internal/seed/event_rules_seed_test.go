@@ -3,12 +3,14 @@ package seed_test
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
+	"github.com/hyperscaleav/omniglass/internal/transport"
 )
 
 // TestSeedShipsARuleDisabled boots the seed and reads each official event
@@ -62,7 +64,7 @@ func TestSeedShipsARuleDisabled(t *testing.T) {
 // TestSeedBindsEveryOfficialRule boots the seed and reads where each official
 // rule applies (#3252, #3254): every one is bound somewhere, by the products
 // reporting its key (a platform rule by the platform products), and
-// reachability-lost by every dialed transport; the bindings are the seed's own
+// reachability-lost by every transport whose probe lands its key; the bindings are the seed's own
 // (official), and a second boot adds none and keeps an override on one.
 func TestSeedBindsEveryOfficialRule(t *testing.T) {
 	t.Parallel()
@@ -99,11 +101,26 @@ func TestSeedBindsEveryOfficialRule(t *testing.T) {
 		}
 		return out
 	}
+	// reachability-lost binds to every transport whose probe lands its key,
+	// read from the registry, udp included (it is not dialed, yet its probe
+	// reports endpoint-reachable).
 	reach := points("reachability-lost")
-	for _, tr := range []string{"tcp", "icmp", "http", "snmp", "ssh"} {
-		if !reach["transport:"+tr] {
-			t.Errorf("reachability-lost is not bound to the %s transport: %v", tr, reach)
+	var want []string
+	for _, tr := range transport.All() {
+		if slices.Contains(tr.ProbeKeys, "endpoint-reachable") {
+			want = append(want, "transport:"+tr.Name)
 		}
+	}
+	if len(want) == 0 || !slices.Contains(want, "transport:udp") {
+		t.Fatalf("the registry names no udp probe of endpoint-reachable: %v", want)
+	}
+	for _, w := range want {
+		if !reach[w] {
+			t.Errorf("reachability-lost is not bound to %s: %v", w, reach)
+		}
+	}
+	if len(reach) != len(want) {
+		t.Errorf("reachability-lost binds %v, want exactly the transports probing its key %v", reach, want)
 	}
 	if p := points("outpost-silent"); !p["product:"+storage.OutpostProductName] {
 		t.Errorf("outpost-silent is not bound to the outpost product: %v", p)

@@ -12,8 +12,8 @@ import (
 // migration turns every selector into bindings and retires it. A component
 // list binds each component; a type binds each product of that type or one
 // beneath it; an empty selector binds each product reporting the key (its
-// contract, its driver's emits), or each dialed transport for an official
-// probe rule, or every product for an operator's probe rule. Rolled back, the
+// contract, its driver's emits), or each transport whose probe lands the key
+// for an official probe rule, or every product for an operator's probe rule. Rolled back, the
 // selector returns, rebuilt from the component bindings.
 
 const ruleBindingVersion = "20261205183258"
@@ -96,7 +96,7 @@ func TestEventRuleSelectorsBecomeBindings(t *testing.T) {
 	expect("bm-held", "product:bm-sampler")
 	expect("bm-probe-shipped", "transport:http (official)", "transport:https (official)", "transport:icmp (official)",
 		"transport:snmp (official)", "transport:ssh (official)", "transport:tcp (official)", "transport:telnet (official)",
-		"transport:tls (official)", "transport:websocket (official)", "transport:wss (official)")
+		"transport:tls (official)", "transport:udp (official)", "transport:websocket (official)", "transport:wss (official)")
 	var products, local int
 	if err := conn.QueryRow(ctx, `select (select count(*) from product), (select count(*) from component_event_rule_binding b
 		join component_event_rule r on r.id = b.rule_id where r.name = 'bm-probe-local' and b.product_id is not null)`).Scan(&products, &local); err != nil {

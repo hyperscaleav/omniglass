@@ -162,7 +162,8 @@ evaluation, so it raises one alarm. Overridden criteria compile once per version
 came from.
 
 The boot seed binds each **official** rule to the shipped products that report its key, and a rule on a
-probe key (`reachability-lost` on `endpoint-reachable`) to every dialed transport; the lab binds its own
+probe key (`reachability-lost` on `endpoint-reachable`) to every transport whose probe lands that key,
+udp included; the lab binds its own
 products the same way. Those bindings are inserted only when absent, never deleted, and their overrides
 are never touched: an official rule is overridden (a binding with `enabled` false turns it off there),
 never edited. How to bind and override is on [rules](/admin-guide/automation/rules/#bind-a-rule).
@@ -339,7 +340,8 @@ How the console reads these is on [rules](/admin-guide/automation/rules/#read-th
 
 The official rules, what each watches and its thresholds are listed on
 [rules](/admin-guide/automation/rules/#the-rules-that-ship), rendered from the seed. `reachability-lost` is the one that
-closes the monitoring loop with no operator: an endpoint reading `down` for the sustain opens an alarm
+closes the monitoring loop with no operator: it is bound to every transport whose probe reports
+`endpoint-reachable`, so an endpoint on any of them reading `down` for the sustain opens an alarm
 on its component at a level that takes it out of its slots, and whether that takes a system out is the
 slot's impact and quorum. `outpost-silent` reads the `checkin-age` the server writes every 15 s
 ([self-monitoring](/developer/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself)).

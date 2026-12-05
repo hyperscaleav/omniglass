@@ -259,12 +259,13 @@ func resolvePoint(ctx context.Context, tx pgx.Tx, r EventRule, spec EventRuleBin
 		if !r.Official {
 			return pt, invalidBinding("only an official rule binds to a transport; bind %s to products or components", r.Name)
 		}
-		if _, ok := transport.ByName(spec.Transport); !ok {
+		tr, ok := transport.ByName(spec.Transport)
+		if !ok {
 			return pt, invalidBinding("transport %q is not one this server speaks", spec.Transport)
 		}
-		if fit && !probekeys.IsNative(r.SampleKey) {
-			return pt, fmt.Errorf("%w: %q is not a probe key, so no transport reports it; bind the rule to the products that do",
-				ErrEventRuleBindingUnfit, r.SampleKey)
+		if fit && !slices.Contains(tr.ProbeKeys, r.SampleKey) {
+			return pt, fmt.Errorf("%w: the %s probe does not report %q; bind the rule to the transports or products that do",
+				ErrEventRuleBindingUnfit, spec.Transport, r.SampleKey)
 		}
 		return resolvedPoint{kind: bindTransport, transport: spec.Transport, display: "transport " + spec.Transport}, nil
 	}
@@ -921,7 +922,8 @@ func (p *PG) EffectiveEventRulesForComponent(ctx context.Context, component stri
 
 // BindOfficialEventRules binds each official rule to the products of a
 // namespace that report its key (their contract declares it or their driver
-// emits it), and an official rule on a probe key to every dialed transport:
+// emits it), and an official rule on a probe key to every transport whose
+// probe lands it (transport.Probing, udp included):
 // the boot seed's shipped bindings (builtin), and the lab's on its own
 // products (local). Insert only: a binding already there, and every
 // override on it, is left exactly as it is, and an operator's deleted
@@ -937,21 +939,15 @@ func (p *PG) BindOfficialEventRules(ctx context.Context, namespace string) error
 	if err != nil {
 		return fmt.Errorf("storage: official event rules: %w", err)
 	}
-	var dialed []string
-	for _, t := range transport.All() {
-		if transport.IsDialed(t.Name) {
-			dialed = append(dialed, t.Name)
-		}
-	}
 	for _, id := range ids {
-		if err := p.bindOfficialRule(ctx, id, namespace, dialed); err != nil {
+		if err := p.bindOfficialRule(ctx, id, namespace); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (p *PG) bindOfficialRule(ctx context.Context, rule, namespace string, dialed []string) error {
+func (p *PG) bindOfficialRule(ctx context.Context, rule, namespace string) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin bind official rule: %w", err)
@@ -964,11 +960,11 @@ func (p *PG) bindOfficialRule(ctx context.Context, rule, namespace string, diale
 	type added struct{ id, kind, productID, transport string }
 	var adds []added
 	var q pgx.Rows
-	if probekeys.IsNative(r.SampleKey) {
+	if probing := transport.Probing(r.SampleKey); len(probing) > 0 {
 		q, err = tx.Query(ctx, `insert into component_event_rule_binding (rule_id, transport, official)
 			select $1::uuid, t, true from unnest($2::text[]) t
 			on conflict (rule_id, transport) where transport is not null do nothing
-			returning id::text, 'transport', '', transport`, r.ID, dialed)
+			returning id::text, 'transport', '', transport`, r.ID, probing)
 	} else {
 		q, err = tx.Query(ctx, `insert into component_event_rule_binding (rule_id, product_id, official)
 			select $1::uuid, p.id, true from product p where p.namespace = $2 and `+reportedBySQL("$3")+`
