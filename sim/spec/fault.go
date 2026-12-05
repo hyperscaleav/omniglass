@@ -20,7 +20,9 @@ type Fault struct {
 	Summary string
 	// Input, when set, is the state path of the component's selected input: the
 	// fault takes an input, the selected one unless one is named, and
-	// "{input}" in a pin's path stands for it.
+	// "{input}" in a pin's path or value stands for it. A fault that lists
+	// Inputs and no Input takes an input with no selection of its own (an
+	// output of a router), which must be named.
 	Input string
 	// Inputs are the inputs it may be planted on.
 	Inputs []string
@@ -37,15 +39,21 @@ type FaultPin struct {
 // inputToken is what a pin's path names the fault's input by.
 const inputToken = "{input}"
 
+// TakesInput reports whether the fault is planted on an input.
+func (f Fault) TakesInput() bool { return f.Input != "" || len(f.Inputs) > 0 }
+
 // Resolve is the pins the fault holds on a component, read reading its state:
 // on the input named, or the selected one when none is. A fault that takes no
 // input refuses one, and one that does refuses an input it does not offer.
 func (f Fault) Resolve(input string, read func(path string) any) ([]FaultPin, error) {
-	if f.Input == "" {
+	if !f.TakesInput() {
 		if input != "" {
 			return nil, fmt.Errorf("fault %s takes no input", f.Name)
 		}
 		return slices.Clone(f.Pins), nil
+	}
+	if input == "" && f.Input == "" {
+		return nil, fmt.Errorf("fault %s needs an input (it offers %s)", f.Name, strings.Join(f.Inputs, ", "))
 	}
 	if input == "" {
 		input, _ = read(f.Input).(string)
@@ -55,7 +63,7 @@ func (f Fault) Resolve(input string, read func(path string) any) ([]FaultPin, er
 	}
 	out := make([]FaultPin, len(f.Pins))
 	for i, p := range f.Pins {
-		out[i] = FaultPin{Path: strings.ReplaceAll(p.Path, inputToken, input), Value: p.Value}
+		out[i] = FaultPin{Path: strings.ReplaceAll(p.Path, inputToken, input), Value: strings.ReplaceAll(p.Value, inputToken, input)}
 	}
 	return out, nil
 }
@@ -87,16 +95,16 @@ func validateFaults(family string, state map[string]any, faults []Fault) error {
 			return fmt.Errorf("family %q lists fault %q twice", family, f.Name)
 		case len(f.Pins) == 0:
 			return fmt.Errorf("family %q fault %q holds nothing", family, f.Name)
-		case f.Input != "" && (!has(f.Input) || len(f.Inputs) == 0):
+		case f.Input != "" && !has(f.Input), f.Input != "" && len(f.Inputs) == 0:
 			return fmt.Errorf("family %q fault %q takes an input its state does not hold", family, f.Name)
 		}
 		seen[f.Name] = true
 		inputs := f.Inputs
-		if f.Input == "" {
+		if !f.TakesInput() {
 			inputs = []string{""}
 		}
 		for _, p := range f.Pins {
-			if f.Input == "" && strings.Contains(p.Path, inputToken) {
+			if !f.TakesInput() && (strings.Contains(p.Path, inputToken) || strings.Contains(p.Value, inputToken)) {
 				return fmt.Errorf("family %q fault %q names an input and takes none", family, f.Name)
 			}
 			for _, in := range inputs {
@@ -133,7 +141,7 @@ func CheckFault(d Definition, name, input string) error {
 		return fmt.Errorf("fault %s: the component's simulated family declares no faults", name)
 	case i < 0:
 		return fmt.Errorf("fault %s is not one the component's family declares (it offers %s)", name, strings.Join(names, ", "))
-	case input != "" && faults[i].Input == "":
+	case input != "" && !faults[i].TakesInput():
 		return fmt.Errorf("fault %s takes no input", name)
 	case input != "" && !slices.Contains(faults[i].Inputs, input):
 		return fmt.Errorf("fault %s offers no input %q (it offers %s)", name, input, strings.Join(faults[i].Inputs, ", "))

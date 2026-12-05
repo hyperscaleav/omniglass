@@ -4,8 +4,9 @@
 // the touch panels connected to it. Its one face is the NVP line protocol
 // (TCP, CRLF lines): everything a touch panel answers of the room (the input
 // and the scene, the shared sim/surface/nvp surface) and the processor's own
-// program, control ports, connected panels, room power, temperature and the
-// last macro it ran.
+// program, control ports, connected panels, room power, temperature, the last
+// macro it ran and the display input routed to each of its four outputs
+// (out1 to out4, hdmi1 until a macro says otherwise).
 //
 // It follows the lab calendar: the room's system power is on from the wake lead before a booked
 // meeting someone attends (at the start of a walk-in) to the cooldown after it, and standby
@@ -17,6 +18,7 @@ package newtroncore
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/sim/behave"
@@ -65,7 +67,32 @@ const (
 	pathClimate     = "status.room.climate_c"
 	pathSetpoint    = "status.room.setpoint_c"
 	pathLoad        = "status.room.load_c_per_person"
+	// pathRoutes holds the display input the processor has routed to each of
+	// its outputs, one child per output (#3208).
+	pathRoutes = "status.control.routes"
 )
+
+// outputs are the processor's video outputs, a small fixed set: each holds the
+// display input the processor has routed to it, hdmi1 until a macro says
+// otherwise, in the vocabulary the projector and display families report as
+// their own input.
+var outputs = []string{"out1", "out2", "out3", "out4"}
+
+// defaultSource is the input every output is routed to at rest and by the
+// start-meeting macro, the conferencing input the displays wake on.
+const defaultSource = "hdmi1"
+
+// stuckSource is the input a stuck output reports: the processor believes it
+// routed hdmi2 and the display never followed.
+const stuckSource = "hdmi2"
+
+func routesState() map[string]any {
+	m := map[string]any{}
+	for _, o := range outputs {
+		m[o] = defaultSource
+	}
+	return m
+}
 
 // The states the control program is in.
 const (
@@ -95,6 +122,8 @@ func stateFor(r Row) map[string]any {
 				// The room's system power, on or standby, and the last macro the
 				// program ran with the unix second it ran.
 				"room_power": behave.DefaultMacros.Standby, "macro": "none", "macro_at": 0,
+				// The display input routed to each output (#3208).
+				"routes": routesState(),
 			},
 		},
 		"configuration": map[string]any{
@@ -135,7 +164,21 @@ func Spec() spec.Spec {
 		Elapsed: []spec.Elapsed{{Path: pathUptime, Since: pathBootEpoch}},
 		Ticks:   []spec.Tick{roomMeeting(), roomClimate()},
 		Surface: surfaceOf,
+		Faults:  faults(),
 	}
+}
+
+// faults are what goes wrong inside a processor that an AV team chases
+// (#3208): a route that does not take. The output stays on what it reported
+// while the display never followed, so the processor's selected source and the
+// display's input disagree.
+func faults() []spec.Fault {
+	return []spec.Fault{{
+		Name:    "routing-stuck",
+		Summary: "An output's route is stuck: the processor reports hdmi2 selected on it, but the display never followed",
+		Inputs:  outputs,
+		Pins:    []spec.FaultPin{{Path: pathRoutes + ".{input}", Value: stuckSource}},
+	}}
 }
 
 // roomMeeting starts and ends the room's meetings off the lab calendar: the
@@ -145,18 +188,46 @@ func Spec() spec.Spec {
 func roomMeeting() spec.Tick {
 	return spec.Tick{
 		Name: "room_meeting", Interval: bind.Seconds(30), OnStart: true,
-		Writes: []string{pathMacro, pathMacroAt, pathRoomPower},
+		Writes: append([]string{pathMacro, pathMacroAt, pathRoomPower}, routePaths()...),
 		Run: func(d spec.Component, c spec.TickContext) []surface.Change {
-			next := behave.RoomPower(behave.ControlState{
+			prev := behave.ControlState{
 				RoomPower: spec.String(d, pathRoomPower), Macro: spec.String(d, pathMacro), MacroAt: spec.Int64(d, pathMacroAt),
-			}, c.Room, c.Now, behave.DefaultMacros)
-			return []surface.Change{
+			}
+			next := behave.RoomPower(prev, c.Room, c.Now, behave.DefaultMacros)
+			out := []surface.Change{
 				{Path: pathMacro, Value: next.Macro},
 				{Path: pathMacroAt, Value: next.MacroAt},
 				{Path: pathRoomPower, Value: next.RoomPower},
 			}
+			// The start-meeting macro routes every output to the conferencing
+			// input, on its edge only.
+			if next.Macro == behave.DefaultMacros.StartMacro && (next.Macro != prev.Macro || next.MacroAt != prev.MacroAt) {
+				for _, p := range routePaths() {
+					out = append(out, surface.Change{Path: p, Value: defaultSource})
+				}
+			}
+			return out
 		},
 	}
+}
+
+// routePaths are the state paths of the outputs' selected sources.
+func routePaths() []string {
+	out := make([]string, len(outputs))
+	for i, o := range outputs {
+		out[i] = pathRoutes + "." + o
+	}
+	return out
+}
+
+// routesLine is the processor's routing as one line: "ROUTES out1=hdmi1
+// out2=hdmi1 out3=hdmi1 out4=hdmi1".
+func routesLine(d spec.Component) string {
+	parts := make([]string, len(outputs))
+	for i, o := range outputs {
+		parts[i] = o + "=" + spec.String(d, pathRoutes+"."+o)
+	}
+	return "ROUTES " + strings.Join(parts, " ")
 }
 
 // roomClimate moves the room's temperature: the underlying value approaches its
@@ -190,7 +261,7 @@ var _ surface.Commander = program{}
 func (program) Commands() []string {
 	return []string{
 		"GET PROGRAM", "SET PROGRAM " + running, "SET PROGRAM " + stopped,
-		"GET PORTS", "GET PANELS", "GET ROOMPOWER", "GET ROOMTEMP", "GET MACRO",
+		"GET PORTS", "GET PANELS", "GET ROOMPOWER", "GET ROOMTEMP", "GET MACRO", "GET ROUTES",
 		"SUBSCRIBE PROGRAM", "UNSUBSCRIBE PROGRAM",
 	}
 }
@@ -216,6 +287,10 @@ func (p program) Handle(line string) (surface.Reply, bool) {
 		return surface.Reply{Text: "ROOMTEMP " + spec.String(p.d, pathTemperature)}, true
 	case "GET MACRO":
 		return surface.Reply{Text: "MACRO " + spec.String(p.d, pathMacro) + " " + spec.String(p.d, pathMacroAt)}, true
+	// The display input routed to each output (#3208): "ROUTES out1=hdmi1
+	// out2=hdmi1 out3=hdmi1 out4=hdmi1".
+	case "GET ROUTES":
+		return surface.Reply{Text: routesLine(p.d)}, true
 	case "SUBSCRIBE PROGRAM":
 		return surface.Reply{Text: "OK", Action: surface.ActionSubscribe, Subject: pathProgram, Token: "PROGRAM"}, true
 	case "UNSUBSCRIBE PROGRAM":

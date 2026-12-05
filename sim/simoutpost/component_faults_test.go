@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/sim"
 	"github.com/hyperscaleav/omniglass/sim/impair"
@@ -91,5 +92,84 @@ func TestAPullKeepsTheOperatorsFaultPinsAsOldAsTheyWere(t *testing.T) {
 	}
 	if got := fmt.Sprint(e.Components()[0].ReadPath("status.projector.light_source_hours")); got != "100" {
 		t.Errorf("after two pulls the hours read %s, want the newer scene pin's 100", got)
+	}
+}
+
+// The routing faults of #3208, held through the real arbiter: routing-stuck
+// holds one output of the control processor at hdmi2, and input-ignored keeps a
+// display on the input named though set-input asks for another; clearing puts
+// each back, and set-input works again.
+func TestRoutingStuckAndInputIgnoredHoldAndClear(t *testing.T) {
+	e := shipped.Engine(t)
+	if err := e.LoadComponents([]sim.ComponentSnapshot{
+		{ComponentID: "cp", Hostname: "cp", LoopbackIP: "127.60.0.1", ProfileName: "newtron-core", Product: "newtron-core-3", Version: 1},
+		{ComponentID: "d1", Hostname: "d1", LoopbackIP: "127.60.0.2", ProfileName: "boreal-edge", Product: "boreal-edge-55", Version: 1},
+		{ComponentID: "p1", Hostname: "p1", LoopbackIP: "127.60.0.3", ProfileName: "boreal-beam", Product: "boreal-beam-340", Version: 1},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(e.StopAll)
+	arb := e.Arbiter()
+	byName := map[string]*sim.Component{}
+	for _, c := range e.Components() {
+		byName[c.Hostname] = c
+	}
+	cp, display, proj := byName["cp"], byName["d1"], byName["p1"]
+	settle := func(stored map[string]impair.Impairment) {
+		t.Helper()
+		wants, errs := operatorWants(e.Components(), stored)
+		if len(errs) != 0 {
+			t.Fatal(errs)
+		}
+		arb.Set(operatorSource, wants)
+		if _, errs := arb.Settle(e.Components()); len(errs) != 0 {
+			t.Fatal(errs)
+		}
+	}
+	setInput := func(c *sim.Component, path, in string) {
+		t.Helper()
+		if res := c.Operate(sim.Operation{Kind: "http", Method: "POST", Path: path, Body: fmt.Sprintf(`{"input": %q}`, in)}); res.Status != 200 {
+			t.Fatalf("%s: %+v", path, res)
+		}
+	}
+
+	settle(map[string]impair.Impairment{
+		"cp": {Faults: []impair.ComponentFault{{Name: "routing-stuck", Input: "out3"}}},
+		"d1": {Faults: []impair.ComponentFault{{Name: "input-ignored", Input: "hdmi1"}}},
+		"p1": {Faults: []impair.ComponentFault{{Name: "input-ignored", Input: "hdmi1"}}},
+	})
+	if got := cp.ReadPath("status.control.routes.out3"); got != "hdmi2" {
+		t.Errorf("routing-stuck on out3 holds %v, want hdmi2", got)
+	}
+	if got := cp.ReadPath("status.control.routes.out1"); got != "hdmi1" {
+		t.Errorf("out1 reads %v while only out3 is stuck, want hdmi1", got)
+	}
+	// A write by anything else is undone by the pin within its interval, so
+	// set-input is ignored: the display is back on the input it was planted on.
+	setInput(display, "/api/display/input", "hdmi3")
+	setInput(proj, "/api/projector/input", "hdmi2")
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) &&
+		(display.ReadPath("status.display.input") != "hdmi1" || proj.ReadPath("status.projector.input") != "hdmi1") {
+		time.Sleep(200 * time.Millisecond)
+	}
+	if got := display.ReadPath("status.display.input"); got != "hdmi1" {
+		t.Errorf("the display ignoring set-input reads %v, want hdmi1", got)
+	}
+	if got := proj.ReadPath("status.projector.input"); got != "hdmi1" {
+		t.Errorf("the projector ignoring set-input reads %v, want hdmi1", got)
+	}
+
+	settle(map[string]impair.Impairment{})
+	if got := cp.ReadPath("status.control.routes.out3"); got != "hdmi1" {
+		t.Errorf("cleared, out3 reads %v, want hdmi1 back", got)
+	}
+	setInput(display, "/api/display/input", "hdmi3")
+	setInput(proj, "/api/projector/input", "hdmi2")
+	if got := display.ReadPath("status.display.input"); got != "hdmi3" {
+		t.Errorf("cleared, set-input leaves the display on %v, want hdmi3", got)
+	}
+	if got := proj.ReadPath("status.projector.input"); got != "hdmi2" {
+		t.Errorf("cleared, set-input leaves the projector on %v, want hdmi2", got)
 	}
 }
