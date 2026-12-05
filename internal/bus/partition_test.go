@@ -58,9 +58,33 @@ func TestTheIngestPartitionsAreHeldUnderTheDatabasePool(t *testing.T) {
 		{4, 1, 1, "held under the database pool"},
 		{4, 2, 1, "held under the database pool"},
 	} {
-		got, reason := ingestPartitions(c.want, c.db)
+		got, reason, err := ingestPartitions(c.want, c.db, false)
+		if err != nil {
+			t.Errorf("ingestPartitions(%d, %d) on a single member: %v", c.want, c.db, err)
+		}
 		if got != c.got || !strings.Contains(reason, c.reason) {
 			t.Errorf("ingestPartitions(%d, %d) = %d, %q; want %d naming %q", c.want, c.db, got, reason, c.got, c.reason)
+		}
+	}
+}
+
+// A clustered bus runs the count it is told or refuses to boot: the pool is per
+// process, so clamping would give members different counts and rewrite the
+// stream's partition transform at each boot (#3267).
+func TestAClusteredBusRefusesAPoolTooSmallForItsPartitions(t *testing.T) {
+	if n, _, err := ingestPartitions(8, 20, true); err != nil || n != 8 {
+		t.Fatalf("a pool that holds the count: %d, %v; want 8", n, err)
+	}
+	if n, _, err := ingestPartitions(0, 0, true); err != nil || n != DefaultIngestPartitions {
+		t.Fatalf("no pool size known: %d, %v; want the default", n, err)
+	}
+	_, _, err := ingestPartitions(8, 5, true)
+	if err == nil {
+		t.Fatal("a clustered bus with a pool of 5 and 8 lanes booted; want a refusal")
+	}
+	for _, want := range []string{"pool_max_conns", "ingest.partitions"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not name %s", err, want)
 		}
 	}
 }

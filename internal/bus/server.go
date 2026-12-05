@@ -157,7 +157,11 @@ func New(cfg Config, store Store) (*Server, error) {
 	}
 	s.push.Observe(s.metrics.pushTurn)
 	var reason string
-	s.partitions, reason = ingestPartitions(cfg.IngestPartitions, cfg.DBPoolSize)
+	var err error
+	s.partitions, reason, err = ingestPartitions(cfg.IngestPartitions, cfg.DBPoolSize, cfg.Cluster.Clustered())
+	if err != nil {
+		return nil, fmt.Errorf("bus: %w", err)
+	}
 	s.tallies = newTallies(s.partitions)
 	slog.Info("ingest partitions", "facility", "ingest", "partitions", s.partitions, "reason", reason)
 

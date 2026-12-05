@@ -45,16 +45,22 @@ func ParseIngestPartitions(raw string) (int, error) {
 // default when want is not positive, held under the database pool less one
 // connection (no cap when dbPool is not positive), and never under one. Each
 // lane holds a connection while it lands a batch, so more lanes than the pool
-// would only queue on it.
-func ingestPartitions(want, dbPool int) (int, string) {
+// would only queue on it. The pool is per process, so on a clustered bus a
+// clamp would give members different counts: there the boot is refused
+// instead, and the count stays one value for the deployment.
+func ingestPartitions(want, dbPool int, clustered bool) (int, string, error) {
 	n, reason := want, "set"
 	if n <= 0 {
 		n, reason = DefaultIngestPartitions, "default"
 	}
 	if dbPool > 0 && n > dbPool-1 {
-		return max(dbPool-1, 1), fmt.Sprintf("held under the database pool of %d", dbPool)
+		if clustered {
+			return 0, "", fmt.Errorf("ingest.partitions is %d but the database pool of %d holds %d lanes: raise the database pool (pool_max_conns in the DSN) or lower ingest.partitions, so every bus member runs the same count",
+				n, dbPool, max(dbPool-1, 1))
+		}
+		return max(dbPool-1, 1), fmt.Sprintf("held under the database pool of %d", dbPool), nil
 	}
-	return n, reason
+	return n, reason, nil
 }
 
 // PartitionOf is the partition the stream files outpost's batches under among
