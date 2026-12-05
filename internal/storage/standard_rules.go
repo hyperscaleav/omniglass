@@ -291,6 +291,12 @@ func (p *PG) UpdateStandardRule(ctx context.Context, actorID, stdRef, name strin
 	if err != nil {
 		return nil, err
 	}
+	// No judgment of this standard's systems is in flight past here, so
+	// clearing the rule's alarms cannot deadlock with one (see
+	// standardRulesLockKey).
+	if err := lockAdvisory(ctx, tx, standardRulesLockKey(stdID)); err != nil {
+		return nil, err
+	}
 	before, err := getStandardRule(ctx, tx, stdID, name, true)
 	if err != nil {
 		return nil, err
@@ -353,6 +359,12 @@ func (p *PG) DeleteStandardRule(ctx context.Context, actorID, stdRef, name strin
 	defer func() { _ = tx.Rollback(ctx) }()
 	stdID, _, err := standardRef(ctx, tx, stdRef)
 	if err != nil {
+		return err
+	}
+	// No judgment of this standard's systems is in flight past here, so
+	// clearing the rule's alarms cannot deadlock with one (see
+	// standardRulesLockKey).
+	if err := lockAdvisory(ctx, tx, standardRulesLockKey(stdID)); err != nil {
 		return err
 	}
 	before, err := getStandardRule(ctx, tx, stdID, name, true)

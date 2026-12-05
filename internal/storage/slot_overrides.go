@@ -58,7 +58,6 @@ func (p *PG) SetSlotOverride(ctx context.Context, actorID, systemName, slotName 
 	return nil
 }
 
-
 // SetAssignmentRoute sets (or, with "", clears) the route instance of an
 // existing assignment (#3206): the control processor output feeding the
 // component in this slot of this system. Like every staffing write (#510) it

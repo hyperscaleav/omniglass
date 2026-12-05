@@ -225,6 +225,12 @@ func (p *PG) judgeOwner() JudgeOwner {
 // system that name a member leaving one of its slots: the old member's alarm
 // is not the new one's (the architect's ruling of 2026-12-05).
 func (p *PG) clearReplacedTx(ctx context.Context, tx pgx.Tx, actorID, systemID, componentID string) error {
+	// The system's judging lock before any alarm row: a judgment holds it
+	// across raises that take the health lock, so taking an alarm row first
+	// and the health lock second would deadlock with it.
+	if err := lockAdvisory(ctx, tx, standardRulesSystemLockKey(systemID)); err != nil {
+		return err
+	}
 	rows, err := tx.Query(ctx, `select distinct a.id::text from alarm a join alarm_slot s on s.alarm_id = a.id
 		where a.system_id = $1::uuid and a.cleared_at is null and s.component_id = $2::uuid order by 1`, systemID, componentID)
 	if err != nil {
@@ -307,6 +313,25 @@ type judgedRule struct {
 	judge *rules.StandardJudge
 }
 
+// standardRulesSystemLockKey serializes one system's judgments with each
+// other and with an unassign clearing its member's alarms.
+func standardRulesSystemLockKey(systemID string) string { return "standard-rules:" + systemID }
+
+// standardRulesLockKey is a standard's judging lock: every judgment of a
+// system built to it holds it shared, and a rule edit or delete holds it
+// exclusive before it locks the rule row or any alarm. A raise's foreign key
+// takes a share lock on its rule's row, so an edit holding that row while a
+// judgment waits for it, and waiting itself for the judgment's health lock,
+// is the other half of the deadlock this lock rules out.
+func standardRulesLockKey(standardID string) string { return "standard-rules-of:" + standardID }
+
+func lockStandardRulesShared(ctx context.Context, tx pgx.Tx, standardID string) error {
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock_shared(hashtextextended($1, 0))`, standardRulesLockKey(standardID)); err != nil {
+		return fmt.Errorf("storage: share the judging lock of standard %s: %w", standardID, err)
+	}
+	return nil
+}
+
 // standardRuleDedup is a binding's alarm identity: the rule and each read
 // slot's member.
 func standardRuleDedup(ruleID, identity string) string {
@@ -319,15 +344,19 @@ func standardRuleDedup(ruleID, identity string) string {
 // cleared as streaks take effect. Open alarms whose binding is gone (a
 // member left its slot) clear as replaced; those whose rule no longer judges
 // the system (disabled, deleted, the system's standard changed) as rule.
-// Lock order: the system's standard-rule lock, then alarm rows, then the
-// health locks a raise or clear takes.
+// Lock order: the system's judging lock, then its standard's judging lock
+// shared, then alarm rows and the health locks a raise or clear takes, in
+// whatever order the rules interleave them. Every other writer that clears a
+// standard rule's alarm therefore takes one of the judging locks before any
+// alarm row: a rule edit takes its standard's exclusive, an unassign the
+// system's (#3200 review, blocking finding 1).
 func (p *PG) judgeSystemRules(ctx context.Context, systemID string, now time.Time) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin standard rule judgment: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err := lockAdvisory(ctx, tx, "standard-rules:"+systemID); err != nil {
+	if err := lockAdvisory(ctx, tx, standardRulesSystemLockKey(systemID)); err != nil {
 		return err
 	}
 	standardRuleJudgments.Add(1)
@@ -341,6 +370,9 @@ func (p *PG) judgeSystemRules(ctx context.Context, systemID string, now time.Tim
 	}
 	var judged []judgedRule
 	if stdID != nil {
+		if err := lockStandardRulesShared(ctx, tx, *stdID); err != nil {
+			return err
+		}
 		if judged, err = p.enabledJudges(ctx, tx, *stdID); err != nil {
 			return err
 		}

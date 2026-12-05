@@ -76,7 +76,9 @@ func (o snoozeOwner) col() string {
 	return "component_id"
 }
 
-func componentOwner(c *Component) snoozeOwner { return snoozeOwner{kind: "component", id: c.ID, name: c.Name} }
+func componentOwner(c *Component) snoozeOwner {
+	return snoozeOwner{kind: "component", id: c.ID, name: c.Name}
+}
 
 // snoozeLockKey names one alarm's snooze for the advisory lock.
 func snoozeLockKey(componentID, dedupKey string) string {

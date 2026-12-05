@@ -21,3 +21,10 @@
   chain, waiting on their health locks while still holding the alarm rows it had skip-locked. Fixed
   by marking them (`health_recompute_due`, plain inserts) for the sweep to recompute in its own
   transaction (`TestAnOutagesRaiseDoesNotWaitOnADependentsHealthLock`).
+- **Instance (#3200):** a standard-rule judgment raises one rule's alarm (taking the system's health
+  lock) and then clears another's alarm row, while a rule edit or an unassign took that row first
+  and the health lock second. A raise's foreign key also takes a share lock on its rule's row, which
+  the edit held FOR UPDATE. Fixed with judging locks every clearing writer takes before any alarm
+  row: a judgment holds the system's and, shared, its standard's; a rule edit or delete takes the
+  standard's exclusive, an unassign the system's
+  (`TestJudgingAndAnEditThatClearsItsAlarmsNeverDeadlock`).
