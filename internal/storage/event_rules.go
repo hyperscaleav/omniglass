@@ -712,6 +712,13 @@ func (p *PG) UpdateEventRule(ctx context.Context, actorID, name string, patch Ev
 	if err := prepareEventRule(ctx, tx, &r, check); err != nil {
 		return nil, err
 	}
+	// What the rule judges moved: its bindings' override criteria are held
+	// to it too (#3252).
+	if check.criteria {
+		if err := checkOverridesOn(ctx, tx, r); err != nil {
+			return nil, err
+		}
+	}
 	// A patch that changes nothing writes nothing: no version bump, no audit.
 	if sameAuthoredRule(old, r) {
 		if err := countRuleState(ctx, tx, &old, scope.Set{All: true}); err != nil {

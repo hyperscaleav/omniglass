@@ -377,6 +377,31 @@ func prepareOverrides(ctx context.Context, q querier, r EventRule, ov *EventRule
 	return nil
 }
 
+// checkOverridesOn holds every binding of r whose override carries criteria
+// to r as an edit leaves it: the override's criteria (the rule's for a side
+// it leaves) must compile on r's key and lane and agree with its sample
+// window, so a rule edit never leaves a component judging criteria that no
+// longer compile. A refusal names the binding (ErrEventRuleInvalid).
+func checkOverridesOn(ctx context.Context, tx pgx.Tx, r EventRule) error {
+	rows, err := tx.Query(ctx, bindingSelect+` where b.rule_id = $1::uuid and (b.fire_criteria is not null or b.clear_criteria is not null)
+		order by b.id`, r.ID)
+	if err != nil {
+		return fmt.Errorf("storage: rule %s overrides: %w", r.Name, err)
+	}
+	bs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (EventRuleBinding, error) { return scanBinding(row) })
+	if err != nil {
+		return fmt.Errorf("storage: rule %s overrides: %w", r.Name, err)
+	}
+	for _, b := range bs {
+		ov := EventRuleOverrides{Fire: b.Overrides.Fire, Clear: b.Overrides.Clear}
+		if err := prepareOverrides(ctx, tx, r, &ov); err != nil {
+			return invalidRule("the override on its binding to %s %s%s%s no longer fits the rule: %v; change or lift it first",
+				b.Point, b.Product, b.Component, b.Transport, err)
+		}
+	}
+	return nil
+}
+
 func overrideArgs(ov EventRuleOverrides) ([]any, error) {
 	crit := func(c *rules.Criteria) (any, error) {
 		if c == nil {
@@ -832,7 +857,8 @@ type EffectiveField struct {
 
 // EffectiveEventRule is a rule as it applies at a product or a component:
 // Rule carries the merged values (Rule.Enabled is whether it evaluates
-// there), Fields where each overridable field came from, and BoundVia the
+// there, Rule.CriteriaError why its merged criteria do not compile, when
+// they do not), Fields where each overridable field came from, and BoundVia the
 // points binding it there (component, product, transport:<name>).
 type EffectiveEventRule struct {
 	Rule     EventRule
@@ -911,6 +937,7 @@ func (p *PG) EffectiveEventRulesForProduct(ctx context.Context, product string) 
 	for _, r := range rs {
 		levels := levelsFor(rows, r, "")
 		e, _ := effectiveRule(r, levels)
+		p.withCriteriaNotes(&e)
 		out = append(out, EffectiveEventRule{Rule: e, Fields: effectiveFields(levels), BoundVia: []string{bindProduct}})
 	}
 	return out, nil
@@ -967,6 +994,7 @@ func (p *PG) EffectiveEventRulesForComponent(ctx context.Context, component stri
 		slices.Sort(via)
 		levels := levelsFor(rows, r, instance)
 		e, _ := effectiveRule(r, levels)
+		p.withCriteriaNotes(&e)
 		out = append(out, EffectiveEventRule{Rule: e, Fields: effectiveFields(levels), BoundVia: via})
 	}
 	return out, nil

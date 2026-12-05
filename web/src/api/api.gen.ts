@@ -4444,6 +4444,8 @@ export type EffectiveEventRuleBody = {
   /** Absent, the negation of fire_criteria */
   clear_criteria?: CriteriaBody;
   clear_sustain: string;
+  /** Why the criteria in force here do not compile; absent when they compile. While present the rule holds here: it judges nothing */
+  criteria_error?: CriteriaErrorBody;
   /** Whether the rule evaluates here: the rule enabled and no override disabling it */
   enabled: boolean;
   /** Where each overridable field (enabled, severity, fire_criteria, clear_criteria, fire_sustain, clear_sustain) came from: inherited from the rule, or overridden by a binding */

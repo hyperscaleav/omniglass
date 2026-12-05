@@ -384,7 +384,8 @@ On a custom rule's blade, **Edit** (with `rule:update`) reopens the drawer with 
 name included. **Delete** sits on the left of the blade's footer, as on every other blade, and
 **Disable** / **Enable** under **More actions**. Saving sends only what you changed. Changing what the
 rule judges (its key, criteria or sustains) starts its pending streaks over and judges the newest
-samples again; changing its label, description, message or severity or event types leaves them
+samples again, and is refused, naming the binding, when a binding's override criteria would no longer
+compile on it (change or lift the override first); changing its label, description, message or severity or event types leaves them
 running. **Disable** stops
 evaluation, clears every firing the rule holds with its clear event, and clears its open
 alarms (each stays in its component's history as cleared); **Enable** judges the newest samples at once, so criteria that

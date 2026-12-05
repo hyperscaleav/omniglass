@@ -134,6 +134,7 @@ type effectiveEventRuleBody struct {
 	ClearSustain  string                        `json:"clear_sustain"`
 	Fields        map[string]effectiveFieldBody `json:"fields" doc:"Where each overridable field (enabled, severity, fire_criteria, clear_criteria, fire_sustain, clear_sustain) came from: inherited from the rule, or overridden by a binding"`
 	BoundVia      []string                      `json:"bound_via" doc:"The points binding the rule here: component, product, transport:<name>"`
+	CriteriaError *criteriaErrorBody            `json:"criteria_error,omitempty" required:"false" doc:"Why the criteria in force here do not compile; absent when they compile. While present the rule holds here: it judges nothing"`
 }
 
 type listEffectiveEventRulesOutput struct {
@@ -148,7 +149,7 @@ func toEffectiveBodies(es []storage.EffectiveEventRule) []effectiveEventRuleBody
 		b := effectiveEventRuleBody{Rule: e.Rule.Name, RuleNamespace: catalogNamespaceOf(e.Rule.Official), SampleKey: e.Rule.SampleKey,
 			Enabled: e.Rule.Enabled, Severity: e.Rule.Severity, FireCriteria: toCriteriaBody(e.Rule.FireCriteria),
 			FireSustain: e.Rule.FireSustain.String(), ClearSustain: e.Rule.ClearSustain.String(),
-			Fields: map[string]effectiveFieldBody{}, BoundVia: e.BoundVia}
+			Fields: map[string]effectiveFieldBody{}, BoundVia: e.BoundVia, CriteriaError: toCriteriaErrorBody(e.Rule.CriteriaError)}
 		if e.Rule.ClearCriteria != nil {
 			c := toCriteriaBody(*e.Rule.ClearCriteria)
 			b.ClearCriteria = &c

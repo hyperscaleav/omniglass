@@ -351,7 +351,7 @@ func TestEffectiveRulesMarkTheirSources(t *testing.T) {
 	}
 	c := find(cs)
 	if c.Rule.Severity != "warning" || c.Fields["severity"].From != "component" || c.Fields["fire_sustain"].From != "product" ||
-		strings.Join(c.BoundVia, ",") != "component,product" {
+		strings.Join(c.BoundVia, ",") != "component,product" || c.Rule.CriteriaError != nil {
 		t.Errorf("a-1's effective rule: severity %s, %+v, via %v", c.Rule.Severity, c.Fields, c.BoundVia)
 	}
 	if cs, err := r.f.gw.EffectiveEventRulesForComponent(r.ctx, "bar-1", r.f.all); err != nil {
@@ -532,5 +532,37 @@ func TestAProductMoveAndAProductBindingSerializeOnTheProduct(t *testing.T) {
 		return err
 	}) {
 		t.Error("a component binding did not wait for a write holding its component")
+	}
+}
+
+// A rule edit that moves its key, lane or criteria is held to every
+// binding's override criteria too (#3252): one that would no longer compile
+// on the new key is refused, naming the binding, rather than left to hold
+// that component silently forever.
+func TestARuleEditRechecksItsOverrides(t *testing.T) {
+	t.Parallel()
+	r := newBindRig(t)
+	if _, err := r.f.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "temp", SampleKey: "room-temperature",
+		Fire: criteria("gt", 30), Severity: "high", FireEventType: "rule-fired"}, r.f.all); err != nil {
+		t.Fatal(err)
+	}
+	hotter := rules.Criteria{Expr: "value > 40.0"}
+	bindComponents(t, r.f.gw, "temp", "a-2")
+	if _, err := r.f.gw.UpdateEventRuleBinding(r.ctx, "", "temp", "component:a-2",
+		storage.EventRuleBindingPatch{Fire: storage.PatchField[rules.Criteria]{Set: true, Value: &hotter}}, r.f.all, r.f.all); err != nil {
+		t.Fatal(err)
+	}
+	key, fire := "endpoint-reachable", criteria("eq", "down")
+	_, err := r.f.gw.UpdateEventRule(r.ctx, "", "temp", storage.EventRulePatch{SampleKey: &key, Fire: &fire}, r.f.all)
+	if !errors.Is(err, storage.ErrEventRuleInvalid) || !strings.Contains(err.Error(), "a-2") {
+		t.Fatalf("moving the key under a number override: %v, want ErrEventRuleInvalid naming a-2's binding", err)
+	}
+	// Lifting the override lets the edit through.
+	if _, err := r.f.gw.UpdateEventRuleBinding(r.ctx, "", "temp", "component:a-2",
+		storage.EventRuleBindingPatch{Fire: storage.PatchField[rules.Criteria]{Set: true}}, r.f.all, r.f.all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.f.gw.UpdateEventRule(r.ctx, "", "temp", storage.EventRulePatch{SampleKey: &key, Fire: &fire}, r.f.all); err != nil {
+		t.Errorf("the edit with the override lifted: %v", err)
 	}
 }

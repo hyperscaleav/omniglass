@@ -5101,6 +5101,9 @@ components:
           description: Absent, the negation of fire_criteria
         clear_sustain:
           type: string
+        criteria_error:
+          $ref: "#/components/schemas/CriteriaErrorBody"
+          description: "Why the criteria in force here do not compile; absent when they compile. While present the rule holds here: it judges nothing"
         enabled:
           description: "Whether the rule evaluates here: the rule enabled and no override disabling it"
           type: boolean

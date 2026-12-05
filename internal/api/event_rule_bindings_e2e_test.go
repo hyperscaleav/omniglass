@@ -179,6 +179,15 @@ func TestEventRuleBindingAPI(t *testing.T) {
 	c.do(ownerTok, http.MethodPatch, "/event-rules/builtin/reachability-lost/bindings/transport:tcp", map[string]any{"enabled": false}, http.StatusOK)
 	c.do(ownerTok, http.MethodPatch, "/event-rules/builtin/reachability-lost", map[string]any{"label": "x"}, http.StatusConflict)
 
+	// A rule edit that its bindings' override criteria would no longer
+	// compile under is refused, naming the binding.
+	c.do(ownerTok, http.MethodPatch, bindings+"/product:generic-device", map[string]any{"fire_criteria": map[string]any{"expr": `value == "gone"`}}, http.StatusOK)
+	if body := c.do(ownerTok, http.MethodPatch, "/event-rules/local/bind-me", map[string]any{"sample_key": "room-temperature",
+		"fire_criteria": map[string]any{"expr": "value > 30.0"}}, http.StatusUnprocessableEntity); !strings.Contains(string(body), "generic-device") {
+		t.Errorf("a rule edit an override no longer fits: %s, want the binding named", body)
+	}
+	c.do(ownerTok, http.MethodPatch, bindings+"/product:generic-device", map[string]any{"fire_criteria": map[string]any{}}, http.StatusOK)
+
 	c.do(operator, http.MethodDelete, bindings+"/component:bind-site-a-c", nil, http.StatusNoContent)
 	c.do(operator, http.MethodDelete, bindings+"/component:bind-site-a-c", nil, http.StatusNotFound)
 	c.do(ownerTok, http.MethodDelete, bindings+"/product:generic-device", nil, http.StatusNoContent)
@@ -192,7 +201,7 @@ func TestEventRuleBindingAPI(t *testing.T) {
 	if err := conn.QueryRow(ctx, `select count(*) from audit_log where resource = 'event_rule_binding'`).Scan(&audited); err != nil {
 		t.Fatal(err)
 	}
-	if audited != 6 {
-		t.Errorf("%d binding audit rows, want 6 (two creates, two overrides, two deletes)", audited)
+	if audited != 8 {
+		t.Errorf("%d binding audit rows, want 8 (two creates, four overrides, two deletes)", audited)
 	}
 }
