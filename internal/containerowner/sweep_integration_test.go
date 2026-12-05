@@ -95,12 +95,11 @@ func TestSweepRemovesDeadOwnersContainerAndVolumeAndSparesLiveOwner(t *testing.T
 		t.Fatal("orphan has no volume; the test would not prove volume removal")
 	}
 
-	n, err := Sweep(ctx)
-	if err != nil {
+	// The count is not asserted: any other process starting a container on
+	// this host runs the same sweep and may reclaim the orphan first, which is
+	// the design working. The outcome below is what must hold.
+	if _, err := Sweep(ctx); err != nil {
 		t.Fatalf("Sweep: %v", err)
-	}
-	if n < 1 {
-		t.Fatalf("Sweep removed %d containers, want at least the orphan", n)
 	}
 	if exists(ctx, cli, orphan.GetContainerID()) {
 		t.Error("orphan of a dead owner survived the sweep")

@@ -32,9 +32,13 @@ import (
 )
 
 const (
-	// LabelHost is the owner's host key: the hostname plus, where the OS has
-	// one, the pid namespace. Two processes see each other's pids only when
-	// both match, so the key bounds which containers a sweep may judge.
+	// LabelHost is the owner's host key: the hostname (for a reader), the
+	// kernel's boot id and the pid namespace. A pid means the same process
+	// only within one pid namespace of one running kernel, and the daemon may
+	// be shared by many machines (DOCKER_HOST) whose hostnames collide, so
+	// the boot id and namespace, not the hostname, are what make the key
+	// exact. Where either cannot be read the key is empty and nothing is
+	// ever swept.
 	LabelHost = "org.omniglass.owner.host"
 	// LabelPID is the owner process's pid in that namespace.
 	LabelPID = "org.omniglass.owner.pid"
@@ -133,13 +137,15 @@ func isGone(err error) bool {
 	return errors.As(err, &c)
 }
 
-// hostKey is the hostname plus the pid-namespace identity (see LabelHost).
+// hostKey identifies this process's pid namespace on this running kernel
+// (see LabelHost), or is empty when that cannot be established.
 func hostKey() string {
-	h, err := os.Hostname()
-	if err != nil || h == "" {
+	ns := pidNamespace()
+	if ns == "" {
 		return ""
 	}
-	return h + "/" + pidNamespace()
+	h, _ := os.Hostname()
+	return h + "/" + ns
 }
 
 // SweepLogged runs [Sweep] and reports what it did on stderr, never failing:

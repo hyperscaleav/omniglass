@@ -6,4 +6,4 @@ package containerowner
 // every owner alive: the sweep then removes nothing, which is the safe side.
 func processAlive(int) bool { return true }
 
-func pidNamespace() string { return "0" }
+func pidNamespace() string { return "" }

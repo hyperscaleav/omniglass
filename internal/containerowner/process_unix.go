@@ -5,6 +5,7 @@ package containerowner
 import (
 	"errors"
 	"os"
+	"strings"
 	"syscall"
 )
 
@@ -16,13 +17,21 @@ func processAlive(pid int) bool {
 	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
-// pidNamespace identifies this process's pid namespace on Linux (the target
-// of /proc/self/ns/pid, e.g. "pid:[4026531836]"). Elsewhere there is no such
-// link and the hostname alone is the key.
+// pidNamespace identifies this process's pid namespace on this boot of this
+// kernel: the boot id (random per boot, so distinct across machines) and the
+// namespace link (e.g. "pid:[4026531836]", the same initial value on every
+// Linux host, which is why it cannot stand alone). It is empty wherever
+// either is unreadable (a restricted /proc, or a unix without /proc such as
+// macOS), and an empty key sweeps nothing.
 func pidNamespace() string {
-	ns, err := os.Readlink("/proc/self/ns/pid")
+	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
 	if err != nil {
-		return "0"
+		return ""
 	}
-	return ns
+	id := strings.TrimSpace(string(boot))
+	ns, err := os.Readlink("/proc/self/ns/pid")
+	if err != nil || id == "" {
+		return ""
+	}
+	return id + "/" + ns
 }

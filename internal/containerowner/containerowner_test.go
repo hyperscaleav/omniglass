@@ -1,8 +1,10 @@
 package containerowner
 
 import (
+	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -35,6 +37,19 @@ func TestOrphansEmptyHostMatchesNothing(t *testing.T) {
 }
 
 func TestLabelsNameThisProcess(t *testing.T) {
+	if hostKey() == "" {
+		t.Skip("no /proc here: the key is empty and the sweep is off")
+	}
+	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The namespace link alone reads the same on every Linux host; the boot
+	// id is what keeps two machines sharing a daemon from judging each
+	// other's pids.
+	if !strings.Contains(hostKey(), strings.TrimSpace(string(boot))) {
+		t.Fatalf("host key %q lacks the boot id", hostKey())
+	}
 	l := Labels()
 	if l[LabelHost] == "" || l[LabelHost] != hostKey() {
 		t.Fatalf("host label = %q, want %q", l[LabelHost], hostKey())
