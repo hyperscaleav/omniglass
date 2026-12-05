@@ -93,3 +93,7 @@ refs: [3200, 3204, 3205, 3206, 3207, 3208, 3209, 3210, 3211, 3212, 3213, 3175, 2
 - **Divergences:** A system alarm is not correlated along component dependencies. Each system recompute reads its own open alarms, one
   statement per system on every alarm write that reaches it (the alarm cost pin moves from
   `16 + 5*S + 4*L` to `16 + 6*S + 4*L`).
+- **Interim:** the `standard_rule` table, its routes and its evaluator are this decision's first cut.
+  Under the architect's ruling of 2026-12-05 (one event rule primitive at every level, one evaluation
+  pipeline for every rule kind), #3224 decides the storage standard rules converge into, and #3249
+  replaces the evaluator. Rules already written are migrated forward, not lost.

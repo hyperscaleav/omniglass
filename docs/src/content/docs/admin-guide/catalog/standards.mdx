@@ -351,3 +351,11 @@ and `omniglass system slot assignment delete <name> <slot> <component>`.
 Once the slots are declared and staffed, the whole loop (raise an alarm, watch the room go degraded, find
 the cause, clear it, read the history) is on
 [Work with an entity](/user-guide/daily-work/alarms/#health-on-a-system-or-location).
+
+## Limits today
+
+- **Standard rules are a design of their own.** A standard's rules live in their own table, routes and
+  CLI, apart from event rules, and are evaluated by a sweep of their own. They become event rules
+  attached to a standard, one rule model at every level from component type to system, in
+  [#3224](https://github.com/hyperscaleav/omniglass/issues/3224), and one evaluation pipeline for every
+  rule kind in [#3249](https://github.com/hyperscaleav/omniglass/issues/3249).
