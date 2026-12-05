@@ -489,7 +489,8 @@ A fault that takes an input (`no-sync`) is planted on the input named, or with n
 component has selected, followed as it changes: the cable came out of whatever the room is showing.
 The projector's `hdmi1` carries the room's own source and `hdmi2` is the lectern's laptop input,
 empty until one is plugged in, so a projector switched to `hdmi2` with nothing there reads no signal
-too, and the rule says nothing about it while the room is free. Device faults need no `NET_ADMIN`:
+too, its `signal-state` `absent`, and raises nothing: whether no signal is a fault depends on the
+room, which is the standard's judgement over its slots (#3200), not one box's. Device faults need no `NET_ADMIN`:
 they are state, not network.
 
 A simulated component cannot refuse one protocol while the others answer, and an operator cannot pin

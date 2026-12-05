@@ -209,8 +209,9 @@ breaks:
   chases on a device that still answers: a projector's lamp near the end of its life
   (`lamp-near-end`), its filter due a clean (`filter-due`), or no picture on an input (`no-sync`, on
   the input picked, or the one the device has selected). The device reports each on its own faces,
-  so its page shows the reading (its signal, its light-source life, its filter) and a shipped rule
-  raises the alarm a real one would.
+  so its page shows the reading (its signal, its light-source life, its filter). The lamp and the
+  filter raise their shipped rules (`light-source-worn`, `filter-due`); `no-sync` shows as a reading
+  only, since no picture is judged by the room's standard, not by one box (#3200).
 
 **Save impairment** sets the whole impairment at once (a field left empty is zero), and **Repair**
 clears it.
