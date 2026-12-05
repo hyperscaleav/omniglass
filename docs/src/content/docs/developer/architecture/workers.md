@@ -99,6 +99,6 @@ The rules that alarm on the server itself, `rule-sweep-stalled` among them, are 
 
 ## Limits today
 
-- **Independent tick loops.** Each tick is its own loop, with no shared firing engine, singleton lease or missed-fire policy. Tracked in [#419](https://github.com/hyperscaleav/omniglass/issues/419).
+- **Most tick loops are independent.** The clock ([ADR-0419](/developer/architecture/decisions/adr-0419/)) gives a job a lease in JetStream KV and a coalescing missed-fire policy, but only sample retention runs on it. Every other tick is its own loop on each server, and they move in [#3268](https://github.com/hyperscaleav/omniglass/issues/3268).
 - **No consumers on the bus for derivation, actions or persistence.** Ingest, rules and notifications run inline or on ticks, not as competing consumers on the bus. Tracked in [#2611](https://github.com/hyperscaleav/omniglass/issues/2611).
 - **No backtest or reconcile.** A changed calc or event rule cannot be re-run over retained samples and diffed against its old output, and no loop compares declared values with observed ones and acts on drift. Tracked in [#526](https://github.com/hyperscaleav/omniglass/issues/526).

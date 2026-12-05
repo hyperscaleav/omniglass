@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/clock"
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/delivery"
 	"github.com/hyperscaleav/omniglass/internal/platformmetric"
@@ -84,7 +85,7 @@ type Server struct {
 	stopPeerSweep     context.CancelFunc // ends the peer sweep age timer (#1986)
 	sweepClock        *sweepClock        // when the event rule sweep last completed (#1986)
 	stopCommandHealth context.CancelFunc // ends the command queue health timer (#1626)
-	stopRetention     context.CancelFunc // ends the sample retention pass (#417)
+	clock             *clock.Clock       // runs the singleton jobs, one server at a time (ADR-0419)
 	orphans           *orphanTally       // the outpost lane's orphaned batches, warned and counted (#1200)
 	unboundWarn       unboundWarner      // a conduit's unbound identities, warned once per window (#1282)
 	catalog           catalogCache       // the ingest sample catalog, kept until a catalog changes (#1279)
@@ -283,10 +284,40 @@ func (s *Server) subscribe() error {
 		return fmt.Errorf("bus: start telemetry consumer: %w", err)
 	}
 	s.startReceiptPrune()
-	s.startSampleRetention()
+	if err := s.startClock(); err != nil {
+		s.stopLanes()
+		return err
+	}
 	s.startOrphanFlush()
 	s.startLaneLog()
 	return nil
+}
+
+// startClock registers the jobs that run on one server at a time and starts
+// the clock that holds their leases in the bus's key-value store (ADR-0419).
+func (s *Server) startClock() error {
+	js, err := jetstream.New(s.nc)
+	if err != nil {
+		return fmt.Errorf("bus: clock: %w", err)
+	}
+	s.clock = clock.New(clock.Config{JS: js, Holder: clockHolder()})
+	if err := s.startSampleRetention(); err != nil {
+		return fmt.Errorf("bus: clock: %w", err)
+	}
+	if err := s.clock.Start(); err != nil {
+		return fmt.Errorf("bus: clock: %w", err)
+	}
+	return nil
+}
+
+// clockHolder names this process among the servers sharing the clock's
+// bucket: the host, the process and a random suffix, so a restarted process
+// on the same host is a new holder and waits out its predecessor's lease.
+func clockHolder() string {
+	host, _ := os.Hostname()
+	suffix := make([]byte, 4)
+	_, _ = rand.Read(suffix)
+	return fmt.Sprintf("%s-%d-%s", host, os.Getpid(), hex.EncodeToString(suffix))
 }
 
 // buildWorklistReply maps an outpost's stored worklist to the JSON wire reply.
@@ -359,8 +390,8 @@ func (s *Server) Shutdown() {
 	if s.stopCommandHealth != nil {
 		s.stopCommandHealth()
 	}
-	if s.stopRetention != nil {
-		s.stopRetention()
+	if s.clock != nil {
+		s.clock.Stop()
 	}
 	if s.stopLaneLog != nil {
 		s.stopLaneLog()
