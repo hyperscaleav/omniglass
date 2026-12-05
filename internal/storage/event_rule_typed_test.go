@@ -3,6 +3,7 @@ package storage_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -43,8 +44,13 @@ func TestEventRuleTypedAndOptionalAlarm(t *testing.T) {
 		"unknown clear":     {Name: "t3", SampleKey: "room-temperature", Fire: criteria("gt", 1), FireEventType: "rule-fired", ClearEventType: "no-such-type"},
 		"unknown level":     {Name: "t4", SampleKey: "room-temperature", Fire: criteria("gt", 1), FireEventType: "rule-fired", Severity: "critical"},
 	} {
-		if _, err := gw.CreateEventRule(ctx, "", bad, all); !errors.Is(err, storage.ErrEventRuleInvalid) {
+		_, err := gw.CreateEventRule(ctx, "", bad, all)
+		if !errors.Is(err, storage.ErrEventRuleInvalid) {
 			t.Errorf("%s: err %v, want ErrEventRuleInvalid", name, err)
+		}
+		// The refusal names what is missing (#3251: the severity check keys on its constraint).
+		if bad.Severity != "" && (err == nil || !strings.Contains(err.Error(), "severity level does not exist")) {
+			t.Errorf("%s: err %v, want it to name the severity level", name, err)
 		}
 	}
 

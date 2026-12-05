@@ -464,7 +464,7 @@ func mapRuleWriteErr(err error, name string) error {
 	}
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23503" {
-		if pgErr.ConstraintName == "event_rule_severity_fkey" {
+		if pgErr.ConstraintName == "component_event_rule_severity_fkey" {
 			return invalidRule("severity level does not exist")
 		}
 		return invalidRule("event type does not exist")
