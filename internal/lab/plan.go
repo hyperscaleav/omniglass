@@ -104,6 +104,11 @@ const (
 	// matches the lesson's.
 	LoginUser     = "dev"
 	LoginPassword = "dev"
+	// The login a public lab publishes (#3226, --public): a person granted
+	// the guest role, read-only on every route, the only login on the lab
+	// that works. Its password is no secret: the sign-in page names it.
+	GuestUser     = "guest"
+	GuestPassword = "guest"
 	// PostgresImage is the database the lab runs.
 	PostgresImage = "postgres:18"
 	// DSN is the database's address on the lab network.
@@ -368,6 +373,12 @@ type Options struct {
 	// issuer is an address on the lab network, which a learner's browser on
 	// the host cannot reach, so it needs Ephemeral.
 	SSO bool
+	// Public is a public demo's lab (#3226): the seed makes the guest login
+	// (GuestUser) the only one that works, every other person's password
+	// random and never shown, and the server names that login on the sign-in
+	// page. Omnibot plays its recording: a public lab takes no model key and
+	// no assistant setting.
+	Public bool
 	// OmnibotReplay names the recording the lab's omnibot plays when no live
 	// model is configured (#2298); empty is the scenario's own (OmnibotReplayFor).
 	OmnibotReplay string
@@ -549,7 +560,9 @@ type Spec struct {
 	Owner Owner
 	// Ephemeral is a throwaway lab's (Options.Ephemeral).
 	Ephemeral bool
-	Network   string
+	// Public is a public demo's lab (Options.Public): it signs in as the guest.
+	Public  bool
+	Network string
 	// NetworkLabels label the lab network.
 	NetworkLabels map[string]string
 	Volumes       []Volume
@@ -679,6 +692,9 @@ func Plan(o Options) (Spec, error) {
 	if o.SSO && !o.Ephemeral {
 		return Spec{}, fmt.Errorf("--sso runs an identity provider on the lab network, which a browser on this machine cannot reach, so it needs --ephemeral: a script's lab, whose browser joins that network")
 	}
+	if err := checkPublic(o); err != nil {
+		return Spec{}, err
+	}
 	if o.NoOutpost && !o.Ephemeral {
 		return Spec{}, fmt.Errorf("a lab with no outpost is a script's, so it needs --ephemeral: a learner's lab keeps its fleet, and one seeded without the simulated wiring would never collect")
 	}
@@ -709,6 +725,7 @@ func Plan(o Options) (Spec, error) {
 		Project:       o.Project,
 		Owner:         o.Owner,
 		Ephemeral:     o.Ephemeral,
+		Public:        o.Public,
 		Network:       o.Project + "_default",
 		NetworkLabels: with(map[string]string{LabelComposeNetwork: "default", LabelComposeVersion: composeVersionClaimed}),
 		Volumes: []Volume{
@@ -763,6 +780,9 @@ func Plan(o Options) (Spec, error) {
 	if replay == "" {
 		replay = OmnibotReplayFor(o.Scenario, o.Scene)
 	}
+	if o.Public {
+		seedCmd = append(seedCmd, "--public")
+	}
 	seedCmd = append(seedCmd, "--omnibot-replay", replay)
 	pusherTokens := PusherTokensEnv + "=" + FormatPusherTokens(o.Pushers)
 	seedEnv := append(append([]string{}, appEnv...), "OMNIGLASS_LAB_OUTPOST_TOKEN_HASH="+o.OutpostTokenHash, pusherTokens)
@@ -790,6 +810,9 @@ func Plan(o Options) (Spec, error) {
 		if o.Scene != "" {
 			seedCmd = append(seedCmd, "--scene", o.Scene)
 		}
+		if o.Public {
+			seedCmd = append(seedCmd, "--public")
+		}
 		seedCmd = append(seedCmd, "--omnibot-replay", replay)
 		if !o.Ephemeral {
 			// A kept scale lab (#1633): the seed keeps the fleet its
@@ -811,9 +834,13 @@ func Plan(o Options) (Spec, error) {
 	if o.Scale() {
 		spec.DB.Cmd = postgresCmd(o.SharedBuffersMiB)
 	}
+	serverCmd := []string{"server", "--lab"}
+	if o.Public {
+		serverCmd = append(serverCmd, "--public")
+	}
 	spec.Server = Service{
 		Name: "server", Container: o.Project + "-server-1", Image: o.Image,
-		Cmd: []string{"server", "--lab"},
+		Cmd: serverCmd,
 		Env: append(append([]string{}, appEnv...),
 			"OMNIGLASS_ADDR=0.0.0.0:"+strconv.Itoa(consolePort),
 			"OMNIGLASS_NATS_ADDR=0.0.0.0:"+strconv.Itoa(busPort),
@@ -1117,4 +1144,47 @@ func RestartCommand(o Options) string {
 		cmd += " --keep"
 	}
 	return cmd
+}
+
+// assistantEnvPrefix is the prefix of the environment settings that point
+// omnibot at a live model.
+const assistantEnvPrefix = settings.EnvPrefix + "ASSISTANT__"
+
+// checkPublic refuses what a public lab (#3226) must not run: omnibot on a
+// live model (a model's key, or an assistant setting that names one), and
+// single sign-on through the script's identity provider, whose demo person
+// signs in with a password of its own.
+func checkPublic(o Options) error {
+	if !o.Public {
+		return nil
+	}
+	if o.OmnibotKey != "" {
+		return fmt.Errorf("--public plays omnibot's recording, never a live model: drop --omnibot-key-env")
+	}
+	for _, e := range o.ServerEnv {
+		if name, _, _ := strings.Cut(e, "="); strings.HasPrefix(name, assistantEnvPrefix) {
+			return fmt.Errorf("--public plays omnibot's recording, never a live model: %s would point it at one", name)
+		}
+	}
+	if o.SSO {
+		return fmt.Errorf("--public signs visitors in as the guest alone: drop --sso, whose demo person signs in too")
+	}
+	return nil
+}
+
+// PublicServerEnv is what a public lab's server takes from the shell (#3226):
+// every setting and secret variable but the assistant settings, which would
+// run omnibot on a live model, and the names of those it dropped, so the lab
+// can say so. Omnibot plays its recording on a public lab whatever the shell
+// or its .env.local holds.
+func PublicServerEnv(env []string) (kept, dropped []string) {
+	for _, e := range env {
+		name, _, _ := strings.Cut(e, "=")
+		if strings.HasPrefix(name, assistantEnvPrefix) {
+			dropped = append(dropped, name)
+			continue
+		}
+		kept = append(kept, e)
+	}
+	return kept, dropped
 }

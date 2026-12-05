@@ -1,0 +1,154 @@
+package lab
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// A public lab (#3226) tells its seed and its server so: the seed makes the
+// guest the only login that works, and the server names it on the sign-in
+// page. A lab that is not public tells neither.
+func TestPlanPublicTellsTheSeedAndTheServer(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		o    func() Options
+	}{
+		{"the empty install", testOptions},
+		{"a scale lab", scaleOptions},
+	} {
+		s, err := Plan(tc.o())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.Contains(s.Seed.Cmd, "--public") || slices.Contains(s.Server.Cmd, "--public") || s.Public {
+			t.Fatalf("%s, not public: seed %v server %v, want neither told", tc.name, s.Seed.Cmd, s.Server.Cmd)
+		}
+		o := tc.o()
+		o.Public = true
+		if s, err = Plan(o); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(s.Seed.Cmd, "--public") || !slices.Equal(s.Server.Cmd, []string{"server", "--lab", "--public"}) || !s.Public {
+			t.Fatalf("%s, public: seed %v server %v, want both told", tc.name, s.Seed.Cmd, s.Server.Cmd)
+		}
+	}
+}
+
+// A public lab never runs omnibot on a live model, so it is refused a model's
+// key and the assistant settings that would name one, and it signs no one in
+// through the script's identity provider.
+func TestPlanPublicRefusesALiveModelAndSingleSignOn(t *testing.T) {
+	o := testOptions()
+	o.Public, o.OmnibotKey = true, "sk-x"
+	if _, err := Plan(o); err == nil || !strings.Contains(err.Error(), "recording") {
+		t.Fatalf("a public lab with a model key: %v, want a refusal naming the recording", err)
+	}
+	o = testOptions()
+	o.Public, o.ServerEnv = true, []string{"OMNIGLASS_SETTING__ASSISTANT__PROVIDER=bedrock"}
+	if _, err := Plan(o); err == nil || !strings.Contains(err.Error(), "OMNIGLASS_SETTING__ASSISTANT__PROVIDER") {
+		t.Fatalf("a public lab with an assistant setting: %v, want a refusal naming it", err)
+	}
+	o = testOptions()
+	o.Public, o.SSO, o.Ephemeral, o.Project = true, true, true, "walk-1"
+	if _, err := Plan(o); err == nil || !strings.Contains(err.Error(), "--sso") {
+		t.Fatalf("a public lab with single sign-on: %v, want a refusal naming --sso", err)
+	}
+	// Another setting reaches its server as on any lab.
+	o = testOptions()
+	o.Public, o.ServerEnv = true, []string{"OMNIGLASS_SETTING__COLLECTION__REPORT_SECONDS=30"}
+	if _, err := Plan(o); err != nil {
+		t.Fatalf("a public lab with a collection setting: %v", err)
+	}
+}
+
+// PublicServerEnv drops the assistant settings from what a public lab's server
+// takes from the shell, and names what it dropped, so a Bedrock key in
+// .env.local never runs a live model on a public lab.
+func TestPublicServerEnvDropsTheAssistantSettings(t *testing.T) {
+	kept, dropped := PublicServerEnv([]string{
+		"OMNIGLASS_SECRET__BEDROCK=x",
+		"OMNIGLASS_SETTING__ASSISTANT__PROVIDER=bedrock",
+		"OMNIGLASS_SETTING__ASSISTANT__KEY_SECRET=bedrock",
+		"OMNIGLASS_SETTING__COLLECTION__REPORT_SECONDS=30",
+	})
+	if !slices.Equal(kept, []string{"OMNIGLASS_SECRET__BEDROCK=x", "OMNIGLASS_SETTING__COLLECTION__REPORT_SECONDS=30"}) {
+		t.Errorf("kept %v", kept)
+	}
+	if !slices.Equal(dropped, []string{"OMNIGLASS_SETTING__ASSISTANT__PROVIDER", "OMNIGLASS_SETTING__ASSISTANT__KEY_SECRET"}) {
+		t.Errorf("dropped %v", dropped)
+	}
+}
+
+// publicFakeServer answers as a public lab's server does: only the guest
+// login signs in, and the guest may mint no token.
+func publicFakeServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	mux.HandleFunc("POST /api/v1/auth/login", func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Username, Password string }
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		if in.Username != GuestUser || in.Password != GuestPassword {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		http.SetCookie(w, &http.Cookie{Name: "og-session", Value: "ogs_guest", Path: "/"})
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET /api/v1/outposts/edge-hq/simulation", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"connected":true,"devices":[{"component_id":"c-1","status":"running"}]}`)
+	})
+	mux.HandleFunc("GET /api/v1/components/c-1/reachability", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"endpoints":[{"label":"","reachability":{"value":"up"}}]}`)
+	})
+	mux.HandleFunc("POST /api/v1/auth/me/tokens", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) })
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// A public lab proves its guest login signs in, prints it as the lab's login
+// and warns that the whole network can use it, and a script's ready file
+// carries the guest's own session, since the guest may mint no token.
+func TestRunAPublicLabSignsInAsTheGuest(t *testing.T) {
+	srv := publicFakeServer(t)
+	eng := newFakeEngine(strings.TrimPrefix(srv.URL, "http://"))
+	file := filepath.Join(t.TempDir(), "lab.env")
+	cfg := testConfig()
+	cfg.Public, cfg.Listen = true, "0.0.0.0"
+	cfg.Hold, cfg.ReadyFile = true, file
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	var out syncBuffer
+	go func() { _, err := testRunner(eng, &out).Run(ctx, cfg); done <- err }()
+	eventually(t, "the ready file", func() bool { _, err := os.Stat(file); return err == nil })
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	for _, want := range []string{"LAB_TOKEN='ogs_guest'", "LAB_USER='guest'", "LAB_PASSWORD='guest'"} {
+		if !strings.Contains(string(b), want+"\n") {
+			t.Errorf("the ready file lacks %s:\n%s", want, b)
+		}
+	}
+	for _, want := range []string{"the guest login guest / guest works", "Sign in    user guest, password guest (read-only)", "a public lab"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("the lab's output lacks %q:\n%s", want, out.String())
+		}
+	}
+	if strings.Contains(out.String(), "user dev") {
+		t.Errorf("a public lab prints the owner's login:\n%s", out.String())
+	}
+}

@@ -169,6 +169,9 @@ type authenticator struct {
 	secureCookies bool
 	// lab is reported by /auth/status (#1195).
 	lab bool
+	// publicGuest is the guest login /auth/status names on a public lab
+	// (#3226).
+	publicGuest *GuestLogin
 	// sso dials the identity provider single sign-on goes through (#2362).
 	sso *ssoDialer
 
@@ -330,7 +333,52 @@ func (a *authenticator) authn(ctx huma.Context, next func(huma.Context)) {
 		_ = huma.WriteErr(a.api, ctx, http.StatusForbidden, "password change required")
 		return
 	}
+	// A guest-only principal (#3226), the login a public demo publishes, is
+	// read-only on EVERY route: its role grants reads alone, and this refuses
+	// the writes no permission gates (its own profile, password, tokens,
+	// avatar, sessions), here in authn for the same reason as view-as, so a
+	// new self-service route cannot forget it. Not applied while
+	// impersonating: act-as is its real actor's, and view-as is read-only
+	// already.
+	if impMode == "" && rbac.GuestOnly(grantRoles(pr)) {
+		op := ctx.Operation()
+		perm, _ := op.Extensions["x-omniglass-permission"].(string)
+		if !guestAdmits(ctx.Method(), op.Path, perm) {
+			_ = huma.WriteErr(a.api, ctx, http.StatusForbidden, "read-only: the guest login changes nothing")
+			return
+		}
+	}
 	next(c)
+}
+
+// guestAdmits reports whether a guest-only principal (#3226) may make a
+// request: one that reads. A GET or a HEAD reads; so does a POST gated by a
+// <resource>:read permission, a read whose query rides in a body (/views:run,
+// a preview, a validate), unless it acts on the caller's own /auth/me state,
+// where a POST writes whatever its gate (marking the inbox read writes the
+// read marks and an audit row). Every other request is a write, the
+// self-service lanes no permission gates included: a guest's profile,
+// password, tokens, avatar, sessions and identity links are not its to change,
+// since the login is one every visitor shares.
+func guestAdmits(method, path, perm string) bool {
+	switch method {
+	case http.MethodGet, http.MethodHead:
+		return true
+	case http.MethodPost:
+		tokens := strings.Split(perm, ":")
+		return len(tokens) == 2 && tokens[1] == "read" && path != "/auth/me" && !strings.HasPrefix(path, "/auth/me/") && !strings.HasPrefix(path, "/auth/me:")
+	}
+	return false
+}
+
+// grantRoles is the role of each of a principal's grants, direct and through
+// its groups.
+func grantRoles(pr *storage.User) []string {
+	roles := make([]string, 0, len(pr.Grants))
+	for _, g := range pr.Grants {
+		roles = append(roles, g.Role)
+	}
+	return roles
 }
 
 // agentCeilingActions are the actions an agent user never holds, whatever
@@ -659,9 +707,10 @@ func (a *authenticator) clearedCookie() http.Cookie {
 // an owner yet. Public, so the login screen can hide the bootstrap hint.
 type authStatusOutput struct {
 	Body struct {
-		Bootstrapped bool     `json:"bootstrapped"`
-		Lab          bool     `json:"lab" doc:"Whether this server is a lab started by omniglass lab run: disposable data and a well-known login, never a real deployment"`
-		SSOProviders []string `json:"sso_providers" nullable:"false" doc:"The identity providers a person may sign in through, by the name /auth/oidc/start/{provider} takes; empty when single sign-on is not configured"`
+		Bootstrapped bool        `json:"bootstrapped"`
+		Lab          bool        `json:"lab" doc:"Whether this server is a lab started by omniglass lab run: disposable data and a well-known login, never a real deployment"`
+		SSOProviders []string    `json:"sso_providers" nullable:"false" doc:"The identity providers a person may sign in through, by the name /auth/oidc/start/{provider} takes; empty when single sign-on is not configured"`
+		GuestLogin   *GuestLogin `json:"guest_login,omitempty" doc:"The guest login a public lab publishes (omniglass lab run --public): read-only on every route, its password no secret. Absent on every other server, a lab included"`
 	}
 }
 
@@ -673,6 +722,7 @@ func (a *authenticator) statusHandler(ctx context.Context, _ *struct{}) (*authSt
 	out := &authStatusOutput{}
 	out.Body.Bootstrapped = exists
 	out.Body.Lab = a.lab
+	out.Body.GuestLogin = a.publicGuest
 	providers, err := a.gw.SSOProviders(ctx)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("status")

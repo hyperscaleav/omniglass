@@ -1,0 +1,147 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"strings"
+	"testing"
+
+	"github.com/hyperscaleav/omniglass/internal/lab"
+	"github.com/hyperscaleav/omniglass/internal/rbac"
+	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
+)
+
+// lab run --public (#3226) plans a public lab that starts over from the seed,
+// and drops the assistant settings the shell holds, saying so, so omnibot
+// plays its recording on it whatever .env.local carries. A model key named
+// outright is refused rather than dropped.
+func TestLabRunPublicPlansAFreshPublicLabOnTheRecording(t *testing.T) {
+	t.Setenv("OMNIGLASS_SETTING__ASSISTANT__PROVIDER", "bedrock")
+	t.Setenv("OMNIGLASS_SETTING__ASSISTANT__MODEL", "openai.gpt-oss-120b-1:0")
+	var got lab.Config
+	var out strings.Builder
+	f := labFlags{scenario: "university", listen: lab.DefaultListen, project: lab.DefaultProject, public: true,
+		start: func(_ context.Context, _ io.Writer, cfg lab.Config) error { got = cfg; return nil }}
+	if err := runLab(context.Background(), &out, "test", f); err != nil {
+		t.Fatal(err)
+	}
+	if !got.Public || !got.Fresh || !got.Learner || got.Scenario != "university" || got.Scene != "campus" {
+		t.Fatalf("lab run --public plans public %v fresh %v learner %v %s/%s; want a fresh public learner's lab of the university with its campus scene",
+			got.Public, got.Fresh, got.Learner, got.Scenario, got.Scene)
+	}
+	for _, e := range got.ServerEnv {
+		if strings.HasPrefix(e, "OMNIGLASS_SETTING__ASSISTANT__") {
+			t.Errorf("a public lab's server takes %s", e)
+		}
+	}
+	if !strings.Contains(out.String(), "OMNIGLASS_SETTING__ASSISTANT__PROVIDER") || !strings.Contains(out.String(), "recording") {
+		t.Errorf("lab run --public does not say it dropped the assistant settings:\n%s", out.String())
+	}
+
+	t.Setenv("OG_TEST_KEY", "sk-x")
+	f.omnibotKeyEnv = "OG_TEST_KEY"
+	if err := runLab(context.Background(), io.Discard, "test", f); err == nil || !strings.Contains(err.Error(), "recording") {
+		t.Fatalf("lab run --public --omnibot-key-env: %v, want a refusal naming the recording", err)
+	}
+}
+
+// signsIn reports whether a username and password sign in on the lab's
+// database, and the roles the person holds when they do.
+func signsIn(t *testing.T, gw *storage.PG, user, password string) (bool, []string) {
+	t.Helper()
+	u, err := gw.AuthenticatePassword(context.Background(), user, password)
+	if errors.Is(err, storage.ErrBadCredentials) {
+		return false, nil
+	}
+	if err != nil {
+		t.Fatalf("sign in as %s: %v", user, err)
+	}
+	var roles []string
+	for _, g := range u.Grants {
+		roles = append(roles, g.Role)
+	}
+	return true, roles
+}
+
+// A public lab's seed (#3226) makes the guest login the only one that works:
+// the owner's well-known dev / dev does not sign in, nor does any person the
+// scene seeds with the shared password, and guest / guest signs in as a
+// guest and nothing more. Both seeds do it: a world's and the empty install's.
+func TestAPublicLabsSeedLeavesTheGuestTheOnlyLogin(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		seed  func(ctx context.Context, out io.Writer) error
+		scene []string
+	}{
+		{"the university with its campus scene", func(ctx context.Context, out io.Writer) error {
+			return runLabScaleSeed(ctx, out, "university", lab.DefaultSystems, lab.LoginUser, lab.LoginPassword, "", nil,
+				scaleSeedFlags{noOutpost: true, scene: "campus", public: true})
+		}, []string{"operator", "tech-engineering"}},
+		{"the empty install", func(ctx context.Context, out io.Writer) error {
+			return runLabSeed(ctx, out, lab.OutpostName, lab.LoginUser, lab.LoginPassword, "", true, 0, false, false, true)
+		}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			t.Setenv("OMNIGLASS_DSN", storagetest.NewDSN(t))
+			t.Setenv("OMNIGLASS_DATA_DIR", t.TempDir())
+			var out bytes.Buffer
+			if err := tc.seed(ctx, &out); err != nil {
+				t.Fatalf("a public seed: %v\n%s", err, out.String())
+			}
+			if strings.Contains(out.String(), lab.LoginPassword+"\n") {
+				t.Errorf("the public seed's output names a password:\n%s", out.String())
+			}
+			gw, _, err := openLabDB(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer gw.Close()
+			if ok, _ := signsIn(t, gw, lab.LoginUser, lab.LoginPassword); ok {
+				t.Errorf("the owner's %s / %s signs in on a public lab", lab.LoginUser, lab.LoginPassword)
+			}
+			for _, person := range tc.scene {
+				if ok, _ := signsIn(t, gw, person, "dev"); ok {
+					t.Errorf("the scene's %s / dev signs in on a public lab", person)
+				}
+			}
+			ok, roles := signsIn(t, gw, lab.GuestUser, lab.GuestPassword)
+			if !ok || !rbac.GuestOnly(roles) {
+				t.Fatalf("%s / %s signs in %v with roles %v, want a guest and nothing more", lab.GuestUser, lab.GuestPassword, ok, roles)
+			}
+			users, err := gw.ListUsers(ctx, scope.Set{All: true}, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			persons := 0
+			for _, u := range users {
+				if u.Person != nil {
+					persons++
+				}
+			}
+			if persons < 1+len(tc.scene) {
+				t.Fatalf("the lab holds %d people, want the owner, the guest and the scene's", persons)
+			}
+		})
+	}
+}
+
+// A public lab starts from an empty database, so no session or token a run
+// before it handed out still works: its seed refuses a database that holds
+// data.
+func TestAPublicLabsSeedRefusesADatabaseThatHoldsData(t *testing.T) {
+	ctx := context.Background()
+	t.Setenv("OMNIGLASS_DSN", storagetest.NewDSN(t))
+	t.Setenv("OMNIGLASS_DATA_DIR", t.TempDir())
+	if err := runLabSeed(ctx, io.Discard, lab.OutpostName, lab.LoginUser, lab.LoginPassword, "", true, 0, false, false, false); err != nil {
+		t.Fatal(err)
+	}
+	err := runLabSeed(ctx, io.Discard, lab.OutpostName, lab.LoginUser, lab.LoginPassword, "", true, 0, false, false, true)
+	if err == nil || !strings.Contains(err.Error(), "--fresh") {
+		t.Fatalf("a public seed over a kept lab: %v, want a refusal naming --fresh", err)
+	}
+}

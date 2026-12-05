@@ -88,6 +88,9 @@ type options struct {
 	// lab marks a server `omniglass lab` started (#1195); /auth/status
 	// reports it so the console shows the lab banner.
 	lab bool
+	// publicGuest is the guest login a public lab publishes (#3226); nil on
+	// every other server.
+	publicGuest *GuestLogin
 	// labCalendar is what GET /lab/calendar reads (#2770); nil is an empty one.
 	labCalendar LabCalendarSource
 	// reportEvery is the server's own collection report window (#1369),
@@ -123,6 +126,19 @@ type Option func(*options)
 // WithLab marks the handler as a lab's (#1195): /auth/status reports lab, so
 // the console says so on every screen.
 func WithLab(b bool) Option { return func(o *options) { o.lab = b } }
+
+// GuestLogin is the login a public lab publishes (#3226): a person granted
+// the guest role, read-only on every route, whose password is no secret.
+type GuestLogin struct {
+	Username string `json:"username" doc:"The guest's username"`
+	Password string `json:"password" doc:"The guest's password, published: the guest reads and changes nothing"`
+}
+
+// WithPublicGuest marks the handler as a public lab's (#3226): /auth/status
+// names its guest login, so the sign-in page offers it to every visitor.
+func WithPublicGuest(username, password string) Option {
+	return func(o *options) { o.publicGuest = &GuestLogin{Username: username, Password: password} }
+}
 
 // WithEgressOptions tunes the outbound client a notification target's :test
 // send uses (a test's certificate roots).
@@ -279,7 +295,7 @@ func NewHandler(gw storage.Gateway, opts ...Option) http.Handler {
 // (the live server) and OpenAPIJSON (the server-less spec dump), so the routed
 // surface and the generated spec can never drift.
 func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o options) {
-	a := &authenticator{gw: gw, api: api, secureCookies: o.secureCookies, lab: o.lab, perms: map[string]struct{}{}, sso: o.ssoDialer}
+	a := &authenticator{gw: gw, api: api, secureCookies: o.secureCookies, lab: o.lab, publicGuest: o.publicGuest, perms: map[string]struct{}{}, sso: o.ssoDialer}
 	if a.sso == nil {
 		a.sso = &ssoDialer{gw: gw, eo: o.egressOpts, cache: sso.NewCache(ssoClientTTL)}
 	}
@@ -304,10 +320,14 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 
 	huma.Register(api, huma.Operation{
 		OperationID: "get-auth-status",
+		// A public lab's guest login carries a password (#3226): published,
+		// but a password, so the route is stamped like every other that
+		// carries one.
+		Extensions:  plaintext(),
 		Method:      http.MethodGet,
 		Path:        "/auth/status",
 		Summary:     "Whether the system has an owner yet, and whether it is a lab",
-		Description: "Public: reports whether any owner has been bootstrapped, so the login screen can hide the bootstrap hint, and whether this server is a lab (`omniglass lab run`), so the console can say so before anyone signs in.",
+		Description: "Public: reports whether any owner has been bootstrapped, so the login screen can hide the bootstrap hint, whether this server is a lab (`omniglass lab run`), so the console can say so before anyone signs in, and on a public lab (`omniglass lab run --public`) the guest login it publishes, so the sign-in page can offer it.",
 	}, a.statusHandler)
 
 	huma.Register(api, huma.Operation{

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -14,7 +15,7 @@ import (
 // a script's way into a held lab (#1197). Written to a temporary name and
 // renamed, so a script that sees the file sees all of it.
 func (r *Runner) writeReady(ctx context.Context, lab *Lab, path string) error {
-	token, err := mintToken(ctx, lab.client, lab.BaseURL)
+	token, err := readyToken(ctx, lab)
 	if err != nil {
 		return err
 	}
@@ -34,6 +35,29 @@ func (r *Runner) writeReady(ctx context.Context, lab *Lab, path string) error {
 	}
 	return os.Rename(tmp.Name(), path)
 }
+
+// readyToken is the credential the ready file carries: a token minted for
+// the lab's login, or on a public lab (#3226) the guest's own session, since
+// the guest mints no token.
+func readyToken(ctx context.Context, lab *Lab) (string, error) {
+	if !lab.Spec.Public {
+		return mintToken(ctx, lab.client, lab.BaseURL)
+	}
+	u, err := url.Parse(lab.BaseURL)
+	if err != nil {
+		return "", err
+	}
+	for _, c := range lab.client.Jar.Cookies(u) {
+		if c.Name == sessionCookie {
+			return c.Value, nil
+		}
+	}
+	return "", fmt.Errorf("the guest's sign-in carried no %s session", sessionCookie)
+}
+
+// sessionCookie is the server's session cookie, a bearer token a script may
+// send as one.
+const sessionCookie = "og-session"
 
 // mintToken mints an API token for the lab's login through the API, with
 // the session the readiness reads signed in with.
@@ -63,6 +87,7 @@ func mintToken(ctx context.Context, c *http.Client, base string) (string, error)
 // and the lab's process.
 func ReadyVars(lab *Lab, token string) [][2]string {
 	s := lab.Spec
+	user, password := Login(s)
 	labels := OwnedLabels(s)
 	pairs := make([]string, 0, len(labels))
 	for _, k := range SortedKeys(labels) {
@@ -88,8 +113,8 @@ func ReadyVars(lab *Lab, token string) [][2]string {
 		{"LAB_SERVER_URL", ServerURL},
 		{"LAB_HOST_URL", lab.BaseURL},
 		{"LAB_TOKEN", token},
-		{"LAB_USER", LoginUser},
-		{"LAB_PASSWORD", LoginPassword},
+		{"LAB_USER", user},
+		{"LAB_PASSWORD", password},
 		{"LAB_IMAGE", s.Server.Image},
 		{"LAB_DSN", DSN},
 		{"LAB_DB", s.DB.Container},

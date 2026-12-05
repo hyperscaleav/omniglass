@@ -36,7 +36,7 @@ import (
 )
 
 func newServerCmd(version string) *cobra.Command {
-	var lab bool
+	var lab, public bool
 	cmd := &cobra.Command{
 		Use:   "server",
 		Short: "Run the control-plane server (HTTP API)",
@@ -49,7 +49,10 @@ func newServerCmd(version string) *cobra.Command {
 			"graceful shutdown (SIGINT or SIGTERM). A supervisor or a test reads the ports from that file rather " +
 			"than picking one and hoping it stays free. Configured by environment; see the deployment guides.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runServer(cmd.Context(), version, lab)
+			if err := checkServerPublic(lab, public); err != nil {
+				return err
+			}
+			return runServer(cmd.Context(), version, lab, public)
 		},
 	}
 	// Lab mode is a setting only `omniglass lab run` passes (#1195), so it is
@@ -57,7 +60,21 @@ func newServerCmd(version string) *cobra.Command {
 	// with no mark, and reports lab on /auth/status for the console's banner.
 	cmd.Flags().BoolVar(&lab, "lab", false, "run as an omniglass lab (set by omniglass lab run)")
 	_ = cmd.Flags().MarkHidden("lab")
+	// A public lab (#3226) is a lab `omniglass lab run --public` started: the
+	// server names the guest login on /auth/status for the sign-in page. The
+	// lab's seed is what makes it the only login that works.
+	cmd.Flags().BoolVar(&public, "public", false, "run as a public lab, naming its guest login on the sign-in page (set by omniglass lab run --public)")
+	_ = cmd.Flags().MarkHidden("public")
 	return cmd
+}
+
+// checkServerPublic refuses a public server that is not a lab: the guest
+// login it names is one only a lab's seed makes.
+func checkServerPublic(lab, public bool) error {
+	if public && !lab {
+		return errors.New("server: --public is a lab's (omniglass lab run --public); it needs --lab")
+	}
+	return nil
 }
 
 // labStater reads the lab mark; *storage.PG is one.
@@ -92,7 +109,7 @@ func bootServerIdentity(ctx context.Context, gw identityRecorder, log *slog.Logg
 
 // runServer boots the control plane: apply migrations, open the Storage
 // Gateway, serve the HTTP API, and shut down gracefully on SIGINT/SIGTERM.
-func runServer(ctx context.Context, version string, lab bool) error {
+func runServer(ctx context.Context, version string, lab, public bool) error {
 	c := cfg()
 	log := serverLogger(os.Stdout)
 
@@ -148,6 +165,9 @@ func runServer(ctx context.Context, version string, lab bool) error {
 	}
 	if lab {
 		log.Info("running as an omniglass lab: disposable data, well-known login")
+	}
+	if public {
+		log.Info("a public lab: the sign-in page names the guest login, read-only on every route")
 	}
 
 	if err := seed.Run(ctx, gw); err != nil {
@@ -218,6 +238,9 @@ func runServer(ctx context.Context, version string, lab bool) error {
 	// window on the Platform health page.
 	ring := closedloop.NewRing(api.NewSimLoopSource(busSrv, gw, loop.Cadence), time.Now, closedloop.RingSpan, loop.Every)
 	apiOpts := []api.Option{api.WithClosedLoopRing(ring), api.WithVersion(version), api.WithSecureCookies(c.SecureCookies), api.WithTrustedProxies(trust), api.WithNatsURL(natsURL), api.WithSettingsService(gw.Settings()), api.WithTelemetryPublisher(busSrv), api.WithSimHub(busSrv), api.WithOutpostRunner(busSrv), api.WithLab(lab), api.WithRequestRecorder(self.rec)}
+	if public {
+		apiOpts = append(apiOpts, api.WithPublicGuest(labpkg.GuestUser, labpkg.GuestPassword))
+	}
 	if lab {
 		// The lab calendar the simulators act out (#2770): the world files the
 		// lab's seed wrote into the data volume this server shares.

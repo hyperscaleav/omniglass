@@ -288,3 +288,50 @@ func TestAuthStatusReportsALab(t *testing.T) {
 		})
 	}
 }
+
+// A public lab (#3226) publishes its guest login on the public /auth/status,
+// so the sign-in page can name it before anyone signs in; any other server,
+// a lab included, names none.
+func TestAuthStatusNamesAPublicLabsGuestLogin(t *testing.T) {
+	t.Parallel()
+	dsn := seededDSN(t)
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatalf("open gateway: %v", err)
+	}
+	defer gw.Close()
+	for _, tc := range []struct {
+		name string
+		opts []api.Option
+		want map[string]any
+	}{
+		{"a real server", nil, nil},
+		{"a lab", []api.Option{api.WithLab(true)}, nil},
+		{"a public lab", []api.Option{api.WithLab(true), api.WithPublicGuest("guest", "guest")}, map[string]any{"username": "guest", "password": "guest"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(api.NewHandler(gw, tc.opts...))
+			defer srv.Close()
+			resp, err := http.DefaultClient.Get(srv.URL + "/api/v1/auth/status")
+			if err != nil {
+				t.Fatalf("status: %v", err)
+			}
+			defer resp.Body.Close()
+			var body map[string]any
+			if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			got, _ := body["guest_login"].(map[string]any)
+			if tc.want == nil {
+				if body["guest_login"] != nil {
+					t.Fatalf("auth/status guest_login = %v, want none", body["guest_login"])
+				}
+				return
+			}
+			if got["username"] != tc.want["username"] || got["password"] != tc.want["password"] {
+				t.Fatalf("auth/status guest_login = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
