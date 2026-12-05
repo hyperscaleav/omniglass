@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
@@ -15,7 +16,9 @@ import (
 // expected input on every display and projector slot that shows a room's
 // content, and routing mismatch on each of those when the standard has a
 // control-system slot; each slot expects hdmi1. Created, every standard's
-// rules compile against its own slots and land as the operator's rows.
+// rules land as the operator's catalog rules bound to it (#3253), compiling
+// against its own slots; a rule two templates ship alike is one catalog rule
+// bound to both.
 func TestTheShippedStandardsCarryTheRoomRules(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -31,22 +34,25 @@ func TestTheShippedStandardsCarryTheRoomRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string][]string{
-		"medium-classroom": {"no-picture-projection", "routing-projection"},
+		// The classroom's wording (its slot is the Projector) differs from the
+		// auditorium's (the Projection), created first: each keeps its own
+		// rule, the second named for the standard that wrote it.
+		"medium-classroom": {"classroom-no-picture-projection", "classroom-routing-projection"},
 		"training-room":    {"no-picture-front-display", "routing-front-display"},
 		"meeting-room":     {"no-picture-main-display"},
 		"lecture-hall":     {"no-picture-confidence-display", "no-picture-projection", "routing-confidence-display", "routing-projection"},
 	}
 	for std, names := range want {
-		rs, err := gw.ListStandardRules(ctx, std)
+		rs, err := gw.EffectiveSystemEventRulesForStandard(ctx, std)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var got []string
 		for _, r := range rs {
-			if r.CompileError != "" {
-				t.Errorf("%s/%s does not compile: %s", std, r.Name, r.CompileError)
+			if r.Rule.CompileError != "" {
+				t.Errorf("%s/%s does not compile: %s", std, r.Rule.Name, r.Rule.CompileError)
 			}
-			got = append(got, r.Name)
+			got = append(got, r.Rule.Name)
 		}
 		if !slices.Equal(got, names) {
 			t.Errorf("%s rules = %v, want %v", std, got, names)
@@ -61,11 +67,33 @@ func TestTheShippedStandardsCarryTheRoomRules(t *testing.T) {
 			t.Errorf("medium-classroom projection expects %q, want hdmi1", s.ExpectedInput)
 		}
 	}
-	r, err := gw.GetStandardRule(ctx, "medium-classroom", "routing-projection")
+	r, err := gw.GetSystemEventRule(ctx, "routing-projection")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(r.Explains, []string{"no-picture-projection"}) {
 		t.Errorf("routing explains %v, want the slot's no-picture", r.Explains)
+	}
+	// Creating renamed the classroom's rules in the catalog it wrote, never in
+	// the shipped templates every later creation reads.
+	shipped, err := template.Shipped().GetKind("medium-classroom", template.KindStandard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range shipped.Standard.Rules {
+		if r.Name == "routing-projection" && !slices.Equal(r.Explains, []string{"no-picture-projection"}) {
+			t.Errorf("the shipped template's routing now explains %v: a creation rewrote the catalog", r.Explains)
+		}
+	}
+	bs, err := gw.ListSystemEventRuleBindings(ctx, "no-picture-main-display", scope.Set{All: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bound []string
+	for _, b := range bs {
+		bound = append(bound, b.Standard)
+	}
+	if !slices.Equal(bound, []string{"divisible-conference", "huddle-room", "meeting-room", "mr55", "mr65", "mr75", "mr86", "mr98"}) {
+		t.Errorf("no-picture-main-display is bound to %v, want every standard whose template ships it", bound)
 	}
 }

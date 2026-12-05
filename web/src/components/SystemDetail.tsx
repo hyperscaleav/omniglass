@@ -22,7 +22,7 @@ import { FLEET_VIEW_KEY, fleetView, childrenIndex } from "../lib/fleet";
 import { systemHealth, systemHealthKey, healthOf } from "../lib/health";
 import { systemSlots, systemSlotsKey } from "../lib/system_slots";
 import { STANDARDS_KEY, listStandards } from "../lib/standards";
-import { listStandardRules, ruleLabel, standardRulesKey } from "../lib/standard_rules";
+import { listSystemRules, ruleLabel, systemRulesKey } from "../lib/standard_rules";
 import { drawerHref } from "../lib/drawer_address";
 import { catalogAddress } from "../lib/catalog_key";
 import { mapMarkers, parseStandardMap } from "../lib/system_map";
@@ -190,16 +190,14 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
   const bodyOf = createMemo(() => (vm() ? componentCards(vm()!) : undefined));
   const standards = useQuery(() => ({ queryKey: STANDARDS_KEY, queryFn: listStandards }));
   const standardRow = createMemo(() => (standards.data ?? []).find((x) => x.name === standard()));
-  // The system's own alarms name their standard rule (#3211): its label where
-  // the reader may read the standard's rules, else its name.
-  const standardRules = useQuery(() => {
-    const std = standardRow();
-    return {
-      queryKey: std ? standardRulesKey({ namespace: std.namespace, id: std.name }) : ["standard-rules", "none"],
-      queryFn: () => listStandardRules({ namespace: std!.namespace, id: std!.name }),
-      enabled: !!std && !!std.namespace && can(me.data, "standard", "read"),
-    };
-  });
+  // The system's own alarms name their rule (#3211, #3253): its label among
+  // the rules bound to the system, else its name.
+  const systemName = () => systemsList.data?.find((s) => s.id === id())?.name;
+  const standardRules = useQuery(() => ({
+    queryKey: systemRulesKey(id()),
+    queryFn: () => listSystemRules(systemName()!),
+    enabled: !!systemName() && can(me.data, "system", "read"),
+  }));
   const ruleWords = (name: string) => {
     const r = (standardRules.data ?? []).find((x) => x.name === name);
     return r ? ruleLabel(r) : name;

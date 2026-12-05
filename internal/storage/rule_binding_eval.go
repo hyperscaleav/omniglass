@@ -154,7 +154,7 @@ func effectiveRule(r EventRule, levels []*bindingRow) (EventRule, bool) {
 	if fireFrom != "" || clearFrom != "" {
 		e.criteriaFrom = fireFrom + "|" + clearFrom
 	}
-	on := bound && r.Enabled && (enabled == nil || *enabled)
+	on := boundOn(bound, r.Enabled, enabled)
 	e.Enabled = on
 	return e, on
 }

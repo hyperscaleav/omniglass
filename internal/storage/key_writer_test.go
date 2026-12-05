@@ -428,6 +428,11 @@ func TestWriterMismatchRefused(t *testing.T) {
 		"writeRuleEvent": {
 			{"a rule firing collection-failed", func() error { return f.gw.WriteRuleEvent(f.ctx, ruleID, "collection-failed", comp.ID, "ssh") }},
 		},
+		"writeSystemRuleEvent": {
+			{"a system rule firing collection-failed", func() error {
+				return f.gw.WriteSystemRuleEvent(f.ctx, "collection-failed", "00000000-0000-7000-8000-000000000001")
+			}},
+		},
 	}
 	for path := range storage.SampleWritePaths {
 		if len(refusals[path]) == 0 {

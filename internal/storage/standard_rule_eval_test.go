@@ -38,7 +38,7 @@ func (f *sysAlarmFixture) open(t *testing.T) []storage.Alarm {
 
 func (f *sysAlarmFixture) rule(t *testing.T, name, fire, clear string) {
 	t.Helper()
-	if _, err := f.gw.CreateStandardRule(f.ctx, "", "classroom-std", storage.StandardRuleSpec{Name: name, Label: sp(name),
+	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{Name: name, Label: sp(name),
 		FireCriteria: sp(fire), ClearCriteria: sp(clear), Severity: sp("high")}); err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +306,7 @@ func TestARoutingAlarmExplainsTheNoPictureAlarm(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
 	f.rule(t, "no-picture", noPictureFire, noPictureClear)
-	if _, err := f.gw.CreateStandardRule(f.ctx, "", "classroom-std", storage.StandardRuleSpec{Name: "routing", Label: sp("Routing mismatch"),
+	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{Name: "routing", Label: sp("Routing mismatch"),
 		FireCriteria: sp(routingFire), ClearCriteria: sp(routingClear), Severity: sp("high"), Explains: []string{"no-picture"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +344,7 @@ func TestDeletingARootsRulePromotesItsConsequence(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
 	f.rule(t, "no-picture", noPictureFire, noPictureClear)
-	if _, err := f.gw.CreateStandardRule(f.ctx, "", "classroom-std", storage.StandardRuleSpec{Name: "routing", Label: sp("Routing mismatch"),
+	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{Name: "routing", Label: sp("Routing mismatch"),
 		FireCriteria: sp(routingFire), ClearCriteria: sp(routingClear), Severity: sp("high"), Explains: []string{"no-picture"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -354,7 +354,7 @@ func TestDeletingARootsRulePromotesItsConsequence(t *testing.T) {
 	if open := f.open(t); len(open) != 2 {
 		t.Fatalf("open = %d, want the routing alarm and its consequence", len(open))
 	}
-	if err := f.gw.DeleteStandardRule(f.ctx, "", "classroom-std", "routing"); err != nil {
+	if err := f.gw.DeleteSystemEventRule(f.ctx, "", "routing", f.all); err != nil {
 		t.Fatal(err)
 	}
 	f.sweep(t)
@@ -381,11 +381,11 @@ func TestAChainOfExplainedRulesRootsUnderTheUltimateRoot(t *testing.T) {
 			present := `slot.projection["signal-state"] == "present"`
 			// The leaf first, so each rule's explains names a rule that exists.
 			for i := 2; i >= 0; i-- {
-				spec := storage.StandardRuleSpec{Name: names[i], FireCriteria: sp(absent), ClearCriteria: sp(present), Severity: sp("high")}
+				spec := storage.SystemEventRuleSpec{Name: names[i], FireCriteria: sp(absent), ClearCriteria: sp(present), Severity: sp("high")}
 				if i < 2 {
 					spec.Explains = []string{names[i+1]}
 				}
-				if _, err := f.gw.CreateStandardRule(f.ctx, "", "classroom-std", spec); err != nil {
+				if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", spec); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -421,7 +421,7 @@ func TestALeafStaysUnderAnOpenRootWhenTheChainsRootClears(t *testing.T) {
 	f := newRuleFixture(t)
 	mk := func(name, fire, clear string, explains ...string) {
 		t.Helper()
-		if _, err := f.gw.CreateStandardRule(f.ctx, "", "classroom-std", storage.StandardRuleSpec{Name: name,
+		if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{Name: name,
 			FireCriteria: sp(fire), ClearCriteria: sp(clear), Severity: sp("high"), Explains: explains}); err != nil {
 			t.Fatal(err)
 		}

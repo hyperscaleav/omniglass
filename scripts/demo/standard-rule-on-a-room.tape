@@ -1,35 +1,43 @@
-# A standard's rule raises its alarm on the room
+# A system event rule bound to a standard fires on the room
 #
-# A standard declares rules over its slots together, compiled at save
-# against its slots and the catalog. Preview a draft against a conforming
-# room, save it, and the room it evaluates raises the alarm on the system,
-# naming the slot and the member it read (#3200, #3205, #3207).
+# A system event rule is a catalog entry, compiled at save against the
+# slots it names and the catalog. Preview it against a room, bind it to the
+# room's standard, and every room built to the standard evaluates it: the
+# alarm it opens is the system's, naming the slot and the member it read
+# (#3200, #3205, #3207, #3253).
 
-Type "# The meeting room standard's rule reads its display slot's keys"
+Type "# The rules bound to the meeting room standard, and the keys they read"
 Enter
 Wait
-Type `omniglass standard rule list mr86 | jq -r '.rules[] | "\(.name): \(.severity), reads \([.reads[] | "\(.slot)/\(.key)"] | join(", "))"'`
-Enter
-Wait
-
-Type "# Preview a draft against the Hubble room before saving: its display has lost its signal"
-Enter
-Wait
-Type `omniglass standard rule preview mr86 --system hq-mr86-1 --fire-criteria 'slot["main-display"]["signal-state"] == "absent"' | jq -c '.rules[].bindings[] | {would, display: .slots[0].component, signal: .slots[0].values["signal-state"]}'`
+Type `omniglass standard system-event-rule list mr86 | jq -r '.system_event_rules[] | "\(.rule): \(.severity), reads \([.reads[] | "\(.slot)/\(.key)"] | join(", "))"'`
 Enter
 Wait
 
 Type "# A key the catalog does not hold is refused at save, naming where"
 Enter
 Wait
-Type `omniglass standard rule create mr86 --name typo --fire-criteria 'slot["main-display"]["signal-stat"] == "absent"' --severity high 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail || true`
+Type `omniglass system-event-rule create --name typo --fire-criteria 'slot["main-display"]["signal-stat"] == "absent"' --fire-event-type rule-fired --severity high 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail || true`
 Enter
 Wait
 
-Type "# Save it: every room built to the standard is evaluated at once"
+Type "# Write the rule into the catalog: it names its slot, and is bound nowhere yet"
 Enter
 Wait
-Type `omniglass standard rule create mr86 --name display-dark --label 'Display dark' --fire-criteria 'slot["main-display"]["signal-state"] == "absent"' --clear-criteria 'slot["main-display"]["signal-state"] == "present"' --severity high | jq -c '{name, severity, reads: [.reads[] | "\(.slot)/\(.key)"]}'`
+Type `omniglass system-event-rule create --name display-dark --label 'Display dark' --fire-criteria 'slot["main-display"]["signal-state"] == "absent"' --clear-criteria 'slot["main-display"]["signal-state"] == "present"' --severity high --fire-event-type rule-fired --clear-event-type rule-cleared | jq -c '{name, severity, slots}'`
+Enter
+Wait
+
+Type "# Preview it against the Hubble room before binding: its display has lost its signal"
+Enter
+Wait
+Type `omniglass system-event-rule preview display-dark --system hq-mr86-1 | jq -c '{bound, fills: [.fills[] | {would, display: .slots[0].component, signal: .slots[0].values["signal-state"]}]}'`
+Enter
+Wait
+
+Type "# Bind it to the standard: every room built to it is evaluated"
+Enter
+Wait
+Type `omniglass system-event-rule binding create display-dark --standard mr86 | jq -c '{address, point}'`
 Enter
 Wait
 
@@ -46,9 +54,9 @@ Type `omniglass alarm list | jq -c '.alarms[] | select(.raised_by_rule == "displ
 Enter
 Wait
 
-Type "# Withdraw the rule and its alarm clears with it"
+Type "# Unbind it from the standard and its alarm clears with it"
 Enter
 Wait
-Type `omniglass standard rule delete mr86 display-dark && omniglass alarm list | jq '[.alarms[] | select(.raised_by_rule == "display-dark")] | length'`
+Type `omniglass system-event-rule binding delete display-dark standard:mr86 && omniglass alarm list | jq '[.alarms[] | select(.raised_by_rule == "display-dark" and .cleared_at == null)] | length'`
 Enter
 Wait

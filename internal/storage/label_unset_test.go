@@ -119,7 +119,7 @@ func TestEveryWritePathStoresNullForAnUnsetLabel(t *testing.T) {
 				t.Fatalf("declare slot: %v", err)
 			}
 			fire, sev, label := `slot.display["power-state"] == "off"`, "warning", blank
-			if _, err := gw.CreateStandardRule(ctx, "", "lbl-rule-std", storage.StandardRuleSpec{Name: "lbl-rule",
+			if _, err := createBoundRule(ctx, gw, "lbl-rule-std", storage.SystemEventRuleSpec{Name: "lbl-rule",
 				Label: &label, FireCriteria: &fire, Severity: &sev}); err != nil {
 				t.Fatalf("create standard rule: %v", err)
 			}

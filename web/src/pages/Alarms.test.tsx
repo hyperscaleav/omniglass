@@ -392,7 +392,7 @@ describe("Alarms page, a system's alarm", () => {
     expect(within(drawer).getByText(/boardroom: no picture on the display/)).toBeInTheDocument();
     expect(within(drawer).getByText("Slots")).toBeInTheDocument();
     expect(within(drawer).getByText("display (proj-1), source")).toBeInTheDocument();
-    expect(within(drawer).getByText("Raised by standard rule")).toBeInTheDocument();
+    expect(within(drawer).getByText("Raised by system rule")).toBeInTheDocument();
     expect(calls.some((c) => c.url.pathname.includes("/components//"))).toBe(false);
   });
 

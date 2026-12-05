@@ -60,8 +60,9 @@ func StandardSpec(t *Template, opt StandardOptions) (storage.StandardFromTemplat
 		f.Metrics = append(f.Metrics, storage.StandardMetricSpec{MetricTypeName: l.Name, DefaultValue: l.Default, Required: l.Required})
 	}
 	for _, r := range s.Rules {
-		spec := storage.StandardRuleSpec{Name: r.Name, Label: ptr(r.Label), Description: ptr(r.Description),
-			FireCriteria: ptr(r.Fire), ClearCriteria: ptr(r.Clear), Severity: ptr(r.Severity), Explains: r.Explains}
+		spec := storage.SystemEventRuleSpec{Name: r.Name, Label: ptr(r.Label), Description: ptr(r.Description),
+			FireCriteria: ptr(r.Fire), ClearCriteria: ptr(r.Clear), Severity: ptr(r.Severity), Explains: r.Explains,
+			FireEventType: ptr(orDefault(r.FireEventType, "rule-fired")), ClearEventType: ptr(orDefault(r.ClearEventType, "rule-cleared"))}
 		if r.FireSustain > 0 {
 			d := time.Duration(r.FireSustain) * time.Second
 			spec.FireSustain = &d

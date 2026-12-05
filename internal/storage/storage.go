@@ -1186,7 +1186,6 @@ type Gateway interface {
 	AssignSlot(ctx context.Context, actorID, systemName, slotName, componentName string, read, action, componentRead, componentAction scope.Set) error
 	// AssignSlotWith is AssignSlot with the assignment's own declarations
 	// (#3206): the control processor output feeding the component.
-	// Standard rules (#3205): a standard's evaluations over its slots.
 	// AcknowledgeSystemAlarm records a human seeing a system's own alarm
 	// (#3204); the system is resolved in scope by the caller.
 	AcknowledgeSystemAlarm(ctx context.Context, actorID, systemID, alarmID string) (*Alarm, error)
@@ -1194,12 +1193,24 @@ type Gateway interface {
 	// on its identity (#3211).
 	SnoozeSystemAlarm(ctx context.Context, actorID, systemID, alarmID string, d time.Duration) (*Alarm, error)
 	UnsnoozeSystemAlarm(ctx context.Context, actorID, systemID, alarmID string) (*Alarm, error)
-	ListStandardRules(ctx context.Context, stdRef string) ([]StandardRule, error)
-	GetStandardRule(ctx context.Context, stdRef, name string) (*StandardRule, error)
-	CreateStandardRule(ctx context.Context, actorID, stdRef string, spec StandardRuleSpec) (*StandardRule, error)
-	UpdateStandardRule(ctx context.Context, actorID, stdRef, name string, spec StandardRuleSpec) (*StandardRule, error)
-	DeleteStandardRule(ctx context.Context, actorID, stdRef, name string) error
-	PreviewStandardRules(ctx context.Context, stdRef, systemName string, draft *StandardRuleSpec, read, compRead scope.Set) ([]StandardRulePreview, error)
+	// System event rules (#3205, #3253): a catalog of evaluations over a
+	// standard's slots, bound to standards and systems. A write needs an
+	// all-scope grant (action), as a component event rule's does.
+	ListSystemEventRules(ctx context.Context) ([]SystemEventRule, error)
+	GetSystemEventRule(ctx context.Context, ref string) (*SystemEventRule, error)
+	CreateSystemEventRule(ctx context.Context, actorID string, spec SystemEventRuleSpec, action scope.Set) (*SystemEventRule, error)
+	UpdateSystemEventRule(ctx context.Context, actorID, ref string, spec SystemEventRuleSpec, action scope.Set) (*SystemEventRule, error)
+	DeleteSystemEventRule(ctx context.Context, actorID, ref string, action scope.Set) error
+	PreviewSystemEventRule(ctx context.Context, ref, systemName string, draft *SystemEventRuleDraft, read, compRead scope.Set) (*SystemEventRulePreview, error)
+	// System event rule bindings: read and action are the caller's system
+	// scopes; a standard binding takes an all-scope grant.
+	ListSystemEventRuleBindings(ctx context.Context, rule string, visible scope.Set) ([]SystemEventRuleBinding, error)
+	GetSystemEventRuleBinding(ctx context.Context, rule, ref string, visible scope.Set) (*SystemEventRuleBinding, error)
+	CreateSystemEventRuleBinding(ctx context.Context, actorID, rule string, spec SystemEventRuleBindingSpec, read, action scope.Set) (*SystemEventRuleBinding, error)
+	UpdateSystemEventRuleBinding(ctx context.Context, actorID, rule, binding string, patch SystemEventRuleBindingPatch, read, action scope.Set) (*SystemEventRuleBinding, error)
+	DeleteSystemEventRuleBinding(ctx context.Context, actorID, rule, binding string, read, action scope.Set) error
+	EffectiveSystemEventRulesForStandard(ctx context.Context, standard string) ([]EffectiveSystemEventRule, error)
+	EffectiveSystemEventRulesForSystem(ctx context.Context, system string, read scope.Set) ([]EffectiveSystemEventRule, error)
 	AssignSlotWith(ctx context.Context, actorID, systemName, slotName, componentName string, opts AssignOptions, read, action, componentRead, componentAction scope.Set) error
 	// SetSlotOverride sets or withdraws (nil) a system's override of a
 	// slot's expected input (#3206).

@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/hyperscaleav/omniglass/internal/scope"
 )
 
 // A standard created from a template (#827, ADR-0827): a standard written whole from a
@@ -41,9 +44,10 @@ type StandardFromTemplate struct {
 	Metrics    []StandardMetricSpec
 	// Map is the layout declaration, nil for none.
 	Map json.RawMessage
-	// Rules are the standard rules written with it (#3210), compiled
-	// against its slots; a rule another names in its explains comes first.
-	Rules []StandardRuleSpec
+	// Rules are the system event rules bound to it (#3210, #3253), each a
+	// catalog rule held to its slots; a rule another names in its explains
+	// comes first.
+	Rules []SystemEventRuleSpec
 }
 
 // TemplateSlot is one slot of a standard created from a template. Choice and Alternate name the alternate a
@@ -162,19 +166,32 @@ func (p *PG) createStandardFromTemplateTx(ctx context.Context, tx pgx.Tx, actorI
 		audit.Metrics = append(audit.Metrics, l.MetricTypeName)
 	}
 	// The rules after the slots they read, an explained rule before the one
-	// that names it.
-	ordered := append([]StandardRuleSpec(nil), f.Rules...)
+	// that names it. Each is a catalog rule bound to the standard: one the
+	// catalog already holds with the same definition (a sibling template's)
+	// is bound as it is; a name held by a different rule takes the
+	// standard's name, <standard>-<rule>, as the migration names a clash.
+	ordered := append([]SystemEventRuleSpec(nil), f.Rules...)
 	sort.SliceStable(ordered, func(i, j int) bool { return len(ordered[i].Explains) == 0 && len(ordered[j].Explains) > 0 })
+	names := map[string]string{}
 	for _, spec := range ordered {
-		if err := ValidateName("system_event_rule", spec.Name); err != nil {
-			return nil, err
+		// A copy: the spec's list is the caller's (a template catalog shared
+		// by every creation in the process), never rewritten in place.
+		explains := make([]string, len(spec.Explains))
+		for i, e := range spec.Explains {
+			explains[i] = e
+			if n, ok := names[e]; ok {
+				explains[i] = n
+			}
 		}
-		r := StandardRule{StandardID: created.ID, Name: spec.Name, Enabled: true}
-		applyStandardRuleSpec(&r, spec)
-		if _, err := p.writeStandardRuleTx(ctx, tx, &r, true, true); err != nil {
+		if spec.Explains != nil {
+			spec.Explains = explains
+		}
+		name, err := p.bindTemplateRuleTx(ctx, tx, actorID, created, spec)
+		if err != nil {
 			return nil, fmt.Errorf("standard rule %s: %w", spec.Name, err)
 		}
-		audit.Rules = append(audit.Rules, spec.Name)
+		names[spec.Name] = name
+		audit.Rules = append(audit.Rules, name)
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "create", "standard", created.ID, nil, audit); err != nil {
 		return nil, err
@@ -247,4 +264,62 @@ func templateSlot(ctx context.Context, tx pgx.Tx, standardID string, r TemplateS
 		return mapSlotWriteErr(err)
 	}
 	return insertSeededGuard(ctx, tx, id, r.AcceptedTypes, r.PinnedProducts)
+}
+
+// bindTemplateRuleTx binds one of a template's rules to the standard it
+// creates, audited, returning the catalog rule's name: a local rule of the
+// same definition, named as the template names it or as another standard's
+// copy of it (<standard>-<rule>), is bound as it is; else the rule is created,
+// under <standard>-<rule> when the template's name is held by another.
+func (p *PG) bindTemplateRuleTx(ctx context.Context, tx pgx.Tx, actorID string, std *Standard, spec SystemEventRuleSpec) (string, error) {
+	want := SystemEventRule{Namespace: NamespaceLocal, Name: spec.Name, Enabled: true}
+	applySystemEventRuleSpec(&want, spec)
+	rows, err := tx.Query(ctx, `select `+systemEventRuleCols+` from system_event_rule r
+		where r.namespace = 'local' and (r.name = $1 or r.name like '%-' || $1) order by r.name = $1 desc, r.created_at, r.id`, spec.Name)
+	if err != nil {
+		return "", fmt.Errorf("storage: template rule %s: %w", spec.Name, err)
+	}
+	held, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (SystemEventRule, error) {
+		r, err := scanSystemEventRule(row)
+		if err != nil {
+			return SystemEventRule{}, err
+		}
+		return *r, nil
+	})
+	if err != nil {
+		return "", fmt.Errorf("storage: template rule %s: %w", spec.Name, err)
+	}
+	ruleID, name, taken := "", spec.Name, false
+	for _, h := range held {
+		if h.Name == spec.Name {
+			taken = true
+		}
+		if sameSystemRuleDefinition(h, want) {
+			ruleID, name = h.ID, h.Name
+			break
+		}
+	}
+	if ruleID == "" {
+		if taken {
+			spec.Name = std.Name + "-" + spec.Name
+		}
+		r, err := p.createSystemEventRuleTx(ctx, tx, actorID, spec)
+		if err != nil {
+			return "", err
+		}
+		ruleID, name = r.ID, r.Name
+	}
+	if _, err := p.createSystemBindingTx(ctx, tx, actorID, ruleID, SystemEventRuleBindingSpec{Standard: std.ID}, scope.Set{All: true}, scope.Set{All: true}); err != nil {
+		return "", err
+	}
+	return name, nil
+}
+
+// sameSystemRuleDefinition reports whether two rules evaluate and write the
+// same: what a template's rule must match to reuse a catalog rule.
+func sameSystemRuleDefinition(a, b SystemEventRule) bool {
+	return a.Label == b.Label && a.Description == b.Description && a.FireCriteria == b.FireCriteria &&
+		a.ClearCriteria == b.ClearCriteria && a.FireSustain == b.FireSustain && a.ClearSustain == b.ClearSustain &&
+		a.Severity == b.Severity && a.FireEventType == b.FireEventType && a.ClearEventType == b.ClearEventType &&
+		a.Message == b.Message && a.Enabled == b.Enabled && slices.Equal(a.Explains, b.Explains)
 }

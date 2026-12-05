@@ -9077,274 +9077,6 @@ func generatedCommands() []*cobra.Command {
 		}())
 		parent.AddCommand(func() *cobra.Command {
 			parent := &cobra.Command{
-				Use:   "rule",
-				Short: "Commands for the rule resource",
-			}
-			parent.AddCommand(func() *cobra.Command {
-				cmd := func() *cobra.Command {
-					var fClearCriteria string
-					var fClearSustainSeconds int
-					var fDescription string
-					var fEnabled bool
-					var fExplains string
-					var fFireCriteria string
-					var fFireSustainSeconds int
-					var fLabel string
-					var fMessage string
-					var fName string
-					var fSeverity string
-					cmd := &cobra.Command{
-						Use:     "create <id>",
-						Short:   "Declare a rule on a standard",
-						Long:    "Declares a evaluation over the standard's slots together, compiled at save against an environment generated from the standard: slot.<name>[\"<key>\"] reads a member's current value of a property by its exact name, slot.<name>[\"<key>\"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A slot the standard does not declare, a key the catalog does not hold, or an expression that does not compile is a 422 naming the field, line and column. Every conforming system is evaluated at once, and the alarm it raises is the system's. Gated by standard:update.",
-						Example: "  omniglass standard rule create medium-classroom --name name",
-						Args:    pathArgs(1),
-						RunE: func(cmd *cobra.Command, args []string) error {
-							ns0, key0, err := catalogAddress(cmd, "standards", args[0])
-							if err != nil {
-								return err
-							}
-							path := fmt.Sprintf("/api/v1/standards/%s/%s/rules", ns0, key0)
-							body := map[string]any{}
-							if cmd.Flags().Changed("clear-criteria") {
-								body["clear_criteria"] = fClearCriteria
-							}
-							if cmd.Flags().Changed("clear-sustain-seconds") {
-								body["clear_sustain_seconds"] = fClearSustainSeconds
-							}
-							if cmd.Flags().Changed("description") {
-								body["description"] = fDescription
-							}
-							if cmd.Flags().Changed("enabled") {
-								body["enabled"] = fEnabled
-							}
-							if cmd.Flags().Changed("explains") {
-								body["explains"] = jsonOrString(fExplains)
-							}
-							if cmd.Flags().Changed("fire-criteria") {
-								body["fire_criteria"] = fFireCriteria
-							}
-							if cmd.Flags().Changed("fire-sustain-seconds") {
-								body["fire_sustain_seconds"] = fFireSustainSeconds
-							}
-							if cmd.Flags().Changed("label") {
-								body["label"] = fLabel
-							}
-							if cmd.Flags().Changed("message") {
-								body["message"] = fMessage
-							}
-							if cmd.Flags().Changed("name") {
-								body["name"] = fName
-							}
-							if cmd.Flags().Changed("severity") {
-								body["severity"] = fSeverity
-							}
-							return runAPICommand(cmd, "POST", path, body)
-						},
-					}
-					cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "When a firing rule clears; empty clears on the negation of fire")
-					cmd.Flags().IntVar(&fClearSustainSeconds, "clear-sustain-seconds", 0, "How long clear must hold before the alarm clears; 0 on create")
-					cmd.Flags().StringVar(&fDescription, "description", "", "What the rule says about a room, in a sentence")
-					cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether the rule evaluates; true on create. Disabling it clears its open alarms")
-					cmd.Flags().StringVar(&fExplains, "explains", "", "The rules of this standard (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another rule of the standard is a 422")
-					cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "When the rule fires (required on create): an expression over the standard's slots. A slot or key the standard and the catalog do not hold is refused, naming the line and column")
-					cmd.Flags().IntVar(&fFireSustainSeconds, "fire-sustain-seconds", 0, "How long fire must hold before the alarm raises; 0 on create")
-					cmd.Flags().StringVar(&fLabel, "label", "", "The rule's label")
-					cmd.Flags().StringVar(&fMessage, "message", "", "The alarm's message")
-					cmd.Flags().StringVar(&fName, "name", "", "The rule's name within the standard")
-					_ = cmd.MarkFlagRequired("name")
-					cmd.Flags().StringVar(&fSeverity, "severity", "", "The severity level the alarm is raised at, by name (required on create)")
-					return cmd
-				}()
-				return cmd
-			}())
-			parent.AddCommand(func() *cobra.Command {
-				cmd := func() *cobra.Command {
-					cmd := &cobra.Command{
-						Use:     "delete <id> <rule>",
-						Short:   "Withdraw a standard rule",
-						Long:    "Removes the rule, clearing the alarms it raised first (reason: rule). Gated by standard:update, as authoring is. Hard delete: the row is removed.",
-						Example: "  omniglass standard rule delete medium-classroom <rule>",
-						Args:    pathArgs(2),
-						RunE: func(cmd *cobra.Command, args []string) error {
-							ns0, key0, err := catalogAddress(cmd, "standards", args[0])
-							if err != nil {
-								return err
-							}
-							path := fmt.Sprintf("/api/v1/standards/%s/%s/rules/%s", ns0, key0, pathSegment(args[1]))
-							return runAPICommand(cmd, "DELETE", path, nil)
-						},
-					}
-					return cmd
-				}()
-				return cmd
-			}())
-			parent.AddCommand(func() *cobra.Command {
-				cmd := func() *cobra.Command {
-					cmd := &cobra.Command{
-						Use:     "get <id> <rule>",
-						Short:   "Read a standard rule",
-						Long:    "One rule of a standard, by name. Gated by standard:read.",
-						Example: "  omniglass standard rule get medium-classroom <rule>",
-						Args:    pathArgs(2),
-						RunE: func(cmd *cobra.Command, args []string) error {
-							ns0, key0, err := catalogAddress(cmd, "standards", args[0])
-							if err != nil {
-								return err
-							}
-							path := fmt.Sprintf("/api/v1/standards/%s/%s/rules/%s", ns0, key0, pathSegment(args[1]))
-							return runAPICommand(cmd, "GET", path, nil)
-						},
-					}
-					return cmd
-				}()
-				return cmd
-			}())
-			parent.AddCommand(func() *cobra.Command {
-				cmd := func() *cobra.Command {
-					cmd := &cobra.Command{
-						Use:     "list <id>",
-						Short:   "List a standard's rules",
-						Long:    "The rules this standard declares over its slots, by name, each with the keys it reads on each slot. A rule evaluates every conforming system's slots together and raises its alarm on the system. An unknown standard is a 404. Gated by standard:read.",
-						Example: "  omniglass standard rule list meeting-room",
-						Args:    pathArgs(1),
-						RunE: func(cmd *cobra.Command, args []string) error {
-							ns0, key0, err := catalogAddress(cmd, "standards", args[0])
-							if err != nil {
-								return err
-							}
-							path := fmt.Sprintf("/api/v1/standards/%s/%s/rules", ns0, key0)
-							return runAPICommand(cmd, "GET", path, nil)
-						},
-					}
-					return cmd
-				}()
-				return cmd
-			}())
-			parent.AddCommand(func() *cobra.Command {
-				cmd := func() *cobra.Command {
-					var fClearCriteria string
-					var fFireCriteria string
-					var fRule string
-					var fSystem string
-					cmd := &cobra.Command{
-						Use:     "preview <id>",
-						Short:   "Preview a standard's rules against a system",
-						Long:    "Evaluates the standard's rules (one by name, or an unsaved draft) against a conforming system as it reads now, writing nothing: for each binding (one per member of a multi-member slot), what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. The system must be in the caller's system:read (else a 404) and conform to the standard (else a 422); a member outside component:read is not named, nor anything it reports, and a binding holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. A draft that does not compile is a 422 naming the field, line and column. Gated by standard:read.",
-						Example: "  omniglass standard rule preview medium-classroom --system system",
-						Args:    pathArgs(1),
-						RunE: func(cmd *cobra.Command, args []string) error {
-							ns0, key0, err := catalogAddress(cmd, "standards", args[0])
-							if err != nil {
-								return err
-							}
-							path := fmt.Sprintf("/api/v1/standards/%s/%s/rules:preview", ns0, key0)
-							body := map[string]any{}
-							if cmd.Flags().Changed("clear-criteria") {
-								body["clear_criteria"] = fClearCriteria
-							}
-							if cmd.Flags().Changed("fire-criteria") {
-								body["fire_criteria"] = fFireCriteria
-							}
-							if cmd.Flags().Changed("rule") {
-								body["rule"] = fRule
-							}
-							if cmd.Flags().Changed("system") {
-								body["system"] = fSystem
-							}
-							return runAPICommand(cmd, "POST", path, body)
-						},
-					}
-					cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "A draft rule's clear criteria")
-					cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "A draft rule's fire criteria, previewed unsaved")
-					cmd.Flags().StringVar(&fRule, "rule", "", "One saved rule to preview, by name; absent previews every rule, or the draft when fire_criteria is given")
-					cmd.Flags().StringVar(&fSystem, "system", "", "The conforming system to evaluate against, by name or dotted address")
-					_ = cmd.MarkFlagRequired("system")
-					return cmd
-				}()
-				return cmd
-			}())
-			parent.AddCommand(func() *cobra.Command {
-				cmd := func() *cobra.Command {
-					var fClearCriteria string
-					var fClearSustainSeconds int
-					var fDescription string
-					var fEnabled bool
-					var fExplains string
-					var fFireCriteria string
-					var fFireSustainSeconds int
-					var fLabel string
-					var fMessage string
-					var fName string
-					var fSeverity string
-					cmd := &cobra.Command{
-						Use:     "update <id> <rule>",
-						Short:   "Revise a standard rule",
-						Long:    "Changes the fields the body carries. A changed criteria, severity or sustain closes the alarms the rule raised before (reason: rule) and evaluates every conforming system again; disabling it closes them too. Refused as create is, naming the field, line and column. Gated by standard:update.",
-						Example: "  omniglass standard rule update medium-classroom <rule>",
-						Args:    pathArgs(2),
-						RunE: func(cmd *cobra.Command, args []string) error {
-							ns0, key0, err := catalogAddress(cmd, "standards", args[0])
-							if err != nil {
-								return err
-							}
-							path := fmt.Sprintf("/api/v1/standards/%s/%s/rules/%s", ns0, key0, pathSegment(args[1]))
-							body := map[string]any{}
-							if cmd.Flags().Changed("clear-criteria") {
-								body["clear_criteria"] = fClearCriteria
-							}
-							if cmd.Flags().Changed("clear-sustain-seconds") {
-								body["clear_sustain_seconds"] = fClearSustainSeconds
-							}
-							if cmd.Flags().Changed("description") {
-								body["description"] = fDescription
-							}
-							if cmd.Flags().Changed("enabled") {
-								body["enabled"] = fEnabled
-							}
-							if cmd.Flags().Changed("explains") {
-								body["explains"] = jsonOrString(fExplains)
-							}
-							if cmd.Flags().Changed("fire-criteria") {
-								body["fire_criteria"] = fFireCriteria
-							}
-							if cmd.Flags().Changed("fire-sustain-seconds") {
-								body["fire_sustain_seconds"] = fFireSustainSeconds
-							}
-							if cmd.Flags().Changed("label") {
-								body["label"] = fLabel
-							}
-							if cmd.Flags().Changed("message") {
-								body["message"] = fMessage
-							}
-							if cmd.Flags().Changed("name") {
-								body["name"] = fName
-							}
-							if cmd.Flags().Changed("severity") {
-								body["severity"] = fSeverity
-							}
-							return runAPICommand(cmd, "PATCH", path, body)
-						},
-					}
-					cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "When a firing rule clears; empty clears on the negation of fire")
-					cmd.Flags().IntVar(&fClearSustainSeconds, "clear-sustain-seconds", 0, "How long clear must hold before the alarm clears; 0 on create")
-					cmd.Flags().StringVar(&fDescription, "description", "", "What the rule says about a room, in a sentence")
-					cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether the rule evaluates; true on create. Disabling it clears its open alarms")
-					cmd.Flags().StringVar(&fExplains, "explains", "", "The rules of this standard (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another rule of the standard is a 422")
-					cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "When the rule fires (required on create): an expression over the standard's slots. A slot or key the standard and the catalog do not hold is refused, naming the line and column")
-					cmd.Flags().IntVar(&fFireSustainSeconds, "fire-sustain-seconds", 0, "How long fire must hold before the alarm raises; 0 on create")
-					cmd.Flags().StringVar(&fLabel, "label", "", "The rule's label")
-					cmd.Flags().StringVar(&fMessage, "message", "", "The alarm's message")
-					cmd.Flags().StringVar(&fName, "name", "", "A new name for the rule")
-					cmd.Flags().StringVar(&fSeverity, "severity", "", "The severity level the alarm is raised at, by name (required on create)")
-					return cmd
-				}()
-				return cmd
-			}())
-			return parent
-		}())
-		parent.AddCommand(func() *cobra.Command {
-			parent := &cobra.Command{
 				Use:   "slot",
 				Short: "Commands for the slot resource",
 			}
@@ -9458,6 +9190,34 @@ func generatedCommands() []*cobra.Command {
 					cmd.Flags().StringVar(&fPositionLabels, "position-labels", "", "Human labels for each position within the slot, by index; replaces the label set wholesale when written. An empty list is not a populated field, so clearing the labels means naming position_labels in update_mask")
 					cmd.Flags().IntVar(&fQuorum, "quorum", 0, "How many components must fill the slot; one on first declare")
 					cmd.Flags().StringVar(&fUpdateMask, "update-mask", "", "Which fields this write changes (AIP-134). Omit it and the fields present in the body change and nothing else; name a field here and it is written even when the body leaves it empty, which is how a field is CLEARED; send [\"*\"] for full replacement, where every field the body omits goes back to its default. A field this resource does not patch is a 422 naming it")
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "system-event-rule",
+				Short: "Commands for the system-event-rule resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "list <id>",
+						Short:   "List the system event rules bound to a standard",
+						Long:    "Lists every rule bound to the standard as its standard binding makes it, compiled against the standard: each overridable field's value, whether it is inherited from the rule or overridden by the binding, and why the criteria do not compile there when they do not. Gated by standard:read.",
+						Example: "  omniglass standard system-event-rule list meeting-room",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							ns0, key0, err := catalogAddress(cmd, "standards", args[0])
+							if err != nil {
+								return err
+							}
+							path := fmt.Sprintf("/api/v1/standards/%s/%s/system-event-rules", ns0, key0)
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
 					return cmd
 				}()
 				return cmd
@@ -10741,6 +10501,30 @@ func generatedCommands() []*cobra.Command {
 			return parent
 		}())
 		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "system-event-rule",
+				Short: "Commands for the system-event-rule resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "list <name>",
+						Short:   "List the system event rules bound to a system",
+						Long:    "Lists every rule bound to the system (through its own binding or its standard's) as those bindings make it, compiled against its standard: each overridable field's value, and whether it is inherited from the rule or overridden by a binding, and which. The system is read within the caller's system read scope (out of scope is a 404). Gated by system:read.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass system system-event-rule list <name>",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/systems/%s/system-event-rules", pathSegment(args[0]))
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
+		}())
+		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
 				var fLabel string
 				var fStandardId string
@@ -10769,6 +10553,444 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fLabel, "label", "", "A new operator-facing label")
 				cmd.Flags().StringVar(&fStandardId, "standard-id", "", "A new standard, by handle or uuid; \"\" clears it (a one-off system)")
 				cmd.Flags().StringVar(&fSystemTypeId, "system-type-id", "", "A new system_type, by name or uuid; \"\" clears it (an unclassified system)")
+				return cmd
+			}()
+			return cmd
+		}())
+		return parent
+	}())
+	roots = append(roots, func() *cobra.Command {
+		parent := &cobra.Command{
+			Use:   "system-event-rule",
+			Short: "Commands for the system-event-rule resource",
+		}
+		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "binding",
+				Short: "Commands for the binding resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var fClearCriteria string
+					var fClearSustainSeconds int
+					var fEnabled bool
+					var fFireCriteria string
+					var fFireSustainSeconds int
+					var fSeverity string
+					var fStandard string
+					var fSystem string
+					cmd := &cobra.Command{
+						Use:     "create <name>",
+						Short:   "Bind a system event rule",
+						Long:    "Binds a rule to exactly one point: a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own standard) must declare every slot the criteria in force there read, else a 422 naming the slot. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next sweep, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes an all-scope grant, since it reaches systems past any one scope.",
+						Example: "  omniglass system-event-rule binding create no-picture-main-display",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							ns0, key0, err := catalogAddress(cmd, "system-event-rules", args[0])
+							if err != nil {
+								return err
+							}
+							path := fmt.Sprintf("/api/v1/system-event-rules/%s/%s/bindings", ns0, key0)
+							body := map[string]any{}
+							if cmd.Flags().Changed("clear-criteria") {
+								body["clear_criteria"] = fClearCriteria
+							}
+							if cmd.Flags().Changed("clear-sustain-seconds") {
+								body["clear_sustain_seconds"] = fClearSustainSeconds
+							}
+							if cmd.Flags().Changed("enabled") {
+								body["enabled"] = fEnabled
+							}
+							if cmd.Flags().Changed("fire-criteria") {
+								body["fire_criteria"] = fFireCriteria
+							}
+							if cmd.Flags().Changed("fire-sustain-seconds") {
+								body["fire_sustain_seconds"] = fFireSustainSeconds
+							}
+							if cmd.Flags().Changed("severity") {
+								body["severity"] = fSeverity
+							}
+							if cmd.Flags().Changed("standard") {
+								body["standard"] = fStandard
+							}
+							if cmd.Flags().Changed("system") {
+								body["system"] = fSystem
+							}
+							return runAPICommand(cmd, "POST", path, body)
+						},
+					}
+					cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "Override the clear criteria here")
+					cmd.Flags().IntVar(&fClearSustainSeconds, "clear-sustain-seconds", 0, "Override the clear sustain here, in seconds")
+					cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Override whether the rule evaluates here")
+					cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "Override the fire criteria here")
+					cmd.Flags().IntVar(&fFireSustainSeconds, "fire-sustain-seconds", 0, "Override the fire sustain here, in seconds")
+					cmd.Flags().StringVar(&fSeverity, "severity", "", "Override the severity level the system's alarm opens at here, by name")
+					cmd.Flags().StringVar(&fStandard, "standard", "", "Bind every system built to this standard, by name or uuid; give exactly one of standard and system")
+					cmd.Flags().StringVar(&fSystem, "system", "", "Bind this system, by name")
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "delete <name> <binding>",
+						Short:   "Unbind a system event rule",
+						Long:    "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event, each alarm with reason rule); a system still reached through its other level is evaluated again under it. Audited. Gated by rule:read plus the binding point's write permission: standard:update with an all-scope grant, or system:update scoped to the system. Hard delete: the row is removed.",
+						Example: "  omniglass system-event-rule binding delete no-picture-main-display standard:meeting-room",
+						Args:    pathArgs(2),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							ns0, key0, err := catalogAddress(cmd, "system-event-rules", args[0])
+							if err != nil {
+								return err
+							}
+							path := fmt.Sprintf("/api/v1/system-event-rules/%s/%s/bindings/%s", ns0, key0, pathSegment(args[1]))
+							return runAPICommand(cmd, "DELETE", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "list <name>",
+						Short:   "List a system event rule's bindings",
+						Long:    "Lists where a rule is bound: its standard bindings (every system built to the standard) and its system bindings on systems the caller may read, each with its overrides. Gated by rule:read.",
+						Example: "  omniglass system-event-rule binding list no-picture-main-display",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							ns0, key0, err := catalogAddress(cmd, "system-event-rules", args[0])
+							if err != nil {
+								return err
+							}
+							path := fmt.Sprintf("/api/v1/system-event-rules/%s/%s/bindings", ns0, key0)
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var fClearCriteria string
+					var fClearSustainSeconds string
+					var fEnabled string
+					var fFireCriteria string
+					var fFireSustainSeconds string
+					var fSeverity string
+					cmd := &cobra.Command{
+						Use:     "update <name> <binding>",
+						Short:   "Override a system event rule where it is bound",
+						Long:    "Patches a binding's overrides: an absent field is unchanged, null inherits the rule's value again, and a value overrides it. Overriding criteria are held to the binding's standard, as at bind (a 422 names the slot, or the criteria, line and column). Where the rule's evaluation moved on a system the binding reaches (it stopped evaluating, or its criteria, severity or sustains changed), what it held there ends (each firing with its clear event, each alarm with reason rule), and every system it reaches is evaluated again. An official rule's binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with an all-scope grant, or system:update scoped to the system.",
+						Example: "  omniglass system-event-rule binding update no-picture-main-display standard:meeting-room",
+						Args:    pathArgs(2),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							ns0, key0, err := catalogAddress(cmd, "system-event-rules", args[0])
+							if err != nil {
+								return err
+							}
+							path := fmt.Sprintf("/api/v1/system-event-rules/%s/%s/bindings/%s", ns0, key0, pathSegment(args[1]))
+							body := map[string]any{}
+							if cmd.Flags().Changed("clear-criteria") {
+								body["clear_criteria"] = fClearCriteria
+							}
+							if cmd.Flags().Changed("clear-sustain-seconds") {
+								body["clear_sustain_seconds"] = jsonOrString(fClearSustainSeconds)
+							}
+							if cmd.Flags().Changed("enabled") {
+								body["enabled"] = jsonOrString(fEnabled)
+							}
+							if cmd.Flags().Changed("fire-criteria") {
+								body["fire_criteria"] = fFireCriteria
+							}
+							if cmd.Flags().Changed("fire-sustain-seconds") {
+								body["fire_sustain_seconds"] = jsonOrString(fFireSustainSeconds)
+							}
+							if cmd.Flags().Changed("severity") {
+								body["severity"] = fSeverity
+							}
+							return runAPICommand(cmd, "PATCH", path, body)
+						},
+					}
+					cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "The clear criteria here; null inherits again")
+					cmd.Flags().StringVar(&fClearSustainSeconds, "clear-sustain-seconds", "", "The clear sustain here, in seconds; null inherits again")
+					cmd.Flags().StringVar(&fEnabled, "enabled", "", "Whether the rule evaluates here; null inherits again")
+					cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "The fire criteria here; null inherits again")
+					cmd.Flags().StringVar(&fFireSustainSeconds, "fire-sustain-seconds", "", "The fire sustain here, in seconds; null inherits again")
+					cmd.Flags().StringVar(&fSeverity, "severity", "", "The severity level the system's alarm opens at here, by name; null inherits again")
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				var fClearCriteria string
+				var fClearEventType string
+				var fClearSustainSeconds int
+				var fDescription string
+				var fEnabled bool
+				var fExplains string
+				var fFireCriteria string
+				var fFireEventType string
+				var fFireSustainSeconds int
+				var fLabel string
+				var fMessage string
+				var fName string
+				var fNamespace string
+				var fSeverity string
+				cmd := &cobra.Command{
+					Use:     "create",
+					Short:   "Create a system event rule",
+					Long:    "Authors an evaluation over a standard's slots together, compiled at save against the slots it names and the catalog: slot.<name>[\"<key>\"] reads a member's current value of a property or metric by its exact name, slot.<name>[\"<key>\"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A key the catalog does not hold, or an expression that does not compile, is a 422 naming the field, line and column. It names the event type it writes on the system when it fires (required) and, optionally, when it clears; with a severity it also opens the system's alarm while it is fired, and without one it writes its events alone. A new rule is bound nowhere: bind it to a standard or a system (POST /system-event-rules/{namespace}/{name}/bindings) for it to evaluate. A name already taken is a 409. Audited. Gated by rule:create, with an all-scope grant.",
+					Example: "  omniglass system-event-rule create --name name",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/system-event-rules")
+						body := map[string]any{}
+						if cmd.Flags().Changed("clear-criteria") {
+							body["clear_criteria"] = fClearCriteria
+						}
+						if cmd.Flags().Changed("clear-event-type") {
+							body["clear_event_type"] = fClearEventType
+						}
+						if cmd.Flags().Changed("clear-sustain-seconds") {
+							body["clear_sustain_seconds"] = fClearSustainSeconds
+						}
+						if cmd.Flags().Changed("description") {
+							body["description"] = fDescription
+						}
+						if cmd.Flags().Changed("enabled") {
+							body["enabled"] = fEnabled
+						}
+						if cmd.Flags().Changed("explains") {
+							body["explains"] = jsonOrString(fExplains)
+						}
+						if cmd.Flags().Changed("fire-criteria") {
+							body["fire_criteria"] = fFireCriteria
+						}
+						if cmd.Flags().Changed("fire-event-type") {
+							body["fire_event_type"] = fFireEventType
+						}
+						if cmd.Flags().Changed("fire-sustain-seconds") {
+							body["fire_sustain_seconds"] = fFireSustainSeconds
+						}
+						if cmd.Flags().Changed("label") {
+							body["label"] = fLabel
+						}
+						if cmd.Flags().Changed("message") {
+							body["message"] = fMessage
+						}
+						if cmd.Flags().Changed("name") {
+							body["name"] = fName
+						}
+						if cmd.Flags().Changed("namespace") {
+							body["namespace"] = fNamespace
+						}
+						if cmd.Flags().Changed("severity") {
+							body["severity"] = fSeverity
+						}
+						return runAPICommand(cmd, "POST", path, body)
+					},
+				}
+				cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "When a firing rule clears; empty clears on the negation of fire")
+				cmd.Flags().StringVar(&fClearEventType, "clear-event-type", "", "The event type the rule writes when it clears, by name (rule-cleared is the generic one); empty writes none")
+				cmd.Flags().IntVar(&fClearSustainSeconds, "clear-sustain-seconds", 0, "How long clear must hold before the rule clears; 0 on create")
+				cmd.Flags().StringVar(&fDescription, "description", "", "What the rule says about a room, in a sentence")
+				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether the rule evaluates where it is bound; true on create. Disabling it ends what it holds")
+				cmd.Flags().StringVar(&fExplains, "explains", "", "The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422")
+				cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "When the rule fires (required on create): an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column")
+				cmd.Flags().StringVar(&fFireEventType, "fire-event-type", "", "The event type the rule writes when it fires, by name (required on create; rule-fired is the generic one)")
+				cmd.Flags().IntVar(&fFireSustainSeconds, "fire-sustain-seconds", 0, "How long fire must hold before the rule fires; 0 on create")
+				cmd.Flags().StringVar(&fLabel, "label", "", "The rule's label")
+				cmd.Flags().StringVar(&fMessage, "message", "", "The message its events and alarm carry")
+				cmd.Flags().StringVar(&fName, "name", "", "The rule's name (lowercase kebab)")
+				_ = cmd.MarkFlagRequired("name")
+				cmd.Flags().StringVar(&fNamespace, "namespace", "", "The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows")
+				cmd.Flags().StringVar(&fSeverity, "severity", "", "The severity level the system's alarm opens at, by name; absent or empty, the rule writes its events alone")
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				cmd := &cobra.Command{
+					Use:     "delete <name>",
+					Short:   "Delete a system event rule",
+					Long:    "Removes an operator's rule and its bindings, ending what it holds first (its firings and its open alarms, reason rule). An official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed.",
+					Example: "  omniglass system-event-rule delete no-picture-main-display",
+					Args:    pathArgs(1),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						ns0, key0, err := catalogAddress(cmd, "system-event-rules", args[0])
+						if err != nil {
+							return err
+						}
+						path := fmt.Sprintf("/api/v1/system-event-rules/%s/%s", ns0, key0)
+						return runAPICommand(cmd, "DELETE", path, nil)
+					},
+				}
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				cmd := &cobra.Command{
+					Use:     "get <name>",
+					Short:   "Get a system event rule",
+					Long:    "Returns one system event rule by name, with the slots and keys it reads. Gated by rule:read.",
+					Example: "  omniglass system-event-rule get no-picture-main-display",
+					Args:    pathArgs(1),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						ns0, key0, err := catalogAddress(cmd, "system-event-rules", args[0])
+						if err != nil {
+							return err
+						}
+						path := fmt.Sprintf("/api/v1/system-event-rules/%s/%s", ns0, key0)
+						return runAPICommand(cmd, "GET", path, nil)
+					},
+				}
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				cmd := &cobra.Command{
+					Use:     "list",
+					Short:   "List system event rules",
+					Long:    "Lists the system event rules, the catalog of evaluations over a standard's slots together, by name. A rule applies where it is bound (GET /system-event-rules/{namespace}/{name}/bindings). Rules read like a catalog: every rule is listed whatever the caller's scope. Gated by rule:read.",
+					Example: "  omniglass system-event-rule list",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/system-event-rules")
+						return runAPICommand(cmd, "GET", path, nil)
+					},
+				}
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				var fClearCriteria string
+				var fFireCriteria string
+				var fSystem string
+				cmd := &cobra.Command{
+					Use:     "preview <name>",
+					Short:   "Preview a system event rule against a system",
+					Long:    "Evaluates the rule against a system as it reads now, writing nothing: the rule as the bindings reaching the system make it (its own fields when none does), or unsaved draft criteria in its place, compiled against the system's standard. For each fill (one per member of a multi-member slot) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. The system must be in the caller's system:read (else a 404) and built to a standard (else a 422); a member outside component:read is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. A draft that does not compile is a 422 naming the field, line and column. Gated by rule:read.",
+					Example: "  omniglass system-event-rule preview no-picture-main-display --system system",
+					Args:    pathArgs(1),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						ns0, key0, err := catalogAddress(cmd, "system-event-rules", args[0])
+						if err != nil {
+							return err
+						}
+						path := fmt.Sprintf("/api/v1/system-event-rules/%s/%s:preview", ns0, key0)
+						body := map[string]any{}
+						if cmd.Flags().Changed("clear-criteria") {
+							body["clear_criteria"] = fClearCriteria
+						}
+						if cmd.Flags().Changed("fire-criteria") {
+							body["fire_criteria"] = fFireCriteria
+						}
+						if cmd.Flags().Changed("system") {
+							body["system"] = fSystem
+						}
+						return runAPICommand(cmd, "POST", path, body)
+					},
+				}
+				cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "Draft clear criteria, previewed unsaved")
+				cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "Draft fire criteria, previewed unsaved in place of those in force on the system")
+				cmd.Flags().StringVar(&fSystem, "system", "", "The system to evaluate against, by name or dotted address; it must be built to a standard")
+				_ = cmd.MarkFlagRequired("system")
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				var fClearCriteria string
+				var fClearEventType string
+				var fClearSustainSeconds int
+				var fDescription string
+				var fEnabled bool
+				var fExplains string
+				var fFireCriteria string
+				var fFireEventType string
+				var fFireSustainSeconds int
+				var fLabel string
+				var fMessage string
+				var fSeverity string
+				cmd := &cobra.Command{
+					Use:     "update <name>",
+					Short:   "Update a system event rule",
+					Long:    "Changes the fields the body carries. A changed criteria is held to every binding of the rule: a standard it is bound to (or a bound system's standard) that does not declare a slot the criteria read, or a binding whose overriding criteria no longer compile beside it, refuses the edit with a 422 naming the binding. A changed criteria, severity or sustain ends what the rule holds (its firings, each with its clear event, and its open alarms, reason rule) and evaluates every system it reaches again; disabling it ends them too. An official rule is read-only (409). Audited. Gated by rule:update, with an all-scope grant.",
+					Example: "  omniglass system-event-rule update no-picture-main-display",
+					Args:    pathArgs(1),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						ns0, key0, err := catalogAddress(cmd, "system-event-rules", args[0])
+						if err != nil {
+							return err
+						}
+						path := fmt.Sprintf("/api/v1/system-event-rules/%s/%s", ns0, key0)
+						body := map[string]any{}
+						if cmd.Flags().Changed("clear-criteria") {
+							body["clear_criteria"] = fClearCriteria
+						}
+						if cmd.Flags().Changed("clear-event-type") {
+							body["clear_event_type"] = fClearEventType
+						}
+						if cmd.Flags().Changed("clear-sustain-seconds") {
+							body["clear_sustain_seconds"] = fClearSustainSeconds
+						}
+						if cmd.Flags().Changed("description") {
+							body["description"] = fDescription
+						}
+						if cmd.Flags().Changed("enabled") {
+							body["enabled"] = fEnabled
+						}
+						if cmd.Flags().Changed("explains") {
+							body["explains"] = jsonOrString(fExplains)
+						}
+						if cmd.Flags().Changed("fire-criteria") {
+							body["fire_criteria"] = fFireCriteria
+						}
+						if cmd.Flags().Changed("fire-event-type") {
+							body["fire_event_type"] = fFireEventType
+						}
+						if cmd.Flags().Changed("fire-sustain-seconds") {
+							body["fire_sustain_seconds"] = fFireSustainSeconds
+						}
+						if cmd.Flags().Changed("label") {
+							body["label"] = fLabel
+						}
+						if cmd.Flags().Changed("message") {
+							body["message"] = fMessage
+						}
+						if cmd.Flags().Changed("severity") {
+							body["severity"] = fSeverity
+						}
+						return runAPICommand(cmd, "PATCH", path, body)
+					},
+				}
+				cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "When a firing rule clears; empty clears on the negation of fire")
+				cmd.Flags().StringVar(&fClearEventType, "clear-event-type", "", "The event type the rule writes when it clears, by name (rule-cleared is the generic one); empty writes none")
+				cmd.Flags().IntVar(&fClearSustainSeconds, "clear-sustain-seconds", 0, "How long clear must hold before the rule clears; 0 on create")
+				cmd.Flags().StringVar(&fDescription, "description", "", "What the rule says about a room, in a sentence")
+				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether the rule evaluates where it is bound; true on create. Disabling it ends what it holds")
+				cmd.Flags().StringVar(&fExplains, "explains", "", "The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422")
+				cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "When the rule fires (required on create): an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column")
+				cmd.Flags().StringVar(&fFireEventType, "fire-event-type", "", "The event type the rule writes when it fires, by name (required on create; rule-fired is the generic one)")
+				cmd.Flags().IntVar(&fFireSustainSeconds, "fire-sustain-seconds", 0, "How long fire must hold before the rule fires; 0 on create")
+				cmd.Flags().StringVar(&fLabel, "label", "", "The rule's label")
+				cmd.Flags().StringVar(&fMessage, "message", "", "The message its events and alarm carry")
+				cmd.Flags().StringVar(&fSeverity, "severity", "", "The severity level the system's alarm opens at, by name; absent or empty, the rule writes its events alone")
 				return cmd
 			}()
 			return cmd

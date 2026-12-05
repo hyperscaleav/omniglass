@@ -985,6 +985,29 @@ Example:
 omniglass system slot update <name> <slot>
 ```
 
+### `omniglass system system-event-rule`
+
+Commands for the system-event-rule resource
+
+#### `omniglass system system-event-rule list`
+
+List the system event rules bound to a system
+
+```
+omniglass system system-event-rule list <name>
+```
+
+Lists every rule bound to the system (through its own binding or its standard's) as those bindings make it, compiled against its standard: each overridable field's value, and whether it is inherited from the rule or overridden by a binding, and which. The system is read within the caller's system read scope (out of scope is a 404). Gated by system:read.
+
+Arguments:
+  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass system system-event-rule list <name>
+```
+
 ### `omniglass system update`
 
 Update a system

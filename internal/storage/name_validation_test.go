@@ -138,7 +138,7 @@ func provedByCreate(ctx context.Context, gw *storage.PG) map[string]func(key str
 				return err
 			}
 			fire, sev := `slot.display["power-state"] == "off"`, "warning"
-			_, err := gw.CreateStandardRule(ctx, "", "rule-name-proof", storage.StandardRuleSpec{Name: s, FireCriteria: &fire, Severity: &sev})
+			_, err := createBoundRule(ctx, gw, "rule-name-proof", storage.SystemEventRuleSpec{Name: s, FireCriteria: &fire, Severity: &sev})
 			return err
 		},
 		// A group name was validated only by the Huma pattern, on a looser rule that

@@ -25,11 +25,11 @@ func TestEvaluatingAndAnEditThatClearsItsAlarmsNeverDeadlock(t *testing.T) {
 	edits := map[string]func(f *sysAlarmFixture) error{
 		"disable the rule": func(f *sysAlarmFixture) error {
 			off := false
-			_, err := f.gw.UpdateStandardRule(f.ctx, "", "classroom-std", "b-held", storage.StandardRuleSpec{Enabled: &off})
+			_, err := f.gw.UpdateSystemEventRule(f.ctx, "", "b-held", storage.SystemEventRuleSpec{Enabled: &off}, f.all)
 			return err
 		},
 		"delete the rule": func(f *sysAlarmFixture) error {
-			return f.gw.DeleteStandardRule(f.ctx, "", "classroom-std", "b-held")
+			return f.gw.DeleteSystemEventRule(f.ctx, "", "b-held", f.all)
 		},
 		"unassign the member": func(f *sysAlarmFixture) error {
 			return f.gw.UnassignSlot(f.ctx, "", "room-101", "projection", f.projectorN, f.all, f.all, f.all, f.all)
@@ -186,7 +186,7 @@ func TestAnEditAndAnUnassignThatClearTheSameMembersAlarmsNeverDeadlock(t *testin
 	off := false
 	edited := make(chan error, 1)
 	go func() {
-		_, err := f.gw.UpdateStandardRule(f.ctx, "", "classroom-std", "q-raise", storage.StandardRuleSpec{Enabled: &off})
+		_, err := f.gw.UpdateSystemEventRule(f.ctx, "", "q-raise", storage.SystemEventRuleSpec{Enabled: &off}, f.all)
 		edited <- err
 	}()
 	waitFor(2, "the edit")

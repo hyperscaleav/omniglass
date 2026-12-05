@@ -104,8 +104,12 @@ func TestRuleCatalogsSplitByTierCarryEveryRow(t *testing.T) {
 		values ((select id from component_event_rule where name = 'tier-rule'), (select id from product where name = 'generic-device'))`)
 	mustExec(t, conn, `insert into component_event_rule_binding (rule_id, component_id, enabled, severity)
 		values ((select id from component_event_rule where name = 'tier-rule'), (select id from component where name = 'tier-c'), false, 'warning')`)
+	// The standard rule's own binding to its standard is the later move's
+	// (#3253), so the migration to head already holds it.
 	mustExec(t, conn, `insert into system_event_rule_binding (rule_id, standard_id)
-		values ((select id from system_event_rule where name = 'tier-sys-rule'), (select id from standard where name = 'tier-std'))`)
+		select (select id from system_event_rule where name = 'tier-sys-rule'), (select id from standard where name = 'tier-std')
+		where not exists (select 1 from system_event_rule_binding b join system_event_rule r on r.id = b.rule_id
+			where r.name = 'tier-sys-rule' and b.standard_id is not null)`)
 	mustExec(t, conn, `insert into system_event_rule_binding (rule_id, system_id, fire_sustain_seconds)
 		values ((select id from system_event_rule where name = 'tier-sys-rule'), (select id from system where name = 'tier-room'), 30)`)
 	count("bindings following the current rule", `select (select count(*) from component_event_rule_binding where rule_revision_id is null)

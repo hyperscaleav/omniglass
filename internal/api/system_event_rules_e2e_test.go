@@ -1,0 +1,189 @@
+package api_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/hyperscaleav/omniglass/internal/api"
+	"github.com/hyperscaleav/omniglass/internal/auth"
+	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+)
+
+// TestSystemEventRuleAPI drives the system event rule catalog and every
+// binding route as each kind of caller (#3253): the catalog is written under
+// rule:* with an all-scope grant and read at rule:read; binding to a system
+// takes system:update over it (a deployer scoped to one room binds there and
+// nowhere else), to a standard standard:update with an all-scope grant; a
+// binding that does not fit is a 422 naming the slot, a duplicate a 409; the
+// effective reads name each field's source; every binding write is audited.
+func TestSystemEventRuleAPI(t *testing.T) {
+	t.Parallel()
+	dsn := seededDSN(t)
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	ownerTok, hash, prefix, err := auth.NewBearerToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.BootstrapOwner(ctx, storage.OwnerSpec{Username: "root", SecretHash: hash, Prefix: prefix}); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(api.NewHandler(gw))
+	defer srv.Close()
+	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
+	all := scope.Set{All: true}
+	if err := gw.UpsertStandard(ctx, storage.Standard{Name: "ser-std"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := gw.UpsertStandard(ctx, storage.Standard{Name: "ser-bare"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.SetSystemSlot(ctx, "", "standard", "ser-std", storage.SystemSlotSpec{Name: "projection", Quorum: 1}); err != nil {
+		t.Fatal(err)
+	}
+	std := "ser-std"
+	var roomA string
+	for _, name := range []string{"ser-room-a", "ser-room-b"} {
+		s, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: name, StandardID: &std}, all, all, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if roomA == "" {
+			roomA = s.ID
+		}
+	}
+	viewer := setupAllViewer(t, ctx, dsn, "ser-viewer")
+	deployer := setupScopedUser(t, ctx, dsn, "ser-deployer", grantSpec{role: "deploy", scopeKind: "system", scopeID: roomA})
+	scopedAdmin := setupScopedUser(t, ctx, dsn, "ser-admin", grantSpec{role: "admin", scopeKind: "system", scopeID: roomA})
+
+	// The catalog: rule:create with an all-scope grant; a viewer reads it.
+	rule := map[string]any{"name": "ser-dark", "label": "Dark", "fire_criteria": `slot.projection["signal-state"] == "absent"`,
+		"fire_sustain_seconds": 30, "severity": "high", "fire_event_type": "rule-fired", "clear_event_type": "rule-cleared"}
+	c.do(viewer, http.MethodPost, "/system-event-rules", rule, http.StatusForbidden)
+	c.do(scopedAdmin, http.MethodPost, "/system-event-rules", rule, http.StatusForbidden)
+	var created struct {
+		Name      string   `json:"name"`
+		Namespace string   `json:"namespace"`
+		Slots     []string `json:"slots"`
+		Severity  string   `json:"severity"`
+	}
+	if err := json.Unmarshal(c.do(ownerTok, http.MethodPost, "/system-event-rules", rule, http.StatusCreated), &created); err != nil {
+		t.Fatal(err)
+	}
+	if created.Namespace != "local" || strings.Join(created.Slots, ",") != "projection" || created.Severity != "high" {
+		t.Fatalf("created %+v", created)
+	}
+	c.do(ownerTok, http.MethodPost, "/system-event-rules", rule, http.StatusConflict)
+	c.do(viewer, http.MethodGet, "/system-event-rules", nil, http.StatusOK)
+	c.do(viewer, http.MethodGet, "/system-event-rules/local/ser-dark", nil, http.StatusOK)
+	c.do(viewer, http.MethodPatch, "/system-event-rules/local/ser-dark", map[string]any{"label": "x"}, http.StatusForbidden)
+	const bindings = "/system-event-rules/local/ser-dark/bindings"
+
+	// A system binding is scoped: the deployer binds its own room and cannot
+	// reach another; a standard binding takes standard:update and an
+	// all-scope grant.
+	c.do(viewer, http.MethodPost, bindings, map[string]any{"system": "ser-room-a"}, http.StatusForbidden)
+	c.do(deployer, http.MethodPost, bindings, map[string]any{"standard": "ser-std"}, http.StatusForbidden)
+	c.do(scopedAdmin, http.MethodPost, bindings, map[string]any{"standard": "ser-std"}, http.StatusForbidden)
+	var made struct {
+		Point     string `json:"point"`
+		Address   string `json:"address"`
+		Overrides struct {
+			Severity *string `json:"severity"`
+		} `json:"overrides"`
+	}
+	if err := json.Unmarshal(c.do(deployer, http.MethodPost, bindings, map[string]any{"system": "ser-room-a", "severity": "warning"},
+		http.StatusCreated), &made); err != nil {
+		t.Fatal(err)
+	}
+	if made.Point != "system" || made.Address != "system:ser-room-a" || made.Overrides.Severity == nil || *made.Overrides.Severity != "warning" {
+		t.Fatalf("made %+v", made)
+	}
+	c.do(deployer, http.MethodPost, bindings, map[string]any{"system": "ser-room-b"}, http.StatusUnprocessableEntity)
+	c.do(deployer, http.MethodPost, bindings, map[string]any{"system": "ser-room-a"}, http.StatusConflict)
+	c.do(ownerTok, http.MethodPost, bindings, map[string]any{"standard": "ser-std"}, http.StatusCreated)
+	c.do(ownerTok, http.MethodPost, bindings, map[string]any{"standard": "ser-std", "system": "ser-room-b"}, http.StatusUnprocessableEntity)
+	if body := c.do(ownerTok, http.MethodPost, bindings, map[string]any{"standard": "ser-bare"},
+		http.StatusUnprocessableEntity); !strings.Contains(string(body), "projection") {
+		t.Errorf("an unfit binding's refusal does not name the slot: %s", body)
+	}
+
+	// Every rule:read holder lists the bindings; a system binding only on a
+	// system the caller reads.
+	var list struct {
+		Bindings []json.RawMessage `json:"bindings"`
+	}
+	if err := json.Unmarshal(c.do(viewer, http.MethodGet, bindings, nil, http.StatusOK), &list); err != nil || len(list.Bindings) != 2 {
+		t.Fatalf("the viewer lists %d bindings (%v), want the standard's and the system's", len(list.Bindings), err)
+	}
+
+	// An override: null inherits again; the point's permission gates it.
+	c.do(deployer, http.MethodPatch, bindings+"/standard:ser-std", map[string]any{"enabled": false}, http.StatusForbidden)
+	c.do(scopedAdmin, http.MethodPatch, bindings+"/standard:ser-std", map[string]any{"enabled": false}, http.StatusForbidden)
+	c.do(scopedAdmin, http.MethodDelete, bindings+"/standard:ser-std", nil, http.StatusForbidden)
+	c.do(deployer, http.MethodPatch, bindings+"/system:ser-room-a", map[string]any{"severity": nil, "fire_sustain_seconds": 5}, http.StatusOK)
+	c.do(deployer, http.MethodPatch, bindings+"/system:ser-room-a", map[string]any{"fire_criteria": `slot.display["power-state"] == "on"`},
+		http.StatusUnprocessableEntity)
+
+	// The effective reads mark each field's source.
+	var eff struct {
+		SystemEventRules []struct {
+			Rule     string `json:"rule"`
+			Severity string `json:"severity"`
+			Fields   map[string]struct {
+				From string `json:"from"`
+			} `json:"fields"`
+			BoundVia []string `json:"bound_via"`
+		} `json:"system_event_rules"`
+	}
+	if err := json.Unmarshal(c.do(deployer, http.MethodGet, "/systems/ser-room-a/system-event-rules", nil, http.StatusOK), &eff); err != nil {
+		t.Fatal(err)
+	}
+	if len(eff.SystemEventRules) != 1 || eff.SystemEventRules[0].Severity != "high" || eff.SystemEventRules[0].Fields["fire_sustain"].From != "system" ||
+		eff.SystemEventRules[0].Fields["severity"].From != "rule" || strings.Join(eff.SystemEventRules[0].BoundVia, ",") != "standard,system" {
+		t.Fatalf("ser-room-a's effective rules = %+v", eff)
+	}
+	c.do(deployer, http.MethodGet, "/systems/ser-room-b/system-event-rules", nil, http.StatusNotFound)
+	c.do(viewer, http.MethodGet, "/standards/local/ser-std/system-event-rules", nil, http.StatusOK)
+
+	// A preview needs the system in the caller's read.
+	c.do(viewer, http.MethodPost, "/system-event-rules/local/ser-dark:preview", map[string]any{"system": "ser-room-b"}, http.StatusOK)
+	c.do(deployer, http.MethodPost, "/system-event-rules/local/ser-dark:preview", map[string]any{"system": "ser-room-b"}, http.StatusNotFound)
+
+	// A rule edit its bindings no longer fit is refused, naming the binding.
+	if body := c.do(ownerTok, http.MethodPatch, "/system-event-rules/local/ser-dark", map[string]any{"fire_criteria": `slot.display["power-state"] == "on"`},
+		http.StatusUnprocessableEntity); !strings.Contains(string(body), "ser-room-a") || !strings.Contains(string(body), `\"display\"`) {
+		t.Errorf("a rule edit a binding no longer fits: %s, want the binding named", body)
+	}
+
+	c.do(deployer, http.MethodDelete, bindings+"/system:ser-room-a", nil, http.StatusNoContent)
+	c.do(deployer, http.MethodDelete, bindings+"/system:ser-room-a", nil, http.StatusNotFound)
+	c.do(ownerTok, http.MethodDelete, bindings+"/standard:ser-std", nil, http.StatusNoContent)
+	c.do(ownerTok, http.MethodDelete, "/system-event-rules/local/ser-dark", nil, http.StatusNoContent)
+	c.do(ownerTok, http.MethodGet, "/system-event-rules/local/ser-dark", nil, http.StatusNotFound)
+
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	var audited, rules int
+	if err := conn.QueryRow(ctx, `select count(*) filter (where resource = 'system_event_rule_binding'), count(*) filter (where resource = 'standard_rule')
+		from audit_log`).Scan(&audited, &rules); err != nil {
+		t.Fatal(err)
+	}
+	if audited != 5 || rules != 2 {
+		t.Errorf("%d binding and %d rule audit rows, want 5 (two creates, one override, two deletes) and 2 (a create, a delete)", audited, rules)
+	}
+}

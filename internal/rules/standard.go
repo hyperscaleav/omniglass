@@ -259,6 +259,33 @@ func posError(source string, n ast.Node, format string, args ...any) *expression
 	return &expression.Error{Phase: expression.PhaseType, Line: line, Column: col, Message: fmt.Sprintf(format, args...)}
 }
 
+// SlotsNamed lists the slots a rule's criteria read, sorted, each once: what
+// a system event rule needs of a standard it binds to (#3253), a declaration
+// read (slot.<name>.expected_input) included. A criteria that does not parse,
+// or names a slot in a form the compile refuses, is the *CriteriaError the
+// compile gives.
+func SlotsNamed(fire, clear string) ([]string, error) {
+	seen := map[string]bool{}
+	for _, s := range []struct{ field, src string }{{"fire_criteria", fire}, {"clear_criteria", clear}} {
+		if strings.TrimSpace(s.src) == "" {
+			continue
+		}
+		uses, _, bad := slotUses(s.src)
+		if bad != nil {
+			return nil, &CriteriaError{Field: s.field, Err: bad}
+		}
+		for _, u := range uses {
+			seen[u.slot] = true
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for s := range seen {
+		out = append(out, s)
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
 // CompileStandard compiles a standard rule's criteria against the
 // environment its standard generates. fire is required; clear empty clears
 // on the negation of fire, !(fire). A refusal is a *CriteriaError naming the

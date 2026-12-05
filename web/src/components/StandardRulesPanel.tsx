@@ -6,18 +6,18 @@ import Picker, { type PickerOption } from "./ui/Picker";
 import Tooltip from "./ui/Tooltip";
 import { Check, Pencil, Plus, Trash, X } from "./icons";
 import {
-  bindingOutcome,
   createStandardRule,
-  deleteStandardRule,
+  fillOutcome,
   listStandardRules,
   previewStandardRules,
   readingWords,
   readsWords,
   ruleLabel,
   standardRulesKey,
+  unbindStandardRule,
   updateStandardRule,
   type StandardRule,
-  type StandardRuleBinding,
+  type StandardRuleFill,
   type StandardRuleSpec,
 } from "../lib/standard_rules";
 import { SYSTEMS_KEY, listSystems } from "../lib/systems";
@@ -30,15 +30,19 @@ import { BladeEditContext } from "../lib/blades";
 import { describeError } from "../lib/format";
 import { confirmAction } from "../lib/confirm";
 
-// StandardRulesPanel (#3211) is the standard blade's Rules panel: the
-// standard's evaluations over its slots together (#3200). Each rule reads keys
-// on the members filling its slots and, evaluated on every conforming system at
-// once, raises its alarm on the system, naming the slots and members it
-// evaluated. The panel lists them (label, severity, enabled, the keys each reads,
-// a rule that no longer compiles as a warning), previews them against one
-// conforming system as it reads now (what each member reports and whether each
-// rule would fire, clear or hold there, or why it does not apply), and lets a
-// standard:update holder author them.
+// StandardRulesPanel (#3211, #3253) is the standard blade's Rules panel: the
+// system event rules bound to the standard, evaluations over its slots
+// together (#3200). Each rule reads keys on the members filling its slots and,
+// evaluated on every conforming system at once, raises its alarm on the
+// system, naming the slots and members it evaluated. The panel lists them as
+// the standard's binding makes them (label, severity, enabled, the keys each
+// reads, a rule that no longer compiles here as a warning), previews them
+// against one conforming system as it reads now (what each member reports and
+// whether each rule would fire, clear or hold there, or why it does not
+// apply), and lets an author add one (a catalog rule bound to the standard),
+// edit one (the catalog rule, so every standard bound to it reads the edit)
+// or remove one (unbinding it from this standard). Binding overrides are
+// authored on the rule (#3257).
 //
 // It is a sibling of SlotEditor and follows its conventions: writes are
 // immediate, the controls render only while the hosting blade is in edit
@@ -142,7 +146,7 @@ function RuleEditForm(p: { std: { namespace: string; id: string }; rule: Standar
     setBusy(true);
     setErr(null);
     try {
-      await updateStandardRule(p.std, p.rule.name, spec);
+      await updateStandardRule(p.rule, spec);
       await p.onWritten();
       p.onClose();
     } catch (e) {
@@ -219,13 +223,13 @@ const VERDICT_CLASS: Record<string, string> = {
   hold: "badge-ghost",
 };
 
-function BindingRow(p: { b: StandardRuleBinding }): JSX.Element {
+function FillRow(p: { b: StandardRuleFill }): JSX.Element {
   const tone = () => (p.b.error ? "badge-soft badge-warning" : p.b.applies ? VERDICT_CLASS[p.b.would] ?? "badge-ghost" : "badge-ghost");
   return (
-    <div data-testid="rule-binding" class="flex flex-col items-start gap-1 py-1.5 text-xs">
+    <div data-testid="rule-fill" class="flex flex-col items-start gap-1 py-1.5 text-xs">
       {/* The outcome first, the answer the preview is asked for; the
           members and their readings under it, at the row's full width. */}
-      <span class={`badge badge-xs h-auto min-h-4 whitespace-normal ${tone()}`}>{bindingOutcome(p.b)}</span>
+      <span class={`badge badge-xs h-auto min-h-4 whitespace-normal ${tone()}`}>{fillOutcome(p.b)}</span>
       <div class="flex min-w-0 flex-col gap-0.5">
         <For each={p.b.slots ?? []}>
           {(s) => (
@@ -255,7 +259,9 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
 
   const blade = useContext(BladeEditContext);
   const bladeEditing = () => !!blade?.editing();
-  const canAuthor = () => bladeEditing() && !props.official && can(me.data, "standard", "update");
+  // Adding a rule writes the catalog and binds it to the standard; editing
+  // writes the catalog rule; removing unbinds it here.
+  const canAuthor = () => bladeEditing() && !props.official && can(me.data, "standard", "update") && can(me.data, "rule", "update");
 
   const [err, setErr] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
@@ -287,8 +293,8 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
     }
   }
   async function remove(r: StandardRule) {
-    if (!(await confirmAction({ title: `Delete the rule "${r.name}"?`, body: "Its open alarms on every conforming system clear first.", confirmLabel: "Delete rule", tone: "danger" }))) return;
-    await act(() => deleteStandardRule(std(), r.name));
+    if (!(await confirmAction({ title: `Remove the rule "${r.name}" from this standard?`, body: "Its open alarms on every conforming system clear first. The rule stays in the catalog.", confirmLabel: "Remove rule", tone: "danger" }))) return;
+    await act(() => unbindStandardRule(std(), r));
     if (editing() === r.name) setEditing(null);
   }
 
@@ -301,8 +307,8 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
   );
   const [system, setSystem] = createSignal<string | null>(null);
   const preview = useQuery(() => ({
-    queryKey: [...key(), "preview", system() ?? ""],
-    queryFn: () => previewStandardRules(std(), system()!),
+    queryKey: [...key(), "preview", system() ?? "", rows().map((r) => r.name).join(",")],
+    queryFn: () => previewStandardRules(rows(), system()!),
     enabled: !!system(),
     staleTime: 0,
   }));
@@ -343,18 +349,20 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
                       <span class="truncate font-data text-[11px] text-faint">{r.name}</span>
                     </Show>
                   </span>
-                  <SeverityBadge name={r.severity} />
+                  <Show when={r.severity} fallback={<span class="badge badge-sm badge-ghost shrink-0">events only</span>}>
+                    {(sev) => <SeverityBadge name={sev()} />}
+                  </Show>
                   <Tooltip as="span" tabIndex={0} class={`badge badge-sm shrink-0 ${r.enabled ? "badge-healthy" : "badge-ghost"}`} content={r.enabled ? "It evaluates every conforming system" : "It evaluates nothing, and raises no alarm"}>
                     {r.enabled ? "enabled" : "disabled"}
                   </Tooltip>
                   <Show when={canAuthor()}>
-                    <Button size="xs" intent="quiet" label={`${r.enabled ? "Disable" : "Enable"} ${r.name}`} title={r.enabled ? "Disable: its open alarms clear" : "Enable"} disabled={busy()} onClick={() => void act(() => updateStandardRule(std(), r.name, { enabled: !r.enabled }))}>
+                    <Button size="xs" intent="quiet" label={`${r.enabled ? "Disable" : "Enable"} ${r.name}`} title={r.enabled ? "Disable: its open alarms clear" : "Enable"} disabled={busy()} onClick={() => void act(() => updateStandardRule(r, { enabled: !r.enabled }))}>
                       {r.enabled ? "Disable" : "Enable"}
                     </Button>
                     <Show when={editing() !== r.name}>
                       <Button square size="xs" icon={Pencil} label={`Edit ${r.name}`} title="Edit" onClick={() => { setEditing(r.name); setErr(null); }} />
                     </Show>
-                    <Button square size="xs" icon={Trash} label={`Delete ${r.name}`} title="Delete" disabled={busy()} onClick={() => void remove(r)} />
+                    <Button square size="xs" icon={Trash} label={`Remove ${r.name}`} title="Remove from this standard" disabled={busy()} onClick={() => void remove(r)} />
                   </Show>
                 </div>
                 <Show when={r.compile_error}>
@@ -398,13 +406,13 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
           <Show when={preview.data}>
             {(d) => (
               <div data-testid="rule-preview" class="divide-y divide-base-300 rounded-box border border-base-300">
-                <For each={d().rules ?? []}>
+                <For each={d()}>
                   {(pr) => (
                     <div class="flex flex-col px-3 py-2">
                       <span class="text-sm">{labelOf(pr.rule)}</span>
                       <Show when={pr.error}>{(e) => <span class="text-xs text-warning">Does not compile: {e()}</span>}</Show>
                       <div class="divide-y divide-base-300/60">
-                        <For each={pr.bindings ?? []}>{(b) => <BindingRow b={b} />}</For>
+                        <For each={pr.fills}>{(b) => <FillRow b={b} />}</For>
                       </div>
                     </div>
                   )}

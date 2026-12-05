@@ -40,7 +40,7 @@ var Subsystems = []Cluster{
 		// A system event rule over a standard's slots (#3200, #3224): the rule, the keys it
 		// reads, each binding's pending streak, the systems due an
 		// evaluation, and the slots and members a system alarm names.
-		"system_event_rule", "system_event_rule_read", "system_event_rule_state", "system_event_rule_due", "system_event_rule_binding", "alarm_slot",
+		"system_event_rule", "system_event_rule_read", "system_event_rule_state", "system_event_rule_due", "system_event_rule_binding", "system_event_rule_firing", "alarm_slot",
 		"command_type", "command",
 		// The outbound notification lane (#618): what a message says.
 		"notification_type", "notification_target", "action_rule", "action_rule_target", "action_rule_opt_out", "notification",

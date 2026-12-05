@@ -1545,27 +1545,55 @@ func (UnimplementedGateway) SetAssignmentRoute(context.Context, string, string, 
 	return nil
 }
 
-func (UnimplementedGateway) ListStandardRules(context.Context, string) ([]StandardRule, error) {
+func (UnimplementedGateway) ListSystemEventRules(context.Context) ([]SystemEventRule, error) {
 	return nil, nil
 }
 
-func (UnimplementedGateway) GetStandardRule(context.Context, string, string) (*StandardRule, error) {
-	return nil, ErrStandardRuleNotFound
+func (UnimplementedGateway) GetSystemEventRule(context.Context, string) (*SystemEventRule, error) {
+	return nil, ErrSystemEventRuleNotFound
 }
 
-func (UnimplementedGateway) CreateStandardRule(context.Context, string, string, StandardRuleSpec) (*StandardRule, error) {
-	return nil, ErrStandardRuleNotFound
+func (UnimplementedGateway) CreateSystemEventRule(context.Context, string, SystemEventRuleSpec, scope.Set) (*SystemEventRule, error) {
+	return nil, ErrSystemEventRuleNotFound
 }
 
-func (UnimplementedGateway) UpdateStandardRule(context.Context, string, string, string, StandardRuleSpec) (*StandardRule, error) {
-	return nil, ErrStandardRuleNotFound
+func (UnimplementedGateway) UpdateSystemEventRule(context.Context, string, string, SystemEventRuleSpec, scope.Set) (*SystemEventRule, error) {
+	return nil, ErrSystemEventRuleNotFound
 }
 
-func (UnimplementedGateway) DeleteStandardRule(context.Context, string, string, string) error {
+func (UnimplementedGateway) DeleteSystemEventRule(context.Context, string, string, scope.Set) error {
 	return nil
 }
 
-func (UnimplementedGateway) PreviewStandardRules(context.Context, string, string, *StandardRuleSpec, scope.Set, scope.Set) ([]StandardRulePreview, error) {
+func (UnimplementedGateway) PreviewSystemEventRule(context.Context, string, string, *SystemEventRuleDraft, scope.Set, scope.Set) (*SystemEventRulePreview, error) {
+	return nil, ErrSystemEventRuleNotFound
+}
+
+func (UnimplementedGateway) ListSystemEventRuleBindings(context.Context, string, scope.Set) ([]SystemEventRuleBinding, error) {
+	return nil, nil
+}
+
+func (UnimplementedGateway) GetSystemEventRuleBinding(context.Context, string, string, scope.Set) (*SystemEventRuleBinding, error) {
+	return nil, ErrSystemEventRuleBindingNotFound
+}
+
+func (UnimplementedGateway) CreateSystemEventRuleBinding(context.Context, string, string, SystemEventRuleBindingSpec, scope.Set, scope.Set) (*SystemEventRuleBinding, error) {
+	return nil, ErrSystemEventRuleNotFound
+}
+
+func (UnimplementedGateway) UpdateSystemEventRuleBinding(context.Context, string, string, string, SystemEventRuleBindingPatch, scope.Set, scope.Set) (*SystemEventRuleBinding, error) {
+	return nil, ErrSystemEventRuleBindingNotFound
+}
+
+func (UnimplementedGateway) DeleteSystemEventRuleBinding(context.Context, string, string, string, scope.Set, scope.Set) error {
+	return nil
+}
+
+func (UnimplementedGateway) EffectiveSystemEventRulesForStandard(context.Context, string) ([]EffectiveSystemEventRule, error) {
+	return nil, nil
+}
+
+func (UnimplementedGateway) EffectiveSystemEventRulesForSystem(context.Context, string, scope.Set) ([]EffectiveSystemEventRule, error) {
 	return nil, nil
 }
 

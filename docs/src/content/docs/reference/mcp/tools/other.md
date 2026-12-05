@@ -9,7 +9,7 @@ sidebar:
 
 What a client may assume of each tool, and its agent class, are explained on the [MCP tools overview](/reference/mcp/).
 
-14 tools.
+13 tools.
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
@@ -22,7 +22,6 @@ What a client may assume of each tool, and its agent class, are explained on the
 | [`list-notification`](#list-notification) | List notifications | `notification:read` | read-only, idempotent |
 | [`list-secret-types`](#list-secret-types) | List secret types | `secret:read` | read-only, idempotent |
 | [`list-secrets`](#list-secrets) | List secrets | `secret:read` | read-only, idempotent |
-| [`create-standard-from-template`](#create-standard-from-template) | Create a standard from a template | `standard:create` | adds |
 | [`list-tasks`](#list-tasks) | List tasks in scope | `task:read` | read-only, idempotent |
 | [`list-transports`](#list-transports) | List the transports the platform speaks | `endpoint:read` | read-only, idempotent |
 | [`list-unclaimed-sources`](#list-unclaimed-sources) | List the sources no endpoint claims | `outpost:read` | read-only, idempotent |
@@ -178,24 +177,6 @@ Lists the secrets the caller may see, with masked fields, filtered to the read s
 - Assume: read-only, idempotent
 - Agent class: read
 - Arguments: none
-
-## `create-standard-from-template`
-
-Create a standard from a template
-
-Writes one standard of your own (official false) from a standard template in the catalog: its slots, choices, property and metric contract lines and map, in one transaction, audited once as a create carrying the template it came from (from_template). Nothing points back at the template, so a later release can change the template without touching your standard, and your standard renames, edits and deletes like any you created. The name is the template's unless you give one; a taken name is a 409, so creating from the same template again needs a second name. A variant is created only once you hold the standard it hangs off (the parent you name, or yours named for the template's parent), else a 422 naming the template to create from first. An unknown template is a 404. Gated by standard:create.
-
-- Route: `POST /api/v1/standards:createFromTemplate`
-- Gate: `standard:create`
-- Assume: adds
-- Agent class: write
-
-| Argument | Type | Required | Description |
-|---|---|---|---|
-| `label` | string | no | The standard's label; omitted takes the template's |
-| `name` | string | no | The name the standard takes; omitted takes the template's |
-| `parent` | string | no | For a variant, the standard it hangs off, by name or uuid; omitted takes your standard named for the template's parent |
-| `template` | string | yes | The standard template to create from, by name |
 
 ## `list-tasks`
 

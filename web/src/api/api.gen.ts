@@ -3953,39 +3953,78 @@ export type CreateStandardInputBody = {
   parent_standard_id?: string;
 };
 
-export type CreateStandardRuleInputBody = {
+export type CreateSystemEventRuleBindingInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** Override the clear criteria here */
+  clear_criteria?: string;
+  /**
+     * Override the clear sustain here, in seconds
+     * @minimum 0
+     */
+  clear_sustain_seconds?: number;
+  /** Override whether the rule evaluates here */
+  enabled?: boolean;
+  /** Override the fire criteria here */
+  fire_criteria?: string;
+  /**
+     * Override the fire sustain here, in seconds
+     * @minimum 0
+     */
+  fire_sustain_seconds?: number;
+  /** Override the severity level the system's alarm opens at here, by name */
+  severity?: string;
+  /** Bind every system built to this standard, by name or uuid; give exactly one of standard and system */
+  standard?: string;
+  /** Bind this system, by name */
+  system?: string;
+};
+
+export type CreateSystemEventRuleInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /** When a firing rule clears; empty clears on the negation of fire */
   clear_criteria?: string;
+  /** The event type the rule writes when it clears, by name (rule-cleared is the generic one); empty writes none */
+  clear_event_type?: string;
   /**
-     * How long clear must hold before the alarm clears; 0 on create
+     * How long clear must hold before the rule clears; 0 on create
      * @minimum 0
      */
   clear_sustain_seconds?: number;
   /** What the rule says about a room, in a sentence */
   description?: string;
-  /** Whether the rule evaluates; true on create. Disabling it clears its open alarms */
+  /** Whether the rule evaluates where it is bound; true on create. Disabling it ends what it holds */
   enabled?: boolean;
   /**
-     * The rules of this standard (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another rule of the standard is a 422
+     * The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422
      * @nullable
      */
   explains?: string[] | null;
-  /** When the rule fires (required on create): an expression over the standard's slots. A slot or key the standard and the catalog do not hold is refused, naming the line and column */
+  /** When the rule fires (required on create): an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column */
   fire_criteria?: string;
+  /** The event type the rule writes when it fires, by name (required on create; rule-fired is the generic one) */
+  fire_event_type?: string;
   /**
-     * How long fire must hold before the alarm raises; 0 on create
+     * How long fire must hold before the rule fires; 0 on create
      * @minimum 0
      */
   fire_sustain_seconds?: number;
   /** The rule's label */
   label?: string;
-  /** The alarm's message */
+  /** The message its events and alarm carry */
   message?: string;
-  /** The rule's name within the standard */
+  /**
+     * The rule's name (lowercase kebab)
+     * @minLength 1
+     */
   name: string;
-  /** The severity level the alarm is raised at, by name (required on create) */
+  /**
+     * The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
+     * @pattern ^[a-z0-9][a-z0-9-]*$
+     */
+  namespace?: string;
+  /** The severity level the system's alarm opens at, by name; absent or empty, the rule writes its events alone */
   severity?: string;
 };
 
@@ -4550,6 +4589,56 @@ export type EffectiveSlotBody = {
   route_instances: string[] | null;
   /** How many more assignment rows the slot wants before quorum, health-blind; zero when enough are assigned regardless of their own health. See the health read's short for the occupancy-aware figure */
   understaffed: number;
+};
+
+/**
+ * Where each overridable field (enabled, severity, fire_criteria, clear_criteria, fire_sustain, clear_sustain) came from: inherited from the rule, or overridden by the binding at that point (standard, system)
+ */
+export type EffectiveSystemEventRuleBodyFields = {[key: string]: EffectiveFieldBody};
+
+export type SystemEventRuleReadBody = {
+  /** The property or metric it reads there, by its exact name */
+  key: string;
+  /** The slot it reads */
+  slot: string;
+};
+
+export type EffectiveSystemEventRuleBody = {
+  /**
+     * The points binding the rule here: standard, system
+     * @nullable
+     */
+  bound_via: string[] | null;
+  /** Absent, the negation of fire_criteria */
+  clear_criteria?: string;
+  clear_event_type?: string;
+  clear_sustain_seconds: number;
+  /** Why the criteria in force here do not compile against the standard (a slot it reads withdrawn); absent when they compile. While present the rule evaluates nothing here */
+  compile_error?: string;
+  description?: string;
+  /** Whether the rule evaluates here: the rule enabled and no override disabling it */
+  enabled: boolean;
+  /** @nullable */
+  explains: string[] | null;
+  /** Where each overridable field (enabled, severity, fire_criteria, clear_criteria, fire_sustain, clear_sustain) came from: inherited from the rule, or overridden by the binding at that point (standard, system) */
+  fields: EffectiveSystemEventRuleBodyFields;
+  fire_criteria: string;
+  fire_event_type: string;
+  fire_sustain_seconds: number;
+  label?: string;
+  message?: string;
+  /** Shipped with the platform: read-only, overridden per binding */
+  official: boolean;
+  /**
+     * The keys the rule's own criteria read on each slot
+     * @nullable
+     */
+  reads: SystemEventRuleReadBody[] | null;
+  /** The rule, by name */
+  rule: string;
+  rule_namespace: string;
+  /** The severity level the system's alarm opens at here; absent, the rule writes its events alone */
+  severity?: string;
 };
 
 export type ResolvedTagBody = {
@@ -5909,6 +5998,13 @@ export type ListEffectiveEventRulesOutputBody = {
   event_rules: EffectiveEventRuleBody[] | null;
 };
 
+export type ListEffectiveSystemEventRulesOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** @nullable */
+  system_event_rules: EffectiveSystemEventRuleBody[] | null;
+};
+
 export type ListEndpointsOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -6841,58 +6937,6 @@ export type ListStandardPropertiesOutputBody = {
   properties: StandardPropertyBody[] | null;
 };
 
-export type StandardRuleReadBody = {
-  /** The property it reads there, by its exact name */
-  key: string;
-  /** The slot it reads */
-  slot: string;
-};
-
-export type StandardRuleBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** When a firing rule clears; absent clears on the negation of fire. A rule that gates on what the room's schedule moves (power, occupancy) clears on the fault's own reading, so the alarm holds when the gate falls */
-  clear_criteria?: string;
-  /** How long clear must hold before the alarm clears */
-  clear_sustain_seconds: number;
-  /** Why the rule no longer compiles against its standard as it stands (a slot withdrawn, a key retired); absent when it does. While present the rule evaluates nothing, and it can still be disabled or deleted */
-  compile_error?: string;
-  created_at: string;
-  description?: string;
-  enabled: boolean;
-  /**
-     * The rules of this standard whose alarms this rule's alarm explains on a slot and member both name: a routing mismatch explains the no-picture it causes, so the no-picture alarm is its consequence, its notifications suppressed while it is one
-     * @nullable
-     */
-  explains: string[] | null;
-  /** When the rule fires: an expression over the standard's slots, reading slot.<name>["<key>"] (a member's current value, by the property's exact name), slot.<name>["<key>"][<instance>] (one instance of it), and slot.<name>.expected_input, .route_instance and .member */
-  fire_criteria: string;
-  /** How long fire must hold before the alarm raises */
-  fire_sustain_seconds: number;
-  label?: string;
-  /** The alarm's message; the rule's label or name when empty */
-  message?: string;
-  /** The rule's name within its standard */
-  name: string;
-  /**
-     * The keys the rule reads on each slot, derived from its criteria: a member's sample of one of them evaluates the rule on its system
-     * @nullable
-     */
-  reads: StandardRuleReadBody[] | null;
-  /** The severity level the system's alarm is raised at, by name; its health effect moves the system */
-  severity: string;
-  /** The standard it belongs to, by name */
-  standard: string;
-  updated_at: string;
-};
-
-export type ListStandardRulesOutputBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** @nullable */
-  rules: StandardRuleBody[] | null;
-};
-
 export type SystemSlotBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -6961,6 +7005,126 @@ export type ListStandardsOutputBody = {
   readonly $schema?: string;
   /** @nullable */
   standards: StandardBody[] | null;
+};
+
+export type SystemOverridesBody = {
+  /** The clear criteria here; absent inherits */
+  clear_criteria?: string;
+  /** The clear sustain here, in seconds; absent inherits */
+  clear_sustain_seconds?: number;
+  /** Whether the rule evaluates here; absent inherits (the rule's own enabled is still the global switch) */
+  enabled?: boolean;
+  /** The fire criteria here; absent inherits */
+  fire_criteria?: string;
+  /** The fire sustain here, in seconds; absent inherits */
+  fire_sustain_seconds?: number;
+  /** The severity level the system's alarm opens at here, by name; absent inherits */
+  severity?: string;
+};
+
+/**
+ * What the binding names: a standard (every system built to it) or a system
+ */
+export type SystemEventRuleBindingBodyPoint = typeof SystemEventRuleBindingBodyPoint[keyof typeof SystemEventRuleBindingBodyPoint];
+
+
+export const SystemEventRuleBindingBodyPoint = {
+  standard: 'standard',
+  system: 'system',
+} as const;
+
+export type SystemEventRuleBindingBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The binding's address in the bindings routes: its point and name (standard:<name>, system:<name>) */
+  address: string;
+  created_at: string;
+  /** The binding's uuid */
+  id: string;
+  /** What the binding overrides of its rule; an absent field inherits */
+  overrides: SystemOverridesBody;
+  /** What the binding names: a standard (every system built to it) or a system */
+  point: SystemEventRuleBindingBodyPoint;
+  /** The rule it binds, by name */
+  rule: string;
+  /** The rule's namespace */
+  rule_namespace: string;
+  /** The standard, by name, when the point is a standard */
+  standard?: string;
+  /** The standard's namespace, when the point is a standard */
+  standard_namespace?: string;
+  /** The system, by name, when the point is a system */
+  system?: string;
+  updated_at: string;
+};
+
+export type ListSystemEventRuleBindingsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** @nullable */
+  bindings: SystemEventRuleBindingBody[] | null;
+};
+
+/**
+ * A rule that evaluates a system's slots together and fires on the system when its criteria hold, opening the system's alarm if it carries a severity.
+ */
+export type SystemEventRuleBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** When a firing rule clears; absent clears on the negation of fire. A rule that gates on what the room's schedule moves (power, occupancy) clears on the fault's own reading, so it holds when the gate falls */
+  clear_criteria?: string;
+  /** The event type the rule writes on the system when it clears, by name; absent, it writes none */
+  clear_event_type?: string;
+  /** How long clear must hold before the rule clears */
+  clear_sustain_seconds: number;
+  /** Why the rule's criteria no longer compile against the catalog (a key retired); absent when they do. While present the rule evaluates nothing, and it can still be disabled or deleted */
+  compile_error?: string;
+  created_at: string;
+  description?: string;
+  /** The rule's global switch: off, it evaluates nowhere, whatever its bindings say */
+  enabled: boolean;
+  /**
+     * The rules whose alarms this rule's alarm explains on a slot and member both name: a routing mismatch explains the no-picture it causes, so the no-picture alarm is its consequence, its notifications suppressed while it is one
+     * @nullable
+     */
+  explains: string[] | null;
+  /** When the rule fires: an expression over a standard's slots, reading slot.<name>["<key>"] (a member's current value, by the property's exact name), slot.<name>["<key>"][<instance>] (one instance of it), and slot.<name>.expected_input, .route_instance and .member */
+  fire_criteria: string;
+  /** The event type the rule writes on the system when it fires, by name */
+  fire_event_type: string;
+  /** How long fire must hold before the rule fires */
+  fire_sustain_seconds: number;
+  /** The rule's uuid, the stable form of name */
+  id: string;
+  label?: string;
+  /** The message its events and alarm carry; the rule's label or name when empty */
+  message?: string;
+  /** The rule's name, unique in its namespace */
+  name: string;
+  /** The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /system-event-rules/{namespace}/{name} */
+  namespace: string;
+  /** Shipped with the platform: read-only, overridden per binding */
+  official: boolean;
+  /**
+     * The keys the rule reads on each slot, derived from its criteria: a member's sample of one of them evaluates the rule on its system
+     * @nullable
+     */
+  reads: SystemEventRuleReadBody[] | null;
+  /** The severity level the system's alarm opens at while the rule is fired, by name; absent, the rule writes its events alone and opens no alarm */
+  severity?: string;
+  /**
+     * The slots its criteria read: a standard it binds to must declare every one
+     * @nullable
+     */
+  slots: string[] | null;
+  updated_at: string;
+};
+
+export type ListSystemEventRulesOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** @nullable */
+  system_event_rules: SystemEventRuleBody[] | null;
 };
 
 export type ListSystemMembersOutputBody = {
@@ -8548,82 +8712,77 @@ export type PreviewNotificationTypeOutputBody = {
   transition: PreviewNotificationTypeOutputBodyTransition;
 };
 
-export type PreviewStandardRulesInputBody = {
+export type PreviewSystemEventRuleInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** A draft rule's clear criteria */
+  /** Draft clear criteria, previewed unsaved */
   clear_criteria?: string;
-  /** A draft rule's fire criteria, previewed unsaved */
+  /** Draft fire criteria, previewed unsaved in place of those in force on the system */
   fire_criteria?: string;
-  /** One saved rule to preview, by name; absent previews every rule, or the draft when fire_criteria is given */
-  rule?: string;
-  /** The conforming system to evaluate against, by name or dotted address */
+  /** The system to evaluate against, by name or dotted address; it must be built to a standard */
   system: string;
 };
 
 /**
  * The member's current values of each key the rule reads by instance, by instance
  */
-export type StandardRuleSlotReadingBodyInstances = {[key: string]: {[key: string]: string}};
+export type SystemEventRuleSlotReadingBodyInstances = {[key: string]: {[key: string]: string}};
 
 /**
  * The member's current value of each key the rule reads as one value
  */
-export type StandardRuleSlotReadingBodyValues = {[key: string]: string};
+export type SystemEventRuleSlotReadingBodyValues = {[key: string]: string};
 
-export type StandardRuleSlotReadingBody = {
-  /** The member the binding evaluates, by name; absent when the slot has none, or when the caller may not read it (and then nothing it reports is shown) */
+export type SystemEventRuleSlotReadingBody = {
+  /** The member the fill evaluates, by name; absent when the slot has none, or when the caller may not read it (and then nothing it reports is shown) */
   component?: string;
   component_id?: string;
   expected_input?: string;
   /** The member's current values of each key the rule reads by instance, by instance */
-  instances?: StandardRuleSlotReadingBodyInstances;
+  instances?: SystemEventRuleSlotReadingBodyInstances;
   route_instance?: string;
   slot: string;
   /** The member's current value of each key the rule reads as one value */
-  values?: StandardRuleSlotReadingBodyValues;
+  values?: SystemEventRuleSlotReadingBodyValues;
 };
 
 /**
  * What the rule would do on this reading
  */
-export type StandardRuleBindingBodyWould = typeof StandardRuleBindingBodyWould[keyof typeof StandardRuleBindingBodyWould];
+export type SystemEventRuleFillBodyWould = typeof SystemEventRuleFillBodyWould[keyof typeof SystemEventRuleFillBodyWould];
 
 
-export const StandardRuleBindingBodyWould = {
+export const SystemEventRuleFillBodyWould = {
   fire: 'fire',
   clear: 'clear',
   hold: 'hold',
 } as const;
 
-export type StandardRuleBindingBody = {
-  /** Whether the rule applies to this binding: a slot it reads with no member, or on the choice not taken, a declaration it reads left unset, or a key the member has not reported makes it neither fire nor clear */
+export type SystemEventRuleFillBody = {
+  /** Whether the rule applies to this fill: a slot it reads with no member, or on the choice not taken, a declaration it reads left unset, or a key the member has not reported makes it neither fire nor clear */
   applies: boolean;
   error?: string;
   /** Why it does not apply */
   missing?: string;
   /** @nullable */
-  slots: StandardRuleSlotReadingBody[] | null;
+  slots: SystemEventRuleSlotReadingBody[] | null;
   /** What the rule would do on this reading */
-  would: StandardRuleBindingBodyWould;
+  would: SystemEventRuleFillBodyWould;
 };
 
-export type StandardRulePreviewBody = {
-  /**
-     * One per member of a multi-member slot the rule reads
-     * @nullable
-     */
-  bindings: StandardRuleBindingBody[] | null;
-  /** Why a saved rule does not compile against the standard as it stands */
-  error?: string;
-  rule: string;
-};
-
-export type PreviewStandardRulesOutputBody = {
+export type PreviewSystemEventRuleOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** @nullable */
-  rules: StandardRulePreviewBody[] | null;
+  /** Whether a binding reaches the system; when none does, the rule's own fields are previewed there */
+  bound: boolean;
+  /** Why the criteria in force there do not compile against the system's standard */
+  error?: string;
+  /**
+     * One per way the rule's read slots are filled: a multi-member slot gives one per member
+     * @nullable
+     */
+  fills: SystemEventRuleFillBody[] | null;
+  rule: string;
   system: string;
 };
 
@@ -10209,6 +10368,44 @@ export type SystemEventBody = {
   value_origin?: ValueOriginBody;
 };
 
+export type SystemEventRuleSpecBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** When a firing rule clears; empty clears on the negation of fire */
+  clear_criteria?: string;
+  /** The event type the rule writes when it clears, by name (rule-cleared is the generic one); empty writes none */
+  clear_event_type?: string;
+  /**
+     * How long clear must hold before the rule clears; 0 on create
+     * @minimum 0
+     */
+  clear_sustain_seconds?: number;
+  /** What the rule says about a room, in a sentence */
+  description?: string;
+  /** Whether the rule evaluates where it is bound; true on create. Disabling it ends what it holds */
+  enabled?: boolean;
+  /**
+     * The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422
+     * @nullable
+     */
+  explains?: string[] | null;
+  /** When the rule fires (required on create): an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column */
+  fire_criteria?: string;
+  /** The event type the rule writes when it fires, by name (required on create; rule-fired is the generic one) */
+  fire_event_type?: string;
+  /**
+     * How long fire must hold before the rule fires; 0 on create
+     * @minimum 0
+     */
+  fire_sustain_seconds?: number;
+  /** The rule's label */
+  label?: string;
+  /** The message its events and alarm carry */
+  message?: string;
+  /** The severity level the system's alarm opens at, by name; absent or empty, the rule writes its events alone */
+  severity?: string;
+};
+
 export type SystemEventsOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -10919,40 +11116,41 @@ export type UpdateStandardInputBody = {
   parent_standard_id?: string;
 };
 
-export type UpdateStandardRuleInputBody = {
+export type UpdateSystemEventRuleBindingInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** When a firing rule clears; empty clears on the negation of fire */
-  clear_criteria?: string;
   /**
-     * How long clear must hold before the alarm clears; 0 on create
-     * @minimum 0
-     */
-  clear_sustain_seconds?: number;
-  /** What the rule says about a room, in a sentence */
-  description?: string;
-  /** Whether the rule evaluates; true on create. Disabling it clears its open alarms */
-  enabled?: boolean;
-  /**
-     * The rules of this standard (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another rule of the standard is a 422
+     * The clear criteria here; null inherits again
      * @nullable
      */
-  explains?: string[] | null;
-  /** When the rule fires (required on create): an expression over the standard's slots. A slot or key the standard and the catalog do not hold is refused, naming the line and column */
-  fire_criteria?: string;
+  clear_criteria?: string | null;
   /**
-     * How long fire must hold before the alarm raises; 0 on create
+     * The clear sustain here, in seconds; null inherits again
      * @minimum 0
+     * @nullable
      */
-  fire_sustain_seconds?: number;
-  /** The rule's label */
-  label?: string;
-  /** The alarm's message */
-  message?: string;
-  /** A new name for the rule */
-  name?: string;
-  /** The severity level the alarm is raised at, by name (required on create) */
-  severity?: string;
+  clear_sustain_seconds?: number | null;
+  /**
+     * Whether the rule evaluates here; null inherits again
+     * @nullable
+     */
+  enabled?: boolean | null;
+  /**
+     * The fire criteria here; null inherits again
+     * @nullable
+     */
+  fire_criteria?: string | null;
+  /**
+     * The fire sustain here, in seconds; null inherits again
+     * @minimum 0
+     * @nullable
+     */
+  fire_sustain_seconds?: number | null;
+  /**
+     * The severity level the system's alarm opens at here, by name; null inherits again
+     * @nullable
+     */
+  severity?: string | null;
 };
 
 export type UpdateSystemInputBody = {
@@ -25398,291 +25596,6 @@ export const setStandardProperty = async (namespace: string,
 
 
 
-export type listStandardRulesResponse200 = {
-  data: ListStandardRulesOutputBody
-  status: 200
-}
-
-export type listStandardRulesResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 200>
-}
-
-export type listStandardRulesResponseSuccess = (listStandardRulesResponse200) & {
-  headers: Headers;
-};
-export type listStandardRulesResponseError = (listStandardRulesResponseDefault) & {
-  headers: Headers;
-};
-
-export type listStandardRulesResponse = (listStandardRulesResponseSuccess | listStandardRulesResponseError)
-
-export const getListStandardRulesUrl = (namespace: string,
-    id: string,) => {
-
-
-
-
-  return `/standards/${namespace}/${id}/rules`
-}
-
-/**
- * The rules this standard declares over its slots, by name, each with the keys it reads on each slot. A rule evaluates every conforming system's slots together and raises its alarm on the system. An unknown standard is a 404. Gated by standard:read.
- * @summary List a standard's rules
- */
-export const listStandardRules = async (namespace: string,
-    id: string, options?: Parameters<typeof ogFetch>[1]): Promise<listStandardRulesResponse> => {
-
-  return ogFetch<listStandardRulesResponse>(getListStandardRulesUrl(namespace,id),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-);}
-
-
-
-export type createStandardRuleResponse201 = {
-  data: StandardRuleBody
-  status: 201
-}
-
-export type createStandardRuleResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 201>
-}
-
-export type createStandardRuleResponseSuccess = (createStandardRuleResponse201) & {
-  headers: Headers;
-};
-export type createStandardRuleResponseError = (createStandardRuleResponseDefault) & {
-  headers: Headers;
-};
-
-export type createStandardRuleResponse = (createStandardRuleResponseSuccess | createStandardRuleResponseError)
-
-export const getCreateStandardRuleUrl = (namespace: string,
-    id: string,) => {
-
-
-
-
-  return `/standards/${namespace}/${id}/rules`
-}
-
-/**
- * Declares a evaluation over the standard's slots together, compiled at save against an environment generated from the standard: slot.<name>["<key>"] reads a member's current value of a property by its exact name, slot.<name>["<key>"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A slot the standard does not declare, a key the catalog does not hold, or an expression that does not compile is a 422 naming the field, line and column. Every conforming system is evaluated at once, and the alarm it raises is the system's. Gated by standard:update.
- * @summary Declare a rule on a standard
- */
-export const createStandardRule = async (namespace: string,
-    id: string,
-    createStandardRuleInputBody: NonReadonly<CreateStandardRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createStandardRuleResponse> => {
-
-  return ogFetch<createStandardRuleResponse>(getCreateStandardRuleUrl(namespace,id),
-  {
-    ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createStandardRuleInputBody)
-  }
-);}
-
-
-
-export type deleteStandardRuleResponse204 = {
-  data: void
-  status: 204
-}
-
-export type deleteStandardRuleResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 204>
-}
-
-export type deleteStandardRuleResponseSuccess = (deleteStandardRuleResponse204) & {
-  headers: Headers;
-};
-export type deleteStandardRuleResponseError = (deleteStandardRuleResponseDefault) & {
-  headers: Headers;
-};
-
-export type deleteStandardRuleResponse = (deleteStandardRuleResponseSuccess | deleteStandardRuleResponseError)
-
-export const getDeleteStandardRuleUrl = (namespace: string,
-    id: string,
-    rule: string,) => {
-
-
-
-
-  return `/standards/${namespace}/${id}/rules/${rule}`
-}
-
-/**
- * Removes the rule, clearing the alarms it raised first (reason: rule). Gated by standard:update, as authoring is. Hard delete: the row is removed.
- * @summary Withdraw a standard rule
- */
-export const deleteStandardRule = async (namespace: string,
-    id: string,
-    rule: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteStandardRuleResponse> => {
-
-  return ogFetch<deleteStandardRuleResponse>(getDeleteStandardRuleUrl(namespace,id,rule),
-  {
-    ...options,
-    method: 'DELETE'
-
-
-  }
-);}
-
-
-
-export type getStandardRuleResponse200 = {
-  data: StandardRuleBody
-  status: 200
-}
-
-export type getStandardRuleResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 200>
-}
-
-export type getStandardRuleResponseSuccess = (getStandardRuleResponse200) & {
-  headers: Headers;
-};
-export type getStandardRuleResponseError = (getStandardRuleResponseDefault) & {
-  headers: Headers;
-};
-
-export type getStandardRuleResponse = (getStandardRuleResponseSuccess | getStandardRuleResponseError)
-
-export const getGetStandardRuleUrl = (namespace: string,
-    id: string,
-    rule: string,) => {
-
-
-
-
-  return `/standards/${namespace}/${id}/rules/${rule}`
-}
-
-/**
- * One rule of a standard, by name. Gated by standard:read.
- * @summary Read a standard rule
- */
-export const getStandardRule = async (namespace: string,
-    id: string,
-    rule: string, options?: Parameters<typeof ogFetch>[1]): Promise<getStandardRuleResponse> => {
-
-  return ogFetch<getStandardRuleResponse>(getGetStandardRuleUrl(namespace,id,rule),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-);}
-
-
-
-export type updateStandardRuleResponse200 = {
-  data: StandardRuleBody
-  status: 200
-}
-
-export type updateStandardRuleResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 200>
-}
-
-export type updateStandardRuleResponseSuccess = (updateStandardRuleResponse200) & {
-  headers: Headers;
-};
-export type updateStandardRuleResponseError = (updateStandardRuleResponseDefault) & {
-  headers: Headers;
-};
-
-export type updateStandardRuleResponse = (updateStandardRuleResponseSuccess | updateStandardRuleResponseError)
-
-export const getUpdateStandardRuleUrl = (namespace: string,
-    id: string,
-    rule: string,) => {
-
-
-
-
-  return `/standards/${namespace}/${id}/rules/${rule}`
-}
-
-/**
- * Changes the fields the body carries. A changed criteria, severity or sustain closes the alarms the rule raised before (reason: rule) and evaluates every conforming system again; disabling it closes them too. Refused as create is, naming the field, line and column. Gated by standard:update.
- * @summary Revise a standard rule
- */
-export const updateStandardRule = async (namespace: string,
-    id: string,
-    rule: string,
-    updateStandardRuleInputBody: NonReadonly<UpdateStandardRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<updateStandardRuleResponse> => {
-
-  return ogFetch<updateStandardRuleResponse>(getUpdateStandardRuleUrl(namespace,id,rule),
-  {
-    ...options,
-    method: 'PATCH',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(updateStandardRuleInputBody)
-  }
-);}
-
-
-
-export type previewStandardRulesResponse200 = {
-  data: PreviewStandardRulesOutputBody
-  status: 200
-}
-
-export type previewStandardRulesResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 200>
-}
-
-export type previewStandardRulesResponseSuccess = (previewStandardRulesResponse200) & {
-  headers: Headers;
-};
-export type previewStandardRulesResponseError = (previewStandardRulesResponseDefault) & {
-  headers: Headers;
-};
-
-export type previewStandardRulesResponse = (previewStandardRulesResponseSuccess | previewStandardRulesResponseError)
-
-export const getPreviewStandardRulesUrl = (namespace: string,
-    id: string,) => {
-
-
-
-
-  return `/standards/${namespace}/${id}/rules:preview`
-}
-
-/**
- * Evaluates the standard's rules (one by name, or an unsaved draft) against a conforming system as it reads now, writing nothing: for each binding (one per member of a multi-member slot), what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. The system must be in the caller's system:read (else a 404) and conform to the standard (else a 422); a member outside component:read is not named, nor anything it reports, and a binding holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. A draft that does not compile is a 422 naming the field, line and column. Gated by standard:read.
- * @summary Preview a standard's rules against a system
- */
-export const previewStandardRules = async (namespace: string,
-    id: string,
-    previewStandardRulesInputBody: NonReadonly<PreviewStandardRulesInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<previewStandardRulesResponse> => {
-
-  return ogFetch<previewStandardRulesResponse>(getPreviewStandardRulesUrl(namespace,id),
-  {
-    ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(previewStandardRulesInputBody)
-  }
-);}
-
-
-
 export type listStandardSlotsResponse200 = {
   data: ListStandardSlotsOutputBody
   status: 200
@@ -25826,6 +25739,52 @@ export const setStandardSlot = async (namespace: string,
 
 
 
+export type listStandardSystemEventRulesResponse200 = {
+  data: ListEffectiveSystemEventRulesOutputBody
+  status: 200
+}
+
+export type listStandardSystemEventRulesResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listStandardSystemEventRulesResponseSuccess = (listStandardSystemEventRulesResponse200) & {
+  headers: Headers;
+};
+export type listStandardSystemEventRulesResponseError = (listStandardSystemEventRulesResponseDefault) & {
+  headers: Headers;
+};
+
+export type listStandardSystemEventRulesResponse = (listStandardSystemEventRulesResponseSuccess | listStandardSystemEventRulesResponseError)
+
+export const getListStandardSystemEventRulesUrl = (namespace: string,
+    id: string,) => {
+
+
+
+
+  return `/standards/${namespace}/${id}/system-event-rules`
+}
+
+/**
+ * Lists every rule bound to the standard as its standard binding makes it, compiled against the standard: each overridable field's value, whether it is inherited from the rule or overridden by the binding, and why the criteria do not compile there when they do not. Gated by standard:read.
+ * @summary List the system event rules bound to a standard
+ */
+export const listStandardSystemEventRules = async (namespace: string,
+    id: string, options?: Parameters<typeof ogFetch>[1]): Promise<listStandardSystemEventRulesResponse> => {
+
+  return ogFetch<listStandardSystemEventRulesResponse>(getListStandardSystemEventRulesUrl(namespace,id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
 export type renameStandardResponse200 = {
   data: StandardBody
   status: 200
@@ -25912,6 +25871,470 @@ export const createStandardFromTemplate = async (createStandardFromTemplateInput
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(createStandardFromTemplateInputBody)
+  }
+);}
+
+
+
+export type listSystemEventRuleResponse200 = {
+  data: ListSystemEventRulesOutputBody
+  status: 200
+}
+
+export type listSystemEventRuleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listSystemEventRuleResponseSuccess = (listSystemEventRuleResponse200) & {
+  headers: Headers;
+};
+export type listSystemEventRuleResponseError = (listSystemEventRuleResponseDefault) & {
+  headers: Headers;
+};
+
+export type listSystemEventRuleResponse = (listSystemEventRuleResponseSuccess | listSystemEventRuleResponseError)
+
+export const getListSystemEventRuleUrl = () => {
+
+
+
+
+  return `/system-event-rules`
+}
+
+/**
+ * Lists the system event rules, the catalog of evaluations over a standard's slots together, by name. A rule applies where it is bound (GET /system-event-rules/{namespace}/{name}/bindings). Rules read like a catalog: every rule is listed whatever the caller's scope. Gated by rule:read.
+ * @summary List system event rules
+ */
+export const listSystemEventRule = async ( options?: Parameters<typeof ogFetch>[1]): Promise<listSystemEventRuleResponse> => {
+
+  return ogFetch<listSystemEventRuleResponse>(getListSystemEventRuleUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type createSystemEventRuleResponse201 = {
+  data: SystemEventRuleBody
+  status: 201
+}
+
+export type createSystemEventRuleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type createSystemEventRuleResponseSuccess = (createSystemEventRuleResponse201) & {
+  headers: Headers;
+};
+export type createSystemEventRuleResponseError = (createSystemEventRuleResponseDefault) & {
+  headers: Headers;
+};
+
+export type createSystemEventRuleResponse = (createSystemEventRuleResponseSuccess | createSystemEventRuleResponseError)
+
+export const getCreateSystemEventRuleUrl = () => {
+
+
+
+
+  return `/system-event-rules`
+}
+
+/**
+ * Authors an evaluation over a standard's slots together, compiled at save against the slots it names and the catalog: slot.<name>["<key>"] reads a member's current value of a property or metric by its exact name, slot.<name>["<key>"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A key the catalog does not hold, or an expression that does not compile, is a 422 naming the field, line and column. It names the event type it writes on the system when it fires (required) and, optionally, when it clears; with a severity it also opens the system's alarm while it is fired, and without one it writes its events alone. A new rule is bound nowhere: bind it to a standard or a system (POST /system-event-rules/{namespace}/{name}/bindings) for it to evaluate. A name already taken is a 409. Audited. Gated by rule:create, with an all-scope grant.
+ * @summary Create a system event rule
+ */
+export const createSystemEventRule = async (createSystemEventRuleInputBody: NonReadonly<CreateSystemEventRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createSystemEventRuleResponse> => {
+
+  return ogFetch<createSystemEventRuleResponse>(getCreateSystemEventRuleUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createSystemEventRuleInputBody)
+  }
+);}
+
+
+
+export type deleteSystemEventRuleResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteSystemEventRuleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type deleteSystemEventRuleResponseSuccess = (deleteSystemEventRuleResponse204) & {
+  headers: Headers;
+};
+export type deleteSystemEventRuleResponseError = (deleteSystemEventRuleResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteSystemEventRuleResponse = (deleteSystemEventRuleResponseSuccess | deleteSystemEventRuleResponseError)
+
+export const getDeleteSystemEventRuleUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/system-event-rules/${namespace}/${name}`
+}
+
+/**
+ * Removes an operator's rule and its bindings, ending what it holds first (its firings and its open alarms, reason rule). An official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed.
+ * @summary Delete a system event rule
+ */
+export const deleteSystemEventRule = async (namespace: string,
+    name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteSystemEventRuleResponse> => {
+
+  return ogFetch<deleteSystemEventRuleResponse>(getDeleteSystemEventRuleUrl(namespace,name),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type getSystemEventRuleResponse200 = {
+  data: SystemEventRuleBody
+  status: 200
+}
+
+export type getSystemEventRuleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getSystemEventRuleResponseSuccess = (getSystemEventRuleResponse200) & {
+  headers: Headers;
+};
+export type getSystemEventRuleResponseError = (getSystemEventRuleResponseDefault) & {
+  headers: Headers;
+};
+
+export type getSystemEventRuleResponse = (getSystemEventRuleResponseSuccess | getSystemEventRuleResponseError)
+
+export const getGetSystemEventRuleUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/system-event-rules/${namespace}/${name}`
+}
+
+/**
+ * Returns one system event rule by name, with the slots and keys it reads. Gated by rule:read.
+ * @summary Get a system event rule
+ */
+export const getSystemEventRule = async (namespace: string,
+    name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getSystemEventRuleResponse> => {
+
+  return ogFetch<getSystemEventRuleResponse>(getGetSystemEventRuleUrl(namespace,name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type updateSystemEventRuleResponse200 = {
+  data: SystemEventRuleBody
+  status: 200
+}
+
+export type updateSystemEventRuleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type updateSystemEventRuleResponseSuccess = (updateSystemEventRuleResponse200) & {
+  headers: Headers;
+};
+export type updateSystemEventRuleResponseError = (updateSystemEventRuleResponseDefault) & {
+  headers: Headers;
+};
+
+export type updateSystemEventRuleResponse = (updateSystemEventRuleResponseSuccess | updateSystemEventRuleResponseError)
+
+export const getUpdateSystemEventRuleUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/system-event-rules/${namespace}/${name}`
+}
+
+/**
+ * Changes the fields the body carries. A changed criteria is held to every binding of the rule: a standard it is bound to (or a bound system's standard) that does not declare a slot the criteria read, or a binding whose overriding criteria no longer compile beside it, refuses the edit with a 422 naming the binding. A changed criteria, severity or sustain ends what the rule holds (its firings, each with its clear event, and its open alarms, reason rule) and evaluates every system it reaches again; disabling it ends them too. An official rule is read-only (409). Audited. Gated by rule:update, with an all-scope grant.
+ * @summary Update a system event rule
+ */
+export const updateSystemEventRule = async (namespace: string,
+    name: string,
+    systemEventRuleSpecBody: NonReadonly<SystemEventRuleSpecBody>, options?: Parameters<typeof ogFetch>[1]): Promise<updateSystemEventRuleResponse> => {
+
+  return ogFetch<updateSystemEventRuleResponse>(getUpdateSystemEventRuleUrl(namespace,name),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(systemEventRuleSpecBody)
+  }
+);}
+
+
+
+export type listSystemEventRuleBindingResponse200 = {
+  data: ListSystemEventRuleBindingsOutputBody
+  status: 200
+}
+
+export type listSystemEventRuleBindingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listSystemEventRuleBindingResponseSuccess = (listSystemEventRuleBindingResponse200) & {
+  headers: Headers;
+};
+export type listSystemEventRuleBindingResponseError = (listSystemEventRuleBindingResponseDefault) & {
+  headers: Headers;
+};
+
+export type listSystemEventRuleBindingResponse = (listSystemEventRuleBindingResponseSuccess | listSystemEventRuleBindingResponseError)
+
+export const getListSystemEventRuleBindingUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/system-event-rules/${namespace}/${name}/bindings`
+}
+
+/**
+ * Lists where a rule is bound: its standard bindings (every system built to the standard) and its system bindings on systems the caller may read, each with its overrides. Gated by rule:read.
+ * @summary List a system event rule's bindings
+ */
+export const listSystemEventRuleBinding = async (namespace: string,
+    name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listSystemEventRuleBindingResponse> => {
+
+  return ogFetch<listSystemEventRuleBindingResponse>(getListSystemEventRuleBindingUrl(namespace,name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type createSystemEventRuleBindingResponse201 = {
+  data: SystemEventRuleBindingBody
+  status: 201
+}
+
+export type createSystemEventRuleBindingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type createSystemEventRuleBindingResponseSuccess = (createSystemEventRuleBindingResponse201) & {
+  headers: Headers;
+};
+export type createSystemEventRuleBindingResponseError = (createSystemEventRuleBindingResponseDefault) & {
+  headers: Headers;
+};
+
+export type createSystemEventRuleBindingResponse = (createSystemEventRuleBindingResponseSuccess | createSystemEventRuleBindingResponseError)
+
+export const getCreateSystemEventRuleBindingUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/system-event-rules/${namespace}/${name}/bindings`
+}
+
+/**
+ * Binds a rule to exactly one point: a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own standard) must declare every slot the criteria in force there read, else a 422 naming the slot. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next sweep, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes an all-scope grant, since it reaches systems past any one scope.
+ * @summary Bind a system event rule
+ */
+export const createSystemEventRuleBinding = async (namespace: string,
+    name: string,
+    createSystemEventRuleBindingInputBody: NonReadonly<CreateSystemEventRuleBindingInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createSystemEventRuleBindingResponse> => {
+
+  return ogFetch<createSystemEventRuleBindingResponse>(getCreateSystemEventRuleBindingUrl(namespace,name),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createSystemEventRuleBindingInputBody)
+  }
+);}
+
+
+
+export type deleteSystemEventRuleBindingResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteSystemEventRuleBindingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type deleteSystemEventRuleBindingResponseSuccess = (deleteSystemEventRuleBindingResponse204) & {
+  headers: Headers;
+};
+export type deleteSystemEventRuleBindingResponseError = (deleteSystemEventRuleBindingResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteSystemEventRuleBindingResponse = (deleteSystemEventRuleBindingResponseSuccess | deleteSystemEventRuleBindingResponseError)
+
+export const getDeleteSystemEventRuleBindingUrl = (namespace: string,
+    name: string,
+    binding: string,) => {
+
+
+
+
+  return `/system-event-rules/${namespace}/${name}/bindings/${binding}`
+}
+
+/**
+ * Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event, each alarm with reason rule); a system still reached through its other level is evaluated again under it. Audited. Gated by rule:read plus the binding point's write permission: standard:update with an all-scope grant, or system:update scoped to the system. Hard delete: the row is removed.
+ * @summary Unbind a system event rule
+ */
+export const deleteSystemEventRuleBinding = async (namespace: string,
+    name: string,
+    binding: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteSystemEventRuleBindingResponse> => {
+
+  return ogFetch<deleteSystemEventRuleBindingResponse>(getDeleteSystemEventRuleBindingUrl(namespace,name,binding),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type updateSystemEventRuleBindingResponse200 = {
+  data: SystemEventRuleBindingBody
+  status: 200
+}
+
+export type updateSystemEventRuleBindingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type updateSystemEventRuleBindingResponseSuccess = (updateSystemEventRuleBindingResponse200) & {
+  headers: Headers;
+};
+export type updateSystemEventRuleBindingResponseError = (updateSystemEventRuleBindingResponseDefault) & {
+  headers: Headers;
+};
+
+export type updateSystemEventRuleBindingResponse = (updateSystemEventRuleBindingResponseSuccess | updateSystemEventRuleBindingResponseError)
+
+export const getUpdateSystemEventRuleBindingUrl = (namespace: string,
+    name: string,
+    binding: string,) => {
+
+
+
+
+  return `/system-event-rules/${namespace}/${name}/bindings/${binding}`
+}
+
+/**
+ * Patches a binding's overrides: an absent field is unchanged, null inherits the rule's value again, and a value overrides it. Overriding criteria are held to the binding's standard, as at bind (a 422 names the slot, or the criteria, line and column). Where the rule's evaluation moved on a system the binding reaches (it stopped evaluating, or its criteria, severity or sustains changed), what it held there ends (each firing with its clear event, each alarm with reason rule), and every system it reaches is evaluated again. An official rule's binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with an all-scope grant, or system:update scoped to the system.
+ * @summary Override a system event rule where it is bound
+ */
+export const updateSystemEventRuleBinding = async (namespace: string,
+    name: string,
+    binding: string,
+    updateSystemEventRuleBindingInputBody: NonReadonly<UpdateSystemEventRuleBindingInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<updateSystemEventRuleBindingResponse> => {
+
+  return ogFetch<updateSystemEventRuleBindingResponse>(getUpdateSystemEventRuleBindingUrl(namespace,name,binding),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(updateSystemEventRuleBindingInputBody)
+  }
+);}
+
+
+
+export type previewSystemEventRuleResponse200 = {
+  data: PreviewSystemEventRuleOutputBody
+  status: 200
+}
+
+export type previewSystemEventRuleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type previewSystemEventRuleResponseSuccess = (previewSystemEventRuleResponse200) & {
+  headers: Headers;
+};
+export type previewSystemEventRuleResponseError = (previewSystemEventRuleResponseDefault) & {
+  headers: Headers;
+};
+
+export type previewSystemEventRuleResponse = (previewSystemEventRuleResponseSuccess | previewSystemEventRuleResponseError)
+
+export const getPreviewSystemEventRuleUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/system-event-rules/${namespace}/${name}:preview`
+}
+
+/**
+ * Evaluates the rule against a system as it reads now, writing nothing: the rule as the bindings reaching the system make it (its own fields when none does), or unsaved draft criteria in its place, compiled against the system's standard. For each fill (one per member of a multi-member slot) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. The system must be in the caller's system:read (else a 404) and built to a standard (else a 422); a member outside component:read is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. A draft that does not compile is a 422 naming the field, line and column. Gated by rule:read.
+ * @summary Preview a system event rule against a system
+ */
+export const previewSystemEventRule = async (namespace: string,
+    name: string,
+    previewSystemEventRuleInputBody: NonReadonly<PreviewSystemEventRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<previewSystemEventRuleResponse> => {
+
+  return ogFetch<previewSystemEventRuleResponse>(getPreviewSystemEventRuleUrl(namespace,name),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(previewSystemEventRuleInputBody)
   }
 );}
 
@@ -27526,6 +27949,50 @@ export const swapSlotPositions = async (name: string,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(swapSlotPositionsInputBody)
+  }
+);}
+
+
+
+export type listSystemSystemEventRulesResponse200 = {
+  data: ListEffectiveSystemEventRulesOutputBody
+  status: 200
+}
+
+export type listSystemSystemEventRulesResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listSystemSystemEventRulesResponseSuccess = (listSystemSystemEventRulesResponse200) & {
+  headers: Headers;
+};
+export type listSystemSystemEventRulesResponseError = (listSystemSystemEventRulesResponseDefault) & {
+  headers: Headers;
+};
+
+export type listSystemSystemEventRulesResponse = (listSystemSystemEventRulesResponseSuccess | listSystemSystemEventRulesResponseError)
+
+export const getListSystemSystemEventRulesUrl = (name: string,) => {
+
+
+
+
+  return `/systems/${name}/system-event-rules`
+}
+
+/**
+ * Lists every rule bound to the system (through its own binding or its standard's) as those bindings make it, compiled against its standard: each overridable field's value, and whether it is inherited from the rule or overridden by a binding, and which. The system is read within the caller's system read scope (out of scope is a 404). Gated by system:read.
+ * @summary List the system event rules bound to a system
+ */
+export const listSystemSystemEventRules = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listSystemSystemEventRulesResponse> => {
+
+  return ogFetch<listSystemSystemEventRulesResponse>(getListSystemSystemEventRulesUrl(name),
+  {
+    ...options,
+    method: 'GET'
+
+
   }
 );}
 

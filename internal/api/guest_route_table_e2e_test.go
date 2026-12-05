@@ -44,9 +44,9 @@ var readPosts = map[string]bool{
 	"POST /expressions:validate":                          true,
 	"POST /drivers:validate":                              true,
 	"POST /notification-types/{namespace}/{name}:preview": true,
-	// A standard's rules evaluated against a system as it reads now
-	// (PreviewStandardRules reads through the pool and writes nothing).
-	"POST /standards/{namespace}/{id}/rules:preview": true,
+	// A system event rule evaluated against a system as it reads now
+	// (PreviewSystemEventRule reads through the pool and writes nothing).
+	"POST /system-event-rules/{namespace}/{name}:preview": true,
 }
 
 // guestReads is the test's own statement of which requests read: a GET or a

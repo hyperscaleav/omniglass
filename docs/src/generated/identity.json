@@ -539,19 +539,25 @@
     {
       "table": "system_event_rule_due",
       "shape": "id only",
-      "reason": "a system whose standard rules a write moved (#3207); the sweep's work list, never named",
+      "reason": "a system whose system event rules a write moved (#3207); the sweep's work list, never named",
+      "labelled": false
+    },
+    {
+      "table": "system_event_rule_firing",
+      "shape": "id only",
+      "reason": "one place a system event rule is firing, keyed by rule, system and fill (#3253); nothing addresses it by name",
       "labelled": false
     },
     {
       "table": "system_event_rule_read",
       "shape": "id only",
-      "reason": "a key a standard rule reads on a slot (#3207), derived from its criteria at save; the dispatch index, never named",
+      "reason": "a key a system event rule or an overriding binding reads on a slot (#3207, #3253), derived from criteria at save; the dispatch index, never named",
       "labelled": false
     },
     {
       "table": "system_event_rule_state",
       "shape": "id only",
-      "reason": "a standard rule's pending streak, keyed by rule, system and binding; nothing addresses it by name",
+      "reason": "a system event rule's pending streak, keyed by rule, system and fill; nothing addresses it by name",
       "labelled": false
     },
     {

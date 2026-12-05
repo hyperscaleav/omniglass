@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -14,13 +15,15 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
 
-// Evaluating a standard rule (#3207, ADR-3200). A write that could move a
-// system's standard rules marks the system due (system_event_rule_due, one row
-// per system): a member's sample of a key a rule reads, found through the
-// dispatch index from (component, key) to the systems whose rules read it,
-// and a membership or declaration change. The rule sweep, on its tick, evaluates
+// Evaluating a system event rule (#3207, #3253, ADR-3200). A write that
+// could move a system's rules marks the system due (system_event_rule_due,
+// one row per system): a member's sample of a key a rule reads, found through
+// the dispatch index from (component, key) to the systems a binding of a
+// rule reading it reaches, a membership or declaration change, and a rule or
+// binding write. The rule sweep, on its tick, evaluates
 // each due system once in a transaction of its own, however many samples
 // marked it, and evaluates again a system whose streak's sustain has run. A
 // component in no conforming system, or a key no rule reads, marks nothing,
@@ -35,15 +38,19 @@ func StandardRuleMarkCount() int64 { return standardRuleMarks.Load() }
 // StandardRuleEvaluationCount is how many system evaluations the sweep has made.
 func StandardRuleEvaluationCount() int64 { return standardRuleEvaluations.Load() }
 
-// markStandardRulesDue marks systems that conform to a standard with rules
-// due to have them evaluated.
+// markStandardRulesDue marks the systems given due to have their rules
+// evaluated: those a binding reaches, and those a rule holds anything on
+// (a system that left the standard its rule's binding reached is evaluated
+// to release it).
 func (p *PG) markStandardRulesDue(ctx context.Context, q txQuerier, systemIDs ...string) error {
 	if len(systemIDs) == 0 {
 		return nil
 	}
 	tag, err := q.Exec(ctx, `insert into system_event_rule_due (system_id)
-		select s.id from system s where s.id = any($1::uuid[]) and s.standard_id is not null
-		  and exists (select 1 from system_event_rule r where r.standard_id = s.standard_id)
+		select s.id from system s where s.id = any($1::uuid[])
+		  and (exists (select 1 from system_event_rule_binding b where b.system_id = s.id or b.standard_id = s.standard_id)
+		    or exists (select 1 from system_event_rule_firing f where f.system_id = s.id)
+		    or exists (select 1 from alarm a where a.system_id = s.id and a.cleared_at is null and a.system_event_rule_id is not null))
 		on conflict (system_id) do nothing`, systemIDs)
 	if err != nil {
 		return fmt.Errorf("storage: mark standard rules due: %w", err)
@@ -88,7 +95,9 @@ func (p *PG) noteSampledDue(ctx context.Context, q txQuerier, componentIDs, keys
 		join system_slot_assignment a on a.component_id = t.component_id
 		join system s on s.id = a.system_id
 		join system_slot sl on sl.id = a.slot_id and sl.owner_kind = 'standard' and sl.standard_id = s.standard_id
-		join system_event_rule_read rr on rr.standard_id = s.standard_id and rr.slot_name = sl.name and rr.key = t.key`, comps, ks)
+		join system_event_rule_read rr on rr.slot_name = sl.name and rr.key = t.key
+		join system_event_rule_binding b on b.rule_id = rr.rule_id and (b.system_id = s.id or b.standard_id = s.standard_id)
+			and (rr.binding_id is null or rr.binding_id = b.id)`, comps, ks)
 	if err != nil {
 		return fmt.Errorf("storage: standard rule dispatch: %w", err)
 	}
@@ -231,7 +240,7 @@ func (p *PG) clearReplacedTx(ctx context.Context, tx pgx.Tx, actorID, systemID, 
 	if err := lockAdvisory(ctx, tx, standardRulesSystemLockKey(systemID)); err != nil {
 		return err
 	}
-	if err := lockSystemStandardsShared(ctx, tx, systemID); err != nil {
+	if err := lockSystemRulesShared(ctx, tx, systemID); err != nil {
 		return err
 	}
 	rows, err := tx.Query(ctx, `select distinct a.id::text from alarm a join alarm_slot s on s.alarm_id = a.id
@@ -263,7 +272,9 @@ func (p *PG) SweepStandardRules(ctx context.Context, now time.Time) error {
 	}
 	if len(gained) > 0 {
 		if _, err := p.pool.Exec(ctx, `insert into system_event_rule_due (system_id)
-			select distinct s.id from system_event_rule_read rr join system s on s.standard_id = rr.standard_id
+			select distinct s.id from system_event_rule_read rr
+			join system_event_rule_binding b on b.rule_id = rr.rule_id and (rr.binding_id is null or rr.binding_id = b.id)
+			join system s on s.id = b.system_id or s.standard_id = b.standard_id
 			where rr.key = any($1::text[]) on conflict (system_id) do nothing`, gained); err != nil {
 			return fmt.Errorf("storage: mark systems for gained keys: %w", err)
 		}
@@ -282,7 +293,12 @@ func (p *PG) SweepStandardRules(ctx context.Context, now time.Time) error {
 		select system_id::text from system_event_rule_due
 		union
 		select distinct st.system_id::text from system_event_rule_state st join system_event_rule r on r.id = st.rule_id
-		where r.enabled and st.since + make_interval(secs => case when st.pending = 'fire' then r.fire_sustain_seconds else r.clear_sustain_seconds end) <= $1`, now)
+		join system s on s.id = st.system_id
+		left join system_event_rule_binding bs on bs.rule_id = r.id and bs.system_id = s.id
+		left join system_event_rule_binding bd on bd.rule_id = r.id and bd.standard_id = s.standard_id
+		where r.enabled and st.since + make_interval(secs => case when st.pending = 'fire'
+			then coalesce(bs.fire_sustain_seconds, bd.fire_sustain_seconds, r.fire_sustain_seconds)
+			else coalesce(bs.clear_sustain_seconds, bd.clear_sustain_seconds, r.clear_sustain_seconds) end) <= $1`, now)
 	if err != nil {
 		return fmt.Errorf("storage: standard rule sweep: %w", err)
 	}
@@ -313,11 +329,13 @@ func (p *PG) SweepStandardRules(ctx context.Context, now time.Time) error {
 	return nil
 }
 
-// standardEvaluators caches a rule's compiled evaluate by its id and version.
-var standardEvaluators sync.Map // rule id @ updated_at -> *rules.StandardEvaluator
+// standardEvaluators caches a rule's compiled evaluator by its version, the
+// versions of the bindings its criteria came from, and the standard it is
+// compiled against.
+var standardEvaluators sync.Map // rule id @ updated_at | criteria bindings | standard -> *rules.StandardEvaluator
 
 type evaluatedRule struct {
-	StandardRule
+	SystemEventRule
 	evaluate *rules.StandardEvaluator
 }
 
@@ -325,68 +343,89 @@ type evaluatedRule struct {
 // other and with an unassign clearing its member's alarms.
 func standardRulesSystemLockKey(systemID string) string { return "standard-rules:" + systemID }
 
-// standardRulesLockKey is a standard's evaluating lock: every evaluation of a
-// system built to it holds it shared, and a rule edit or delete holds it
-// exclusive before it locks the rule row or any alarm. A raise's foreign key
-// takes a share lock on its rule's row, so an edit holding that row while a
-// evaluation waits for it, and waiting itself for the evaluation's health lock,
-// is the other half of the deadlock this lock rules out.
-func standardRulesLockKey(standardID string) string { return "standard-rules-of:" + standardID }
+// systemRuleLockKey is a rule's evaluating lock (#3253): every evaluation of
+// a system the rule reaches, or holds anything on, holds it shared, and a
+// write that ends what the rule holds (a rule edit or delete, a binding
+// write) holds it exclusive before it locks the rule row or any alarm. A
+// raise's foreign key takes a share lock on its rule's row, so an edit
+// holding that row while an evaluation waits for it, and waiting itself for
+// the evaluation's health lock, is the other half of the deadlock this lock
+// rules out. It was a standard's lock while a rule belonged to one standard.
+func systemRuleLockKey(ruleID string) string { return "system-event-rule:" + ruleID }
 
-func lockStandardRulesShared(ctx context.Context, tx pgx.Tx, standardID string) error {
-	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock_shared(hashtextextended($1, 0))`, standardRulesLockKey(standardID)); err != nil {
-		return fmt.Errorf("storage: share the evaluating lock of standard %s: %w", standardID, err)
-	}
-	return nil
-}
-
-// lockSystemStandardsShared takes, shared and in id order, the evaluation
-// lock of every standard whose rules can have an alarm open on a system: its
-// current standard, and the standard of any open alarm's rule (an alarm left
-// by a standard the system no longer conforms to). A writer that clears a
-// system's standard-rule alarms takes it right after the system's lock, so it
-// serializes with a rule edit or delete (which holds one standard's lock
+// lockSystemRulesShared takes, shared and in id order, the evaluating lock
+// of every rule that can act on a system: each rule a binding reaching it
+// binds (its own, its standard's), and each rule holding a firing or an open
+// alarm on it (a rule whose binding no longer reaches it). A writer that
+// clears a system's rule alarms takes it right after the system's lock, so it
+// serializes with a rule or binding write (which holds one rule's lock
 // exclusive before any alarm row) instead of taking alarm rows and the health
-// lock in the edit's opposite order.
-func lockSystemStandardsShared(ctx context.Context, tx pgx.Tx, systemID string) error {
-	rows, err := tx.Query(ctx, `select standard_id::text from system where id = $1::uuid and standard_id is not null
+// lock in the write's opposite order.
+func lockSystemRulesShared(ctx context.Context, tx pgx.Tx, systemID string) error {
+	rows, err := tx.Query(ctx, `select b.rule_id::text from system_event_rule_binding b join system s on s.id = $1::uuid
+			where b.system_id = s.id or b.standard_id = s.standard_id
 		union
-		select r.standard_id::text from alarm a join system_event_rule r on r.id = a.system_event_rule_id
-		where a.system_id = $1::uuid and a.cleared_at is null
+		select rule_id::text from system_event_rule_firing where system_id = $1::uuid
+		union
+		select system_event_rule_id::text from alarm where system_id = $1::uuid and cleared_at is null and system_event_rule_id is not null
 		order by 1`, systemID)
 	if err != nil {
-		return fmt.Errorf("storage: standards of system %s: %w", systemID, err)
+		return fmt.Errorf("storage: rules of system %s: %w", systemID, err)
 	}
-	ids, err := scanNames(rows, "standards of a system")
+	ids, err := scanNames(rows, "rules of a system")
 	if err != nil {
 		return err
 	}
 	for _, id := range ids {
-		if err := lockStandardRulesShared(ctx, tx, id); err != nil {
-			return err
+		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock_shared(hashtextextended($1, 0))`, systemRuleLockKey(id)); err != nil {
+			return fmt.Errorf("storage: share the evaluating lock of rule %s: %w", id, err)
 		}
 	}
 	return nil
 }
 
-// standardRuleDedup is a binding's alarm identity: the rule and each read
-// slot's member.
+// systemRuleDedupPrefix is the start of a rule's alarm identities: the rule,
+// then each read slot's member (identity).
+func systemRuleDedupPrefix(ruleID string) string { return "standard-rule:" + ruleID + ":" }
+
+// standardRuleDedup is a fill's alarm identity: the rule and each read slot's
+// member.
 func standardRuleDedup(ruleID, identity string) string {
-	return "standard-rule:" + ruleID + ":" + identity
+	return systemRuleDedupPrefix(ruleID) + identity
 }
 
-// evaluateSystemRules evaluates one system's standard rules in a transaction of
-// its own: each enabled rule's bindings (one per member of a multi-member
-// slot), each binding's streak stepped by its decision, alarms raised and
-// cleared as streaks take effect. Open alarms whose binding is gone (a
-// member left its slot) clear as replaced; those whose rule no longer evaluates
-// the system (disabled, deleted, the system's standard changed) as rule.
-// Lock order: the system's evaluating lock, then its standard's evaluating lock
-// shared, then alarm rows and the health locks a raise or clear takes, in
-// whatever order the rules interleave them. Every other writer that clears a
-// standard rule's alarm therefore takes one of the evaluating locks before any
-// alarm row: a rule edit takes its standard's exclusive, an unassign the
-// system's (#3200 review, blocking finding 1).
+// evaluateSystemRules evaluates the rules bound to one system in a
+// transaction of its own: each rule a binding reaching it binds (its own, its
+// standard's), merged field by field into the rule as it applies there and
+// evaluated once however many levels bind it; each of the rule's fills (one
+// per member of a multi-member slot) has its streak stepped by its decision,
+// and a fill fires (its firing recorded, its fire event written owned by the
+// system, the system's alarm opened when the rule carries a severity) and
+// clears (its firing ended, its clear event written, its alarm resolved) as
+// streaks take effect. A firing whose fill is gone (a member left its slot)
+// ends as replaced; one whose rule no longer evaluates the system (disabled,
+// unbound, deleted, the system's standard changed) as rule.
+//
+// Lock order (#3253), outermost first, for every writer that touches what a
+// system event rule holds:
+//
+//  1. Rows a binding's reach turns on: a standard binding's write takes its
+//     standard's row FOR UPDATE; a system binding's write its system's row
+//     FOR NO KEY UPDATE, then its standard's FOR SHARE; a system's standard
+//     change its staffing lock, then its old and new standards' rows FOR
+//     SHARE, then its own row. So a binding write and a standard change on
+//     the same standard or system serialize, and each reads the bindings or
+//     the standard only after the other has committed.
+//  2. A system's evaluating lock (standardRulesSystemLockKey): an evaluation
+//     and an unassign clearing a member's alarms.
+//  3. Rules' evaluating locks (systemRuleLockKey): an evaluation and an
+//     unassign take every rule acting on the system shared, in id order; a
+//     rule edit or delete, or a binding write, its one rule's exclusive.
+//  4. Rule rows FOR UPDATE, then alarm rows and the health locks a raise or
+//     clear takes, in whatever order the rules interleave them.
+//
+// Nothing takes a lock of a level after one of a deeper level, so no two of
+// them wait on each other in a cycle (#3200 review, blocking finding 1).
 func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.Time) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
@@ -396,7 +435,7 @@ func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.
 	if err := lockAdvisory(ctx, tx, standardRulesSystemLockKey(systemID)); err != nil {
 		return err
 	}
-	if err := lockSystemStandardsShared(ctx, tx, systemID); err != nil {
+	if err := lockSystemRulesShared(ctx, tx, systemID); err != nil {
 		return err
 	}
 	if p.evaluationHook != nil {
@@ -420,28 +459,12 @@ func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.
 	}
 	var evaluated []evaluatedRule
 	if stdID != nil {
-		if evaluated, err = p.enabledEvaluators(ctx, tx, *stdID); err != nil {
+		if evaluated, err = p.boundEvaluators(ctx, tx, systemID, *stdID); err != nil {
 			return err
 		}
 	}
-	type openAlarm struct{ id, ruleID string }
-	opens := map[string]openAlarm{}
-	rows, err := tx.Query(ctx, `select id::text, coalesce(system_event_rule_id::text, ''), dedup_key from alarm
-		where system_id = $1::uuid and cleared_at is null and dedup_key like 'standard-rule:%'`, systemID)
+	held, err := heldOn(ctx, tx, systemID)
 	if err != nil {
-		return fmt.Errorf("storage: open standard rule alarms of %s: %w", systemID, err)
-	}
-	for rows.Next() {
-		var a openAlarm
-		var key string
-		if err := rows.Scan(&a.id, &a.ruleID, &key); err != nil {
-			rows.Close()
-			return err
-		}
-		opens[key] = a
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
 		return err
 	}
 	// A rule that explains others is evaluated first, so its alarm is open
@@ -460,9 +483,9 @@ func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.
 			if err != nil {
 				return err
 			}
-			for _, b := range bindingsOf(r.evaluate, slots, values) {
+			for _, b := range fillsOf(r.evaluate, slots, values) {
 				if len(b.members) < len(r.evaluate.SlotsRead()) {
-					continue // a read slot with no member: no binding, nothing to evaluate
+					continue // a read slot with no member: no fill, nothing to evaluate
 				}
 				identity := b.identity(r.evaluate.SlotsRead())
 				key := standardRuleDedup(r.ID, identity)
@@ -471,28 +494,31 @@ func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.
 				if b.missing == "" {
 					a, _, err := r.evaluate.Decide(b.values)
 					if err != nil {
-						slog.Warn("standard rule could not evaluate a binding", "facility", "rules", "rule", r.Name, "system", systemID, "error", err.Error())
+						slog.Warn("system event rule could not evaluate a fill", "facility", "rules", "rule", r.Name, "system", systemID, "error", err.Error())
 					} else {
 						action = a
 					}
 				}
-				if err := p.stepStandardRule(ctx, tx, sys, r, b, identity, opens[key].id, action, now); err != nil {
+				if err := p.stepStandardRule(ctx, tx, sys, r, b, identity, held[key], action, now); err != nil {
 					return err
 				}
 			}
 		}
 	}
-	for key, a := range opens {
-		switch {
-		case seen[key]:
-		case evaluating[a.ruleID]:
-			if _, err := p.clearSystemAlarmTx(ctx, tx, "", sys, a.id, ClearReasonReplaced, "its member left the slot"); err != nil {
-				return err
-			}
-		default:
-			if _, err := p.clearSystemAlarmTx(ctx, tx, "", sys, a.id, ClearReasonRule, "its rule no longer evaluates this system"); err != nil {
-				return err
-			}
+	for key, h := range held {
+		if seen[key] {
+			continue
+		}
+		reason, why := ClearReasonRule, "its rule no longer evaluates this system"
+		if evaluating[h.ruleID] {
+			reason, why = ClearReasonReplaced, "its member left the slot"
+		}
+		r, err := ruleForRelease(ctx, tx, h.ruleID)
+		if err != nil {
+			return err
+		}
+		if err := p.endSystemFiring(ctx, tx, "", r, sys, h.identity, h.alarmID, h.firing, nil, reason, why); err != nil {
+			return err
 		}
 	}
 	if err := p.correlateSystemAlarms(ctx, tx, sys); err != nil {
@@ -516,33 +542,80 @@ func keysOfSet(m map[string]bool) []string {
 	return out
 }
 
-// enabledEvaluators loads a standard's enabled rules with their evaluates, compiled
-// once per rule version; a rule that no longer compiles evaluates nothing.
-func (p *PG) enabledEvaluators(ctx context.Context, tx pgx.Tx, standardID string) ([]evaluatedRule, error) {
-	rows, err := tx.Query(ctx, `select `+standardRuleCols+` from system_event_rule r join standard s on s.id = r.standard_id
-		where r.standard_id = $1::uuid and r.enabled order by r.name`, standardID)
+// heldFill is what a rule holds on one fill of a system: its firing, its open
+// alarm, or both.
+type heldFill struct {
+	ruleID, identity, alarmID string
+	firing                    bool
+}
+
+// heldOn is what every rule holds on a system, by alarm identity: its
+// firings, and its open alarms (one raised before firings were recorded
+// holds alone).
+func heldOn(ctx context.Context, tx pgx.Tx, systemID string) (map[string]heldFill, error) {
+	rows, err := tx.Query(ctx, `
+		select f.rule_id::text, f.identity, coalesce(a.id::text, ''), true
+		from system_event_rule_firing f
+		left join alarm a on a.system_id = f.system_id and a.cleared_at is null
+			and a.dedup_key = 'standard-rule:' || f.rule_id::text || ':' || f.identity
+		where f.system_id = $1::uuid
+		union all
+		select a.system_event_rule_id::text, substr(a.dedup_key, length('standard-rule:' || a.system_event_rule_id::text || ':') + 1), a.id::text, false
+		from alarm a
+		where a.system_id = $1::uuid and a.cleared_at is null and a.system_event_rule_id is not null
+		  and a.dedup_key like 'standard-rule:%'
+		  and not exists (select 1 from system_event_rule_firing f where f.system_id = a.system_id and f.rule_id = a.system_event_rule_id
+			and 'standard-rule:' || f.rule_id::text || ':' || f.identity = a.dedup_key)`, systemID)
 	if err != nil {
-		return nil, fmt.Errorf("storage: enabled standard rules: %w", err)
+		return nil, fmt.Errorf("storage: what rules hold on %s: %w", systemID, err)
 	}
-	var rs []StandardRule
+	defer rows.Close()
+	out := map[string]heldFill{}
 	for rows.Next() {
-		r, err := scanStandardRule(rows)
-		if err != nil {
-			rows.Close()
+		var h heldFill
+		if err := rows.Scan(&h.ruleID, &h.identity, &h.alarmID, &h.firing); err != nil {
 			return nil, err
 		}
-		rs = append(rs, *r)
+		out[standardRuleDedup(h.ruleID, h.identity)] = h
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+	return out, rows.Err()
+}
+
+// ruleForRelease reads the rule a release ends: what its clear event needs.
+func ruleForRelease(ctx context.Context, q querier, ruleID string) (*SystemEventRule, error) {
+	r, err := scanSystemEventRule(q.QueryRow(ctx, `select `+systemEventRuleCols+` from system_event_rule r where r.id = $1::uuid`, ruleID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return &SystemEventRule{ID: ruleID}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("storage: read rule %s: %w", ruleID, err)
+	}
+	return r, nil
+}
+
+// boundEvaluators loads the rules bound to a system, each merged with the
+// bindings reaching it (boundOn decides whether it evaluates there) and
+// compiled against the system's standard once per rule, binding and standard
+// version; a rule that does not compile there evaluates nothing.
+func (p *PG) boundEvaluators(ctx context.Context, tx pgx.Tx, systemID, standardID string) ([]evaluatedRule, error) {
+	by, err := systemBindingsReaching(ctx, tx, systemID, "")
+	if err != nil {
+		return nil, err
+	}
+	rs, err := systemRulesByID(ctx, tx, boundSystemRuleIDs(by))
+	if err != nil {
 		return nil, err
 	}
 	var spec *rules.StandardEnvSpec
 	var out []evaluatedRule
 	for _, r := range rs {
-		cacheKey := r.ID + "@" + r.UpdatedAt.String()
+		e, on := effectiveSystemRule(r, levelsOf(by[r.ID]))
+		if !on {
+			continue
+		}
+		cacheKey := r.ID + "@" + r.UpdatedAt.String() + "|" + e.criteriaFrom + "|" + standardID
 		if j, ok := standardEvaluators.Load(cacheKey); ok {
-			out = append(out, evaluatedRule{r, j.(*rules.StandardEvaluator)})
+			out = append(out, evaluatedRule{e, j.(*rules.StandardEvaluator)})
 			continue
 		}
 		if spec == nil {
@@ -552,21 +625,22 @@ func (p *PG) enabledEvaluators(ctx context.Context, tx pgx.Tx, standardID string
 			}
 			spec = &s
 		}
-		j, err := rules.CompileStandard(*spec, r.FireCriteria, r.ClearCriteria)
+		j, err := rules.CompileStandard(*spec, e.FireCriteria, e.ClearCriteria)
 		if err != nil {
-			slog.Warn("standard rule does not compile; it evaluates nothing", "facility", "rules", "rule", r.Name, "error", err.Error())
+			slog.Warn("system event rule does not compile on this system's standard; it evaluates nothing here", "facility", "rules",
+				"rule", r.Name, "system", systemID, "error", err.Error())
 			continue
 		}
 		standardEvaluators.Store(cacheKey, j)
-		out = append(out, evaluatedRule{r, j})
+		out = append(out, evaluatedRule{e, j})
 	}
 	return out, nil
 }
 
-// stepStandardRule advances one binding's streak by a decision and applies
-// whatever takes effect: an action already in force (fire while open, clear
+// stepStandardRule advances one fill's streak by a decision and applies
+// whatever takes effect: an action already in force (fire while fired, clear
 // while not) breaks any contrary streak and does nothing.
-func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r evaluatedRule, b ruleBinding, identity, openID string, action rules.Action, now time.Time) error {
+func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r evaluatedRule, b slotFill, identity string, h heldFill, action rules.Action, now time.Time) error {
 	var prev rules.Streak
 	var pending string
 	var since time.Time
@@ -582,7 +656,7 @@ func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r ev
 			prev.Pending = rules.Fire
 		}
 	}
-	inForce := openID != ""
+	inForce := h.firing || h.alarmID != ""
 	if (action == rules.Fire && inForce) || (action == rules.Clear && !inForce) {
 		action = rules.Hold
 	}
@@ -600,12 +674,29 @@ func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r ev
 			return fmt.Errorf("storage: save standard rule streak: %w", err)
 		}
 	}
+	slots := make([]AlarmSlot, 0, len(b.members))
+	for _, s := range r.evaluate.SlotsRead() {
+		slots = append(slots, AlarmSlot{Slot: s, ComponentID: b.members[s].componentID})
+	}
 	switch effect {
 	case rules.Fire:
-		slots := make([]AlarmSlot, 0, len(b.members))
-		for _, s := range r.evaluate.SlotsRead() {
-			slots = append(slots, AlarmSlot{Slot: s, ComponentID: b.members[s].componentID})
-		}
+		return p.fireSystemRule(ctx, tx, sys, &r.SystemEventRule, identity, slots, b)
+	case rules.Clear:
+		return p.endSystemFiring(ctx, tx, "", &r.SystemEventRule, sys, identity, h.alarmID, h.firing, &b, ClearReasonResolved, "its rule's clear held")
+	}
+	return nil
+}
+
+// fireSystemRule fires a rule on one fill of a system: its firing recorded,
+// the system's alarm opened when the rule (as it applies there) carries a
+// severity, and its fire event written owned by the system, naming the alarm.
+func (p *PG) fireSystemRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r *SystemEventRule, identity string, slots []AlarmSlot, b slotFill) error {
+	if _, err := tx.Exec(ctx, `insert into system_event_rule_firing (rule_id, system_id, identity) values ($1::uuid, $2::uuid, $3)
+		on conflict do nothing`, r.ID, sys.ID, identity); err != nil {
+		return fmt.Errorf("storage: record rule %s firing on %s: %w", r.Name, sys.ID, err)
+	}
+	alarmID := ""
+	if r.Severity != "" {
 		id := r.ID
 		// An open alarm of a rule that explains this one, on a slot and
 		// member both name, is its root (#3209), set before the raise's
@@ -614,19 +705,92 @@ func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r ev
 		if err != nil {
 			return err
 		}
-		_, _, err = p.raiseSystemAlarmTx(ctx, tx, "", sys, SystemAlarmSpec{Severity: r.Severity, Message: standardRuleMessage(r.StandardRule),
+		a, _, err := p.raiseSystemAlarmTx(ctx, tx, "", sys, SystemAlarmSpec{Severity: r.Severity, Message: standardRuleMessage(*r),
 			DedupKey: standardRuleDedup(r.ID, identity), Slots: slots, StandardRuleID: &id, RootAlarmID: root})
+		if err != nil {
+			return err
+		}
+		alarmID = a.ID
+	}
+	return admittedEvent(writeSystemRuleEvent(ctx, tx, r, r.FireEventType, sys.ID, alarmID, &b, ""))
+}
+
+// admittedEvent lets a rule's edge stand when the event type it names is one
+// the writer ruling now refuses (ADR-1100): the firing and the alarm still
+// move, writing no event, so the rule can be released or deleted.
+func admittedEvent(err error) error {
+	if errors.Is(err, ErrKeyWriterRefused) {
+		return nil
+	}
+	return err
+}
+
+// endSystemFiring ends what a rule holds on one fill of a system: its firing
+// deleted, its open alarm cleared with reason, and, when a firing was
+// recorded and the rule has a clear type, its clear event written naming the
+// alarm. An alarm open with no firing (raised before firings were recorded)
+// clears with no event, so its episode never has an end without a start. b
+// is the fill the clear read, nil for a release.
+func (p *PG) endSystemFiring(ctx context.Context, tx pgx.Tx, actorID string, r *SystemEventRule, sys ownerRef, identity, alarmID string, firing bool, b *slotFill, reason, why string) error {
+	if firing {
+		if _, err := tx.Exec(ctx, `delete from system_event_rule_firing where rule_id = $1::uuid and system_id = $2::uuid and identity = $3`,
+			r.ID, sys.ID, identity); err != nil {
+			return fmt.Errorf("storage: end rule %s firing on %s: %w", r.Name, sys.ID, err)
+		}
+	}
+	if alarmID != "" {
+		if _, err := p.clearSystemAlarmTx(ctx, tx, actorID, sys, alarmID, reason, why); err != nil {
+			return err
+		}
+	}
+	if !firing || r.ClearEventType == "" {
+		return nil
+	}
+	if reason == ClearReasonResolved {
+		reason = ""
+	}
+	return admittedEvent(writeSystemRuleEvent(ctx, tx, r, r.ClearEventType, sys.ID, alarmID, b, reason))
+}
+
+// writeSystemRuleEvent records one of a rule's edges as an event owned by the
+// system: derived, naming the rule (by name, and by id in its attributes,
+// which outlive a rename), carrying the alarm the same transaction opened or
+// resolved ("" for none), with the rule's message and, for a fill read, each
+// read slot's member as attributes; reason is why a release ended it, "" for
+// a clear that held.
+func writeSystemRuleEvent(ctx context.Context, tx pgx.Tx, r *SystemEventRule, eventType, systemID, alarmID string, b *slotFill, reason string) error {
+	// A rule's event is the rule's: never a key another writer owns (ADR-0161).
+	if err := admitWrites(ctx, tx, writeEvent, gatewayWriter(writerclass.EventRule), []keyedWrite{{key: eventType}}); err != nil {
 		return err
-	case rules.Clear:
-		_, err := p.clearSystemAlarmTx(ctx, tx, "", sys, openID, ClearReasonResolved, "its rule's clear held")
-		return err
+	}
+	attrs := map[string]any{"rule": r.Name, "rule_id": r.ID}
+	if b != nil {
+		members := map[string]string{}
+		for s, m := range b.members {
+			members[s] = m.name
+		}
+		attrs["slots"] = members
+	}
+	if reason != "" {
+		attrs["reason"] = reason
+	}
+	raw, err := json.Marshal(attrs)
+	if err != nil {
+		return fmt.Errorf("storage: rule %s event attributes: %w", r.Name, err)
+	}
+	if _, err := tx.Exec(ctx, `insert into event (owner_kind, system_id, event_type_id, instance, origin, message, attributes,
+			provenance, source, source_rule, alarm_id)
+		values ('system', $1::uuid, (select id from event_type_in_effect() event_type where name = $2), '', 'derived', $3, $4::jsonb,
+			'observed', 'rule', $5, $6::uuid)`,
+		systemID, eventType, standardRuleMessage(*r), string(raw), r.Name, nullIfEmpty(alarmID)); err != nil {
+		return fmt.Errorf("storage: rule %s event %s on system %s: %w", r.Name, eventType, systemID, err)
 	}
 	return nil
 }
 
-// standardRuleMessage is a rule's alarm message: its message, else its label,
-// else its name.
-func standardRuleMessage(r StandardRule) string {
+// standardRuleMessage is a rule's message: its message, else its label, else
+// its name.
+func standardRuleMessage(r SystemEventRule) string {
 	for _, m := range []string{r.Message, r.Label, r.Name} {
 		if strings.TrimSpace(m) != "" {
 			return m
@@ -663,7 +827,9 @@ func (p *PG) reconcileStandardMarks(ctx context.Context) error {
 				join system_slot_assignment a on a.component_id = f.component_id
 				join system s on s.id = a.system_id
 				join system_slot sl on sl.id = a.slot_id and sl.owner_kind = 'standard' and sl.standard_id = s.standard_id
-				join system_event_rule_read rr on rr.standard_id = s.standard_id and rr.slot_name = sl.name and rr.key = f.key), '{}')`,
+				join system_event_rule_read rr on rr.slot_name = sl.name and rr.key = f.key
+				join system_event_rule_binding b on b.rule_id = rr.rule_id and (b.system_id = s.id or b.standard_id = s.standard_id)
+					and (rr.binding_id is null or rr.binding_id = b.id)), '{}')`,
 		wm).Scan(&next, &systems); err != nil {
 		return fmt.Errorf("storage: standard rule reconcile: %w", err)
 	}

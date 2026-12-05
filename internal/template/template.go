@@ -88,13 +88,14 @@ type Standard struct {
 	// Map is the layout a conforming system's Map tab draws (ADR-0128), the
 	// same {aspect, positions} value a standard's map column holds.
 	Map *Map `yaml:"map,omitempty" json:"map,omitempty"`
-	// Rules are the standard rules the standard is created with (#3210),
-	// evaluations over its slots together that raise on the system.
+	// Rules are the system event rules the standard is created bound to
+	// (#3210, #3253), evaluations over its slots together that fire on the
+	// system.
 	Rules []Rule `yaml:"rules,omitempty" json:"rules,omitempty"`
 }
 
-// Rule is one standard rule a template ships (#3210): the operator's own row
-// once the standard is created.
+// Rule is one system event rule a template ships (#3210, #3253): the
+// operator's own catalog rule once the standard is created, bound to it.
 type Rule struct {
 	Name        string   `yaml:"name" json:"name"`
 	Label       string   `yaml:"label" json:"label"`
@@ -102,8 +103,12 @@ type Rule struct {
 	Fire        string   `yaml:"fire" json:"fire"`
 	Clear       string   `yaml:"clear,omitempty" json:"clear,omitempty"`
 	FireSustain int      `yaml:"fire_sustain_seconds,omitempty" json:"fire_sustain_seconds,omitempty"`
-	Severity    string   `yaml:"severity" json:"severity"`
+	Severity    string   `yaml:"severity,omitempty" json:"severity,omitempty"`
 	Explains    []string `yaml:"explains,omitempty" json:"explains,omitempty"`
+	// FireEventType and ClearEventType are the event types the rule writes;
+	// rule-fired and rule-cleared, the generic pair, when absent.
+	FireEventType  string `yaml:"fire_event_type,omitempty" json:"fire_event_type,omitempty"`
+	ClearEventType string `yaml:"clear_event_type,omitempty" json:"clear_event_type,omitempty"`
 }
 
 // Choice is an exclusive-or group of slots (#626): a conforming system

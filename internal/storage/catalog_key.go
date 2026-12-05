@@ -13,11 +13,11 @@ import (
 var ErrCatalogKeyNotFound = errors.New("storage: no catalog row holds that namespace and key")
 
 // keyedCatalogs are the catalogs a route addresses as {namespace}/{key}
-// (ADR-0318): the 18 that carry official, each with a namespace column.
+// (ADR-0318): the 19 that carry official, each with a namespace column.
 var keyedCatalogs = map[string]bool{
 	"metric_type": true, "property_type": true, "event_type": true, "command_type": true,
 	"component_type": true, "system_type": true, "location_type": true, "secret_type": true,
-	"severity_level": true, "notification_type": true, "component_event_rule": true, "action_rule": true,
+	"severity_level": true, "notification_type": true, "component_event_rule": true, "system_event_rule": true, "action_rule": true,
 	"calc_rule": true, "vendor": true, "product": true, "driver": true, "standard": true,
 	"role": true,
 }

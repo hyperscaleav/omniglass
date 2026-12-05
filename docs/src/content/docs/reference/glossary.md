@@ -76,6 +76,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **simulated component** | A fictional component the lab simulator serves on a loopback address, speaking its product's real protocols from one live state so collection, alarms and the console run against it. |  |  | simulated device |
 | **standard** | The contract a system is built to, declaring the slots it fills and the properties every conforming system exposes. | `/standards` | `standard` | blueprint |
 | **standard window** | A named span of time resolved at the database clock, such as last_30d, month or previous(week), that a fold or a windowed read takes its span from. |  |  |  |
+| **system event rule** | A rule that evaluates a system's slots together and fires on the system when its criteria hold, opening the system's alarm if it carries a severity. | `/system-event-rules` | `rule` |  |
 | **system slot** | A position in a system a component fills, such as a main display or a table microphone, with how many it wants and what losing it means. |  |  | system role |
 | **system type** | What a system is for, such as meeting, teaching or signage, never the space it sits in. | `/system-types` | `system_type` |  |
 | **table read** | A driver poll that reads a whole list from an endpoint, such as a power unit's outlets or a switch's ports, so each row becomes an instance and a row it stops reporting goes missing. |  |  |  |

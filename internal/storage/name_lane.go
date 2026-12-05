@@ -140,7 +140,7 @@ func refRows(table, ref string) string {
 var namespacedCatalogs = map[string]bool{
 	"metric_type": true, "property_type": true, "event_type": true, "command_type": true,
 	"component_type": true, "system_type": true, "location_type": true, "secret_type": true,
-	"notification_type": true, "component_event_rule": true, "action_rule": true, "calc_rule": true,
+	"notification_type": true, "component_event_rule": true, "system_event_rule": true, "action_rule": true, "calc_rule": true,
 	"vendor": true, "product": true, "driver": true, "standard": true, "role": true,
 	"notification_target": true,
 }

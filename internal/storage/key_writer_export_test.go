@@ -29,6 +29,7 @@ var SampleWritePaths = map[string][]writerclass.Writer{
 	"ClearProperty":         {writerclass.Operator},
 	"RetryEndpoint":         {writerclass.KeyPin},
 	"writeRuleEvent":        {writerclass.EventRule},
+	"writeSystemRuleEvent":  {writerclass.EventRule},
 }
 
 // WriteMetricAsRule writes evs through the metric sample path as the calc rule
@@ -70,6 +71,20 @@ func (p *PG) WriteRuleEvent(ctx context.Context, ruleID, eventType, componentID,
 	defer func() { _ = tx.Rollback(ctx) }()
 	r := EventRule{ID: ruleID, Name: "test-rule", SampleKey: "video-input", Version: 1}
 	if err := writeRuleEvent(ctx, tx, r, eventType, &Component{ID: componentID, Name: "test"}, instance, "", edgeSample{}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// WriteSystemRuleEvent records a system event rule's event of eventType on a
+// system, as the rule sweep's edge does.
+func (p *PG) WriteSystemRuleEvent(ctx context.Context, eventType, systemID string) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := writeSystemRuleEvent(ctx, tx, &SystemEventRule{Name: "test-rule"}, eventType, systemID, "", nil, ""); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

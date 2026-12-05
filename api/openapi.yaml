@@ -4255,21 +4255,63 @@ components:
         - name
         - label
       type: object
-    CreateStandardRuleInputBody:
+    CreateSystemEventRuleBindingInputBody:
       additionalProperties: false
       properties:
         $schema:
           description: A URL to the JSON Schema for this object.
           examples:
-            - /api/v1/schemas/CreateStandardRuleInputBody.json
+            - /api/v1/schemas/CreateSystemEventRuleBindingInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        clear_criteria:
+          description: Override the clear criteria here
+          type: string
+        clear_sustain_seconds:
+          description: Override the clear sustain here, in seconds
+          format: int64
+          minimum: 0
+          type: integer
+        enabled:
+          description: Override whether the rule evaluates here
+          type: boolean
+        fire_criteria:
+          description: Override the fire criteria here
+          type: string
+        fire_sustain_seconds:
+          description: Override the fire sustain here, in seconds
+          format: int64
+          minimum: 0
+          type: integer
+        severity:
+          description: Override the severity level the system's alarm opens at here, by name
+          type: string
+        standard:
+          description: Bind every system built to this standard, by name or uuid; give exactly one of standard and system
+          type: string
+        system:
+          description: Bind this system, by name
+          type: string
+      type: object
+    CreateSystemEventRuleInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/CreateSystemEventRuleInputBody.json
           format: uri
           readOnly: true
           type: string
         clear_criteria:
           description: When a firing rule clears; empty clears on the negation of fire
           type: string
+        clear_event_type:
+          description: The event type the rule writes when it clears, by name (rule-cleared is the generic one); empty writes none
+          type: string
         clear_sustain_seconds:
-          description: How long clear must hold before the alarm clears; 0 on create
+          description: How long clear must hold before the rule clears; 0 on create
           format: int64
           minimum: 0
           type: integer
@@ -4277,20 +4319,23 @@ components:
           description: What the rule says about a room, in a sentence
           type: string
         enabled:
-          description: Whether the rule evaluates; true on create. Disabling it clears its open alarms
+          description: Whether the rule evaluates where it is bound; true on create. Disabling it ends what it holds
           type: boolean
         explains:
-          description: The rules of this standard (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another rule of the standard is a 422
+          description: The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422
           items:
             type: string
           type:
             - array
             - "null"
         fire_criteria:
-          description: "When the rule fires (required on create): an expression over the standard's slots. A slot or key the standard and the catalog do not hold is refused, naming the line and column"
+          description: "When the rule fires (required on create): an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column"
+          type: string
+        fire_event_type:
+          description: The event type the rule writes when it fires, by name (required on create; rule-fired is the generic one)
           type: string
         fire_sustain_seconds:
-          description: How long fire must hold before the alarm raises; 0 on create
+          description: How long fire must hold before the rule fires; 0 on create
           format: int64
           minimum: 0
           type: integer
@@ -4298,13 +4343,18 @@ components:
           description: The rule's label
           type: string
         message:
-          description: The alarm's message
+          description: The message its events and alarm carry
           type: string
         name:
-          description: The rule's name within the standard
+          description: The rule's name (lowercase kebab)
+          minLength: 1
+          type: string
+        namespace:
+          description: The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
+          pattern: ^[a-z0-9][a-z0-9-]*$
           type: string
         severity:
-          description: The severity level the alarm is raised at, by name (required on create)
+          description: The severity level the system's alarm opens at, by name; absent or empty, the rule writes its events alone
           type: string
       required:
         - name
@@ -5413,6 +5463,86 @@ components:
         - positions
         - assigned
         - understaffed
+      type: object
+    EffectiveSystemEventRuleBody:
+      additionalProperties: false
+      properties:
+        bound_via:
+          description: "The points binding the rule here: standard, system"
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        clear_criteria:
+          description: Absent, the negation of fire_criteria
+          type: string
+        clear_event_type:
+          type: string
+        clear_sustain_seconds:
+          format: int64
+          type: integer
+        compile_error:
+          description: Why the criteria in force here do not compile against the standard (a slot it reads withdrawn); absent when they compile. While present the rule evaluates nothing here
+          type: string
+        description:
+          type: string
+        enabled:
+          description: "Whether the rule evaluates here: the rule enabled and no override disabling it"
+          type: boolean
+        explains:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        fields:
+          additionalProperties:
+            $ref: "#/components/schemas/EffectiveFieldBody"
+          description: "Where each overridable field (enabled, severity, fire_criteria, clear_criteria, fire_sustain, clear_sustain) came from: inherited from the rule, or overridden by the binding at that point (standard, system)"
+          type: object
+        fire_criteria:
+          type: string
+        fire_event_type:
+          type: string
+        fire_sustain_seconds:
+          format: int64
+          type: integer
+        label:
+          type: string
+        message:
+          type: string
+        official:
+          description: "Shipped with the platform: read-only, overridden per binding"
+          type: boolean
+        reads:
+          description: The keys the rule's own criteria read on each slot
+          items:
+            $ref: "#/components/schemas/SystemEventRuleReadBody"
+          type:
+            - array
+            - "null"
+        rule:
+          description: The rule, by name
+          type: string
+        rule_namespace:
+          type: string
+        severity:
+          description: The severity level the system's alarm opens at here; absent, the rule writes its events alone
+          type: string
+      required:
+        - rule
+        - rule_namespace
+        - official
+        - enabled
+        - fire_criteria
+        - fire_sustain_seconds
+        - clear_sustain_seconds
+        - fire_event_type
+        - explains
+        - reads
+        - fields
+        - bound_via
       type: object
     EffectiveTagsOutputBody:
       additionalProperties: false
@@ -7785,6 +7915,25 @@ components:
       required:
         - event_rules
       type: object
+    ListEffectiveSystemEventRulesOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/ListEffectiveSystemEventRulesOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        system_event_rules:
+          items:
+            $ref: "#/components/schemas/EffectiveSystemEventRuleBody"
+          type:
+            - array
+            - "null"
+      required:
+        - system_event_rules
+      type: object
     ListEndpointsOutputBody:
       additionalProperties: false
       properties:
@@ -8435,25 +8584,6 @@ components:
       required:
         - properties
       type: object
-    ListStandardRulesOutputBody:
-      additionalProperties: false
-      properties:
-        $schema:
-          description: A URL to the JSON Schema for this object.
-          examples:
-            - /api/v1/schemas/ListStandardRulesOutputBody.json
-          format: uri
-          readOnly: true
-          type: string
-        rules:
-          items:
-            $ref: "#/components/schemas/StandardRuleBody"
-          type:
-            - array
-            - "null"
-      required:
-        - rules
-      type: object
     ListStandardSlotsOutputBody:
       additionalProperties: false
       properties:
@@ -8491,6 +8621,44 @@ components:
             - "null"
       required:
         - standards
+      type: object
+    ListSystemEventRuleBindingsOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/ListSystemEventRuleBindingsOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        bindings:
+          items:
+            $ref: "#/components/schemas/SystemEventRuleBindingBody"
+          type:
+            - array
+            - "null"
+      required:
+        - bindings
+      type: object
+    ListSystemEventRulesOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/ListSystemEventRulesOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        system_event_rules:
+          items:
+            $ref: "#/components/schemas/SystemEventRuleBody"
+          type:
+            - array
+            - "null"
+      required:
+        - system_event_rules
       type: object
     ListSystemMembersOutputBody:
       additionalProperties: false
@@ -11222,52 +11390,60 @@ components:
         - component
         - component_id
       type: object
-    PreviewStandardRulesInputBody:
+    PreviewSystemEventRuleInputBody:
       additionalProperties: false
       properties:
         $schema:
           description: A URL to the JSON Schema for this object.
           examples:
-            - /api/v1/schemas/PreviewStandardRulesInputBody.json
+            - /api/v1/schemas/PreviewSystemEventRuleInputBody.json
           format: uri
           readOnly: true
           type: string
         clear_criteria:
-          description: A draft rule's clear criteria
+          description: Draft clear criteria, previewed unsaved
           type: string
         fire_criteria:
-          description: A draft rule's fire criteria, previewed unsaved
-          type: string
-        rule:
-          description: One saved rule to preview, by name; absent previews every rule, or the draft when fire_criteria is given
+          description: Draft fire criteria, previewed unsaved in place of those in force on the system
           type: string
         system:
-          description: The conforming system to evaluate against, by name or dotted address
+          description: The system to evaluate against, by name or dotted address; it must be built to a standard
           type: string
       required:
         - system
       type: object
-    PreviewStandardRulesOutputBody:
+    PreviewSystemEventRuleOutputBody:
       additionalProperties: false
       properties:
         $schema:
           description: A URL to the JSON Schema for this object.
           examples:
-            - /api/v1/schemas/PreviewStandardRulesOutputBody.json
+            - /api/v1/schemas/PreviewSystemEventRuleOutputBody.json
           format: uri
           readOnly: true
           type: string
-        rules:
+        bound:
+          description: Whether a binding reaches the system; when none does, the rule's own fields are previewed there
+          type: boolean
+        error:
+          description: Why the criteria in force there do not compile against the system's standard
+          type: string
+        fills:
+          description: "One per way the rule's read slots are filled: a multi-member slot gives one per member"
           items:
-            $ref: "#/components/schemas/StandardRulePreviewBody"
+            $ref: "#/components/schemas/SystemEventRuleFillBody"
           type:
             - array
             - "null"
+        rule:
+          type: string
         system:
           type: string
       required:
+        - rule
         - system
-        - rules
+        - bound
+        - fills
       type: object
     ProductBody:
       additionalProperties: false
@@ -14709,174 +14885,6 @@ components:
         - property_type_id
         - required
       type: object
-    StandardRuleBindingBody:
-      additionalProperties: false
-      properties:
-        applies:
-          description: "Whether the rule applies to this binding: a slot it reads with no member, or on the choice not taken, a declaration it reads left unset, or a key the member has not reported makes it neither fire nor clear"
-          type: boolean
-        error:
-          type: string
-        missing:
-          description: Why it does not apply
-          type: string
-        slots:
-          items:
-            $ref: "#/components/schemas/StandardRuleSlotReadingBody"
-          type:
-            - array
-            - "null"
-        would:
-          description: What the rule would do on this reading
-          enum:
-            - fire
-            - clear
-            - hold
-          type: string
-      required:
-        - slots
-        - applies
-        - would
-      type: object
-    StandardRuleBody:
-      additionalProperties: false
-      properties:
-        $schema:
-          description: A URL to the JSON Schema for this object.
-          examples:
-            - /api/v1/schemas/StandardRuleBody.json
-          format: uri
-          readOnly: true
-          type: string
-        clear_criteria:
-          description: When a firing rule clears; absent clears on the negation of fire. A rule that gates on what the room's schedule moves (power, occupancy) clears on the fault's own reading, so the alarm holds when the gate falls
-          type: string
-        clear_sustain_seconds:
-          description: How long clear must hold before the alarm clears
-          format: int64
-          type: integer
-        compile_error:
-          description: Why the rule no longer compiles against its standard as it stands (a slot withdrawn, a key retired); absent when it does. While present the rule evaluates nothing, and it can still be disabled or deleted
-          type: string
-        created_at:
-          format: date-time
-          type: string
-        description:
-          type: string
-        enabled:
-          type: boolean
-        explains:
-          description: "The rules of this standard whose alarms this rule's alarm explains on a slot and member both name: a routing mismatch explains the no-picture it causes, so the no-picture alarm is its consequence, its notifications suppressed while it is one"
-          items:
-            type: string
-          type:
-            - array
-            - "null"
-        fire_criteria:
-          description: "When the rule fires: an expression over the standard's slots, reading slot.<name>[\"<key>\"] (a member's current value, by the property's exact name), slot.<name>[\"<key>\"][<instance>] (one instance of it), and slot.<name>.expected_input, .route_instance and .member"
-          type: string
-        fire_sustain_seconds:
-          description: How long fire must hold before the alarm raises
-          format: int64
-          type: integer
-        label:
-          type: string
-        message:
-          description: The alarm's message; the rule's label or name when empty
-          type: string
-        name:
-          description: The rule's name within its standard
-          type: string
-        reads:
-          description: "The keys the rule reads on each slot, derived from its criteria: a member's sample of one of them evaluates the rule on its system"
-          items:
-            $ref: "#/components/schemas/StandardRuleReadBody"
-          type:
-            - array
-            - "null"
-        severity:
-          description: The severity level the system's alarm is raised at, by name; its health effect moves the system
-          type: string
-        standard:
-          description: The standard it belongs to, by name
-          type: string
-        updated_at:
-          format: date-time
-          type: string
-      required:
-        - name
-        - standard
-        - fire_criteria
-        - fire_sustain_seconds
-        - clear_sustain_seconds
-        - severity
-        - enabled
-        - explains
-        - reads
-        - created_at
-        - updated_at
-      type: object
-    StandardRulePreviewBody:
-      additionalProperties: false
-      properties:
-        bindings:
-          description: One per member of a multi-member slot the rule reads
-          items:
-            $ref: "#/components/schemas/StandardRuleBindingBody"
-          type:
-            - array
-            - "null"
-        error:
-          description: Why a saved rule does not compile against the standard as it stands
-          type: string
-        rule:
-          type: string
-      required:
-        - rule
-        - bindings
-      type: object
-    StandardRuleReadBody:
-      additionalProperties: false
-      properties:
-        key:
-          description: The property it reads there, by its exact name
-          type: string
-        slot:
-          description: The slot it reads
-          type: string
-      required:
-        - slot
-        - key
-      type: object
-    StandardRuleSlotReadingBody:
-      additionalProperties: false
-      properties:
-        component:
-          description: The member the binding evaluates, by name; absent when the slot has none, or when the caller may not read it (and then nothing it reports is shown)
-          type: string
-        component_id:
-          type: string
-        expected_input:
-          type: string
-        instances:
-          additionalProperties:
-            additionalProperties:
-              type: string
-            type: object
-          description: The member's current values of each key the rule reads by instance, by instance
-          type: object
-        route_instance:
-          type: string
-        slot:
-          type: string
-        values:
-          additionalProperties:
-            type: string
-          description: The member's current value of each key the rule reads as one value
-          type: object
-      required:
-        - slot
-      type: object
     StartSelfLinkInputBody:
       additionalProperties: false
       properties:
@@ -15103,6 +15111,290 @@ components:
         - owner_kind
         - owner
         - owner_id
+      type: object
+    SystemEventRuleBindingBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/SystemEventRuleBindingBody.json
+          format: uri
+          readOnly: true
+          type: string
+        address:
+          description: "The binding's address in the bindings routes: its point and name (standard:<name>, system:<name>)"
+          type: string
+        created_at:
+          format: date-time
+          type: string
+        id:
+          description: The binding's uuid
+          type: string
+        overrides:
+          $ref: "#/components/schemas/SystemOverridesBody"
+          description: What the binding overrides of its rule; an absent field inherits
+        point:
+          description: "What the binding names: a standard (every system built to it) or a system"
+          enum:
+            - standard
+            - system
+          type: string
+        rule:
+          description: The rule it binds, by name
+          type: string
+        rule_namespace:
+          description: The rule's namespace
+          type: string
+        standard:
+          description: The standard, by name, when the point is a standard
+          type: string
+        standard_namespace:
+          description: The standard's namespace, when the point is a standard
+          type: string
+        system:
+          description: The system, by name, when the point is a system
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+      required:
+        - id
+        - rule
+        - rule_namespace
+        - point
+        - address
+        - overrides
+        - created_at
+        - updated_at
+      type: object
+    SystemEventRuleBody:
+      additionalProperties: false
+      description: A rule that evaluates a system's slots together and fires on the system when its criteria hold, opening the system's alarm if it carries a severity.
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/SystemEventRuleBody.json
+          format: uri
+          readOnly: true
+          type: string
+        clear_criteria:
+          description: When a firing rule clears; absent clears on the negation of fire. A rule that gates on what the room's schedule moves (power, occupancy) clears on the fault's own reading, so it holds when the gate falls
+          type: string
+        clear_event_type:
+          description: The event type the rule writes on the system when it clears, by name; absent, it writes none
+          type: string
+        clear_sustain_seconds:
+          description: How long clear must hold before the rule clears
+          format: int64
+          type: integer
+        compile_error:
+          description: Why the rule's criteria no longer compile against the catalog (a key retired); absent when they do. While present the rule evaluates nothing, and it can still be disabled or deleted
+          type: string
+        created_at:
+          format: date-time
+          type: string
+        description:
+          type: string
+        enabled:
+          description: "The rule's global switch: off, it evaluates nowhere, whatever its bindings say"
+          type: boolean
+        explains:
+          description: "The rules whose alarms this rule's alarm explains on a slot and member both name: a routing mismatch explains the no-picture it causes, so the no-picture alarm is its consequence, its notifications suppressed while it is one"
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        fire_criteria:
+          description: "When the rule fires: an expression over a standard's slots, reading slot.<name>[\"<key>\"] (a member's current value, by the property's exact name), slot.<name>[\"<key>\"][<instance>] (one instance of it), and slot.<name>.expected_input, .route_instance and .member"
+          type: string
+        fire_event_type:
+          description: The event type the rule writes on the system when it fires, by name
+          type: string
+        fire_sustain_seconds:
+          description: How long fire must hold before the rule fires
+          format: int64
+          type: integer
+        id:
+          description: The rule's uuid, the stable form of name
+          type: string
+        label:
+          type: string
+        message:
+          description: The message its events and alarm carry; the rule's label or name when empty
+          type: string
+        name:
+          description: The rule's name, unique in its namespace
+          type: string
+        namespace:
+          description: "The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /system-event-rules/{namespace}/{name}"
+          type: string
+        official:
+          description: "Shipped with the platform: read-only, overridden per binding"
+          type: boolean
+        reads:
+          description: "The keys the rule reads on each slot, derived from its criteria: a member's sample of one of them evaluates the rule on its system"
+          items:
+            $ref: "#/components/schemas/SystemEventRuleReadBody"
+          type:
+            - array
+            - "null"
+        severity:
+          description: The severity level the system's alarm opens at while the rule is fired, by name; absent, the rule writes its events alone and opens no alarm
+          type: string
+        slots:
+          description: "The slots its criteria read: a standard it binds to must declare every one"
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        updated_at:
+          format: date-time
+          type: string
+      required:
+        - id
+        - name
+        - namespace
+        - official
+        - fire_criteria
+        - fire_sustain_seconds
+        - clear_sustain_seconds
+        - fire_event_type
+        - enabled
+        - explains
+        - slots
+        - reads
+        - created_at
+        - updated_at
+      type: object
+    SystemEventRuleFillBody:
+      additionalProperties: false
+      properties:
+        applies:
+          description: "Whether the rule applies to this fill: a slot it reads with no member, or on the choice not taken, a declaration it reads left unset, or a key the member has not reported makes it neither fire nor clear"
+          type: boolean
+        error:
+          type: string
+        missing:
+          description: Why it does not apply
+          type: string
+        slots:
+          items:
+            $ref: "#/components/schemas/SystemEventRuleSlotReadingBody"
+          type:
+            - array
+            - "null"
+        would:
+          description: What the rule would do on this reading
+          enum:
+            - fire
+            - clear
+            - hold
+          type: string
+      required:
+        - slots
+        - applies
+        - would
+      type: object
+    SystemEventRuleReadBody:
+      additionalProperties: false
+      properties:
+        key:
+          description: The property or metric it reads there, by its exact name
+          type: string
+        slot:
+          description: The slot it reads
+          type: string
+      required:
+        - slot
+        - key
+      type: object
+    SystemEventRuleSlotReadingBody:
+      additionalProperties: false
+      properties:
+        component:
+          description: The member the fill evaluates, by name; absent when the slot has none, or when the caller may not read it (and then nothing it reports is shown)
+          type: string
+        component_id:
+          type: string
+        expected_input:
+          type: string
+        instances:
+          additionalProperties:
+            additionalProperties:
+              type: string
+            type: object
+          description: The member's current values of each key the rule reads by instance, by instance
+          type: object
+        route_instance:
+          type: string
+        slot:
+          type: string
+        values:
+          additionalProperties:
+            type: string
+          description: The member's current value of each key the rule reads as one value
+          type: object
+      required:
+        - slot
+      type: object
+    SystemEventRuleSpecBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/SystemEventRuleSpecBody.json
+          format: uri
+          readOnly: true
+          type: string
+        clear_criteria:
+          description: When a firing rule clears; empty clears on the negation of fire
+          type: string
+        clear_event_type:
+          description: The event type the rule writes when it clears, by name (rule-cleared is the generic one); empty writes none
+          type: string
+        clear_sustain_seconds:
+          description: How long clear must hold before the rule clears; 0 on create
+          format: int64
+          minimum: 0
+          type: integer
+        description:
+          description: What the rule says about a room, in a sentence
+          type: string
+        enabled:
+          description: Whether the rule evaluates where it is bound; true on create. Disabling it ends what it holds
+          type: boolean
+        explains:
+          description: The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        fire_criteria:
+          description: "When the rule fires (required on create): an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column"
+          type: string
+        fire_event_type:
+          description: The event type the rule writes when it fires, by name (required on create; rule-fired is the generic one)
+          type: string
+        fire_sustain_seconds:
+          description: How long fire must hold before the rule fires; 0 on create
+          format: int64
+          minimum: 0
+          type: integer
+        label:
+          description: The rule's label
+          type: string
+        message:
+          description: The message its events and alarm carry
+          type: string
+        severity:
+          description: The severity level the system's alarm opens at, by name; absent or empty, the rule writes its events alone
+          type: string
       type: object
     SystemEventsOutputBody:
       additionalProperties: false
@@ -15340,6 +15632,30 @@ components:
       required:
         - system
         - metrics
+      type: object
+    SystemOverridesBody:
+      additionalProperties: false
+      properties:
+        clear_criteria:
+          description: The clear criteria here; absent inherits
+          type: string
+        clear_sustain_seconds:
+          description: The clear sustain here, in seconds; absent inherits
+          format: int64
+          type: integer
+        enabled:
+          description: Whether the rule evaluates here; absent inherits (the rule's own enabled is still the global switch)
+          type: boolean
+        fire_criteria:
+          description: The fire criteria here; absent inherits
+          type: string
+        fire_sustain_seconds:
+          description: The fire sustain here, in seconds; absent inherits
+          format: int64
+          type: integer
+        severity:
+          description: The severity level the system's alarm opens at here, by name; absent inherits
+          type: string
       type: object
     SystemPropertiesOutputBody:
       additionalProperties: false
@@ -16984,57 +17300,50 @@ components:
           description: A new variant parent, by handle or uuid; omit to leave unchanged, "" to clear it back to a standalone standard
           type: string
       type: object
-    UpdateStandardRuleInputBody:
+    UpdateSystemEventRuleBindingInputBody:
       additionalProperties: false
       properties:
         $schema:
           description: A URL to the JSON Schema for this object.
           examples:
-            - /api/v1/schemas/UpdateStandardRuleInputBody.json
+            - /api/v1/schemas/UpdateSystemEventRuleBindingInputBody.json
           format: uri
           readOnly: true
           type: string
         clear_criteria:
-          description: When a firing rule clears; empty clears on the negation of fire
-          type: string
+          description: The clear criteria here; null inherits again
+          type:
+            - string
+            - "null"
         clear_sustain_seconds:
-          description: How long clear must hold before the alarm clears; 0 on create
+          description: The clear sustain here, in seconds; null inherits again
           format: int64
           minimum: 0
-          type: integer
-        description:
-          description: What the rule says about a room, in a sentence
-          type: string
-        enabled:
-          description: Whether the rule evaluates; true on create. Disabling it clears its open alarms
-          type: boolean
-        explains:
-          description: The rules of this standard (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another rule of the standard is a 422
-          items:
-            type: string
           type:
-            - array
+            - integer
+            - "null"
+        enabled:
+          description: Whether the rule evaluates here; null inherits again
+          type:
+            - boolean
             - "null"
         fire_criteria:
-          description: "When the rule fires (required on create): an expression over the standard's slots. A slot or key the standard and the catalog do not hold is refused, naming the line and column"
-          type: string
+          description: The fire criteria here; null inherits again
+          type:
+            - string
+            - "null"
         fire_sustain_seconds:
-          description: How long fire must hold before the alarm raises; 0 on create
+          description: The fire sustain here, in seconds; null inherits again
           format: int64
           minimum: 0
-          type: integer
-        label:
-          description: The rule's label
-          type: string
-        message:
-          description: The alarm's message
-          type: string
-        name:
-          description: A new name for the rule
-          type: string
+          type:
+            - integer
+            - "null"
         severity:
-          description: The severity level the alarm is raised at, by name (required on create)
-          type: string
+          description: The severity level the system's alarm opens at here, by name; null inherits again
+          type:
+            - string
+            - "null"
       type: object
     UpdateSystemInputBody:
       additionalProperties: false
@@ -27743,255 +28052,6 @@ paths:
           description: Error
       summary: Declare a property on a standard
       x-omniglass-permission: standard:update
-  /standards/{namespace}/{id}/rules:
-    get:
-      description: The rules this standard declares over its slots, by name, each with the keys it reads on each slot. A rule evaluates every conforming system's slots together and raises its alarm on the system. An unknown standard is a 404. Gated by standard:read.
-      operationId: list-standard-rules
-      parameters:
-        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
-          in: path
-          name: namespace
-          required: true
-          schema:
-            pattern: ^[a-z0-9][a-z0-9-]*$
-            type: string
-        - description: The standard, by name or uuid
-          in: path
-          name: id
-          required: true
-          schema:
-            description: The standard, by name or uuid
-            examples:
-              - meeting-room
-            type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ListStandardRulesOutputBody"
-          description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Error
-      summary: List a standard's rules
-      x-omniglass-permission: standard:read
-    post:
-      description: "Declares a evaluation over the standard's slots together, compiled at save against an environment generated from the standard: slot.<name>[\"<key>\"] reads a member's current value of a property by its exact name, slot.<name>[\"<key>\"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A slot the standard does not declare, a key the catalog does not hold, or an expression that does not compile is a 422 naming the field, line and column. Every conforming system is evaluated at once, and the alarm it raises is the system's. Gated by standard:update."
-      operationId: create-standard-rule
-      parameters:
-        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
-          in: path
-          name: namespace
-          required: true
-          schema:
-            pattern: ^[a-z0-9][a-z0-9-]*$
-            type: string
-        - description: The standard, by name or uuid
-          in: path
-          name: id
-          required: true
-          schema:
-            description: The standard, by name or uuid
-            examples:
-              - medium-classroom
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CreateStandardRuleInputBody"
-        required: true
-      responses:
-        "201":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/StandardRuleBody"
-          description: Created
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Error
-      summary: Declare a rule on a standard
-      x-omniglass-permission: standard:update
-  /standards/{namespace}/{id}/rules/{rule}:
-    delete:
-      description: "Removes the rule, clearing the alarms it raised first (reason: rule). Gated by standard:update, as authoring is. Hard delete: the row is removed."
-      operationId: delete-standard-rule
-      parameters:
-        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
-          in: path
-          name: namespace
-          required: true
-          schema:
-            pattern: ^[a-z0-9][a-z0-9-]*$
-            type: string
-        - description: The standard, by name or uuid
-          in: path
-          name: id
-          required: true
-          schema:
-            description: The standard, by name or uuid
-            examples:
-              - medium-classroom
-            type: string
-        - description: The rule's name within the standard
-          in: path
-          name: rule
-          required: true
-          schema:
-            description: The rule's name within the standard
-            type: string
-      responses:
-        "204":
-          description: No Content
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Error
-      summary: Withdraw a standard rule
-      x-omniglass-permission: standard:update
-      x-removal: hard
-    get:
-      description: One rule of a standard, by name. Gated by standard:read.
-      operationId: get-standard-rule
-      parameters:
-        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
-          in: path
-          name: namespace
-          required: true
-          schema:
-            pattern: ^[a-z0-9][a-z0-9-]*$
-            type: string
-        - description: The standard, by name or uuid
-          in: path
-          name: id
-          required: true
-          schema:
-            description: The standard, by name or uuid
-            examples:
-              - medium-classroom
-            type: string
-        - description: The rule's name within the standard
-          in: path
-          name: rule
-          required: true
-          schema:
-            description: The rule's name within the standard
-            type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/StandardRuleBody"
-          description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Error
-      summary: Read a standard rule
-      x-omniglass-permission: standard:read
-    patch:
-      description: "Changes the fields the body carries. A changed criteria, severity or sustain closes the alarms the rule raised before (reason: rule) and evaluates every conforming system again; disabling it closes them too. Refused as create is, naming the field, line and column. Gated by standard:update."
-      operationId: update-standard-rule
-      parameters:
-        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
-          in: path
-          name: namespace
-          required: true
-          schema:
-            pattern: ^[a-z0-9][a-z0-9-]*$
-            type: string
-        - description: The standard, by name or uuid
-          in: path
-          name: id
-          required: true
-          schema:
-            description: The standard, by name or uuid
-            examples:
-              - medium-classroom
-            type: string
-        - description: The rule's name within the standard
-          in: path
-          name: rule
-          required: true
-          schema:
-            description: The rule's name within the standard
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/UpdateStandardRuleInputBody"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/StandardRuleBody"
-          description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Error
-      summary: Revise a standard rule
-      x-omniglass-permission: standard:update
-  /standards/{namespace}/{id}/rules:preview:
-    post:
-      description: "Evaluates the standard's rules (one by name, or an unsaved draft) against a conforming system as it reads now, writing nothing: for each binding (one per member of a multi-member slot), what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. The system must be in the caller's system:read (else a 404) and conform to the standard (else a 422); a member outside component:read is not named, nor anything it reports, and a binding holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. A draft that does not compile is a 422 naming the field, line and column. Gated by standard:read."
-      operationId: preview-standard-rules
-      parameters:
-        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
-          in: path
-          name: namespace
-          required: true
-          schema:
-            pattern: ^[a-z0-9][a-z0-9-]*$
-            type: string
-        - description: The standard, by name or uuid
-          in: path
-          name: id
-          required: true
-          schema:
-            description: The standard, by name or uuid
-            examples:
-              - medium-classroom
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/PreviewStandardRulesInputBody"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PreviewStandardRulesOutputBody"
-          description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Error
-      summary: Preview a standard's rules against a system
-      x-omniglass-permission: standard:read
   /standards/{namespace}/{id}/slots:
     get:
       description: Lists the slots this standard declares (every conforming system inherits them live), ordered by name, each with its quorum and the component_types (accepted_types) and, if pinned, the products a filling component must match. An unknown standard is a 404, never an empty list. Gated by standard:read.
@@ -28116,6 +28176,43 @@ paths:
           description: Error
       summary: Declare a slot on a standard
       x-omniglass-permission: standard:update
+  /standards/{namespace}/{id}/system-event-rules:
+    get:
+      description: "Lists every rule bound to the standard as its standard binding makes it, compiled against the standard: each overridable field's value, whether it is inherited from the rule or overridden by the binding, and why the criteria do not compile there when they do not. Gated by standard:read."
+      operationId: list-standard-system-event-rules
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The standard, by name or uuid
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The standard, by name or uuid
+            examples:
+              - meeting-room
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListEffectiveSystemEventRulesOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List the system event rules bound to a standard
+      x-omniglass-mcp: {}
+      x-omniglass-permission: standard:read
   /standards/{namespace}/{id}:rename:
     post:
       description: Moves a custom standard's name, the handle an operator types, addressed by its current name or its uuid. The uuid does not change, so every reference inside the platform still resolves and now reads the new name; a script or a bookmark that typed the old one stops resolving, which is why the rename is its own act and its own permission rather than a patch field. A label rendered from the name is not restamped (the recompute verb applies that). An official standard keeps its shipped name (422), since the boot seed owns it by name; a taken name is a 409; an illegal or uuid-shaped name is a 422. Audited as rename. Gated by standard:rename.
@@ -28182,6 +28279,375 @@ paths:
       summary: Create a standard from a template
       x-omniglass-mcp: {}
       x-omniglass-permission: standard:create
+  /system-event-rules:
+    get:
+      description: "Lists the system event rules, the catalog of evaluations over a standard's slots together, by name. A rule applies where it is bound (GET /system-event-rules/{namespace}/{name}/bindings). Rules read like a catalog: every rule is listed whatever the caller's scope. Gated by rule:read."
+      operationId: list-system-event-rule
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListSystemEventRulesOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List system event rules
+      x-omniglass-mcp: {}
+      x-omniglass-permission: rule:read
+    post:
+      description: "Authors an evaluation over a standard's slots together, compiled at save against the slots it names and the catalog: slot.<name>[\"<key>\"] reads a member's current value of a property or metric by its exact name, slot.<name>[\"<key>\"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A key the catalog does not hold, or an expression that does not compile, is a 422 naming the field, line and column. It names the event type it writes on the system when it fires (required) and, optionally, when it clears; with a severity it also opens the system's alarm while it is fired, and without one it writes its events alone. A new rule is bound nowhere: bind it to a standard or a system (POST /system-event-rules/{namespace}/{name}/bindings) for it to evaluate. A name already taken is a 409. Audited. Gated by rule:create, with an all-scope grant."
+      operationId: create-system-event-rule
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSystemEventRuleInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SystemEventRuleBody"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Create a system event rule
+      x-omniglass-permission: rule:create
+  /system-event-rules/{namespace}/{name}:
+    delete:
+      description: "Removes an operator's rule and its bindings, ending what it holds first (its firings and its open alarms, reason rule). An official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed."
+      operationId: delete-system-event-rule
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The rule's name
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The rule's name
+            examples:
+              - no-picture-main-display
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete a system event rule
+      x-omniglass-permission: rule:delete
+      x-removal: hard
+    get:
+      description: Returns one system event rule by name, with the slots and keys it reads. Gated by rule:read.
+      operationId: get-system-event-rule
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The rule's name
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The rule's name
+            examples:
+              - no-picture-main-display
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SystemEventRuleBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get a system event rule
+      x-omniglass-mcp: {}
+      x-omniglass-permission: rule:read
+    patch:
+      description: "Changes the fields the body carries. A changed criteria is held to every binding of the rule: a standard it is bound to (or a bound system's standard) that does not declare a slot the criteria read, or a binding whose overriding criteria no longer compile beside it, refuses the edit with a 422 naming the binding. A changed criteria, severity or sustain ends what the rule holds (its firings, each with its clear event, and its open alarms, reason rule) and evaluates every system it reaches again; disabling it ends them too. An official rule is read-only (409). Audited. Gated by rule:update, with an all-scope grant."
+      operationId: update-system-event-rule
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The rule's name
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The rule's name
+            examples:
+              - no-picture-main-display
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SystemEventRuleSpecBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SystemEventRuleBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Update a system event rule
+      x-omniglass-permission: rule:update
+  /system-event-rules/{namespace}/{name}/bindings:
+    get:
+      description: "Lists where a rule is bound: its standard bindings (every system built to the standard) and its system bindings on systems the caller may read, each with its overrides. Gated by rule:read."
+      operationId: list-system-event-rule-binding
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The rule's name
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The rule's name
+            examples:
+              - no-picture-main-display
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListSystemEventRuleBindingsOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List a system event rule's bindings
+      x-omniglass-mcp: {}
+      x-omniglass-permission: rule:read
+    post:
+      description: "Binds a rule to exactly one point: a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own standard) must declare every slot the criteria in force there read, else a 422 naming the slot. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next sweep, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes an all-scope grant, since it reaches systems past any one scope."
+      operationId: create-system-event-rule-binding
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The rule's name
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The rule's name
+            examples:
+              - no-picture-main-display
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSystemEventRuleBindingInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SystemEventRuleBindingBody"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Bind a system event rule
+      x-omniglass-alternate-permission: standard:update
+      x-omniglass-permission: system:update
+  /system-event-rules/{namespace}/{name}/bindings/{binding}:
+    delete:
+      description: "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event, each alarm with reason rule); a system still reached through its other level is evaluated again under it. Audited. Gated by rule:read plus the binding point's write permission: standard:update with an all-scope grant, or system:update scoped to the system. Hard delete: the row is removed."
+      operationId: delete-system-event-rule-binding
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The rule's name
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The rule's name
+            examples:
+              - no-picture-main-display
+            type: string
+        - description: The binding, by its point (standard:<name>, system:<name>) or its uuid
+          in: path
+          name: binding
+          required: true
+          schema:
+            description: The binding, by its point (standard:<name>, system:<name>) or its uuid
+            examples:
+              - standard:meeting-room
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Unbind a system event rule
+      x-omniglass-alternate-permission: standard:update
+      x-omniglass-permission: system:update
+      x-removal: hard
+    patch:
+      description: "Patches a binding's overrides: an absent field is unchanged, null inherits the rule's value again, and a value overrides it. Overriding criteria are held to the binding's standard, as at bind (a 422 names the slot, or the criteria, line and column). Where the rule's evaluation moved on a system the binding reaches (it stopped evaluating, or its criteria, severity or sustains changed), what it held there ends (each firing with its clear event, each alarm with reason rule), and every system it reaches is evaluated again. An official rule's binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with an all-scope grant, or system:update scoped to the system."
+      operationId: update-system-event-rule-binding
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The rule's name
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The rule's name
+            examples:
+              - no-picture-main-display
+            type: string
+        - description: The binding, by its point (standard:<name>, system:<name>) or its uuid
+          in: path
+          name: binding
+          required: true
+          schema:
+            description: The binding, by its point (standard:<name>, system:<name>) or its uuid
+            examples:
+              - standard:meeting-room
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSystemEventRuleBindingInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SystemEventRuleBindingBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Override a system event rule where it is bound
+      x-omniglass-alternate-permission: standard:update
+      x-omniglass-permission: system:update
+  /system-event-rules/{namespace}/{name}:preview:
+    post:
+      description: "Evaluates the rule against a system as it reads now, writing nothing: the rule as the bindings reaching the system make it (its own fields when none does), or unsaved draft criteria in its place, compiled against the system's standard. For each fill (one per member of a multi-member slot) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. The system must be in the caller's system:read (else a 404) and built to a standard (else a 422); a member outside component:read is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. A draft that does not compile is a 422 naming the field, line and column. Gated by rule:read."
+      operationId: preview-system-event-rule
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The rule's name
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The rule's name
+            examples:
+              - no-picture-main-display
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PreviewSystemEventRuleInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PreviewSystemEventRuleOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Preview a system event rule against a system
+      x-omniglass-permission: rule:read
   /system-types:
     get:
       description: "Lists the system_type catalog (the taxonomy of what a system is for: meeting, teaching, signage), ordered alphabetically by label. Each row carries its parent link, so the console reconstructs the tree client-side. Distinct from standard, which is the contract a system is built to. Gated by system_type:read."
@@ -29512,6 +29978,34 @@ paths:
           description: Error
       summary: Exchange two occupants' positions within a slot
       x-omniglass-permission: system:update
+  /systems/{name}/system-event-rules:
+    get:
+      description: "Lists every rule bound to the system (through its own binding or its standard's) as those bindings make it, compiled against its standard: each overridable field's value, and whether it is inherited from the rule or overridden by a binding, and which. The system is read within the caller's system read scope (out of scope is a 404). Gated by system:read."
+      operationId: list-system-system-event-rules
+      parameters:
+        - description: The system's name, or a dotted address (e.g. boi.17c.$sys.av)
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The system's name, or a dotted address (e.g. boi.17c.$sys.av)
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListEffectiveSystemEventRulesOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List the system event rules bound to a system
+      x-omniglass-mcp: {}
+      x-omniglass-permission: system:read
   /systems/{name}:listTags:
     get:
       description: Lists the tags bound directly on a system (not the resolved cascade). Gated by system:read.

@@ -236,3 +236,19 @@ func TestTheWalkSeesSlotsInsideListForms(t *testing.T) {
 		t.Fatalf("a one-argument all over a slot was refused: %v", err)
 	}
 }
+
+// A system event rule declares the slots its criteria read (#3253): the
+// slots a standard it binds to must declare, a declaration read included.
+func TestARuleNamesTheSlotsItReads(t *testing.T) {
+	t.Parallel()
+	got, err := rules.SlotsNamed(routingFire, `slot.projection.expected_input == "hdmi1"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got, ",") != "control-system,projection" {
+		t.Errorf("slots = %v, want control-system and projection", got)
+	}
+	if _, err := rules.SlotsNamed(`slot[x]["k"] == "y"`, ""); err == nil {
+		t.Error("a slot named by a variable was accepted")
+	}
+}

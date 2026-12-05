@@ -1,0 +1,873 @@
+package storage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/writerclass"
+)
+
+// A system event rule (#3205, #3253, ADR-3200) evaluates a system's slots
+// together. It is a namespaced catalog entry (authored under rule:*), its
+// criteria compiled at save against the slots they name and the catalog's
+// properties and metrics, and it applies where it is bound: to a standard
+// (every system built to it) or to one system (system_event_rule_bindings.go).
+// On each system a binding reaches it is compiled against the system's
+// standard and evaluated over its slots; when it fires it writes its fire
+// event owned by the system, and opens the system's alarm only when it
+// carries a severity (#3204).
+
+// SystemEventRule is one rule of the catalog.
+type SystemEventRule struct {
+	ID            string
+	Namespace     string
+	Name          string
+	Label         string
+	Description   string
+	FireCriteria  string
+	ClearCriteria string // empty: clears on the negation of fire
+	FireSustain   time.Duration
+	ClearSustain  time.Duration
+	// Severity is the level its alarm opens at; "" writes events alone.
+	Severity string
+	// FireEventType is the event type it writes when it fires (required);
+	// ClearEventType when it clears, "" for none.
+	FireEventType  string
+	ClearEventType string
+	Message        string
+	Enabled        bool
+	// Official is a shipped rule: read-only, overridden per binding.
+	Official bool
+	// Explains names the rules whose alarms this one's alarm explains on a
+	// slot both name (#3209).
+	Explains []string
+	// Reads are the keys the rule reads on each slot, derived from its
+	// criteria at save: the dispatch index's rows (#3207).
+	Reads []rules.SlotRead
+	// Slots are the slots its criteria read: what a standard it binds to
+	// must declare.
+	Slots []string
+	// CompileError is why the rule's criteria no longer compile (a key
+	// retired from the catalog), "" when they do. While set the rule
+	// evaluates nothing; it can still be disabled or deleted.
+	CompileError string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+
+	fireTypeID, clearTypeID string
+	// criteriaFrom names the bindings an effective copy's criteria came
+	// from, so overriding criteria compile once per binding version.
+	criteriaFrom string
+}
+
+// SystemEventRuleSpec is a rule's write input. A create takes every field
+// (Name, FireCriteria and FireEventType required); an update writes the
+// non-nil ones, a pointer to "" clearing ClearCriteria (back to the negation
+// of fire), Severity (events alone) or ClearEventType (no clear event).
+type SystemEventRuleSpec struct {
+	Name           string
+	Label          *string
+	Description    *string
+	FireCriteria   *string
+	ClearCriteria  *string
+	FireSustain    *time.Duration
+	ClearSustain   *time.Duration
+	Severity       *string
+	FireEventType  *string
+	ClearEventType *string
+	Message        *string
+	Enabled        *bool
+	// Explains names the rules whose alarms this rule's alarm explains on a
+	// slot both name (#3209); nil leaves it.
+	Explains []string
+}
+
+// System event rule sentinels.
+var (
+	ErrSystemEventRuleNotFound = errors.New("storage: system event rule not found")
+	ErrSystemEventRuleExists   = errors.New("storage: system event rule already exists")
+	// ErrSystemEventRuleInvalid is a rule refused at save: its criteria (a
+	// *rules.CriteriaError is wrapped, naming the field, line and column),
+	// a missing field, an unknown event type, or a severity level that does
+	// not exist.
+	ErrSystemEventRuleInvalid = errors.New("storage: system event rule is invalid")
+	// ErrSystemEventRuleOfficial is a write to a shipped rule.
+	ErrSystemEventRuleOfficial = errors.New("storage: an official system event rule is read-only")
+	// ErrSystemEventRuleForbidden is a rule write, or a standard binding,
+	// without an all-scope grant: either reaches systems past any one scope.
+	ErrSystemEventRuleForbidden = errors.New("storage: writing a system event rule needs an all-scope grant")
+	// ErrSystemNotConforming is a preview against a system built to no
+	// standard: a system event rule evaluates a standard's slots.
+	ErrSystemNotConforming = errors.New("storage: the system conforms to no standard")
+)
+
+func invalidSystemRule(format string, a ...any) error {
+	return fmt.Errorf("%w: %s", ErrSystemEventRuleInvalid, fmt.Sprintf(format, a...))
+}
+
+const systemEventRuleCols = `r.id::text, r.namespace, r.name, coalesce(r.label, ''), r.description, r.fire_criteria,
+	coalesce(r.clear_criteria, ''), r.fire_sustain_seconds, r.clear_sustain_seconds, coalesce(r.severity, ''),
+	(select t.name from event_type t where t.id = r.fire_event_type_id), coalesce((select t.name from event_type t where t.id = r.clear_event_type_id), ''),
+	r.fire_event_type_id::text, coalesce(r.clear_event_type_id::text, ''),
+	r.message, r.enabled, r.official, r.explains,
+	coalesce((select array_agg(x.slot_name || '/' || x.key order by x.slot_name, x.key) from system_event_rule_read x
+		where x.rule_id = r.id and x.binding_id is null), '{}'),
+	r.created_at, r.updated_at`
+
+func scanSystemEventRule(row pgx.Row) (*SystemEventRule, error) {
+	var r SystemEventRule
+	var fire, clear int
+	var reads []string
+	if err := row.Scan(&r.ID, &r.Namespace, &r.Name, &r.Label, &r.Description, &r.FireCriteria, &r.ClearCriteria, &fire, &clear,
+		&r.Severity, &r.FireEventType, &r.ClearEventType, &r.fireTypeID, &r.clearTypeID, &r.Message, &r.Enabled, &r.Official,
+		&r.Explains, &reads, &r.CreatedAt, &r.UpdatedAt); err != nil {
+		return nil, err
+	}
+	r.FireSustain, r.ClearSustain = time.Duration(fire)*time.Second, time.Duration(clear)*time.Second
+	for _, x := range reads {
+		slot, key, _ := strings.Cut(x, "/")
+		r.Reads = append(r.Reads, rules.SlotRead{Slot: slot, Key: key})
+	}
+	r.Slots, _ = rules.SlotsNamed(r.FireCriteria, r.ClearCriteria)
+	return &r, nil
+}
+
+// catalogEnvSpec loads the catalog a rule's keys are checked against, with
+// the slots given.
+func catalogEnvSpec(ctx context.Context, q querier, slots []string) (rules.StandardEnvSpec, error) {
+	props := map[string]string{}
+	rows, err := q.Query(ctx, `select name, data_type from property_type_in_effect() property_type`)
+	if err != nil {
+		return rules.StandardEnvSpec{}, fmt.Errorf("storage: property catalog: %w", err)
+	}
+	for rows.Next() {
+		var n, dt string
+		if err := rows.Scan(&n, &dt); err != nil {
+			rows.Close()
+			return rules.StandardEnvSpec{}, err
+		}
+		props[n] = dt
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return rules.StandardEnvSpec{}, err
+	}
+	var metrics []string
+	if err := q.QueryRow(ctx, `select coalesce(array_agg(name), '{}') from metric_type_in_effect() metric_type`).Scan(&metrics); err != nil {
+		return rules.StandardEnvSpec{}, fmt.Errorf("storage: metric catalog: %w", err)
+	}
+	return rules.StandardEnvSpec{
+		Slots:    slots,
+		Property: func(k string) (string, bool) { dt, ok := props[k]; return dt, ok },
+		Metric:   func(k string) bool { return slices.Contains(metrics, k) },
+	}, nil
+}
+
+// standardSlots is a standard's slot names, sorted.
+func standardSlots(ctx context.Context, q querier, standardID string) ([]string, error) {
+	var slots []string
+	if err := q.QueryRow(ctx, `select coalesce(array_agg(name order by name), '{}') from system_slot
+		where owner_kind = 'standard' and standard_id = $1::uuid`, standardID).Scan(&slots); err != nil {
+		return nil, fmt.Errorf("storage: standard slots %s: %w", standardID, err)
+	}
+	return slots, nil
+}
+
+// standardEnvSpec loads what a rule compiles against on a standard's systems:
+// the standard's slot names and the catalog's property and metric names.
+func standardEnvSpec(ctx context.Context, q querier, standardID string) (rules.StandardEnvSpec, error) {
+	slots, err := standardSlots(ctx, q, standardID)
+	if err != nil {
+		return rules.StandardEnvSpec{}, err
+	}
+	return catalogEnvSpec(ctx, q, slots)
+}
+
+// criteriaRefusal wraps a compile's *rules.CriteriaError in sentinel.
+func criteriaRefusal(sentinel, err error) error {
+	var ce *rules.CriteriaError
+	if errors.As(err, &ce) {
+		return fmt.Errorf("%w: %w", sentinel, err)
+	}
+	return err
+}
+
+// compileSystemRuleAlone compiles criteria against the slots they name and
+// the catalog: the save-time check of a rule that belongs to no standard.
+func compileSystemRuleAlone(ctx context.Context, q querier, fire, clear string) (*rules.StandardEvaluator, error) {
+	slots, err := rules.SlotsNamed(fire, clear)
+	if err != nil {
+		return nil, criteriaRefusal(ErrSystemEventRuleInvalid, err)
+	}
+	spec, err := catalogEnvSpec(ctx, q, slots)
+	if err != nil {
+		return nil, err
+	}
+	j, err := rules.CompileStandard(spec, fire, clear)
+	return j, criteriaRefusal(ErrSystemEventRuleInvalid, err)
+}
+
+// getSystemEventRule reads one rule by ref (a name along the search path, or
+// a uuid), FOR UPDATE when forUpdate.
+func getSystemEventRule(ctx context.Context, q querier, ref string, forUpdate bool) (*SystemEventRule, error) {
+	lock := ""
+	if forUpdate {
+		lock = " for update"
+	}
+	r, err := scanSystemEventRule(q.QueryRow(ctx, `select `+systemEventRuleCols+` from system_event_rule r
+		where r.id = (select x.id from `+refRows("system_event_rule", ref)+` x where x.`+catalogRefCol(ref)+` = $1)`+lock, ref))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrSystemEventRuleNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("storage: get system event rule %s: %w", ref, err)
+	}
+	one := []SystemEventRule{*r}
+	if err := markSystemRuleCompileErrors(ctx, q, one); err != nil {
+		return nil, err
+	}
+	return &one[0], nil
+}
+
+// markSystemRuleCompileErrors compiles each rule alone, as at save, and
+// records why one no longer compiles: one catalog read for the lot.
+func markSystemRuleCompileErrors(ctx context.Context, q querier, rs []SystemEventRule) error {
+	if len(rs) == 0 {
+		return nil
+	}
+	spec, err := catalogEnvSpec(ctx, q, nil)
+	if err != nil {
+		return err
+	}
+	for i := range rs {
+		spec.Slots = rs[i].Slots
+		if _, err := rules.CompileStandard(spec, rs[i].FireCriteria, rs[i].ClearCriteria); err != nil {
+			rs[i].CompileError = err.Error()
+		}
+	}
+	return nil
+}
+
+// ListSystemEventRules lists the catalog's system event rules by name: a
+// catalog read, every namespace.
+func (p *PG) ListSystemEventRules(ctx context.Context) ([]SystemEventRule, error) {
+	rows, err := p.pool.Query(ctx, `select `+systemEventRuleCols+` from system_event_rule r order by r.name, r.namespace`)
+	if err != nil {
+		return nil, fmt.Errorf("storage: list system event rules: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (SystemEventRule, error) {
+		r, err := scanSystemEventRule(row)
+		if err != nil {
+			return SystemEventRule{}, err
+		}
+		return *r, nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("storage: scan system event rule: %w", err)
+	}
+	if out == nil {
+		out = []SystemEventRule{}
+	}
+	return out, markSystemRuleCompileErrors(ctx, p.pool, out)
+}
+
+// GetSystemEventRule reads one rule by ref: its name along the search path,
+// or its uuid.
+func (p *PG) GetSystemEventRule(ctx context.Context, ref string) (*SystemEventRule, error) {
+	return getSystemEventRule(ctx, p.pool, ref, false)
+}
+
+// CreateSystemEventRule writes a rule into the local namespace, its criteria
+// compiled at save against the slots they name and the catalog: a criteria
+// that does not compile is ErrSystemEventRuleInvalid wrapping the
+// *rules.CriteriaError that names the field, line and column. A new rule is
+// bound nowhere, so it evaluates nothing until bound. It needs an all-scope
+// grant (ErrSystemEventRuleForbidden), since its bindings may reach any
+// system. Audited.
+func (p *PG) CreateSystemEventRule(ctx context.Context, actorID string, spec SystemEventRuleSpec, action scope.Set) (*SystemEventRule, error) {
+	if !action.All {
+		return nil, ErrSystemEventRuleForbidden
+	}
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("storage: begin create system event rule: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	out, err := p.createSystemEventRuleTx(ctx, tx, actorID, spec)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("storage: commit create system event rule: %w", err)
+	}
+	// This process's key set follows its own rule writes at once (#3207).
+	if _, err := p.refreshStandardKeys(ctx, p.pool); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// createSystemEventRuleTx is CreateSystemEventRule in the caller's
+// transaction, audited.
+func (p *PG) createSystemEventRuleTx(ctx context.Context, tx pgx.Tx, actorID string, spec SystemEventRuleSpec) (*SystemEventRule, error) {
+	if err := ValidateName("system_event_rule", spec.Name); err != nil {
+		return nil, err
+	}
+	if spec.FireCriteria == nil || strings.TrimSpace(*spec.FireCriteria) == "" {
+		return nil, invalidSystemRule("fire_criteria is required")
+	}
+	r := SystemEventRule{Namespace: NamespaceLocal, Name: spec.Name, Enabled: true}
+	applySystemEventRuleSpec(&r, spec)
+	ruleID, err := writeSystemEventRuleTx(ctx, tx, &r, true, true)
+	if err != nil {
+		return nil, err
+	}
+	out, err := getSystemEventRule(ctx, tx, ruleID, false)
+	if err != nil {
+		return nil, err
+	}
+	if err := writeAuditRes(ctx, tx, actorID, "create", "standard_rule", ruleID, nil, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// lockMutableSystemEventRule takes a rule for a write, in the lock order
+// evaluateSystemRules documents: the rule's evaluating lock exclusive, then
+// its row FOR UPDATE. An official rule is ErrSystemEventRuleOfficial.
+func lockMutableSystemEventRule(ctx context.Context, tx pgx.Tx, ref string) (*SystemEventRule, error) {
+	r, err := lockSystemEventRule(ctx, tx, ref)
+	if err != nil {
+		return nil, err
+	}
+	if r.Official {
+		return nil, ErrSystemEventRuleOfficial
+	}
+	return r, nil
+}
+
+// lockSystemEventRule is lockMutableSystemEventRule, official or not: a
+// binding write locks an official rule too (override yes, edit never).
+func lockSystemEventRule(ctx context.Context, tx pgx.Tx, ref string) (*SystemEventRule, error) {
+	var id string
+	err := tx.QueryRow(ctx, `select x.id::text from `+refRows("system_event_rule", ref)+` x where x.`+catalogRefCol(ref)+` = $1`, ref).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrSystemEventRuleNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("storage: resolve system event rule %s: %w", ref, err)
+	}
+	// No evaluation reading this rule is in flight past here, so ending its
+	// firings cannot deadlock with one (see systemRuleLockKey).
+	if err := lockAdvisory(ctx, tx, systemRuleLockKey(id)); err != nil {
+		return nil, err
+	}
+	return getSystemEventRule(ctx, tx, id, true)
+}
+
+// UpdateSystemEventRule revises an operator's rule in place: the fields the
+// spec sets. A changed criteria is held to every binding of the rule (each
+// standard it reaches must declare the slots it reads, and each binding's
+// overriding criteria must still compile beside it), else the edit is refused
+// naming the binding. Disabling it, or changing its criteria, severity or
+// sustains, ends what it held (its firings, with their clear events, and its
+// open alarms, reason rule), and every system it reaches is evaluated again.
+// It needs an all-scope grant. Audited.
+func (p *PG) UpdateSystemEventRule(ctx context.Context, actorID, ref string, spec SystemEventRuleSpec, action scope.Set) (*SystemEventRule, error) {
+	if !action.All {
+		return nil, ErrSystemEventRuleForbidden
+	}
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("storage: begin update system event rule: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	before, err := lockMutableSystemEventRule(ctx, tx, ref)
+	if err != nil {
+		return nil, err
+	}
+	r := *before
+	applySystemEventRuleSpec(&r, spec)
+	// Only a changed criteria is compiled again: a rule a retired key broke
+	// can still be relabeled or disabled.
+	compile := r.FireCriteria != before.FireCriteria || r.ClearCriteria != before.ClearCriteria
+	if _, err := writeSystemEventRuleTx(ctx, tx, &r, false, compile); err != nil {
+		return nil, err
+	}
+	if compile {
+		if err := checkSystemRuleBindings(ctx, tx, r); err != nil {
+			return nil, err
+		}
+	}
+	out, err := getSystemEventRule(ctx, tx, before.ID, false)
+	if err != nil {
+		return nil, err
+	}
+	if err := writeAuditRes(ctx, tx, actorID, "update", "standard_rule", out.ID, before, out); err != nil {
+		return nil, err
+	}
+	// A rule whose criteria, severity or sustains changed no longer stands
+	// behind what it raised before: it ends, and the rule evaluates again (a
+	// still-failing system fires at once under the new rule).
+	if !out.Enabled || systemRuleMoved(before, out) {
+		reason := map[bool]string{true: "the rule was changed", false: "the rule was disabled"}[out.Enabled]
+		if err := p.endSystemRuleFirings(ctx, tx, actorID, before, nil, reason); err != nil {
+			return nil, err
+		}
+	}
+	if err := markRuleSystemsDue(ctx, tx, out.ID); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("storage: commit update system event rule: %w", err)
+	}
+	if _, err := p.refreshStandardKeys(ctx, p.pool); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// systemRuleMoved reports whether a rule's evaluation, or what it writes,
+// changed.
+func systemRuleMoved(a, b *SystemEventRule) bool {
+	return a.FireCriteria != b.FireCriteria || a.ClearCriteria != b.ClearCriteria || a.Severity != b.Severity ||
+		a.FireSustain != b.FireSustain || a.ClearSustain != b.ClearSustain
+}
+
+// DeleteSystemEventRule withdraws an operator's rule and its bindings,
+// ending what it held first (its firings and open alarms, reason rule) so
+// nothing is left open with nothing to clear it. It needs an all-scope
+// grant. Audited.
+func (p *PG) DeleteSystemEventRule(ctx context.Context, actorID, ref string, action scope.Set) error {
+	if !action.All {
+		return ErrSystemEventRuleForbidden
+	}
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("storage: begin delete system event rule: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	before, err := lockMutableSystemEventRule(ctx, tx, ref)
+	if err != nil {
+		return err
+	}
+	if err := p.endSystemRuleFirings(ctx, tx, actorID, before, nil, "the rule was deleted"); err != nil {
+		return err
+	}
+	// Its cleared alarms may root others' consequences: the next evaluation
+	// promotes them, as it does when a root clears on its own.
+	if err := markRuleSystemsDue(ctx, tx, before.ID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `delete from system_event_rule where id = $1::uuid`, before.ID); err != nil {
+		return fmt.Errorf("storage: delete system event rule %s: %w", before.Name, err)
+	}
+	if err := writeAuditRes(ctx, tx, actorID, "delete", "standard_rule", before.ID, before, nil); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("storage: commit delete system event rule: %w", err)
+	}
+	_, err = p.refreshStandardKeys(ctx, p.pool)
+	return err
+}
+
+func applySystemEventRuleSpec(r *SystemEventRule, spec SystemEventRuleSpec) {
+	set := func(dst *string, v *string) {
+		if v != nil {
+			*dst = *v
+		}
+	}
+	set(&r.Label, spec.Label)
+	set(&r.Description, spec.Description)
+	set(&r.FireCriteria, spec.FireCriteria)
+	set(&r.ClearCriteria, spec.ClearCriteria)
+	set(&r.Severity, spec.Severity)
+	set(&r.FireEventType, spec.FireEventType)
+	set(&r.ClearEventType, spec.ClearEventType)
+	set(&r.Message, spec.Message)
+	if spec.FireSustain != nil {
+		r.FireSustain = *spec.FireSustain
+	}
+	if spec.ClearSustain != nil {
+		r.ClearSustain = *spec.ClearSustain
+	}
+	if spec.Enabled != nil {
+		r.Enabled = *spec.Enabled
+	}
+	if spec.Explains != nil {
+		r.Explains = append([]string{}, spec.Explains...)
+	}
+}
+
+// ruleEventType resolves an event type a rule writes, by name along the
+// search path: registered, and a key an event rule may write (not one
+// another writer owns, ADR-0161). refusal is why not, "" when it resolves.
+func ruleEventType(ctx context.Context, q querier, field, name string) (id, refusal string, err error) {
+	if c, ok := writerclass.Reserved(name); ok {
+		return "", fmt.Sprintf("%s %q: %s", field, name, writerclass.Refusal(c, name, writerclass.EventRule, "")), nil
+	}
+	err = q.QueryRow(ctx, `select t.id::text from event_type_in_effect() t where t.name = $1`, name).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", fmt.Sprintf("%s %q is not a registered event type", field, name), nil
+	}
+	if err != nil {
+		return "", "", fmt.Errorf("storage: check rule %s: %w", field, err)
+	}
+	return id, "", nil
+}
+
+// writeSystemEventRuleTx checks the rule (its criteria compiled alone when
+// compile, its explains, its severity and event types) and writes its row
+// and its own read index in the caller's transaction, returning its id.
+func writeSystemEventRuleTx(ctx context.Context, tx pgx.Tx, r *SystemEventRule, create, compile bool) (string, error) {
+	if r.FireSustain < 0 || r.ClearSustain < 0 {
+		return "", invalidSystemRule("a sustain is never negative")
+	}
+	var j *rules.StandardEvaluator
+	if compile {
+		var err error
+		if j, err = compileSystemRuleAlone(ctx, tx, r.FireCriteria, r.ClearCriteria); err != nil {
+			return "", err
+		}
+	}
+	if r.Explains == nil {
+		r.Explains = []string{}
+	}
+	if len(r.Explains) > 0 {
+		var missing []string
+		if err := tx.QueryRow(ctx, `select coalesce(array_agg(e), '{}') from unnest($1::text[]) e
+			where e = $2 or not exists (select 1 from system_event_rule_in_effect() x where x.name = e)`,
+			r.Explains, r.Name).Scan(&missing); err != nil {
+			return "", fmt.Errorf("storage: check explained rules: %w", err)
+		}
+		if len(missing) > 0 {
+			return "", invalidSystemRule("explains names %s, which is not another system event rule", strings.Join(missing, ", "))
+		}
+	}
+	if r.Severity != "" {
+		var known bool
+		if err := tx.QueryRow(ctx, `select exists (select 1 from severity_level where name = $1)`, r.Severity).Scan(&known); err != nil {
+			return "", fmt.Errorf("storage: check severity: %w", err)
+		}
+		if !known {
+			return "", invalidSystemRule("severity %q is not a level in the catalog", r.Severity)
+		}
+	}
+	if r.FireEventType == "" {
+		return "", invalidSystemRule("a rule names the event type it writes when it fires (fire_event_type)")
+	}
+	for _, t := range []struct {
+		field, name string
+		id          *string
+	}{{"fire_event_type", r.FireEventType, &r.fireTypeID}, {"clear_event_type", r.ClearEventType, &r.clearTypeID}} {
+		*t.id = ""
+		if t.name == "" {
+			continue
+		}
+		id, refusal, err := ruleEventType(ctx, tx, t.field, t.name)
+		if err != nil {
+			return "", err
+		}
+		if refusal != "" {
+			return "", invalidSystemRule("%s", refusal)
+		}
+		*t.id = id
+	}
+	var id string
+	var err error
+	if create {
+		err = tx.QueryRow(ctx, `insert into system_event_rule (namespace, name, label, description, fire_criteria, clear_criteria,
+				fire_sustain_seconds, clear_sustain_seconds, severity, fire_event_type_id, clear_event_type_id, message, enabled, explains, official)
+			values ($1, $2, $3, $4, $5, nullif($6, ''), $7, $8, nullif($9, ''), $10::uuid, nullif($11, '')::uuid, $12, $13, $14, $15) returning id::text`,
+			r.Namespace, r.Name, labelOrNull(r.Label), r.Description, r.FireCriteria, r.ClearCriteria,
+			int(r.FireSustain/time.Second), int(r.ClearSustain/time.Second), r.Severity, r.fireTypeID, r.clearTypeID,
+			r.Message, r.Enabled, r.Explains, r.Official).Scan(&id)
+	} else {
+		id = r.ID
+		_, err = tx.Exec(ctx, `update system_event_rule set label = $2, description = $3, fire_criteria = $4,
+				clear_criteria = nullif($5, ''), fire_sustain_seconds = $6, clear_sustain_seconds = $7, severity = nullif($8, ''),
+				fire_event_type_id = $9::uuid, clear_event_type_id = nullif($10, '')::uuid,
+				message = $11, enabled = $12, explains = $13, updated_at = clock_timestamp()
+			where id = $1::uuid`, r.ID, labelOrNull(r.Label), r.Description, r.FireCriteria, r.ClearCriteria,
+			int(r.FireSustain/time.Second), int(r.ClearSustain/time.Second), r.Severity, r.fireTypeID, r.clearTypeID,
+			r.Message, r.Enabled, r.Explains)
+	}
+	if isUniqueViolation(err) {
+		return "", ErrSystemEventRuleExists
+	}
+	if err != nil {
+		return "", fmt.Errorf("storage: write system event rule %s: %w", r.Name, err)
+	}
+	if j == nil {
+		return id, nil
+	}
+	return id, writeSystemRuleReads(ctx, tx, id, "", j)
+}
+
+// writeSystemRuleReads replaces the read index rows of a rule's own criteria
+// (bindingID "") or of one binding's overriding criteria.
+func writeSystemRuleReads(ctx context.Context, tx pgx.Tx, ruleID, bindingID string, j *rules.StandardEvaluator) error {
+	if _, err := tx.Exec(ctx, `delete from system_event_rule_read where rule_id = $1::uuid and binding_id is not distinct from nullif($2, '')::uuid`,
+		ruleID, bindingID); err != nil {
+		return fmt.Errorf("storage: clear system event rule reads: %w", err)
+	}
+	if j == nil {
+		return nil
+	}
+	reads := j.Reads()
+	slots, keys := make([]string, len(reads)), make([]string, len(reads))
+	for i, x := range reads {
+		slots[i], keys[i] = x.Slot, x.Key
+	}
+	if _, err := tx.Exec(ctx, `insert into system_event_rule_read (rule_id, binding_id, slot_name, key)
+		select $1::uuid, nullif($2, '')::uuid, s, k from unnest($3::text[], $4::text[]) as t(s, k) on conflict do nothing`,
+		ruleID, bindingID, slots, keys); err != nil {
+		return fmt.Errorf("storage: write system event rule reads: %w", err)
+	}
+	return nil
+}
+
+// endSystemRuleFirings ends what a rule holds, on the systems given (nil for
+// every one), in the caller's transaction, which holds the rule's evaluating
+// lock: each firing deleted with its clear event, and each open alarm the
+// rule raised cleared with reason rule.
+func (p *PG) endSystemRuleFirings(ctx context.Context, tx pgx.Tx, actorID string, r *SystemEventRule, systemIDs []string, why string) error {
+	rows, err := tx.Query(ctx, `
+		select k.system_id::text, k.identity, coalesce(a.id::text, ''), f.rule_id is not null
+		from (select system_id, identity from system_event_rule_firing where rule_id = $1::uuid
+		      union
+		      select system_id, substr(dedup_key, length($2) + 1) from alarm
+		       where system_event_rule_id = $1::uuid and cleared_at is null and dedup_key like $2 || '%') k
+		left join system_event_rule_firing f on f.rule_id = $1::uuid and f.system_id = k.system_id and f.identity = k.identity
+		left join alarm a on a.system_id = k.system_id and a.dedup_key = $2 || k.identity and a.cleared_at is null
+		where $3::uuid[] is null or k.system_id = any($3::uuid[])
+		order by 1, 2`, r.ID, systemRuleDedupPrefix(r.ID), systemIDs)
+	if err != nil {
+		return fmt.Errorf("storage: what system event rule %s holds: %w", r.Name, err)
+	}
+	type held struct {
+		sys, identity, alarm string
+		firing               bool
+	}
+	hs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (held, error) {
+		var h held
+		return h, row.Scan(&h.sys, &h.identity, &h.alarm, &h.firing)
+	})
+	if err != nil {
+		return fmt.Errorf("storage: what system event rule %s holds: %w", r.Name, err)
+	}
+	for _, h := range hs {
+		if err := p.endSystemFiring(ctx, tx, actorID, r, ownerRef{ID: h.sys}, h.identity, h.alarm, h.firing, nil, ClearReasonRule, why); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// markRuleSystemsDue marks every system a rule's bindings reach, and every
+// system it holds anything on, due to be evaluated (#3207), durably in the
+// caller's transaction.
+func markRuleSystemsDue(ctx context.Context, q txQuerier, ruleID string) error {
+	tag, err := q.Exec(ctx, `insert into system_event_rule_due (system_id)
+		select s.id from system s join system_event_rule_binding b on b.rule_id = $1::uuid
+			and (b.system_id = s.id or b.standard_id = s.standard_id)
+		union
+		select system_id from system_event_rule_firing where rule_id = $1::uuid
+		on conflict (system_id) do nothing`, ruleID)
+	if err != nil {
+		return fmt.Errorf("storage: mark a rule's systems due: %w", err)
+	}
+	standardRuleMarks.Add(tag.RowsAffected())
+	return nil
+}
+
+// --- preview -----------------------------------------------------------------
+
+// SystemEventRulePreview is what one rule reads on a system now and what it
+// would do: one fill per member of a multi-member slot.
+type SystemEventRulePreview struct {
+	Rule string
+	// Bound is whether a binding reaches the system; when none does, the
+	// preview evaluates the rule's own fields there.
+	Bound bool
+	Error string
+	Fills []SystemEventRuleFill
+}
+
+// SystemEventRuleFill is one fill's reading: each read slot's member (named
+// only within the reader's component read), the values the rule reads off
+// it, whether the rule applies and what it would do.
+type SystemEventRuleFill struct {
+	Slots   []SystemEventRuleSlotReading
+	Applies bool
+	Missing string
+	Would   string // fire, clear, hold
+	Error   string
+}
+
+// PreviewMemberHidden is why a preview fill is not evaluated for a caller who
+// may not read one of its members: the same words whatever the member
+// reports.
+const PreviewMemberHidden = "a member of this fill is outside your component read"
+
+// SystemEventRuleSlotReading is one slot of a fill as a preview shows it.
+type SystemEventRuleSlotReading struct {
+	Slot          string
+	Component     string // empty when the reader may not read it
+	ComponentID   string
+	ExpectedInput string
+	RouteInstance string
+	Values        map[string]string
+	Instances     map[string]map[string]string
+}
+
+// SystemEventRuleDraft is unsaved criteria a preview evaluates in place of
+// those in force; a nil field keeps what is in force.
+type SystemEventRuleDraft struct {
+	FireCriteria  *string
+	ClearCriteria *string
+}
+
+// PreviewSystemEventRule evaluates a rule against a system as it reads now,
+// writing nothing: the rule as the bindings reaching the system make it (its
+// own fields when none does), with draft's criteria in place of those when
+// given, compiled against the system's standard. The system resolves in read
+// (system:read; out of scope ErrSystemNotFound) and must be built to a
+// standard (ErrSystemNotConforming); its members are named only within
+// compRead. A draft that does not compile is ErrSystemEventRuleInvalid.
+func (p *PG) PreviewSystemEventRule(ctx context.Context, ref, systemName string, draft *SystemEventRuleDraft, read, compRead scope.Set) (*SystemEventRulePreview, error) {
+	r, err := getSystemEventRule(ctx, p.pool, ref, false)
+	if err != nil {
+		return nil, err
+	}
+	sys, err := scopedByNameInScope(ctx, p.pool, systemConfig, systemName, "system", read)
+	if err != nil {
+		return nil, err
+	}
+	if sys.StandardID == nil {
+		return nil, ErrSystemNotConforming
+	}
+	reaching, err := systemBindingsReaching(ctx, p.pool, sys.ID, r.ID)
+	if err != nil {
+		return nil, err
+	}
+	e, _ := effectiveSystemRule(*r, levelsOf(reaching[r.ID]))
+	pv := &SystemEventRulePreview{Rule: r.Name, Bound: len(reaching[r.ID]) > 0, Fills: []SystemEventRuleFill{}}
+	fire, clear := e.FireCriteria, e.ClearCriteria
+	if draft != nil {
+		if draft.FireCriteria != nil {
+			fire = *draft.FireCriteria
+		}
+		if draft.ClearCriteria != nil {
+			clear = *draft.ClearCriteria
+		}
+	}
+	spec, err := standardEnvSpec(ctx, p.pool, *sys.StandardID)
+	if err != nil {
+		return nil, err
+	}
+	j, err := rules.CompileStandard(spec, fire, clear)
+	if err != nil {
+		if draft != nil {
+			return nil, criteriaRefusal(ErrSystemEventRuleInvalid, err)
+		}
+		pv.Error = err.Error()
+		return pv, nil
+	}
+	slots, err := p.systemRuleSlots(ctx, p.pool, sys.ID)
+	if err != nil {
+		return nil, err
+	}
+	readable, err := readableMembers(ctx, p.pool, slots, compRead)
+	if err != nil {
+		return nil, err
+	}
+	values, err := p.memberValues(ctx, p.pool, componentIDsOf(j, slots), j)
+	if err != nil {
+		return nil, err
+	}
+	for _, b := range fillsOf(j, slots, values) {
+		pb := SystemEventRuleFill{Applies: b.missing == "", Missing: b.missing, Would: "hold"}
+		// A fill naming a member outside compRead is never evaluated for
+		// this caller: its outcome, its reason and its error are all
+		// functions of what that member reports, so any of them would read
+		// the hidden values back (a draft criteria over them is an oracle).
+		// It reads the same whatever they are.
+		hidden := false
+		for _, m := range b.members {
+			if !readable[m.componentID] {
+				hidden = true
+			}
+		}
+		if hidden {
+			pb.Applies, pb.Missing = false, PreviewMemberHidden
+		}
+		for _, s := range j.SlotsRead() {
+			m, ok := b.members[s]
+			if !ok {
+				pb.Slots = append(pb.Slots, SystemEventRuleSlotReading{Slot: s})
+				continue
+			}
+			sm := b.values[s]
+			rd := SystemEventRuleSlotReading{Slot: s, ExpectedInput: sm.ExpectedInput, RouteInstance: sm.RouteInstance,
+				Values: sm.Values, Instances: sm.Instances}
+			if readable[m.componentID] {
+				rd.Component, rd.ComponentID = m.name, m.componentID
+			} else {
+				// A member the reader may not read is not named, and
+				// neither is anything it reports.
+				rd.Values, rd.Instances, rd.RouteInstance = nil, nil, ""
+			}
+			pb.Slots = append(pb.Slots, rd)
+		}
+		if pb.Applies && !hidden {
+			action, _, err := j.Decide(b.values)
+			switch {
+			case err != nil:
+				pb.Error = err.Error()
+			case action == rules.Fire:
+				pb.Would = "fire"
+			case action == rules.Clear:
+				pb.Would = "clear"
+			}
+		}
+		pv.Fills = append(pv.Fills, pb)
+	}
+	return pv, nil
+}
+
+// readableMembers is which of a system's members compRead admits.
+func readableMembers(ctx context.Context, q querier, slots map[string]*ruleSlot, compRead scope.Set) (map[string]bool, error) {
+	readable := map[string]bool{}
+	var all []string
+	for _, s := range slots {
+		for _, m := range s.members {
+			all = append(all, m.componentID)
+		}
+	}
+	if len(all) == 0 {
+		return readable, nil
+	}
+	cf := newReadFilter(componentTable, compRead, 2)
+	rows, err := q.Query(ctx, cf.With+`select id::text from component where id = any($1::uuid[]) and `+cf.Pred("id"), append([]any{all}, cf.Args...)...)
+	if err != nil {
+		return nil, fmt.Errorf("storage: preview readable members: %w", err)
+	}
+	ids, err := scanNames(rows, "readable members")
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		readable[id] = true
+	}
+	return readable, nil
+}

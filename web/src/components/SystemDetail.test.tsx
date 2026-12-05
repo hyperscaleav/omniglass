@@ -34,7 +34,7 @@ import { clickDelete } from "./configure.testkit";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { fmtTime } from "../lib/format";
 import { seedSystemHealth } from "../lib/health.testkit";
-import { standardRulesKey } from "../lib/standard_rules";
+import { systemRulesKey } from "../lib/standard_rules";
 
 // SystemDetail (#2423): the system page and the system blade render ONE body,
 // so a blade shows every section, tab and action its page shows.
@@ -667,7 +667,7 @@ describe("the Why strip holds the system's own alarms", () => {
     const qc = seed();
     seedSystemHealth(qc, SID, { ...health, alarms: [kid, root] } as unknown as FleetHealth);
     qc.setQueryData([...STANDARDS_KEY], [{ id: uuidFor("sd-std"), namespace: "local", name: "huddle-room", label: "Huddle Room Standard" }]);
-    qc.setQueryData([...standardRulesKey({ namespace: "local", id: "huddle-room" })], [
+    qc.setQueryData([...systemRulesKey(SID)], [
       { name: "no-picture", label: "No picture on the display", severity: "high", enabled: true, fire_criteria: "x", fire_sustain_seconds: 0, clear_sustain_seconds: 0, explains: [], reads: [], standard: "huddle-room", created_at: "", updated_at: "" },
     ]);
     return qc;
@@ -692,7 +692,7 @@ describe("the Why strip holds the system's own alarms", () => {
     const qc = seed();
     seedSystemHealth(qc, SID, { ...health, alarms: [sys({ id: "sa-same", message: "No picture on the display" })] } as unknown as FleetHealth);
     qc.setQueryData([...STANDARDS_KEY], [{ id: uuidFor("sd-std"), namespace: "local", name: "huddle-room", label: "Huddle Room Standard" }]);
-    qc.setQueryData([...standardRulesKey({ namespace: "local", id: "huddle-room" })], [
+    qc.setQueryData([...systemRulesKey(SID)], [
       { name: "no-picture", label: "No picture on the display", severity: "high", enabled: true, fire_criteria: "x", fire_sustain_seconds: 0, clear_sustain_seconds: 0, explains: [], reads: [], standard: "huddle-room", created_at: "", updated_at: "" },
     ]);
     mountPage(undefined, qc);

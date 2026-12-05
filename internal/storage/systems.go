@@ -937,6 +937,16 @@ func (p *PG) UpdateSystem(ctx context.Context, actorID, name string, patch Syste
 			patch.StandardID, standardPatchID = nil, nil
 		}
 		standardMoves = patch.StandardID != nil
+		// A system event rule's standard binding reaches the systems built
+		// to its standard, so the move takes its old and new standards' rows
+		// FOR SHARE before its own row: a binding written on either waits
+		// for the move, or the move for it, and neither marks or settles by
+		// a picture the other is changing (evaluateSystemRules' lock order).
+		if standardMoves {
+			if err := lockStandardRows(ctx, tx, "share", nullText(before.StandardID), nullText(standardPatchID)); err != nil {
+				return nil, err
+			}
+		}
 	}
 	// Moving onto a standard that declares a name the system declares itself
 	// would make the name mean two slots here (#503, ADR-0503). Judged only on

@@ -49,12 +49,13 @@ import { groupByRoot, rootWords } from "../lib/consequence";
 // page, cleared, or on a component the reader cannot open) is listed after
 // every root, naming the root as far as the reader may see it.
 //
-// A system's own alarm (#3200), a standard rule's evaluation over its slots
-// together, has no component: its row links the system, names the slots it is
-// about with the member evaluated in each (a member outside the reader's
-// component:read unnamed), and its Acknowledge and Snooze write to the
-// system's routes. Only an event rule's alarm links to the event rule; a
-// standard rule is named in plain text (its standard is not on the row).
+// A system's own alarm (#3200, #3253), a system event rule's evaluation over
+// its slots together, has no component: its row links the system, names the
+// slots it is about with the member evaluated in each (a member outside the
+// reader's component:read unnamed), and its Acknowledge and Snooze write to
+// the system's routes. Only a component event rule's alarm links to the event
+// rule; a system event rule is named in plain text (the rule blades that show
+// one are #3257).
 //
 // Live means a poll: no alarm stream exists and the ingest tail does not carry
 // rule-derived transitions, so the queue refetches at the leaf cadence, and an
@@ -67,7 +68,7 @@ const ROW_ACTIONS = { ack: true, snooze: true, troubleshoot: true, command: true
 // it is stored on the component and dedup key and quiets a flapping one.
 const CLEARED_ACTIONS = { snooze: true, troubleshoot: true };
 const actionsFor = (a: Alarm) => (a.cleared_at ? CLEARED_ACTIONS : ROW_ACTIONS);
-const STANDARD_RULE_TIP = "A standard rule raised this: a evaluation over the system's slots together, kept on the system's standard";
+const STANDARD_RULE_TIP = "A system event rule raised this: an evaluation over the system's slots together, bound to its standard or to the system";
 // An alarm from before rule kinds were recorded is an event rule's.
 const isEventRule = (a: Alarm) => !!a.raised_by_rule && a.raised_by_rule_kind !== "standard";
 const systemOf = (a: Alarm) => (isSystemAlarm(a) && a.system ? { names: [a.system], ids: a.system_id ? [a.system_id] : [] } : { names: a.systems ?? [], ids: a.system_ids ?? [] });
@@ -311,7 +312,7 @@ export default function Alarms() {
                     {(rule) => (
                       <Show
                         when={isEventRule(a)}
-                        fallback={<KVStacked label="Raised by standard rule" value={<Tooltip as="span" tabIndex={0} class="font-data text-xs" content={STANDARD_RULE_TIP}>{rule()}</Tooltip>} />}
+                        fallback={<KVStacked label="Raised by system rule" value={<Tooltip as="span" tabIndex={0} class="font-data text-xs" content={STANDARD_RULE_TIP}>{rule()}</Tooltip>} />}
                       >
                         <KVStacked label="Raised by rule" value={<A href={drawerHref("event_rule", rule())} class="link font-data text-xs">{rule()}</A>} />
                       </Show>

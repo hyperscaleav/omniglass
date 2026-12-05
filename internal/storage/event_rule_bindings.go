@@ -847,14 +847,6 @@ func (p *PG) GetEventRuleBinding(ctx context.Context, rule, ref string, visible 
 	return &b, nil
 }
 
-// EffectiveField says where one field of an effective rule came from: the
-// rule itself (From "rule", BindingID ""), or the binding at From
-// (component, product, transport) that overrides it.
-type EffectiveField struct {
-	From      string
-	BindingID string
-}
-
 // EffectiveEventRule is a rule as it applies at a product or a component:
 // Rule carries the merged values (Rule.Enabled is whether it evaluates
 // there, Rule.CriteriaError why its merged criteria do not compile, when
@@ -867,25 +859,19 @@ type EffectiveEventRule struct {
 }
 
 // effectiveFields names each overridable field's source at levels (most
-// specific first).
+// specific first), through the merge both tiers share (fieldProvenance).
 func effectiveFields(levels []*bindingRow) map[string]EffectiveField {
-	out := map[string]EffectiveField{}
-	set := func(field string, has func(*bindingRow) bool) {
-		out[field] = EffectiveField{From: "rule"}
-		for _, b := range levels {
-			if b != nil && has(b) {
-				out[field] = EffectiveField{From: b.Level, BindingID: b.ID}
-				return
-			}
+	bl := make([]*boundLevel, len(levels))
+	for i, b := range levels {
+		if b == nil {
+			continue
 		}
+		bl[i] = &boundLevel{level: b.Level, bindingID: b.ID, sets: map[string]bool{
+			"enabled": b.Enabled != nil, "severity": b.Severity != nil, "fire_criteria": b.Fire != nil,
+			"clear_criteria": b.Clear != nil, "fire_sustain": b.FireUs != nil, "clear_sustain": b.ClearUs != nil,
+		}}
 	}
-	set("enabled", func(b *bindingRow) bool { return b.Enabled != nil })
-	set("severity", func(b *bindingRow) bool { return b.Severity != nil })
-	set("fire_criteria", func(b *bindingRow) bool { return b.Fire != nil })
-	set("clear_criteria", func(b *bindingRow) bool { return b.Clear != nil })
-	set("fire_sustain", func(b *bindingRow) bool { return b.FireUs != nil })
-	set("clear_sustain", func(b *bindingRow) bool { return b.ClearUs != nil })
-	return out
+	return fieldProvenance(overrideFields, bl)
 }
 
 // rulesByID reads rules by id, in name order.
