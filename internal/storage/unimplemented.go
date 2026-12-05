@@ -1521,3 +1521,7 @@ func (UnimplementedGateway) DeleteStandardRule(context.Context, string, string, 
 func (UnimplementedGateway) PreviewStandardRules(context.Context, string, string, *StandardRuleSpec, scope.Set, scope.Set) ([]StandardRulePreview, error) {
 	return nil, nil
 }
+
+func (UnimplementedGateway) AcknowledgeSystemAlarm(context.Context, string, string, string) (*Alarm, error) {
+	return nil, ErrAlarmNotFound
+}

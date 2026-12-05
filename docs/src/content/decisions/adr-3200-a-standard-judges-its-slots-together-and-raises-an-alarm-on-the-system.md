@@ -47,8 +47,13 @@ refs: [3200, 3204, 3205, 3206, 3207, 3208, 3209, 3210, 3211, 3212, 3213, 3175, 2
 - **Why:** A routing mismatch is the control processor and the projector disagreeing; neither is
   broken alone, and an alarm on either would tell the wrong team the wrong story. The room is what is
   broken, so the room carries the alarm and its health says so.
-- **Divergences:** A notification about a system alarm is retried only by a caller whose
-  `notification:retry` covers every row (all-scoped): that permission resolves on the component tier,
-  so a component-scoped retrier is refused on a system's row (it fails closed). A system alarm is not correlated along component dependencies. Each system recompute reads its own open alarms, one
+  7. **The fleet queue opens on either tier** (Fred, 2026-12-05): `GET /alarms` is gated
+     `component:read` or `system:read` (a second stamp, `x-omniglass-alternate-permission`), and each
+     row is read on its own tier, a component's alarm within component read, a system's within system
+     read. **`alarm` and `notification` scopes resolve on both tiers**, each root matched against its own
+     tier's chain (telemetry's precedent), so a system alarm is acknowledged (and its notification
+     retried) under a grant scoped to the system. A system alarm is acknowledged at
+     `POST /systems/{name}/alarms/{id}:acknowledge`; its snooze lands with the console slice (#3211).
+- **Divergences:** A system alarm is not correlated along component dependencies. Each system recompute reads its own open alarms, one
   statement per system on every alarm write that reaches it (the alarm cost pin moves from
   `16 + 5*S + 4*L` to `16 + 6*S + 4*L`).

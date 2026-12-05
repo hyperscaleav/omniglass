@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/hyperscaleav/omniglass/internal/health"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/jackc/pgx/v5"
@@ -242,4 +244,48 @@ func (p *PG) openSystemAlarms(ctx context.Context, q txQuerier, systemID string,
 		return nil, err
 	}
 	return out, p.attachAlarmSlots(ctx, q, out, compRead)
+}
+
+// AcknowledgeSystemAlarm records that a human has seen a system's own alarm
+// (#3204, Fred's ruling on #3200), as AcknowledgeAlarm does a component's:
+// idempotent, audited, health untouched. systemID is already resolved in the
+// caller's read and action scopes; an id naming no alarm of that system is
+// ErrAlarmNotFound.
+func (p *PG) AcknowledgeSystemAlarm(ctx context.Context, actorID, systemID, alarmID string) (*Alarm, error) {
+	if _, err := uuid.Parse(alarmID); err != nil {
+		return nil, ErrAlarmNotFound
+	}
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("storage: begin acknowledge system alarm: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	acked, err := scanAlarm(tx.QueryRow(ctx, `
+		update alarm a set acknowledged_at = now(), acknowledged_by = nullif($3, '')::uuid, updated_at = now()
+		where a.id = $1 and a.system_id = $2::uuid and a.acknowledged_at is null
+		returning `+alarmCols, alarmID, systemID, actorID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		existing, gerr := scanAlarm(tx.QueryRow(ctx, `select `+alarmCols+` from alarm a where a.id = $1 and a.system_id = $2::uuid`, alarmID, systemID))
+		if errors.Is(gerr, pgx.ErrNoRows) {
+			return nil, ErrAlarmNotFound
+		}
+		if gerr != nil {
+			return nil, fmt.Errorf("storage: read acknowledged alarm %s: %w", alarmID, gerr)
+		}
+		return existing, p.attachAlarmSlots(ctx, tx, []Alarm{*existing}, scope.Set{})
+	}
+	if err != nil {
+		return nil, fmt.Errorf("storage: acknowledge system alarm %s: %w", alarmID, err)
+	}
+	if err := writeAuditRes(ctx, tx, actorID, "acknowledge", "alarm", alarmID, map[string]any{"acknowledged_at": nil},
+		map[string]any{"system": acked.SystemName, "dedup_key": acked.DedupKey, "acknowledged_at": acked.AcknowledgedAt}); err != nil {
+		return nil, err
+	}
+	if err := p.attachAlarmSlots(ctx, tx, []Alarm{*acked}, scope.Set{}); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("storage: commit acknowledge system alarm: %w", err)
+	}
+	return acked, nil
 }

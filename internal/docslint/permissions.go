@@ -31,6 +31,7 @@ func permissionStamps() ([][]string, error) {
 			Permission            string `json:"x-omniglass-permission"`
 			PlatformPermission    string `json:"x-omniglass-platform-permission"`
 			ConditionalPermission string `json:"x-omniglass-conditional-permission"`
+			AlternatePermission   string `json:"x-omniglass-alternate-permission"`
 		} `json:"paths"`
 	}
 	if err := json.Unmarshal(b, &doc); err != nil {
@@ -40,7 +41,7 @@ func permissionStamps() ([][]string, error) {
 	var stamps [][]string
 	for _, ops := range doc.Paths {
 		for _, op := range ops {
-			for _, p := range []string{op.Permission, op.PlatformPermission, op.ConditionalPermission} {
+			for _, p := range []string{op.Permission, op.PlatformPermission, op.ConditionalPermission, op.AlternatePermission} {
 				if p == "" || seen[p] {
 					continue
 				}

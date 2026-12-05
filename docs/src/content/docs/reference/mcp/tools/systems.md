@@ -9,7 +9,7 @@ sidebar:
 
 What a client may assume of each tool, and its agent class, are explained on the [MCP tools overview](/reference/mcp/).
 
-15 tools.
+16 tools.
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
@@ -17,6 +17,7 @@ What a client may assume of each tool, and its agent class, are explained on the
 | [`get-system`](#get-system) | Get a system | `system:read` | read-only, idempotent |
 | [`update-system`](#update-system) | Update a system | `system:update` | destructive |
 | [`list-system-alarms`](#list-system-alarms) | List a system's members' alarms | `system:read` | read-only, idempotent |
+| [`acknowledge-system-alarm`](#acknowledge-system-alarm) | Acknowledge a system's alarm | `alarm:acknowledge` | adds |
 | [`list-system-events`](#list-system-events) | List a system's recent events, members included | `system:read` | read-only, idempotent |
 | [`get-system-health`](#get-system-health) | Read a system's health | `system:read` | read-only, idempotent |
 | [`list-system-logs`](#list-system-logs) | List a system's members' recent log lines | `system:read` | read-only, idempotent |
@@ -94,6 +95,22 @@ Every member's alarms and the system's own (a standard rule's, naming its slots)
 | `name` | string | yes | The system's name, or a dotted address (e.g. boi.17c.$sys.av) |
 | `since` | string | no | Read the alarms raised during since..until instead of the default (active ones, and those cleared in the last 30 days): active, or cleared at or after since, and raised at or before until |
 | `until` | string | no | The range's end, with since; defaults to now and must not be earlier than since |
+
+## `acknowledge-system-alarm`
+
+Acknowledge a system's alarm
+
+Records that a human has seen a system's own alarm (a standard rule's), as acknowledging a component's alarm does: nothing else changes, health is not recomputed, and acknowledging twice keeps the first person and time. Gated by alarm:acknowledge, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, and one it can read but not acknowledge on is a 403.
+
+- Route: `POST /api/v1/systems/{name}/alarms/{id}:acknowledge`
+- Gate: `alarm:acknowledge`
+- Assume: adds
+- Agent class: write
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `id` | string | yes | The alarm id |
+| `name` | string | yes | The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
 
 ## `list-system-events`
 

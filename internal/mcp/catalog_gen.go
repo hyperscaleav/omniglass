@@ -10,7 +10,7 @@ var catalog = []tooldef.Def{
 	{
 		Name:        "list-alarms",
 		Title:       "List the fleet's alarms",
-		Description: "What is wrong now across every component the caller may read, and every system's own alarm (a standard rule's, naming its slots) in the caller's system:read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to, each only where the caller may read it. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read; the caller's component scope bounds the list, so an out-of-scope alarm is never named.",
+		Description: "What is wrong now across every component the caller may read, and every system's own alarm (a standard rule's, naming its slots) in the caller's system:read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to, each only where the caller may read it. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read or system:read, and each row by its own tier: a component's alarm is listed within the caller's component scope, a system's own alarm within their system scope, so an out-of-scope alarm is never named.",
 		Method:      "GET",
 		Path:        "/alarms",
 		Permission:  "component:read",
@@ -1088,6 +1088,18 @@ var catalog = []tooldef.Def{
 		Annotations: tooldef.Annotations{ReadOnly: true, Destructive: false, Idempotent: true, OpenWorld: false},
 		Class:       tooldef.ClassRead,
 		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"name\":{\"description\":\"The system's name, or a dotted address (e.g. boi.17c.$sys.av)\",\"type\":\"string\"},\"since\":{\"description\":\"Read the alarms raised during since..until instead of the default (active ones, and those cleared in the last 30 days): active, or cleared at or after since, and raised at or before until\",\"examples\":[\"2026-11-23T00:00:00Z\"],\"format\":\"date-time\",\"type\":\"string\"},\"until\":{\"description\":\"The range's end, with since; defaults to now and must not be earlier than since\",\"examples\":[\"2026-11-23T12:00:00Z\"],\"format\":\"date-time\",\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}",
+	},
+	{
+		Name:        "acknowledge-system-alarm",
+		Title:       "Acknowledge a system's alarm",
+		Description: "Records that a human has seen a system's own alarm (a standard rule's), as acknowledging a component's alarm does: nothing else changes, health is not recomputed, and acknowledging twice keeps the first person and time. Gated by alarm:acknowledge, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, and one it can read but not acknowledge on is a 403.",
+		Method:      "POST",
+		Path:        "/systems/{name}/alarms/{id}:acknowledge",
+		Permission:  "alarm:acknowledge",
+		PathParams:  []string{"name", "id"},
+		Annotations: tooldef.Annotations{ReadOnly: false, Destructive: false, Idempotent: false, OpenWorld: false},
+		Class:       tooldef.ClassWrite,
+		InputSchema: "{\"additionalProperties\":false,\"properties\":{\"id\":{\"description\":\"The alarm id\",\"type\":\"string\"},\"name\":{\"description\":\"The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)\",\"type\":\"string\"}},\"required\":[\"id\",\"name\"],\"type\":\"object\"}",
 	},
 	{
 		Name:        "list-system-events",

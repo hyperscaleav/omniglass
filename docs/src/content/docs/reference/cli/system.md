@@ -15,6 +15,25 @@ Commands for the system resource
 
 Commands for the alarm resource
 
+#### `omniglass system alarm acknowledge`
+
+Acknowledge a system's alarm
+
+```
+omniglass system alarm acknowledge <name> <id>
+```
+
+Records that a human has seen a system's own alarm (a standard rule's), as acknowledging a component's alarm does: nothing else changes, health is not recomputed, and acknowledging twice keeps the first person and time. Gated by alarm:acknowledge, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, and one it can read but not acknowledge on is a 403.
+
+Arguments:
+  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass system alarm acknowledge <name> <id>
+```
+
 #### `omniglass system alarm list`
 
 List a system's members' alarms

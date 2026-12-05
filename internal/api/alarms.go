@@ -343,14 +343,14 @@ func optBool(v string) *bool {
 
 // registerAlarmRoutes wires the component alarm surface.
 func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gatedEither(huma.Operation{
 		OperationID: "list-alarms",
 		Extensions:  mcpExposed(),
 		Method:      http.MethodGet,
 		Path:        "/alarms",
 		Summary:     "List the fleet's alarms",
-		Description: "What is wrong now across every component the caller may read, and every system's own alarm (a standard rule's, naming its slots) in the caller's system:read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to, each only where the caller may read it. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read; the caller's component scope bounds the list, so an out-of-scope alarm is never named.",
-	}, "component", "read"), func(ctx context.Context, in *listFleetAlarmsInput) (*listFleetAlarmsOutput, error) {
+		Description: "What is wrong now across every component the caller may read, and every system's own alarm (a standard rule's, naming its slots) in the caller's system:read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to, each only where the caller may read it. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read or system:read, and each row by its own tier: a component's alarm is listed within the caller's component scope, a system's own alarm within their system scope, so an out-of-scope alarm is never named.",
+	}, []string{"component", "read"}, []string{"system", "read"}), func(ctx context.Context, in *listFleetAlarmsInput) (*listFleetAlarmsOutput, error) {
 		limit := in.Limit
 		if limit <= 0 {
 			limit = fleetAlarmDefault
@@ -536,6 +536,26 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 			return nil, mapComponentErr(err)
 		}
 		alarm, err := gw.AcknowledgeAlarm(ctx, actorID(ctx), compID, in.ID)
+		if err != nil {
+			return nil, mapAlarmErr(err)
+		}
+		return a.alarmOut(ctx, gw, alarm)
+	})
+
+	huma.Register(api, a.gated(huma.Operation{
+		OperationID: "acknowledge-system-alarm",
+		Extensions:  mcpExposed(),
+		Method:      http.MethodPost,
+		Path:        "/systems/{name}/alarms/{id}:acknowledge",
+		Summary:     "Acknowledge a system's alarm",
+		Description: "Records that a human has seen a system's own alarm (a standard rule's), as acknowledging a component's alarm does: nothing else changes, health is not recomputed, and acknowledging twice keeps the first person and time. Gated by alarm:acknowledge, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, and one it can read but not acknowledge on is a 403.",
+	}, "alarm", "acknowledge"), func(ctx context.Context, in *clearAlarmInput) (*alarmOutput, error) {
+		sysID, err := gw.ResolveActionTarget(ctx, "system", in.Name,
+			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "alarm", "acknowledge"))
+		if err != nil {
+			return nil, mapSystemErr(err)
+		}
+		alarm, err := gw.AcknowledgeSystemAlarm(ctx, actorID(ctx), sysID, in.ID)
 		if err != nil {
 			return nil, mapAlarmErr(err)
 		}

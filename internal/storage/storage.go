@@ -1140,6 +1140,9 @@ type Gateway interface {
 	// AssignSlotWith is AssignSlot with the assignment's own declarations
 	// (#3206): the control processor output feeding the component.
 	// Standard rules (#3205): a standard's judgments over its slots.
+	// AcknowledgeSystemAlarm records a human seeing a system's own alarm
+	// (#3204); the system is resolved in scope by the caller.
+	AcknowledgeSystemAlarm(ctx context.Context, actorID, systemID, alarmID string) (*Alarm, error)
 	ListStandardRules(ctx context.Context, stdRef string) ([]StandardRule, error)
 	GetStandardRule(ctx context.Context, stdRef, name string) (*StandardRule, error)
 	CreateStandardRule(ctx context.Context, actorID, stdRef string, spec StandardRuleSpec) (*StandardRule, error)

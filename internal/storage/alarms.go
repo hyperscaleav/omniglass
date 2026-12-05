@@ -691,12 +691,18 @@ func (p *PG) ListFleetAlarms(ctx context.Context, read, systemRead scope.Set, fi
 	if err != nil {
 		return nil, "", err
 	}
-	if read.Empty() {
+	// Either tier opens the queue (#3200): a component reader sees the
+	// components' alarms in read, a system reader the systems' own in
+	// systemRead.
+	if read.Empty() && systemRead.Empty() {
 		return []Alarm{}, "", nil
 	}
+	compSQL := `select id from component where false`
 	args, ok := scopedListArgs(componentTable, read)
-	if !ok {
-		return []Alarm{}, "", nil
+	if ok && !read.Empty() {
+		compSQL = scopedListSQL(componentTable, "id", read)
+	} else {
+		args = nil
 	}
 	ctes := ""
 	// A row names only the systems inside the caller's system read: reading a
@@ -770,7 +776,7 @@ func (p *PG) ListFleetAlarms(ctx context.Context, read, systemRead scope.Set, fi
 	}
 	lim := bind(limit + 1)
 	rows, err := p.pool.Query(ctx, `
-		with recursive comp as (`+scopedListSQL(componentTable, "id", read)+`)`+ctes+`
+		with recursive comp as (`+compSQL+`)`+ctes+`
 		select `+alarmCols+`, coalesce(l.rank, 0),
 			case when a.system_id is not null then array[(select s.name from system s where s.id = a.system_id)] else
 			coalesce((select array_agg(s.name order by s.name, s.id) from system_member m join system s on s.id = m.system_id

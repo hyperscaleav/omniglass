@@ -2868,6 +2868,16 @@ export interface paths {
       error: og.listSystemAlarmsResponseError["data"];
     };
   };
+  "/systems/{name}/alarms/{id}:acknowledge": {
+    post: {
+      path: { "name": string; "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.acknowledgeSystemAlarmResponseSuccess["data"];
+      error: og.acknowledgeSystemAlarmResponseError["data"];
+    };
+  };
   "/systems/{name}/events": {
     get: {
       path: { "name": string };
