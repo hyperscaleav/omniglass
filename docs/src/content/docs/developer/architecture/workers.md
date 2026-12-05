@@ -30,7 +30,8 @@ failure is redelivered after a growing delay, up to five deliveries; the consume
 up and records why ([accounting](/developer/architecture/messaging/#accounting-every-item-the-loss-ratio)).
 
 The rest runs on ticks, each a goroutine of its own in `internal/bus` or `internal/notifier`, so a slow
-pass of one never delays another:
+pass of one never delays another. Each runs on every server, except sample retention, which runs on
+[the clock](/developer/architecture/decisions/adr-0419/), on one server at a time:
 
 | Tick | Every | What it drains |
 | --- | --- | --- |
@@ -41,7 +42,7 @@ pass of one never delays another:
 | check-in age | 15 s | every claimed outpost's `checkin-age` |
 | orphan flush | 1 min | the orphaned-batch counts on each outpost row |
 | receipt prune | 1 h | telemetry receipts older than a day |
-| sample retention | 1 h | samples past their retention window ([storage](/developer/architecture/storage/#what-a-retention-pass-reports)) |
+| sample retention, on the clock | 1 h, or 1 min while a lane is behind | samples past their retention window ([storage](/developer/architecture/storage/#what-a-retention-pass-reports)) |
 
 A silent outpost produces no message, so its liveness is read rather than drained: the check-in age
 timer writes the seconds since each outpost last spoke, and the seeded `outpost-silent` rule reads that
