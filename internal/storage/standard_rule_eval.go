@@ -660,16 +660,18 @@ func (p *PG) reconcileStandardMarks(ctx context.Context) error {
 // explainingRoot is the root the open alarm on the system whose rule
 // explains the rule named, on a slot and member the new alarm names too,
 // stands under: that alarm itself, or, when it is an unpromoted consequence
-// in a chain (root explains mid explains leaf), its own root. The earliest
-// explainer; "" for none.
+// in a chain (root explains mid explains leaf), its own root while that root
+// is open; a cleared root leaves the explainer itself as the root. The
+// earliest explainer; "" for none.
 func explainingRoot(ctx context.Context, q querier, systemID, rule string, slots []AlarmSlot) (string, error) {
 	names, comps := make([]string, len(slots)), make([]string, len(slots))
 	for i, s := range slots {
 		names[i], comps[i] = s.Slot, s.ComponentID
 	}
 	var root string
-	err := q.QueryRow(ctx, `select (case when a.root_alarm_id is not null and a.promoted_at is null then a.root_alarm_id else a.id end)::text
+	err := q.QueryRow(ctx, `select (case when a.promoted_at is null and ra.cleared_at is null and ra.id is not null then ra.id else a.id end)::text
 		from alarm a
+		left join alarm ra on ra.id = a.root_alarm_id
 		join standard_rule sr on sr.id = a.standard_rule_id
 		join alarm_slot x on x.alarm_id = a.id
 		join unnest($3::text[], $4::uuid[]) as t(slot, comp) on t.slot = x.slot_name and t.comp = x.component_id
@@ -766,7 +768,8 @@ func (p *PG) correlateSystemAlarms(ctx context.Context, tx pgx.Tx, sys ownerRef)
 	// never itself rooted, so a chain lifts in as many passes as it is long).
 	for range 8 {
 		tag, err := tx.Exec(ctx, `update alarm c set root_alarm_id = r.root_alarm_id, updated_at = now()
-			from alarm r where c.root_alarm_id = r.id and r.root_alarm_id is not null and r.promoted_at is null
+			from alarm r join alarm rr on rr.id = r.root_alarm_id and rr.cleared_at is null
+			where c.root_alarm_id = r.id and r.promoted_at is null
 			and c.system_id = $1::uuid and c.cleared_at is null and c.promoted_at is null and r.root_alarm_id <> c.id`, sys.ID)
 		if err != nil {
 			return fmt.Errorf("storage: lift chained system alarms: %w", err)

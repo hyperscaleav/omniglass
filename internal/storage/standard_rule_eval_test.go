@@ -410,3 +410,51 @@ func TestAChainOfExplainedRulesRootsUnderTheUltimateRoot(t *testing.T) {
 		})
 	}
 }
+
+// A chain's leaf, raised before the alarm that explains it, is never left
+// under a root that has cleared (#3200 review, round 2): when the root
+// clears, the leaf goes under the middle alarm that still explains it.
+func TestALeafStaysUnderAnOpenRootWhenTheChainsRootClears(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	mk := func(name, fire, clear string, explains ...string) {
+		t.Helper()
+		if _, err := f.gw.CreateStandardRule(f.ctx, "", "classroom-std", storage.StandardRuleSpec{Name: name,
+			FireCriteria: sp(fire), ClearCriteria: sp(clear), Severity: sp("high"), Explains: explains}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk("c-leaf", `slot.projection["signal-state"] == "absent"`, `slot.projection["signal-state"] == "present"`)
+	mk("b-mid", `slot.projection["power-state"] == "on"`, `slot.projection["power-state"] != "on"`, "c-leaf")
+	mk("a-root", `slot.projection["video-input"] == "hdmi9"`, `slot.projection["video-input"] != "hdmi9"`, "b-mid")
+	byRule := func() map[string]storage.Alarm {
+		out := map[string]storage.Alarm{}
+		for _, a := range f.open(t) {
+			out[*a.RaisedByRule] = a
+		}
+		return out
+	}
+	// The leaf first, while nothing explains it.
+	f.report(t, f.projectorN, "signal-state", "absent", "power-state", "standby", "video-input", "hdmi1")
+	f.sweep(t)
+	if o := byRule(); len(o) != 1 || o["c-leaf"].RootAlarmID != "" {
+		t.Fatalf("open = %+v, want the leaf alone, unrooted", o)
+	}
+	// Then the root and the middle: the whole chain under the root.
+	f.report(t, f.projectorN, "power-state", "on", "video-input", "hdmi9")
+	f.sweep(t)
+	o := byRule()
+	if len(o) != 3 || o["b-mid"].RootAlarmID != o["a-root"].ID || o["c-leaf"].RootAlarmID != o["a-root"].ID {
+		t.Fatalf("open = %+v, want the middle and the leaf under the root", o)
+	}
+	// The root clears: the middle stands on its own, and the leaf goes under it.
+	f.report(t, f.projectorN, "video-input", "hdmi1")
+	f.sweep(t)
+	o = byRule()
+	if len(o) != 2 {
+		t.Fatalf("open = %d, want the middle and the leaf", len(o))
+	}
+	if o["c-leaf"].RootAlarmID != o["b-mid"].ID {
+		t.Fatalf("the leaf is under %q (root cleared at %v), want the middle %s", o["c-leaf"].RootAlarmID, o["c-leaf"].RootClearedAt, o["b-mid"].ID)
+	}
+}
