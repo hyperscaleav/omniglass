@@ -1,6 +1,7 @@
 package bus
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -61,7 +62,29 @@ type Config struct {
 	// PlatformComponentID is the server's own component in the platform
 	// system, where its retention figures land (#1629); empty writes none.
 	PlatformComponentID string
+	// NodeName is the bus node's stable, unique name, so a restarted node
+	// rejoins the JetStream cluster as the same peer (#3267); required when
+	// Cluster is set, and empty on a single node lets NATS pick one.
+	NodeName string
+	// Cluster is how the node joins the other servers' bus nodes; zero means
+	// a single node (#3267).
+	Cluster ClusterConfig
+	// ClientAdvertise is the client address this node gossips to clients, so
+	// an outpost that connected through one node can reconnect to another
+	// (#3267); empty advertises the bound address.
+	ClientAdvertise string
+	// Replicas is how many copies of each stream and bucket the bus keeps: 1,
+	// 3 or 5, and above 1 only in a cluster; zero means 1 (#3267).
+	Replicas int
+	// JetStreamWait bounds how long the boot waits for JetStream to take the
+	// telemetry stream, which in a cluster still forming waits for a quorum
+	// of nodes; zero means defaultJetStreamWait.
+	JetStreamWait time.Duration
 }
+
+// defaultJetStreamWait is how long a booting server waits for a clustered
+// JetStream to answer before it refuses to start.
+const defaultJetStreamWait = 2 * time.Minute
 
 // Server is the embedded NATS server plus the server-side control-plane handlers.
 type Server struct {
@@ -108,6 +131,8 @@ type Server struct {
 	metrics           pipelineMetrics    // the pipeline's platform metrics (#1628)
 	flow              delivery.Flow      // the server hop's delivery, per window (#1659)
 	telemetry         jetstream.Stream   // OG_TELEMETRY, read for its last sequence
+	replicas          int                // copies of each stream and bucket (#3267)
+	jetStreamWait     time.Duration      // how long boot waits for JetStream (#3267)
 	heartbeatFail     failOnce           // the outposts whose heartbeat write is failing, warned once a run
 	// platformComponentID is the server's own platform component, where the
 	// retention pass lands its figures (#1629); empty writes none.
@@ -152,7 +177,15 @@ func New(cfg Config, store Store) (*Server, error) {
 	if maxPayload == 0 {
 		maxPayload = DefaultMaxPayload
 	}
+	if err := cfg.Cluster.validate(cfg.NodeName, cfg.Replicas); err != nil {
+		s.cleanupStoreDir()
+		return nil, fmt.Errorf("bus: %w", err)
+	}
+	s.replicas = max(cfg.Replicas, 1)
+	s.jetStreamWait = cmp.Or(cfg.JetStreamWait, defaultJetStreamWait)
 	opts := &server.Options{
+		ServerName:                 cfg.NodeName,
+		ClientAdvertise:            cfg.ClientAdvertise,
 		Host:                       cfg.Host,
 		MaxPayload:                 maxPayload,
 		Port:                       port,
@@ -161,6 +194,14 @@ func New(cfg Config, store Store) (*Server, error) {
 		NoLog:                      true,
 		NoSigs:                     true,
 		CustomClientAuthentication: &outpostAuth{store: store, internalToken: s.internalToken},
+	}
+	if cfg.Cluster.Clustered() {
+		cluster, routes, err := cfg.Cluster.options()
+		if err != nil {
+			s.cleanupStoreDir()
+			return nil, fmt.Errorf("bus: %w", err)
+		}
+		opts.Cluster, opts.Routes = cluster, routes
 	}
 	ns, err := server.NewServer(opts)
 	if err != nil {
@@ -300,7 +341,7 @@ func (s *Server) startClock() error {
 	if err != nil {
 		return fmt.Errorf("bus: clock: %w", err)
 	}
-	s.clock = clock.New(clock.Config{JS: js, Holder: clockHolder()})
+	s.clock = clock.New(clock.Config{JS: js, Holder: clockHolder(), Replicas: s.replicas})
 	if err := s.startSampleRetention(); err != nil {
 		return fmt.Errorf("bus: clock: %w", err)
 	}

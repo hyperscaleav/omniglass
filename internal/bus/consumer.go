@@ -94,12 +94,49 @@ func (s *Server) startTelemetryConsumer() error {
 		return err
 	}
 	s.js = js
+	// In a cluster still forming, JetStream answers only once a quorum of
+	// nodes has elected a leader, so the stream is retried until it is taken
+	// or the boot's wait runs out (#3267). On a single node the first
+	// attempt answers.
+	var stream jetstream.Stream
+	var prior int
+	err = untilJetStream(s.jetStreamWait, func(ctx context.Context) error {
+		var err error
+		stream, prior, err = s.ensureTelemetryStream(ctx, js)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	s.streamEpoch = stream.CachedInfo().Created.UTC().Format(time.RFC3339Nano)
+	s.telemetry = stream
+
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	// The durable that keeps the unpartitioned subjects is filtered first: a
+	// work queue refuses two durables whose filters overlap, and one an older
+	// server created takes every subject.
+	other := s.tallies[s.partitions]
+	if err := s.consumeLane(ctx, stream, telemetryConsumer, []string{collection.TelemetryWildcard, collection.APITelemetrySubject}, other); err != nil {
+		return err
+	}
+	for i := range s.partitions {
+		if err := s.consumeLane(ctx, stream, partitionDurable(i), []string{partitionFilter(i)}, s.tallies[i]); err != nil {
+			return err
+		}
+	}
+	return s.drainPastPartitions(ctx, stream, prior, other)
+}
+
+// ensureTelemetryStream creates or updates OG_TELEMETRY at this server's
+// partition count and replica count, warning first when the count changed
+// over a held backlog. It returns the stream and the partition count it
+// filed by before.
+func (s *Server) ensureTelemetryStream(ctx context.Context, js jetstream.JetStream) (jetstream.Stream, int, error) {
 	transform := partitionTransform(s.partitions)
 	prior, held, err := priorPartitions(ctx, js)
 	if err != nil {
-		return err
+		return nil, 0, err
 	}
 	if reorderRisk(prior, s.partitions, held) {
 		slog.Warn("ingest partitions changed over a held backlog: an outpost's batches filed before and after may land out of order",
@@ -117,26 +154,36 @@ func (s *Server) startTelemetryConsumer() error {
 		Retention:        jetstream.WorkQueuePolicy,
 		Duplicates:       telemetryDuplicateWindow,
 		SubjectTransform: &transform,
+		Replicas:         s.replicas,
 	})
 	if err != nil {
-		return err
+		return nil, 0, err
 	}
-	s.streamEpoch = stream.CachedInfo().Created.UTC().Format(time.RFC3339Nano)
-	s.telemetry = stream
+	return stream, prior, nil
+}
 
-	// The durable that keeps the unpartitioned subjects is filtered first: a
-	// work queue refuses two durables whose filters overlap, and one an older
-	// server created takes every subject.
-	other := s.tallies[s.partitions]
-	if err := s.consumeLane(ctx, stream, telemetryConsumer, []string{collection.TelemetryWildcard, collection.APITelemetrySubject}, other); err != nil {
-		return err
-	}
-	for i := range s.partitions {
-		if err := s.consumeLane(ctx, stream, partitionDurable(i), []string{partitionFilter(i)}, s.tallies[i]); err != nil {
-			return err
+// untilJetStream runs try, each attempt under its own short deadline, until it
+// succeeds or wait runs out, backing off between attempts: a clustered
+// JetStream answers only once a quorum of nodes has elected a leader, so a
+// node booting ahead of its peers waits for them rather than refusing to
+// start. The last error is returned when the wait runs out.
+func untilJetStream(wait time.Duration, try func(ctx context.Context) error) error {
+	deadline := time.Now().Add(wait)
+	backoff := 250 * time.Millisecond
+	for attempt := 1; ; attempt++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		err := try(ctx)
+		cancel()
+		if err == nil {
+			return nil
 		}
+		if time.Now().Add(backoff).After(deadline) {
+			return fmt.Errorf("jetstream not ready after %s: %w", wait, err)
+		}
+		slog.Warn("jetstream not ready, retrying", "facility", "ingest", "attempt", attempt, "error", err.Error())
+		time.Sleep(backoff)
+		backoff = min(backoff*2, 5*time.Second)
 	}
-	return s.drainPastPartitions(ctx, stream, prior, other)
 }
 
 // priorPartitions is the partition count the telemetry stream filed by

@@ -162,3 +162,14 @@ func (s *Server) CalcPassNow(ctx context.Context) { s.calcPass(ctx) }
 
 // HeartbeatFailLog is the warning a run of failed heartbeat writes logs once.
 const HeartbeatFailLog = heartbeatFailLog
+
+// NumRoutes is how many route connections the bus node holds to its peers
+// (#3267).
+func (s *Server) NumRoutes() int { return s.ns.NumRoutes() }
+
+// InternalToken is the server's own client credential, for a test that reads
+// JetStream state as the server does.
+func (s *Server) InternalToken() string { return s.internalToken }
+
+// RouteAddr is where the bus node listens for its peers' routes (#3267).
+func (s *Server) RouteAddr() string { return s.ns.ClusterAddr().String() }
