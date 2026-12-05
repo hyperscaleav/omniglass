@@ -37,6 +37,7 @@ import (
 
 func newServerCmd(version string) *cobra.Command {
 	var lab bool
+	var presentation string
 	cmd := &cobra.Command{
 		Use:   "server",
 		Short: "Run the control-plane server (HTTP API)",
@@ -49,7 +50,10 @@ func newServerCmd(version string) *cobra.Command {
 			"graceful shutdown (SIGINT or SIGTERM). A supervisor or a test reads the ports from that file rather " +
 			"than picking one and hoping it stays free. Configured by environment; see the deployment guides.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runServer(cmd.Context(), version, lab)
+			if err := checkServerPresentation(lab, presentation); err != nil {
+				return err
+			}
+			return runServer(cmd.Context(), version, lab, presentation)
 		},
 	}
 	// Lab mode is a setting only `omniglass lab run` passes (#1195), so it is
@@ -57,7 +61,22 @@ func newServerCmd(version string) *cobra.Command {
 	// with no mark, and reports lab on /auth/status for the console's banner.
 	cmd.Flags().BoolVar(&lab, "lab", false, "run as an omniglass lab (set by omniglass lab run)")
 	_ = cmd.Flags().MarkHidden("lab")
+	cmd.Flags().StringVar(&presentation, "presentation", "", "a lab's console rendering: lab or showcase (set by omniglass lab run --presentation)")
+	_ = cmd.Flags().MarkHidden("presentation")
 	return cmd
+}
+
+// checkServerPresentation holds the server to what a showcase is: a lab
+// rendered without its lab-only surfaces (#3225). A real server has no
+// presentation to take.
+func checkServerPresentation(lab bool, presentation string) error {
+	if err := labpkg.CheckPresentation(presentation); err != nil {
+		return err
+	}
+	if presentation != "" && !lab {
+		return fmt.Errorf("--presentation renders a lab's console: it needs --lab")
+	}
+	return nil
 }
 
 // labStater reads the lab mark; *storage.PG is one.
@@ -92,7 +111,7 @@ func bootServerIdentity(ctx context.Context, gw identityRecorder, log *slog.Logg
 
 // runServer boots the control plane: apply migrations, open the Storage
 // Gateway, serve the HTTP API, and shut down gracefully on SIGINT/SIGTERM.
-func runServer(ctx context.Context, version string, lab bool) error {
+func runServer(ctx context.Context, version string, lab bool, presentation string) error {
 	c := cfg()
 	log := serverLogger(os.Stdout)
 
@@ -217,7 +236,7 @@ func runServer(ctx context.Context, version string, lab bool) error {
 	// ADR-1647): a bracket a minute (a lab's faster), read as a sliding
 	// window on the Platform health page.
 	ring := closedloop.NewRing(api.NewSimLoopSource(busSrv, gw, loop.Cadence), time.Now, closedloop.RingSpan, loop.Every)
-	apiOpts := []api.Option{api.WithClosedLoopRing(ring), api.WithVersion(version), api.WithSecureCookies(c.SecureCookies), api.WithTrustedProxies(trust), api.WithNatsURL(natsURL), api.WithSettingsService(gw.Settings()), api.WithTelemetryPublisher(busSrv), api.WithSimHub(busSrv), api.WithOutpostRunner(busSrv), api.WithLab(lab), api.WithRequestRecorder(self.rec)}
+	apiOpts := []api.Option{api.WithClosedLoopRing(ring), api.WithVersion(version), api.WithSecureCookies(c.SecureCookies), api.WithTrustedProxies(trust), api.WithNatsURL(natsURL), api.WithSettingsService(gw.Settings()), api.WithTelemetryPublisher(busSrv), api.WithSimHub(busSrv), api.WithOutpostRunner(busSrv), api.WithLab(lab), api.WithPresentation(presentation), api.WithRequestRecorder(self.rec)}
 	if lab {
 		// The lab calendar the simulators act out (#2770): the world files the
 		// lab's seed wrote into the data volume this server shares.

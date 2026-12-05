@@ -51,20 +51,21 @@ func newLabCmd(version, imageDigest string) *cobra.Command {
 
 func newLabRunCmd(version, imageDigest string) *cobra.Command {
 	var (
-		port     int
-		listen   string
-		fresh    bool
-		keep     bool
-		scenario string
-		image    string
-		project  string
-		systems  int
-		plan     bool
-		scene    string
-		keyEnv   string
-		replay   string
-		script   labScript
-		scale    labScale
+		port         int
+		listen       string
+		fresh        bool
+		keep         bool
+		scenario     string
+		image        string
+		project      string
+		systems      int
+		plan         bool
+		scene        string
+		presentation string
+		keyEnv       string
+		replay       string
+		script       labScript
+		scale        labScale
 	)
 	cmd := &cobra.Command{
 		Use:   "run",
@@ -100,7 +101,7 @@ func newLabRunCmd(version, imageDigest string) *cobra.Command {
 			go func() { <-ctx.Done(); stop() }()
 			return runLab(ctx, cmd.OutOrStdout(), version, labFlags{
 				imageDigest: imageDigest, port: port, listen: listen, fresh: fresh, keep: keep, scenario: scenario, image: image, project: project,
-				systems: systems, plan: plan, scene: scene, script: script, scale: scale, omnibotKeyEnv: keyEnv, omnibotReplay: replay,
+				systems: systems, plan: plan, scene: scene, presentation: presentation, script: script, scale: scale, omnibotKeyEnv: keyEnv, omnibotReplay: replay,
 			})
 		},
 	}
@@ -117,6 +118,7 @@ func newLabRunCmd(version, imageDigest string) *cobra.Command {
 	// The one world's scene (#2932, ADR-2863): a learner's lab carries it, a
 	// lab that measures does not.
 	cmd.Flags().StringVar(&scene, "scene", "", "layer this scene onto the scenario's world ("+strings.Join(labscenario.SceneNames(), ", ")+"); the learner's lab (no --systems) carries its scenario's own ("+lab.SceneDefaults()+"): the people, rules, faults to find and, on the default world, every collection method and worked telemetry")
+	cmd.Flags().StringVar(&presentation, "presentation", lab.PresentationLab, "how the lab's console renders: "+lab.PresentationLab+" (the lab banner and the simulator's surfaces show) or "+lab.PresentationShowcase+" (the same world with them hidden, to read as a real install)")
 	cmd.Flags().BoolVar(&plan, "plan", false, "print the scale lab scenario's resolved plan (sites, systems per standard, components per product) and exit, starting nothing")
 	cmd.Flags().StringVar(&image, "image", "", "run this omniglass image instead of the one this binary was built with (env OMNIGLASS_LAB_IMAGE); one that is not this binary's own build is warned about")
 	// A live omnibot (#2109): the key stays in the host's env, named here,
@@ -309,7 +311,7 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 			Systems: plan.Totals.Systems, SiteOutposts: outposts, Pushers: pushers,
 			Owner: lab.CurrentOwner(host), WorkDir: wd,
 			Ephemeral: ephemeral, Learner: learner, Cadence: cadence, InduceUnregistered: f.scale.induce, SimClockOffset: f.scale.simClockOffset, HealthHistory: f.scale.healthHistory,
-			NoOutpost: f.script.noOutpost, PlatformHistory: f.script.platformHistory, SSO: f.script.sso, Scene: f.scene,
+			NoOutpost: f.script.noOutpost, PlatformHistory: f.script.platformHistory, SSO: f.script.sso, Scene: f.scene, Presentation: f.presentation,
 			ServerEnv: settingsEnv, OmnibotKey: omnibotKey, OmnibotReplay: f.omnibotReplay,
 		},
 		Image: choice, Fresh: f.fresh, Hold: true, ReadyFile: f.script.readyFile, WhilePID: f.script.whilePID,
@@ -464,6 +466,8 @@ type labFlags struct {
 	plan                             bool
 	// scene seeds a scale lab scenario's scene beside its plan (#2932).
 	scene string
+	// presentation is how the console renders: lab or showcase (#3225).
+	presentation string
 	// omnibotKeyEnv names the host env var holding a live model's key.
 	omnibotKeyEnv string
 	// omnibotReplay names the recording omnibot plays with no live model.
@@ -483,6 +487,12 @@ type labFlags struct {
 
 func runLab(ctx context.Context, out io.Writer, version string, f labFlags) error {
 	f.version = version
+	if err := lab.CheckPresentation(f.presentation); err != nil {
+		return err
+	}
+	if f.presentation == "" {
+		f.presentation = lab.PresentationLab
+	}
 	if m, err := labscenario.Shipped(f.scenario); err == nil {
 		return runLabScenario(ctx, out, m, f)
 	}
@@ -549,7 +559,7 @@ func runLab(ctx context.Context, out io.Writer, version string, f labFlags) erro
 			OutpostToken: token, OutpostTokenHash: hex.EncodeToString(hash),
 			Owner: lab.CurrentOwner(host), WorkDir: wd,
 			Ephemeral: f.script.ephemeral, NoOutpost: f.script.noOutpost, Cadence: f.script.cadence,
-			PlatformHistory: f.script.platformHistory, SSO: f.script.sso, OmnibotKey: omnibotKey, OmnibotReplay: f.omnibotReplay,
+			PlatformHistory: f.script.platformHistory, SSO: f.script.sso, OmnibotKey: omnibotKey, OmnibotReplay: f.omnibotReplay, Presentation: f.presentation,
 			ServerEnv: settingsEnv,
 		},
 		Image: choice, Fresh: f.fresh, Hold: true,

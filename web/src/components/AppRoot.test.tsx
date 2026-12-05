@@ -51,6 +51,20 @@ describe("AppRoot", () => {
     expect(banner.closest("[data-app-root]")).toBeTruthy();
   });
 
+  // A showcase is the same lab rendered as a real install (#3225): no banner.
+  // The screen still waits on the status, so it is not drawn and then changed.
+  it.each([
+    ["a showcase", { bootstrapped: true, lab: true, presentation: "showcase" }, false],
+    ["a lab that names its presentation", { bootstrapped: true, lab: true, presentation: "lab" }, true],
+  ])("%s: banner shown is %s", async (_n, body, banner) => {
+    const { api } = await import("../api/client");
+    vi.mocked(api.GET).mockImplementationOnce(async () => ({ data: body }) as never);
+    const { findByTestId, queryByTestId } = mount(() => <div data-testid="screen">screen</div>);
+    expect(await findByTestId("screen")).toBeTruthy();
+    if (banner) expect(await findByTestId("lab-banner")).toBeTruthy();
+    else expect(queryByTestId("lab-banner")).toBeNull();
+  });
+
   it("renders the screen bare when the status read fails", async () => {
     const { api } = await import("../api/client");
     vi.mocked(api.GET).mockImplementationOnce(async () => ({ error: { title: "no" } }) as never);
