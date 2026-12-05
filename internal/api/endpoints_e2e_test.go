@@ -27,7 +27,7 @@ func TestEndpointAPI(t *testing.T) {
 		t.Skip("integration test needs Postgres")
 	}
 	ctx := context.Background()
-	dsn := seededDSN(t)
+	dsn := labSeededDSN(t)
 	gw, err := storage.NewPG(ctx, dsn)
 	if err != nil {
 		t.Fatalf("open gateway: %v", err)
@@ -199,7 +199,7 @@ func TestEndpointParamsMustNameATarget(t *testing.T) {
 		t.Skip("integration test needs Postgres")
 	}
 	ctx := context.Background()
-	gw, err := storage.NewPG(ctx, seededDSN(t))
+	gw, err := storage.NewPG(ctx, labSeededDSN(t))
 	if err != nil {
 		t.Fatalf("open gateway: %v", err)
 	}
@@ -253,7 +253,7 @@ func TestEndpointCreateWithAmbiguousComponentIs409(t *testing.T) {
 		t.Skip("integration test needs Postgres")
 	}
 	ctx := context.Background()
-	dsn := seededDSN(t)
+	dsn := labSeededDSN(t)
 	gw, err := storage.NewPG(ctx, dsn)
 	if err != nil {
 		t.Fatalf("open gateway: %v", err)
@@ -333,7 +333,7 @@ func TestDeletingAComponentThatOwnsEndpointsIs409(t *testing.T) {
 		t.Skip("integration test needs Postgres")
 	}
 	ctx := context.Background()
-	dsn := seededDSN(t)
+	dsn := labSeededDSN(t)
 	gw, err := storage.NewPG(ctx, dsn)
 	if err != nil {
 		t.Fatalf("open gateway: %v", err)

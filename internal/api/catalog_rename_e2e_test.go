@@ -22,7 +22,7 @@ import (
 // location type may not take the reserved "root".
 func TestCatalogRenameAPI(t *testing.T) {
 	t.Parallel()
-	dsn := seededDSN(t)
+	dsn := labSeededDSN(t)
 	ctx := context.Background()
 	gw, err := storage.NewPG(ctx, dsn)
 	if err != nil {
@@ -64,7 +64,7 @@ func TestCatalogRenameAPI(t *testing.T) {
 		collection, old, renamed, official string
 		created                            row
 	}{
-		{collection: "vendors", old: "acme", renamed: "acme-av", official: "kestrel",
+		{collection: "vendors", old: "acme", renamed: "acme-av", official: "omniglass",
 			created: create("/vendors", map[string]any{"name": "acme", "label": "Acme", "kind": "manufacturer"})},
 		{collection: "drivers", old: "acme-ctl", renamed: "acme-controller", official: "snmp-generic",
 			created: create("/drivers", map[string]any{"name": "acme-ctl", "label": "Acme Controller"})},

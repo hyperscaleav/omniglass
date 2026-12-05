@@ -18,7 +18,7 @@ import (
 // name is a 404. Nothing a template describes is a row.
 func TestTemplatesAPI(t *testing.T) {
 	t.Parallel()
-	dsn := seededDSN(t)
+	dsn := labSeededDSN(t)
 	ctx := context.Background()
 	gw, err := storage.NewPG(ctx, dsn)
 	if err != nil {
@@ -94,7 +94,7 @@ func TestTemplatesAPI(t *testing.T) {
 // a 404. A fresh install holds no standard until one is forked.
 func TestCreateStandardFromTemplateAPI(t *testing.T) {
 	t.Parallel()
-	dsn := seededDSN(t)
+	dsn := labSeededDSN(t)
 	ctx := context.Background()
 	gw, err := storage.NewPG(ctx, dsn)
 	if err != nil {

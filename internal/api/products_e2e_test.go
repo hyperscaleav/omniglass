@@ -35,7 +35,7 @@ type productBodyWire struct {
 // catalog like vendor, so product:* is wired exactly like vendor:*.
 func TestProductsAPI(t *testing.T) {
 	t.Parallel()
-	dsn := seededDSN(t)
+	dsn := labSeededDSN(t)
 	ctx := context.Background()
 	gw, err := storage.NewPG(ctx, dsn)
 	if err != nil {
@@ -168,7 +168,7 @@ func TestProductsAPI(t *testing.T) {
 // three. Skipped under -short.
 func TestProductRequiresTypeAndKind(t *testing.T) {
 	t.Parallel()
-	dsn := seededDSN(t)
+	dsn := labSeededDSN(t)
 	ctx := context.Background()
 	gw, err := storage.NewPG(ctx, dsn)
 	if err != nil {

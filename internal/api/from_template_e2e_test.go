@@ -45,7 +45,7 @@ type instFixture struct {
 
 func newInstFixture(t *testing.T) *instFixture {
 	t.Helper()
-	dsn := seededDSN(t)
+	dsn := labSeededDSN(t)
 	ctx := context.Background()
 	gw, err := storage.NewPG(ctx, dsn)
 	if err != nil {
