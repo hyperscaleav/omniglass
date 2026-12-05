@@ -75,7 +75,7 @@ rules:
   # nearly flat: it dies mid lecture unless it is swapped or docked. It clears
   # once the pack is past a fifth again, so one hovering at the line does not
   # flap. (A microphone muted, or a DSP input clipping, is no rule here: a
-  # mute can be meant and a level is judged against what the room feeds it,
+  # mute can be meant and a level is evaluated against what the room feeds it,
   # so each is a standard rule's, #3200.)
   - name: battery-low
     label: Battery low

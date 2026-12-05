@@ -211,7 +211,7 @@ breaks:
   the input picked, or the one the device has selected). The device reports each on its own faces,
   so its page shows the reading (its signal, its light-source life, its filter). The lamp and the
   filter raise their shipped rules (`light-source-worn`, `filter-due`); `no-sync` shows as a reading
-  only, since no picture is judged by the room's standard, not by one box (#3200). The rest of a
+  only, since no picture is evaluated by the room's standard, not by one box (#3200). The rest of a
   teaching space's gear has its own (#3220): a wireless mic's battery nearly flat (`battery-low`), a
   capture appliance's disk nearly full (`storage-full`) or its recorder failed (`recording-failed`), a
   document camera's lamp out (`lamp-out`), and a lectern computer's agent no longer beating

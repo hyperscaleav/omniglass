@@ -9,7 +9,7 @@ import (
 
 // The single-box rules for the faults a microphone, a capture appliance, a
 // document camera and a lectern computer suffer inside themselves (#3220)
-// judge what each reports of itself, raise on the fault and clear when it
+// evaluate what each reports of itself, raise on the fault and clear when it
 // lifts: a battery nearly flat, a disk nearly full, a recorder failed, a lamp
 // burnt out, an agent no longer beating. Each is that one box's truth wherever
 // it sits (ADR-3175).
