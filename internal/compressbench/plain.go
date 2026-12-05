@@ -176,7 +176,7 @@ func (p Plain) rawSpans() string {
 }
 
 // trend is metric_trend (migrations 20261029171258_metric_trend and
-// 20261204170909_metric_trend_first_last_ts) as a rollup
+// 20261204202502_metric_trend_first_last_ts) as a rollup
 // beside a candidate: one row a series-hour. Its foreign key to metric_series
 // is left out, since the benchmark has no series table and the key adds no
 // bytes.

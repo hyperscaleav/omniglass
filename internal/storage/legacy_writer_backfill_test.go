@@ -70,7 +70,7 @@ const rekeyEmptyInstanceMigration = "20261129014821_observed_values_move_to_the_
 
 // metricTrendFirstLastFile adds the trend's first and last sample instants
 // (#3170), on the trend table the wide lane does not have.
-const metricTrendFirstLastFile = "20261204170909_metric_trend_first_last_ts.sql"
+const metricTrendFirstLastFile = "20261204202502_metric_trend_first_last_ts.sql"
 
 // belowNarrowMetric stands a fixture's database just below the narrow metric
 // lane (#1275): the backfill is frozen at the wide metric table it ran
