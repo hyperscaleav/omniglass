@@ -174,7 +174,7 @@ func (p *PG) ownerAlarmFacts(ctx context.Context, q querier, owner alarmOwner, a
 		from alarm a
 		join system s on s.id = a.system_id
 		left join severity_level sl on sl.name = a.severity
-		left join event_rule r on r.id = a.raised_by_rule_id
+		left join standard_rule r on r.id = a.standard_rule_id
 		where a.id = $1::uuid and a.system_id = $2::uuid`, alarmID, owner.id).
 		Scan(&f.alarmID, &f.systemID, &f.system, &f.systemLabel,
 			&f.severity, &f.severityLabel, &f.message, &f.raisedAt, &f.clearedAt, &f.rule, &f.slots)
@@ -204,8 +204,8 @@ func (p *PG) ownerAlarmFacts(ctx context.Context, q querier, owner alarmOwner, a
 	return alarmFactData(f), f.transition, nil
 }
 
-// alarmRuleNameSQL is the name of the rule that raised the alarm a, aliased
-// with its event rule as r: the event rule's.
+// alarmRuleNameSQL is the name of the rule that raised the alarm, its rule
+// joined as r: a system's alarm's standard rule.
 const alarmRuleNameSQL = `r.name`
 
 func readAlarmFactRow(ctx context.Context, q querier, componentID, alarmID string) (alarmFactRow, *string, error) {

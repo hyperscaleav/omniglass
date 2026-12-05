@@ -280,6 +280,7 @@ telemetry: {
     raised_by_rule_id: uuid {constraint: foreign_key}
     root_alarm_id: uuid {constraint: foreign_key}
     severity: text {constraint: foreign_key}
+    standard_rule_id: uuid {constraint: foreign_key}
     system_id: uuid {constraint: foreign_key}
   }
   alarm_snooze: {
@@ -673,6 +674,19 @@ unclustered: {
     slot_name: text {constraint: primary_key}
     component_id: uuid {constraint: foreign_key}
   }
+  standard_rule: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    severity: text {constraint: foreign_key}
+    standard_id: uuid {constraint: foreign_key}
+  }
+  standard_rule_read: {
+    shape: sql_table
+    key: text {constraint: primary_key}
+    rule_id: uuid {constraint: primary_key}
+    slot_name: text {constraint: primary_key}
+    standard_id: uuid {constraint: foreign_key}
+  }
   system_slot_override: {
     shape: sql_table
     slot_id: uuid {constraint: primary_key}
@@ -806,6 +820,7 @@ telemetry.alarm.component_id -> fleet.component.id
 telemetry.alarm.raised_by_rule_id -> telemetry.event_rule.id
 telemetry.alarm.root_alarm_id -> telemetry.alarm.id
 telemetry.alarm.severity -> telemetry.severity_level.name
+telemetry.alarm.standard_rule_id -> unclustered.standard_rule.id
 telemetry.alarm.system_id -> fleet.system.id
 telemetry.alarm_snooze.component_id -> fleet.component.id
 telemetry.alarm_snooze.snoozed_by -> identity.users.id
@@ -878,6 +893,10 @@ telemetry.property.property_type_id -> telemetry.property_type.id
 telemetry.property.system_id -> fleet.system.id
 unclustered.alarm_slot.alarm_id -> telemetry.alarm.id
 unclustered.alarm_slot.component_id -> fleet.component.id
+unclustered.standard_rule.severity -> telemetry.severity_level.name
+unclustered.standard_rule.standard_id -> catalog.standard.id
+unclustered.standard_rule_read.rule_id -> unclustered.standard_rule.id
+unclustered.standard_rule_read.standard_id -> catalog.standard.id
 unclustered.system_slot_override.slot_id -> identity.system_slot.id
 unclustered.system_slot_override.system_id -> fleet.system.id
 ```

@@ -1497,3 +1497,27 @@ func (UnimplementedGateway) SetSlotOverride(context.Context, string, string, str
 func (UnimplementedGateway) SetAssignmentRoute(context.Context, string, string, string, string, string, scope.Set, scope.Set, scope.Set, scope.Set) error {
 	return nil
 }
+
+func (UnimplementedGateway) ListStandardRules(context.Context, string) ([]StandardRule, error) {
+	return nil, nil
+}
+
+func (UnimplementedGateway) GetStandardRule(context.Context, string, string) (*StandardRule, error) {
+	return nil, ErrStandardRuleNotFound
+}
+
+func (UnimplementedGateway) CreateStandardRule(context.Context, string, string, StandardRuleSpec) (*StandardRule, error) {
+	return nil, ErrStandardRuleNotFound
+}
+
+func (UnimplementedGateway) UpdateStandardRule(context.Context, string, string, string, StandardRuleSpec) (*StandardRule, error) {
+	return nil, ErrStandardRuleNotFound
+}
+
+func (UnimplementedGateway) DeleteStandardRule(context.Context, string, string, string) error {
+	return nil
+}
+
+func (UnimplementedGateway) PreviewStandardRules(context.Context, string, string, *StandardRuleSpec, scope.Set, scope.Set) ([]StandardRulePreview, error) {
+	return nil, nil
+}

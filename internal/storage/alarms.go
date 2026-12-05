@@ -53,8 +53,9 @@ type Alarm struct {
 	// audit_log keeps the identifier it denormalized.
 	AcknowledgedAt *time.Time
 	AcknowledgedBy string
-	// RaisedByRuleID is the event rule that raised the alarm (#919), nil for
-	// a hand-raised one or once its rule is deleted.
+	// RaisedByRuleID is the event rule that raised the alarm (#919), or the
+	// standard rule that raised a system's (#3205); nil for a hand-raised
+	// one or once its rule is deleted.
 	RaisedByRuleID *string
 	// RaisedByRule is that rule's name, carried beside its id.
 	RaisedByRule *string
@@ -234,8 +235,8 @@ var (
 // way, derived from the instance's rows rather than stored, so it lifts the
 // moment the row returns.
 var alarmCols = `a.id, coalesce(a.component_id::text, ''), coalesce((select c.name from component c where c.id = a.component_id), ''),
-	a.severity, a.message, a.dedup_key, a.raised_at, a.cleared_at, a.raised_by_rule_id::text,
-	(select r.name from event_rule r where r.id = a.raised_by_rule_id),
+	a.severity, a.message, a.dedup_key, a.raised_at, a.cleared_at, coalesce(a.raised_by_rule_id, a.standard_rule_id)::text,
+	coalesce((select r.name from event_rule r where r.id = a.raised_by_rule_id), (select r.name from standard_rule r where r.id = a.standard_rule_id)),
 	a.acknowledged_at, ` + userIdentCols("a.acknowledged_by") + `,
 	` + snoozeOf("snoozed_until") + `, ` + userIdentCols(snoozeOf("snoozed_by")) + `,
 	` + alarmHeldSinceSQL() + `,

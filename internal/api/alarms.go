@@ -44,7 +44,7 @@ type alarmBody struct {
 	SystemID    string          `json:"system_id,omitempty" doc:"That system's uuid"`
 	Slots       []alarmSlotBody `json:"slots,omitempty" doc:"The slots a system's alarm is about, each with the member it judged; a member outside the caller's component:read is left unnamed, its slot still named. Absent for a component's alarm"`
 	// The rule that raised the alarm (#919), absent on a hand-raised one.
-	RaisedByRule   string     `json:"raised_by_rule,omitempty" doc:"The event rule that raised the alarm, by name; absent when an operator raised it"`
+	RaisedByRule   string     `json:"raised_by_rule,omitempty" doc:"The rule that raised the alarm, by name: an event rule on a component's alarm, a standard rule on a system's; absent when an operator raised it"`
 	RaisedByRuleID string     `json:"raised_by_rule_id,omitempty" doc:"The raising rule's uuid"`
 	Severity       string     `json:"severity" doc:"The severity level the alarm was raised at, by name (see /severity-levels)"`
 	Message        string     `json:"message"`

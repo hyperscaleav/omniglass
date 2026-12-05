@@ -2676,6 +2676,60 @@ export interface paths {
       error: og.deleteStandardPropertyResponseError["data"];
     };
   };
+  "/standards/{namespace}/{id}/rules": {
+    get: {
+      path: { "namespace": string; "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listStandardRulesResponseSuccess["data"];
+      error: og.listStandardRulesResponseError["data"];
+    };
+    post: {
+      path: { "namespace": string; "id": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.createStandardRule>[2]>;
+      bodyRequired: true;
+      data: og.createStandardRuleResponseSuccess["data"];
+      error: og.createStandardRuleResponseError["data"];
+    };
+  };
+  "/standards/{namespace}/{id}/rules/{rule}": {
+    get: {
+      path: { "namespace": string; "id": string; "rule": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getStandardRuleResponseSuccess["data"];
+      error: og.getStandardRuleResponseError["data"];
+    };
+    delete: {
+      path: { "namespace": string; "id": string; "rule": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.deleteStandardRuleResponseSuccess["data"];
+      error: og.deleteStandardRuleResponseError["data"];
+    };
+    patch: {
+      path: { "namespace": string; "id": string; "rule": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.updateStandardRule>[3]>;
+      bodyRequired: true;
+      data: og.updateStandardRuleResponseSuccess["data"];
+      error: og.updateStandardRuleResponseError["data"];
+    };
+  };
+  "/standards/{namespace}/{id}/rules:preview": {
+    post: {
+      path: { "namespace": string; "id": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.previewStandardRules>[2]>;
+      bodyRequired: true;
+      data: og.previewStandardRulesResponseSuccess["data"];
+      error: og.previewStandardRulesResponseError["data"];
+    };
+  };
   "/standards/{namespace}/{id}/slots": {
     get: {
       path: { "namespace": string; "id": string };

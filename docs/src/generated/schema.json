@@ -4713,6 +4713,13 @@
       "nullable": true,
       "fk": true,
       "fk_target": "system.id"
+     },
+     {
+      "name": "standard_rule_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "standard_rule.id"
      }
     ],
     "checks": [
@@ -7366,6 +7373,140 @@
       "nullable": true,
       "fk": true,
       "fk_target": "component.id"
+     }
+    ]
+   },
+   "standard_rule": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "default": "uuidv7()",
+      "pk": true
+     },
+     {
+      "name": "standard_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "standard.id"
+     },
+     {
+      "name": "name",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "label",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "description",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
+     },
+     {
+      "name": "fire_criteria",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "clear_criteria",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "fire_sustain_seconds",
+      "type": "integer",
+      "nullable": false,
+      "default": "0"
+     },
+     {
+      "name": "clear_sustain_seconds",
+      "type": "integer",
+      "nullable": false,
+      "default": "0"
+     },
+     {
+      "name": "severity",
+      "type": "text",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "severity_level.name"
+     },
+     {
+      "name": "message",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
+     },
+     {
+      "name": "enabled",
+      "type": "boolean",
+      "nullable": false,
+      "default": "true"
+     },
+     {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ],
+    "checks": [
+     {
+      "name": "standard_rule_clear_sustain_seconds_check",
+      "expr": "CHECK ((clear_sustain_seconds \u003e= 0))"
+     },
+     {
+      "name": "standard_rule_fire_sustain_seconds_check",
+      "expr": "CHECK ((fire_sustain_seconds \u003e= 0))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "standard_rule_name_key",
+      "definition": "CREATE UNIQUE INDEX standard_rule_name_key ON public.standard_rule USING btree (standard_id, name)"
+     }
+    ]
+   },
+   "standard_rule_read": {
+    "columns": [
+     {
+      "name": "rule_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "standard_rule.id"
+     },
+     {
+      "name": "standard_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "standard.id"
+     },
+     {
+      "name": "slot_name",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "key",
+      "type": "text",
+      "nullable": false,
+      "pk": true
      }
     ]
    },

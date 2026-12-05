@@ -239,6 +239,121 @@ Example:
 omniglass standard rename <id> --name name
 ```
 
+### `omniglass standard rule`
+
+Commands for the rule resource
+
+#### `omniglass standard rule create`
+
+Declare a rule on a standard
+
+```
+omniglass standard rule create <id> [flags]
+```
+
+Declares a judgment over the standard's slots together, compiled at save against an environment generated from the standard: slot.<name>["<key>"] reads a member's current value of a property by its exact name, slot.<name>["<key>"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A slot the standard does not declare, a key the catalog does not hold, or an expression that does not compile is a 422 naming the field, line and column. Every conforming system is judged at once, and the alarm it raises is the system's. Gated by standard:update.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--name` | string | (none) | The rule's name within the standard |
+
+Example:
+
+```sh
+omniglass standard rule create medium-classroom --name name
+```
+
+#### `omniglass standard rule delete`
+
+Withdraw a standard rule
+
+```
+omniglass standard rule delete <id> <rule>
+```
+
+Removes the rule, clearing the alarms it raised first (reason: rule). Gated by standard:update, as authoring is. Hard delete: the row is removed.
+
+Example:
+
+```sh
+omniglass standard rule delete medium-classroom <rule>
+```
+
+#### `omniglass standard rule get`
+
+Read a standard rule
+
+```
+omniglass standard rule get <id> <rule>
+```
+
+One rule of a standard, by name. Gated by standard:read.
+
+Example:
+
+```sh
+omniglass standard rule get medium-classroom <rule>
+```
+
+#### `omniglass standard rule list`
+
+List a standard's rules
+
+```
+omniglass standard rule list <id>
+```
+
+The rules this standard declares over its slots, by name, each with the keys it reads on each slot. A rule judges every conforming system's slots together and raises its alarm on the system. An unknown standard is a 404. Gated by standard:read.
+
+Example:
+
+```sh
+omniglass standard rule list meeting-room
+```
+
+#### `omniglass standard rule preview`
+
+Preview a standard's rules against a system
+
+```
+omniglass standard rule preview <id> [flags]
+```
+
+Judges the standard's rules (one by name, or an unsaved draft) against a conforming system as it reads now, writing nothing: for each binding (one per member of a multi-member slot), what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. The system must be in the caller's system:read (else a 404) and conform to the standard (else a 422); a member outside component:read is not named, nor anything it reports. A draft that does not compile is a 422 naming the field, line and column. Gated by standard:read.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--clear-criteria` | string | (none) | A draft rule's clear criteria |
+| `--fire-criteria` | string | (none) | A draft rule's fire criteria, previewed unsaved |
+| `--rule` | string | (none) | One saved rule to preview, by name; absent previews every rule, or the draft when fire_criteria is given |
+| `--system` | string | (none) | The conforming system to judge against, by name or dotted address |
+
+Example:
+
+```sh
+omniglass standard rule preview medium-classroom --system system
+```
+
+#### `omniglass standard rule update`
+
+Revise a standard rule
+
+```
+omniglass standard rule update <id> <rule> [flags]
+```
+
+Changes the fields the body carries. A changed criteria, severity or sustain closes the alarms the rule raised before (reason: rule) and judges every conforming system again; disabling it closes them too. Refused as create is, naming the field, line and column. Gated by standard:update.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--name` | string | (none) | A new name for the rule |
+
+Example:
+
+```sh
+omniglass standard rule update medium-classroom <rule>
+```
+
 ### `omniglass standard slot`
 
 Commands for the slot resource

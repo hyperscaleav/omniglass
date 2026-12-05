@@ -1,0 +1,164 @@
+package rules_test
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/hyperscaleav/omniglass/internal/expression"
+	"github.com/hyperscaleav/omniglass/internal/rules"
+)
+
+var classroom = rules.StandardEnvSpec{
+	Slots: []string{"control-system", "projection", "room-mic"},
+	Property: func(k string) (string, bool) {
+		switch k {
+		case "power-state", "video-input", "signal-state", "selected-source":
+			return "string", true
+		case "muted":
+			return "bool", true
+		}
+		return "", false
+	},
+	Metric: func(k string) bool { return k == "light-source-hours" },
+}
+
+const (
+	noPictureFire  = `slot.projection["power-state"] == "on" && slot.projection["video-input"] == slot.projection.expected_input && slot.projection["signal-state"] == "absent"`
+	noPictureClear = `slot.projection["signal-state"] == "present" || slot.projection["video-input"] != slot.projection.expected_input`
+	routingFire    = `slot["control-system"]["selected-source"][slot.projection.route_instance] != slot.projection["video-input"]`
+	routingClear   = `slot["control-system"]["selected-source"][slot.projection.route_instance] == slot.projection["video-input"]`
+)
+
+func projector(power, input, signal string) rules.SlotMember {
+	return rules.SlotMember{Member: "proj-1", ExpectedInput: "hdmi1", RouteInstance: "out1",
+		Values: map[string]string{"power-state": power, "video-input": input, "signal-state": signal}}
+}
+
+func processor(out1 string) rules.SlotMember {
+	return rules.SlotMember{Member: "core-1", Instances: map[string]map[string]string{"selected-source": {"out1": out1, "out2": "hdmi1"}}}
+}
+
+// No picture on the expected input fires only while the projector is on, on
+// the input its slot expects, with no signal; it holds when the room empties
+// and clears only when the signal returns (#3205, clear means resolved).
+func TestNoPictureOnTheExpectedInput(t *testing.T) {
+	t.Parallel()
+	j, err := rules.CompileStandard(classroom, noPictureFire, noPictureClear)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name string
+		p    rules.SlotMember
+		want rules.Action
+	}{
+		{"on, expected input, no signal", projector("on", "hdmi1", "absent"), rules.Fire},
+		{"powered off with the signal still absent holds", projector("standby", "hdmi1", "absent"), rules.Hold},
+		{"the signal returns", projector("on", "hdmi1", "present"), rules.Clear},
+		{"moved off the expected input", projector("on", "hdmi2", "absent"), rules.Clear},
+	} {
+		got, applies, err := j.Decide(map[string]rules.SlotMember{"projection": c.p})
+		if err != nil || !applies || got != c.want {
+			t.Errorf("%s: Decide = %v (applies %v, err %v), want %v", c.name, got, applies, err, c.want)
+		}
+	}
+	if got := j.SlotsRead(); strings.Join(got, ",") != "projection" {
+		t.Errorf("slots read = %v, want [projection]", got)
+	}
+}
+
+// Routing mismatch reads the processor's selected source for the output that
+// feeds the projector's member, by instance.
+func TestRoutingMismatch(t *testing.T) {
+	t.Parallel()
+	j, err := rules.CompileStandard(classroom, routingFire, routingClear)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := map[string]rules.SlotMember{"control-system": processor("hdmi1"), "projection": projector("on", "hdmi3", "present")}
+	if got, _, err := j.Decide(b); err != nil || got != rules.Fire {
+		t.Fatalf("hdmi1 routed while the projector sits on hdmi3 = %v (%v), want Fire", got, err)
+	}
+	b["control-system"] = processor("hdmi3")
+	if got, _, _ := j.Decide(b); got != rules.Clear {
+		t.Fatalf("routes agreeing = %v, want Clear", got)
+	}
+	var reads []string
+	for _, r := range j.Reads() {
+		reads = append(reads, r.Slot+"/"+r.Key)
+		if r.Key == "selected-source" && !r.Instanced {
+			t.Errorf("selected-source read as one value, want by instance")
+		}
+	}
+	if strings.Join(reads, " ") != "control-system/selected-source projection/video-input" {
+		t.Errorf("reads = %v", reads)
+	}
+}
+
+// A rule that reads an empty slot, an unset declaration or a key the member
+// has not reported does not apply: it neither fires nor clears.
+func TestARuleThatReadsWhatIsNotThereDoesNotApply(t *testing.T) {
+	t.Parallel()
+	j, err := rules.CompileStandard(classroom, routingFire, routingClear)
+	if err != nil {
+		t.Fatal(err)
+	}
+	noRoute := projector("on", "hdmi3", "present")
+	noRoute.RouteInstance = ""
+	for name, b := range map[string]map[string]rules.SlotMember{
+		"no processor":     {"projection": projector("on", "hdmi3", "present")},
+		"no route":         {"control-system": processor("hdmi1"), "projection": noRoute},
+		"nothing reported": {"control-system": {Member: "core-1"}, "projection": projector("on", "hdmi3", "present")},
+	} {
+		if got, applies, err := j.Decide(b); applies || got != rules.Hold || err != nil {
+			t.Errorf("%s: Decide = %v applies %v (%v), want Hold, not applying", name, got, applies, err)
+		}
+	}
+}
+
+func refusal(t *testing.T, fire string) *expression.Error {
+	t.Helper()
+	_, err := rules.CompileStandard(classroom, fire, "")
+	var ce *rules.CriteriaError
+	var ee *expression.Error
+	if !errors.As(err, &ce) || !errors.As(err, &ee) {
+		t.Fatalf("CompileStandard(%q) = %v, want a positioned criteria error", fire, err)
+	}
+	return ee
+}
+
+// A slot the standard does not declare, a key not in the catalog (snake_case
+// included), a metric, or a slot read without a name is refused at save with
+// its line and column (the architect's ruling: exact names, checked at save).
+func TestAStandardRuleIsRefusedAtSaveNamingWhere(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		fire, want string
+		col        int
+	}{
+		{`slot.projector["signal-state"] == "absent"`, `"projector" is not a slot of this standard`, 6},
+		{`slot.projection["signal_state"] == "absent"`, `"signal_state" is not a property in the catalog`, 17},
+		{`slot.projection["light-source-hours"] == "1"`, `is a metric`, 17},
+		{`slot.projection["signal-state"] == 3`, `mismatched types`, 0},
+		{`len(slot) > 0`, `slot is read by name`, 5},
+	} {
+		e := refusal(t, c.fire)
+		if !strings.Contains(e.Message, c.want) || e.Line != 1 || (c.col != 0 && e.Column != c.col) {
+			t.Errorf("%q refused as %+v, want %q at line 1 column %d", c.fire, e, c.want, c.col)
+		}
+	}
+}
+
+// A bool property reads as a truth value.
+func TestABoolKeyReadsAsABool(t *testing.T) {
+	t.Parallel()
+	j, err := rules.CompileStandard(classroom, `slot["room-mic"]["muted"]`, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := j.Decide(map[string]rules.SlotMember{"room-mic": {Member: "mic-1", Values: map[string]string{"muted": "true"}}})
+	if err != nil || got != rules.Fire {
+		t.Fatalf("muted true = %v (%v), want Fire", got, err)
+	}
+}

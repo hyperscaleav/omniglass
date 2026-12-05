@@ -63,9 +63,9 @@ type PlannedComponent struct {
 	// slot (#3206), empty for none.
 	RouteInstance string
 	LocationKey   string
-	Component   ComponentSpec
-	Endpoints   []EndpointSpec
-	Properties  []PlannedValue
+	Component     ComponentSpec
+	Endpoints     []EndpointSpec
+	Properties    []PlannedValue
 }
 
 // PlannedValue is a declared property value.

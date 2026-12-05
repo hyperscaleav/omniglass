@@ -29,6 +29,9 @@ type SystemAlarmSpec struct {
 	Message  string
 	DedupKey string
 	Slots    []AlarmSlot
+	// StandardRuleID is the standard rule that raised it (#3205), nil when
+	// none did.
+	StandardRuleID *string
 }
 
 // Clear reasons a system alarm carries in its audit image (#3207): resolved
@@ -52,10 +55,10 @@ func (p *PG) raiseSystemAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, 
 	}
 	var id string
 	err := tx.QueryRow(ctx, `
-		insert into alarm (owner_kind, system_id, severity, message, dedup_key)
-		values ('system', $1::uuid, $2, $3, $4)
+		insert into alarm (owner_kind, system_id, severity, message, dedup_key, standard_rule_id)
+		values ('system', $1::uuid, $2, $3, $4, $5::uuid)
 		on conflict (system_id, dedup_key) where cleared_at is null and system_id is not null do nothing
-		returning id`, sys.ID, spec.Severity, spec.Message, spec.DedupKey).Scan(&id)
+		returning id`, sys.ID, spec.Severity, spec.Message, spec.DedupKey, spec.StandardRuleID).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		existing, gerr := scanAlarm(tx.QueryRow(ctx, `select `+alarmCols+` from alarm a
 			where a.system_id = $1::uuid and a.dedup_key = $2 and a.cleared_at is null`, sys.ID, spec.DedupKey))

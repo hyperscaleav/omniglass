@@ -8833,6 +8833,174 @@ func generatedCommands() []*cobra.Command {
 		}())
 		parent.AddCommand(func() *cobra.Command {
 			parent := &cobra.Command{
+				Use:   "rule",
+				Short: "Commands for the rule resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var fName string
+					cmd := &cobra.Command{
+						Use:     "create <id>",
+						Short:   "Declare a rule on a standard",
+						Long:    "Declares a judgment over the standard's slots together, compiled at save against an environment generated from the standard: slot.<name>[\"<key>\"] reads a member's current value of a property by its exact name, slot.<name>[\"<key>\"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A slot the standard does not declare, a key the catalog does not hold, or an expression that does not compile is a 422 naming the field, line and column. Every conforming system is judged at once, and the alarm it raises is the system's. Gated by standard:update.",
+						Example: "  omniglass standard rule create medium-classroom --name name",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							ns0, key0, err := catalogAddress(cmd, "standards", args[0])
+							if err != nil {
+								return err
+							}
+							path := fmt.Sprintf("/api/v1/standards/%s/%s/rules", ns0, key0)
+							body := map[string]any{}
+							if cmd.Flags().Changed("name") {
+								body["name"] = fName
+							}
+							return runAPICommand(cmd, "POST", path, body)
+						},
+					}
+					cmd.Flags().StringVar(&fName, "name", "", "The rule's name within the standard")
+					_ = cmd.MarkFlagRequired("name")
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "delete <id> <rule>",
+						Short:   "Withdraw a standard rule",
+						Long:    "Removes the rule, clearing the alarms it raised first (reason: rule). Gated by standard:update, as authoring is. Hard delete: the row is removed.",
+						Example: "  omniglass standard rule delete medium-classroom <rule>",
+						Args:    pathArgs(2),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							ns0, key0, err := catalogAddress(cmd, "standards", args[0])
+							if err != nil {
+								return err
+							}
+							path := fmt.Sprintf("/api/v1/standards/%s/%s/rules/%s", ns0, key0, pathSegment(args[1]))
+							return runAPICommand(cmd, "DELETE", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "get <id> <rule>",
+						Short:   "Read a standard rule",
+						Long:    "One rule of a standard, by name. Gated by standard:read.",
+						Example: "  omniglass standard rule get medium-classroom <rule>",
+						Args:    pathArgs(2),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							ns0, key0, err := catalogAddress(cmd, "standards", args[0])
+							if err != nil {
+								return err
+							}
+							path := fmt.Sprintf("/api/v1/standards/%s/%s/rules/%s", ns0, key0, pathSegment(args[1]))
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "list <id>",
+						Short:   "List a standard's rules",
+						Long:    "The rules this standard declares over its slots, by name, each with the keys it reads on each slot. A rule judges every conforming system's slots together and raises its alarm on the system. An unknown standard is a 404. Gated by standard:read.",
+						Example: "  omniglass standard rule list meeting-room",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							ns0, key0, err := catalogAddress(cmd, "standards", args[0])
+							if err != nil {
+								return err
+							}
+							path := fmt.Sprintf("/api/v1/standards/%s/%s/rules", ns0, key0)
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var fClearCriteria string
+					var fFireCriteria string
+					var fRule string
+					var fSystem string
+					cmd := &cobra.Command{
+						Use:     "preview <id>",
+						Short:   "Preview a standard's rules against a system",
+						Long:    "Judges the standard's rules (one by name, or an unsaved draft) against a conforming system as it reads now, writing nothing: for each binding (one per member of a multi-member slot), what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. The system must be in the caller's system:read (else a 404) and conform to the standard (else a 422); a member outside component:read is not named, nor anything it reports. A draft that does not compile is a 422 naming the field, line and column. Gated by standard:read.",
+						Example: "  omniglass standard rule preview medium-classroom --system system",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							ns0, key0, err := catalogAddress(cmd, "standards", args[0])
+							if err != nil {
+								return err
+							}
+							path := fmt.Sprintf("/api/v1/standards/%s/%s/rules:preview", ns0, key0)
+							body := map[string]any{}
+							if cmd.Flags().Changed("clear-criteria") {
+								body["clear_criteria"] = fClearCriteria
+							}
+							if cmd.Flags().Changed("fire-criteria") {
+								body["fire_criteria"] = fFireCriteria
+							}
+							if cmd.Flags().Changed("rule") {
+								body["rule"] = fRule
+							}
+							if cmd.Flags().Changed("system") {
+								body["system"] = fSystem
+							}
+							return runAPICommand(cmd, "POST", path, body)
+						},
+					}
+					cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "A draft rule's clear criteria")
+					cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "A draft rule's fire criteria, previewed unsaved")
+					cmd.Flags().StringVar(&fRule, "rule", "", "One saved rule to preview, by name; absent previews every rule, or the draft when fire_criteria is given")
+					cmd.Flags().StringVar(&fSystem, "system", "", "The conforming system to judge against, by name or dotted address")
+					_ = cmd.MarkFlagRequired("system")
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var fName string
+					cmd := &cobra.Command{
+						Use:     "update <id> <rule>",
+						Short:   "Revise a standard rule",
+						Long:    "Changes the fields the body carries. A changed criteria, severity or sustain closes the alarms the rule raised before (reason: rule) and judges every conforming system again; disabling it closes them too. Refused as create is, naming the field, line and column. Gated by standard:update.",
+						Example: "  omniglass standard rule update medium-classroom <rule>",
+						Args:    pathArgs(2),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							ns0, key0, err := catalogAddress(cmd, "standards", args[0])
+							if err != nil {
+								return err
+							}
+							path := fmt.Sprintf("/api/v1/standards/%s/%s/rules/%s", ns0, key0, pathSegment(args[1]))
+							body := map[string]any{}
+							if cmd.Flags().Changed("name") {
+								body["name"] = fName
+							}
+							return runAPICommand(cmd, "PATCH", path, body)
+						},
+					}
+					cmd.Flags().StringVar(&fName, "name", "", "A new name for the rule")
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
 				Use:   "slot",
 				Short: "Commands for the slot resource",
 			}

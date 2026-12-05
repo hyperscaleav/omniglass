@@ -1139,6 +1139,13 @@ type Gateway interface {
 	AssignSlot(ctx context.Context, actorID, systemName, slotName, componentName string, read, action, componentRead, componentAction scope.Set) error
 	// AssignSlotWith is AssignSlot with the assignment's own declarations
 	// (#3206): the control processor output feeding the component.
+	// Standard rules (#3205): a standard's judgments over its slots.
+	ListStandardRules(ctx context.Context, stdRef string) ([]StandardRule, error)
+	GetStandardRule(ctx context.Context, stdRef, name string) (*StandardRule, error)
+	CreateStandardRule(ctx context.Context, actorID, stdRef string, spec StandardRuleSpec) (*StandardRule, error)
+	UpdateStandardRule(ctx context.Context, actorID, stdRef, name string, spec StandardRuleSpec) (*StandardRule, error)
+	DeleteStandardRule(ctx context.Context, actorID, stdRef, name string) error
+	PreviewStandardRules(ctx context.Context, stdRef, systemName string, draft *StandardRuleSpec, read, compRead scope.Set) ([]StandardRulePreview, error)
 	AssignSlotWith(ctx context.Context, actorID, systemName, slotName, componentName string, opts AssignOptions, read, action, componentRead, componentAction scope.Set) error
 	// SetSlotOverride sets or withdraws (nil) a system's override of a
 	// slot's expected input (#3206).

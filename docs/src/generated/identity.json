@@ -25,6 +25,12 @@
       "labelled": false
     },
     {
+      "table": "alarm_slot",
+      "shape": "id only",
+      "reason": "a slot a system's alarm names (#3204), keyed by the alarm and the slot's name; read through its alarm, never addressed on its own",
+      "labelled": false
+    },
+    {
       "table": "alarm_snooze",
       "shape": "id only",
       "reason": "a snooze on an alarm, keyed by component and dedup key; it is set and ended through an alarm, never named",
@@ -473,6 +479,17 @@
       "labelled": false
     },
     {
+      "table": "standard_rule",
+      "shape": "key-bearing",
+      "labelled": true
+    },
+    {
+      "table": "standard_rule_read",
+      "shape": "id only",
+      "reason": "a key a standard rule reads on a slot (#3207), derived from its criteria at save; the dispatch index, never named",
+      "labelled": false
+    },
+    {
       "table": "system",
       "shape": "key-bearing",
       "labelled": true
@@ -490,6 +507,12 @@
     {
       "table": "system_slot_assignment",
       "shape": "id only",
+      "labelled": false
+    },
+    {
+      "table": "system_slot_override",
+      "shape": "id only",
+      "reason": "a system's override of a slot's declaration (#3206), keyed by the system and the slot; addressed through the slot",
       "labelled": false
     },
     {

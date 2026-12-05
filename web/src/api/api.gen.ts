@@ -707,7 +707,7 @@ export type AlarmBody = {
   /** When this alarm stopped being a consequence and became a root of its own: its root cleared and it was still failing once its rule's fire sustain had run since. root_alarm still names the outage that once explained it. Absent otherwise */
   promoted_at?: string;
   raised_at: string;
-  /** The event rule that raised the alarm, by name; absent when an operator raised it */
+  /** The rule that raised the alarm, by name: an event rule on a component's alarm, a standard rule on a system's; absent when an operator raised it */
   raised_by_rule?: string;
   /** The raising rule's uuid */
   raised_by_rule_id?: string;
@@ -3736,6 +3736,13 @@ export type CreateStandardInputBody = {
   parent_standard_id?: string;
 };
 
+export type CreateStandardRuleInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The rule's name within the standard */
+  name: string;
+};
+
 export type CreateSystemFromTemplateInputBodyAttachItem = {[key: string]: string};
 
 /**
@@ -6521,6 +6528,51 @@ export type ListStandardPropertiesOutputBody = {
   properties: StandardPropertyBody[] | null;
 };
 
+export type StandardRuleReadBody = {
+  /** The property it reads there, by its exact name */
+  key: string;
+  /** The slot it reads */
+  slot: string;
+};
+
+export type StandardRuleBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** When a firing rule clears; absent clears on the negation of fire. A rule that gates on what the room's schedule moves (power, occupancy) clears on the fault's own reading, so the alarm holds when the gate falls */
+  clear_criteria?: string;
+  /** How long clear must hold before the alarm clears */
+  clear_sustain_seconds: number;
+  created_at: string;
+  description?: string;
+  enabled: boolean;
+  /** When the rule fires: an expression over the standard's slots, reading slot.<name>["<key>"] (a member's current value, by the property's exact name), slot.<name>["<key>"][<instance>] (one instance of it), and slot.<name>.expected_input, .route_instance and .member */
+  fire_criteria: string;
+  /** How long fire must hold before the alarm raises */
+  fire_sustain_seconds: number;
+  label?: string;
+  /** The alarm's message; the rule's label or name when empty */
+  message?: string;
+  /** The rule's name within its standard */
+  name: string;
+  /**
+     * The keys the rule reads on each slot, derived from its criteria: a member's sample of one of them judges the rule on its system
+     * @nullable
+     */
+  reads: StandardRuleReadBody[] | null;
+  /** The severity level the system's alarm is raised at, by name; its health effect moves the system */
+  severity: string;
+  /** The standard it belongs to, by name */
+  standard: string;
+  updated_at: string;
+};
+
+export type ListStandardRulesOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** @nullable */
+  rules: StandardRuleBody[] | null;
+};
+
 export type SystemSlotBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -8161,6 +8213,85 @@ export type PreviewNotificationTypeOutputBody = {
   text: string;
   /** The edge it was rendered for */
   transition: PreviewNotificationTypeOutputBodyTransition;
+};
+
+export type PreviewStandardRulesInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** A draft rule's clear criteria */
+  clear_criteria?: string;
+  /** A draft rule's fire criteria, previewed unsaved */
+  fire_criteria?: string;
+  /** One saved rule to preview, by name; absent previews every rule, or the draft when fire_criteria is given */
+  rule?: string;
+  /** The conforming system to judge against, by name or dotted address */
+  system: string;
+};
+
+/**
+ * The member's current values of each key the rule reads by instance, by instance
+ */
+export type StandardRuleSlotReadingBodyInstances = {[key: string]: {[key: string]: string}};
+
+/**
+ * The member's current value of each key the rule reads as one value
+ */
+export type StandardRuleSlotReadingBodyValues = {[key: string]: string};
+
+export type StandardRuleSlotReadingBody = {
+  /** The member the binding judges, by name; absent when the slot has none, or when the caller may not read it (and then nothing it reports is shown) */
+  component?: string;
+  component_id?: string;
+  expected_input?: string;
+  /** The member's current values of each key the rule reads by instance, by instance */
+  instances?: StandardRuleSlotReadingBodyInstances;
+  route_instance?: string;
+  slot: string;
+  /** The member's current value of each key the rule reads as one value */
+  values?: StandardRuleSlotReadingBodyValues;
+};
+
+/**
+ * What the rule would do on this reading
+ */
+export type StandardRuleBindingBodyWould = typeof StandardRuleBindingBodyWould[keyof typeof StandardRuleBindingBodyWould];
+
+
+export const StandardRuleBindingBodyWould = {
+  fire: 'fire',
+  clear: 'clear',
+  hold: 'hold',
+} as const;
+
+export type StandardRuleBindingBody = {
+  /** Whether the rule applies to this binding: a slot it reads with no member, or on the choice not taken, a declaration it reads left unset, or a key the member has not reported makes it neither fire nor clear */
+  applies: boolean;
+  error?: string;
+  /** Why it does not apply */
+  missing?: string;
+  /** @nullable */
+  slots: StandardRuleSlotReadingBody[] | null;
+  /** What the rule would do on this reading */
+  would: StandardRuleBindingBodyWould;
+};
+
+export type StandardRulePreviewBody = {
+  /**
+     * One per member of a multi-member slot the rule reads
+     * @nullable
+     */
+  bindings: StandardRuleBindingBody[] | null;
+  /** Why a saved rule does not compile against the standard as it stands */
+  error?: string;
+  rule: string;
+};
+
+export type PreviewStandardRulesOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** @nullable */
+  rules: StandardRulePreviewBody[] | null;
+  system: string;
 };
 
 export type PropertyBucketBody = {
@@ -10394,6 +10525,13 @@ export type UpdateStandardInputBody = {
   map?: unknown;
   /** A new variant parent, by handle or uuid; omit to leave unchanged, "" to clear it back to a standalone standard */
   parent_standard_id?: string;
+};
+
+export type UpdateStandardRuleInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** A new name for the rule */
+  name?: string;
 };
 
 export type UpdateSystemInputBody = {
@@ -24410,6 +24548,291 @@ export const setStandardProperty = async (namespace: string,
     method: 'PUT',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(setStandardPropertyInputBody)
+  }
+);}
+
+
+
+export type listStandardRulesResponse200 = {
+  data: ListStandardRulesOutputBody
+  status: 200
+}
+
+export type listStandardRulesResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listStandardRulesResponseSuccess = (listStandardRulesResponse200) & {
+  headers: Headers;
+};
+export type listStandardRulesResponseError = (listStandardRulesResponseDefault) & {
+  headers: Headers;
+};
+
+export type listStandardRulesResponse = (listStandardRulesResponseSuccess | listStandardRulesResponseError)
+
+export const getListStandardRulesUrl = (namespace: string,
+    id: string,) => {
+
+
+
+
+  return `/standards/${namespace}/${id}/rules`
+}
+
+/**
+ * The rules this standard declares over its slots, by name, each with the keys it reads on each slot. A rule judges every conforming system's slots together and raises its alarm on the system. An unknown standard is a 404. Gated by standard:read.
+ * @summary List a standard's rules
+ */
+export const listStandardRules = async (namespace: string,
+    id: string, options?: Parameters<typeof ogFetch>[1]): Promise<listStandardRulesResponse> => {
+
+  return ogFetch<listStandardRulesResponse>(getListStandardRulesUrl(namespace,id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type createStandardRuleResponse201 = {
+  data: StandardRuleBody
+  status: 201
+}
+
+export type createStandardRuleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type createStandardRuleResponseSuccess = (createStandardRuleResponse201) & {
+  headers: Headers;
+};
+export type createStandardRuleResponseError = (createStandardRuleResponseDefault) & {
+  headers: Headers;
+};
+
+export type createStandardRuleResponse = (createStandardRuleResponseSuccess | createStandardRuleResponseError)
+
+export const getCreateStandardRuleUrl = (namespace: string,
+    id: string,) => {
+
+
+
+
+  return `/standards/${namespace}/${id}/rules`
+}
+
+/**
+ * Declares a judgment over the standard's slots together, compiled at save against an environment generated from the standard: slot.<name>["<key>"] reads a member's current value of a property by its exact name, slot.<name>["<key>"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A slot the standard does not declare, a key the catalog does not hold, or an expression that does not compile is a 422 naming the field, line and column. Every conforming system is judged at once, and the alarm it raises is the system's. Gated by standard:update.
+ * @summary Declare a rule on a standard
+ */
+export const createStandardRule = async (namespace: string,
+    id: string,
+    createStandardRuleInputBody: NonReadonly<CreateStandardRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createStandardRuleResponse> => {
+
+  return ogFetch<createStandardRuleResponse>(getCreateStandardRuleUrl(namespace,id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createStandardRuleInputBody)
+  }
+);}
+
+
+
+export type deleteStandardRuleResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteStandardRuleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type deleteStandardRuleResponseSuccess = (deleteStandardRuleResponse204) & {
+  headers: Headers;
+};
+export type deleteStandardRuleResponseError = (deleteStandardRuleResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteStandardRuleResponse = (deleteStandardRuleResponseSuccess | deleteStandardRuleResponseError)
+
+export const getDeleteStandardRuleUrl = (namespace: string,
+    id: string,
+    rule: string,) => {
+
+
+
+
+  return `/standards/${namespace}/${id}/rules/${rule}`
+}
+
+/**
+ * Removes the rule, clearing the alarms it raised first (reason: rule). Gated by standard:update, as authoring is. Hard delete: the row is removed.
+ * @summary Withdraw a standard rule
+ */
+export const deleteStandardRule = async (namespace: string,
+    id: string,
+    rule: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteStandardRuleResponse> => {
+
+  return ogFetch<deleteStandardRuleResponse>(getDeleteStandardRuleUrl(namespace,id,rule),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type getStandardRuleResponse200 = {
+  data: StandardRuleBody
+  status: 200
+}
+
+export type getStandardRuleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getStandardRuleResponseSuccess = (getStandardRuleResponse200) & {
+  headers: Headers;
+};
+export type getStandardRuleResponseError = (getStandardRuleResponseDefault) & {
+  headers: Headers;
+};
+
+export type getStandardRuleResponse = (getStandardRuleResponseSuccess | getStandardRuleResponseError)
+
+export const getGetStandardRuleUrl = (namespace: string,
+    id: string,
+    rule: string,) => {
+
+
+
+
+  return `/standards/${namespace}/${id}/rules/${rule}`
+}
+
+/**
+ * One rule of a standard, by name. Gated by standard:read.
+ * @summary Read a standard rule
+ */
+export const getStandardRule = async (namespace: string,
+    id: string,
+    rule: string, options?: Parameters<typeof ogFetch>[1]): Promise<getStandardRuleResponse> => {
+
+  return ogFetch<getStandardRuleResponse>(getGetStandardRuleUrl(namespace,id,rule),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type updateStandardRuleResponse200 = {
+  data: StandardRuleBody
+  status: 200
+}
+
+export type updateStandardRuleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type updateStandardRuleResponseSuccess = (updateStandardRuleResponse200) & {
+  headers: Headers;
+};
+export type updateStandardRuleResponseError = (updateStandardRuleResponseDefault) & {
+  headers: Headers;
+};
+
+export type updateStandardRuleResponse = (updateStandardRuleResponseSuccess | updateStandardRuleResponseError)
+
+export const getUpdateStandardRuleUrl = (namespace: string,
+    id: string,
+    rule: string,) => {
+
+
+
+
+  return `/standards/${namespace}/${id}/rules/${rule}`
+}
+
+/**
+ * Changes the fields the body carries. A changed criteria, severity or sustain closes the alarms the rule raised before (reason: rule) and judges every conforming system again; disabling it closes them too. Refused as create is, naming the field, line and column. Gated by standard:update.
+ * @summary Revise a standard rule
+ */
+export const updateStandardRule = async (namespace: string,
+    id: string,
+    rule: string,
+    updateStandardRuleInputBody: NonReadonly<UpdateStandardRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<updateStandardRuleResponse> => {
+
+  return ogFetch<updateStandardRuleResponse>(getUpdateStandardRuleUrl(namespace,id,rule),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(updateStandardRuleInputBody)
+  }
+);}
+
+
+
+export type previewStandardRulesResponse200 = {
+  data: PreviewStandardRulesOutputBody
+  status: 200
+}
+
+export type previewStandardRulesResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type previewStandardRulesResponseSuccess = (previewStandardRulesResponse200) & {
+  headers: Headers;
+};
+export type previewStandardRulesResponseError = (previewStandardRulesResponseDefault) & {
+  headers: Headers;
+};
+
+export type previewStandardRulesResponse = (previewStandardRulesResponseSuccess | previewStandardRulesResponseError)
+
+export const getPreviewStandardRulesUrl = (namespace: string,
+    id: string,) => {
+
+
+
+
+  return `/standards/${namespace}/${id}/rules:preview`
+}
+
+/**
+ * Judges the standard's rules (one by name, or an unsaved draft) against a conforming system as it reads now, writing nothing: for each binding (one per member of a multi-member slot), what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. The system must be in the caller's system:read (else a 404) and conform to the standard (else a 422); a member outside component:read is not named, nor anything it reports. A draft that does not compile is a 422 naming the field, line and column. Gated by standard:read.
+ * @summary Preview a standard's rules against a system
+ */
+export const previewStandardRules = async (namespace: string,
+    id: string,
+    previewStandardRulesInputBody: NonReadonly<PreviewStandardRulesInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<previewStandardRulesResponse> => {
+
+  return ogFetch<previewStandardRulesResponse>(getPreviewStandardRulesUrl(namespace,id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(previewStandardRulesInputBody)
   }
 );}
 

@@ -790,7 +790,7 @@
             "type": "string"
           },
           "raised_by_rule": {
-            "description": "The event rule that raised the alarm, by name; absent when an operator raised it",
+            "description": "The rule that raised the alarm, by name: an event rule on a component's alarm, a standard rule on a system's; absent when an operator raised it",
             "type": "string"
           },
           "raised_by_rule_id": {
@@ -5471,6 +5471,28 @@
         "required": [
           "name",
           "label"
+        ],
+        "type": "object"
+      },
+      "CreateStandardRuleInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/CreateStandardRuleInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "name": {
+            "description": "The rule's name within the standard",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
         ],
         "type": "object"
       },
@@ -10658,6 +10680,33 @@
         ],
         "type": "object"
       },
+      "ListStandardRulesOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/ListStandardRulesOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/StandardRuleBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "rules"
+        ],
+        "type": "object"
+      },
       "ListStandardSlotsOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -14354,6 +14403,71 @@
         "required": [
           "component",
           "component_id"
+        ],
+        "type": "object"
+      },
+      "PreviewStandardRulesInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/PreviewStandardRulesInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "clear_criteria": {
+            "description": "A draft rule's clear criteria",
+            "type": "string"
+          },
+          "fire_criteria": {
+            "description": "A draft rule's fire criteria, previewed unsaved",
+            "type": "string"
+          },
+          "rule": {
+            "description": "One saved rule to preview, by name; absent previews every rule, or the draft when fire_criteria is given",
+            "type": "string"
+          },
+          "system": {
+            "description": "The conforming system to judge against, by name or dotted address",
+            "type": "string"
+          }
+        },
+        "required": [
+          "system"
+        ],
+        "type": "object"
+      },
+      "PreviewStandardRulesOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/PreviewStandardRulesOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/StandardRulePreviewBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "system": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "system",
+          "rules"
         ],
         "type": "object"
       },
@@ -19001,6 +19115,221 @@
         ],
         "type": "object"
       },
+      "StandardRuleBindingBody": {
+        "additionalProperties": false,
+        "properties": {
+          "applies": {
+            "description": "Whether the rule applies to this binding: a slot it reads with no member, or on the choice not taken, a declaration it reads left unset, or a key the member has not reported makes it neither fire nor clear",
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string"
+          },
+          "missing": {
+            "description": "Why it does not apply",
+            "type": "string"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/StandardRuleSlotReadingBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "would": {
+            "description": "What the rule would do on this reading",
+            "enum": [
+              "fire",
+              "clear",
+              "hold"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "slots",
+          "applies",
+          "would"
+        ],
+        "type": "object"
+      },
+      "StandardRuleBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/StandardRuleBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "clear_criteria": {
+            "description": "When a firing rule clears; absent clears on the negation of fire. A rule that gates on what the room's schedule moves (power, occupancy) clears on the fault's own reading, so the alarm holds when the gate falls",
+            "type": "string"
+          },
+          "clear_sustain_seconds": {
+            "description": "How long clear must hold before the alarm clears",
+            "format": "int64",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "fire_criteria": {
+            "description": "When the rule fires: an expression over the standard's slots, reading slot.<name>[\"<key>\"] (a member's current value, by the property's exact name), slot.<name>[\"<key>\"][<instance>] (one instance of it), and slot.<name>.expected_input, .route_instance and .member",
+            "type": "string"
+          },
+          "fire_sustain_seconds": {
+            "description": "How long fire must hold before the alarm raises",
+            "format": "int64",
+            "type": "integer"
+          },
+          "label": {
+            "type": "string"
+          },
+          "message": {
+            "description": "The alarm's message; the rule's label or name when empty",
+            "type": "string"
+          },
+          "name": {
+            "description": "The rule's name within its standard",
+            "type": "string"
+          },
+          "reads": {
+            "description": "The keys the rule reads on each slot, derived from its criteria: a member's sample of one of them judges the rule on its system",
+            "items": {
+              "$ref": "#/components/schemas/StandardRuleReadBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "severity": {
+            "description": "The severity level the system's alarm is raised at, by name; its health effect moves the system",
+            "type": "string"
+          },
+          "standard": {
+            "description": "The standard it belongs to, by name",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "standard",
+          "fire_criteria",
+          "fire_sustain_seconds",
+          "clear_sustain_seconds",
+          "severity",
+          "enabled",
+          "reads",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "StandardRulePreviewBody": {
+        "additionalProperties": false,
+        "properties": {
+          "bindings": {
+            "description": "One per member of a multi-member slot the rule reads",
+            "items": {
+              "$ref": "#/components/schemas/StandardRuleBindingBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "error": {
+            "description": "Why a saved rule does not compile against the standard as it stands",
+            "type": "string"
+          },
+          "rule": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule",
+          "bindings"
+        ],
+        "type": "object"
+      },
+      "StandardRuleReadBody": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "description": "The property it reads there, by its exact name",
+            "type": "string"
+          },
+          "slot": {
+            "description": "The slot it reads",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slot",
+          "key"
+        ],
+        "type": "object"
+      },
+      "StandardRuleSlotReadingBody": {
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "description": "The member the binding judges, by name; absent when the slot has none, or when the caller may not read it (and then nothing it reports is shown)",
+            "type": "string"
+          },
+          "component_id": {
+            "type": "string"
+          },
+          "expected_input": {
+            "type": "string"
+          },
+          "instances": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "description": "The member's current values of each key the rule reads by instance, by instance",
+            "type": "object"
+          },
+          "route_instance": {
+            "type": "string"
+          },
+          "slot": {
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The member's current value of each key the rule reads as one value",
+            "type": "object"
+          }
+        },
+        "required": [
+          "slot"
+        ],
+        "type": "object"
+      },
       "StartSelfLinkInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -21727,6 +22056,25 @@
           },
           "parent_standard_id": {
             "description": "A new variant parent, by handle or uuid; omit to leave unchanged, \"\" to clear it back to a standalone standard",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateStandardRuleInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/UpdateStandardRuleInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "name": {
+            "description": "A new name for the rule",
             "type": "string"
           }
         },
@@ -37355,6 +37703,384 @@
         },
         "summary": "Declare a property on a standard",
         "x-omniglass-permission": "standard:update"
+      }
+    },
+    "/standards/{namespace}/{id}/rules": {
+      "get": {
+        "description": "The rules this standard declares over its slots, by name, each with the keys it reads on each slot. A rule judges every conforming system's slots together and raises its alarm on the system. An unknown standard is a 404. Gated by standard:read.",
+        "operationId": "list-standard-rules",
+        "parameters": [
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The standard, by name or uuid",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The standard, by name or uuid",
+              "examples": [
+                "meeting-room"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListStandardRulesOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List a standard's rules",
+        "x-omniglass-permission": "standard:read"
+      },
+      "post": {
+        "description": "Declares a judgment over the standard's slots together, compiled at save against an environment generated from the standard: slot.<name>[\"<key>\"] reads a member's current value of a property by its exact name, slot.<name>[\"<key>\"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A slot the standard does not declare, a key the catalog does not hold, or an expression that does not compile is a 422 naming the field, line and column. Every conforming system is judged at once, and the alarm it raises is the system's. Gated by standard:update.",
+        "operationId": "create-standard-rule",
+        "parameters": [
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The standard, by name or uuid",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The standard, by name or uuid",
+              "examples": [
+                "medium-classroom"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateStandardRuleInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardRuleBody"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Declare a rule on a standard",
+        "x-omniglass-permission": "standard:update"
+      }
+    },
+    "/standards/{namespace}/{id}/rules/{rule}": {
+      "delete": {
+        "description": "Removes the rule, clearing the alarms it raised first (reason: rule). Gated by standard:update, as authoring is. Hard delete: the row is removed.",
+        "operationId": "delete-standard-rule",
+        "parameters": [
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The standard, by name or uuid",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The standard, by name or uuid",
+              "examples": [
+                "medium-classroom"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The rule's name within the standard",
+            "in": "path",
+            "name": "rule",
+            "required": true,
+            "schema": {
+              "description": "The rule's name within the standard",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Withdraw a standard rule",
+        "x-omniglass-permission": "standard:update",
+        "x-removal": "hard"
+      },
+      "get": {
+        "description": "One rule of a standard, by name. Gated by standard:read.",
+        "operationId": "get-standard-rule",
+        "parameters": [
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The standard, by name or uuid",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The standard, by name or uuid",
+              "examples": [
+                "medium-classroom"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The rule's name within the standard",
+            "in": "path",
+            "name": "rule",
+            "required": true,
+            "schema": {
+              "description": "The rule's name within the standard",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardRuleBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read a standard rule",
+        "x-omniglass-permission": "standard:read"
+      },
+      "patch": {
+        "description": "Changes the fields the body carries. A changed criteria, severity or sustain closes the alarms the rule raised before (reason: rule) and judges every conforming system again; disabling it closes them too. Refused as create is, naming the field, line and column. Gated by standard:update.",
+        "operationId": "update-standard-rule",
+        "parameters": [
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The standard, by name or uuid",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The standard, by name or uuid",
+              "examples": [
+                "medium-classroom"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The rule's name within the standard",
+            "in": "path",
+            "name": "rule",
+            "required": true,
+            "schema": {
+              "description": "The rule's name within the standard",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateStandardRuleInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandardRuleBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Revise a standard rule",
+        "x-omniglass-permission": "standard:update"
+      }
+    },
+    "/standards/{namespace}/{id}/rules:preview": {
+      "post": {
+        "description": "Judges the standard's rules (one by name, or an unsaved draft) against a conforming system as it reads now, writing nothing: for each binding (one per member of a multi-member slot), what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. The system must be in the caller's system:read (else a 404) and conform to the standard (else a 422); a member outside component:read is not named, nor anything it reports. A draft that does not compile is a 422 naming the field, line and column. Gated by standard:read.",
+        "operationId": "preview-standard-rules",
+        "parameters": [
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The standard, by name or uuid",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The standard, by name or uuid",
+              "examples": [
+                "medium-classroom"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewStandardRulesInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewStandardRulesOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Preview a standard's rules against a system",
+        "x-omniglass-permission": "standard:read"
       }
     },
     "/standards/{namespace}/{id}/slots": {
