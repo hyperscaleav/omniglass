@@ -2,6 +2,7 @@ package storage_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"testing"
@@ -239,5 +240,53 @@ func TestUnconsentedOAuthClientsExpire(t *testing.T) {
 	}
 	if !f.exists(t, consented) {
 		t.Error("a metadata-document read removed a consented client")
+	}
+}
+
+// The cap runs on a metadata-document read as on a registration, and never
+// removes the client the call itself just stored, even when every other
+// unconsented client is younger (a registration that waited behind others
+// for the lock stamps its row with the time it began).
+func TestTheCapKeepsTheClientJustStored(t *testing.T) {
+	t.Parallel()
+	f := newOAuthBoundFixture(t)
+	if _, err := f.pool.Exec(f.ctx, `
+		insert into oauth_client (client_name, redirect_uris, created_at)
+		select 'filler ' || i, array[$2], now() + interval '1 minute' + i * interval '1 second'
+		from generate_series(1, $1) i`, storage.OAuthUnconsentedCap, loopbackRedirect); err != nil {
+		t.Fatal(err)
+	}
+	reg := f.register(t, "late registration")
+	if !f.exists(t, reg) {
+		t.Error("a registration's own cap removed the client it just stored")
+	}
+	doc, err := f.gw.UpsertOAuthMetadataClient(f.ctx, "https://client.example/late", "late doc", []string{loopbackRedirect})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.exists(t, doc.ID) {
+		t.Error("a metadata-document read's own cap removed the client it just stored")
+	}
+	if got := f.clients(t); got != storage.OAuthUnconsentedCap {
+		t.Errorf("clients after a registration and a document read past the cap = %d, want the cap %d", got, storage.OAuthUnconsentedCap)
+	}
+}
+
+// A consent whose client the bounds removed in the meantime is told so, not
+// failed: the person starts the sign-in again.
+func TestConsentToARemovedClientIsNotFound(t *testing.T) {
+	t.Parallel()
+	f := newOAuthBoundFixture(t)
+	gone := f.register(t, "gone")
+	if _, err := f.pool.Exec(f.ctx, `delete from oauth_client where id = $1`, gone); err != nil {
+		t.Fatal(err)
+	}
+	err := f.gw.CreateOAuthCode(f.ctx, storage.OAuthCode{
+		Hash: []byte("code"), ClientID: gone, UserID: f.owner, RedirectURI: loopbackRedirect,
+		CodeChallenge: "challenge", Resource: "http://x/mcp", Roles: []string{"viewer"},
+		ExpiresAt: time.Now().Add(time.Minute),
+	})
+	if !errors.Is(err, storage.ErrOAuthClientGone) {
+		t.Fatalf("a code for a removed client = %v, want ErrOAuthClientGone", err)
 	}
 }

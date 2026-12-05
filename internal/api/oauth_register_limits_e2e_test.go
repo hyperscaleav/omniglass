@@ -1,21 +1,27 @@
 package api_test
 
 import (
+	"crypto/x509"
 	"encoding/json"
-	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/api"
+	"github.com/hyperscaleav/omniglass/internal/egress"
 )
 
 // Anonymous client registration is bounded (#3235): open by necessity, since
 // an MCP client registers before its person has signed in anywhere, so each
 // client address registers a handful of clients at once and then one a
-// minute, and every address together is held to a shared ceiling. Past
-// either, a 429 with Retry-After. Skipped under -short.
+// minute, and every address together is held to a shared ceiling (that one
+// is pinned with a frozen clock in internal/ingress). Past either, a 429 with
+// Retry-After. A metadata-document client is stored by authorize, so a read
+// that would store one is charged to the same bounds. Skipped under -short.
 
 // registerFrom registers a client as a caller at addr, forwarded by the
 // loopback proxy the default trust believes, returning the status and the
@@ -62,27 +68,58 @@ func TestRegistrationFromOneAddressIsRateLimited(t *testing.T) {
 	}
 }
 
-func TestRegistrationFromEveryAddressHasACeiling(t *testing.T) {
+// Every https path on the document server serves a document naming its own
+// URL, so each path is a distinct metadata-document client.
+func TestMetadataDocumentReadsShareTheRegistrationLimit(t *testing.T) {
 	t.Parallel()
-	s := newMCPStack(t)
-	// Each address stays inside its own burst, so only the shared ceiling
-	// can refuse.
-	per := api.OAuthRegisterSourceBurst / 2
-	sent := 0
-	for a := 0; sent < api.OAuthRegisterAllBurst; a++ {
-		for i := 0; i < per && sent < api.OAuthRegisterAllBurst; i++ {
-			addr := fmt.Sprintf("198.51.100.%d", a+1)
-			if code, _ := registerFrom(t, s.base, addr); code != http.StatusCreated {
-				t.Fatalf("registration %d (from %s) under the ceiling = %d, want 201", sent+1, addr, code)
-			}
-			sent++
+	var fetches atomic.Int32
+	var srv *httptest.Server
+	srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fetches.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(clientDoc(srv.URL + r.URL.Path))
+	}))
+	t.Cleanup(srv.Close)
+	roots := x509.NewCertPool()
+	roots.AddCert(srv.Certificate())
+	p, err := egress.ParsePolicy([]string{"127.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newMCPStack(t, api.WithEgressOptions(egress.Options{RootCAs: roots}), api.WithMetadataFetchPolicy(p))
+
+	authorize := func(path string) (int, string) {
+		q := url.Values{
+			"response_type": {"code"}, "client_id": {srv.URL + path}, "redirect_uri": {oauthRedirect},
+			"code_challenge": {"E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"}, "code_challenge_method": {"S256"},
+		}
+		req, _ := http.NewRequest(http.MethodGet, s.base+"/oauth/authorize?"+q.Encode(), nil)
+		req.Header.Set("X-Forwarded-For", "203.0.113.9")
+		resp, err := noRedirect.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode, resp.Header.Get("Retry-After")
+	}
+	for i := range api.OAuthRegisterSourceBurst {
+		if code, _ := authorize("/c/" + strconv.Itoa(i)); code != http.StatusFound {
+			t.Fatalf("document client %d of the burst = %d, want 302 to consent", i+1, code)
 		}
 	}
-	code, wait := registerFrom(t, s.base, "192.0.2.200")
-	if code != http.StatusTooManyRequests {
-		t.Fatalf("a fresh address past the shared ceiling = %d, want 429", code)
+	code, wait := authorize("/c/past")
+	if code != http.StatusTooManyRequests || wait == "" {
+		t.Fatalf("a new document client past the address's burst = %d (Retry-After %q), want 429 with Retry-After", code, wait)
 	}
-	if wait == "" {
-		t.Error("a 429 past the shared ceiling carries no Retry-After")
+	if got := fetches.Load(); got != int32(api.OAuthRegisterSourceBurst) {
+		t.Errorf("document fetches = %d, want %d: a refused authorize still fetched", got, api.OAuthRegisterSourceBurst)
+	}
+	// A stored, fresh document client costs nothing: its next authorize
+	// neither fetches nor is refused.
+	if code, _ := authorize("/c/0"); code != http.StatusFound {
+		t.Errorf("a fresh stored document client past the burst = %d, want 302", code)
+	}
+	if code, _ := registerFrom(t, s.base, "203.0.113.9"); code != http.StatusTooManyRequests {
+		t.Errorf("a registration from the address that spent its burst on documents = %d, want 429", code)
 	}
 }

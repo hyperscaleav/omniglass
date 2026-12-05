@@ -1,8 +1,5 @@
 package api
 
-// The registration bounds, for the black-box tests that drive them (#3235).
-// Declared in a _test.go file: they exist only in the test binary.
-const (
-	OAuthRegisterSourceBurst = oauthRegisterSourceBurst
-	OAuthRegisterAllBurst    = oauthRegisterAllBurst
-)
+// The registration bound, for the black-box tests that drive it (#3235).
+// Declared in a _test.go file: it exists only in the test binary.
+const OAuthRegisterSourceBurst = oauthRegisterSourceBurst

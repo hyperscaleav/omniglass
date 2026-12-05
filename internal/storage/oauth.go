@@ -116,6 +116,10 @@ func lockOAuthClients(ctx context.Context, tx pgx.Tx) error {
 	return nil
 }
 
+// ErrOAuthClientGone is a consent to a client that is no longer stored: the
+// bounds on unconsented clients removed it before its person approved it.
+var ErrOAuthClientGone = errors.New("storage: the oauth client is gone")
+
 // unconsentedOAuthClient is the predicate for a client the bounds may remove.
 const unconsentedOAuthClient = `c.consented_at is null
 		and not exists (select 1 from credential where oauth_client_id = c.id)
@@ -132,14 +136,16 @@ func expireOAuthClients(ctx context.Context, tx pgx.Tx) error {
 	return nil
 }
 
-// capOAuthClients removes the oldest unconsented clients past the cap.
-func capOAuthClients(ctx context.Context, tx pgx.Tx) error {
+// capOAuthClients removes the oldest unconsented clients past the cap, never
+// kept, the client the caller just stored: its row is stamped with the time
+// its transaction began, which a wait for the lock can put behind the rest.
+func capOAuthClients(ctx context.Context, tx pgx.Tx, kept string) error {
 	if _, err := tx.Exec(ctx, `
 		delete from oauth_client where id in (
 			select c.id from oauth_client c
 			where `+unconsentedOAuthClient+`
-			order by coalesce(c.fetched_at, c.created_at) desc, c.created_at desc, c.id
-			offset $1)`, OAuthUnconsentedCap); err != nil {
+			order by c.id = $2 desc, coalesce(c.fetched_at, c.created_at) desc, c.created_at desc, c.id
+			offset $1)`, OAuthUnconsentedCap, kept); err != nil {
 		return fmt.Errorf("storage: cap oauth clients: %w", err)
 	}
 	return nil
@@ -165,7 +171,7 @@ func (p *PG) RegisterOAuthClient(ctx context.Context, name string, redirectURIs 
 		name, redirectURIs).Scan(&c.ID, &c.CreatedAt); err != nil {
 		return OAuthClient{}, fmt.Errorf("storage: register oauth client: %w", err)
 	}
-	if err := capOAuthClients(ctx, tx); err != nil {
+	if err := capOAuthClients(ctx, tx, c.ID); err != nil {
 		return OAuthClient{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -225,7 +231,7 @@ func (p *PG) UpsertOAuthMetadataClient(ctx context.Context, metadataURL, name st
 	if err != nil {
 		return OAuthClient{}, fmt.Errorf("storage: upsert oauth metadata client: %w", err)
 	}
-	if err := capOAuthClients(ctx, tx); err != nil {
+	if err := capOAuthClients(ctx, tx, c.ID); err != nil {
 		return OAuthClient{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -236,7 +242,8 @@ func (p *PG) UpsertOAuthMetadataClient(ctx context.Context, metadataURL, name st
 
 // CreateOAuthCode stores a code a person's consent produced, sweeping the
 // expired ones, and marks the client consented, so the bounds on unconsented
-// clients never remove it (#3235).
+// clients never remove it (#3235). A client those bounds removed first is
+// ErrOAuthClientGone.
 func (p *PG) CreateOAuthCode(ctx context.Context, c OAuthCode) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
@@ -245,6 +252,13 @@ func (p *PG) CreateOAuthCode(ctx context.Context, c OAuthCode) error {
 	defer func() { _ = tx.Rollback(ctx) }()
 	if err := lockOAuthClients(ctx, tx); err != nil {
 		return err
+	}
+	var exists bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from oauth_client where id = $1)`, c.ClientID).Scan(&exists); err != nil {
+		return fmt.Errorf("storage: read oauth client: %w", err)
+	}
+	if !exists {
+		return ErrOAuthClientGone
 	}
 	if _, err := tx.Exec(ctx, `delete from oauth_code where expires_at <= now()`); err != nil {
 		return fmt.Errorf("storage: sweep oauth codes: %w", err)

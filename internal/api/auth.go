@@ -837,7 +837,7 @@ type guestSignInOutput struct {
 // the same 404 either way.
 func (a *authenticator) guestSignInHandler(ctx context.Context, _ *struct{}) (*guestSignInOutput, error) {
 	_, ip := clientMetaFrom(ctx)
-	if ok, wait := a.guest.admit(ip, time.Now()); !ok {
+	if ok, wait := a.guest.Admit(ip, time.Now()); !ok {
 		return nil, tooManyErr(wait)
 	}
 	on, err := a.gw.GuestEnabled(ctx)
