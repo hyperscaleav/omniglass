@@ -180,7 +180,7 @@ audit:read:admin            an admin-tier permission, three tokens
 - **Additive only.** Inheritance composes by union, and there is no negative permission; to narrow,
   define a narrower role.
 
-The five official roles, their inheritance and their **effective** permissions, rendered from
+The six official roles, their inheritance and their **effective** permissions, rendered from
 `internal/seed/roles.yaml` through the same `rbac` path the authorizer runs
 ([#722](https://github.com/hyperscaleav/omniglass/issues/722)):
 
@@ -193,7 +193,15 @@ credential. `deploy` is the integrator's role, usually granted with the `subtree
 endpoints of the devices it puts there, so they collect. `admin` adds `platform:*` and the IAM directories but cannot
 grant a role above its own. `owner` is `>`, break-glass, and cannot be impersonated.
 
-A role row carries a namespace (`builtin` for the shipped five) and an `official` flag. Roles are
+`guest` is the login a public demo publishes ([running the public demo](/developer/contributing/lab/running/#running-the-public-demo)):
+every read `viewer` has and no write of any kind. It is `*:read` alone and inherits nothing, so it
+lacks the two self-service writes `viewer` carries (`notification:subscribe` and `assistant:use`) and
+no write added to `viewer` reaches it. A test over the whole permission catalog, the stamps the
+generated spec publishes, holds it to that: for every permission a route enforces, `guest` holds it
+exactly when it is a read `viewer` holds, so a read `viewer` gains by a literal grant fails the test
+until `guest` gains it too.
+
+A role row carries a namespace (`builtin` for the shipped six) and an `official` flag. Roles are
 read-only today: `GET /roles` (`role:read:admin`) lists them, and the console's role blade shows each
 against the permission universe, held versus missing.
 
@@ -494,6 +502,16 @@ a token. The admin counterparts act on another user and carry permissions:
 behind the **takeover guard**: nobody can do either to an owner, or to a user whose permissions exceed
 their own.
 
+**A guest changes nothing, its own account included.** A user whose every grant is the
+`guest` role is read-only on every route, enforced in authentication beside the view-as rule, so the
+self-service lanes no permission gates are refused too: its profile, password, avatar, tokens,
+sessions and identity links belong to a login every visitor shares. A request reads when it is a
+`GET` or `HEAD`, or a `POST` gated by a `<resource>:read` permission whose query rides in the body
+(`/views:run`, a preview, a validate) outside the caller's own `/auth/me` state; every other request
+is a 403. One grant of any other role makes the user an ordinary one again, whose permissions
+alone decide. A test drives the whole route table from the generated spec as a guest and as a
+viewer: every read answers both alike, and every write refuses the guest.
+
 A user's lifecycle is reversible until the end: `:disable` and `:enable`; the soft `DELETE` and
 `:undelete`, which archive the account (hidden, sign-in blocked) and bring it back, both gated by
 `user:archive`; and `:purge`, which removes it permanently, needs the soft delete first and
@@ -552,7 +570,7 @@ Grants are read on every request, so a change applies at the next call.
 
 ## Limits today
 
-- **No custom roles.** Roles are the five built-in ones and are read-only; an admin cannot create or edit a role. Tracked in [#527](https://github.com/hyperscaleav/omniglass/issues/527).
+- **No custom roles.** Roles are the six built-in ones and are read-only; an admin cannot create or edit a role. Tracked in [#527](https://github.com/hyperscaleav/omniglass/issues/527).
 - **Outpost bus credential.** The enrollment token doubles as the outpost's bus password, so a leaked enrollment token can be replayed and re-enrolling does not cut the old credential off. Tracked in [#2616](https://github.com/hyperscaleav/omniglass/issues/2616).
 - **Single sign-on provisioning and protocols.** A first sign-in does not provision the person, password sign-in cannot be reserved for owners, and OpenID Connect is the only protocol (no SAML). Tracked in [#2364](https://github.com/hyperscaleav/omniglass/issues/2364) and [#2365](https://github.com/hyperscaleav/omniglass/issues/2365).
 - **Cross-tier modify actions and group scope.** A location grant does not rename, move or delete the systems and components placed in it, and there is no `group` scope. Tracked in [#10](https://github.com/hyperscaleav/omniglass/issues/10).

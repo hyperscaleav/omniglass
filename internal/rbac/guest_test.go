@@ -6,11 +6,11 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/rbac"
 )
 
-// A principal is guest-only when it holds grants and every one of them is the
-// guest role (#3226): the read-only principal the authn choke point refuses
+// A user is guest-only when it holds grants and every one of them is the
+// guest role (#3226): the read-only user the authn choke point refuses
 // every write to. No grant at all is not guest-only (it reads nothing either,
 // and the permission check already refuses it), and one grant of any other
-// role is enough to make it an ordinary principal again.
+// role is enough to make it an ordinary user again.
 func TestGuestOnly(t *testing.T) {
 	cases := []struct {
 		name  string

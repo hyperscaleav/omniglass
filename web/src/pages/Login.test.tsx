@@ -53,4 +53,22 @@ describe("Login", () => {
     expect(alert).toHaveTextContent("Single sign-on did not complete.");
     expect(alert).not.toHaveTextContent("555-0100");
   });
+
+  it("names a public lab's guest login and fills it in", async () => {
+    mount({ bootstrapped: true, lab: true, sso_providers: [], guest_login: { username: "guest", password: "guest" } });
+    const hint = await screen.findByTestId("guest-login");
+    expect(hint).toHaveTextContent("Public demo");
+    expect(hint).toHaveTextContent("user guest, password guest");
+    expect(hint).toHaveTextContent("read-only");
+    screen.getByRole("button", { name: "Use the guest login" }).click();
+    expect(screen.getByLabelText("Username")).toHaveValue("guest");
+    expect(screen.getByLabelText("Password")).toHaveValue("guest");
+  });
+
+  it("names no guest login on any other server", async () => {
+    mount({ bootstrapped: true, lab: true, sso_providers: [] });
+    expect(await screen.findByLabelText("Username")).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByTestId("guest-login")).toBeNull();
+  });
 });

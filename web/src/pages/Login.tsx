@@ -28,7 +28,7 @@ export default function Login() {
   // never flashes for an already-bootstrapped system.
   const [status] = createResource(async () => {
     const { data } = await api.GET("/auth/status");
-    return { bootstrapped: data?.bootstrapped ?? true, sso: (data?.sso_providers ?? []) as string[] };
+    return { bootstrapped: data?.bootstrapped ?? true, sso: (data?.sso_providers ?? []) as string[], guest: data?.guest_login };
   });
   const bootstrapped = () => status()?.bootstrapped;
   // Single sign-on (#2362): a provider is configured, so the page offers it. The
@@ -37,6 +37,9 @@ export default function Login() {
   // again with its code in ?sso_error=, shown as that code's fixed message.
   const ssoProvider = () => status()?.sso[0];
   const ssoError = () => ssoErrorMessage(params.sso_error);
+  // A public lab (#3226) publishes its guest login: read-only, the only one
+  // that signs in there, so the page names it and fills it in on request.
+  const guest = () => status()?.guest;
 
   // Resolve ?next= to a safe in-app path. The rule and its inverse live together
   // in lib/next, because they used to disagree: AuthGuard captured the query
@@ -73,6 +76,28 @@ export default function Login() {
             </div>
             <p class="mt-1.5 text-sm text-muted">Sign in to the operator console.</p>
           </div>
+          <Show when={guest()}>
+            {(g) => (
+              <div class="rounded-box border border-info/40 bg-info/10 p-3 text-sm" data-testid="guest-login">
+                <p class="font-semibold">Public demo</p>
+                <p class="mt-1 text-muted">
+                  Sign in as user <span class="font-data text-base-content">{g().username}</span>, password{" "}
+                  <span class="font-data text-base-content">{g().password}</span>: read-only, so you can look at everything and change nothing.
+                </p>
+                <button
+                  type="button"
+                  class="link mt-1.5 text-xs"
+                  onClick={() => {
+                    setMode("password");
+                    setUsername(g().username);
+                    setPassword(g().password);
+                  }}
+                >
+                  Use the guest login
+                </button>
+              </div>
+            )}
+          </Show>
           <Show when={ssoError()}>
             <div role="alert" class="alert alert-error alert-soft text-sm"><span>{ssoError()}</span></div>
           </Show>

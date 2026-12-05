@@ -964,10 +964,19 @@ export type AuditListOutputBody = {
   events: AuditEventBody[] | null;
 };
 
+export type GuestLogin = {
+  /** The guest's password, published: the guest reads and changes nothing */
+  password: string;
+  /** The guest's username */
+  username: string;
+};
+
 export type AuthStatusOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   bootstrapped: boolean;
+  /** The guest login a public lab publishes (omniglass lab run --public): read-only on every route, its password no secret. Absent on every other server, a lab included */
+  guest_login?: GuestLogin;
   /** Whether this server is a lab started by omniglass lab run: disposable data and a well-known login, never a real deployment */
   lab: boolean;
   /** The identity providers a person may sign in through, by the name /auth/oidc/start/{provider} takes; empty when single sign-on is not configured */
@@ -13493,7 +13502,7 @@ export const getGetAuthStatusUrl = () => {
 }
 
 /**
- * Public: reports whether any owner has been bootstrapped, so the login screen can hide the bootstrap hint, and whether this server is a lab (`omniglass lab run`), so the console can say so before anyone signs in.
+ * Public: reports whether any owner has been bootstrapped, so the login screen can hide the bootstrap hint, whether this server is a lab (`omniglass lab run`), so the console can say so before anyone signs in, and on a public lab (`omniglass lab run --public`) the guest login it publishes, so the sign-in page can offer it.
  * @summary Whether the system has an owner yet, and whether it is a lab
  */
 export const getAuthStatus = async ( options?: Parameters<typeof ogFetch>[1]): Promise<getAuthStatusResponse> => {

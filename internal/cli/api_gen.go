@@ -1276,7 +1276,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "list",
 						Short:   "Whether the system has an owner yet, and whether it is a lab",
-						Long:    "Public: reports whether any owner has been bootstrapped, so the login screen can hide the bootstrap hint, and whether this server is a lab (`omniglass lab run`), so the console can say so before anyone signs in.",
+						Long:    "Public: reports whether any owner has been bootstrapped, so the login screen can hide the bootstrap hint, whether this server is a lab (`omniglass lab run`), so the console can say so before anyone signs in, and on a public lab (`omniglass lab run --public`) the guest login it publishes, so the sign-in page can offer it.",
 						Example: "  omniglass auth status list",
 						Args:    pathArgs(0),
 						RunE: func(cmd *cobra.Command, args []string) error {

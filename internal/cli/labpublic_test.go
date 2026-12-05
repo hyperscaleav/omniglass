@@ -20,8 +20,8 @@ import (
 // plays its recording on it whatever .env.local carries. A model key named
 // outright is refused rather than dropped.
 func TestLabRunPublicPlansAFreshPublicLabOnTheRecording(t *testing.T) {
-	t.Setenv("OMNIGLASS_SETTING__ASSISTANT__PROVIDER", "bedrock")
-	t.Setenv("OMNIGLASS_SETTING__ASSISTANT__MODEL", "openai.gpt-oss-120b-1:0")
+	t.Setenv("OMNIGLASS_SETTING__ASSISTANT__PROVIDER", "openai")
+	t.Setenv("OMNIGLASS_SETTING__ASSISTANT__MODEL", "openai.gpt-oss-20b-1:0")
 	var got lab.Config
 	var out strings.Builder
 	f := labFlags{scenario: "university", listen: lab.DefaultListen, project: lab.DefaultProject, public: true,

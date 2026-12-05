@@ -1409,6 +1409,10 @@
           "bootstrapped": {
             "type": "boolean"
           },
+          "guest_login": {
+            "$ref": "#/components/schemas/GuestLogin",
+            "description": "The guest login a public lab publishes (omniglass lab run --public): read-only on every route, its password no secret. Absent on every other server, a lab included"
+          },
           "lab": {
             "description": "Whether this server is a lab started by omniglass lab run: disposable data and a well-known login, never a real deployment",
             "type": "boolean"
@@ -8410,6 +8414,24 @@
           "issuer",
           "claim_value",
           "created_at"
+        ],
+        "type": "object"
+      },
+      "GuestLogin": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "description": "The guest's password, published: the guest reads and changes nothing",
+            "type": "string"
+          },
+          "username": {
+            "description": "The guest's username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "password"
         ],
         "type": "object"
       },
@@ -25411,7 +25433,7 @@
     },
     "/auth/status": {
       "get": {
-        "description": "Public: reports whether any owner has been bootstrapped, so the login screen can hide the bootstrap hint, and whether this server is a lab (`omniglass lab run`), so the console can say so before anyone signs in.",
+        "description": "Public: reports whether any owner has been bootstrapped, so the login screen can hide the bootstrap hint, whether this server is a lab (`omniglass lab run`), so the console can say so before anyone signs in, and on a public lab (`omniglass lab run --public`) the guest login it publishes, so the sign-in page can offer it.",
         "operationId": "get-auth-status",
         "responses": {
           "200": {

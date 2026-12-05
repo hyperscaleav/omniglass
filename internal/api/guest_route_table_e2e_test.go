@@ -16,7 +16,7 @@ import (
 )
 
 // publicOps are the routes that run no authentication at all, so no
-// principal, the guest included, is refused or admitted by its grants there.
+// user, the guest included, is refused or admitted by its grants there.
 // Each is in the ungated allow-list (asserted below), where its reason lives.
 var publicOps = map[string]bool{
 	"POST /auth/login":       true,

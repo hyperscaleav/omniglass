@@ -320,10 +320,6 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 
 	huma.Register(api, huma.Operation{
 		OperationID: "get-auth-status",
-		// A public lab's guest login carries a password (#3226): published,
-		// but a password, so the route is stamped like every other that
-		// carries one.
-		Extensions:  plaintext(),
 		Method:      http.MethodGet,
 		Path:        "/auth/status",
 		Summary:     "Whether the system has an owner yet, and whether it is a lab",

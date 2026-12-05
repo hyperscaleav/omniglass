@@ -1,6 +1,6 @@
 ---
 title: Lab usage
-description: "What bringing a lab up does and what ready checks, what the learner's lab holds, its planted faults, how to stop it, what runs with which privilege, its flags, and what to do when it will not start."
+description: "What bringing a lab up does and what ready checks, what the learner's lab holds, its planted faults, how to stop it, what runs with which privilege, its flags, running it as a public demo, and what to do when it will not start."
 sidebar:
   order: 211
 ---
@@ -250,7 +250,8 @@ A lab's login is well known and its data is disposable, so it is kept apart from
 
 - **Loopback only.** The console is published on `127.0.0.1`, reachable from this machine alone.
   `--listen` moves it to another address, and the lab then says, once it is ready, that anyone who
-  can reach that address can sign in with the well-known login.
+  can reach that address can sign in with the well-known login (on a [public
+  lab](#running-the-public-demo), as the read-only guest, the only login that works there).
 - **It says it is a lab.** The server runs in lab mode, a setting only `omniglass lab run` passes,
   and reports it on `GET /auth/status`; the console shows the **Lab instance** banner on the sign-in
   page and in the shell, as a thin strip across the very top that never scrolls away (the long
@@ -276,6 +277,8 @@ command itself; here is when you would reach for each:
 - `--listen` publishes the console on another address of this machine, to show a lab to someone on
   your network. It exposes the well-known login with it, and the lab says so.
 - `--fresh` starts over from the seed, removing the lab's data first.
+- `--public` makes the lab a public demo: visitors sign in as the read-only guest and every other
+  login is disabled ([running the public demo](#running-the-public-demo)).
 - `--scenario` picks another world for the lab's first run: a scale lab scenario
   (`corporate`, the default, or [`university`](/developer/contributing/lab/scale/#the-university-scenario-and-the-campus-scene)) or `empty`, a fresh install with nothing beyond the boot seed (the
   [seed-dev reference](/reference/cli/seed-dev/#omniglass-seed-dev) lists them). **Breaking:** the names the
@@ -368,6 +371,39 @@ what the `v<version>` tag points at, and a tag pushed again later cannot change 
 ([container image](/deployment/container-image/#where-it-ships)). A release-versioned binary that carries
 no digest (one built outside the release workflow) refuses to start a lab and says
 to name an image with `--image`, which runs it with the usual warning.
+
+## Running the public demo
+
+`--public` turns a lab into one you can put in front of strangers: everyone signs in with one
+published login that reads everything and changes nothing. The world the demo runs is the
+university with its campus scene, one instance, reset every night by a fresh run:
+
+```bash
+omniglass lab run --scenario university --public --listen 0.0.0.0
+```
+
+What `--public` changes:
+
+- **The guest is the only login.** The seed makes the person `guest`, password `guest`, granted the
+  [`guest` role](/concepts/access/identity-access/#roles) over the whole fleet: every read `viewer`
+  has, and no write of any kind (no subscribing, no acknowledging, no omnibot, no export, no token,
+  no change to its own profile or password). Every other person, the owner `dev` and the people the
+  scene seeds with the shared password `dev` included, gets a random password nobody is shown, so
+  none of them signs in. The ready line proves the guest login and prints it as the lab's.
+- **The sign-in page names it.** The server reports the guest login on `GET /auth/status`, and the
+  sign-in page shows it with a button that fills it in.
+- **It starts over every run.** `--public` implies `--fresh`, and its seed refuses a database that
+  holds data, so no password, session or token an earlier run handed out survives into it. A
+  `--ready-file` carries the guest's own session as `LAB_TOKEN`, since a guest mints no token.
+- **Omnibot plays its recording.** A public lab refuses `--omnibot-key-env`, and its server does not
+  take the shell's `OMNIGLASS_SETTING__ASSISTANT__` variables (the lab names the ones it dropped), so
+  no live model runs whatever `.env.local` holds. The guest cannot start a conversation either way.
+- **No single sign-on.** `--sso` is refused: its demo person signs in with a password of its own.
+
+The lab says once it is ready that the console is published beyond loopback and that anyone who can
+reach it signs in as the guest. Where it is published, behind what, and how it is reset are the
+host's, kept outside this repository. The `showcase` presentation is not on `lab run` yet
+([#3225](https://github.com/hyperscaleav/omniglass/issues/3225)); a public lab takes it once it is.
 
 ## Why Docker is required
 

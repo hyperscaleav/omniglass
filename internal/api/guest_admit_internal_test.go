@@ -6,7 +6,7 @@ import (
 )
 
 // guestAdmits is the read-only rule the authn choke point applies to a
-// guest-only principal (#3226): a request that reads is admitted (a GET or a
+// guest-only user (#3226): a request that reads is admitted (a GET or a
 // HEAD, or a request gated by a <resource>:read permission whose query rides
 // in a body, such as /views:run), and every other request is refused, the
 // self-service lanes no permission gates included. A body-carrying request

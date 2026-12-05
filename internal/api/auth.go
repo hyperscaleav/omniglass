@@ -333,7 +333,7 @@ func (a *authenticator) authn(ctx huma.Context, next func(huma.Context)) {
 		_ = huma.WriteErr(a.api, ctx, http.StatusForbidden, "password change required")
 		return
 	}
-	// A guest-only principal (#3226), the login a public demo publishes, is
+	// A guest-only user (#3226), the login a public demo publishes, is
 	// read-only on EVERY route: its role grants reads alone, and this refuses
 	// the writes no permission gates (its own profile, password, tokens,
 	// avatar, sessions), here in authn for the same reason as view-as, so a
@@ -351,7 +351,7 @@ func (a *authenticator) authn(ctx huma.Context, next func(huma.Context)) {
 	next(c)
 }
 
-// guestAdmits reports whether a guest-only principal (#3226) may make a
+// guestAdmits reports whether a guest-only user (#3226) may make a
 // request: one that reads. A GET or a HEAD reads; so does a POST gated by a
 // <resource>:read permission, a read whose query rides in a body (/views:run,
 // a preview, a validate), unless it acts on the caller's own /auth/me state,
@@ -371,7 +371,7 @@ func guestAdmits(method, path, perm string) bool {
 	return false
 }
 
-// grantRoles is the role of each of a principal's grants, direct and through
+// grantRoles is the role of each of a user's grants, direct and through
 // its groups.
 func grantRoles(pr *storage.User) []string {
 	roles := make([]string, 0, len(pr.Grants))

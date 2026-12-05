@@ -422,14 +422,14 @@ func (s Set) Strings() []string {
 // GuestRole is the seeded role a public demo signs its visitors in with
 // (#3226): every read viewer has and no write of any kind. Its permissions
 // say what it reads; that it writes nothing, the self-service lanes no
-// permission gates included, is enforced on the principal (GuestOnly), in
+// permission gates included, is enforced on the user (GuestOnly), in
 // authn.
 const GuestRole = "guest"
 
-// GuestOnly reports whether a principal holding grants of these roles is a
+// GuestOnly reports whether a user holding grants of these roles is a
 // guest and nothing more: at least one grant, every one of the guest role. A
-// guest-only principal is read-only on every route; one grant of any other
-// role makes it an ordinary principal, whose permissions alone decide.
+// guest-only user is read-only on every route; one grant of any other
+// role makes it an ordinary user, whose permissions alone decide.
 func GuestOnly(roles []string) bool {
 	if len(roles) == 0 {
 		return false
