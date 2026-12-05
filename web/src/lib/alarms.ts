@@ -68,15 +68,58 @@ export async function clearAlarm(name: string, id: string): Promise<void> {
   if (error) throw error;
 }
 
-// acknowledgeAlarm records that a human has seen this alarm. It is ORTHOGONAL to
-// clearing: the alarm stays exactly as raised as it was, no health is recomputed,
-// and the component is exactly as broken afterwards. Acknowledging is not fixing.
-export async function acknowledgeAlarm(name: string, id: string): Promise<Alarm> {
-  const { data, error } = await api.POST("/components/{name}/alarms/{id}:acknowledge", {
-    params: { path: { name, id } },
-  });
+// An alarm's OWNER (#3200): a component, or a system for a standard rule's
+// judgment over its slots together. A system's alarm has no component
+// (component and component_id are empty), so every link and write goes by the
+// owner, never by component_id: that would build /components//...
+export type AlarmOwner = { kind: "component" | "system"; id: string };
+type Owned = { owner_kind?: string; component?: string; component_id?: string; system?: string; system_id?: string };
+
+export const isSystemAlarm = (a: Pick<Owned, "owner_kind">): boolean => a.owner_kind === "system";
+
+export function alarmOwner(a: Owned): AlarmOwner {
+  return isSystemAlarm(a) ? { kind: "system", id: a.system_id ?? "" } : { kind: "component", id: a.component_id ?? "" };
+}
+
+// alarmOwnerHref is the page the alarm is on: its system's or its component's.
+export function alarmOwnerHref(a: Owned): string {
+  const o = alarmOwner(a);
+  return o.kind === "system" ? `/systems/${o.id}` : `/components/${o.id}`;
+}
+
+export function alarmOwnerName(a: Owned): string {
+  return (isSystemAlarm(a) ? a.system : a.component) ?? "";
+}
+
+// slotWords names the slots a system's alarm is about, each with the member
+// the rule judged there; a member outside the reader's component:read arrives
+// unnamed, and its slot is still named.
+export function slotWords(slots: { slot: string; component?: string }[] | null | undefined): string {
+  return (slots ?? []).map((s) => (s.component ? `${s.slot} (${s.component})` : s.slot)).join(", ");
+}
+
+// ownerOf takes the older form (a component's uuid) or an AlarmOwner.
+const ownerOf = (o: string | AlarmOwner): AlarmOwner => (typeof o === "string" ? { kind: "component", id: o } : o);
+
+// One call shape for every owner's verb: the system's snooze and unsnooze
+// routes are newer than the generated paths, so the verbs go through the
+// path-keyed client untyped, by route template, on either owner.
+type LoosePost = (route: string, init: { params: { path: Record<string, string> }; body?: unknown }) => Promise<{ data?: unknown; error?: unknown }>;
+const loosePost = api.POST as unknown as LoosePost;
+
+async function alarmVerb(o: string | AlarmOwner, id: string, verb: "acknowledge" | "snooze" | "unsnooze", body?: unknown): Promise<Alarm> {
+  const owner = ownerOf(o);
+  const base = owner.kind === "system" ? "/systems/{name}/alarms/{id}" : "/components/{name}/alarms/{id}";
+  const { data, error } = await loosePost(`${base}:${verb}`, { params: { path: { name: owner.id, id } }, ...(body === undefined ? {} : { body }) });
   if (error) throw error;
   return data as Alarm;
+}
+
+// acknowledgeAlarm records that a human has seen this alarm. It is ORTHOGONAL to
+// clearing: the alarm stays exactly as raised as it was, no health is recomputed,
+// and the owner is exactly as broken afterwards. Acknowledging is not fixing.
+export function acknowledgeAlarm(owner: string | AlarmOwner, id: string): Promise<Alarm> {
+  return alarmVerb(owner, id, "acknowledge");
 }
 
 // unacknowledgedCount is the queue an operator actually works: raised, and nobody
@@ -92,21 +135,12 @@ export const SNOOZE_PRESETS: { duration: string; label: string }[] = [
   { duration: "24h", label: "24 hours" },
 ];
 
-export async function snoozeAlarm(name: string, id: string, duration: string): Promise<Alarm> {
-  const { data, error } = await api.POST("/components/{name}/alarms/{id}:snooze", {
-    params: { path: { name, id } },
-    body: { duration },
-  });
-  if (error) throw error;
-  return data as Alarm;
+export function snoozeAlarm(owner: string | AlarmOwner, id: string, duration: string): Promise<Alarm> {
+  return alarmVerb(owner, id, "snooze", { duration });
 }
 
-export async function unsnoozeAlarm(name: string, id: string): Promise<Alarm> {
-  const { data, error } = await api.POST("/components/{name}/alarms/{id}:unsnooze", {
-    params: { path: { name, id } },
-  });
-  if (error) throw error;
-  return data as Alarm;
+export function unsnoozeAlarm(owner: string | AlarmOwner, id: string): Promise<Alarm> {
+  return alarmVerb(owner, id, "unsnooze");
 }
 
 // snoozedUntilWords words a snooze's deadline as the badge reads it: the

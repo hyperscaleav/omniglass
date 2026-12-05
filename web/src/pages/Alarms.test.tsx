@@ -12,6 +12,7 @@ import { uuidFor } from "../lib/testids";
 // the seam we fake (fetch), so the page is driven as an operator drives it.
 const alarm = (over: Record<string, unknown>) => ({
   id: uuidFor(String(over.message)),
+  owner_kind: "component",
   component: "cam-1",
   component_id: uuidFor("cam-1"),
   severity: "critical",
@@ -335,5 +336,71 @@ describe("Alarms page, a storm", () => {
     mount(me(OPERATOR), "/", [alarm({ message: "decoder dark", component: "dec-1", component_id: uuidFor("dec-1"), consequential: true }), sw]);
     expect(await screen.findByText("decoder dark")).toBeInTheDocument();
     expect(screen.getByTestId("alarm-root")).toHaveTextContent("consequence of an upstream outage");
+  });
+});
+
+// A standard rule's judgment over a system's slots together (#3200): the alarm
+// is the system's, with no component, so its row links the system, names its
+// slots and members, and its actions go to the system's routes.
+describe("Alarms page, a system's alarm", () => {
+  const sysAlarm = alarm({
+    message: "no picture on the display",
+    owner_kind: "system",
+    component: "",
+    component_id: "",
+    system: "boardroom",
+    system_id: uuidFor("boardroom"),
+    slots: [{ slot: "display", component: "proj-1", component_id: uuidFor("proj-1") }, { slot: "source" }],
+    raised_by_rule: "no-picture",
+    raised_by_rule_id: uuidFor("no-picture"),
+    raised_by_rule_kind: "standard",
+    systems: null,
+    location: undefined,
+    location_path: undefined,
+  });
+  const rows = [sysAlarm, alarm({ message: "fan slow", raised_by_rule: "fan-slow-rule", raised_by_rule_kind: "event" })];
+
+  it("links the row to its system and names its slots and members, never /components//", async () => {
+    mount(me(OPERATOR), "/", rows);
+    await screen.findByText("no picture on the display");
+    const owner = screen.getByTestId("alarm-system-owner");
+    expect(within(owner).getByRole("link", { name: "boardroom" })).toHaveAttribute("href", `/systems/${uuidFor("boardroom")}`);
+    expect(screen.getByTestId("alarm-slots")).toHaveTextContent("display (proj-1), source");
+    for (const a of document.querySelectorAll("a")) expect(a.getAttribute("href") ?? "").not.toContain("/components//");
+  });
+
+  it("opens an event rule only for an event rule's alarm; a standard rule is named, not linked there", async () => {
+    mount(me(OPERATOR), "/", rows);
+    await screen.findByText("no picture on the display");
+    expect(screen.getByRole("link", { name: "fan-slow-rule" })).toHaveAttribute("href", "/event-rules?open=fan-slow-rule");
+    expect(screen.queryByRole("link", { name: "no-picture" })).toBeNull();
+    expect(screen.getByText("no-picture")).toBeInTheDocument();
+  });
+
+  it("acknowledges and snoozes a system's alarm on the system's routes", async () => {
+    mount(me(OPERATOR), "/", [sysAlarm]);
+    await screen.findByText("no picture on the display");
+    fireEvent.click(screen.getByRole("button", { name: "Acknowledge" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url.pathname.endsWith(`/systems/${uuidFor("boardroom")}/alarms/${sysAlarm.id}:acknowledge`))).toBe(true));
+    expect(calls.some((c) => c.url.pathname.includes("/components//"))).toBe(false);
+  });
+
+  it("opens its drawer on the system, with its slots and no component history read", async () => {
+    mount(me(OPERATOR), "/", [sysAlarm]);
+    fireEvent.click(await screen.findByText("no picture on the display"));
+    const drawer = await screen.findByRole("dialog");
+    expect(within(drawer).getByText(/boardroom: no picture on the display/)).toBeInTheDocument();
+    expect(within(drawer).getByText("Slots")).toBeInTheDocument();
+    expect(within(drawer).getByText("display (proj-1), source")).toBeInTheDocument();
+    expect(within(drawer).getByText("Raised by standard rule")).toBeInTheDocument();
+    expect(calls.some((c) => c.url.pathname.includes("/components//"))).toBe(false);
+  });
+
+  it("names a system alarm as the root of a consequence, by what it says", async () => {
+    const root = { id: sysAlarm.id, component: "", component_id: "", message: "routing mismatch", raised_at: sysAlarm.raised_at };
+    mount(me(OPERATOR), "/", [alarm({ message: "decoder dark", consequential: true, root_alarm: root })]);
+    expect(await screen.findByText("decoder dark")).toBeInTheDocument();
+    expect(screen.getByTestId("alarm-root")).toHaveTextContent("consequence of routing mismatch");
+    for (const a of document.querySelectorAll("a")) expect(a.getAttribute("href") ?? "").not.toContain("/components//");
   });
 });

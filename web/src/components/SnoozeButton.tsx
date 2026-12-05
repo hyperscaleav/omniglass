@@ -4,7 +4,8 @@ import { useQueryClient } from "@tanstack/solid-query";
 import Button from "./Button";
 import ActionFailure from "./ActionFailure";
 import { Moon } from "./icons";
-import { ALARM_TIMELINE_PREFIX, COMPONENT_ALARMS_PREFIX, FLEET_ALARMS_PREFIX, SNOOZE_PRESETS, snoozeAlarm, snoozedUntilWords, unsnoozeAlarm } from "../lib/alarms";
+import { ALARM_TIMELINE_PREFIX, COMPONENT_ALARMS_PREFIX, FLEET_ALARMS_PREFIX, SNOOZE_PRESETS, snoozeAlarm, snoozedUntilWords, unsnoozeAlarm, type AlarmOwner } from "../lib/alarms";
+import { SYSTEM_HEALTH_PREFIX } from "../lib/health";
 import { FLEET_VIEW_KEY } from "../lib/fleet";
 import { can, useMe } from "../lib/auth";
 import { describeError, fmtTime } from "../lib/format";
@@ -80,8 +81,10 @@ export default function SnoozeButton(props: { componentId: string; alarm: Snooza
 // caller's permissions (the alarms panel takes them as props, as it does
 // canAcknowledge). Its failure floats under the AlarmActions group, one short
 // line with Retry (ActionFailure), never in the row's flow.
-export function SnoozeControl(props: { componentId: string; alarm: Snoozable; surface: string; allowed: boolean }): JSX.Element {
+// A system's alarm (#3200) passes its owner: the snooze is the system's.
+export function SnoozeControl(props: { componentId: string; owner?: AlarmOwner; alarm: Snoozable; surface: string; allowed: boolean }): JSX.Element {
   const qc = useQueryClient();
+  const owner = () => props.owner ?? props.componentId;
   const [busy, setBusy] = createSignal(false);
   const key = () => `${props.surface}:${props.alarm.id}`;
   const err = () => errors()[key()] ?? null;
@@ -99,6 +102,8 @@ export function SnoozeControl(props: { componentId: string; alarm: Snoozable; su
         qc.invalidateQueries({ queryKey: [...FLEET_VIEW_KEY] }),
         qc.invalidateQueries({ queryKey: [...FLEET_ALARMS_PREFIX] }),
         qc.invalidateQueries({ queryKey: [...ALARM_TIMELINE_PREFIX] }),
+        // A system's own alarms ride its health report (#3200).
+        qc.invalidateQueries({ queryKey: [...SYSTEM_HEALTH_PREFIX] }),
       ]);
     } catch (e) {
       setError(key(), describeError(e));
@@ -112,7 +117,7 @@ export function SnoozeControl(props: { componentId: string; alarm: Snoozable; su
         when={!props.alarm.snoozed_until}
         fallback={
           <Button size="xs" intent="quiet" loading={busy()} label={acting("Unsnooze", props.alarm)} title={"End the snooze now. If the alarm is still raised, people are told again."}
-            onClick={() => void run(() => unsnoozeAlarm(props.componentId, props.alarm.id))}>
+            onClick={() => void run(() => unsnoozeAlarm(owner(), props.alarm.id))}>
             Unsnooze
           </Button>
         }
@@ -137,7 +142,7 @@ export function SnoozeControl(props: { componentId: string; alarm: Snoozable; su
                   {(p) => (
                     <li>
                       <button type="button" class="px-2 py-1.5 text-left text-[12px]"
-                        onClick={() => void run(() => snoozeAlarm(props.componentId, props.alarm.id, p.duration))}>
+                        onClick={() => void run(() => snoozeAlarm(owner(), props.alarm.id, p.duration))}>
                         {p.label}
                       </button>
                     </li>

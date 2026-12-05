@@ -272,6 +272,17 @@ now, writing nothing: what each slot's member reports and whether the rule would
 member you may not read is not named, nothing it reports is shown, and a binding holding one is not
 judged for you, so a draft cannot read it back.
 
+**The Rules panel.** A standard's blade lists its rules under **Rules**, each with its label, its
+severity, whether it is **enabled**, the keys it reads slot by slot and its fire criteria; a rule that
+no longer compiles carries a warning saying why. Choose a conforming system in its **Preview** picker
+(only systems built to this standard are offered) and each rule shows one line per binding: the member
+in each slot it reads, the values read (an instanced key one value per instance), and **would fire**,
+**would clear**, **would hold**, or **not applicable** with the reason. The panel previews saved rules;
+a draft is previewed from the CLI. With `standard:update`, on a standard of your own, the blade's edit
+mode adds the authoring: **Add a rule** (name it, then its criteria, sustains, severity and message),
+an **Edit** pencil on each rule, **Enable** or **Disable**, and **Delete**, each written at once. An
+official standard's rules are read-only.
+
 From the CLI: `omniglass standard rule list <standard>`, `omniglass standard rule create <standard> --name
 <rule> --fire-criteria <expr> --clear-criteria <expr> --severity <level>`, `omniglass standard rule update`
 and `omniglass standard rule delete`. Authoring a standard's rules needs `standard:update`, as editing

@@ -48,7 +48,7 @@ function stub(reads: Read[], permissions: string[] = ["*:*"]) {
           component: "disp",
           health: "healthy",
           alarms: [
-            { id: "a1", component: "disp", component_id: "disp", severity: "high", message: "Reachability lost", raised_by_rule: "reachability-lost", raised_by_rule_id: uuidFor("tl-rule-1"), raised_at: ago(40), cleared_at: ago(26), acknowledged: false, active: false, dedup_key: "k" },
+            { id: "a1", owner_kind: "component", component: "disp", component_id: "disp", severity: "high", message: "Reachability lost", raised_by_rule: "reachability-lost", raised_by_rule_id: uuidFor("tl-rule-1"), raised_at: ago(40), cleared_at: ago(26), acknowledged: false, active: false, dedup_key: "k" },
           ],
         });
       if (path === "/components/disp/commands")

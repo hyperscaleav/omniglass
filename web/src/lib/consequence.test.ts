@@ -63,3 +63,11 @@ describe("impactedWords", () => {
     expect(impactedWords({ health: "healthy" })).toBeNull();
   });
 });
+
+describe("a system's own alarm as the root (#3209)", () => {
+  it("reads as what it says, with no component to name", () => {
+    const root = { id: "r", component: "", component_id: "", message: "routing mismatch", raised_at: "2026-12-01T10:00:00Z" };
+    expect(rootWords(root, () => "10:00")).toBe("routing mismatch since 10:00");
+    expect(rootWords({ ...root, raised_at: undefined }, () => "10:00")).toBe("routing mismatch");
+  });
+});

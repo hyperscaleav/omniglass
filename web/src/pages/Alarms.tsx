@@ -12,7 +12,7 @@ import AlarmActions from "../components/AlarmActions";
 import { SnoozedBadge } from "../components/SnoozeButton";
 import AlarmTimeline from "../components/AlarmTimeline";
 import KVStacked from "../components/KVStacked";
-import { FLEET_ALARMS_PAGE, alarmDuration, fleetAlarms, fleetAlarmsKey, type Alarm } from "../lib/alarms";
+import { FLEET_ALARMS_PAGE, alarmDuration, alarmOwnerName, fleetAlarms, fleetAlarmsKey, isSystemAlarm, slotWords, type Alarm } from "../lib/alarms";
 import { drawerHref } from "../lib/drawer_address";
 import { alarmFilterKeys, chipsFromParams, paramsFromChips, queryFromChips, stateFromParams, type AlarmState } from "../lib/alarmqueue";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
@@ -49,6 +49,13 @@ import { groupByRoot, rootWords } from "../lib/consequence";
 // page, cleared, or on a component the reader cannot open) is listed after
 // every root, naming the root as far as the reader may see it.
 //
+// A system's own alarm (#3200), a standard rule's judgment over its slots
+// together, has no component: its row links the system, names the slots it is
+// about with the member judged in each (a member outside the reader's
+// component:read unnamed), and its Acknowledge and Snooze write to the
+// system's routes. Only an event rule's alarm links to the event rule; a
+// standard rule is named in plain text (its standard is not on the row).
+//
 // Live means a poll: no alarm stream exists and the ingest tail does not carry
 // rule-derived transitions, so the queue refetches at the leaf cadence, and an
 // acknowledge or snooze refreshes it at once (FLEET_ALARMS_PREFIX).
@@ -60,6 +67,10 @@ const ROW_ACTIONS = { ack: true, snooze: true, troubleshoot: true, command: true
 // it is stored on the component and dedup key and quiets a flapping one.
 const CLEARED_ACTIONS = { snooze: true, troubleshoot: true };
 const actionsFor = (a: Alarm) => (a.cleared_at ? CLEARED_ACTIONS : ROW_ACTIONS);
+const STANDARD_RULE_TIP = "A standard rule raised this: a judgment over the system's slots together, kept on the system's standard";
+// An alarm from before rule kinds were recorded is an event rule's.
+const isEventRule = (a: Alarm) => !!a.raised_by_rule && a.raised_by_rule_kind !== "standard";
+const systemOf = (a: Alarm) => (isSystemAlarm(a) && a.system ? { names: [a.system], ids: a.system_id ? [a.system_id] : [] } : { names: a.systems ?? [], ids: a.system_ids ?? [] });
 
 const STATE_OPTIONS: { value: AlarmState; label: string }[] = [
   { value: "active", label: "Open" },
@@ -119,7 +130,17 @@ export default function Alarms() {
       key: "component", label: "Component", cell: (a) => (
         <span class="flex flex-col gap-0.5" classList={{ "-ml-3 border-l-2 border-base-300 pl-2.5": !!a.consequential }} data-testid={a.consequential ? "alarm-consequence" : undefined}>
           <span class="flex flex-wrap items-baseline gap-1.5">
-            <A href={`/components/${a.component_id}`} class="font-data text-sm hover:underline" onClick={(e) => e.stopPropagation()}>{a.component}</A>
+            <Show
+              when={isSystemAlarm(a)}
+              fallback={<A href={`/components/${a.component_id}`} class="font-data text-sm hover:underline" onClick={(e) => e.stopPropagation()}>{a.component}</A>}
+            >
+              <span data-testid="alarm-system-owner" class="flex items-baseline gap-1.5">
+                <Tooltip as="span" tabIndex={0} class="badge badge-ghost badge-xs" content="This alarm is the system's own: a rule judged its slots together">system</Tooltip>
+                <Show when={a.system_id} fallback={<span class="font-data text-sm">{a.system}</span>}>
+                  {(sid) => <A href={`/systems/${sid()}`} class="font-data text-sm hover:underline" onClick={(e) => e.stopPropagation()}>{a.system}</A>}
+                </Show>
+              </span>
+            </Show>
             <Show when={(kids().get(a.id) ?? 0) > 0}>
               <Tooltip
                 as="button"
@@ -138,14 +159,28 @@ export default function Alarms() {
             <span data-testid="alarm-root" class="text-[11px] text-faint">
               consequence of{" "}
               <Show when={a.root_alarm} fallback="an upstream outage">
-                {(r) => <A href={`/components/${r().component_id}`} class="font-data hover:underline" onClick={(e) => e.stopPropagation()}>{r().component}</A>}
+                {(r) => (
+                  <Show when={r().component_id} fallback={<span>{r().message || "the system's alarm"}</span>}>
+                    <A href={`/components/${r().component_id}`} class="font-data hover:underline" onClick={(e) => e.stopPropagation()}>{r().component}</A>
+                  </Show>
+                )}
               </Show>
             </span>
+          </Show>
+          <Show when={isSystemAlarm(a) && (a.slots ?? []).length > 0}>
+            <span data-testid="alarm-slots" class="text-[11px] text-faint">{slotWords(a.slots)}</span>
           </Show>
           <span class="flex min-w-0 items-baseline gap-1.5 text-xs text-muted">
             <Tooltip as="span" class="max-w-40 truncate" content={a.instance ? `${a.message} on ${a.instance}` : a.message}>{a.message}<AlarmInstance instance={a.instance} /></Tooltip>
             <Show when={a.raised_by_rule}>
-              {(rule) => <Tooltip as={A} href={drawerHref("event_rule", rule())} class="flex-none font-data text-[11px] text-faint hover:text-base-content hover:underline" content="The rule that raised this alarm" onClick={(e) => e.stopPropagation()}>{rule()}</Tooltip>}
+              {(rule) => (
+                <Show
+                  when={isEventRule(a)}
+                  fallback={<Tooltip as="span" tabIndex={0} class="flex-none font-data text-[11px] text-faint" content={STANDARD_RULE_TIP}>{rule()}</Tooltip>}
+                >
+                  <Tooltip as={A} href={drawerHref("event_rule", rule())} class="flex-none font-data text-[11px] text-faint hover:text-base-content hover:underline" content="The rule that raised this alarm" onClick={(e) => e.stopPropagation()}>{rule()}</Tooltip>
+                </Show>
+              )}
             </Show>
           </span>
         </span>
@@ -154,11 +189,11 @@ export default function Alarms() {
     {
       key: "system", label: "System", cell: (a) => (
         <span class="font-data text-xs text-base-content/70">
-          <For each={a.systems ?? []}>
+          <For each={systemOf(a).names}>
             {(name, i) => (
               <>
                 <Show when={i() > 0}>, </Show>
-                <Show when={a.system_ids?.[i()]} fallback={name}>
+                <Show when={systemOf(a).ids[i()]} fallback={name}>
                   {(id) => <A href={`/systems/${id()}`} class="hover:underline" onClick={(e) => e.stopPropagation()}>{name}</A>}
                 </Show>
               </>
@@ -209,7 +244,7 @@ export default function Alarms() {
       key: "actions", label: "", width: "236px", cell: (a) => (
         // The row opens its drawer on click; the actions are their own targets.
         <span class="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()} data-testid="alarm-actions">
-          <AlarmActions componentId={a.component_id} alarm={a} surface={ACTIONS_SURFACE} show={actionsFor(a)} allow={{ snooze: canSnooze() }} />
+          <AlarmActions componentId={a.component_id} systemId={isSystemAlarm(a) ? a.system_id : undefined} alarm={a} surface={ACTIONS_SURFACE} show={actionsFor(a)} allow={{ snooze: canSnooze() }} />
         </span>
       ),
     },
@@ -251,7 +286,7 @@ export default function Alarms() {
           ),
           rowId: (a) => a.id,
           detail: (a) => ({
-            title: <span class="font-data text-sm">{a.component}: {a.message}</span>,
+            title: <span class="font-data text-sm">{alarmOwnerName(a)}: {a.message}</span>,
             wide: true,
             body: (
               <div class="flex flex-col gap-4">
@@ -263,19 +298,35 @@ export default function Alarms() {
                   </Show>
                   <KVStacked label={a.cleared_at ? "Lasted" : "Raised for"} value={<AlarmDuration alarm={a} class="text-xs" />} />
                   <KVStacked label="Location" value={<span class="font-data text-xs">{a.location_path || "unplaced"}</span>} />
-                  <KVStacked label="Systems" value={<span class="font-data text-xs">{(a.systems ?? []).join(", ") || "none"}</span>} />
+                  <Show
+                    when={isSystemAlarm(a)}
+                    fallback={<KVStacked label="Systems" value={<span class="font-data text-xs">{(a.systems ?? []).join(", ") || "none"}</span>} />}
+                  >
+                    <KVStacked label="System" value={<Show when={a.system_id} fallback={<span class="font-data text-xs">{a.system}</span>}>{(sid) => <A href={`/systems/${sid()}`} class="link font-data text-xs">{a.system}</A>}</Show>} />
+                    <KVStacked label="Slots" value={<span class="font-data text-xs">{slotWords(a.slots) || "none named"}</span>} />
+                  </Show>
                   <Show when={a.raised_by_rule}>
-                    {(rule) => <KVStacked label="Raised by rule" value={<A href={drawerHref("event_rule", rule())} class="link font-data text-xs">{rule()}</A>} />}
+                    {(rule) => (
+                      <Show
+                        when={isEventRule(a)}
+                        fallback={<KVStacked label="Raised by standard rule" value={<Tooltip as="span" tabIndex={0} class="font-data text-xs" content={STANDARD_RULE_TIP}>{rule()}</Tooltip>} />}
+                      >
+                        <KVStacked label="Raised by rule" value={<A href={drawerHref("event_rule", rule())} class="link font-data text-xs">{rule()}</A>} />
+                      </Show>
+                    )}
                   </Show>
                   <Show when={a.consequential}>
                     <KVStacked label="Explained by" value={<span data-testid="alarm-explained-by" class="text-xs">{rootWords(a.root_alarm, fmtTime)}{a.root_alarm ? `: ${a.root_alarm.message}` : ""}</span>} />
                   </Show>
                   <Show when={a.promoted_at && a.root_alarm}>
-                    {(_) => <KVStacked label="Was a consequence of" value={<span class="text-xs">{a.root_alarm!.component}, still failing after it cleared</span>} />}
+                    {(_) => <KVStacked label="Was a consequence of" value={<span class="text-xs">{a.root_alarm!.component || a.root_alarm!.message}, still failing after it cleared</span>} />}
                   </Show>
                 </div>
-                <div class="flex"><AlarmActions componentId={a.component_id} alarm={a} surface={`${ACTIONS_SURFACE}:drawer`} show={actionsFor(a)} allow={{ snooze: canSnooze() }} /></div>
-                <AlarmTimeline component={a.component_id} alarmId={a.id} label={a.message} />
+                <div class="flex"><AlarmActions componentId={a.component_id} systemId={isSystemAlarm(a) ? a.system_id : undefined} alarm={a} surface={`${ACTIONS_SURFACE}:drawer`} show={actionsFor(a)} allow={{ snooze: canSnooze() }} /></div>
+                {/* The history route is a component's; a system's alarm has none yet. */}
+                <Show when={!isSystemAlarm(a)}>
+                  <AlarmTimeline component={a.component_id} alarmId={a.id} label={a.message} />
+                </Show>
               </div>
             ),
           }),

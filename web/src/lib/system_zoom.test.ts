@@ -383,3 +383,29 @@ describe("componentCards", () => {
     expect(all).not.toContain("conf-codec");
   });
 });
+
+// A system's own alarms (#3200): a standard rule's judgment over its slots
+// together rides the health report's alarms, on the system, not a member.
+describe("alarmRows, the system's own alarms", () => {
+  const sysAlarm = (over: Record<string, unknown>) => ({
+    id: "sa-1", owner_kind: "system", component: "", component_id: "", system: "sz", system_id: "sys-1",
+    severity: "high", message: "No picture", dedup_key: "no-picture", raised_at: "2026-08-15T16:30:00Z",
+    active: true, acknowledged: false, raised_by_rule: "no-picture", raised_by_rule_kind: "standard",
+    slots: [{ slot: "display", component: "proj-1", component_id: "c-proj" }, { slot: "source" }],
+    ...over,
+  });
+  it("lists them with their rule and slots, owned by the system and with no component", () => {
+    const rows = alarmRows({ ...health, alarms: [sysAlarm({})] } as never, SEEDED_LEVELS);
+    const row = rows.find((r) => r.id === "sa-1");
+    expect(row).toMatchObject({ owner: "system", componentId: null, rule: "no-picture", slots: "display (proj-1), source", where: "on the system" });
+  });
+  it("puts a consequence directly under its root, the system's alarm or a member's", () => {
+    const root = sysAlarm({ id: "sa-root", message: "Routing mismatch", severity: "warning", raised_by_rule: "routing" });
+    const kid = sysAlarm({ id: "sa-kid", severity: "high", consequential: true, root_alarm: { id: "sa-root", component: "", component_id: "", message: "Routing mismatch" } });
+    const rows = alarmRows({ ...health, alarms: [kid, root] } as never, SEEDED_LEVELS);
+    const ids = rows.map((r) => r.id);
+    expect(ids.indexOf("sa-kid")).toBe(ids.indexOf("sa-root") + 1);
+    expect(rows.find((r) => r.id === "sa-kid")).toMatchObject({ nested: true });
+    expect(rows.find((r) => r.id === "sa-root")).toMatchObject({ nested: false });
+  });
+});
