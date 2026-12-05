@@ -3,7 +3,7 @@ import { useNavigate } from "@solidjs/router";
 import LabBanner from "./LabBanner";
 import ImpersonationBanner from "./ImpersonationBanner";
 import ConfirmHost from "./ConfirmHost";
-import { useAuthStatus } from "../lib/authStatus";
+import { isShowcase, useAuthStatus } from "../lib/authStatus";
 import { useMe } from "../lib/auth";
 
 // AppRoot is the router's root layout: the one place the banner strips render
@@ -27,7 +27,7 @@ const AppRoot: ParentComponent = (props) => {
   const navigate = useNavigate();
   return (
     <div class="flex h-dvh flex-col" data-app-root>
-      <LabBanner lab={authStatus.data?.lab} />
+      <LabBanner lab={authStatus.data?.lab && !isShowcase(authStatus.data)} />
       <Show when={me.data}>
         <ImpersonationBanner />
       </Show>

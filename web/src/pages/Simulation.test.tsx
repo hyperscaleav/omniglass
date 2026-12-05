@@ -8,6 +8,7 @@ import SimComponentDrawer, { chooseDrawerTab } from "../components/SimComponentD
 import SimulationSection from "../components/SimulationSection";
 import { SimFaultChipFor } from "../components/SimFaultChip";
 import { ME_KEY, type Me } from "../lib/auth";
+import { AUTH_STATUS_KEY } from "../lib/authStatus";
 import { COMPONENTS_KEY, type Component } from "../lib/components";
 import { LOCATIONS_KEY } from "../lib/locations";
 import { pickTree } from "../components/TreeSelect.testkit";
@@ -87,6 +88,11 @@ class Answer {
 type Call = { method: string; path: string; body: unknown };
 let calls: Call[] = [];
 let current: { fleet: SimFleet } = { fleet: fleet([0, 0]) };
+// The console's /auth/status (#3225): a lab by default; a test sets "showcase".
+type Status = { bootstrapped: boolean; lab: boolean; presentation?: string; sso_providers: string[] };
+const labStatus: Status = { bootstrapped: true, lab: true, presentation: "lab", sso_providers: [] };
+const showcaseStatus: Status = { ...labStatus, presentation: "showcase" };
+let status: Status = labStatus;
 
 function stubFetch(answers: Record<string, unknown> = {}) {
   calls = [];
@@ -115,6 +121,7 @@ function client(me: Me) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   qc.setQueryData([...ME_KEY], me);
   qc.setQueryData([...SIMULATION_KEY], current.fleet);
+  qc.setQueryData([...AUTH_STATUS_KEY], status);
   qc.setQueryData([...COMPONENTS_KEY], components);
   qc.setQueryData([...LOCATIONS_KEY], []);
   qc.setQueryData([...SIM_PROFILES_KEY], []);
@@ -141,6 +148,7 @@ afterEach(() => {
   chooseDrawerTab("info");
   vi.restoreAllMocks();
   current = { fleet: fleet([0, 0]) };
+  status = labStatus;
 });
 
 describe("the Simulation sidebar door", () => {
@@ -157,6 +165,52 @@ describe("the Simulation sidebar door", () => {
     mount(() => <Sidebar collapsed={false} onToggle={() => {}} />);
     const link = (await screen.findByText("Simulation")).closest("a")!;
     expect(link.getAttribute("href")).toContain("/simulation");
+  });
+});
+
+describe("a showcase's Simulation surfaces (#3225)", () => {
+  it("hides the sidebar door in a showcase and shows it in a lab, the same fleet connected", async () => {
+    status = showcaseStatus;
+    stubFetch();
+    mount(() => <Sidebar collapsed={false} onToggle={() => {}} />);
+    expect(await screen.findByText("Outposts")).toBeTruthy();
+    expect(screen.queryByText("Simulation")).toBeNull();
+    cleanup();
+    status = labStatus;
+    stubFetch();
+    mount(() => <Sidebar collapsed={false} onToggle={() => {}} />);
+    expect(await screen.findByText("Simulation")).toBeTruthy();
+  });
+
+  it("hides the component page's Simulation section and its Open simulation action in a showcase, shows both in a lab", async () => {
+    status = showcaseStatus;
+    stubFetch();
+    mount(() => <SimulationSection componentId={DISPLAY} />);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByTestId("leaf-simulation")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Open simulation/ })).toBeNull();
+    cleanup();
+    status = labStatus;
+    stubFetch();
+    mount(() => <SimulationSection componentId={DISPLAY} />);
+    const section = await screen.findByTestId("leaf-simulation");
+    expect(within(section).getByRole("button", { name: /Open simulation/ })).toBeTruthy();
+  });
+
+  it("hides the component page's fault chip in a showcase", async () => {
+    status = showcaseStatus;
+    stubFetch();
+    const { qc } = mount(() => <SimFaultChipFor componentId={DISPLAY} name="display-1" />);
+    seedSurface(qc, simRow(DISPLAY, "display-1", 7, { faults: [poweredOff] }));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByTestId("sim-fault-chip")).toBeNull();
+  });
+
+  it("leaves the /simulation page itself reachable: only the door and the cards hide", async () => {
+    status = showcaseStatus;
+    stubFetch();
+    mount(() => <Simulation />);
+    expect(await screen.findAllByTestId("sim-row")).toHaveLength(2);
   });
 });
 

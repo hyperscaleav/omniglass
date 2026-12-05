@@ -283,6 +283,15 @@ command itself; here is when you would reach for each:
   refused, naming the scenarios that exist. On a lab that already has data, pair it with `--fresh`.
 - `--scene` layers another scene onto the world (the learner's lab layers its scenario's own:
   `training` on `corporate`, `campus` on `university`).
+- `--presentation lab|showcase` says how the console renders the same lab (default `lab`). In a **lab**
+  the console shows everything that marks it as one: the lab banner, the Simulation entry in the
+  navigation, a component's Simulation card with its "Open simulation" action and its fault chip,
+  Platform health's simulation section, and the add-a-component flow's simulated-component shortcut. A
+  **showcase** hides all of them, so a public demo or a marketing capture reads as a real install.
+  The world, the routes (`/simulation` still opens), the permissions and the data are the same in
+  both, and a showcase is always a lab: the server reports the presentation on `/auth/status` only
+  when it is a lab, and a server that is not one takes none. Changing it needs a restart of the lab,
+  not `--fresh`.
 - `--image` runs an omniglass image of your choosing (env `OMNIGLASS_LAB_IMAGE`), with a warning: a lab
   whose server and binary disagree is yours to debug. A build-keyed `make` image needs no flag; reach
   for it for an image that is not the one this binary's `make` built, such as a private build.

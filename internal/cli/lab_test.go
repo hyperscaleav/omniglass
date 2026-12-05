@@ -607,3 +607,56 @@ func TestLabRunScaleTakesTheDevLabsOptions(t *testing.T) {
 		t.Fatalf("a corporate lab with its scene waits on planted %v and faulted %v across %d sites", got.PlantedFaults, got.Faulted, len(got.SiteOutposts))
 	}
 }
+
+// --presentation (#3225) says how the lab's console renders: lab (the default)
+// or showcase, the same world with the lab-only surfaces hidden. It reaches the
+// run config of a scale lab and of an empty install alike, and a value that is
+// neither is refused before anything starts.
+func TestLabRunPresentationReachesTheRunConfig(t *testing.T) {
+	cmd := newLabRunCmd("test", "")
+	if def := cmd.Flags().Lookup("presentation"); def == nil || def.DefValue != "lab" {
+		t.Fatalf("--presentation default = %v, want lab", def)
+	}
+	for _, tc := range []struct {
+		scenario, presentation, want string
+	}{
+		{"corporate", "", "lab"},
+		{"corporate", "showcase", "showcase"},
+		{"corporate", "lab", "lab"},
+	} {
+		f := labFlags{scenario: tc.scenario, listen: "127.0.0.1", project: lab.DefaultProject, presentation: tc.presentation}
+		var got lab.Config
+		f.start = func(_ context.Context, _ io.Writer, cfg lab.Config) error { got = cfg; return nil }
+		if err := runLab(context.Background(), io.Discard, "test", f); err != nil {
+			t.Fatalf("%+v: %v", tc, err)
+		}
+		if got.Presentation != tc.want {
+			t.Errorf("--presentation %q reaches the run as %q, want %q", tc.presentation, got.Presentation, tc.want)
+		}
+	}
+	bad := labFlags{scenario: "corporate", listen: "127.0.0.1", project: lab.DefaultProject, presentation: "demo"}
+	bad.start = func(context.Context, io.Writer, lab.Config) error {
+		t.Fatal("a refused presentation started a lab")
+		return nil
+	}
+	err := runLab(context.Background(), io.Discard, "test", bad)
+	if err == nil || !strings.Contains(err.Error(), "showcase") {
+		t.Fatalf("--presentation demo = %v, want a refusal naming showcase", err)
+	}
+}
+
+// The server takes --presentation only as a lab: a showcase is always a lab.
+func TestServerPresentationNeedsALab(t *testing.T) {
+	if err := checkServerPresentation(false, "showcase"); err == nil {
+		t.Error("a server that is not a lab accepts --presentation showcase")
+	}
+	if err := checkServerPresentation(false, ""); err != nil {
+		t.Errorf("no presentation on a real server: %v", err)
+	}
+	if err := checkServerPresentation(true, "showcase"); err != nil {
+		t.Errorf("a lab takes showcase: %v", err)
+	}
+	if err := checkServerPresentation(true, "demo"); err == nil {
+		t.Error("a lab accepts --presentation demo")
+	}
+}

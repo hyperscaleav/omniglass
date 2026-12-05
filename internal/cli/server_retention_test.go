@@ -50,7 +50,7 @@ func bootServer(t *testing.T, dsn, name string) string {
 	ctx, cancel := context.WithCancel(context.Background())
 	stopped := make(chan struct{})
 	var bootErr error
-	go func() { bootErr = runServer(ctx, "test", false); close(stopped) }()
+	go func() { bootErr = runServer(ctx, "test", false, ""); close(stopped) }()
 	t.Cleanup(func() {
 		cancel()
 		select {
