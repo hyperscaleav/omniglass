@@ -44,3 +44,7 @@
   shared lock on every standard whose rules have an alarm open on it (`lockSystemStandardsShared`),
   which covers an alarm a former standard left too
   (`TestAnEditAndAnUnassignThatClearTheSameMembersAlarmsNeverDeadlock`).
+- **Also (#3253):** a lock set read before the rows it guards are re-read. An evaluation took shared
+  locks on the rules it found reaching a system, then re-read the bindings in later statements and
+  evaluated a rule a binding had just added, unlocked; that rule's edit then deadlocked with it.
+  Re-read the set after locking and lock newcomers until it is stable, and evaluate only what is held.
