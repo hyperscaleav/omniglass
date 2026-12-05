@@ -21,7 +21,7 @@ The binary is a modular monolith: one codebase, modules behind clean seams (the
 database, outposts talk to the server only over the bus). It runs two ways:
 
 - **`omniglass server`**: the API, the console (embedded in the binary, not a separate service), an
-  embedded NATS server with JetStream, the ingest consumers, and the background loops (calc, rule
+  embedded NATS member with JetStream (the members of several servers can [cluster](/developer/architecture/messaging/#a-clustered-bus)), the ingest consumers, and the background loops (calc, rule
   reconcile, settlement, retention). It runs against a Postgres the install brings
   ([storage](/developer/architecture/storage/)).
 - **`omniglass outpost run`**: collection, at a site or centrally for cloud and SaaS sources. It
@@ -165,8 +165,11 @@ Configuration comes in two tiers:
 
 ## Horizontal scale and high availability
 
-One server process owns the bus and the background loops: the Helm chart runs it with the
-`Recreate` strategy so two never share the JetStream store. The outposts scale out freely, one or
+One server process owns the background loops: the Helm chart runs it with the
+`Recreate` strategy so two never share the JetStream store. The bus itself can now run as a cluster of
+the servers' embedded members with replicated streams
+([a clustered bus](/developer/architecture/messaging/#a-clustered-bus)), but the loops and the control
+plane are not yet safe on several servers, and the chart does not deploy it (#3274). The outposts scale out freely, one or
 many per site, and the edge rides out a WAN outage on its own spool. Postgres high availability is the
 database's concern (a managed cluster, an operator).
 
@@ -184,4 +187,4 @@ single-tenant in shape and multi-tenancy lives in orchestration.
 ## Limits today
 
 - **Embedded Postgres.** The server does not bring Postgres up itself: every install points at an external Postgres, and the lab runs one as a container. Tracked in [#19](https://github.com/hyperscaleav/omniglass/issues/19).
-- **One server.** A single server process owns the bus and the background loops, so the server tier has a single point of failure and the API is not load balanced across replicas. The clock ([ADR-0419](/developer/architecture/decisions/adr-0419/)) now runs sample retention on one server at a time, but every other loop still runs on each server, so several servers stay unsupported until the high-availability epic [#3218](https://github.com/hyperscaleav/omniglass/issues/3218). Tracked in [#2617](https://github.com/hyperscaleav/omniglass/issues/2617).
+- **One server.** The bus can cluster across servers, but a single server process still owns the background loops and answers the worklist and heartbeat, so the server tier has a single point of failure and the API is not load balanced across replicas. The clock ([ADR-0419](/developer/architecture/decisions/adr-0419/)) now runs sample retention on one server at a time, but every other loop still runs on each server, so several servers stay unsupported until the high-availability epic [#3218](https://github.com/hyperscaleav/omniglass/issues/3218). Tracked in [#2617](https://github.com/hyperscaleav/omniglass/issues/2617).

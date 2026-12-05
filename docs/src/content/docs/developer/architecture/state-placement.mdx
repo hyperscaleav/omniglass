@@ -31,7 +31,7 @@ retrofit, and it shapes every placement below:
   with `FOR UPDATE SKIP LOCKED` ([workers](/developer/architecture/workers/)); JetStream ownership is
   taken by compare-and-swap on a key's revision.
 
-Today one server process owns the bus and the background loops, so this rule is what keeps the
+Today one server process owns the background loops (the bus can already cluster, [messaging](/developer/architecture/messaging/#a-clustered-bus)), so this rule is what keeps the
 second replica a deployment change rather than a rewrite; see [Limits today](#limits-today).
 
 ## The three homes
@@ -182,9 +182,10 @@ renders whatever run is committed.
 
 ## Limits today
 
-- **One server.** A single server process owns the bus and every background loop, and the bus is
-  embedded in it, so a server restart is also a NATS restart and JetStream state shares the server's
-  fate. Several replicas against one database and one bus are tracked in
+- **One server.** A single server process owns every background loop, and its bus member is embedded in
+  it, so on a single server a restart is also a NATS restart and JetStream state shares the server's
+  fate; clustering the members ([messaging](/developer/architecture/messaging/#a-clustered-bus)) replicates
+  the state. Several replicas against one database and one bus are tracked in
   [#2617](https://github.com/hyperscaleav/omniglass/issues/2617) and the HA epic
   [#3218](https://github.com/hyperscaleav/omniglass/issues/3218); the clock's leases
   ([ADR-0419](/developer/architecture/decisions/adr-0419/)) cover only sample retention so far.

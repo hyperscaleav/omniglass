@@ -7,7 +7,7 @@ sidebar:
 
 Omniglass has two typed contracts. The [public API](/developer/architecture/api/) is HTTP. This page is the
 other one: a **NATS subject contract** over JetStream, carrying the server's traffic with its
-outposts. The server embeds the NATS server (`internal/bus`), so there is no broker to run.
+outposts. The server embeds the NATS server (`internal/bus`), so there is no broker to run, and the embedded members of several servers can [join as one cluster](#a-clustered-bus).
 **Postgres is the system of record; the bus moves, and holds only [hot-path state that need not survive](#non-durable-hot-path-state).** Operators never connect to the bus: the
 console reads over HTTP, live included ([below](#the-live-console)).
 
@@ -82,9 +82,34 @@ counts. The first server to boot seeds it from the deprecated `OMNIGLASS_INGEST_
 wins from then on. A change to the setting applies at the next restart of every server, and moves
 outposts between lanes, so it follows a drain of the telemetry backlog (#1934).
 
-The worklist and heartbeat are plain request-reply, so their server side is a subscription, not a
-durable: one server answers them. A second server attaching the telemetry durables joins them and
-splits the deliveries ([scaling](/developer/architecture/scaling/)).
+The worklist and heartbeat are plain request-reply, so their server side is a plain subscription, not a
+durable. On a shared bus every server subscribed to `og.v1.worklist.*` and the heartbeat subject
+answers, so an outpost gets one reply per server (#3266). A second server attaching the telemetry
+durables joins them and splits the deliveries ([scaling](/developer/architecture/scaling/)).
+
+## A clustered bus
+
+Each server's embedded member can join the others as one NATS cluster over routes
+([ADR-3267](/developer/architecture/decisions/adr-3267/)); an external NATS cluster is a later option and
+is not built. The variables are in the
+[server reference](/deployment/container-image/#configuration):
+
+- `OMNIGLASS_BUS_CLUSTER_ADDR` is the route listener; empty keeps a single member, as one server runs.
+  `OMNIGLASS_BUS_ROUTES` names the other members, or one seed, and `OMNIGLASS_BUS_CLUSTER_ADVERTISE`
+  the address the others should dial.
+- `OMNIGLASS_SERVER_NAME` is the member's name and must be unique and stable when clustered.
+- `OMNIGLASS_BUS_CLUSTER_SECRET` is required when clustered: every route presents it and every member
+  demands it, so a member with the wrong secret cannot join.
+- `OMNIGLASS_BUS_REPLICAS` is 1, 3 or 5, and above 1 only in a cluster (the boot refuses otherwise);
+  `OG_TELEMETRY` and the clock's `OG_CLOCK` bucket take it. Run three members for R3, since it needs a
+  majority of three.
+- A clustered member's boot waits, with backoff, up to two minutes for JetStream to elect a leader, so a
+  member booting ahead of its peers waits rather than refusing; a single member tries once.
+
+An outpost is still handed one URL by the claim exchange and learns the other members from the
+cluster's own gossip, so an outpost connected through a member that dies reconnects through another and
+its spool's batches land once each. Behind one load-balanced address, set
+`OMNIGLASS_BUS_CLIENT_ADVERTISE=none` so the members gossip no client address.
 
 ### Delivery: a batch lands once
 
@@ -112,7 +137,8 @@ value the database could refuse is cleaned first (a NUL byte in text or jsonb be
 stray byte cannot lose the rows beside it.
 
 An ack is only as durable as the stream's store. The embedded server keeps it under
-`OMNIGLASS_NATS_STORE_DIR`, a temporary directory unless set; the lab and the Helm chart put it on a
+`OMNIGLASS_NATS_STORE_DIR`, a temporary directory unless set (each member of a cluster has its own, and
+`OMNIGLASS_BUS_REPLICAS` copies the stream across them); the lab and the Helm chart put it on a
 persistent volume, so a batch acked before a restart lands after it
 ([Helm: durable state](/deployment/helm/#durable-state)).
 
@@ -306,4 +332,7 @@ calc or event rule derives, and a change to a scoped collection (a list page's),
 - **Unshipped tail is uncounted.** Counting a killed boot's unshipped tail on the outpost hop is not built; the read names the boot but not how many items it held. Tracked in [#1733](https://github.com/hyperscaleav/omniglass/issues/1733).
 - **Ingest is inline.** One stream's ingest lanes do admission and persistence inline, and the record lane runs on ticks over Postgres rows, with no admission consumer, persistence consumer or CDC publisher. Tracked in [#2611](https://github.com/hyperscaleav/omniglass/issues/2611).
 - **The live tail is partial.** The live stream does not carry rows a calc or event rule derives, or a change to a scoped collection such as a list page's. Tracked in [#1830](https://github.com/hyperscaleav/omniglass/issues/1830) and [#2732](https://github.com/hyperscaleav/omniglass/issues/2732).
-- **No JetStream KV or object store yet.** JetStream KV is the sanctioned home for [non-durable hot-path state](#non-durable-hot-path-state), but nothing uses it yet; config, locks, leader election and the permission cache do not use the KV or object store either. Tracked in [#529](https://github.com/hyperscaleav/omniglass/issues/529).
+- **Little uses the KV, and no object store.** JetStream KV is the sanctioned home for [non-durable hot-path state](#non-durable-hot-path-state), and only the clock's `OG_CLOCK` lease bucket uses it so far; config, locks, keyed leader election and the permission cache do not use the KV or object store. Tracked in [#529](https://github.com/hyperscaleav/omniglass/issues/529).
+- **Routes are not encrypted.** A clustered bus authenticates routes by the cluster secret but does not put TLS on them, so keep the route network private. Tracked in [#3293](https://github.com/hyperscaleav/omniglass/issues/3293).
+- **Every server answers the control plane.** On a shared bus the worklist and heartbeat subjects are plain subscriptions, so each server replies. Tracked in [#3266](https://github.com/hyperscaleav/omniglass/issues/3266).
+- **The chart does not cluster.** The Helm chart still refuses more than one server replica. Tracked in [#3274](https://github.com/hyperscaleav/omniglass/issues/3274).
