@@ -2193,4 +2193,3 @@ func (p *PG) TrimSessions(ctx context.Context, userID string, keep int) error {
 	}
 	return nil
 }
-
