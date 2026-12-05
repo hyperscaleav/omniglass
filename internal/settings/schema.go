@@ -43,6 +43,15 @@ type Settings struct {
 	// platform domain and not client-visible; the sign-in page learns only
 	// whether a provider is configured, from /auth/status.
 	SSO SSOSettings `json:"sso" settings:"platform"`
+	// Auth is how people may sign in beyond their own accounts (#3226):
+	// platform domain and not client-visible; the sign-in page learns only
+	// whether guest sign-in is on, from /auth/status.
+	Auth AuthSettings `json:"auth" settings:"platform"`
+}
+
+// AuthSettings is the auth namespace (#3226).
+type AuthSettings struct {
+	GuestEnabled bool `json:"guest_enabled" default:"false" doc:"Guest sign-in: the sign-in page offers Sign in as guest, which starts a session for the platform guest, read-only on every route, with no password. Enabling it exposes everything a viewer can read to anyone who can reach the console, anonymously: every location, system, component, alarm, event and log, with no login. Off by default; turning it off ends every guest session at its next request"`
 }
 
 // UISettings is the ui namespace.
@@ -136,7 +145,7 @@ type NotificationSettings struct {
 type RetentionSettings struct {
 	MetricDays     int `json:"metric_days" minimum:"1" maximum:"36500" default:"14" doc:"Days a metric sample is kept, unless its type keeps its own (a metric type's retention_days); a sample on the lane's window leaves with its UTC day, up to a day later; at least 3, the shortest window that folds into blocks"`
 	PropertyDays   int `json:"property_days" minimum:"1" maximum:"36500" default:"90" doc:"Days a property transition is kept, unless its type keeps its own (a property type's retention_days)"`
-	TrendDays      int `json:"trend_days" minimum:"1" maximum:"36500" default:"730" doc:"Days an hourly metric trend is kept (#1276)"`
+	TrendDays      int `json:"trend_days" minimum:"1" maximum:"36500" default:"730" doc:"Days an hourly metric trend (#1276) and an hour of the property time-in-state rollup (#3169) are kept"`
 	DebugLogDays   int `json:"log_debug_days" minimum:"1" maximum:"36500" default:"3" doc:"Days a debug log line is kept"`
 	InfoLogDays    int `json:"log_info_days" minimum:"1" maximum:"36500" default:"14" doc:"Days an info or notice log line, or one with no severity, is kept"`
 	WarningLogDays int `json:"log_warning_days" minimum:"1" maximum:"36500" default:"30" doc:"Days a warning log line is kept"`

@@ -45,7 +45,7 @@ func TestLabSeedSetsTheReportWindowItIsGiven(t *testing.T) {
 			t.Fatal(err)
 		}
 		var out bytes.Buffer
-		if err := runLabSeed(ctx, &out, lab.OutpostName, lab.LoginUser, lab.LoginPassword, hex.EncodeToString(hash), false, seconds, false, false); err != nil {
+		if err := runLabSeed(ctx, &out, lab.OutpostName, lab.LoginUser, lab.LoginPassword, hex.EncodeToString(hash), false, seconds, false, false, false); err != nil {
 			t.Fatalf("lab seed (report seconds %d): %v", seconds, err)
 		}
 		gw, err := storage.NewPG(ctx, dsn)
@@ -78,7 +78,7 @@ func TestLabSeedLandsPlatformHistoryOnlyWhenAsked(t *testing.T) {
 		t.Setenv("OMNIGLASS_DSN", dsn)
 		t.Setenv("OMNIGLASS_DATA_DIR", t.TempDir())
 		var out bytes.Buffer
-		if err := runLabSeed(ctx, &out, lab.OutpostName, lab.LoginUser, lab.LoginPassword, "", true, 0, platformHistory, false); err != nil {
+		if err := runLabSeed(ctx, &out, lab.OutpostName, lab.LoginUser, lab.LoginPassword, "", true, 0, platformHistory, false, false); err != nil {
 			t.Fatalf("lab seed (platform history %v): %v", platformHistory, err)
 		}
 		gw, err := storage.NewPG(ctx, dsn)
@@ -122,7 +122,7 @@ func TestLabSeedConfiguresSingleSignOnOnlyWhenAsked(t *testing.T) {
 		t.Helper()
 		t.Setenv("OMNIGLASS_DSN", dsn)
 		var out bytes.Buffer
-		if err := runLabSeed(context.Background(), &out, lab.OutpostName, lab.LoginUser, lab.LoginPassword, "", true, 0, false, sso); err != nil {
+		if err := runLabSeed(context.Background(), &out, lab.OutpostName, lab.LoginUser, lab.LoginPassword, "", true, 0, false, sso, false); err != nil {
 			t.Fatalf("lab seed (sso %v): %v", sso, err)
 		}
 		// Opened as the seed opens it, so the client secret unseals.
@@ -691,7 +691,7 @@ func TestLabSeedDropsTheStoredLabKey(t *testing.T) {
 	seed := func() {
 		t.Helper()
 		var out bytes.Buffer
-		if err := runLabSeed(ctx, &out, lab.OutpostName, lab.LoginUser, lab.LoginPassword, "", true, 0, false, false); err != nil {
+		if err := runLabSeed(ctx, &out, lab.OutpostName, lab.LoginUser, lab.LoginPassword, "", true, 0, false, false, false); err != nil {
 			t.Fatalf("lab seed: %v", err)
 		}
 	}
@@ -895,7 +895,7 @@ func TestAKeptDevFleetVolumeIsRefusedNamingFresh(t *testing.T) {
 	t.Setenv("OMNIGLASS_DATA_DIR", t.TempDir())
 	// A marked lab holding the old fleet: an empty lab's first run, then the
 	// dev fleet's own user.
-	if err := runLabSeed(ctx, io.Discard, lab.OutpostName, lab.LoginUser, lab.LoginPassword, "", true, 0, false, false); err != nil {
+	if err := runLabSeed(ctx, io.Discard, lab.OutpostName, lab.LoginUser, lab.LoginPassword, "", true, 0, false, false, false); err != nil {
 		t.Fatalf("the first empty lab: %v", err)
 	}
 	gw, _, err := openLabDB(ctx)
@@ -936,7 +936,7 @@ func TestAKeptDevFleetVolumeIsRefusedNamingFresh(t *testing.T) {
 			return runSeedDev(ctx, io.Discard, seedDevFlags{scenario: lab.EmptyScenario})
 		}},
 		{"lab run --scenario empty", func() error {
-			return runLabSeed(ctx, io.Discard, lab.OutpostName, lab.LoginUser, lab.LoginPassword, "", true, 0, false, false)
+			return runLabSeed(ctx, io.Discard, lab.OutpostName, lab.LoginUser, lab.LoginPassword, "", true, 0, false, false, false)
 		}},
 	} {
 		name, run := c.name, c.run

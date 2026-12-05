@@ -142,6 +142,16 @@ export interface paths {
       error: og.listAuditLogResponseError["data"];
     };
   };
+  "/auth/guest": {
+    post: {
+      path: never;
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.guestSignInResponseSuccess["data"];
+      error: og.guestSignInResponseError["data"];
+    };
+  };
   "/auth/login": {
     post: {
       path: never;
@@ -3874,6 +3884,16 @@ export interface paths {
       bodyRequired: false;
       data: og.getSystemGlanceViewResponseSuccess["data"];
       error: og.getSystemGlanceViewResponseError["data"];
+    };
+  };
+  "/views/windowed-value": {
+    get: {
+      path: never;
+      query: NonNullable<Parameters<typeof og.getWindowedValueView>[0]>;
+      body: never;
+      bodyRequired: false;
+      data: og.getWindowedValueViewResponseSuccess["data"];
+      error: og.getWindowedValueViewResponseError["data"];
     };
   };
   "/views:run": {

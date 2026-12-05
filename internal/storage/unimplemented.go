@@ -213,7 +213,13 @@ func (UnimplementedGateway) RefreshOAuthToken(context.Context, OAuthRefresh) (OA
 	return OAuthRefreshRefused, nil
 }
 func (UnimplementedGateway) AnyPerson(context.Context) (bool, error)   { return false, nil }
-func (UnimplementedGateway) ListRoles(context.Context) ([]Role, error) { return nil, nil }
+func (UnimplementedGateway) EnsurePlatformGuest(context.Context) error { return nil }
+func (UnimplementedGateway) PlatformGuest(context.Context) (*User, error) {
+	return nil, ErrGuestUnavailable
+}
+func (UnimplementedGateway) GuestEnabled(context.Context) (bool, error)      { return false, nil }
+func (UnimplementedGateway) TrimSessions(context.Context, string, int) error { return nil }
+func (UnimplementedGateway) ListRoles(context.Context) ([]Role, error)       { return nil, nil }
 func (UnimplementedGateway) ListAuditLog(context.Context, AuditFilter) ([]AuditEntry, error) {
 	return nil, nil
 }
@@ -836,6 +842,15 @@ func (UnimplementedGateway) CompactMetricBlocks(context.Context, BlockFold) (Blo
 func (UnimplementedGateway) PruneMetricTrends(context.Context, time.Time, int) (int64, error) {
 	return 0, nil
 }
+func (UnimplementedGateway) CompactPropertyStateTrends(context.Context, int, int) (TrendCompaction, error) {
+	return TrendCompaction{}, nil
+}
+func (UnimplementedGateway) PrunePropertyStateTrends(context.Context, time.Time, int) (int64, error) {
+	return 0, nil
+}
+func (UnimplementedGateway) PruneCalcFoldHours(context.Context, time.Time, int) (int64, error) {
+	return 0, nil
+}
 func (UnimplementedGateway) MetricPartitions(context.Context) ([]MetricPartition, error) {
 	return nil, nil
 }
@@ -1106,6 +1121,10 @@ func (UnimplementedGateway) SearchFleet(context.Context, string, int, scope.Set,
 }
 
 func (UnimplementedGateway) PlatformView(context.Context, scope.Set, scope.Set, scope.Set) (*PlatformView, error) {
+	return nil, nil
+}
+
+func (UnimplementedGateway) ReadWindowedValue(context.Context, WindowedRead) (*WindowedValue, error) {
 	return nil, nil
 }
 

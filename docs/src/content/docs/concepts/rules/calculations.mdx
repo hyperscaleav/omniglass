@@ -88,8 +88,10 @@ Every write is refused, with a 422 naming the field, when:
   transaction lock, so two writes cannot each close half a loop. This topology check sits beside
   [ADR-0069](/developer/architecture/decisions/adr-0069/)'s
   provenance rule; a loop through an event rule and an alarm is not in this graph.
-- **it reads `health`, or writes a reserved key.** An alarm moves health, so a rule reading it could
-  feed back; a native probe key belongs to the outpost and `health` to the rollup
+- **it reads `health` as a current value, or writes a reserved key.** An alarm moves health, so a rule
+  reading it could feed back; a system rule may [fold](#windows-and-folds) a system's own `health` over a
+  window ([ADR-3171](/developer/architecture/decisions/adr-3171/)); a native probe key belongs to the
+  outpost and `health` to the rollup
   ([the writer class](/concepts/telemetry/properties/#who-writes-a-key-the-writer-class)).
 - **its output is a key another enabled rule writes.** Two writers would mix their values on an owner.
 - **its output is a key a collection or a command writes.** Once a rule outputs a key it is of the
@@ -150,7 +152,9 @@ binds `amp` as the list of that outlet's one current value, never another outlet
   hour as any instance is; a windowed input, that instance's samples in its window; on a system, each
   member's value at that instance (and `value.<alias>` on a member's record is it).
 - **Empty is every instance.** An input with no instance reads every instance, as inputs always have, so
-  no stored rule changed what it computes when the field arrived.
+  no stored rule changed what it computes when the field arrived. A fold input is the exception: it
+  folds one series, the named instance, else the aggregate instance alone
+  ([windows and folds](#windows-and-folds)).
 - **Once per instance.** A rule reads a key once at each instance: `video` at `outlet-state[1]` and `amp`
   at `outlet-state[3]` are two inputs of one rule, the same instance twice is refused as a key read
   twice. A missing or skipped input is named with its instance, `outlet-state[3]`.
@@ -169,7 +173,7 @@ samples on the component in the last `window_seconds`, oldest first, each a reco
 seconds) and `instance`. So `avg(rtt)` over a 300 s window is a 5-minute rolling mean, `max(rtt)` its
 peak, and `count(rtt, .value > 50)` how many samples crossed 50.
 
-- **Bounds.** A window is 1 s to an hour, the staleness bound on a current value, and one read keeps the
+- **Bounds.** A `window_seconds` window is 1 s to an hour, the staleness bound on a current value, and one read keeps the
   window's newest 1,000 samples, so a key sampled faster than expected cannot make a computation
   unbounded.
 - **Time.** The window is in the samples' own timestamps against the server's clock, so a collector
@@ -179,7 +183,195 @@ peak, and `count(rtt, .value > 50)` how many samples crossed 50.
   owner whose due time has passed. An empty window is a missing input.
 - **Preview** weighs a windowed input as a range read, so a windowed candidate previews fewer owners.
 
-A windowed rule is written from the CLI or the API: the console has no window field. A window is set by hand, with no cap derived from the key's declared cadence, and a windowed rule has no backtest. A sample's outcome (a lost probe) and `rate` are not windowed inputs, and a system rule has no windows.
+A windowed rule is written from the CLI or the API: the console has no window field. A window is set by hand, with no cap derived from the key's declared cadence, and a windowed rule has no backtest. A sample's outcome (a lost probe) and `rate` are not `window_seconds` inputs (a fold over a standard window has `rate`, below), and a system rule takes no `window_seconds` input: it folds over a standard window instead ([windows and folds](#windows-and-folds)).
+
+### Windows and folds
+
+A `window_seconds` input binds a bounded list of samples for the expression to fold. The other way to
+read history is to let the server **fold** the key over a **standard window** (#3168, epic #3103): a
+calendar month or the last 30 days, exact to the span, reaching as far back as the key's recorded
+history does (an hourly rollup or the hourly trends carry it past the raw samples), with its alias
+binding **one number**, never a list. The vocabulary is a *window* (a span resolved at the database
+clock's now), a *fold* (what the key is reduced to over it), the *tier* the fold reads (which sets how
+far back it reaches) and *coverage* (the part of the span recorded data holds). The rest of this section
+is those, then the default window and a read against the previous period; a system's own folds are under
+[system rules](#system-rules). Three fields go together on the input:
+
+- `window`: a standard window from the fixed vocabulary, `last_<N><m|h|d>` (rolling), or `day`, `week`,
+  `week(<weekday>)`, `month`, `quarter`, `year` (a calendar period), optionally inside `over(...)` (the
+  period itself) or `previous(...)` (the one before). It is stored in its canonical form, `over(...)`
+  dropped. Or `default`, the owner's [default window](#the-default-window).
+- `zone`: the IANA zone a calendar window's boundaries fall in (`America/Denver`); absent is `UTC`. A
+  rolling window has none, and neither does `default` (its value names its zone).
+- `fold`: what the key is folded into (the table below): `time_in_state("<value>")` on a property, or a
+  metric fold on a metric.
+
+So availability over the month is an input
+`{"alias": "avail", "key": "link-status", "window": "month", "zone": "America/Denver", "fold": "time_in_state(\"healthy\")"}`
+and a reduce of `avail * 100`.
+
+- **Exact.** `time_in_state` reads the owner's own series of the key (observed and calculated, as a
+  current-value read takes them; the input's instance, else the aggregate instance) in aggregate
+  statements, never samples loaded into the expression. Each transition holds its value until the next
+  one, and the value **carried into the span** (the newest at or before its start) counts from the start.
+  The span's whole hours the [hourly time-in-state rollup](/developer/architecture/storage/) has closed
+  are read from it, the seconds per value per hour, and only the rest from transitions: the hours since
+  the rollup's mark (about a day), and the part hour a window that starts mid-hour opens with. That part
+  hour is read exactly from transitions while they carry a value into the span's start; once they are
+  pruned and only the rollup holds the hour, the hour is read whole from the rollup and coverage starts
+  at the hour's start, so the state says what was read. The share is the seconds the value held over the
+  seconds covered.
+- **The span.** The window resolves at the database clock's now, and the read covers the span up to now
+  (a calendar period still running is read so far). The rule's state records the resolved span
+  (`window_start`, `window_end`) and the part recorded data covers (`covered_from`, `covered_through`):
+  coverage starts at the span's start when a value was carried in, else at the key's first transition in
+  it, so an owner created mid-window covers less and its share is over what it covers. No value in or
+  carried into the span is a missing input.
+- **Metric folds** (#3170) fold a metric's samples in the span, over the owner's series of the key chosen
+  as for `time_in_state`, each binding one number:
+
+  | fold | binds | reads | reaches back as far as |
+  | --- | --- | --- | --- |
+  | `avg`, `sum`, `count`, `min`, `max` | the mean, sum, number, least or greatest of the samples | hourly trends for whole compacted hours, samples for the rest | `retention.trend_days` |
+  | `first`, `last` | the span's first or last sample | the same | `retention.trend_days` |
+  | `rate` | the last sample less the first, over the seconds between them | the same | `retention.trend_days` |
+  | `p50`, `p95`, `p99` | the percentile of the samples, interpolated between the two nearest | the samples alone | `retention.metric_days` |
+  | `time_above(<number>)` | the seconds the value was above the number | the samples alone | `retention.metric_days` |
+
+  So the month's mean round-trip time is an input
+  `{"alias": "rtt", "key": "rtt", "window": "last_30d", "fold": "avg"}`.
+- **Combinable folds read the hourly trends.** An observed series reads its trend row
+  ([ADR-1276](/developer/architecture/decisions/adr-1276/)) for each whole hour of the span the compaction has
+  closed, and its samples (through the series read, so a folded day reads as its raw rows did) for the
+  partial hours at each edge and the hours not yet closed; an hour a late sample has dirtied reads its
+  samples until the recompute folds it again, and the hours around it still read their trends. Each hour is read once, from one
+  tier, so the fold **equals the same fold over the samples in the span read**, and a window outlives the
+  samples' own retention: its older hours fold from the trends after their samples are pruned. The span
+  read is the window's span, except at its old edge: when the span starts inside an hour (every rolling
+  window, and a calendar window in a zone off the hour) whose samples are past the metric's raw retention,
+  that hour is read whole from its trend, so the read starts at the hour's start, and `covered_from` is
+  that hour's start, before `window_start`. The newest edge is never past raw retention and is always
+  read from its samples. `first` and `last` are placed by when they fell (a trend row records the instants of its
+  hour's first and last samples, [ADR-3170](/developer/architecture/decisions/adr-3170/)), then by series, lineage
+  and landing order, so two samples at one instant resolve as the series read orders them. `rate` with
+  one instant in the span is missing.
+- **Closed periods are kept** ([ADR-3103](/developer/architecture/decisions/adr-3103/)). A combinable
+  fold keeps its span's closed periods' partials (the count, sum, least, greatest, first and last and when
+  they fell) per rule, input and owner: a whole UTC day once the trend compaction has closed all of it,
+  an hour otherwise (the hours before the span's first midnight, and the day or two since the
+  compaction's mark). Each computation reads the kept rows, one small row a day, plus the samples of its
+  partial edge hour and its open tail (the hour still running, and the minutes before the tick closes the
+  hour that just ended), rather than every trend row and the last day of samples: a year's fold reads
+  about 440 rows. A period it lacks (cold, or changed) is filled in one statement: one read of each run of
+  missing periods, its trend rows and one grouped read of its samples, never a read an hour: a cold
+  fold reads at most about twice what the whole read of its span does, and writes a row a period. A partial is its period's alone, so a rolling
+  window sliding past an hour, a calendar window rolling over and a changed default window all reuse the
+  periods they still cover. A kept period is exact: a sample that lands in any hour of it late (a spool
+  replay, a backdated write) marks that hour, and the next computation folds the period again; so does a
+  series deleted whole, and an hour the trend compaction takes back from its samples. A sample of an
+  hour's last minutes landing within five minutes of the hour's end is on time. The fold through the kept
+  periods equals the fold over the whole span read afresh, which the tests hold it to.
+- **`time_in_state` reads its changes.** The time-in-state rollup is sparse, a row only for an hour
+  something happened in, so the fold reads the rollup's rows in its span and the transitions since the
+  rollup's mark: its cost grows with how often the property changed, not with the window's hours, and
+  it keeps no hours.
+- **Percentiles and `time_above` read the samples alone**: an hourly trend cannot rebuild them (per-hour
+  partials are tracked in [#3166](https://github.com/hyperscaleav/omniglass/issues/3166)). `time_above` holds each sample's value until the next, the last until the read's
+  end, and carries the newest sample in the day before the span in from its start, as `time_in_state`
+  carries a transition.
+- **Calculated series** are not compacted, so a fold over one reads its samples alone, as far back as
+  they are kept. A calculated key is written only when it changes, so `avg`, `sum`, `count` and the
+  percentiles over one weigh each change once, not by how long it held; `time_above` is the fold weighted
+  by time.
+- **Coverage** of a metric fold starts at its first sample in the span (the span's start for
+  `time_above` with a value carried in, the old edge's hour start when that hour is read from its
+  trend). An empty span is a missing input.
+- **Rollover.** A fold moves with no new sample: as its covered part grows, and when a calendar window
+  rolls over. Each computation sets `window_due_at` to the sooner of the window's next boundary and a
+  minute on, and the tick re-marks the owner then, as it does for an aging window, so a figure reads its
+  new period within a minute of the boundary. A `previous(...)` calendar window's span is closed, so it is
+  due at its boundary alone. It rides the calc tick ahead of the shared schedule
+  ([#419](https://github.com/hyperscaleav/omniglass/issues/419),
+  [ADR-3174](/developer/architecture/decisions/adr-3174/); [time](/developer/architecture/time/#calendar-rollover)).
+- **Tiers.** A fold reads one tier of history, and a rule is refused at write (a 422 on
+  `inputs[i].window`) only when its window reaches further back than that tier keeps, naming the fold and
+  the limit: `time_in_state over previous(year) reaches 733 days; property time-in-state hours are kept
+  730 days (retention.trend_days)`. A window's reach is its longest span, twice that for `previous(...)`.
+  `time_in_state` reaches as far as the rollup is kept, `retention.trend_days`, or as far as the
+  property's transitions are kept (`retention.property_days`, or its type's own `retention_days`) when
+  that is longer. A combinable metric fold reaches the hourly trends' `retention.trend_days` (or the
+  samples' retention when that is longer), except over a key a calc rule writes, whose calculated series
+  has no trends and reaches the samples' retention; a percentile or `time_above` reaches the samples'
+  `retention.metric_days`, or the metric type's own `retention_days`: `p95 over last_30d reaches 30 days;
+  metric samples are kept 14 days (retention.metric_days)`. The same check runs each time the fold
+  computes, so a retention lowered under an enabled rule's reach
+  makes that rule's state on each owner an error naming the fold and the new limit, and it writes
+  nothing until the window or the retention changes.
+- **Refusals.** A window and a fold go together, and an input is a fold or a `window_seconds` read, not
+  both. `time_in_state` on a metric key is refused (a metric is a number sampled over time, not a state
+  held), as is a metric fold on a property key, a component rule folding `health` (its output can raise an
+  alarm that moves the health it folds; [ADR-3171](/developer/architecture/decisions/adr-3171/)), and a
+  `zone` beside `window: default`. One key folded two ways, or over two windows, is two inputs.
+
+A fold is written from the CLI or the API: the console has no fold field.
+
+#### The default window
+
+An input naming `window: default` reads its owner's **default window** (#3172,
+[ADR-3172](/developer/architecture/decisions/adr-3172/)), so one window is set for
+the platform and overridden where it differs, and nobody edits every rule to change it. The default is
+a [variable](/concepts/values/variables/), `calc-window`, of type `json`:
+
+```json
+{"window": "month", "zone": "America/Denver"}
+```
+
+`window` is any standard window but `default`, and `zone` is optional (`UTC` when absent). It resolves
+for the rule's owner through the variable cascade, the most specific binding winning: a component reads
+its own binding, else its primary system's (up the system tree), else its location's (up the location
+tree), else the platform's. A system owner resolves down its own cascade: its system tree, then its
+location's, then the platform's. With none bound anywhere, the default is the built-in `last_30d`.
+
+- **Resolved at compute time.** Each computation resolves the default for the owner, and the state
+  records the span of the window it resolved to (`window_start`, `window_end`), so a figure still says
+  exactly what it covers. The rule stores `default`, not the window. A fold over the default is due
+  again a minute on whatever its window (a `previous(...)` one included), so a change that moves which
+  binding an owner resolves without writing the variable (the owner joins another system, moves to
+  another location or under another parent, or a binding goes with its deleted owner) reaches the
+  figure within a minute.
+- **A write re-marks.** Creating, changing or deleting a `calc-window` at any rung marks every enabled
+  rule reading the default on every owner it selects, in the variable write's transaction, so its next
+  computation reads the new window without waiting for a sample or the minute's refresh.
+- **Validated at the write.** A `calc-window` that is not `json`, or whose value is not a window (an
+  unknown window, an unknown zone, an unknown field), is refused at the variable write with a 422 saying
+  what a default window is.
+- **The tier.** A rule naming the default is checked at write against the platform's default (the
+  window every owner without its own binding reads): a `p95` fold over the built-in `last_30d` with
+  samples kept the default 14 days is `p95 over last_30d reaches 30 days; metric samples are kept 14 days
+  (retention.metric_days); the window is the default, from the built-in fallback (no calc-window is
+  bound)`. A platform `calc-window` that a rule reading the
+  default could not read over its fold's tier is refused at the variable write (a 422 naming the rule),
+  and so is deleting the platform's `calc-window` when the `last_30d` fallback it leaves is past such a
+  rule's tier. A binding at a lower rung is not refused at its write (which rules read it depends on
+  which owners they select under it).
+- **The guarantee is the computation.** Every computation checks the window it resolved against its
+  fold's tier, and one that reaches past it records the rule's error on that owner and writes no value,
+  naming the rung the window came from (`a location's calc-window`, never the location: a reader of the
+  rule's state may not be able to open it). The refusals at write are best effort: a rule written while
+  a platform `calc-window` is being written does not see that write, and a retention lowered later is
+  not refused at all; the computation catches both.
+
+#### Period over period
+
+A calculated output is read against its previous period without a second rule (#3173). `GET /views/windowed-value`
+resolves a standard window (`month`, `last_30d`, `previous(week)`, ...) at the database clock and returns
+the output's value as of the end of the window's current span (or now, while it runs) and as of the
+end of the previous span, with their change, both taken from the recorded output series at read time. The
+output key is not duplicated and the rule does not run again. A rule writes its output only when it changes, so the value in force at a span's end is the newest sample before
+it, of any age. A calculated output is not trended, so a window whose spans reach past the output's raw
+retention is refused, naming the limit; within it, an absent previous is told from a pruned one by the
+`covered_from` the read returns. The route and its scope are on the
+[views page](/developer/architecture/views/).
 
 ### System rules
 
@@ -196,9 +388,25 @@ is the systems' mean temperature. Beside the lists an expression reads the membe
 A member with no value of an input is named in the rule's state as skipped; when no member has a value
 the input is missing and nothing is written. The output is a system-owned calculated sample.
 
+A **fold input** on a system rule reads the **system's own** recorded series of its key, never its
+members' (a property's transitions, or a metric's samples and trends, as on a component): it binds one
+number, and no member's record holds it. So `avg` over `last_7d` of a booking count a service pushes for
+the room reads the room's own series. A system's
+availability is a system rule folding its own `health`, which the rollup records on the system:
+
+`{"alias": "avail", "key": "health", "window": "month", "zone": "America/Denver", "fold": "time_in_state(\"healthy\")"}`
+
+with the expression `avail * 100`. A plain input beside a fold still reads every member's values. A
+system's own sample of a key a system rule folds marks that rule on the system; the tick marks a due
+fold on a system as on a component, so a system's share rolls over with no new sample. The health rollup
+records a system's `health` under its own lock, after any mark a write takes, so a health transition
+does not mark the rule: a fold of `health` catches up at its due time, within a minute
+([ADR-3171](/developer/architecture/decisions/adr-3171/)).
+
 A system with **no members** writes nothing and keeps its last calculated value; its state says since
-when (`no_members_since`), and the console flags the value as unsupported. A system-owned sample feeds
-no calc rule (system rules read their members).
+when (`no_members_since`), and the console flags the value as unsupported. A rule whose inputs are all
+folds reads the system itself, so it computes with no members. A system-owned sample feeds no plain
+input (system rules read their members) and no component rule.
 
 Event rules judge component samples only, so a system rule's output cannot raise an alarm.
 
@@ -220,8 +428,9 @@ reads each list only whole (`avg(t)`, `len(members)`) is previewed.
 ## Storage
 
 The physical layout lives on [storage](/developer/architecture/storage/). A calc rule is its `calc_rule` row and
-its `calc_rule_input` rows; `calc_pending` holds the marks the tick drains, and `calc_rule_state` what
-each rule last did on each owner. `version` is a single integer that bumps on update, so a backtest that
+its `calc_rule_input` rows; `calc_pending` holds the marks the tick drains, `calc_rule_state` what
+each rule last did on each owner, `calc_fold_hour` each combinable fold's kept closed hours, and
+`calc_fold_dirty` the hours a late sample changed after they were kept. `version` is a single integer that bumps on update, so a backtest that
 pins a rule version is a later additive widening.
 
 <SchemaTable
@@ -241,7 +450,34 @@ pins a rule version is a later additive widening.
     alias: 'The name the reduce binds this input by',
     lane: 'Which catalog the key is in; the matching type id column holds it by id',
     window_seconds: 'NULL reads current values; 1 to 3600 reads the key over that window',
-    instance: 'The one instance of the key the input reads; empty reads every instance',
+    instance: 'The one instance of the key the input reads; empty reads every instance (a fold input: the aggregate instance only)',
+    window: 'A fold input\'s standard window, canonical; NULL for any other input',
+    window_zone: 'The IANA zone of a fold\'s calendar window; NULL for a rolling one',
+    fold: 'The fold, canonical (time_in_state("healthy")); set exactly when window is',
+  }}
+/>
+
+<SchemaTable
+  table="calc_fold_hour"
+  notes={{
+    position: 'The input whose fold kept the hour',
+    hour: 'The period\'s start: a UTC day\'s, or an hour\'s',
+    span_hours: '24 for a day kept whole, 1 for an hour',
+    gens: 'The generations of the period\'s hours when its data was read, each gen * 32 + the hour\'s offset, ascending; the row is current while they are unchanged',
+    series_gen: 'The key\'s series-gone generation then, compared apart from the hours\'',
+    rows_read: 'The samples and trend rows the hour\'s partial folded',
+    n: 'How many samples the hour held; sm, mn, mx their sum, least and greatest',
+    fv: 'The hour\'s first sample, which fell at first_at; lv its last, at last_at',
+    covered_from: 'The hour\'s first instant recorded data covered',
+  }}
+/>
+
+<SchemaTable
+  table="calc_fold_dirty"
+  notes={{
+    hour: 'The hour a late sample landed in, or a trend recompute took; -infinity for a series deleted whole',
+    gen: 'The newest change\'s generation, from calc_fold_dirty_gen',
+    dirtied_at: 'When; the retention pass drops it an hour on, once no kept row of its owner, key and hour is left',
   }}
 />
 
@@ -258,12 +494,21 @@ pins a rule version is a later additive widening.
     missing: 'The inputs with no value on this owner at the last computation',
     skipped: 'A system rule\'s members with no value of an input',
     no_members_since: 'Since when a system has had no slot-bound members',
-    window_due_at: 'When the oldest kept sample of a windowed input leaves its window',
+    window_due_at: 'When the oldest kept sample of a windowed input leaves its window, or a fold is next due',
+    window_start: 'The span the first fold input resolved its window to, from',
+    window_end: 'The span the first fold input resolved its window to, until',
+    covered_from: 'Where recorded data began covering that span',
+    covered_through: 'Where the covered part ends: the span\'s end or now, the sooner',
   }}
 />
 
 ## Limits today
 
-- **Windowed inputs are partial.** A window cannot read a sample's outcome (a lost probe) or `rate`, cannot sit on a system rule, has no console field, and has no cap derived from the key's cadence or a backtest. Tracked in [#1143](https://github.com/hyperscaleav/omniglass/issues/1143).
+- **Windowed inputs are partial.** A `window_seconds` input cannot read a sample's outcome (a lost probe) or `rate`, cannot sit on a system rule, has no console field, and has no cap derived from the key's cadence or a backtest. Tracked in [#1143](https://github.com/hyperscaleav/omniglass/issues/1143).
 - **A system rule cannot alarm.** Event rules judge component samples only, so a system rule's calculated value cannot raise an alarm. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002).
-- **Few calc expressions.** A calc rule has no per-input filters, no `worst` fold and no windowed `time_in_state`. Tracked in [#1023](https://github.com/hyperscaleav/omniglass/issues/1023).
+- **Few calc expressions.** A calc rule has no per-input filters and no `worst` fold. Tracked in [#1023](https://github.com/hyperscaleav/omniglass/issues/1023).
+- **No standard rung for the default window.** A standard cannot bind the `calc-window` its systems read; a location, system or component can. Tracked in [#3197](https://github.com/hyperscaleav/omniglass/issues/3197).
+- **One span in a rule's state.** A rule with several fold inputs records the first fold input's span and coverage only. Tracked in [#3198](https://github.com/hyperscaleav/omniglass/issues/3198).
+- **A local `calc-window` marks fleet-wide.** A `calc-window` written at a location, system or component marks every rule reading the default on every owner it selects, not only the owners under that binding. Tracked in [#3199](https://github.com/hyperscaleav/omniglass/issues/3199).
+- **Percentiles and `time_above` read every sample in the window, each minute.** Their cost on one owner is the window's samples per series: at most `retention.metric_days` of them, so at the default 14 days and a 30-second cadence, 40,320 samples per owner per minute, sorted for a percentile. Tracked in [#3166](https://github.com/hyperscaleav/omniglass/issues/3166).
+- **Percentiles and threshold time stop at raw retention.** `p50`, `p95`, `p99` and `time_above` read the samples alone, so their window cannot reach past `retention.metric_days` (or the metric type's own). Tracked in [#3166](https://github.com/hyperscaleav/omniglass/issues/3166).

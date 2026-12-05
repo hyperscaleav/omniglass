@@ -38,3 +38,24 @@ func TestPruneStatementsKeepTheirShape(t *testing.T) {
 		}
 	}
 }
+
+// TestTheStateRollupPruneKeepsItsShape pins the time-in-state rollup prune's
+// shape (#3169 review): its candidates are taken oldest first, its newer-hour
+// probe is an ordered, limited scalar subquery (never an EXISTS a planner may
+// flatten into a hash join), and its delete finds the chosen rows by ctid.
+func TestTheStateRollupPruneKeepsItsShape(t *testing.T) {
+	t.Parallel()
+	sql := strings.Join(strings.Fields(pruneStateTrendsSQL), " ")
+	for _, want := range []string{
+		"delete from property_state_trend where ctid = any(array(",
+		"order by n.hour limit 1) is not null",
+		"order by r.hour limit $1",
+	} {
+		if !strings.Contains(sql, want) {
+			t.Errorf("the rollup prune lacks %q:\n%s", want, sql)
+		}
+	}
+	if strings.Contains(sql, "exists") {
+		t.Errorf("the rollup prune probes with an EXISTS:\n%s", sql)
+	}
+}

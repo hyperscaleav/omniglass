@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -64,6 +65,7 @@ func newLabRunCmd(version, imageDigest string) *cobra.Command {
 		presentation string
 		keyEnv       string
 		replay       string
+		public       bool
 		script       labScript
 		scale        labScale
 	)
@@ -101,7 +103,8 @@ func newLabRunCmd(version, imageDigest string) *cobra.Command {
 			go func() { <-ctx.Done(); stop() }()
 			return runLab(ctx, cmd.OutOrStdout(), version, labFlags{
 				imageDigest: imageDigest, port: port, listen: listen, fresh: fresh, keep: keep, scenario: scenario, image: image, project: project,
-				systems: systems, plan: plan, scene: scene, presentation: presentation, script: script, scale: scale, omnibotKeyEnv: keyEnv, omnibotReplay: replay,
+				systems: systems, plan: plan, scene: scene, presentation: namedPresentation(cmd, presentation), script: script, scale: scale, omnibotKeyEnv: keyEnv, omnibotReplay: replay,
+				public: public,
 			})
 		},
 	}
@@ -125,6 +128,8 @@ func newLabRunCmd(version, imageDigest string) *cobra.Command {
 	// and reaches the server as an env secret (#2223), seeded or scale lab (#2298).
 	cmd.Flags().StringVar(&keyEnv, "omnibot-key-env", "", "run omnibot on a live model (OpenRouter by default) with the key in this environment variable, e.g. OPENROUTER_API_KEY, handed to the server as its env secret lab-omnibot-key; without it, or the shell's own OMNIGLASS_SETTING__ASSISTANT__ and OMNIGLASS_SECRET__ variables, omnibot plays the recording --omnibot-replay names")
 	cmd.Flags().StringVar(&replay, "omnibot-replay", "", "the recording omnibot plays when no live model is configured, by name ("+strings.Join(lab.OmnibotReplays(), ", ")+"); default: the one written for the lab's world (a scene's own for a lab with a scene: training on the learner's, campus on the university's; corporate-outage for the bare corporate world; default, which calls nothing, for the empty install)")
+	// A public demo (#3226, ruled under #2145): the lab a visitor signs in to.
+	cmd.Flags().BoolVar(&public, "public", false, "a public demo: turn guest sign-in on, so visitors sign in as the read-only guest from the sign-in page, disable every other login, the owner's included, play omnibot's recording whatever model key the shell holds, and start over from the seed (implies --fresh, and --presentation showcase unless --presentation is given)")
 	cmd.Flags().StringVar(&project, "project", lab.DefaultProject, "the Docker compose project name")
 	_ = cmd.Flags().MarkHidden("project")
 	// For scripts, not learners (the demo pipeline's recorders and the
@@ -284,6 +289,7 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 	if err != nil {
 		return err
 	}
+	settingsEnv = publicServerEnv(out, f.public, settingsEnv)
 	choice, err := lab.SelectImage(f.version, f.imageDigest, labImage(f))
 	if err != nil {
 		return err
@@ -312,7 +318,7 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 			Owner: lab.CurrentOwner(host), WorkDir: wd,
 			Ephemeral: ephemeral, Learner: learner, Cadence: cadence, InduceUnregistered: f.scale.induce, SimClockOffset: f.scale.simClockOffset, HealthHistory: f.scale.healthHistory,
 			NoOutpost: f.script.noOutpost, PlatformHistory: f.script.platformHistory, SSO: f.script.sso, Scene: f.scene, Presentation: f.presentation,
-			ServerEnv: settingsEnv, OmnibotKey: omnibotKey, OmnibotReplay: f.omnibotReplay,
+			ServerEnv: settingsEnv, OmnibotKey: omnibotKey, OmnibotReplay: f.omnibotReplay, Public: f.public,
 		},
 		Image: choice, Fresh: f.fresh, Hold: true, ReadyFile: f.script.readyFile, WhilePID: f.script.whilePID,
 		ScaleRun: scale, PlantedFaults: planted, Faulted: faulted,
@@ -472,9 +478,11 @@ type labFlags struct {
 	omnibotKeyEnv string
 	// omnibotReplay names the recording omnibot plays with no live model.
 	omnibotReplay string
-	script        labScript
-	scale         labScale
-	version       string
+	// public is a public demo's lab (#3226): guest sign-in alone.
+	public  bool
+	script  labScript
+	scale   labScale
+	version string
 	// imageDigest is the release image's digest stamped into this binary.
 	imageDigest string
 	// readHost, when set, stands in for this machine's Docker host in a
@@ -487,6 +495,21 @@ type labFlags struct {
 
 func runLab(ctx context.Context, out io.Writer, version string, f labFlags) error {
 	f.version = version
+	if f.public {
+		// A public lab renders as the showcase (#3225) unless the run named
+		// a presentation: a visitor sees a real install, not the lab's
+		// surfaces.
+		if f.presentation == "" {
+			f.presentation = lab.PresentationShowcase
+		}
+		// A public lab starts from the seed every run (#2145's nightly
+		// reset): no session, token or password a run before it handed out
+		// outlives it.
+		f.fresh = true
+		if f.omnibotKeyEnv != "" {
+			return errors.New("--public plays omnibot's recording, never a live model: drop --omnibot-key-env")
+		}
+	}
 	if err := lab.CheckPresentation(f.presentation); err != nil {
 		return err
 	}
@@ -532,6 +555,7 @@ func runLab(ctx context.Context, out io.Writer, version string, f labFlags) erro
 	if err != nil {
 		return err
 	}
+	settingsEnv = publicServerEnv(out, f.public, settingsEnv)
 	choice, err := lab.SelectImage(version, f.imageDigest, labImage(f))
 	if err != nil {
 		return err
@@ -560,7 +584,7 @@ func runLab(ctx context.Context, out io.Writer, version string, f labFlags) erro
 			Owner: lab.CurrentOwner(host), WorkDir: wd,
 			Ephemeral: f.script.ephemeral, NoOutpost: f.script.noOutpost, Cadence: f.script.cadence,
 			PlatformHistory: f.script.platformHistory, SSO: f.script.sso, OmnibotKey: omnibotKey, OmnibotReplay: f.omnibotReplay, Presentation: f.presentation,
-			ServerEnv: settingsEnv,
+			ServerEnv: settingsEnv, Public: f.public,
 		},
 		Image: choice, Fresh: f.fresh, Hold: true,
 		ReadyFile: f.script.readyFile, WhilePID: f.script.whilePID,
@@ -637,7 +661,7 @@ func dialDaemon(host string) error {
 
 func newLabSeedCmd() *cobra.Command {
 	var scenario, outpost, user, password, replay string
-	var noOutpost, induce, keep, platformHistory, ssoDemo, healthHistory bool
+	var noOutpost, induce, keep, platformHistory, ssoDemo, healthHistory, public bool
 	var scene string
 	var systems, reportSeconds int
 	cmd := &cobra.Command{
@@ -663,7 +687,7 @@ func newLabSeedCmd() *cobra.Command {
 			if systems > 0 {
 				err = runLabScaleSeed(cmd.Context(), cmd.OutOrStdout(), scenario, systems, user, password, config.Get(lab.SiteOutpostTokenHashesEnv), pushers, scaleSeedFlags{
 					induce: induce, keep: keep, healthHistory: healthHistory, noOutpost: noOutpost, platformHistory: platformHistory, sso: ssoDemo,
-					scene: scene, reportSeconds: reportSeconds,
+					scene: scene, reportSeconds: reportSeconds, public: public,
 				})
 			} else if scene != "" {
 				return errors.New("--scene layers a scene onto a scale lab scenario's world: it needs --systems")
@@ -673,7 +697,7 @@ func newLabSeedCmd() *cobra.Command {
 				return errors.New("--health-history seeds a scale scenario's storyline: it needs --systems")
 			} else {
 				err = runLabSeed(cmd.Context(), cmd.OutOrStdout(), outpost, user, password, config.Get("OMNIGLASS_LAB_OUTPOST_TOKEN_HASH"), noOutpost,
-					reportSeconds, platformHistory, ssoDemo)
+					reportSeconds, platformHistory, ssoDemo, public)
 			}
 			if err != nil {
 				return err
@@ -706,6 +730,7 @@ func newLabSeedCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&healthHistory, "health-history", false, "with --systems: seed the scenario's health storyline, 30 days of made-up health and the alarms behind it (#2728)")
 	cmd.Flags().StringVar(&replay, "omnibot-replay", lab.DefaultOmnibotReplay, "the omnibot recording to write for the server to play")
 	cmd.Flags().BoolVar(&ssoDemo, "sso", false, "configure single sign-on against the lab's Dex and link its demo person (#2362)")
+	cmd.Flags().BoolVar(&public, "public", false, "a public lab (#3226): on an empty database only, turn guest sign-in on and make every person's password random and unshown")
 	return cmd
 }
 
@@ -750,12 +775,15 @@ func writeLabWorlds(scenario string, systems int, dir string) error {
 // its own server measured.
 // ssoDemo configures single sign-on against the lab's Dex (#2362, the lab's
 // --sso): see seedLabSSO.
-func runLabSeed(ctx context.Context, out io.Writer, outpost, user, password, outpostTokenHash string, noOutpost bool, reportSeconds int, platformHistory, ssoDemo bool) error {
+func runLabSeed(ctx context.Context, out io.Writer, outpost, user, password, outpostTokenHash string, noOutpost bool, reportSeconds int, platformHistory, ssoDemo, public bool) error {
 	gw, st, err := openLabDB(ctx)
 	if err != nil {
 		return err
 	}
 	defer gw.Close()
+	if password, err = publicOwnerPassword(public, st.HoldsData, password); err != nil {
+		return err
+	}
 	pwHash, err := auth.HashPassword(password)
 	if err != nil {
 		return err
@@ -812,7 +840,73 @@ func runLabSeed(ctx context.Context, out io.Writer, outpost, user, password, out
 	if err := dropStoredLabOmnibotKey(ctx, gw); err != nil {
 		return err
 	}
+	if public {
+		if err := seedPublicGuest(ctx, gw); err != nil {
+			return err
+		}
+		summary += ", public: guest sign-in alone"
+	}
 	fmt.Fprintln(out, lab.FormatSeedResult(lab.SeedResult{Outpost: present, Summary: summary}))
+	return nil
+}
+
+// publicOwnerPassword is the owner's password a lab seeds: the well-known
+// one, or on a public lab (#3226) a random one nobody is shown, so the
+// owner's account exists (the seed acts as it) and cannot sign in. A public
+// lab seeds an empty database only, so no password, session or token a run
+// before it handed out survives into it.
+func publicOwnerPassword(public, holdsData bool, password string) (string, error) {
+	if !public {
+		return password, nil
+	}
+	if holdsData {
+		return "", errors.New("lab seed: a public lab starts from an empty database, and this one holds data; start it with --fresh")
+	}
+	return randomPassword()
+}
+
+// randomPassword is a password nobody is shown: 32 random bytes, hex.
+func randomPassword() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+// seedPublicGuest opens a public lab to visitors (#3226): it turns guest
+// sign-in on, so the sign-in page offers Sign in as guest and each visitor
+// gets a read-only session of their own, and leaves that the only way in:
+// every person the seed made (the owner, the scene's people, who share a
+// well-known password) gets a random password nobody is shown. The platform
+// guest has none to change. Run last, after everything else the seed makes.
+func seedPublicGuest(ctx context.Context, gw *storage.PG) error {
+	if _, err := gw.MergePatchSettingBinding(ctx, "", "platform", "auth", map[string]any{"guest_enabled": true}); err != nil {
+		return fmt.Errorf("lab seed: turn guest sign-in on: %w", err)
+	}
+	if _, err := gw.PlatformGuest(ctx); err != nil {
+		return fmt.Errorf("lab seed: a public lab needs the platform guest: %w", err)
+	}
+	users, err := gw.ListUsers(ctx, scope.Set{All: true}, true)
+	if err != nil {
+		return err
+	}
+	for _, p := range users {
+		if p.Person == nil || p.Person.PlatformGuest {
+			continue
+		}
+		pw, err := randomPassword()
+		if err != nil {
+			return err
+		}
+		hash, err := auth.HashPassword(pw)
+		if err != nil {
+			return err
+		}
+		if _, err := gw.SetPassword(ctx, p.Person.Username, hash); err != nil {
+			return fmt.Errorf("lab seed: disable %s's login: %w", p.Person.Username, err)
+		}
+	}
 	return nil
 }
 
@@ -908,6 +1002,20 @@ func labServerEnvNames(env []string) []string {
 		names = append(names, name)
 	}
 	return names
+}
+
+// publicServerEnv is the server env a lab passes on: all of it, or on a
+// public lab (#3226) all but the assistant settings, which would run omnibot
+// on a live model, each one dropped named (never its value).
+func publicServerEnv(out io.Writer, public bool, env []string) []string {
+	if !public {
+		return env
+	}
+	kept, dropped := lab.PublicServerEnv(env)
+	if len(dropped) > 0 {
+		fmt.Fprintf(out, "A public lab plays omnibot's recording, so its server does not take %s from this shell.\n", strings.Join(dropped, ", "))
+	}
+	return kept
 }
 
 // labOmnibotKey reads the live model key from the host env var name names;
@@ -1017,6 +1125,8 @@ type scaleSeedFlags struct {
 	// scene names the scene to layer onto the plan, "" for none.
 	scene         string
 	reportSeconds int
+	// public is a public lab's seed (#3226): guest sign-in alone.
+	public bool
 }
 
 // runLabScaleSeed is a scale lab's seed (#1554): the scale lab scenario
@@ -1076,6 +1186,9 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 		return err
 	}
 	defer gw.Close()
+	if password, err = publicOwnerPassword(f.public, st.HoldsData, password); err != nil {
+		return err
+	}
 	pwHash, err := auth.HashPassword(password)
 	if err != nil {
 		return err
@@ -1184,6 +1297,12 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 		if err := devseed.SeedHealthHistory(ctx, gw, m.HealthHistory.At(plan.Totals.Systems), start.Add(-time.Minute)); err != nil {
 			return fmt.Errorf("lab seed: %w", err)
 		}
+	}
+	if f.public {
+		if err := seedPublicGuest(ctx, gw); err != nil {
+			return err
+		}
+		summary += ", public: guest sign-in alone"
 	}
 	fmt.Fprintln(out, lab.FormatSeedResult(lab.SeedResult{Outpost: !f.noOutpost, Summary: summary}))
 	return nil
@@ -1420,4 +1539,14 @@ func labSeedGate(ctx context.Context, dsn string) error {
 		return err
 	}
 	return storage.CheckLabMark(true, st.Marked, st.HoldsData)
+}
+
+// namedPresentation is the --presentation a run named, or none when it left
+// the flag at its default, so a public lab can tell "showcase by default" from
+// a lab presentation asked for outright.
+func namedPresentation(cmd *cobra.Command, value string) string {
+	if !cmd.Flags().Changed("presentation") {
+		return ""
+	}
+	return value
 }

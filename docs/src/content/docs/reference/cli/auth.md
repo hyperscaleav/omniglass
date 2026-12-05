@@ -88,6 +88,22 @@ Example:
 omniglass auth create-token --description description
 ```
 
+### `omniglass auth guest`
+
+Sign in as the guest
+
+```
+omniglass auth guest
+```
+
+Starts a session of its own for the platform guest, read-only on every route, with no password, and sets it as the httpOnly session cookie; the answer carries the same session token for a client with no cookie jar (the CLI). Public, and only while guest sign-in is on (the auth setting guest_enabled, off by default): off, or with no platform guest to sign in as, it is a 404. Each call is a new session, so every visitor holds their own. Bounded: each client address starts a few sessions at once and then one a minute (past it a 429 with Retry-After), and the guest holds at most 1000 live sessions, the oldest ended as a new one starts.
+
+Example:
+
+```sh
+omniglass auth guest
+```
+
 ### `omniglass auth login`
 
 Log in with a username and password
@@ -503,7 +519,7 @@ Whether the system has an owner yet, and whether it is a lab
 omniglass auth status list
 ```
 
-Public: reports whether any owner has been bootstrapped, so the login screen can hide the bootstrap hint, and whether this server is a lab (`omniglass lab run`), so the console can say so before anyone signs in.
+Public: reports whether any owner has been bootstrapped, so the login screen can hide the bootstrap hint, whether this server is a lab (`omniglass lab run`), so the console can say so before anyone signs in, and whether guest sign-in is on, so the sign-in page offers Sign in as guest.
 
 Example:
 

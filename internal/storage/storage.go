@@ -236,6 +236,14 @@ type Gateway interface {
 	// AnyPerson reports whether any person exists (drives the login
 	// screen's bootstrap hint).
 	AnyPerson(ctx context.Context) (bool, error)
+	// EnsurePlatformGuest seeds the platform guest (#3226) when none exists;
+	// PlatformGuest loads it for a guest session; GuestEnabled reads whether
+	// guest sign-in is on.
+	EnsurePlatformGuest(ctx context.Context) error
+	PlatformGuest(ctx context.Context) (*User, error)
+	GuestEnabled(ctx context.Context) (bool, error)
+	// TrimSessions keeps a user's newest keep live sessions (#3226).
+	TrimSessions(ctx context.Context, userID string, keep int) error
 	// ListRoles returns every role, for building the in-process role index.
 	ListRoles(ctx context.Context) ([]Role, error)
 	// ListAuditLog returns recent audit rows (newest first) for the audit read
@@ -1018,6 +1026,19 @@ type Gateway interface {
 	CompactMetricBlocks(ctx context.Context, f BlockFold) (BlockCompaction, error)
 	// PruneMetricTrends deletes up to limit trend rows of hours before before.
 	PruneMetricTrends(ctx context.Context, before time.Time, limit int) (int64, error)
+	// CompactPropertyStateTrends closes up to maxHours hours of property
+	// transitions into the hourly time-in-state rollup and folds again the
+	// closed hours a late transition dirtied (#3169); laneDays is the
+	// property lane's window.
+	CompactPropertyStateTrends(ctx context.Context, maxHours, laneDays int) (TrendCompaction, error)
+	// PrunePropertyStateTrends deletes up to limit rollup rows of hours
+	// before before.
+	PrunePropertyStateTrends(ctx context.Context, before time.Time, limit int) (int64, error)
+	// PruneCalcFoldHours deletes up to limit kept calc fold hours before
+	// before, then fold generations no kept hour needs any more (no kept
+	// row of their owner, key and hour is left) once they are an hour old
+	// (#3103).
+	PruneCalcFoldHours(ctx context.Context, before time.Time, limit int) (int64, error)
 	// MetricPartitions lists the metric table's daily partitions.
 	MetricPartitions(ctx context.Context) ([]MetricPartition, error)
 	// RetentionStatus is what the retention pass reports of storage after
@@ -1266,6 +1287,10 @@ type Gateway interface {
 	// history typed by primitive, and the tail cursor the snapshot was taken
 	// at.
 	ReadViews(ctx context.Context, bindings []ViewBinding) (ViewSnapshot, error)
+	// ReadWindowedValue reads one key on one owner period over period (#3173):
+	// the value as of the end of a standard window's current and previous
+	// spans, from the recorded series, the owner resolved in in.Read.
+	ReadWindowedValue(ctx context.Context, in WindowedRead) (*WindowedValue, error)
 	// ResolveViewEntities resolves one binding's selector alone, in scope.
 	ResolveViewEntities(ctx context.Context, b ViewBinding) ([]ViewEntity, error)
 	// ViewTail is the published tail of landed rows a views watch follows;
@@ -1470,6 +1495,9 @@ type PG struct {
 	// calcHook is a test seam on the calc drain (calc_export_test.go);
 	// nil in production.
 	calcHook func(stage string) error
+	// foldMarkRetry is when the folds' marks may next try to move after a
+	// move failed (UnixNano; zero for now), #3103's backoff.
+	foldMarkRetry atomic.Int64
 	// strippedEmits remembers each (task, key) emit the worklist dropped for
 	// the writer ruling, so the drop is logged once, not on every pull.
 	strippedEmits sync.Map

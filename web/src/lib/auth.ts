@@ -68,6 +68,25 @@ export function useLogin() {
   };
 }
 
+// useGuestLogin starts a guest session (#3226): POST /auth/guest, which the
+// server answers only while guest sign-in is on, setting the session cookie
+// as a password sign-in does.
+export function useGuestLogin() {
+  const qc = useQueryClient();
+  return async (): Promise<{ ok: true } | { ok: false; message: string }> => {
+    clearToken();
+    const { error, response } = await api.POST("/auth/guest", {});
+    if (response.status === 404) {
+      return { ok: false, message: "Guest sign-in is off." };
+    }
+    if (error) {
+      return { ok: false, message: "Could not reach the server." };
+    }
+    await primeMe(qc);
+    return { ok: true };
+  };
+}
+
 // useTokenLogin stores a pasted bearer token (the optional token path) and
 // validates it by reading /auth/me; on 401 it clears the bad token.
 export function useTokenLogin() {

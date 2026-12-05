@@ -689,6 +689,23 @@ func generatedCommands() []*cobra.Command {
 		}())
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
+				cmd := &cobra.Command{
+					Use:     "guest",
+					Short:   "Sign in as the guest",
+					Long:    "Starts a session of its own for the platform guest, read-only on every route, with no password, and sets it as the httpOnly session cookie; the answer carries the same session token for a client with no cookie jar (the CLI). Public, and only while guest sign-in is on (the auth setting guest_enabled, off by default): off, or with no platform guest to sign in as, it is a 404. Each call is a new session, so every visitor holds their own. Bounded: each client address starts a few sessions at once and then one a minute (past it a 429 with Retry-After), and the guest holds at most 1000 live sessions, the oldest ended as a new one starts.",
+					Example: "  omniglass auth guest",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/auth/guest")
+						return runAPICommand(cmd, "POST", path, nil)
+					},
+				}
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
 				var fPassword string
 				var fUsername string
 				cmd := &cobra.Command{
@@ -1276,7 +1293,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "list",
 						Short:   "Whether the system has an owner yet, and whether it is a lab",
-						Long:    "Public: reports whether any owner has been bootstrapped, so the login screen can hide the bootstrap hint, and whether this server is a lab (`omniglass lab run`), so the console can say so before anyone signs in.",
+						Long:    "Public: reports whether any owner has been bootstrapped, so the login screen can hide the bootstrap hint, whether this server is a lab (`omniglass lab run`), so the console can say so before anyone signs in, and whether guest sign-in is on, so the sign-in page offers Sign in as guest.",
 						Example: "  omniglass auth status list",
 						Args:    pathArgs(0),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -12462,6 +12479,62 @@ func generatedCommands() []*cobra.Command {
 				return cmd
 			}()
 			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "windowed-value",
+				Short: "Commands for the windowed-value resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var qKind string
+					var qRef string
+					var qKey string
+					var qWindow string
+					var qZone string
+					cmd := &cobra.Command{
+						Use:     "list",
+						Short:   "Read a key's value period over period",
+						Long:    "Reads one metric or property on one component or system as of the end of a standard window's current span (or now, while that span runs) and of its previous span, with both spans and their change, computed at read time from the recorded series: no rule computes twice and no output key is duplicated. The window is month, last_30d, previous(week) and the like, in an IANA zone for a calendar window. A value is the newest observed or calculated sample on the owner's aggregate instance before the instant, of any age; one with nothing recorded before the previous span's end has no previous and no change. A text or bool key has current and previous but no change. Metric samples are read through the series read; an observed metric's instants older than its raw samples come from its hourly trend (the last value of the newest hour that ended by then), so it reaches back as far as retention.trend_days, and covered_from says the earliest instant the key's tier holds. A calculated metric is not trended: a window whose spans reach past its raw retention (retention.metric_days) is a 422 naming the limit. Instants are the database's. Gated by view:read, and by the owner kind's read (component:read or system:read) in whose scope the owner resolves: an owner outside it is a non-disclosing 404.",
+						Example: "  omniglass view windowed-value list",
+						Args:    pathArgs(0),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/views/windowed-value")
+							q := url.Values{}
+							if cmd.Flags().Changed("kind") {
+								q.Set("kind", fmt.Sprintf("%v", qKind))
+							}
+							if cmd.Flags().Changed("ref") {
+								q.Set("ref", fmt.Sprintf("%v", qRef))
+							}
+							if cmd.Flags().Changed("key") {
+								q.Set("key", fmt.Sprintf("%v", qKey))
+							}
+							if cmd.Flags().Changed("window") {
+								q.Set("window", fmt.Sprintf("%v", qWindow))
+							}
+							if cmd.Flags().Changed("zone") {
+								q.Set("zone", fmt.Sprintf("%v", qZone))
+							}
+							if enc := q.Encode(); enc != "" {
+								path += "?" + enc
+							}
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
+					cmd.Flags().StringVar(&qKind, "kind", "", "The owner's kind. The read needs <kind>:read on top of view:read, and resolves the owner only inside that read's scope")
+					cmd.Flags().StringVar(&qRef, "ref", "", "The owner, by name, uuid or dotted address; one outside the caller's scope is the same 404 as one that does not exist")
+					_ = cmd.MarkFlagRequired("ref")
+					cmd.Flags().StringVar(&qKey, "key", "", "The metric or property read, by name or id (a property is looked for first, then a metric), as a calc rule's input names a key")
+					_ = cmd.MarkFlagRequired("key")
+					cmd.Flags().StringVar(&qWindow, "window", "", "A standard window: last_<N><m|h|d>, day, week, week(<weekday>), month, quarter or year, optionally inside over(...) or previous(...). default is refused: it is a rule owner's default window, resolved per owner, not here")
+					_ = cmd.MarkFlagRequired("window")
+					cmd.Flags().StringVar(&qZone, "zone", "", "The IANA zone a calendar window is resolved in; UTC when unset, ignored by a rolling window")
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
 		}())
 		return parent
 	}())

@@ -3788,9 +3788,19 @@
       "name": "avatar_updated_at",
       "type": "timestamp with time zone",
       "nullable": true
+     },
+     {
+      "name": "platform_guest",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
      }
     ],
     "uniques": [
+     {
+      "name": "person_platform_guest_one",
+      "definition": "CREATE UNIQUE INDEX person_platform_guest_one ON public.person USING btree (platform_guest) WHERE platform_guest"
+     },
      {
       "name": "person_username_key",
       "definition": "CREATE UNIQUE INDEX person_username_key ON public.person USING btree (username)"
@@ -4862,6 +4872,163 @@
      }
     ]
    },
+   "calc_fold_dirty": {
+    "columns": [
+     {
+      "name": "owner_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "type_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "hour",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "gen",
+      "type": "bigint",
+      "nullable": false
+     },
+     {
+      "name": "dirtied_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ]
+   },
+   "calc_fold_hour": {
+    "columns": [
+     {
+      "name": "rule_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "calc_rule_input.rule_id"
+     },
+     {
+      "name": "position",
+      "type": "integer",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "calc_rule_input.position"
+     },
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "owner_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "hour",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "rows_read",
+      "type": "bigint",
+      "nullable": false
+     },
+     {
+      "name": "n",
+      "type": "bigint",
+      "nullable": true
+     },
+     {
+      "name": "sm",
+      "type": "double precision",
+      "nullable": true
+     },
+     {
+      "name": "mn",
+      "type": "double precision",
+      "nullable": true
+     },
+     {
+      "name": "mx",
+      "type": "double precision",
+      "nullable": true
+     },
+     {
+      "name": "fv",
+      "type": "double precision",
+      "nullable": true
+     },
+     {
+      "name": "first_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "lv",
+      "type": "double precision",
+      "nullable": true
+     },
+     {
+      "name": "last_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "covered_from",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "series_gen",
+      "type": "bigint",
+      "nullable": false,
+      "default": "0"
+     },
+     {
+      "name": "span_hours",
+      "type": "smallint",
+      "nullable": false,
+      "default": "1"
+     },
+     {
+      "name": "gens",
+      "type": "ARRAY",
+      "nullable": false,
+      "default": "'{}'::bigint[]"
+     }
+    ],
+    "checks": [
+     {
+      "name": "calc_fold_hour_owner_arc_check",
+      "expr": "CHECK ((num_nonnulls(component_id, system_id) = 1))"
+     },
+     {
+      "name": "calc_fold_hour_span_check",
+      "expr": "CHECK ((span_hours = ANY (ARRAY[1, 24])))"
+     }
+    ]
+   },
    "calc_pending": {
     "columns": [
      {
@@ -5094,9 +5261,28 @@
       "type": "text",
       "nullable": false,
       "default": "''::text"
+     },
+     {
+      "name": "window",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "window_zone",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "fold",
+      "type": "text",
+      "nullable": true
      }
     ],
     "checks": [
+     {
+      "name": "calc_rule_input_fold_check",
+      "expr": "CHECK ((((\"window\" IS NULL) = (fold IS NULL)) AND ((\"window\" IS NULL) OR (window_seconds IS NULL)) AND ((window_zone IS NULL) OR (\"window\" IS NOT NULL))))"
+     },
      {
       "name": "calc_rule_input_key_check",
       "expr": "CHECK ((((lane = 'property'::text) AND (property_type_id IS NOT NULL) AND (metric_type_id IS NULL)) OR ((lane = 'metric'::text) AND (metric_type_id IS NOT NULL) AND (property_type_id IS NULL))))"
@@ -5121,11 +5307,11 @@
      },
      {
       "name": "calc_rule_input_metric_key",
-      "definition": "CREATE UNIQUE INDEX calc_rule_input_metric_key ON public.calc_rule_input USING btree (metric_type_id, rule_id, instance) WHERE (metric_type_id IS NOT NULL)"
+      "definition": "CREATE UNIQUE INDEX calc_rule_input_metric_key ON public.calc_rule_input USING btree (metric_type_id, rule_id, instance, COALESCE(fold, ''::text), COALESCE(\"window\", ''::text), COALESCE(window_zone, ''::text)) WHERE (metric_type_id IS NOT NULL)"
      },
      {
       "name": "calc_rule_input_property_key",
-      "definition": "CREATE UNIQUE INDEX calc_rule_input_property_key ON public.calc_rule_input USING btree (property_type_id, rule_id, instance) WHERE (property_type_id IS NOT NULL)"
+      "definition": "CREATE UNIQUE INDEX calc_rule_input_property_key ON public.calc_rule_input USING btree (property_type_id, rule_id, instance, COALESCE(fold, ''::text), COALESCE(\"window\", ''::text), COALESCE(window_zone, ''::text)) WHERE (property_type_id IS NOT NULL)"
      }
     ]
    },
@@ -5203,6 +5389,26 @@
      },
      {
       "name": "window_due_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "window_start",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "window_end",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "covered_from",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "covered_through",
       "type": "timestamp with time zone",
       "nullable": true
      }
@@ -6492,6 +6698,16 @@
       "name": "last",
       "type": "double precision",
       "nullable": false
+     },
+     {
+      "name": "first_ts",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "last_ts",
+      "type": "timestamp with time zone",
+      "nullable": true
      }
     ],
     "checks": [
@@ -6541,6 +6757,18 @@
       "name": "compacted_through",
       "type": "timestamp with time zone",
       "nullable": false
+     },
+     {
+      "name": "fold_announced_through",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "'-infinity'::timestamp with time zone"
+     },
+     {
+      "name": "fold_closed_through",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "'-infinity'::timestamp with time zone"
      }
     ],
     "checks": [
@@ -7167,6 +7395,197 @@
      {
       "name": "property_provenance_check",
       "expr": "CHECK ((provenance = ANY (ARRAY['observed'::text, 'calculated'::text, 'intended'::text, 'declared'::text])))"
+     }
+    ]
+   },
+   "property_state_trend": {
+    "columns": [
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "location_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "location.id"
+     },
+     {
+      "name": "outpost_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "outpost.user_id"
+     },
+     {
+      "name": "owner_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "property_type_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "property_type.id"
+     },
+     {
+      "name": "instance",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "hour",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "value",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "value_hash",
+      "type": "bytea",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "seconds",
+      "type": "numeric",
+      "nullable": false
+     },
+     {
+      "name": "held_at_end",
+      "type": "boolean",
+      "nullable": false
+     }
+    ],
+    "checks": [
+     {
+      "name": "property_state_trend_owner_arc_check",
+      "expr": "CHECK ((num_nonnulls(component_id, system_id, location_id, outpost_id) = 1))"
+     },
+     {
+      "name": "property_state_trend_seconds_check",
+      "expr": "CHECK (((seconds \u003e (0)::numeric) AND (seconds \u003c= (3600)::numeric)))"
+     }
+    ]
+   },
+   "property_state_trend_dirty": {
+    "columns": [
+     {
+      "name": "owner_kind",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "owner_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "property_type_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "instance",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "hour",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "pk": true
+     }
+    ]
+   },
+   "property_state_trend_end": {
+    "columns": [
+     {
+      "name": "owner_kind",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "owner_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "property_type_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "instance",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "ended_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "pk": true
+     }
+    ]
+   },
+   "property_state_trend_mark": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "boolean",
+      "nullable": false,
+      "default": "true",
+      "pk": true
+     },
+     {
+      "name": "announced_through",
+      "type": "timestamp with time zone",
+      "nullable": false
+     },
+     {
+      "name": "compacted_through",
+      "type": "timestamp with time zone",
+      "nullable": false
+     },
+     {
+      "name": "kept_from",
+      "type": "timestamp with time zone",
+      "nullable": false
+     }
+    ],
+    "checks": [
+     {
+      "name": "property_state_trend_mark_one_row",
+      "expr": "CHECK (id)"
+     },
+     {
+      "name": "property_state_trend_mark_order",
+      "expr": "CHECK (((kept_from \u003c= compacted_through) AND (compacted_through \u003c= announced_through)))"
      }
     ]
    },

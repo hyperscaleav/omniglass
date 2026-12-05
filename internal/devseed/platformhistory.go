@@ -79,7 +79,7 @@ var sparklineReads = struct {
 // them (bus.retentionLanes): the sample lanes, the trend lane, then each log
 // table's bands.
 func retentionLaneNames() []string {
-	lanes := []string{"metric", "property", "metric_trend"}
+	lanes := []string{"metric", "property", "metric_trend", "property_state_trend"}
 	for _, table := range []string{"log_line", "outpost_log"} {
 		for _, band := range logline.RetentionBands() {
 			lanes = append(lanes, table+"/"+band)
@@ -133,7 +133,7 @@ var platformHistory = func() map[string][]historySeries {
 		h[writerclass.SweepCount] = append(h[writerclass.SweepCount], historySeries{instance: sweep, base: 2, whole: true})
 		h[writerclass.SweepFailureCount] = append(h[writerclass.SweepFailureCount], historySeries{instance: sweep})
 	}
-	for _, c := range []string{"metric_trend compaction", "metric_block compaction"} {
+	for _, c := range []string{"metric_trend compaction", "metric_block compaction", "property_state_trend compaction"} {
 		h[writerclass.RetentionBehind] = append(h[writerclass.RetentionBehind], historySeries{instance: c})
 	}
 	return h

@@ -19,8 +19,8 @@ Postgres is **bring your own**: an install points the server at a database it ru
 
 `internal/storage` is the only package that may open a database connection. A guard test
 (`internal/build/import_boundary_guard_test.go`) fails on any non-test file outside it that imports
-`pgx` or `database/sql`, except three named schema tools (`internal/erd`, `internal/compressbench`,
-`cmd/erdgen`), and fails again if an allowlisted directory stops needing its entry. A second guard
+`pgx` or `database/sql`, except four named schema and bench tools (`internal/erd`,
+`internal/compressbench`, `internal/statebench`, `cmd/erdgen`), and fails again if an allowlisted directory stops needing its entry. A second guard
 keeps the outpost binary from importing the storage or API packages at all. There is no row-level
 security and no PostgREST: the gateway is the only door, and the API is its only caller.
 
@@ -68,6 +68,18 @@ Rows written before the ruling are held to it too
 ([ADR-1100](/developer/architecture/decisions/adr-1100/)).
 A one-time backfill moved every reserved-key row the ruling refuses into `retired_sample`, with its
 lane, id and reason, so no read serves it and its record survives.
+
+## What goes in Postgres, and what does not
+
+Postgres holds what must survive: every row an outcome depends on after a restart is written through
+the gateway and replicated with the database, and no `UNLOGGED` or non-replicated store carries it.
+Hot-path state that need not survive, and can be rebuilt from these rows (a cache, an input
+fingerprint, a coalesced work mark, which server owns which work), lives in NATS JetStream instead,
+so it costs the database nothing ([ADR-3216](/developer/architecture/decisions/adr-3216/); the
+[messaging](/developer/architecture/messaging/) page says which JetStream primitive fits). Losing it
+may only repeat or delay work, never change an outcome. [Where state lives](/developer/architecture/state-placement/)
+walks the choice between Postgres, JetStream and process memory, with worked examples and measured
+costs.
 
 ## Conventions
 
@@ -162,12 +174,67 @@ the parent is held only briefly. `property` is not partitioned: its rows are tra
 construction.
 
 **Hourly trends.** `metric_trend` holds one row per observed series per UTC hour (count, minimum,
-maximum, sum, first, last), so a chart beyond the hot window still draws every hour
-([ADR-1276](/developer/architecture/decisions/adr-1276/)).
+maximum, sum, first, last, and when the first and last fell), so a chart beyond the hot window still draws every hour
+([ADR-1276](/developer/architecture/decisions/adr-1276/)), and a calc fold over a long window reads its whole hours
+exactly ([ADR-3170](/developer/architecture/decisions/adr-3170/)).
 The retention pass closes each hour a day after it ends, behind two marks (announced, then
 compacted) and an advisory lock that every metric insert reads, so a pass interrupted anywhere skips
 no hour and a late sample recomputes its hour. A read wider than 48 hours is raised to whole hours and
 takes its closed hours from the trends.
+
+**Hourly time in state.** `property_state_trend` is the trend tier's twin for properties, kept
+sparse (#3169). A property series (owner, type, instance) has rows only for the closed UTC hours
+something happened to it, one per value it held in the hour, holding the seconds it held it, exact to
+the microsecond. It folds the observed and calculated transitions, what calc reads as truth; a
+declared or intended value is not a state. A value carried in from an earlier transition counts from
+the hour's start, and each row says whether its value was the one held as the hour ended. An hour with
+no row holds that value whole until the series' next row, since a state holds until it changes, so
+the rollup grows with the transitions, not with the hours. The first hour folded writes a row for every
+series with a value, the carry every later hour starts from. When a delete leaves a series no
+transition (an ended table instance, pruned), a trigger records its end, and the hour it ended in
+counts its value only up to the end and carries nothing past it.
+
+The same retention pass closes its hours behind the same horizon, with marks and an advisory lock of
+its own that a statement trigger on `property` takes, so every write path marks the closed hour a late
+transition lands in. That hour folds again with every closed hour after it up to the one the series'
+next transition lands in: the late transition changed the held value until then, and no further. The
+property lane's prune waits at the rollup's compacted mark, by at most seven days, so a stuck hour delays property retention but never stops it. A row is keyed by the value's SHA-256, so a value of any length folds. The rows are kept
+`retention.trend_days`, so time in state outlives the 90-day transition window; the prune keeps each
+series' newest hour before its cutoff, whose end value is the carry into the first hour kept. The
+gateway read `PropertyStateHeld` answers, per value, the time held over a span's whole hours the
+rollup answers for, and says which hours those are, so a caller reads transitions only for the rest.
+The first pass starts at the oldest transition kept, or the longest property window back if that is
+later.
+
+**Kept fold hours.** A combinable calc fold (`avg`, `sum`, `count`, `min`, `max`, `first`, `last`,
+`rate`) keeps its span's closed periods' partials in `calc_fold_hour`: a row per whole UTC day the trend
+compaction has closed (`span_hours` 24) and per other closed hour (1), per (rule, input, owner), so a fold
+over a month or a year reads its kept rows and only the samples of its open tail and partial edge hour,
+not every trend row and a day of raw samples each minute
+([ADR-3103](/developer/architecture/decisions/adr-3103/)). A period it lacks is filled in one statement,
+one read of each run of missing periods (its trend rows and one grouped read of its samples), and the
+hour rows of a day now kept whole go in the same statement. A partial is the fold of its period alone,
+whatever the window, so a window that slides or changes reuses the periods it still covers. Two marks on
+`metric_trend_mark` guard it the way the trend's own do: a sample dated before
+`fold_announced_through` writes a new generation for its owner's key at its hour (`calc_fold_dirty`, in
+the insert statement), and a fold keeps only hours before `fold_closed_through`. The calc tick moves both
+once an hour, five minutes after the hour ends, draining the inserts that read the old mark in
+between; a failed drain is retried a minute later, not every tick. The insert reads the folds' mark
+under the same lock and from the same row as the trend's, so a sample landing within five minutes of
+its hour's end reads one row as it always did and writes nothing; a sample later than that writes one
+generation row per owner, key and hour its statement carries, whether or not a fold reads the key. A
+fold keeps each partial with the generations it read in the statement that read its data (each hour's
+of the period, and the key's series-gone generation, compared apart), so a kept period a late sample
+changed folds again on the next computation. A metric series deleted whole writes a series-gone generation, and
+the trend compaction writes a generation for every dirty hour it takes, recomputed or dropped past raw
+retention, since the folds read that hour from its trend from then on. A computation drops its rows
+that are no period of its span, so a (rule, input, owner) keeps at most its span's whole days, the 23
+hours before its first midnight and the hours since the compacted mark's day (about 72): about 100 rows
+for a month and 440 for a year, so a year rule over 6,357 owners keeps about 2.8 million rows (about
+0.8 GB with its key), not the 56 million a row an hour came to. The rows go with the rule's inputs and
+the owner, and the retention pass drops periods past every window. A generation goes once no kept row
+covering its owner, key and hour is left and it is an hour old, so the generations stay bounded by the
+kept rows.
 
 **Lossless blocks.** Each closed day of a series also folds into `metric_block`: one row per span,
 the samples' millisecond offsets and values in two arrays, every sample exact, about 7 to 9 bytes a
@@ -229,7 +296,7 @@ signed-in caller reads it; an admin writes it on the [Settings page](/admin-guid
 | --- | --- | --: |
 | metric samples | `retention.metric_days` | 14 |
 | property transitions | `retention.property_days` | 90 |
-| hourly trends | `retention.trend_days` | 730 |
+| hourly trends and hourly time in state | `retention.trend_days` | 730 |
 | debug log lines | `retention.log_debug_days` | 3 |
 | info and notice log lines | `retention.log_info_days` | 14 |
 | warning log lines | `retention.log_warning_days` | 30 |
@@ -244,8 +311,9 @@ The pass runs at server start and hourly after, or a minute later while a lane i
 
 Every sample prune goes through **`PruneSamples`**, which carries the floor:
 it never deletes a declared or intended row (an operator's assertion is the whole truth however old),
-and on the property lane never the latest row of a series, since a transition-only series still
-measured may hold one row for months. On the metric lane the floor is the latest row within the
+and on the property lane never the newest row of a series at or before the cutoff (the value the
+series held as the window opens), since a transition-only series still measured may hold one row for
+months and a fold carries that value into its span. On the metric lane the floor is the latest row within the
 window. A log line has no floor; an event that named one as its source keeps itself and drops the
 link.
 
@@ -262,9 +330,9 @@ system, written as the process, so no outpost, push or operator can write them (
 [collection](/developer/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself)):
 
 - **`retention-deleted-count`** and **`retention-behind`** per lane the pass pruned, the instance the
-  lane's name (`metric`, `property`, `metric_trend`, `metric/<type>`, `log_line/info`). A lane that
+  lane's name (`metric`, `property`, `metric_trend`, `property_state_trend`, `calc_fold_hour`, `metric/<type>`, `log_line/info`). A lane that
   drops out of a pass while flagged is written 0, so its alarm clears.
-- **`retention-behind`** for the trend and block compactions, and **`retention-window-days`**.
+- **`retention-behind`** for the trend, block and time-in-state compactions, and **`retention-window-days`**.
 - **`retention-pass-duration`**, **`retention-pass-failure-count`**, and the partitions the pass
   created and dropped.
 - **`metric-trend-mark-lag`** and **`metric-block-mark-lag`**: a healthy trend mark trails by a day

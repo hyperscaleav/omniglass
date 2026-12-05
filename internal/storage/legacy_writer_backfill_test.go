@@ -68,6 +68,10 @@ const metricTrendDirtyRawOnlyFile = "20261115064629_metric_trend_dirty_raw_only.
 // instance (#2885), which rewrites metric_series and its trend and blocks.
 const rekeyEmptyInstanceMigration = "20261129014821_observed_values_move_to_the_empty_instance.sql"
 
+// metricTrendFirstLastFile adds the trend's first and last sample instants
+// (#3170), on the trend table the wide lane does not have.
+const metricTrendFirstLastFile = "20261204202502_metric_trend_first_last_ts.sql"
+
 // belowNarrowMetric stands a fixture's database just below the narrow metric
 // lane (#1275): the backfill is frozen at the wide metric table it ran
 // against, so it runs there, as it did on every install.
@@ -82,10 +86,11 @@ const rekeyEmptyInstanceMigration = "20261129014821_observed_values_move_to_the_
 // default, #1526, alters metric_declared; the day partitions, #1527, rebuild
 // its sample table; the blocks, #1528, reference metric_series, and their
 // lineage, #1534, alters them; the move to the empty instance, #2885,
-// rewrites its series) cannot stand beside the wide table and is left to that
-// forward migrate: metricTrendFile, metricMillisFile, metricDayMigration,
-// metricBlockFile, metricBlockLineageFile, metricTrendDirtyRawOnlyFile and
-// rekeyEmptyInstanceMigration.
+// rewrites its series; the trend's first and last instants, #3170, alter the
+// trend) cannot stand beside the wide table and is left to that forward
+// migrate: metricTrendFile, metricMillisFile, metricDayMigration,
+// metricBlockFile, metricBlockLineageFile, metricTrendDirtyRawOnlyFile,
+// rekeyEmptyInstanceMigration and metricTrendFirstLastFile.
 func belowNarrowMetric(t *testing.T, dsn string) {
 	t.Helper()
 	if err := migrate.RollbackBelow(dsn, metricNarrowVersion); err != nil {
@@ -111,7 +116,8 @@ func belowNarrowMetric(t *testing.T, dsn string) {
 		}
 		up, _, _ := strings.Cut(string(raw), "-- migrate:down")
 		if e.Name() == metricTrendFile || e.Name() == metricMillisFile || e.Name() == metricDayMigration || e.Name() == metricBlockFile ||
-			e.Name() == metricBlockLineageFile || e.Name() == metricTrendDirtyRawOnlyFile || e.Name() == rekeyEmptyInstanceMigration {
+			e.Name() == metricBlockLineageFile || e.Name() == metricTrendDirtyRawOnlyFile || e.Name() == rekeyEmptyInstanceMigration ||
+			e.Name() == metricTrendFirstLastFile {
 			continue
 		}
 		if _, err := conn.Exec(context.Background(), strings.TrimPrefix(up, "-- migrate:up")); err != nil {

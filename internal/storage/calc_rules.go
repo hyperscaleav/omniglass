@@ -150,7 +150,8 @@ func invalidCalc(field, format string, a ...any) error {
 const calcRuleSelect = `select c.id, c.name, coalesce(c.label, ''), c.description, c.owner_kind, c.selector,
 	(select coalesce(jsonb_agg(jsonb_build_object('alias', i.alias, 'key', coalesce(ipt.name, imt.name),
 			'key_id', coalesce(i.property_type_id, i.metric_type_id), 'lane', i.lane, 'data_type', coalesce(ipt.data_type, ''),
-			'window_seconds', i.window_seconds, 'instance', i.instance)
+			'window_seconds', i.window_seconds, 'instance', i.instance,
+			'window', i."window", 'zone', i.window_zone, 'fold', i.fold)
 			order by i.position), '[]'::jsonb)
 		from calc_rule_input i left join property_type ipt on ipt.id = i.property_type_id
 		left join metric_type imt on imt.id = i.metric_type_id where i.rule_id = c.id),
@@ -334,7 +335,9 @@ func (p *PG) ResolveSampleKey(ctx context.Context, ref string) (SampleKeyRef, er
 // resolveCalcInputs resolves each input's key (by its id once held, else by
 // the name or id the author gave) to the catalog row it reads, setting its
 // name, id and lane and the rule's input value types. health is refused by
-// its name; a key neither catalog holds is refused on its field.
+// its name as a plain input (a fold of it is the compile check's to judge:
+// a system rule's, ADR-3171); a key neither catalog holds is refused on its
+// field.
 func resolveCalcInputs(ctx context.Context, q querier, r *CalcRule) error {
 	r.inputTypes = make([]string, len(r.Inputs))
 	for i, in := range r.Inputs {
@@ -349,10 +352,11 @@ func resolveCalcInputs(ctx context.Context, q querier, r *CalcRule) error {
 		if !ok {
 			return invalidCalc(fmt.Sprintf("inputs[%d].key", i), "%q is not a registered property or metric", in.Key)
 		}
-		if k.name == healthKey {
-			return invalidCalc(fmt.Sprintf("inputs[%d].key", i), "%s may not be an input: an alarm moves it, so a rule reading it could feed back through an event rule", healthKey)
+		if k.name == healthKey && in.Fold == "" {
+			return invalidCalc(fmt.Sprintf("inputs[%d].key", i), "%s may not be an input: an alarm moves it, so a rule reading it could feed back through an event rule; a system rule may fold it (time_in_state over a window)", healthKey)
 		}
-		r.Inputs[i] = rules.CalcInput{Alias: in.Alias, Key: k.name, KeyID: k.id, Lane: k.lane, Window: in.Window, Instance: in.Instance}
+		r.Inputs[i] = rules.CanonicalFoldInput(rules.CalcInput{Alias: in.Alias, Key: k.name, KeyID: k.id, Lane: k.lane, Window: in.Window,
+			Instance: in.Instance, WindowExpr: in.WindowExpr, Zone: in.Zone, Fold: in.Fold})
 		r.inputTypes[i] = k.valueType
 	}
 	return nil
@@ -380,14 +384,15 @@ var calcCheckAll = calcChecks{compile: true, output: true, selector: true}
 //     feed back through an event rule, and health has its own producer, the
 //     rollup);
 //   - the reduce compiles against the inputs and yields the output key's
-//     type (rules.CompileCalc);
+//     type (rules.CompileCalc), and every fold's window reaches no further
+//     back than its tier keeps (checkFoldTiers);
 //   - an enabled rule closes no loop in the graph of every enabled rule's
 //     input keys to its output key (rules.CalcCycle), and is the only
 //     enabled rule writing its output key, both read under a transaction
 //     lock so two writes cannot each close half of a loop or both take a
 //     key (checkCalcGraph);
 //   - the output key is one no collection writes (collectedBy).
-func prepareCalcRule(ctx context.Context, q txQuerier, r *CalcRule, check calcChecks, outIDs *[2]any) error {
+func (p *PG) prepareCalcRule(ctx context.Context, q txQuerier, r *CalcRule, check calcChecks, outIDs *[2]any) error {
 	if err := ValidateName("calc_rule", r.Name); err != nil {
 		return fmt.Errorf("%w: %w", ErrCalcRuleInvalid, err)
 	}
@@ -426,6 +431,9 @@ func prepareCalcRule(ctx context.Context, q txQuerier, r *CalcRule, check calcCh
 	if check.compile {
 		if _, err := rules.CompileCalc(r.OwnerKind, typedInputs(*r), r.Reduce, out.valueType); err != nil {
 			return fmt.Errorf("%w: %w", ErrCalcRuleInvalid, err)
+		}
+		if err := p.checkFoldTiers(ctx, q, *r); err != nil {
+			return err
 		}
 	}
 	if r.Enabled {
@@ -575,7 +583,8 @@ func typedInputs(r CalcRule) []rules.TypedInput {
 		if i < len(r.inputTypes) {
 			vt = r.inputTypes[i]
 		}
-		typed[i] = rules.TypedInput{Alias: in.Alias, Key: in.Key, KeyID: in.KeyID, Lane: in.Lane, ValueType: vt, Window: in.Window, Instance: in.Instance}
+		typed[i] = rules.TypedInput{Alias: in.Alias, Key: in.Key, KeyID: in.KeyID, Lane: in.Lane, ValueType: vt, Window: in.Window, Instance: in.Instance,
+			WindowExpr: in.WindowExpr, Zone: in.Zone, Fold: in.Fold}
 	}
 	return typed
 }
@@ -588,13 +597,18 @@ func writeCalcInputs(ctx context.Context, tx pgx.Tx, r CalcRule) error {
 	pos, windows := make([]int, len(r.Inputs)), make([]int, len(r.Inputs))
 	aliases, lanes, ids := make([]string, len(r.Inputs)), make([]string, len(r.Inputs)), make([]string, len(r.Inputs))
 	instances := make([]string, len(r.Inputs))
+	spans, zones, folds := make([]string, len(r.Inputs)), make([]string, len(r.Inputs)), make([]string, len(r.Inputs))
 	for i, in := range r.Inputs {
 		pos[i], aliases[i], lanes[i], ids[i], windows[i], instances[i] = i, in.Alias, string(in.Lane), in.KeyID, in.Window, in.Instance
+		spans[i], zones[i], folds[i] = in.WindowExpr, in.Zone, in.Fold
 	}
-	if _, err := tx.Exec(ctx, `insert into calc_rule_input (rule_id, position, alias, lane, property_type_id, metric_type_id, window_seconds, instance)
-		select $1::uuid, p, a, l, case when l = 'property' then k end, case when l = 'metric' then k end, nullif(w, 0), n
-		from unnest($2::int[], $3::text[], $4::text[], $5::uuid[], $6::int[], $7::text[]) as x(p, a, l, k, w, n)`,
-		r.ID, pos, aliases, lanes, ids, windows, instances); err != nil {
+	if _, err := tx.Exec(ctx, `insert into calc_rule_input (rule_id, position, alias, lane, property_type_id, metric_type_id, window_seconds, instance,
+			"window", window_zone, fold)
+		select $1::uuid, p, a, l, case when l = 'property' then k end, case when l = 'metric' then k end, nullif(w, 0), n,
+			nullif(sp, ''), nullif(z, ''), nullif(f, '')
+		from unnest($2::int[], $3::text[], $4::text[], $5::uuid[], $6::int[], $7::text[], $8::text[], $9::text[], $10::text[])
+			as x(p, a, l, k, w, n, sp, z, f)`,
+		r.ID, pos, aliases, lanes, ids, windows, instances, spans, zones, folds); err != nil {
 		return mapCalcWriteErr(err, r.Name)
 	}
 	return nil
@@ -683,7 +697,7 @@ func (p *PG) CreateCalcRule(ctx context.Context, actorID string, spec CalcRuleSp
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	var out [2]any
-	if err := prepareCalcRule(ctx, tx, &r, calcCheckAll, &out); err != nil {
+	if err := p.prepareCalcRule(ctx, tx, &r, calcCheckAll, &out); err != nil {
 		return nil, err
 	}
 	sel, reduce, err := calcArgs(r)
@@ -797,7 +811,7 @@ func (p *PG) UpdateCalcRule(ctx context.Context, actorID, ref string, patch Calc
 		kept:     old.Selector,
 	}
 	var out [2]any
-	if err := prepareCalcRule(ctx, tx, &r, check, &out); err != nil {
+	if err := p.prepareCalcRule(ctx, tx, &r, check, &out); err != nil {
 		return nil, err
 	}
 	if sameAuthoredCalc(old, r) {

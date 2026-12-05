@@ -58,7 +58,7 @@ func (f *pruneFixture) compact(maxHours int) storage.TrendCompaction {
 
 // TestCompactionClosesTheHoursPastTheHorizon: each hour that ended a horizon
 // ago folds into one trend row per observed series (count, min, max, sum,
-// first, last), a one-sample spike surviving as the hour's max; an hour still
+// first, last, and when the first and last fell), a one-sample spike surviving as the hour's max; an hour still
 // inside the horizon stays open, a calculated series has no trends, and a
 // second pass closes nothing twice.
 func TestCompactionClosesTheHoursPastTheHorizon(t *testing.T) {
@@ -80,6 +80,13 @@ func TestCompactionClosesTheHoursPastTheHorizon(t *testing.T) {
 	}
 	if got := f.trendOf(old); got != "4 10 95 128 10 11" {
 		t.Errorf("the old hour's trend %q, want 4 samples, min 10, max 95 (the spike), sum 128, first 10, last 11", got)
+	}
+	// The row says when its first and last samples fell (#3170).
+	var firstTS, lastTS time.Time
+	if err := f.conn.QueryRow(f.ctx, `select t.first_ts, t.last_ts from metric_trend t join metric_series s on s.id = t.series_id
+		where s.provenance = 'observed' and t.hour = $1`, old).Scan(&firstTS, &lastTS); err != nil ||
+		!firstTS.Equal(old.Add(10*time.Minute)) || !lastTS.Equal(old.Add(40*time.Minute)) {
+		t.Errorf("the old hour's first and last at %v and %v (%v), want %v and %v", firstTS, lastTS, err, old.Add(10*time.Minute), old.Add(40*time.Minute))
 	}
 	if got := f.trendOf(recent); got != "" {
 		t.Errorf("an hour inside the horizon has a trend %q, want none yet", got)
@@ -608,8 +615,8 @@ func TestTheFirstMarkIsSeededAtTheLongestWindow(t *testing.T) {
 }
 
 // TestTrendFootprint reports what a series' hourly trends cost a day, after
-// VACUUM, and holds it under a bound: a day is 24 rows of eight values beside
-// their key.
+// VACUUM, and holds it under a bound: a day is 24 rows of eight values, and
+// when the first and last fell (#3170), beside their key.
 func TestTrendFootprint(t *testing.T) {
 	t.Parallel()
 	f := newTrendRig(t)
@@ -637,7 +644,7 @@ func TestTrendFootprint(t *testing.T) {
 	}
 	perSeriesDay := float64(bytes) / series
 	t.Logf("trend footprint: %.0f bytes per series per day (%d rows, %d bytes, heap and indexes)", perSeriesDay, rows, bytes)
-	if perSeriesDay > 3600 {
-		t.Errorf("trends cost %.0f bytes per series per day, over the 3,600-byte bound (measured 3,482 at PG18)", perSeriesDay)
+	if perSeriesDay > 4000 {
+		t.Errorf("trends cost %.0f bytes per series per day, over the 4,000-byte bound (measured 3,850 at PG18; 3,482 before first_ts and last_ts, #3170)", perSeriesDay)
 	}
 }

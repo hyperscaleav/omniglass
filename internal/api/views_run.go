@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/hyperscaleav/omniglass/internal/logline"
+	"github.com/hyperscaleav/omniglass/internal/rbac"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/tail"
 )
@@ -689,7 +691,7 @@ func registerViewRunRoutes(api huma.API, a *authenticator, gw storage.Gateway, l
 		}
 		// The place is taken last, so a refused open holds none, and freed
 		// when the stream ends, however it ends.
-		user := actorID(ctx)
+		user := watchHolder(ctx)
 		if !watches.acquire(user) {
 			return nil, huma.NewError(http.StatusTooManyRequests, fmt.Sprintf("too many open watches: a user holds at most %d; close one, or bind more on one watch", limits.perUser))
 		}
@@ -948,4 +950,20 @@ func viewWatchSchema(api huma.API) *huma.Schema {
 			msg("gone", viewGoneEvent{}, "gone"),
 		}}},
 	}
+}
+
+// watchHolder is who an open watch counts against: its user, or for a
+// guest-only user (#3226) its session, since every visitor to a public lab is
+// the one guest and a shared cap would let one visitor stop every other
+// console's live updates. The server-wide cap bounds them all.
+func watchHolder(ctx context.Context) string {
+	user := actorID(ctx)
+	pr, ok := userFrom(ctx)
+	if !ok || !rbac.GuestOnly(grantRoles(pr)) {
+		return user
+	}
+	if h, ok := sessionHashFrom(ctx); ok {
+		return user + ":" + hex.EncodeToString(h)
+	}
+	return user
 }

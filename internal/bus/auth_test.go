@@ -111,6 +111,15 @@ func (f fakeStore) CompactMetricTrends(context.Context, int, int) (storage.Trend
 	return storage.TrendCompaction{}, nil
 }
 func (f fakeStore) PruneMetricTrends(context.Context, time.Time, int) (int64, error) { return 0, nil }
+func (f fakeStore) CompactPropertyStateTrends(context.Context, int, int) (storage.TrendCompaction, error) {
+	return storage.TrendCompaction{}, nil
+}
+func (f fakeStore) PrunePropertyStateTrends(context.Context, time.Time, int) (int64, error) {
+	return 0, nil
+}
+func (f fakeStore) PruneCalcFoldHours(context.Context, time.Time, int) (int64, error) {
+	return 0, nil
+}
 func (f fakeStore) AssistantSettings(context.Context) (settings.AssistantSettings, error) {
 	return settings.AssistantSettings{}, nil
 }

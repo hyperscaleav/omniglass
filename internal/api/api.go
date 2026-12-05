@@ -90,6 +90,9 @@ type options struct {
 	// lab marks a server `omniglass lab` started (#1195); /auth/status
 	// reports it so the console shows the lab banner.
 	lab bool
+	// guestRate, guestBurst and guestSessions bound guest sign-in (#3226).
+	guestRate                 float64
+	guestBurst, guestSessions int
 	// labCalendar is what GET /lab/calendar reads (#2770); nil is an empty one.
 	labCalendar LabCalendarSource
 	// reportEvery is the server's own collection report window (#1369),
@@ -125,6 +128,14 @@ type Option func(*options)
 // WithLab marks the handler as a lab's (#1195): /auth/status reports lab, so
 // the console says so on every screen.
 func WithLab(b bool) Option { return func(o *options) { o.lab = b } }
+
+// WithGuestSignInLimits bounds guest sign-in (#3226): each client address
+// may start burst sessions, refilling at rate a second, and the guest holds
+// at most sessions live ones, the oldest ended as a new one starts. Zero
+// keeps a default.
+func WithGuestSignInLimits(rate float64, burst, sessions int) Option {
+	return func(o *options) { o.guestRate, o.guestBurst, o.guestSessions = rate, burst, sessions }
+}
 
 // WithPresentation says how a lab's console renders (#3225): "lab" or
 // "showcase". /auth/status reports it only on a lab; a server that is not a
@@ -286,7 +297,7 @@ func NewHandler(gw storage.Gateway, opts ...Option) http.Handler {
 // (the live server) and OpenAPIJSON (the server-less spec dump), so the routed
 // surface and the generated spec can never drift.
 func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o options) {
-	a := &authenticator{gw: gw, api: api, secureCookies: o.secureCookies, lab: o.lab, presentation: o.presentation, perms: map[string]struct{}{}, sso: o.ssoDialer}
+	a := &authenticator{gw: gw, api: api, secureCookies: o.secureCookies, lab: o.lab, presentation: o.presentation, perms: map[string]struct{}{}, sso: o.ssoDialer, guest: newGuestLimits(o.guestRate, o.guestBurst, o.guestSessions)}
 	if a.sso == nil {
 		a.sso = &ssoDialer{gw: gw, eo: o.egressOpts, cache: sso.NewCache(ssoClientTTL)}
 	}
@@ -314,7 +325,7 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 		Method:      http.MethodGet,
 		Path:        "/auth/status",
 		Summary:     "Whether the system has an owner yet, and whether it is a lab",
-		Description: "Public: reports whether any owner has been bootstrapped, so the login screen can hide the bootstrap hint, and whether this server is a lab (`omniglass lab run`), so the console can say so before anyone signs in.",
+		Description: "Public: reports whether any owner has been bootstrapped, so the login screen can hide the bootstrap hint, whether this server is a lab (`omniglass lab run`), so the console can say so before anyone signs in, and whether guest sign-in is on, so the sign-in page offers Sign in as guest.",
 	}, a.statusHandler)
 
 	huma.Register(api, huma.Operation{
@@ -336,6 +347,17 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 		Description:   "Revokes the session token and clears the cookie. Public.",
 		DefaultStatus: http.StatusNoContent,
 	}, a.logoutHandler)
+
+	huma.Register(api, huma.Operation{
+		OperationID:   "guest-sign-in",
+		Extensions:    plaintext(),
+		Method:        http.MethodPost,
+		Path:          "/auth/guest",
+		Summary:       "Sign in as the guest",
+		Description:   "Starts a session of its own for the platform guest, read-only on every route, with no password, and sets it as the httpOnly session cookie; the answer carries the same session token for a client with no cookie jar (the CLI). Public, and only while guest sign-in is on (the auth setting guest_enabled, off by default): off, or with no platform guest to sign in as, it is a 404. Each call is a new session, so every visitor holds their own. Bounded: each client address starts a few sessions at once and then one a minute (past it a 429 with Retry-After), and the guest holds at most 1000 live sessions, the oldest ended as a new one starts.",
+		DefaultStatus: http.StatusOK,
+		Errors:        []int{http.StatusNotFound, http.StatusTooManyRequests},
+	}, a.guestSignInHandler)
 
 	huma.Register(api, huma.Operation{
 		OperationID: "get-auth-me",
@@ -532,6 +554,7 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 		viewLog = slog.Default()
 	}
 	registerViewRoutes(api, a, gw, viewLog)
+	registerWindowedValueView(api, a, gw, viewLog)
 	registerGlanceViewRoutes(api, a, gw, viewLog)
 	registerSearchRoutes(api, a, gw, viewLog)
 	watch := o.viewWatch

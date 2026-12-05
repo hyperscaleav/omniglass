@@ -170,6 +170,11 @@ One server process owns the bus and the background loops: the Helm chart runs it
 many per site, and the edge rides out a WAN outage on its own spool. Postgres high availability is the
 database's concern (a managed cluster, an operator).
 
+Every component is nevertheless designed for several server replicas against one database and one
+bus: nothing decides an outcome from one process's memory, and per-replica state names its owner and
+epoch. [Where state lives](/developer/architecture/state-placement/) is that rule applied to each kind
+of state.
+
 ## Multi-tenancy: per database, per account, per deployment
 
 Tenant isolation is physical, not a row predicate: a tenant is **one database and one deployment**.
