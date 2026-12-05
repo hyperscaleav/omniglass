@@ -21,13 +21,16 @@ type pgHome struct {
 }
 
 // startPostgres runs a throwaway Postgres 18 on a random port, with the
-// image's default settings, and connects to it by the container's own address
+// image's default settings and fsync on, and connects to it by the container's own address
 // where the host can reach it (no userland port proxy in the path).
 func startPostgres(ctx context.Context) (*pgHome, string, error) {
 	c, err := tcpostgres.Run(ctx, PostgresImage,
 		tcpostgres.WithDatabase("bench"),
 		tcpostgres.WithUsername("bench"),
 		tcpostgres.WithPassword("bench"),
+		// The postgres module turns fsync off by default; a commit's cost is
+		// the point, so run the server as an install does.
+		testcontainers.WithCmd("postgres", "-c", "fsync=on"),
 		testcontainers.WithWaitStrategy(wait.ForLog("database system is ready to accept connections").
 			WithOccurrence(2).WithStartupTimeout(2*time.Minute)),
 	)

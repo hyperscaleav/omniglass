@@ -99,6 +99,9 @@ func TestRunWritesAReport(t *testing.T) {
 	if got.Date != "2026-12-05" || got.Versions.Postgres == "" || got.Versions.NATSServer == "" || got.Host.Cores < 1 {
 		t.Fatalf("report header = %+v %+v %+v, want the date, both versions and the host", got.Date, got.Versions, got.Host)
 	}
+	if got.Versions.PostgresSettings["fsync"] != "on" || got.Versions.PostgresSettings["synchronous_commit"] != "on" {
+		t.Fatalf("postgres settings = %v, want fsync and synchronous_commit on", got.Versions.PostgresSettings)
+	}
 	want := map[string]bool{}
 	for _, k := range []string{
 		"postgres/upsert", "postgres/upsert-batch", "postgres/get",
