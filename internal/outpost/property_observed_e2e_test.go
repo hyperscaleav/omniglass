@@ -46,6 +46,7 @@ func TestAPropertySaysWhenItWasLastObserved(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatal(err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	all := scope.Set{All: true}
 	ownerTok, hash, prefix, err := auth.NewBearerToken()
 	if err != nil {

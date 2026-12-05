@@ -81,6 +81,7 @@ func newHTTPStack(t *testing.T, outpostName string, shape func(*fleetShape), pic
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatal(err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	all := scope.Set{All: true}
 	store := newFleetShape()
 	if shape != nil {

@@ -56,6 +56,7 @@ func TestOutpostHoldsASessionThroughADeviceOutage(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	all := scope.Set{All: true}
 
 	// The device: the simulator's panel, its NVP listener on the port the
@@ -224,6 +225,7 @@ func TestOutpostLandsPushedSamplesThroughARecover(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	all := scope.Set{All: true}
 
 	panelIP := simtest.ClaimLoopback(t)
@@ -496,6 +498,7 @@ func TestOutpostRestartHoldsFiftySessionsAndIsolatesAPanic(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	all := scope.Set{All: true}
 
 	store := newFleetShape()
