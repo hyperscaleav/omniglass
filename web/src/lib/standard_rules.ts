@@ -7,6 +7,7 @@ import type {
   StandardRuleSlotReadingBody,
 } from "../api/api.gen";
 import type { CatalogIdRef } from "./catalog_key";
+import { entityLabel } from "./entities";
 
 // Standard rules (#3200, #3211): a standard's judgments over its slots
 // together. A rule reads the members filling its slots (slot.<name>["<key>"])
@@ -70,7 +71,7 @@ export async function previewStandardRules(ref: CatalogIdRef, system: string, ru
 }
 
 // ruleLabel is a rule as an operator reads it: its label, else its name.
-export const ruleLabel = (r: Pick<StandardRule, "name" | "label">): string => r.label || r.name;
+export const ruleLabel = (r: Pick<StandardRule, "name" | "label">): string => entityLabel(r);
 
 // readsWords lists the keys a rule reads, slot by slot: "display: power,
 // input; source: signal".
