@@ -6,7 +6,11 @@ import Picker, { type PickerOption } from "./ui/Picker";
 import Tooltip from "./ui/Tooltip";
 import { Check, Pencil, Plus, Trash, X } from "./icons";
 import {
+  catalogRuleKey,
+  changedFields,
   createStandardRule,
+  getCatalogRule,
+  setEnabledHere,
   fillOutcome,
   listStandardRules,
   previewStandardRules,
@@ -82,7 +86,6 @@ const seconds = (v: string): number | null => {
 // sentence, before any write.
 export function specOf(d: Draft): StandardRuleSpec | string {
   if (!d.fire.trim()) return "A rule needs fire criteria.";
-  if (!d.severity) return "Choose the severity its alarm is raised at.";
   const fs = seconds(d.fireSustain);
   const cs = seconds(d.clearSustain);
   if (fs === null || cs === null) return "A sustain is a whole number of seconds, 0 or more.";
@@ -118,7 +121,7 @@ function RuleDraftFields(p: { draft: Draft; onDraft: (d: Draft) => void; who: st
       <textarea class="textarea textarea-bordered w-full font-data text-xs" rows={2} placeholder="Clears when (empty: when fire no longer holds)" aria-label={`Clear criteria for ${p.who}`} value={p.draft.clear} onInput={set("clear")} />
       <div class="flex flex-wrap items-center gap-1.5">
         <select class="select select-bordered select-sm w-36" aria-label={`Severity for ${p.who}`} value={p.draft.severity} onChange={set("severity")}>
-          <option value="" disabled>Severity</option>
+          <option value="" selected={!p.draft.severity}>Events only (no alarm)</option>
           <For each={scale().levels}>{(l) => <option value={l.name} selected={l.name === p.draft.severity}>{entityLabel(l)}</option>}</For>
         </select>
         <label class="flex items-center gap-1 text-[11px] text-faint">
@@ -137,16 +140,31 @@ function RuleDraftFields(p: { draft: Draft; onDraft: (d: Draft) => void; who: st
 }
 
 function RuleEditForm(p: { std: { namespace: string; id: string }; rule: StandardRule; onWritten: () => Promise<unknown>; onClose: () => void }): JSX.Element {
-  const [draft, setDraft] = createSignal(draftOf(p.rule));
+  // The edit starts from the rule as the catalog holds it, never the values a
+  // binding overrides here, and sends only what the author changed.
+  const catalog = useQuery(() => ({
+    queryKey: catalogRuleKey(p.rule.rule_namespace, p.rule.name),
+    queryFn: () => getCatalogRule(p.rule),
+    staleTime: 0,
+  }));
+  const [draft, setDraft] = createSignal<Draft | null>(null);
+  createEffect(() => {
+    const c = catalog.data;
+    if (c && draft() === null) setDraft(draftOf(c as unknown as StandardRule));
+  });
   const [err, setErr] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
   async function save() {
-    const spec = specOf(draft());
+    const d = draft();
+    const c = catalog.data;
+    if (!d || !c) return;
+    const spec = specOf(d);
     if (typeof spec === "string") { setErr(spec); return; }
+    const changed = changedFields(spec, c);
     setBusy(true);
     setErr(null);
     try {
-      await updateStandardRule(p.rule, spec);
+      if (Object.keys(changed).length) await updateStandardRule(p.rule, changed);
       await p.onWritten();
       p.onClose();
     } catch (e) {
@@ -157,17 +175,22 @@ function RuleEditForm(p: { std: { namespace: string; id: string }; rule: Standar
   }
   return (
     <div class="flex flex-col gap-1.5">
-      <RuleDraftFields
-        draft={draft()}
-        onDraft={setDraft}
-        who={p.rule.name}
-        actions={
-          <>
-            <Button square size="xs" intent="action" icon={Check} label={`Save ${p.rule.name}`} title="Save" disabled={busy()} onClick={() => void save()} />
-            <Button square size="xs" icon={X} label="Cancel rule edit" title="Cancel" onClick={p.onClose} />
-          </>
-        }
-      />
+      <Show when={catalog.error}><ErrorLine message={describeError(catalog.error)} /></Show>
+      <Show when={draft()}>
+        {(d) => (
+          <RuleDraftFields
+            draft={d()}
+            onDraft={setDraft}
+            who={p.rule.name}
+            actions={
+              <>
+                <Button square size="xs" intent="action" icon={Check} label={`Save ${p.rule.name}`} title="Save" disabled={busy()} onClick={() => void save()} />
+                <Button square size="xs" icon={X} label="Cancel rule edit" title="Cancel" onClick={p.onClose} />
+              </>
+            }
+          />
+        )}
+      </Show>
       <ErrorLine message={err()} />
     </div>
   );
@@ -356,7 +379,7 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
                     {r.enabled ? "enabled" : "disabled"}
                   </Tooltip>
                   <Show when={canAuthor()}>
-                    <Button size="xs" intent="quiet" label={`${r.enabled ? "Disable" : "Enable"} ${r.name}`} title={r.enabled ? "Disable: its open alarms clear" : "Enable"} disabled={busy()} onClick={() => void act(() => updateStandardRule(r, { enabled: !r.enabled }))}>
+                    <Button size="xs" intent="quiet" label={`${r.enabled ? "Disable" : "Enable"} ${r.name}`} title={r.enabled ? "Disable on this standard: its open alarms here clear" : "Enable on this standard"} disabled={busy()} onClick={() => void act(() => setEnabledHere(std(), r, !r.enabled))}>
                       {r.enabled ? "Disable" : "Enable"}
                     </Button>
                     <Show when={editing() !== r.name}>

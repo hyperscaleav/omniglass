@@ -44,6 +44,13 @@ function stub(preview: Record<string, unknown> = {}) {
     const json = (v: unknown) => new Response(JSON.stringify(v), { status: 200, headers: { "Content-Type": "application/json" } });
     if (path.endsWith(":preview")) return json(preview[path.split("/").at(-1)!.replace(":preview", "")] ?? { fills: [] });
     if (req.method === "DELETE") return new Response(null, { status: 204 });
+    // The catalog rule as the catalog holds it: the standard's binding raises
+    // no-picture's severity to high here, the rule itself is at warning.
+    const one = path.match(/\/system-event-rules\/local\/([^/:]+)$/);
+    if (req.method === "GET" && one) {
+      const r = rules.find((x) => x.name === one[1])!;
+      return json({ ...r, name: r.name, namespace: "local", severity: r.name === "no-picture" ? "warning" : r.severity, slots: [], reads: r.reads });
+    }
     if (req.method === "GET") return json({ system_event_rules: rules });
     return json({ name: "no-sound", namespace: "local" });
   });
@@ -138,11 +145,12 @@ describe("a standard's rules (#3211)", () => {
     fireEvent.input(await screen.findByLabelText("Fire criteria for the new rule"), { target: { value: 'slot.speaker["muted"] == "true"' } });
     fireEvent.change(screen.getByLabelText("Severity for the new rule"), { target: { value: "warning" } });
     fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
-    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path.endsWith("/system-event-rules/local/no-sound/bindings"))).toBe(true));
-    expect(calls.find((c) => c.method === "POST" && c.path.endsWith("/system-event-rules"))!.body).toMatchObject({
-      name: "no-sound", fire_criteria: 'slot.speaker["muted"] == "true"', severity: "warning", fire_event_type: "rule-fired",
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path.endsWith("/system-event-rules"))).toBe(true));
+    // One write: the rule and its binding to the standard together.
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
+    expect(calls.find((c) => c.method === "POST")!.body).toMatchObject({
+      name: "no-sound", standard: "meeting-room", fire_criteria: 'slot.speaker["muted"] == "true"', severity: "warning", fire_event_type: "rule-fired",
     });
-    expect(calls.find((c) => c.path.endsWith("/bindings"))!.body).toEqual({ standard: "meeting-room" });
   });
 
   it("refuses to add a rule with no fire criteria, before any write", async () => {
@@ -154,25 +162,49 @@ describe("a standard's rules (#3211)", () => {
     expect(calls.some((c) => c.method === "POST")).toBe(false);
   });
 
-  it("edits the catalog rule's criteria in place", async () => {
+  it("edits the catalog rule, sending only the fields changed from the rule as the catalog holds it", async () => {
     stub();
     mount({ editing: true });
     fireEvent.click(within(row("no-picture")).getByRole("button", { name: "Edit no-picture" }));
-    const fire = await screen.findByLabelText("Fire criteria for no-picture");
-    fireEvent.input(fire, { target: { value: 'slot.display["power"] == "on"' } });
+    const label = await screen.findByLabelText("Label for no-picture");
+    // The form starts from the catalog rule, not the standard's override.
+    expect((screen.getByLabelText("Severity for no-picture") as HTMLSelectElement).value).toBe("warning");
+    fireEvent.input(label, { target: { value: "No picture" } });
     fireEvent.click(screen.getByRole("button", { name: "Save no-picture" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
     const patch = calls.find((c) => c.method === "PATCH")!;
     expect(patch.path).toBe("/api/v1/system-event-rules/local/no-picture");
-    expect(patch.body).toMatchObject({ fire_criteria: 'slot.display["power"] == "on"' });
+    expect(patch.body).toEqual({ label: "No picture" });
   });
 
-  it("enables a disabled rule and disables an enabled one", async () => {
+  it("saves a rule with no severity, one that writes its events alone", async () => {
+    stub();
+    mount({ editing: true });
+    fireEvent.input(screen.getByLabelText("New rule name"), { target: { value: "quiet" } });
+    fireEvent.input(await screen.findByLabelText("Fire criteria for the new rule"), { target: { value: 'slot.speaker["muted"] == "true"' } });
+    fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
+    expect(calls.find((c) => c.method === "POST")!.body).toMatchObject({ name: "quiet", severity: "" });
+  });
+
+  it("switches a rule on and off on this standard alone, through its binding's override", async () => {
     stub();
     mount({ editing: true });
     fireEvent.click(within(row("routing-mismatch")).getByRole("button", { name: "Enable routing-mismatch" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
-    expect(calls.find((c) => c.method === "PATCH")).toMatchObject({ path: "/api/v1/system-event-rules/local/routing-mismatch", body: { enabled: true } });
+    expect(calls.find((c) => c.method === "PATCH")).toMatchObject({
+      path: "/api/v1/system-event-rules/local/routing-mismatch/bindings/standard:meeting-room", body: { enabled: null },
+    });
+  });
+
+  it("switches an enabled rule off on this standard alone", async () => {
+    stub();
+    mount({ editing: true });
+    fireEvent.click(within(row("no-picture")).getByRole("button", { name: "Disable no-picture" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
+    expect(calls.find((c) => c.method === "PATCH")).toMatchObject({
+      path: "/api/v1/system-event-rules/local/no-picture/bindings/standard:meeting-room", body: { enabled: false },
+    });
   });
 
   it("removes a rule from the standard once confirmed, unbinding it", async () => {

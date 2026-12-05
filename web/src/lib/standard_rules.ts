@@ -1,6 +1,7 @@
 import { api } from "../api/client";
 import type {
   EffectiveSystemEventRuleBody,
+  SystemEventRuleBody,
   PreviewSystemEventRuleOutputBody,
   SystemEventRuleFillBody,
   SystemEventRuleSlotReadingBody,
@@ -15,8 +16,9 @@ import { entityLabel } from "./entities";
 // severity, opens the system's alarm, naming the slots and members it
 // evaluated. The standard's list is its effective rules (each as its standard
 // binding makes it); adding a rule writes it into the catalog and binds it to
-// the standard; editing one edits the catalog rule; removing one unbinds it
-// from the standard. The preview evaluates them against one system as it
+// the standard in one write; editing one edits the catalog rule (only the
+// fields changed, from the rule as the catalog holds it); switching one on or
+// off overrides it on this standard alone; removing one unbinds it here. The preview evaluates them against one system as it
 // reads now, writing nothing.
 
 export type StandardRule = EffectiveSystemEventRuleBody & { name: string };
@@ -58,15 +60,37 @@ export type StandardRuleSpec = {
 };
 
 // createStandardRule writes a rule into the catalog, with the generic event
-// pair, and binds it to the standard.
+// pair, bound to the standard in the same write: a bind the standard refuses
+// leaves no rule behind.
 export async function createStandardRule(ref: CatalogIdRef, name: string, spec: StandardRuleSpec): Promise<void> {
-  const made = await api.POST("/system-event-rules", {
-    body: { name, fire_event_type: "rule-fired", clear_event_type: "rule-cleared", ...spec } as { name: string },
+  const { error } = await api.POST("/system-event-rules", {
+    body: { name, standard: ref.id, fire_event_type: "rule-fired", clear_event_type: "rule-cleared", ...spec } as { name: string },
   });
-  if (made.error) throw made.error;
-  const namespace = made.data?.namespace ?? "local";
-  const bound = await api.POST("/system-event-rules/{namespace}/{name}/bindings", { params: { path: { namespace, name } }, body: { standard: ref.id } });
-  if (bound.error) throw bound.error;
+  if (error) throw error;
+}
+
+export type CatalogRule = SystemEventRuleBody;
+export const catalogRuleKey = (namespace: string, name: string) => ["system-event-rule", namespace, name] as const;
+
+// getCatalogRule reads a rule as the catalog holds it, before any binding's
+// override: what an edit of the rule starts from.
+export async function getCatalogRule(rule: Pick<StandardRule, "name" | "rule_namespace">): Promise<CatalogRule> {
+  const { data, error } = await api.GET("/system-event-rules/{namespace}/{name}", { params: { path: { namespace: rule.rule_namespace, name: rule.name } } });
+  if (error) throw error;
+  return data as CatalogRule;
+}
+
+// changedFields is the part of spec that differs from the catalog rule as it
+// stands: an edit sends only what the author changed.
+export function changedFields(spec: StandardRuleSpec, from: CatalogRule): StandardRuleSpec {
+  const out: Record<string, unknown> = {};
+  const was: Record<string, unknown> = {
+    label: from.label ?? "", description: from.description ?? "", fire_criteria: from.fire_criteria, clear_criteria: from.clear_criteria ?? "",
+    fire_sustain_seconds: from.fire_sustain_seconds, clear_sustain_seconds: from.clear_sustain_seconds, severity: from.severity ?? "",
+    message: from.message ?? "", enabled: from.enabled,
+  };
+  for (const [k, v] of Object.entries(spec)) if (v !== undefined && v !== was[k]) out[k] = v;
+  return out as StandardRuleSpec;
 }
 
 // updateStandardRule edits the catalog rule: every standard and system it is
@@ -75,6 +99,17 @@ export async function updateStandardRule(rule: Pick<StandardRule, "name" | "rule
   const { error } = await api.PATCH("/system-event-rules/{namespace}/{name}", {
     params: { path: { namespace: rule.rule_namespace, name: rule.name } },
     body: spec as Record<string, never>,
+  });
+  if (error) throw error;
+}
+
+// setEnabledHere switches a rule on or off on this standard alone, through
+// the standard binding's enabled override: off overrides it, on lifts the
+// override (the rule's own switch then decides).
+export async function setEnabledHere(ref: CatalogIdRef, rule: Pick<StandardRule, "name" | "rule_namespace">, enabled: boolean): Promise<void> {
+  const { error } = await api.PATCH("/system-event-rules/{namespace}/{name}/bindings/{binding}", {
+    params: { path: { namespace: rule.rule_namespace, name: rule.name, binding: `standard:${ref.id}` } },
+    body: { enabled: enabled ? null : false },
   });
   if (error) throw error;
 }
