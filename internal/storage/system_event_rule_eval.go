@@ -240,7 +240,7 @@ func (p *PG) clearReplacedTx(ctx context.Context, tx pgx.Tx, actorID, systemID, 
 	if err := lockAdvisory(ctx, tx, standardRulesSystemLockKey(systemID)); err != nil {
 		return err
 	}
-	if _, err := lockSystemRulesShared(ctx, tx, systemID); err != nil {
+	if _, err := p.lockSystemRulesShared(ctx, tx, systemID); err != nil {
 		return err
 	}
 	// What a rule holds on a fill naming the leaving member ends as
@@ -392,18 +392,31 @@ func standardRulesSystemLockKey(systemID string) string { return "standard-rules
 // rules out. It was a standard's lock while a rule belonged to one standard.
 func systemRuleLockKey(ruleID string) string { return "system-event-rule:" + ruleID }
 
+// maxHeld is the highest rule id held, "" for none.
+func maxHeld(held map[string]bool) string {
+	top := ""
+	for id := range held {
+		if id > top {
+			top = id
+		}
+	}
+	return top
+}
+
 // lockSystemRulesShared takes, shared, the evaluating lock of every rule that
 // can act on a system: each rule a binding reaching it binds (its own, its
 // standard's), and each rule holding a firing or an open alarm on it (a rule
 // whose binding no longer reaches it). It takes them in id order, then reads
 // the set again and takes any rule a binding committed meanwhile added,
 // until a read finds none new, and returns the rules it holds: a caller acts
-// on those alone. A writer that clears a system's rule alarms takes it right
+// on those alone. A newcomer whose id sorts below a rule already held is
+// only tried, never waited on, and left unlocked when another holds it. A writer that clears a system's rule alarms takes it right
 // after the system's lock, so it serializes with a rule or binding write
 // (which holds one rule's lock exclusive before any alarm row) instead of
 // taking alarm rows and the health lock in the write's opposite order.
-func lockSystemRulesShared(ctx context.Context, tx pgx.Tx, systemID string) (map[string]bool, error) {
-	held := map[string]bool{}
+func (p *PG) lockSystemRulesShared(ctx context.Context, tx pgx.Tx, systemID string) (map[string]bool, error) {
+	held, passed := map[string]bool{}, map[string]bool{}
+	round := 0
 	for {
 		rows, err := tx.Query(ctx, `select b.rule_id::text from system_event_rule_binding b join system s on s.id = $1::uuid
 				where b.system_id = s.id or b.standard_id = s.standard_id
@@ -421,10 +434,26 @@ func lockSystemRulesShared(ctx context.Context, tx pgx.Tx, systemID string) (map
 		}
 		fresh := 0
 		for _, id := range ids {
-			if held[id] {
+			if held[id] || passed[id] {
 				continue
 			}
-			if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock_shared(hashtextextended($1, 0))`, systemRuleLockKey(id)); err != nil {
+			// The first round takes every lock in id order, blocking. A
+			// newcomer later sorts after the rules taken so far only by
+			// chance: one above every held id is taken blocking, still in id
+			// order; one below is only tried, since a writer holding several
+			// rules exclusive in id order may hold it and wait on a higher one
+			// this evaluation holds. A rule not taken is left unlocked, and
+			// the caller acts on none of it.
+			if round > 0 && id < maxHeld(held) {
+				var got bool
+				if err := tx.QueryRow(ctx, `select pg_try_advisory_xact_lock_shared(hashtextextended($1, 0))`, systemRuleLockKey(id)).Scan(&got); err != nil {
+					return nil, fmt.Errorf("storage: try the evaluating lock of rule %s: %w", id, err)
+				}
+				if !got {
+					passed[id] = true
+					continue
+				}
+			} else if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock_shared(hashtextextended($1, 0))`, systemRuleLockKey(id)); err != nil {
 				return nil, fmt.Errorf("storage: share the evaluating lock of rule %s: %w", id, err)
 			}
 			held[id] = true
@@ -432,6 +461,10 @@ func lockSystemRulesShared(ctx context.Context, tx pgx.Tx, systemID string) (map
 		}
 		if fresh == 0 {
 			return held, nil
+		}
+		round++
+		if p.ruleLockRoundHook != nil {
+			p.ruleLockRoundHook(systemID, round)
 		}
 	}
 }
@@ -475,7 +508,11 @@ func standardRuleDedup(ruleID, identity string) string {
 //     then read the set again and take any rule a binding added meanwhile,
 //     until none is new; they act on the rules they hold alone, so a binding
 //     landing mid-evaluation is evaluated on the next tick (the system is
-//     kept due), never under no lock. A rule edit or delete, or a binding
+//     kept due), never under no lock. A newcomer above every rule held is
+//     taken blocking, still in id order; one below is only tried
+//     (pg_try_advisory_xact_lock_shared) and left unlocked, the system kept
+//     due, when a writer holds it, since that writer may hold it exclusive
+//     and wait on a higher rule the evaluation holds. A rule edit or delete, or a binding
 //     write, takes its one rule's exclusive; a standard created from a
 //     template takes its rules' exclusive in id order, before binding any.
 //  4. Rule rows FOR UPDATE, then alarm rows and the health locks a raise or
@@ -492,7 +529,7 @@ func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.
 	if err := lockAdvisory(ctx, tx, standardRulesSystemLockKey(systemID)); err != nil {
 		return err
 	}
-	locked, err := lockSystemRulesShared(ctx, tx, systemID)
+	locked, err := p.lockSystemRulesShared(ctx, tx, systemID)
 	if err != nil {
 		return err
 	}

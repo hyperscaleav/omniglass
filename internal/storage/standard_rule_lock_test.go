@@ -1,6 +1,7 @@
 package storage_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -296,5 +297,115 @@ func TestABindingLandingMidEvaluationThenAnEditNeverDeadlocks(t *testing.T) {
 		if a == "z-late high" {
 			t.Fatalf("open = %v: z-late's alarm stands at the severity its edit replaced", f.openOn(t, "room-101"))
 		}
+	}
+}
+
+// A rule an evaluation meets as a newcomer, its id below one the evaluation
+// already holds, is never waited on (#3253 review): a writer holding several
+// rules exclusive in id order (a standard created from a template) may hold
+// the lower and wait on the higher, so a blocking take would close the cycle.
+// The evaluation tries it, leaves it unlocked when it is held, evaluates
+// what it holds, and keeps the system due; a later sweep evaluates both.
+func TestANewcomerBelowAHeldRuleIsNeverWaitedOn(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	dark, light := `slot.projection["signal-state"] == "absent"`, `slot.projection["signal-state"] == "present"`
+	// Created in turn, so low's uuidv7 sorts below high's.
+	f.catalogRule(t, storage.SystemEventRuleSpec{Name: "low", FireCriteria: sp(dark), ClearCriteria: sp(light), Severity: sp("high")})
+	f.catalogRule(t, storage.SystemEventRuleSpec{Name: "high", FireCriteria: sp(dark), ClearCriteria: sp(light), Severity: sp("high")})
+	low, err := f.gw.GetSystemEventRule(f.ctx, "low")
+	if err != nil {
+		t.Fatal(err)
+	}
+	high, err := f.gw.GetSystemEventRule(f.ctx, "high")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if low.ID >= high.ID {
+		t.Fatalf("low %s does not sort below high %s", low.ID, high.ID)
+	}
+	f.bind(t, "high", storage.SystemEventRuleBindingSpec{Standard: "classroom-std"})
+	f.report(t, f.projectorN, "signal-state", "absent")
+	f.sweep(t) // high fires; the system's marks are spent
+
+	writer, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close(f.ctx)
+	wtx, err := writer.Begin(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = wtx.Rollback(f.ctx) }()
+	probe, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer probe.Close(f.ctx)
+	writerDone := make(chan error, 1)
+	f.gw.ExportSetRuleLockRoundHook(func(_ string, round int) {
+		if round != 1 {
+			return
+		}
+		// Low lands bound after the evaluation took high, then a writer
+		// takes low exclusive and waits on high: the template's shape.
+		if _, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "low", storage.SystemEventRuleBindingSpec{Standard: "classroom-std"}, f.all, f.all, f.all); err != nil {
+			t.Error(err)
+			return
+		}
+		if _, err := wtx.Exec(f.ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, storage.ExportSystemRuleLockKey(low.ID)); err != nil {
+			t.Error(err)
+			return
+		}
+		go func() {
+			_, err := wtx.Exec(f.ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, storage.ExportSystemRuleLockKey(high.ID))
+			writerDone <- err
+		}()
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			var n int
+			if err := probe.QueryRow(f.ctx, `select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`).Scan(&n); err != nil {
+				t.Error(err)
+				return
+			}
+			if n >= 1 {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Error("the writer never waited on high")
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	})
+	evaluated := make(chan error, 1)
+	go func() { evaluated <- f.gw.ExportEvaluateSystemRules(f.ctx, f.sysID, time.Now()) }()
+	select {
+	case err := <-evaluated:
+		if err != nil {
+			t.Fatalf("the evaluation failed: %v", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the evaluation never finished")
+	}
+	select {
+	case err := <-writerDone:
+		if err != nil {
+			t.Fatalf("the writer failed: %v", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the writer never took high")
+	}
+	if err := wtx.Rollback(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.gw.ExportSetRuleLockRoundHook(nil)
+	if due := f.rows(t, `select system_id::text from system_event_rule_due where system_id = $1::uuid`, f.sysID); len(due) != 1 {
+		t.Fatal("the system is not due after an evaluation that left low unlocked")
+	}
+	f.sweep(t)
+	if got := strings.Join(f.openOn(t, "room-101"), ","); got != "high high,low high" {
+		t.Fatalf("open = %s, want both rules' alarms once a sweep evaluated low", got)
 	}
 }

@@ -59,3 +59,11 @@ func (p *PG) ExportSystemIDByName(ctx context.Context, name string, id *string) 
 func (p *PG) ExportEvaluateSystemRules(ctx context.Context, systemID string, now time.Time) error {
 	return p.evaluateSystemRules(ctx, systemID, now)
 }
+
+// ExportSetRuleLockRoundHook runs h between the rounds in which an evaluation
+// takes its rules' locks.
+func (p *PG) ExportSetRuleLockRoundHook(h func(systemID string, round int)) { p.ruleLockRoundHook = h }
+
+// ExportSystemRuleLockKey is the string a system event rule's evaluating lock
+// hashes.
+func ExportSystemRuleLockKey(ruleID string) string { return systemRuleLockKey(ruleID) }

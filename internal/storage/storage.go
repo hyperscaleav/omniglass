@@ -1557,6 +1557,10 @@ type PG struct {
 	// evaluationHook is a test seam on a system's standard-rule evaluation
 	// (system_alarms_export_test.go): an error fails that evaluation.
 	evaluationHook func(systemID string) error
+	// ruleLockRoundHook is a test seam between the rounds in which an
+	// evaluation takes its rules' locks (lockSystemRulesShared): round counts
+	// from 1.
+	ruleLockRoundHook func(systemID string, round int)
 }
 
 // Option configures a PG at construction. The secret provider is optional so
