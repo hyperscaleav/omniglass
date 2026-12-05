@@ -674,10 +674,10 @@ components:
           format: date-time
           type: string
         component:
-          description: The root alarm's component, by name
+          description: "The root alarm's component, by name; empty when the root is a system's own alarm (a standard rule's that explains this one, #3209)"
           type: string
         component_id:
-          description: That component's uuid
+          description: That component's uuid; empty for a system's own alarm
           type: string
         id:
           description: The root alarm's id
@@ -14288,6 +14288,13 @@ components:
           type: string
         enabled:
           type: boolean
+        explains:
+          description: "The rules of this standard whose alarms this rule's alarm explains on a slot and member both name: a routing mismatch explains the no-picture it causes, so the no-picture alarm is its consequence, its notifications suppressed while it is one"
+          items:
+            type: string
+          type:
+            - array
+            - "null"
         fire_criteria:
           description: "When the rule fires: an expression over the standard's slots, reading slot.<name>[\"<key>\"] (a member's current value, by the property's exact name), slot.<name>[\"<key>\"][<instance>] (one instance of it), and slot.<name>.expected_input, .route_instance and .member"
           type: string
@@ -14327,6 +14334,7 @@ components:
         - clear_sustain_seconds
         - severity
         - enabled
+        - explains
         - reads
         - created_at
         - updated_at

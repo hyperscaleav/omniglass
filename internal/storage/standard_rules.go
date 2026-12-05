@@ -36,6 +36,9 @@ type StandardRule struct {
 	Severity      string
 	Message       string
 	Enabled       bool
+	// Explains names the rules of the same standard whose alarms this one's
+	// alarm explains on a slot both name (#3209).
+	Explains []string
 	// Reads are the keys the rule reads on each slot, derived from its
 	// criteria at save: the dispatch index's rows (#3207).
 	Reads []rules.SlotRead
@@ -61,6 +64,9 @@ type StandardRuleSpec struct {
 	Severity      *string
 	Message       *string
 	Enabled       *bool
+	// Explains names the rules of the same standard whose alarms this
+	// rule's alarm explains on a slot both name (#3209); nil leaves it.
+	Explains []string
 }
 
 // Standard rule sentinels.
@@ -79,14 +85,14 @@ var (
 const standardRuleCols = `r.id::text, r.standard_id::text, s.name, r.name, coalesce(r.label, ''), r.description, r.fire_criteria,
 	coalesce(r.clear_criteria, ''), r.fire_sustain_seconds, r.clear_sustain_seconds, r.severity, r.message, r.enabled,
 	coalesce((select array_agg(x.slot_name || '/' || x.key order by x.slot_name, x.key) from standard_rule_read x where x.rule_id = r.id), '{}'),
-	r.created_at, r.updated_at`
+	r.created_at, r.updated_at, r.explains`
 
 func scanStandardRule(row pgx.Row) (*StandardRule, error) {
 	var r StandardRule
 	var fire, clear int
 	var reads []string
 	if err := row.Scan(&r.ID, &r.StandardID, &r.Standard, &r.Name, &r.Label, &r.Description, &r.FireCriteria,
-		&r.ClearCriteria, &fire, &clear, &r.Severity, &r.Message, &r.Enabled, &reads, &r.CreatedAt, &r.UpdatedAt); err != nil {
+		&r.ClearCriteria, &fire, &clear, &r.Severity, &r.Message, &r.Enabled, &reads, &r.CreatedAt, &r.UpdatedAt, &r.Explains); err != nil {
 		return nil, err
 	}
 	r.FireSustain, r.ClearSustain = time.Duration(fire)*time.Second, time.Duration(clear)*time.Second
@@ -393,6 +399,9 @@ func applyStandardRuleSpec(r *StandardRule, spec StandardRuleSpec) {
 	if spec.Enabled != nil {
 		r.Enabled = *spec.Enabled
 	}
+	if spec.Explains != nil {
+		r.Explains = append([]string{}, spec.Explains...)
+	}
 }
 
 // writeStandardRuleTx compiles the rule against its standard and writes its
@@ -408,6 +417,20 @@ func (p *PG) writeStandardRuleTx(ctx context.Context, tx pgx.Tx, r *StandardRule
 			return "", err
 		}
 	}
+	if r.Explains == nil {
+		r.Explains = []string{}
+	}
+	if len(r.Explains) > 0 {
+		var missing []string
+		if err := tx.QueryRow(ctx, `select coalesce(array_agg(e), '{}') from unnest($2::text[]) e
+			where e = $3 or not exists (select 1 from standard_rule x where x.standard_id = $1::uuid and x.name = e)`,
+			r.StandardID, r.Explains, r.Name).Scan(&missing); err != nil {
+			return "", fmt.Errorf("storage: check explained rules: %w", err)
+		}
+		if len(missing) > 0 {
+			return "", fmt.Errorf("%w: explains names %s, which is not another rule of this standard", ErrStandardRuleInvalid, strings.Join(missing, ", "))
+		}
+	}
 	var known bool
 	if err := tx.QueryRow(ctx, `select exists (select 1 from severity_level where name = $1)`, r.Severity).Scan(&known); err != nil {
 		return "", fmt.Errorf("storage: check severity: %w", err)
@@ -419,17 +442,17 @@ func (p *PG) writeStandardRuleTx(ctx context.Context, tx pgx.Tx, r *StandardRule
 	var err error
 	if create {
 		err = tx.QueryRow(ctx, `insert into standard_rule (standard_id, name, label, description, fire_criteria, clear_criteria,
-				fire_sustain_seconds, clear_sustain_seconds, severity, message, enabled)
-			values ($1::uuid, $2, $3, $4, $5, nullif($6, ''), $7, $8, $9, $10, $11) returning id::text`,
+				fire_sustain_seconds, clear_sustain_seconds, severity, message, enabled, explains)
+			values ($1::uuid, $2, $3, $4, $5, nullif($6, ''), $7, $8, $9, $10, $11, $12) returning id::text`,
 			r.StandardID, r.Name, labelOrNull(r.Label), r.Description, r.FireCriteria, r.ClearCriteria,
-			int(r.FireSustain/time.Second), int(r.ClearSustain/time.Second), r.Severity, r.Message, r.Enabled).Scan(&id)
+			int(r.FireSustain/time.Second), int(r.ClearSustain/time.Second), r.Severity, r.Message, r.Enabled, r.Explains).Scan(&id)
 	} else {
 		id = r.ID
 		_, err = tx.Exec(ctx, `update standard_rule set name = $2, label = $3, description = $4, fire_criteria = $5,
 				clear_criteria = nullif($6, ''), fire_sustain_seconds = $7, clear_sustain_seconds = $8, severity = $9,
-				message = $10, enabled = $11, updated_at = now()
+				message = $10, enabled = $11, explains = $12, updated_at = now()
 			where id = $1::uuid`, r.ID, r.Name, labelOrNull(r.Label), r.Description, r.FireCriteria, r.ClearCriteria,
-			int(r.FireSustain/time.Second), int(r.ClearSustain/time.Second), r.Severity, r.Message, r.Enabled)
+			int(r.FireSustain/time.Second), int(r.ClearSustain/time.Second), r.Severity, r.Message, r.Enabled, r.Explains)
 	}
 	if isUniqueViolation(err) {
 		return "", ErrStandardRuleExists

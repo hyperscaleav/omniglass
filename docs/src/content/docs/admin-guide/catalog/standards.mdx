@@ -249,6 +249,15 @@ clear: slot["control-system"]["selected-source"][slot.projection.route_instance]
   its own clear on the fault's reading, so the alarm holds when the room empties or the projector powers
   off, and is still open at the next meeting if the picture is still missing.
 
+**One root, not two alarms.** A rule may declare the rules it **explains** (`explains`): a routing
+mismatch explains the no-picture it causes. When both fire on a slot and member they share, the
+routing alarm is the **root** and the no-picture alarm its **consequence**, grouped under it, its
+notifications written suppressed, and the room's health cause reads impacted, the same root model a
+parent's outage gives its dependents
+([alarms and actions](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)).
+Fix the route and the picture still missing, and the no-picture alarm becomes a root of its own,
+announced as raised. Correlation is by declaration only, never inferred from timing.
+
 **Preview before you save.** `omniglass standard rule preview <standard> --system <room>` (or the
 standard's Rules panel) judges the saved rules, or a draft, against one conforming system as it reads
 now, writing nothing: what each slot's member reports and whether the rule would fire, clear or hold. A

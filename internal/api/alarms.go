@@ -100,8 +100,8 @@ func toAlarmSlotBodies(slots []storage.AlarmSlot) []alarmSlotBody {
 // outage explains it.
 type alarmRootBody struct {
 	ID          string     `json:"id" doc:"The root alarm's id"`
-	Component   string     `json:"component" doc:"The root alarm's component, by name"`
-	ComponentID string     `json:"component_id" doc:"That component's uuid"`
+	Component   string     `json:"component" doc:"The root alarm's component, by name; empty when the root is a system's own alarm (a standard rule's that explains this one, #3209)"`
+	ComponentID string     `json:"component_id" doc:"That component's uuid; empty for a system's own alarm"`
 	Message     string     `json:"message" doc:"The root alarm's message"`
 	RaisedAt    *time.Time `json:"raised_at,omitempty" doc:"When the root alarm was raised: the outage's start"`
 	ClearedAt   *time.Time `json:"cleared_at,omitempty" doc:"When the root alarm cleared; absent while it is open"`
@@ -152,7 +152,9 @@ func ownerKindOr(k string) string {
 }
 
 func rootBodyOf(a *storage.Alarm) *alarmRootBody {
-	if a.RootAlarmID == "" || a.RootComponentID == "" {
+	// A system's alarm's root is its own system's (#3209): read with it, no
+	// component to name.
+	if a.RootAlarmID == "" || (a.RootComponentID == "" && a.OwnerKind != "system") {
 		return nil
 	}
 	return &alarmRootBody{ID: a.RootAlarmID, Component: a.RootComponentName, ComponentID: a.RootComponentID,
@@ -175,7 +177,7 @@ func (a *authenticator) scrubRoots(ctx context.Context, gw storage.Gateway, bodi
 func (a *authenticator) scrubRootRefs(ctx context.Context, gw storage.Gateway, roots []**alarmRootBody) error {
 	refs := make([]relatedRef, 0, len(roots))
 	for _, r := range roots {
-		if *r != nil {
+		if *r != nil && (*r).ComponentID != "" {
 			refs = append(refs, relatedRef{"component", &(*r).ComponentID})
 		}
 	}
@@ -187,7 +189,7 @@ func (a *authenticator) scrubRootRefs(ctx context.Context, gw storage.Gateway, r
 		return err
 	}
 	for _, r := range roots {
-		if *r != nil && !rel.admits("component", &(*r).ComponentID) {
+		if *r != nil && (*r).ComponentID != "" && !rel.admits("component", &(*r).ComponentID) {
 			*r = nil
 		}
 	}

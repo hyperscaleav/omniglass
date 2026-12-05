@@ -37,6 +37,7 @@ type standardRuleBody struct {
 	Severity      string                 `json:"severity" doc:"The severity level the system's alarm is raised at, by name; its health effect moves the system"`
 	Message       string                 `json:"message,omitempty" doc:"The alarm's message; the rule's label or name when empty"`
 	Enabled       bool                   `json:"enabled"`
+	Explains      []string               `json:"explains" doc:"The rules of this standard whose alarms this rule's alarm explains on a slot and member both name: a routing mismatch explains the no-picture it causes, so the no-picture alarm is its consequence, its notifications suppressed while it is one"`
 	Reads         []standardRuleReadBody `json:"reads" doc:"The keys the rule reads on each slot, derived from its criteria: a member's sample of one of them judges the rule on its system"`
 	CompileError  string                 `json:"compile_error,omitempty" doc:"Why the rule no longer compiles against its standard as it stands (a slot withdrawn, a key retired); absent when it does. While present the rule judges nothing, and it can still be disabled or deleted"`
 	CreatedAt     time.Time              `json:"created_at"`
@@ -50,20 +51,28 @@ func toStandardRuleBody(r *storage.StandardRule) standardRuleBody {
 	}
 	return standardRuleBody{Name: r.Name, Standard: r.Standard, Label: r.Label, Description: r.Description,
 		FireCriteria: r.FireCriteria, ClearCriteria: r.ClearCriteria, FireSustain: int(r.FireSustain / time.Second),
-		ClearSustain: int(r.ClearSustain / time.Second), Severity: r.Severity, Message: r.Message, Enabled: r.Enabled,
+		ClearSustain: int(r.ClearSustain / time.Second), Severity: r.Severity, Message: r.Message, Enabled: r.Enabled, Explains: explainsOr(r.Explains),
 		Reads: reads, CompileError: r.CompileError, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
 }
 
 type standardRuleSpecBody struct {
-	Label         *string `json:"label,omitempty" doc:"The rule's label"`
-	Description   *string `json:"description,omitempty" doc:"What the rule says about a room, in a sentence"`
-	FireCriteria  *string `json:"fire_criteria,omitempty" doc:"When the rule fires (required on create): an expression over the standard's slots. A slot or key the standard and the catalog do not hold is refused, naming the line and column"`
-	ClearCriteria *string `json:"clear_criteria,omitempty" doc:"When a firing rule clears; empty clears on the negation of fire"`
-	FireSustain   *int    `json:"fire_sustain_seconds,omitempty" minimum:"0" doc:"How long fire must hold before the alarm raises; 0 on create"`
-	ClearSustain  *int    `json:"clear_sustain_seconds,omitempty" minimum:"0" doc:"How long clear must hold before the alarm clears; 0 on create"`
-	Severity      *string `json:"severity,omitempty" doc:"The severity level the alarm is raised at, by name (required on create)"`
-	Message       *string `json:"message,omitempty" doc:"The alarm's message"`
-	Enabled       *bool   `json:"enabled,omitempty" doc:"Whether the rule judges; true on create. Disabling it clears its open alarms"`
+	Label         *string  `json:"label,omitempty" doc:"The rule's label"`
+	Description   *string  `json:"description,omitempty" doc:"What the rule says about a room, in a sentence"`
+	FireCriteria  *string  `json:"fire_criteria,omitempty" doc:"When the rule fires (required on create): an expression over the standard's slots. A slot or key the standard and the catalog do not hold is refused, naming the line and column"`
+	ClearCriteria *string  `json:"clear_criteria,omitempty" doc:"When a firing rule clears; empty clears on the negation of fire"`
+	FireSustain   *int     `json:"fire_sustain_seconds,omitempty" minimum:"0" doc:"How long fire must hold before the alarm raises; 0 on create"`
+	ClearSustain  *int     `json:"clear_sustain_seconds,omitempty" minimum:"0" doc:"How long clear must hold before the alarm clears; 0 on create"`
+	Severity      *string  `json:"severity,omitempty" doc:"The severity level the alarm is raised at, by name (required on create)"`
+	Message       *string  `json:"message,omitempty" doc:"The alarm's message"`
+	Enabled       *bool    `json:"enabled,omitempty" doc:"Whether the rule judges; true on create. Disabling it clears its open alarms"`
+	Explains      []string `json:"explains,omitempty" doc:"The rules of this standard (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another rule of the standard is a 422"`
+}
+
+func explainsOr(e []string) []string {
+	if e == nil {
+		return []string{}
+	}
+	return e
 }
 
 func (b standardRuleSpecBody) spec(name string) storage.StandardRuleSpec {
@@ -76,7 +85,7 @@ func (b standardRuleSpecBody) spec(name string) storage.StandardRuleSpec {
 	}
 	return storage.StandardRuleSpec{Name: name, Label: b.Label, Description: b.Description, FireCriteria: b.FireCriteria,
 		ClearCriteria: b.ClearCriteria, FireSustain: sec(b.FireSustain), ClearSustain: sec(b.ClearSustain),
-		Severity: b.Severity, Message: b.Message, Enabled: b.Enabled}
+		Severity: b.Severity, Message: b.Message, Enabled: b.Enabled, Explains: b.Explains}
 }
 
 type standardRulePathInput struct {

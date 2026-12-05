@@ -296,3 +296,41 @@ func TestTwoJudgesNeverLeaveAStaleAlarm(t *testing.T) {
 		t.Fatalf("two judges of one failing state = %d alarms, want 1", n)
 	}
 }
+
+// A routing rule that declares it explains no-picture is the root of the
+// no-picture alarm on the same slot and member (#3209): both open, the
+// consequence names the root, and the room's cause reads impacted.
+func TestARoutingAlarmExplainsTheNoPictureAlarm(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	f.rule(t, "no-picture", noPictureFire, noPictureClear)
+	if _, err := f.gw.CreateStandardRule(f.ctx, "", "classroom-std", storage.StandardRuleSpec{Name: "routing", Label: sp("Routing mismatch"),
+		FireCriteria: sp(routingFire), ClearCriteria: sp(routingClear), Severity: sp("high"), Explains: []string{"no-picture"}}); err != nil {
+		t.Fatal(err)
+	}
+	f.report(t, f.projectorN, "power-state", "on", "video-input", "hdmi1", "signal-state", "absent")
+	f.report(t, "core-1", "selected-source#out1", "hdmi2")
+	f.sweep(t)
+	open := f.open(t)
+	if len(open) != 2 {
+		t.Fatalf("open = %d, want the routing alarm and the no-picture alarm", len(open))
+	}
+	var root, consequence storage.Alarm
+	for _, a := range open {
+		if *a.RaisedByRule == "routing" {
+			root = a
+		} else {
+			consequence = a
+		}
+	}
+	if root.RootAlarmID != "" || consequence.RootAlarmID != root.ID || !consequence.Consequential() {
+		t.Fatalf("routing root %q, no-picture root %q (consequential %v), want no-picture under routing", root.RootAlarmID, consequence.RootAlarmID, consequence.Consequential())
+	}
+	// Routing fixed, the picture still missing: the consequence stands on its own.
+	f.report(t, "core-1", "selected-source#out1", "hdmi1")
+	f.sweep(t)
+	open = f.open(t)
+	if len(open) != 1 || open[0].Consequential() {
+		t.Fatalf("after the route is fixed, open = %+v, want the no-picture alarm alone, promoted", open)
+	}
+}

@@ -7460,6 +7460,12 @@
       "type": "timestamp with time zone",
       "nullable": false,
       "default": "now()"
+     },
+     {
+      "name": "explains",
+      "type": "ARRAY",
+      "nullable": false,
+      "default": "'{}'::text[]"
      }
     ],
     "checks": [

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -364,6 +365,9 @@ func (p *PG) judgeSystemRules(ctx context.Context, systemID string, now time.Tim
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	// A rule that explains others is judged first, so its alarm is open
+	// when the alarms it explains raise.
+	sort.SliceStable(judged, func(i, j int) bool { return len(judged[i].Explains) > 0 && len(judged[j].Explains) == 0 })
 	seen := map[string]bool{}
 	judging := map[string]bool{}
 	if len(judged) > 0 {
@@ -411,6 +415,9 @@ func (p *PG) judgeSystemRules(ctx context.Context, systemID string, now time.Tim
 				return err
 			}
 		}
+	}
+	if err := p.correlateSystemAlarms(ctx, tx, sys); err != nil {
+		return err
 	}
 	if _, err := tx.Exec(ctx, `delete from standard_rule_state where system_id = $1::uuid
 		and not ('standard-rule:' || rule_id::text || ':' || identity = any($2::text[]))`, systemID, keysOfSet(seen)); err != nil {
@@ -521,8 +528,15 @@ func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r ju
 			slots = append(slots, AlarmSlot{Slot: s, ComponentID: b.members[s].componentID})
 		}
 		id := r.ID
-		_, _, err := p.raiseSystemAlarmTx(ctx, tx, "", sys, SystemAlarmSpec{Severity: r.Severity, Message: standardRuleMessage(r.StandardRule),
-			DedupKey: standardRuleDedup(r.ID, identity), Slots: slots, StandardRuleID: &id})
+		// An open alarm of a rule that explains this one, on a slot and
+		// member both name, is its root (#3209), set before the raise's
+		// notifications so they are written suppressed.
+		root, err := explainingRoot(ctx, tx, sys.ID, r.Name, slots)
+		if err != nil {
+			return err
+		}
+		_, _, err = p.raiseSystemAlarmTx(ctx, tx, "", sys, SystemAlarmSpec{Severity: r.Severity, Message: standardRuleMessage(r.StandardRule),
+			DedupKey: standardRuleDedup(r.ID, identity), Slots: slots, StandardRuleID: &id, RootAlarmID: root})
 		return err
 	case rules.Clear:
 		_, err := p.clearSystemAlarmTx(ctx, tx, "", sys, openID, ClearReasonResolved, "its rule's clear held")
@@ -576,5 +590,110 @@ func (p *PG) reconcileStandardMarks(ctx context.Context) error {
 	}
 	p.standardWatermark.Store(next)
 	p.standardDue.add(systems...)
+	return nil
+}
+
+// explainingRoot is the open alarm on the system whose rule explains the
+// rule named, on a slot and member the new alarm names too: the earliest,
+// "" for none.
+func explainingRoot(ctx context.Context, q querier, systemID, rule string, slots []AlarmSlot) (string, error) {
+	names, comps := make([]string, len(slots)), make([]string, len(slots))
+	for i, s := range slots {
+		names[i], comps[i] = s.Slot, s.ComponentID
+	}
+	var root string
+	err := q.QueryRow(ctx, `select a.id::text from alarm a
+		join standard_rule sr on sr.id = a.standard_rule_id
+		join alarm_slot x on x.alarm_id = a.id
+		join unnest($3::text[], $4::uuid[]) as t(slot, comp) on t.slot = x.slot_name and t.comp = x.component_id
+		where a.system_id = $1::uuid and a.cleared_at is null and $2 = any(sr.explains) and a.root_alarm_id is null
+		order by a.raised_at, a.id limit 1`, systemID, rule, names, comps).Scan(&root)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("storage: explaining root: %w", err)
+	}
+	return root, nil
+}
+
+// correlateSystemAlarms keeps the system's alarms' roots true (#3209, onto
+// ADR-2895's model): an open alarm a rule explains, with no root, is adopted
+// by the explaining alarm that opened after it; one whose root cleared is
+// re-rooted under another explaining alarm still open, or else promoted, a
+// root of its own, audited and announced as raised. Health is recomputed when
+// a cause moved.
+func (p *PG) correlateSystemAlarms(ctx context.Context, tx pgx.Tx, sys ownerRef) error {
+	rows, err := tx.Query(ctx, `select a.id::text, sr.name, coalesce(r.cleared_at is not null, false), a.root_alarm_id is not null,
+			coalesce(array_agg(x.slot_name) filter (where x.slot_name is not null), '{}'),
+			coalesce(array_agg(coalesce(x.component_id::text, '')) filter (where x.slot_name is not null), '{}')
+		from alarm a join standard_rule sr on sr.id = a.standard_rule_id
+		left join alarm r on r.id = a.root_alarm_id
+		left join alarm_slot x on x.alarm_id = a.id
+		where a.system_id = $1::uuid and a.cleared_at is null and a.promoted_at is null
+		group by a.id, sr.name, r.cleared_at
+		order by a.raised_at, a.id`, sys.ID)
+	if err != nil {
+		return fmt.Errorf("storage: system alarms to correlate: %w", err)
+	}
+	type cand struct {
+		id, rule     string
+		rootCleared  bool
+		rooted       bool
+		slots, comps []string
+	}
+	var cs []cand
+	for rows.Next() {
+		var c cand
+		if err := rows.Scan(&c.id, &c.rule, &c.rootCleared, &c.rooted, &c.slots, &c.comps); err != nil {
+			rows.Close()
+			return err
+		}
+		cs = append(cs, c)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	moved := false
+	for _, c := range cs {
+		if c.rooted && !c.rootCleared {
+			continue
+		}
+		slots := make([]AlarmSlot, len(c.slots))
+		for i := range c.slots {
+			slots[i] = AlarmSlot{Slot: c.slots[i], ComponentID: c.comps[i]}
+		}
+		root, err := explainingRoot(ctx, tx, sys.ID, c.rule, slots)
+		if err != nil {
+			return err
+		}
+		if root == c.id {
+			root = ""
+		}
+		switch {
+		case root != "":
+			if _, err := tx.Exec(ctx, `update alarm set root_alarm_id = $2::uuid, updated_at = now() where id = $1::uuid`, c.id, root); err != nil {
+				return fmt.Errorf("storage: root system alarm %s: %w", c.id, err)
+			}
+			moved = true
+		case c.rooted:
+			// Its root cleared and nothing else explains it: a root of its own.
+			if _, err := tx.Exec(ctx, `update alarm set promoted_at = now(), updated_at = now() where id = $1::uuid`, c.id); err != nil {
+				return fmt.Errorf("storage: promote system alarm %s: %w", c.id, err)
+			}
+			if err := writeAuditRes(ctx, tx, "", "promote", "alarm", c.id, map[string]any{"promoted_at": nil},
+				map[string]any{"system": sys.ID, "Message": ConsequencePromoted}); err != nil {
+				return err
+			}
+			if err := p.queueSystemNotificationsTx(ctx, tx, sys.ID, c.id, TransitionRaised); err != nil {
+				return err
+			}
+			moved = true
+		}
+	}
+	if moved {
+		return p.recomputeChain(ctx, tx, nil, []ownerRef{sys}, nil)
+	}
 	return nil
 }

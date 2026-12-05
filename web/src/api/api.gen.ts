@@ -657,9 +657,9 @@ export const AlarmBodyRaisedByRuleKind = {
 export type AlarmRootBody = {
   /** When the root alarm cleared; absent while it is open */
   cleared_at?: string;
-  /** The root alarm's component, by name */
+  /** The root alarm's component, by name; empty when the root is a system's own alarm (a standard rule's that explains this one, #3209) */
   component: string;
-  /** That component's uuid */
+  /** That component's uuid; empty for a system's own alarm */
   component_id: string;
   /** The root alarm's id */
   id: string;
@@ -6560,6 +6560,11 @@ export type StandardRuleBody = {
   created_at: string;
   description?: string;
   enabled: boolean;
+  /**
+     * The rules of this standard whose alarms this rule's alarm explains on a slot and member both name: a routing mismatch explains the no-picture it causes, so the no-picture alarm is its consequence, its notifications suppressed while it is one
+     * @nullable
+     */
+  explains: string[] | null;
   /** When the rule fires: an expression over the standard's slots, reading slot.<name>["<key>"] (a member's current value, by the property's exact name), slot.<name>["<key>"][<instance>] (one instance of it), and slot.<name>.expected_input, .route_instance and .member */
   fire_criteria: string;
   /** How long fire must hold before the alarm raises */

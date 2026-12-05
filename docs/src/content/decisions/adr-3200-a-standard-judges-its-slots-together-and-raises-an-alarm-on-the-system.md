@@ -69,6 +69,12 @@ refs: [3200, 3204, 3205, 3206, 3207, 3208, 3209, 3210, 3211, 3212, 3213, 3175, 2
      skip a transition. At 3,000 systems, with properties change-only, a judgment follows a member's
      change of a read key: at one change per system per minute, 50 judgments a second, about 55 ms of
      judging a second across the fleet, reads only, with a write only when an alarm raises or clears.
+  10. **Correlation by declaration** (#3209): a rule's `explains` names the rules whose alarms its alarm
+      roots on a slot and member both name, onto ADR-2895's root model (`root_alarm_id`, suppressed
+      notifications, an impacted cause). A consequence whose root clears is re-rooted under another
+      explaining alarm or promoted on the next judgment of its system and announced as raised. A
+      member's own component alarms raised in the same window are not adopted by a system root: they
+      keep the dependency correlation they have (a follow-up).
 - **Accepted, for now:** an author holding `standard:update` can save a rule over a member they cannot
   read and watch the system's alarm from their system read: the rule is itself a judgment over that
   member. The architect accepted it as an author's privilege (2026-12-05); once #3180's owned variants
