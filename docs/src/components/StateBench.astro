@@ -1,0 +1,168 @@
+---
+// The state placement bench's tables, rendered from its own run (docs/src/
+// generated/state-bench.json, written by make state-bench from internal/
+// statebench on a quiet host). The homes' promises and the operations'
+// descriptions are declared beside the configurations the bench runs, so the
+// page cannot describe a home or an operation the bench did not measure.
+//
+// Usage: <StateBench part="host" /> for where and when it ran,
+// <StateBench part="homes" /> for what each home promises,
+// <StateBench part="results" /> for the measured figures,
+// <StateBench part="ops" /> for what each operation is,
+// <StateBench part="omitted" /> for what the run did not measure.
+import facts from '../generated/state-bench.json';
+
+interface Props {
+  part: 'host' | 'homes' | 'results' | 'ops' | 'omitted';
+}
+
+const { part } = Astro.props;
+if (!facts.results.length || !facts.homes.length) {
+  throw new Error('StateBench: state-bench.json has no results; run make state-bench');
+}
+
+type Result = (typeof facts.results)[number];
+const sizes = facts.settings.value_bytes;
+const homeOf = new Map(facts.homes.map((h) => [h.id, h]));
+const homeLabel = (id: string) => {
+  const h = homeOf.get(id);
+  if (!h) return id;
+  return h.store === 'JetStream' ? `JetStream ${h.storage}, R${h.replicas}` : `${h.store} (${h.storage})`;
+};
+const size = (b: number) => (b >= 1024 && b % 1024 === 0 ? `${b / 1024} KiB` : `${b} B`);
+const us = (v: number) => (v < 1 ? v.toFixed(3) : v < 10 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : v.toFixed(0));
+const count = (v: number) => Math.round(v).toLocaleString('en-US');
+const bytes = (r?: Result) =>
+  r && r.bytes_per_op !== null && r.bytes_per_op !== undefined ? `${count(r.bytes_per_op)} ${r.bytes_kind}` : '';
+
+// One row per home and operation, in the homes' and then the ops' order.
+const opOrder = facts.ops.map((o) => o.id);
+const rows: { home: string; op: string; batch: number; bySize: Map<number, Result> }[] = [];
+for (const h of facts.homes) {
+  for (const op of opOrder) {
+    const bySize = new Map<number, Result>();
+    for (const r of facts.results) if (r.home === h.id && r.op === op) bySize.set(r.value_bytes, r);
+    if (bySize.size) rows.push({ home: h.id, op, batch: [...bySize.values()][0].batch, bySize });
+  }
+}
+const pg = facts.versions.postgres_settings as Record<string, string>;
+---
+
+{
+  part === 'host' && (
+    <p class="state-bench-host">
+      Measured {facts.date} on {facts.host.cpu}, {facts.host.cores} cores, {facts.host.memory_gib} GiB, Linux{' '}
+      {facts.host.kernel}; Postgres {facts.versions.postgres} (synchronous_commit {pg.synchronous_commit}, fsync{' '}
+      {pg.fsync}, wal_sync_method {pg.wal_sync_method}, shared_buffers {pg.shared_buffers}) in a container, and
+      nats-server {facts.versions.nats_server} embedded, as the server embeds it. Each figure is one client issuing{' '}
+      {count(facts.settings.iterations)} operations in turn after {count(facts.settings.warmup)} untimed ones, over{' '}
+      {count(facts.settings.keys)} keys; a batch is {facts.settings.batch} rows or marks.
+    </p>
+  )
+}
+
+{
+  part === 'homes' && (
+    <table class="state-bench-homes">
+      <thead>
+        <tr>
+          <th>Home</th>
+          <th>Durability</th>
+          <th>Survives a server restart</th>
+          <th>Survives a NATS restart</th>
+          <th>Visible to other replicas</th>
+          <th>Consistency</th>
+          <th>Cost driver</th>
+        </tr>
+      </thead>
+      <tbody>
+        {facts.homes.map((h) => (
+          <tr>
+            <td>
+              {homeLabel(h.id)}
+              {!h.default && <em> (comparison only)</em>}
+            </td>
+            <td>{h.durability}</td>
+            <td>{h.survives_server_restart}</td>
+            <td>{h.survives_nats_restart}</td>
+            <td>{h.visible_to_replicas}</td>
+            <td>{h.consistency}</td>
+            <td>{h.cost_driver}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+{
+  part === 'results' && (
+    <table class="state-bench-results">
+      <thead>
+        <tr>
+          <th rowspan="2">Home</th>
+          <th rowspan="2">Operation</th>
+          {sizes.map((s) => (
+            <th colspan="4">{size(s)} values</th>
+          ))}
+        </tr>
+        <tr>
+          {sizes.map(() => (
+            <>
+              <th>p50 (µs)</th>
+              <th>p99 (µs)</th>
+              <th>ops/s</th>
+              <th>bytes/op</th>
+            </>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <tr>
+            <td>{homeLabel(row.home)}</td>
+            <td>
+              <code>{row.op}</code>
+              {row.batch > 1 && ` (${row.batch} a call)`}
+            </td>
+            {sizes.map((s) => {
+              const r = row.bySize.get(s);
+              return (
+                <>
+                  <td>{r ? us(r.p50_us) : ''}</td>
+                  <td>{r ? us(r.p99_us) : ''}</td>
+                  <td>{r ? count(r.ops_per_sec) : ''}</td>
+                  <td>{bytes(r)}</td>
+                </>
+              );
+            })}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+{
+  part === 'ops' && (
+    <ul class="state-bench-ops">
+      {facts.ops.map((o) => (
+        <li>
+          <code>{o.id}</code>: {o.about}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+{
+  part === 'omitted' && (
+    <ul class="state-bench-omitted">
+      {facts.not_measured.map((o) => (
+        <li>
+          <strong>{o.what}.</strong> {o.why}
+        </li>
+      ))}
+    </ul>
+  )
+}

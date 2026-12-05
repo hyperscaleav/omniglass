@@ -203,6 +203,8 @@ already-sent marker) is not this kind of state: losing it sends twice, so it sta
 outbox. A mark that must be atomic with a
 Postgres write stays in Postgres beside it, as the calc pending set does
 ([ADR-0148](/developer/architecture/decisions/adr-0148/)).
+[Where state lives](/developer/architecture/state-placement/) places each kind of state and measures
+what a KV put, a compare-and-swap and a coalescing publish cost beside a Postgres commit.
 
 ## The pipeline, end to end
 

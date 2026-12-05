@@ -6,7 +6,7 @@ summary: "State that must survive goes to Postgres through the Storage Gateway. 
 refs: [3216, 3200, 3156, 529]
 ---
 
-- **Date:** 2026-12-05 | **Status:** Accepted | **Pages:** [storage](/developer/architecture/storage/), [messaging](/developer/architecture/messaging/)
+- **Date:** 2026-12-05 | **Status:** Accepted | **Pages:** [storage](/developer/architecture/storage/), [messaging](/developer/architecture/messaging/), [where state lives](/developer/architecture/state-placement/)
 - **Decision:**
   1. **Durable state goes to Postgres, through the Storage Gateway.** Anything an outcome depends on
      after a restart (samples, alarms and their transitions, audit, configuration, queues whose loss
