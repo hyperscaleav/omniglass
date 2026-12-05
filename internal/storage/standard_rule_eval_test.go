@@ -3,6 +3,7 @@ package storage_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -135,6 +136,34 @@ func TestAReassignedMembersAlarmClearsAsReplaced(t *testing.T) {
 	}
 	if r := clearReason(t, f.ctx, f.dsn, open[0].ID); r != storage.ClearReasonReplaced {
 		t.Fatalf("clear reason = %q, want replaced", r)
+	}
+}
+
+// A member unassigned and assigned back before the sweep, its fault still
+// holding, raises again (#3253 review): the unassign ends the rule's firing
+// on it with its alarm, so the same fill fires afresh rather than reading as
+// still fired with no alarm open.
+func TestAMemberReassignedBeforeTheSweepRaisesAgain(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	f.rule(t, "no-picture", noPictureFire, noPictureClear)
+	f.report(t, f.projectorN, "power-state", "on", "video-input", "hdmi1", "signal-state", "absent")
+	f.sweep(t)
+	if len(f.open(t)) != 1 {
+		t.Fatal("no alarm before the unassign")
+	}
+	if err := f.gw.UnassignSlot(f.ctx, "", "room-101", "projection", f.projectorN, f.all, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.AssignSlot(f.ctx, "", "room-101", "projection", f.projectorN, f.all, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	f.sweep(t)
+	if n := len(f.open(t)); n != 1 {
+		t.Fatalf("the member back in its slot, still dark: %d alarms open, want 1", n)
+	}
+	if got := strings.Join(f.ruleEvents(t, "room-101"), ","); got != "rule-fired +alarm,rule-cleared +alarm,rule-fired +alarm" {
+		t.Fatalf("events = %s, want the replaced firing ended and a new one", got)
 	}
 }
 

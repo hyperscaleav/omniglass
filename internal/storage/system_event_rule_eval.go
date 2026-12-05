@@ -243,6 +243,34 @@ func (p *PG) clearReplacedTx(ctx context.Context, tx pgx.Tx, actorID, systemID, 
 	if err := lockSystemRulesShared(ctx, tx, systemID); err != nil {
 		return err
 	}
+	// What a rule holds on a fill naming the leaving member ends as
+	// replaced: its firing with its clear event, and its alarm. The fill's
+	// identity is the member's id, so a member assigned back before the
+	// sweep fires afresh rather than reading as still fired.
+	held, err := heldOn(ctx, tx, systemID)
+	if err != nil {
+		return err
+	}
+	keys := make([]string, 0, len(held))
+	for k := range held {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		h := held[k]
+		if !fillNames(h.identity, componentID) {
+			continue
+		}
+		r, err := ruleForRelease(ctx, tx, h.ruleID)
+		if err != nil {
+			return err
+		}
+		if err := p.endSystemFiring(ctx, tx, actorID, r, ownerRef{ID: systemID}, h.identity, h.alarmID, h.firing, nil,
+			ClearReasonReplaced, "its member left the slot"); err != nil {
+			return err
+		}
+	}
+	// Any other open alarm naming it (one raised by hand) clears too.
 	rows, err := tx.Query(ctx, `select distinct a.id::text from alarm a join alarm_slot s on s.alarm_id = a.id
 		where a.system_id = $1::uuid and a.cleared_at is null and s.component_id = $2::uuid order by 1`, systemID, componentID)
 	if err != nil {
@@ -258,6 +286,17 @@ func (p *PG) clearReplacedTx(ctx context.Context, tx pgx.Tx, actorID, systemID, 
 		}
 	}
 	return nil
+}
+
+// fillNames reports whether a fill's identity (slot=member,...) names the
+// component.
+func fillNames(identity, componentID string) bool {
+	for _, part := range strings.Split(identity, ",") {
+		if _, m, ok := strings.Cut(part, "="); ok && m == componentID {
+			return true
+		}
+	}
+	return false
 }
 
 // SweepStandardRules evaluates every system marked due, and every system whose
@@ -656,7 +695,9 @@ func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r ev
 			prev.Pending = rules.Fire
 		}
 	}
-	inForce := h.firing || h.alarmID != ""
+	// A rule that opens an alarm is in force only while it is open: a firing
+	// left with no alarm (its alarm cleared by another writer) fires again.
+	inForce := h.alarmID != "" || (h.firing && r.Severity == "")
 	if (action == rules.Fire && inForce) || (action == rules.Clear && !inForce) {
 		action = rules.Hold
 	}
