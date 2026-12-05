@@ -138,8 +138,8 @@ func TestAStandardRuleIsRefusedAtSaveNamingWhere(t *testing.T) {
 		col        int
 	}{
 		{`slot.projector["signal-state"] == "absent"`, `"projector" is not a slot of this standard`, 6},
-		{`slot.projection["signal_state"] == "absent"`, `"signal_state" is not a property in the catalog`, 17},
-		{`slot.projection["light-source-hours"] == "1"`, `is a metric`, 17},
+		{`slot.projection["signal_state"] == "absent"`, `"signal_state" is not a property or a metric in the catalog`, 17},
+		{`true`, `reads no slot`, 1},
 		{`slot.projection["signal-state"] == 3`, `mismatched types`, 0},
 		{`len(slot) > 0`, `slot is read by name`, 5},
 	} {
@@ -160,5 +160,26 @@ func TestABoolKeyReadsAsABool(t *testing.T) {
 	got, _, err := j.Decide(map[string]rules.SlotMember{"room-mic": {Member: "mic-1", Values: map[string]string{"muted": "true"}}})
 	if err != nil || got != rules.Fire {
 		t.Fatalf("muted true = %v (%v), want Fire", got, err)
+	}
+}
+
+// A metric reads as its current number (Fred's ruling of 2026-12-05 on #3200:
+// standard rules may read metric keys).
+func TestAMetricKeyReadsAsANumber(t *testing.T) {
+	t.Parallel()
+	j, err := rules.CompileStandard(classroom, `slot.projection["light-source-hours"] > 20000`, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := map[string]rules.SlotMember{"projection": {Member: "proj-1", Values: map[string]string{"light-source-hours": "21000.5"}}}
+	if got, applies, err := j.Decide(b); err != nil || !applies || got != rules.Fire {
+		t.Fatalf("21000.5 hours = %v applies %v (%v), want Fire", got, applies, err)
+	}
+	b["projection"].Values["light-source-hours"] = "12"
+	if got, _, _ := j.Decide(b); got != rules.Clear {
+		t.Fatalf("12 hours = %v, want Clear", got)
+	}
+	if r := j.Reads(); len(r) != 1 || !r[0].Metric {
+		t.Fatalf("reads = %+v, want one metric read", r)
 	}
 }

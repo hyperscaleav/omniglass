@@ -26,12 +26,29 @@ refs: [3200, 3204, 3205, 3206, 3207, 3208, 3209, 3210, 3211, 3212, 3213, 3175, 2
      the caller's system read. A member it names is named only where the reader's `component:read`
      admits it, the rule of #3040. Notifications follow the same arc (`notification.system_id`); a
      person is told, and a notification read, only where their system read admits the system.
+  4. **A standard rule** (#3205) is its own `standard_rule` row on the standard (not an owner kind on
+     `event_rule`: its environment, dispatch and owner differ), authored under `standard:update`. Its
+     environment is generated from the standard when the rule is saved: `slot.<name>` (or
+     `slot["<name>"]`) per declared slot, each key by its exact name in brackets (no snake_case), a
+     property as its current value, a metric as its current number (Fred, 2026-12-05), one instance
+     as `[<instance>]`, and the declarations `expected_input`, `route_instance` and `member`. An unknown
+     slot or key, or a rule reading no slot, is refused at save with its line and column; the keys it
+     reads on each slot are stored beside it (`standard_rule_read`) as the dispatch index.
+  5. **Slot declarations** (#3206) are a small fixed set: `expected_input` on the slot with a per-system
+     override that survives a change of the default, and `route_instance` on the system's assignment
+     (set with `:setRoute`, under the staffing guard on both ends).
+  6. **Preview is no oracle.** A preview binding holding a member outside the caller's component read is
+     not judged for that caller (no verdict, one fixed reason), since a draft over the member's keys
+     would otherwise read its values back.
+- **Accepted, for now:** an author holding `standard:update` can save a rule over a member they cannot
+  read and watch the system's alarm from their system read: the rule is itself a judgment over that
+  member. The architect accepted it as an author's privilege (2026-12-05); once #3180's owned variants
+  land, authoring a rule will require `component:read` over the owner's scope.
 - **Why:** A routing mismatch is the control processor and the projector disagreeing; neither is
   broken alone, and an alarm on either would tell the wrong team the wrong story. The room is what is
   broken, so the room carries the alarm and its health says so.
 - **Divergences:** A notification about a system alarm is retried only by a caller whose
   `notification:retry` covers every row (all-scoped): that permission resolves on the component tier,
-  so a component-scoped retrier is refused on a system's row (it fails closed). A system alarm is not snoozed (a snooze is a component alarm identity's) and is not
-  correlated along component dependencies. Each system recompute reads its own open alarms, one
+  so a component-scoped retrier is refused on a system's row (it fails closed). A system alarm is not correlated along component dependencies. Each system recompute reads its own open alarms, one
   statement per system on every alarm write that reaches it (the alarm cost pin moves from
   `16 + 5*S + 4*L` to `16 + 6*S + 4*L`).

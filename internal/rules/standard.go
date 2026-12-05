@@ -19,7 +19,7 @@ import (
 // sustains and a severity, whose environment is generated from the standard
 // itself rather than one component's sample. Its expressions read
 //
-//	slot.<name>["<key>"]                 a member's current value of a property
+//	slot.<name>["<key>"]                 a member's current value of a property or metric
 //	slot.<name>["<key>"][<instance>]     one instance of it (a port, an output)
 //	slot.<name>.expected_input           a slot declaration (#3206)
 //	slot.<name>.route_instance           the member's assignment's route
@@ -42,8 +42,7 @@ var standardDecls = []string{DeclExpectedInput, DeclMember, DeclRouteInstance}
 // StandardEnvSpec is what a standard rule's environment is generated from:
 // the standard's slot names and the catalog's keys. Property reports a
 // property's data type (string, bool, json) and whether it exists; Metric
-// whether a key is a metric (read by no standard rule yet, so refused by
-// name rather than reported unknown).
+// whether a key is a metric (read as its current number).
 type StandardEnvSpec struct {
 	Slots    []string
 	Property func(key string) (dataType string, ok bool)
@@ -56,6 +55,9 @@ type SlotRead struct {
 	Slot      string
 	Key       string
 	Instanced bool
+	// Metric is a read of a metric key, its current number; else a
+	// property's current value.
+	Metric bool
 }
 
 // StandardJudge is a standard rule's criteria compiled against its
@@ -254,11 +256,12 @@ func CompileStandard(spec StandardEnvSpec, fire, clear string) (*StandardJudge, 
 				continue
 			}
 			dt, ok := spec.Property(u.field)
+			metric := false
 			if !ok {
-				if spec.Metric != nil && spec.Metric(u.field) {
-					return nil, &CriteriaError{Field: s.field, Err: posError(s.src, u.fieldNode, "%q is a metric; a standard rule reads properties (their current values), not metrics", u.field)}
+				if spec.Metric == nil || !spec.Metric(u.field) {
+					return nil, &CriteriaError{Field: s.field, Err: posError(s.src, u.fieldNode, "%q is not a property or a metric in the catalog: a key is written by its exact name, for example slot.%s[\"signal-state\"]", u.field, u.slot)}
 				}
-				return nil, &CriteriaError{Field: s.field, Err: posError(s.src, u.fieldNode, "%q is not a property in the catalog: a key is written by its exact name, for example slot.%s[\"signal-state\"]", u.field, u.slot)}
+				dt, metric = "number", true
 			}
 			k := [2]string{u.slot, u.field}
 			if u.indexed {
@@ -269,9 +272,13 @@ func CompileStandard(spec StandardEnvSpec, fire, clear string) (*StandardJudge, 
 			if instanced[k] && scalar[k] {
 				return nil, &CriteriaError{Field: s.field, Err: posError(s.src, u.fieldNode, "slot.%s[%q] is read both as one value and by instance; read it one way", u.slot, u.field)}
 			}
-			reads[SlotRead{Slot: u.slot, Key: u.field, Instanced: u.indexed}] = true
+			reads[SlotRead{Slot: u.slot, Key: u.field, Instanced: u.indexed, Metric: metric}] = true
 			j.types[u.field] = dt
 		}
+	}
+	if len(slotsRead) == 0 {
+		return nil, &CriteriaError{Field: "fire_criteria", Err: &expression.Error{Phase: expression.PhaseType, Line: 1, Column: 1,
+			Message: "the rule reads no slot: a standard rule judges its slots, for example slot.projection[\"signal-state\"]"}}
 	}
 	for r := range reads {
 		j.reads = append(j.reads, r)
@@ -307,8 +314,11 @@ func CompileStandard(spec StandardEnvSpec, fire, clear string) (*StandardJudge, 
 // other property's text; a map from instance to it when read by instance.
 func goType(dataType string, instanced bool) reflect.Type {
 	t := reflect.TypeFor[string]()
-	if dataType == "bool" {
+	switch dataType {
+	case "bool":
 		t = reflect.TypeFor[bool]()
+	case "number":
+		t = reflect.TypeFor[float64]()
 	}
 	if instanced {
 		return reflect.MapOf(reflect.TypeFor[string](), t)
@@ -468,6 +478,13 @@ func (j *StandardJudge) Decide(b map[string]SlotMember) (action Action, applies 
 
 // typed is a current value as its key's type reads it.
 func typed(dataType, v string) (reflect.Value, error) {
+	if dataType == "number" {
+		f, err := number(v)
+		if err != nil {
+			return reflect.Value{}, err
+		}
+		return reflect.ValueOf(f), nil
+	}
 	if dataType != "bool" {
 		return reflect.ValueOf(v), nil
 	}

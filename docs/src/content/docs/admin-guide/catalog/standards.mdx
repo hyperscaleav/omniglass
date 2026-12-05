@@ -206,6 +206,57 @@ A rule reads them as `slot.projection.expected_input` and `slot.projection.route
 and setting a route need `system:update`; setting a route, like staffing, also needs `component:update`
 over the member.
 
+## Standard rules
+
+Some problems are true of no single box. The control processor routes `hdmi1` to the projection slot
+while the projector sits on `hdmi3`; the projector is on, on the input the room expects, and shows no
+picture. Neither device is broken on its own, so neither carries the alarm: a **standard rule** judges
+the room's slots together, and its alarm is **the system's**, naming the slots and the members it judged
+([health](/concepts/health-and-alarms/health/#a-systems-own-alarm),
+[ADR-3200](/developer/architecture/decisions/adr-3200/)). A component alarm stays what it is: one box's
+truth, a worn lamp or a due filter.
+
+A rule is shaped like an event rule: a **fire criteria**, an optional **clear criteria** (absent, it
+clears on the negation of fire), fire and clear **sustains**, a **severity level** and a **message**. Its
+expressions read the standard's slots by name, each key by its exact name in brackets:
+
+```text
+# no picture on the expected input
+fire:  slot.projection["power-state"] == "on"
+       && slot.projection["video-input"] == slot.projection.expected_input
+       && slot.projection["signal-state"] == "absent"
+clear: slot.projection["signal-state"] == "present"
+       || slot.projection["video-input"] != slot.projection.expected_input
+
+# routing mismatch
+fire:  slot["control-system"]["selected-source"][slot.projection.route_instance] != slot.projection["video-input"]
+clear: slot["control-system"]["selected-source"][slot.projection.route_instance] == slot.projection["video-input"]
+```
+
+- `slot.<name>["<key>"]` is the member's **current value** of a property, or a metric's current number.
+  `slot.<name>["<key>"][<instance>]` reads one instance of it (a processor's output, a switch's port).
+  `slot.<name>.expected_input`, `.route_instance` and `.member` are the
+  [declarations](#what-a-slot-expects-its-declarations) and the member's name.
+- A rule is **compiled at save** against the standard: a slot it does not declare, or a key the catalog
+  does not hold (`signal_state` for `signal-state` included), is refused naming the field, line and
+  column. A rule that reads no slot is refused too.
+- A rule that reads an **empty slot**, a slot on the **choice not taken**, a declaration left unset or a
+  key the member has not reported **does not apply**: it neither fires nor clears.
+- **Clear means resolved.** A rule that gates on what the room's schedule moves (power, occupancy) carries
+  its own clear on the fault's reading, so the alarm holds when the room empties or the projector powers
+  off, and is still open at the next meeting if the picture is still missing.
+
+**Preview before you save.** `omniglass standard rule preview <standard> --system <room>` (or the
+standard's Rules panel) judges the saved rules, or a draft, against one conforming system as it reads
+now, writing nothing: what each slot's member reports and whether the rule would fire, clear or hold. A
+member you may not read is not named, nothing it reports is shown, and a binding holding one is not
+judged for you, so a draft cannot read it back.
+
+From the CLI: `omniglass standard rule list <standard>`, `omniglass standard rule create <standard> --name
+<rule> --fire-criteria <expr> --clear-criteria <expr> --severity <level>`, `omniglass standard rule update`
+and `omniglass standard rule delete`. Authoring a standard's rules needs `standard:update`, as editing
+its slots does.
+
 ## Staff a system against its standard
 
 Declaring the slot is half of it; the other half happens on the system. Open a system from

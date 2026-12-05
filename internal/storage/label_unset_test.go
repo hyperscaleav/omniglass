@@ -111,6 +111,20 @@ func TestEveryWritePathStoresNullForAnUnsetLabel(t *testing.T) {
 			}
 			return "name", "lbl-sec"
 		},
+		"standard_rule": func(t *testing.T) (string, string) {
+			if err := gw.UpsertStandard(ctx, storage.Standard{Name: "lbl-rule-std"}); err != nil {
+				t.Fatalf("upsert standard: %v", err)
+			}
+			if _, err := gw.SetSystemSlot(ctx, "", "standard", "lbl-rule-std", storage.SystemSlotSpec{Name: "display"}); err != nil {
+				t.Fatalf("declare slot: %v", err)
+			}
+			fire, sev, label := `slot.display["power-state"] == "off"`, "warning", blank
+			if _, err := gw.CreateStandardRule(ctx, "", "lbl-rule-std", storage.StandardRuleSpec{Name: "lbl-rule",
+				Label: &label, FireCriteria: &fire, Severity: &sev}); err != nil {
+				t.Fatalf("create standard rule: %v", err)
+			}
+			return "name", "lbl-rule"
+		},
 		"variable": func(t *testing.T) (string, string) {
 			if _, err := gw.CreateVariable(ctx, "", storage.VariableSpec{
 				Name: "lbl-var", Label: blank, ValueType: "int", OwnerKind: "platform",

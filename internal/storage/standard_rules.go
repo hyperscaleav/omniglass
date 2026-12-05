@@ -370,15 +370,15 @@ func (p *PG) writeStandardRuleTx(ctx context.Context, tx pgx.Tx, r *StandardRule
 	if create {
 		err = tx.QueryRow(ctx, `insert into standard_rule (standard_id, name, label, description, fire_criteria, clear_criteria,
 				fire_sustain_seconds, clear_sustain_seconds, severity, message, enabled)
-			values ($1::uuid, $2, nullif($3, ''), $4, $5, nullif($6, ''), $7, $8, $9, $10, $11) returning id::text`,
-			r.StandardID, r.Name, r.Label, r.Description, r.FireCriteria, r.ClearCriteria,
+			values ($1::uuid, $2, $3, $4, $5, nullif($6, ''), $7, $8, $9, $10, $11) returning id::text`,
+			r.StandardID, r.Name, labelOrNull(r.Label), r.Description, r.FireCriteria, r.ClearCriteria,
 			int(r.FireSustain/time.Second), int(r.ClearSustain/time.Second), r.Severity, r.Message, r.Enabled).Scan(&id)
 	} else {
 		id = r.ID
-		_, err = tx.Exec(ctx, `update standard_rule set name = $2, label = nullif($3, ''), description = $4, fire_criteria = $5,
+		_, err = tx.Exec(ctx, `update standard_rule set name = $2, label = $3, description = $4, fire_criteria = $5,
 				clear_criteria = nullif($6, ''), fire_sustain_seconds = $7, clear_sustain_seconds = $8, severity = $9,
 				message = $10, enabled = $11, updated_at = now()
-			where id = $1::uuid`, r.ID, r.Name, r.Label, r.Description, r.FireCriteria, r.ClearCriteria,
+			where id = $1::uuid`, r.ID, r.Name, labelOrNull(r.Label), r.Description, r.FireCriteria, r.ClearCriteria,
 			int(r.FireSustain/time.Second), int(r.ClearSustain/time.Second), r.Severity, r.Message, r.Enabled)
 	}
 	if isUniqueViolation(err) {
@@ -482,10 +482,54 @@ func (p *PG) systemRuleSlots(ctx context.Context, q txQuerier, systemID string) 
 	return out, nil
 }
 
-// memberValues reads members' current values of keys: each series' newest
-// observed or calculated value, across its observers, by component, key and
+// memberValues reads members' current values of the keys a rule reads:
+// each property series' newest observed or calculated value, and each
+// metric series' newest sample, across its observers, by component, key and
 // instance.
-func memberValues(ctx context.Context, q txQuerier, componentIDs, keys []string) (map[string]map[string]map[string]string, error) {
+func (p *PG) memberValues(ctx context.Context, q txQuerier, componentIDs []string, j *rules.StandardJudge) (map[string]map[string]map[string]string, error) {
+	var props, metrics []string
+	for _, r := range j.Reads() {
+		if r.Metric {
+			metrics = append(metrics, r.Key)
+		} else {
+			props = append(props, r.Key)
+		}
+	}
+	out, err := propertyMemberValues(ctx, q, componentIDs, props)
+	if err != nil || len(metrics) == 0 || len(componentIDs) == 0 {
+		return out, err
+	}
+	days, err := p.metricLane(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.Query(ctx, `
+		select distinct on (s.owner_id, t.name, s.instance) s.owner_id::text, t.name, s.instance, n.value::text
+		from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
+		cross join lateral (`+metricNewestSQL("s.id", days)+`) n
+		where s.owner_kind = 'component' and s.owner_id = any($1::uuid[]) and t.name = any($2::text[])
+		order by s.owner_id, t.name, s.instance, n.ts desc`, componentIDs, metrics)
+	if err != nil {
+		return nil, fmt.Errorf("storage: member metric values: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var comp, key, inst, v string
+		if err := rows.Scan(&comp, &key, &inst, &v); err != nil {
+			return nil, fmt.Errorf("storage: scan member metric value: %w", err)
+		}
+		if out[comp] == nil {
+			out[comp] = map[string]map[string]string{}
+		}
+		if out[comp][key] == nil {
+			out[comp][key] = map[string]string{}
+		}
+		out[comp][key][inst] = v
+	}
+	return out, rows.Err()
+}
+
+func propertyMemberValues(ctx context.Context, q txQuerier, componentIDs, keys []string) (map[string]map[string]map[string]string, error) {
 	out := map[string]map[string]map[string]string{}
 	if len(componentIDs) == 0 || len(keys) == 0 {
 		return out, nil
@@ -617,15 +661,6 @@ func componentIDsOf(j *rules.StandardJudge, slots map[string]*ruleSlot) []string
 	return slices.Compact(ids)
 }
 
-func keysOf(j *rules.StandardJudge) []string {
-	var keys []string
-	for _, r := range j.Reads() {
-		keys = append(keys, r.Key)
-	}
-	sort.Strings(keys)
-	return slices.Compact(keys)
-}
-
 // --- preview -----------------------------------------------------------------
 
 // StandardRulePreview is what one rule reads on a system now and what it
@@ -747,7 +782,7 @@ func (p *PG) PreviewStandardRules(ctx context.Context, stdRef, systemName string
 			out = append(out, pv)
 			continue
 		}
-		values, err := memberValues(ctx, p.pool, componentIDsOf(j, slots), keysOf(j))
+		values, err := p.memberValues(ctx, p.pool, componentIDsOf(j, slots), j)
 		if err != nil {
 			return nil, err
 		}
