@@ -258,3 +258,33 @@ func TestTheSelectedInputsSignalAndTheNoSyncFault(t *testing.T) {
 		t.Errorf("dp1, with nothing cabled to it, reads %v, want absent", got)
 	}
 }
+
+// input-ignored (#3208): the display sits on the input named and ignores
+// set-input. Its pin holds the very path set-input writes, at the input it is
+// planted on, so the arbiter holds the selection there; it offers the family's
+// own inputs and needs no default.
+func TestInputIgnoredHoldsTheInputSetInputWrites(t *testing.T) {
+	var ignored spec.Fault
+	for _, x := range Spec().Faults {
+		if x.Name == "input-ignored" {
+			ignored = x
+		}
+	}
+	if ignored.Name == "" || ignored.Summary == "" {
+		t.Fatal("the family declares no input-ignored fault with a summary")
+	}
+	if fmt.Sprint(ignored.Inputs) != fmt.Sprint(inputs) {
+		t.Errorf("offers %v, want the family's inputs %v", ignored.Inputs, inputs)
+	}
+	f := spectest.NewFake(Spec(), "boreal-edge-55")
+	pins, err := ignored.Resolve("hdmi3", f.Read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pins) != 1 || pins[0].Path != pathInput || pins[0].Value != "hdmi3" {
+		t.Fatalf("pins = %+v, want %s held at hdmi3", pins, pathInput)
+	}
+	if spec.String(f, pathInput) != "hdmi1" {
+		t.Errorf("a healthy family sits on %q, want hdmi1", spec.String(f, pathInput))
+	}
+}
