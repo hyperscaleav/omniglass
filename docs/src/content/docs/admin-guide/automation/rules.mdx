@@ -510,8 +510,9 @@ A rule whose criteria read a variable judges each component by the value its cas
 Creating, changing or deleting that variable at a location, a system, a component or the platform judges
 again, in the same write, the newest samples of every component under it that a rule reading it is bound
 to: a room whose `max-temperature` drops below its reading raises at once, with no new sample, and a room
-elsewhere is not touched. The last row of a variable a rule reads cannot be deleted (409, naming the
-rules); change the rule first.
+elsewhere is not touched. Moving a component (a new location, parent or primary system) judges it the
+same way by what it now resolves. The last row of a variable a rule reads cannot be deleted, on its own
+or with its owner (409, naming the rules you may read); change the rule first.
 
 ## Limits today
 

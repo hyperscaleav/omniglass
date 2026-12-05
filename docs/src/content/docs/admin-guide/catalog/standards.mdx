@@ -248,8 +248,10 @@ clear: slot["control-system"]["selected-source"][slot.projection.route_instance]
   [declarations](#what-a-slot-expects-its-declarations) and the member's name.
 - `var["<name>"]` reads a number [variable](/admin-guide/values/variables/) resolved for the system
   (platform, its location, the system): `slot.projection["light-source-hours"] > var["lamp-hours"]` lets
-  one room retire its lamps earlier. A name no number variable holds is refused at save with its line
-  and column, and a write of the variable marks every system under it due at once
+  one room retire its lamps earlier. A name that resolves to no number where the rule evaluates is
+  refused at save with its line and column (a number only for now,
+  [#3294](https://github.com/hyperscaleav/omniglass/issues/3294)), and a write of the variable, or a move
+  of the system, marks the systems it changes due at once
   ([reading a variable](/concepts/rules/expressions/#reading-a-variable)).
 - A rule is **compiled at save** against the slots it names and the catalog: a key the catalog does not
   hold (`signal_state` for `signal-state` included) is refused naming the field, line and column. A

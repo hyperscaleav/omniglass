@@ -46,12 +46,12 @@ cascade.
   and the rule's computation is the guarantee. It resolves per owner down this same cascade; a system owner
   resolves from its own system and location. With none bound, the default is `last_30d`.
 - **Rules read number variables.** An event rule's or a system event rule's criteria read an `int` or
-  `float` variable by name, `var["max-temperature"]`, resolved down this cascade for the component or
+  `float` variable (a number only for now, [#3294](https://github.com/hyperscaleav/omniglass/issues/3294)) by name, `var["max-temperature"]`, resolved down this cascade for the component or
   system evaluated ([reading a variable](/concepts/rules/expressions/#reading-a-variable)). The rules
   reading a name are recorded when they are saved (`component_event_rule_variable_read`,
   `system_event_rule_variable_read`), so a write of the variable evaluates again, in its own transaction,
-  the owners under its level whose rules read it; the name's last row, or a row of another type under
-  it, is refused (409) while a rule reads it.
+  the owners under its level whose rules read it, as does a move of an owner; the name's last row, or a
+  row of another type under it, is refused (409) while a rule reads it.
 
 <SchemaTable
   table="variable"
