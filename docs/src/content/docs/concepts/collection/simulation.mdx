@@ -140,7 +140,7 @@ one JSON route, one control, SNMP uptime and one tick.
 
 What proves a family answers what the shipped drivers read is the **driver contract test**
 (`TestEveryShippedDriverPollResolvesAgainstItsSimulatedFamily`, `internal/collection/drivercontract_test.go`). It is
-generated from the boot seed and the shipped catalog, with no list to keep: for every seeded product that
+generated from the boot seed and the lab catalog (`internal/labcatalog`), with no list to keep: for every product that
 has a polled driver and a family that serves it, the test starts the component on loopback and runs each of
 the driver's polls through the real collection path (the SNMP, HTTP, HTTPS and line clients, with the
 simulated fleet's own credentials), then requires every metric and property the poll declares to resolve
