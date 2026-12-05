@@ -14,6 +14,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/auth"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
 // TestSystemEventRuleAPI drives the system event rule catalog and every
@@ -186,4 +187,51 @@ func TestSystemEventRuleAPI(t *testing.T) {
 	if audited != 5 || rules != 2 {
 		t.Errorf("%d binding and %d rule audit rows, want 5 (two creates, one override, two deletes) and 2 (a create, a delete)", audited, rules)
 	}
+}
+
+// An overriding criteria on a system binding is an evaluation over the
+// system's members, so it takes the caller's component read over every
+// member filling a slot it reads (#3253 security review): a caller who may
+// update the room but not read its projector may not aim a criteria at the
+// projector's keys. An override of severity, enabled or a sustain reads no
+// member and is allowed.
+func TestASystemBindingCriteriaOverrideTakesTheMembersRead(t *testing.T) {
+	t.Parallel()
+	f := newStaffingFixture(t)
+	all := scope.Set{All: true}
+	if err := f.gw.UpsertStandard(f.ctx, storage.Standard{Name: "blind-std"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "blind-std", storage.SystemSlotSpec{Name: "projection", Quorum: 1}); err != nil {
+		t.Fatal(err)
+	}
+	std := "blind-std"
+	sys, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "blind-room", StandardID: &std}, all, all, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proj := storagetest.MintProduct(t, f.ctx, f.gw, "projector").Name
+	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "blind-proj", ProductName: &proj}, all, all, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.AssignSlot(f.ctx, "", "blind-room", "projection", "blind-proj", all, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	fire, fired := `slot.projection["power-state"] == "on"`, "rule-fired"
+	if _, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{Name: "blind-rule", FireCriteria: &fire, FireEventType: &fired}, all); err != nil {
+		t.Fatal(err)
+	}
+	// Update over the room alone: its member is outside the caller's read.
+	deployer := userWithGrants(t, f.ctx, f.dsn, "blind-deployer", []grant{{role: "deploy", scopeKind: "system", scopeID: sys.ID}})
+	const bindings = "/system-event-rules/local/blind-rule/bindings"
+	f.c.do(deployer, http.MethodPost, bindings, map[string]any{"system": "blind-room", "fire_criteria": `slot.projection["signal-state"] == "absent"`},
+		http.StatusForbidden)
+	f.c.do(deployer, http.MethodPost, bindings, map[string]any{"system": "blind-room", "severity": "warning", "enabled": false, "fire_sustain_seconds": 5},
+		http.StatusCreated)
+	f.c.do(deployer, http.MethodPatch, bindings+"/system:blind-room", map[string]any{"clear_criteria": `slot.projection["signal-state"] == "present"`},
+		http.StatusForbidden)
+	f.c.do(deployer, http.MethodPatch, bindings+"/system:blind-room", map[string]any{"severity": "high"}, http.StatusOK)
+	// The owner reads every member: the same override is taken.
+	f.c.do(f.owner, http.MethodPatch, bindings+"/system:blind-room", map[string]any{"clear_criteria": `slot.projection["signal-state"] == "present"`},
+		http.StatusOK)
 }

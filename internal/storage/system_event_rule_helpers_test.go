@@ -24,7 +24,7 @@ func createBoundRule(ctx context.Context, gw storage.Gateway, standard string, s
 	if err != nil {
 		return nil, err
 	}
-	if _, err := gw.CreateSystemEventRuleBinding(ctx, "", r.Name, storage.SystemEventRuleBindingSpec{Standard: standard}, all, all); err != nil {
+	if _, err := gw.CreateSystemEventRuleBinding(ctx, "", r.Name, storage.SystemEventRuleBindingSpec{Standard: standard}, all, all, all); err != nil {
 		return nil, err
 	}
 	return gw.GetSystemEventRule(ctx, r.Name)

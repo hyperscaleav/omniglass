@@ -1203,11 +1203,13 @@ type Gateway interface {
 	DeleteSystemEventRule(ctx context.Context, actorID, ref string, action scope.Set) error
 	PreviewSystemEventRule(ctx context.Context, ref, systemName string, draft *SystemEventRuleDraft, read, compRead scope.Set) (*SystemEventRulePreview, error)
 	// System event rule bindings: read and action are the caller's system
-	// scopes; a standard binding takes an all-scope grant.
+	// scopes, compRead its component read (an overriding criteria on a
+	// system binding reads the members); a standard binding takes an
+	// all-scope grant.
 	ListSystemEventRuleBindings(ctx context.Context, rule string, visible scope.Set) ([]SystemEventRuleBinding, error)
 	GetSystemEventRuleBinding(ctx context.Context, rule, ref string, visible scope.Set) (*SystemEventRuleBinding, error)
-	CreateSystemEventRuleBinding(ctx context.Context, actorID, rule string, spec SystemEventRuleBindingSpec, read, action scope.Set) (*SystemEventRuleBinding, error)
-	UpdateSystemEventRuleBinding(ctx context.Context, actorID, rule, binding string, patch SystemEventRuleBindingPatch, read, action scope.Set) (*SystemEventRuleBinding, error)
+	CreateSystemEventRuleBinding(ctx context.Context, actorID, rule string, spec SystemEventRuleBindingSpec, read, action, compRead scope.Set) (*SystemEventRuleBinding, error)
+	UpdateSystemEventRuleBinding(ctx context.Context, actorID, rule, binding string, patch SystemEventRuleBindingPatch, read, action, compRead scope.Set) (*SystemEventRuleBinding, error)
 	DeleteSystemEventRuleBinding(ctx context.Context, actorID, rule, binding string, read, action scope.Set) error
 	EffectiveSystemEventRulesForStandard(ctx context.Context, standard string) ([]EffectiveSystemEventRule, error)
 	EffectiveSystemEventRulesForSystem(ctx context.Context, system string, read scope.Set) ([]EffectiveSystemEventRule, error)

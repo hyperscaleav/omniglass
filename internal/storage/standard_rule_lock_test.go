@@ -266,7 +266,7 @@ func TestABindingLandingMidEvaluationThenAnEditNeverDeadlocks(t *testing.T) {
 			return nil
 		}
 		bound = true
-		_, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "z-late", storage.SystemEventRuleBindingSpec{Standard: "classroom-std"}, f.all, f.all)
+		_, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "z-late", storage.SystemEventRuleBindingSpec{Standard: "classroom-std"}, f.all, f.all, f.all)
 		return err
 	})
 	evaluated := make(chan error, 1)

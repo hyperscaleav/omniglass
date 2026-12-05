@@ -81,6 +81,10 @@ var (
 	ErrSystemEventRuleBindingExists   = errors.New("storage: the rule is already bound there")
 	ErrSystemEventRuleBindingInvalid  = errors.New("storage: system event rule binding is invalid")
 	ErrSystemEventRuleBindingUnfit    = errors.New("storage: the rule does not fit there")
+	// ErrSystemEventRuleCriteriaForbidden is an overriding criteria on a
+	// system binding written by a caller whose component read does not
+	// cover every member filling a slot it reads: it would evaluate them.
+	ErrSystemEventRuleCriteriaForbidden = errors.New("storage: an overriding criteria reads members outside your component read")
 )
 
 func invalidSystemBinding(format string, a ...any) error {
@@ -483,6 +487,32 @@ func standardDisplay(ctx context.Context, q querier, standardID, system string) 
 	return "standard " + name + " (system " + system + "'s)", nil
 }
 
+// holdCriteriaToMemberRead refuses overriding criteria on a system binding
+// unless compRead covers every member filling a slot they read: a criteria
+// is an evaluation over those members' keys, so writing one is reading them
+// (ErrSystemEventRuleCriteriaForbidden, naming nothing outside the scope).
+func holdCriteriaToMemberRead(ctx context.Context, q querier, pt systemPoint, ov SystemEventRuleOverrides, compRead scope.Set) error {
+	if pt.kind != bindSystem || (ov.FireCriteria == nil && ov.ClearCriteria == nil) || compRead.All {
+		return nil
+	}
+	slots, err := rules.SlotsNamed(overrideValue("", ov.FireCriteria), overrideValue("", ov.ClearCriteria))
+	if err != nil {
+		return criteriaRefusal(ErrSystemEventRuleBindingInvalid, err)
+	}
+	cf := newReadFilter(componentTable, compRead, 3)
+	var outside bool
+	if err := q.QueryRow(ctx, cf.With+`select exists (select 1 from system_slot_assignment a
+		join system_slot sl on sl.id = a.slot_id
+		where a.system_id = $1::uuid and sl.name = any($2::text[]) and not `+cf.Pred("a.component_id")+`)`,
+		append([]any{pt.systemID, slots}, cf.Args...)...).Scan(&outside); err != nil {
+		return fmt.Errorf("storage: members an override reads: %w", err)
+	}
+	if outside {
+		return ErrSystemEventRuleCriteriaForbidden
+	}
+	return nil
+}
+
 // systemsReached is the systems a point reaches, in id order.
 func systemsReached(ctx context.Context, q querier, pt systemPoint) ([]string, error) {
 	if pt.kind == bindSystem {
@@ -627,17 +657,19 @@ func systemOverrideArgs(ov SystemEventRuleOverrides) []any {
 // system's own standard) declares every slot the criteria in force there
 // read, else ErrSystemEventRuleBindingUnfit naming the slot. A standard
 // binding takes an all-scope grant (ErrSystemEventRuleForbidden); a system
-// binding the caller's update scope on the system (read picks the refusal).
-// Every system it reaches is marked due in the same transaction, so a
+// binding the caller's update scope on the system (read picks the refusal),
+// and an overriding criteria on it compRead over every member filling a slot
+// it reads (ErrSystemEventRuleCriteriaForbidden). Every system it reaches is
+// marked due in the same transaction, so a
 // condition already holding fires on the next sweep without waiting for a
 // sample.
-func (p *PG) CreateSystemEventRuleBinding(ctx context.Context, actorID, rule string, spec SystemEventRuleBindingSpec, read, action scope.Set) (*SystemEventRuleBinding, error) {
+func (p *PG) CreateSystemEventRuleBinding(ctx context.Context, actorID, rule string, spec SystemEventRuleBindingSpec, read, action, compRead scope.Set) (*SystemEventRuleBinding, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin bind system event rule: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	created, err := p.createSystemBindingTx(ctx, tx, actorID, rule, spec, read, action)
+	created, err := p.createSystemBindingTx(ctx, tx, actorID, rule, spec, read, action, compRead)
 	if err != nil {
 		return nil, err
 	}
@@ -650,7 +682,7 @@ func (p *PG) CreateSystemEventRuleBinding(ctx context.Context, actorID, rule str
 	return created, nil
 }
 
-func (p *PG) createSystemBindingTx(ctx context.Context, tx pgx.Tx, actorID, rule string, spec SystemEventRuleBindingSpec, read, action scope.Set) (*SystemEventRuleBinding, error) {
+func (p *PG) createSystemBindingTx(ctx context.Context, tx pgx.Tx, actorID, rule string, spec SystemEventRuleBindingSpec, read, action, compRead scope.Set) (*SystemEventRuleBinding, error) {
 	// The point's rows, then the rule (its evaluating lock, then its row),
 	// the lock order evaluateSystemRules documents; bindings are read after.
 	pt, err := lockSystemPoint(ctx, tx, spec.Standard, spec.System, read, action)
@@ -663,6 +695,9 @@ func (p *PG) createSystemBindingTx(ctx context.Context, tx pgx.Tx, actorID, rule
 	}
 	ov := spec.Overrides
 	if err := prepareSystemOverrides(ctx, tx, ov); err != nil {
+		return nil, err
+	}
+	if err := holdCriteriaToMemberRead(ctx, tx, pt, ov, compRead); err != nil {
 		return nil, err
 	}
 	j, err := fitBinding(ctx, tx, *r, pt, "", ov)
@@ -775,7 +810,7 @@ func lockSystemBindingForWrite(ctx context.Context, tx pgx.Tx, rule, ref string,
 // held to the binding's standard, as at create. Where the rule's evaluation
 // moved on a system the binding reaches, what it held there ends; every
 // system it reaches is marked due.
-func (p *PG) UpdateSystemEventRuleBinding(ctx context.Context, actorID, rule, binding string, patch SystemEventRuleBindingPatch, read, action scope.Set) (*SystemEventRuleBinding, error) {
+func (p *PG) UpdateSystemEventRuleBinding(ctx context.Context, actorID, rule, binding string, patch SystemEventRuleBindingPatch, read, action, compRead scope.Set) (*SystemEventRuleBinding, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin update system event rule binding: %w", err)
@@ -804,6 +839,16 @@ func (p *PG) UpdateSystemEventRuleBinding(ctx context.Context, actorID, rule, bi
 		if pt.standardID == "" {
 			return nil, fmt.Errorf("%w: %s is built to no standard, so it has no slots for a system event rule to read",
 				ErrSystemEventRuleBindingUnfit, pt.display)
+		}
+		set := SystemEventRuleOverrides{}
+		if patch.FireCriteria.Set {
+			set.FireCriteria = ov.FireCriteria
+		}
+		if patch.ClearCriteria.Set {
+			set.ClearCriteria = ov.ClearCriteria
+		}
+		if err := holdCriteriaToMemberRead(ctx, tx, pt, set, compRead); err != nil {
+			return nil, err
 		}
 		if j, err = fitBinding(ctx, tx, *r, pt, old.ID, ov); err != nil {
 			return nil, err

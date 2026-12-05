@@ -72,7 +72,7 @@ func (f *sysAlarmFixture) rows(t *testing.T, sql string, args ...any) []string {
 
 func (f *sysAlarmFixture) bind(t *testing.T, rule string, spec storage.SystemEventRuleBindingSpec) *storage.SystemEventRuleBinding {
 	t.Helper()
-	b, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", rule, spec, f.all, f.all)
+	b, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", rule, spec, f.all, f.all, f.all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,12 +119,12 @@ func TestBindingToAStandardMissingASlotIsRefusedNamingIt(t *testing.T) {
 		"the standard": {Standard: "lecture-std"},
 		"a system":     {System: "room-202"},
 	} {
-		_, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "routing", spec, f.all, f.all)
+		_, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "routing", spec, f.all, f.all, f.all)
 		if !errors.Is(err, storage.ErrSystemEventRuleBindingUnfit) || !strings.Contains(err.Error(), `"control-system"`) {
 			t.Errorf("binding to %s = %v, want unfit naming control-system", what, err)
 		}
 	}
-	if _, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "routing", storage.SystemEventRuleBindingSpec{Standard: "classroom-std"}, f.all, f.all); err != nil {
+	if _, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "routing", storage.SystemEventRuleBindingSpec{Standard: "classroom-std"}, f.all, f.all, f.all); err != nil {
 		t.Fatalf("binding to a standard declaring both slots = %v", err)
 	}
 }
@@ -186,7 +186,7 @@ func TestASystemBindingOverridesItsStandardsOnThatSystemAlone(t *testing.T) {
 	}
 	off := false
 	if _, err := f.gw.UpdateSystemEventRuleBinding(f.ctx, "", "dark", "system:room-101",
-		storage.SystemEventRuleBindingPatch{Enabled: storage.PatchField[bool]{Set: true, Value: &off}}, f.all, f.all); err != nil {
+		storage.SystemEventRuleBindingPatch{Enabled: storage.PatchField[bool]{Set: true, Value: &off}}, f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
 	if a, c := f.openOn(t, "room-101"), f.openOn(t, "room-202"); len(a) != 0 || len(c) != 1 {
@@ -206,13 +206,13 @@ func TestBindingWritesHoldTheirScope(t *testing.T) {
 	f := newRuleFixture(t)
 	f.catalogRule(t, storage.SystemEventRuleSpec{Name: "dark", FireCriteria: sp(darkFire)})
 	none := scope.Set{}
-	if _, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "dark", storage.SystemEventRuleBindingSpec{Standard: "classroom-std"}, f.all, none); !errors.Is(err, storage.ErrSystemEventRuleForbidden) {
+	if _, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "dark", storage.SystemEventRuleBindingSpec{Standard: "classroom-std"}, f.all, none, f.all); !errors.Is(err, storage.ErrSystemEventRuleForbidden) {
 		t.Errorf("a standard binding without an all-scope grant = %v, want forbidden", err)
 	}
-	if _, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "dark", storage.SystemEventRuleBindingSpec{System: "room-101"}, f.all, none); !errors.Is(err, storage.ErrSystemForbidden) {
+	if _, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "dark", storage.SystemEventRuleBindingSpec{System: "room-101"}, f.all, none, f.all); !errors.Is(err, storage.ErrSystemForbidden) {
 		t.Errorf("a system binding outside update scope = %v, want forbidden", err)
 	}
-	if _, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "dark", storage.SystemEventRuleBindingSpec{System: "room-101"}, none, none); !errors.Is(err, storage.ErrSystemNotFound) {
+	if _, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "dark", storage.SystemEventRuleBindingSpec{System: "room-101"}, none, none, f.all); !errors.Is(err, storage.ErrSystemNotFound) {
 		t.Errorf("a system binding outside read scope = %v, want not found", err)
 	}
 	f.bind(t, "dark", storage.SystemEventRuleBindingSpec{System: "room-101"})
@@ -249,7 +249,7 @@ func TestARuleEditIsHeldToItsBindings(t *testing.T) {
 		t.Fatalf("an edit of an official rule = %v, want refused", err)
 	}
 	if _, err := f.gw.UpdateSystemEventRuleBinding(f.ctx, "", "dark", "standard:lecture-std",
-		storage.SystemEventRuleBindingPatch{Severity: storage.PatchField[string]{Set: true, Value: sp("high")}}, f.all, f.all); err != nil {
+		storage.SystemEventRuleBindingPatch{Severity: storage.PatchField[string]{Set: true, Value: sp("high")}}, f.all, f.all, f.all); err != nil {
 		t.Fatalf("an override on an official rule's binding = %v, want it taken", err)
 	}
 }
@@ -285,13 +285,13 @@ func TestABindingWriteAndAStandardChangeSerializeOnTheirRows(t *testing.T) {
 		t.Error("a system moving onto a standard did not wait for a write holding the standard")
 	}
 	if !waitsOn(t, conn, `select 1 from standard where name = 'lecture-std' for share`, nil, func() error {
-		_, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "dark", storage.SystemEventRuleBindingSpec{Standard: "lecture-std"}, f.all, f.all)
+		_, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "dark", storage.SystemEventRuleBindingSpec{Standard: "lecture-std"}, f.all, f.all, f.all)
 		return err
 	}) {
 		t.Error("a standard binding did not wait for a system move holding its standard")
 	}
 	if !waitsOn(t, conn, `select 1 from system where name = 'room-202' for no key update`, nil, func() error {
-		_, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "dark", storage.SystemEventRuleBindingSpec{System: "room-202"}, f.all, f.all)
+		_, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "dark", storage.SystemEventRuleBindingSpec{System: "room-202"}, f.all, f.all, f.all)
 		return err
 	}) {
 		t.Error("a system binding did not wait for a write holding its system")

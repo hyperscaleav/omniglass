@@ -206,7 +206,7 @@ func (p *PG) createStandardFromTemplateTx(ctx context.Context, tx pgx.Tx, actorI
 		}
 	}
 	for _, id := range slices.Compact(ruleIDs) {
-		if _, err := p.createSystemBindingTx(ctx, tx, actorID, id, SystemEventRuleBindingSpec{Standard: created.ID}, scope.Set{All: true}, scope.Set{All: true}); err != nil {
+		if _, err := p.createSystemBindingTx(ctx, tx, actorID, id, SystemEventRuleBindingSpec{Standard: created.ID}, scope.Set{All: true}, scope.Set{All: true}, scope.Set{All: true}); err != nil {
 			return nil, err
 		}
 	}

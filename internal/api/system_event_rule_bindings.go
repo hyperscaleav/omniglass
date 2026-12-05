@@ -208,7 +208,7 @@ func registerSystemEventRuleBindingRoutes(api huma.API, a *authenticator, gw sto
 		Path:          "/system-event-rules/{namespace}/{name}/bindings",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Bind a system event rule",
-		Description:   "Binds a rule to exactly one point: a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own standard) must declare every slot the criteria in force there read, else a 422 naming the slot. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next sweep, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes an all-scope grant, since it reaches systems past any one scope.",
+		Description:   "Binds a rule to exactly one point: a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own standard) must declare every slot the criteria in force there read, else a 422 naming the slot. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next sweep, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes an all-scope grant, since it reaches systems past any one scope. An overriding criteria on a system binding is an evaluation over the system's members, so it also takes component:read over every member filling a slot it reads, else a 403.",
 	}, []string{"system", "update"}, []string{"standard", "update"}), func(ctx context.Context, in *createSystemEventRuleBindingInput) (*systemEventRuleBindingOutput, error) {
 		b := in.Body
 		point := "standard"
@@ -222,7 +222,7 @@ func registerSystemEventRuleBindingRoutes(api huma.API, a *authenticator, gw sto
 			Standard: b.Standard, System: b.System,
 			Overrides: storage.SystemEventRuleOverrides{Enabled: b.Enabled, Severity: b.Severity, FireCriteria: b.FireCriteria,
 				ClearCriteria: b.ClearCriteria, FireSustain: durationOf(b.FireSustain), ClearSustain: durationOf(b.ClearSustain)},
-		}, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update"))
+		}, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update"), a.scopeFor(ctx, "component", "read"))
 		if err != nil {
 			return nil, mapSystemEventRuleBindingCreateErr(err)
 		}
@@ -234,7 +234,7 @@ func registerSystemEventRuleBindingRoutes(api huma.API, a *authenticator, gw sto
 		Method:      http.MethodPatch,
 		Path:        "/system-event-rules/{namespace}/{name}/bindings/{binding}",
 		Summary:     "Override a system event rule where it is bound",
-		Description: "Patches a binding's overrides: an absent field is unchanged, null inherits the rule's value again, and a value overrides it. Overriding criteria are held to the binding's standard, as at bind (a 422 names the slot, or the criteria, line and column). Where the rule's evaluation moved on a system the binding reaches (it stopped evaluating, or its criteria, severity or sustains changed), what it held there ends (each firing with its clear event, each alarm with reason rule), and every system it reaches is evaluated again. An official rule's binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with an all-scope grant, or system:update scoped to the system.",
+		Description: "Patches a binding's overrides: an absent field is unchanged, null inherits the rule's value again, and a value overrides it. Overriding criteria are held to the binding's standard, as at bind (a 422 names the slot, or the criteria, line and column). Where the rule's evaluation moved on a system the binding reaches (it stopped evaluating, or its criteria, severity or sustains changed), what it held there ends (each firing with its clear event, each alarm with reason rule), and every system it reaches is evaluated again. An official rule's binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with an all-scope grant, or system:update scoped to the system; an overriding criteria on a system binding also takes component:read over every member filling a slot it reads, else a 403.",
 	}, []string{"system", "update"}, []string{"standard", "update"}), func(ctx context.Context, in *updateSystemEventRuleBindingInput) (*systemEventRuleBindingOutput, error) {
 		cur, err := gw.GetSystemEventRuleBinding(ctx, in.Name, in.Binding, a.scopeFor(ctx, "system", "read"))
 		if err != nil {
@@ -248,7 +248,7 @@ func registerSystemEventRuleBindingRoutes(api huma.API, a *authenticator, gw sto
 			return nil, err
 		}
 		updated, err := gw.UpdateSystemEventRuleBinding(ctx, actorID(ctx), in.Name, in.Binding, patch,
-			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update"))
+			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update"), a.scopeFor(ctx, "component", "read"))
 		if err != nil {
 			return nil, mapSystemEventRuleBindingErr(err)
 		}
@@ -360,6 +360,8 @@ func mapSystemEventRuleBindingErr(err error) error {
 		return huma.Error403Forbidden("a standard binding reaches every system built to it, so it takes an all-scope grant")
 	case errors.Is(err, storage.ErrSystemForbidden):
 		return huma.Error403Forbidden("binding a system event rule to this system takes system:update over it")
+	case errors.Is(err, storage.ErrSystemEventRuleCriteriaForbidden):
+		return huma.Error403Forbidden("an overriding criteria on a system binding reads the members filling the slots it names, so it takes your component read over every one")
 	case errors.Is(err, storage.ErrSystemEventRuleBindingExists):
 		return huma.Error409Conflict("the rule is already bound there")
 	case errors.Is(err, storage.ErrSystemEventRuleBindingUnfit):

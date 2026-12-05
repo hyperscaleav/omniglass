@@ -1577,11 +1577,11 @@ func (UnimplementedGateway) GetSystemEventRuleBinding(context.Context, string, s
 	return nil, ErrSystemEventRuleBindingNotFound
 }
 
-func (UnimplementedGateway) CreateSystemEventRuleBinding(context.Context, string, string, SystemEventRuleBindingSpec, scope.Set, scope.Set) (*SystemEventRuleBinding, error) {
+func (UnimplementedGateway) CreateSystemEventRuleBinding(context.Context, string, string, SystemEventRuleBindingSpec, scope.Set, scope.Set, scope.Set) (*SystemEventRuleBinding, error) {
 	return nil, ErrSystemEventRuleNotFound
 }
 
-func (UnimplementedGateway) UpdateSystemEventRuleBinding(context.Context, string, string, string, SystemEventRuleBindingPatch, scope.Set, scope.Set) (*SystemEventRuleBinding, error) {
+func (UnimplementedGateway) UpdateSystemEventRuleBinding(context.Context, string, string, string, SystemEventRuleBindingPatch, scope.Set, scope.Set, scope.Set) (*SystemEventRuleBinding, error) {
 	return nil, ErrSystemEventRuleBindingNotFound
 }
 
