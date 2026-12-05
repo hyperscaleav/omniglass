@@ -30,9 +30,10 @@ the builtins it admits, and its run budget. The table below is generated from th
 - **calc**: a [calc rule's](/concepts/rules/calculations/) reduce. Its bindings are authored with each
   rule: every input by its alias as the list of its values, from a struct type built when the rule is
   written, so the table describes them rather than listing them.
-- **standard**: a [standard rule's](/admin-guide/catalog/standards/#standard-rules) fire and clear
-  criteria, over a standard's slots together. Its environment is generated from the standard when the
-  rule is saved: a record per slot, `slot.<name>` or `slot["<name>"]`, carrying the slot's declarations
+- **standard**: a [system event rule's](/admin-guide/catalog/standards/#system-event-rules) fire and clear
+  criteria, over a standard's slots together. Its environment is generated from the standard the rule is
+  bound to (checked when it is saved against the slots it names, and when it is bound against the
+  standard's own): a record per slot, `slot.<name>` or `slot["<name>"]`, carrying the slot's declarations
   (`expected_input`, `route_instance`, `member`) and the members' current values of the keys the rule
   reads, each written by its exact name in brackets: `slot.projection["signal-state"]`, a metric as its
   number, and `slot["control-system"]["selected-source"]["out1"]` for one instance. A slot the standard

@@ -28,7 +28,7 @@ an alarm on a component
           -> the system takes the worst contribution, and the worst of its own alarms
             -> a location takes the worst of the systems and locations under it
 
-an alarm on a system (a standard rule's evaluation over its slots together)
+an alarm on a system (a system event rule's evaluation over its slots together)
   -> the system's health moves directly by the effect its severity level declares
 ```
 
@@ -53,8 +53,8 @@ A component that fills no slot still records its own health, and moves nothing a
 
 Some faults are true of no single box: the control processor routes `hdmi1` to the projection slot
 while the projector sits on `hdmi3`, or the projector is on, on the input the room's standard
-expects, and shows no picture. A [standard rule](/admin-guide/catalog/standards/#standard-rules)
-evaluates the system's slots together and raises such a fault **on the system**, naming the slots and
+expects, and shows no picture. A [system event rule](/admin-guide/catalog/standards/#system-event-rules)
+bound to the system's standard evaluates the system's slots together and raises such a fault **on the system**, naming the slots and
 the members it evaluated in them. A system alarm moves the system's health **directly**, by its
 severity level's `health_effect`, beside its slots: the system takes the worst of its slot
 contributions and its own open alarms. An `outage` system alarm takes a fully staffed system to
@@ -319,7 +319,7 @@ reads as the grey of an unknown health
 ## Limits today
 
 - **Stale and unmeasured members.** A stale or never-measured member does not show in its system's health: `unknown` is a reading on the component's own reads and never enters the rollup. Tracked in [#2608](https://github.com/hyperscaleav/omniglass/issues/2608).
-- **No event rules on a system's own samples.** A standard rule raises on a system from its members' readings; an event rule over a system-owned sample (a system calc output crossing a threshold) is not built, and no alarm is owned by a location. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002).
+- **No event rules on a system's own samples.** A system event rule raises on a system from its members' readings; an event rule over a system-owned sample (a system calc output crossing a threshold) is not built, and no alarm is owned by a location. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002).
 - **No fleet top, service levels or KPIs.** The rollup ends at a top location. There is no `global` owner, no service level target (SLO, SLA) and no KPI set; availability over a window is a system rule's fold of experienced availability, with no attributable availability or minutes lost by root. Tracked in [#2607](https://github.com/hyperscaleav/omniglass/issues/2607).
 
 Related: [core entities](/concepts/fleet/core-entities/#system-slots-what-a-system-needs-filled) for

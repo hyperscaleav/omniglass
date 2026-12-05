@@ -33,9 +33,9 @@ an open alarm returns the one already open. A hand-raised alarm's key defaults t
 beginning `rule:` is reserved for rules and refused (a 422).
 
 **An alarm is owned by a component or by a system.** A component's alarm states something true of
-one box (a lamp worn, a filter due, unreachable). A system's alarm is a
-[standard rule](/admin-guide/catalog/standards/#standard-rules)'s evaluation over the system's slots
-together (a routing mismatch, no picture on the input the room expects): `owner_kind` is `system`,
+one box (a lamp worn, a filter due, unreachable). A system's alarm is opened by a
+[system event rule](/admin-guide/catalog/standards/#system-event-rules) that carries a severity, an
+evaluation over the system's slots together, bound to the system's standard or to the system itself (a routing mismatch, no picture on the input the room expects): `owner_kind` is `system`,
 its identity is `(system, dedup_key)`, and it names the slots it is about with the member it evaluated
 in each. It is read by whoever reads its system (`system:read`, on the system's alarm list, its
 health report and the fleet queue), each member named only where the reader's `component:read`
@@ -371,6 +371,30 @@ series too, since a trend can move with no sample arriving, at most 200 a pass
 ([ADR-1985](/developer/architecture/decisions/adr-1985/)).
 
 Event rules do not judge a system-owned sample.
+
+## The `system_event_rule`
+
+A **system event rule** is the system tier's event rule (#3224, #3253): it evaluates a system's slots
+together rather than one component's sample. It has the same shape (fire and clear criteria, sustains,
+a required fire event type, an optional clear event type, an optional severity) and the same place in
+the model: a namespaced catalog entry, bound where it applies, overridden per binding.
+
+- **Bindings.** A rule binds to a **standard** (every system built to it) or a **system**
+  (`system_event_rule_binding`). A binding must fit: the standard, or the system's own standard, declares
+  every slot the rule's criteria read, else the bind is refused naming the slot. The most specific
+  binding wins field by field (the system's own, then its standard's, then the rule), and a system
+  reached through both evaluates the rule once, so it opens one alarm.
+- **What it writes.** When it fires on a system it records its firing (`system_event_rule_firing`, one
+  per rule, system and fill, the member it read in each slot) and writes its fire event **owned by the
+  system**; with a severity it also opens the system's alarm, and the event names it. When it clears it
+  ends the firing, writes its clear event if it has a clear type, and resolves the alarm. A rule with no
+  severity writes its events alone.
+- **When it is evaluated.** A member's sample of a key a bound rule reads marks the system due through
+  the read index (`system_event_rule_read`, a rule's own reads and an overriding binding's), as do a
+  membership, declaration or standard change and every rule or binding write; the rule sweep evaluates
+  each marked system once per tick.
+
+Writing one, binding it and overriding it is on [standards](/admin-guide/catalog/standards/#system-event-rules).
 
 ## Severity: a catalog of named levels
 
@@ -712,8 +736,8 @@ not mutually exclusive.
     cleared_at: 'NULL while open; the one-open index keys on it',
     owner_kind: 'component or system: which of component_id and system_id the alarm is about (ADR-3200)',
     component_id: 'The component the alarm is about; NULL on a system\'s own alarm',
-    system_id: 'The system a standard rule raised the alarm on, about its slots together (ADR-3200); NULL on a component\'s alarm',
-    system_event_rule_id: 'The system event rule (a standard rule) that raised a system\'s alarm; NULL otherwise',
+    system_id: 'The system a system event rule raised the alarm on, about its slots together (ADR-3200); NULL on a component\'s alarm',
+    system_event_rule_id: 'The system event rule that raised a system\'s alarm; NULL otherwise',
     acknowledged_at: 'When a person first recorded seeing it; NULL while nobody has. Orthogonal to cleared_at',
     acknowledged_by: 'Who recorded it; ON DELETE SET NULL, so purging a user keeps the time, and audit_log keeps the name',
     source: 'Empty for every alarm the platform raises; devseed for an alarm a throwaway lab seeded in the past (ADR-2726)',
@@ -783,6 +807,46 @@ catalog is `severity_level`.
   }}
 />
 
+The system tier's rule is `system_event_rule`, its bindings `system_event_rule_binding`, the keys it
+reads on each slot `system_event_rule_read`, the streak it holds per system and fill while it waits out a
+sustain `system_event_rule_state`, the firing it holds `system_event_rule_firing`, and the systems a write
+marked for the sweep `system_event_rule_due`.
+
+<SchemaTable
+  table="system_event_rule"
+  notes={{
+    fire_criteria: 'The expression it fires on, over a standard\'s slots (the standard site)',
+    clear_criteria: 'The expression it clears on; NULL clears on the negation of fire_criteria',
+    severity: 'The level the system\'s alarm opens at; NULL writes events alone',
+    fire_event_type_id: 'The event type written on the system when the rule fires (FK event_type, required)',
+    clear_event_type_id: 'The event type written when it clears; NULL writes none',
+    explains: 'The rules whose alarms its alarm explains on a slot and member both name (#3209)',
+  }}
+/>
+
+<SchemaTable
+  table="system_event_rule_binding"
+  notes={{
+    standard_id: 'Binds every system built to the standard; exactly one of standard_id and system_id is set',
+    system_id: 'Binds one system',
+    rule_revision_id: 'The rule version it follows; NULL follows the current one',
+    enabled: 'Overrides whether the rule evaluates here; NULL inherits. The rule\'s own enabled is the global switch',
+    severity: 'Overrides the level the system\'s alarm opens at here; NULL inherits',
+    fire_criteria: 'Overrides the fire criteria here; NULL inherits',
+    clear_criteria: 'Overrides the clear criteria here; NULL inherits',
+    fire_sustain_seconds: 'Overrides the fire sustain here; NULL inherits',
+    clear_sustain_seconds: 'Overrides the clear sustain here; NULL inherits',
+  }}
+/>
+
+<SchemaTable
+  table="system_event_rule_firing"
+  notes={{
+    identity: 'The fill it fired on: each read slot\'s member, by id',
+    since: 'When the rule fired there',
+  }}
+/>
+
 <SchemaTable table="severity_level" notes={{ rank: 'Higher is worse; compares levels only. What an alarm does to its component is the level\'s health_effect' }} />
 
 The notification lane is the `notification_type` and `notification_target` catalogs, the `action_rule`
@@ -840,6 +904,6 @@ with the targets it sends to and its opt-outs, and the `notification` delivery r
 
 ## Limits today
 
-- **No event rules over a system's samples.** A system's alarm is raised by a standard rule over its members' readings; an event rule cannot evaluate a system-owned sample (a system calc output). Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002).
+- **No event rules over a system's samples.** A system's alarm is raised by a system event rule over its members' readings; an event rule cannot evaluate a system-owned sample (a system calc output). Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002).
 - **No flows or lineage guard.** An action rule runs one `notify` step. There are no multi-step flows (notify, wait, re-check, escalate), no action runs a command, and there is no lineage guard that would suppress an action whose own command caused the event it reacts to. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344).
 - **No action-level grouping.** Each alarm dispatches its own notification: alarms that share an owner, a tag or a correlation are not coalesced into one ticket (a consequence of an upstream outage is suppressed, not merged), and notifications are not rolled up by location. Tracked in [#1345](https://github.com/hyperscaleav/omniglass/issues/1345).

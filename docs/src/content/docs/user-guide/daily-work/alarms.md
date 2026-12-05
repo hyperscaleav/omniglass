@@ -193,18 +193,18 @@ of an upstream outage**, naming nothing.
 
 ### A system's own alarm
 
-A [standard rule](/admin-guide/catalog/standards/#standard-rules) evaluates a system's slots together, and
-its alarm is **the system's**, not a component's. Its row in the queue wears a **system** chip and links
+A [system event rule](/admin-guide/catalog/standards/#system-event-rules) evaluates a system's slots
+together, and the alarm it opens is **the system's**, not a component's. Its row in the queue wears a **system** chip and links
 to the system's page, and names the slots it is about with the member evaluated in each, for example
 **projection (proj-1), control-system (cp-1)** (a member you may not read leaves its slot named and the
-member unnamed). The rule that raised it is named in plain text: an event rule's name links to that rule,
-a standard rule's lives on the system's standard. **Acknowledge** and **Snooze** act on the system's
+member unnamed). The rule that raised it is named: a component event rule's name links to that rule, a
+system event rule's reads **Raised by system rule** in plain text. **Acknowledge** and **Snooze** act on the system's
 alarm; there is no omnibot or command button on it, since it has no component, and its drawer shows the
 system and the slots in place of a component timeline.
 
 On the system's page the same alarm leads the **Why** strip, reading **on the system** with its slots
 by name (hover them for the members) and the rule's label, a link to the standard's rules, where the
-label says more than the message. A routing mismatch and the no-picture alarm it explains read as one
+label says more than the message (the label is read from the rules bound to the system). A routing mismatch and the no-picture alarm it explains read as one
 root with its consequence: the consequence sits indented directly under its root, and in the queue it
 reads **consequence of routing mismatch**.
 
