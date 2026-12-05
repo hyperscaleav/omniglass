@@ -9,7 +9,7 @@ sidebar:
 
 What a client may assume of each tool, and its agent class, are explained on the [MCP tools overview](/reference/mcp/).
 
-33 tools.
+34 tools.
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
@@ -29,6 +29,7 @@ What a client may assume of each tool, and its agent class, are explained on the
 | [`create-component-dependency`](#create-component-dependency) | Record that a component depends on another | `component:update` | adds |
 | [`delete-component-dependency`](#delete-component-dependency) | Remove a component's dependency on another | `component:update` | destructive, idempotent |
 | [`effective-tags`](#effective-tags) | Effective tags for a component | `component:read` | read-only, idempotent |
+| [`list-component-event-rules`](#list-component-event-rules) | List the event rules bound to a component | `component:read` | read-only, idempotent |
 | [`list-component-events`](#list-component-events) | List a component's recent events | `component:read` | read-only, idempotent |
 | [`get-component-health`](#get-component-health) | Read a component's health | `component:read` | read-only, idempotent |
 | [`list-identity-bindings`](#list-identity-bindings) | List the identities a conduit component fans out | `component:read` | read-only, idempotent |
@@ -326,6 +327,21 @@ Resolves the tags that cascade onto a component (platform -> location -> system 
 |---|---|---|---|
 | `name` | string | yes | The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
 | `system` | string | no | Resolve against this system, name or uuid (ADR-0062), which the component must be a member of and the caller must be able to read (system:read); one it cannot read resolves the empty band a missing one does. Omit to resolve against its primary membership, the default for a caller with no system in hand. |
+
+## `list-component-event-rules`
+
+List the event rules bound to a component
+
+Lists every rule bound to the component (through its own binding, its product's, or the transport of one of its endpoints) as those bindings make it: each overridable field's value, and whether it is inherited from the rule or overridden by a binding, and which. The component is read within the caller's component read scope (out of scope is a 404). Gated by component:read.
+
+- Route: `GET /api/v1/components/{name}/event-rules`
+- Gate: `component:read`
+- Assume: read-only, idempotent
+- Agent class: read
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes | The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
 
 ## `list-component-events`
 

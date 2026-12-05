@@ -91,8 +91,9 @@ import CatalogKey from "../components/CatalogKey";
 // surface: the official reachability rule's counts move while a simulated
 // component is unplugged. Official rules are read-only. Rules read like a
 // catalog, so any rule:read lists them all (the live counts cover only the
-// components the caller may read); a rule's selector reaches the whole fleet,
-// so every write is judged on the caller's all-scope permissions (fleetView).
+// components the caller may read); a rule's bindings may reach the whole
+// fleet, so every write is judged on the caller's all-scope permissions
+// (fleetView).
 
 // The hints, written once: each is the (i) beside the field or fact it explains,
 // on the form and the detail alike.
@@ -102,7 +103,7 @@ export const RULE_HINTS = {
   reads:
     "A rule reads one sample key: a property (text, compared with is or is not) or a metric (a number, compared any way). The lane follows the catalog the key is in.",
   selector:
-    "The components the rule watches: those whose type falls within a listed component type, and those listed by name. Leave both empty to watch every component.",
+    "The components the preview judges the rule on: those whose type falls within a listed component type, and those listed by name; both empty previews every component. Saving does not bind the rule: it applies where it is bound, from the CLI or the API.",
   criteria:
     "The fire criteria open an alarm; the clear criteria close it. A rule with no clear criteria of its own clears on the opposite of its fire criteria.",
   expression:
@@ -357,28 +358,6 @@ export const ruleBlade: BladeDef = {
   Body: (p) => <RuleBladeBody name={p.id} />,
 };
 
-// The selector in words: every component, or the types and components it lists.
-function SelectorFacts(p: { rule: EventRule }): JSX.Element {
-  const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
-  const byId = createMemo(() => new Map((components.data ?? []).map((c) => [c.id, c])));
-  const types = () => p.rule.selector?.component_types ?? [];
-  const comps = () => p.rule.selector?.components ?? [];
-  return (
-    <Show when={types().length + comps().length > 0} fallback={<span class="text-sm text-muted">Every component</span>}>
-      <div class="flex flex-wrap gap-1.5">
-        <For each={types()}>{(t) => <Tooltip as="span" tabIndex={0} class="badge badge-ghost badge-sm" content="Component type"><CatalogRef kind="component_type" name={t} /></Tooltip>}</For>
-        <For each={comps()}>
-          {(id) => (
-            <A href={`/components/${id}`} class="badge badge-outline badge-sm hover:underline">
-              {byId().get(id) ? entityLabel(byId().get(id)!) : id}
-            </A>
-          )}
-        </For>
-      </div>
-    </Show>
-  );
-}
-
 // The cap on a live list in the blade: the first few rows, then a count of the
 // rest, so a rule holding a whole fleet open stays a glance.
 const STATE_ROWS = 8;
@@ -584,8 +563,6 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
           <section class="flex flex-col gap-2">
             <Eyebrow label="Reads" hint={RULE_HINTS.reads} />
             <div>{readsCell(r(), true)}</div>
-            <Eyebrow label="Watches" hint={RULE_HINTS.selector} class="mt-1" />
-            <SelectorFacts rule={r()} />
           </section>
 
           <section class="flex flex-col gap-2">
@@ -1145,7 +1122,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         </select>
       </FieldRow>
 
-      <FieldRow label="Watches component types" info={RULE_HINTS.selector}>
+      <FieldRow label="Preview on component types" info={RULE_HINTS.selector}>
         <ComponentTypeSelect
           types={componentTypes.data ?? []}
           value=""
@@ -1153,7 +1130,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
           onChange={(v) => { if (v && !d.componentTypes.includes(v)) setD("componentTypes", [...d.componentTypes, v]); }}
         />
       </FieldRow>
-      <FieldRow label="Watches components" hint="Labels repeat across a fleet; each option shows where the component sits.">
+      <FieldRow label="Preview on components" hint="Labels repeat across a fleet; each option shows where the component sits.">
         <Picker
           options={componentChoices()}
           value={null}

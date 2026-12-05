@@ -9,12 +9,13 @@ sidebar:
 
 What a client may assume of each tool, and its agent class, are explained on the [MCP tools overview](/reference/mcp/).
 
-4 tools.
+5 tools.
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
 | [`list-event-rule`](#list-event-rule) | List event rules | `rule:read` | read-only, idempotent |
 | [`get-event-rule`](#get-event-rule) | Get an event rule | `rule:read` | read-only, idempotent |
+| [`list-event-rule-binding`](#list-event-rule-binding) | List an event rule's bindings | `rule:read` | read-only, idempotent |
 | [`get-event-rule-state`](#get-event-rule-state) | Get an event rule's live state | `rule:read` | read-only, idempotent |
 | [`preview-event-rule`](#preview-event-rule) | Preview an event rule | `rule:read` | read-only, idempotent |
 
@@ -37,6 +38,22 @@ Get an event rule
 Returns one event rule by name, with its live state as counts over the components the caller may read. Gated by rule:read.
 
 - Route: `GET /api/v1/event-rules/{namespace}/{name}`
+- Gate: `rule:read`
+- Assume: read-only, idempotent
+- Agent class: read
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes | The rule's name |
+| `namespace` | string | yes | The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318) |
+
+## `list-event-rule-binding`
+
+List an event rule's bindings
+
+Lists where a rule is bound: its product bindings (every component of the product), its transport bindings (every endpoint on the transport; an official probe rule only), and its component bindings on components the caller may read, each with its overrides. Gated by rule:read.
+
+- Route: `GET /api/v1/event-rules/{namespace}/{name}/bindings`
 - Gate: `rule:read`
 - Assume: read-only, idempotent
 - Agent class: read

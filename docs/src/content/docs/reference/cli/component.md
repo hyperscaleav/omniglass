@@ -529,6 +529,29 @@ Example:
 omniglass component event list <name>
 ```
 
+### `omniglass component event-rule`
+
+Commands for the event-rule resource
+
+#### `omniglass component event-rule list`
+
+List the event rules bound to a component
+
+```
+omniglass component event-rule list <name>
+```
+
+Lists every rule bound to the component (through its own binding, its product's, or the transport of one of its endpoints) as those bindings make it: each overridable field's value, and whether it is inherited from the rule or overridden by a binding, and which. The component is read within the caller's component read scope (out of scope is a 404). Gated by component:read.
+
+Arguments:
+  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass component event-rule list <name>
+```
+
 ### `omniglass component get`
 
 Get a component

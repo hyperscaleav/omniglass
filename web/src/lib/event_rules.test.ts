@@ -29,7 +29,7 @@ import { uuidFor } from "./testids";
 
 const reach: EventRule = {
   id: uuidFor("rule-reachability-lost"), name: "reachability-lost", label: "Reachability lost",
-  selector: { component_types: [], components: [] }, sample_key: "endpoint-reachable", sample_lane: "property",
+  sample_key: "endpoint-reachable", sample_lane: "property",
   fire_criteria: { expr: 'value == "down"' }, clear_criteria: { expr: 'value == "up"' },
   fire_sustain: "15s", clear_sustain: "0s", sample_window: "0s", severity: "high",
   fire_event_type: "rule-fired", clear_event_type: "rule-cleared", enabled: true, namespace: "builtin", official: true, version: 1,
@@ -38,7 +38,7 @@ const reach: EventRule = {
 
 const hot: EventRule = {
   id: uuidFor("rule-too-hot"), name: "too-hot",
-  selector: { component_types: ["display"], components: [] }, sample_key: "temperature-c", sample_lane: "metric",
+  sample_key: "temperature-c", sample_lane: "metric",
   fire_criteria: { expr: "value > 40.0" }, fire_sustain: "1m0s", clear_sustain: "30s", sample_window: "0s",
   severity: "average", fire_event_type: "rule-fired", enabled: true, namespace: "local", official: false, version: 3, open_alarms: 0, pending_streaks: 0, firing: 0,
 };
@@ -209,7 +209,7 @@ describe("the bodies a draft sends", () => {
     expect(createBody(d)).toEqual({
       name: "too-hot", sample_key: "temperature-c",
       fire_criteria: { op: "gt", value: 40 }, fire_sustain: "1m", clear_sustain: "0s",
-      severity: "average", fire_event_type: "rule-fired", clear_event_type: "rule-cleared", enabled: true, selector: { component_types: ["display"], components: [] },
+      severity: "average", fire_event_type: "rule-fired", clear_event_type: "rule-cleared", enabled: true,
     });
   });
 
@@ -243,22 +243,15 @@ describe("the bodies a draft sends", () => {
     expect(updateBody({ ...draftFromRule(hot), fireValue: "45", clearSustain: "1m" }, hot)).toEqual({
       fire_criteria: { op: "gt", value: 45 }, clear_sustain: "1m",
     });
-    // The selector replaces wholesale, so it rides whole once any entry moves.
-    expect(updateBody({ ...draftFromRule(hot), componentTypes: [] }, hot)).toEqual({
-      selector: { component_types: [], components: [] },
-    });
+    // What the draft previews on is not the rule's: a rule applies where it
+    // is bound (#3252), so it never rides an edit.
+    expect(updateBody({ ...draftFromRule(hot), componentTypes: ["display"] }, hot)).toEqual({});
     // A custom clear rides when it changed, and its value is typed by lane.
     expect(updateBody({ ...draftFromRule(reach), clearValue: "degraded" }, reach)).toEqual({
       clear_criteria: { op: "eq", value: "degraded" },
     });
   });
 
-  it("leaves a stale selector entry alone unless the edit touches the selector", () => {
-    // A rule watching a component that was since deleted: a label edit must not
-    // restate the selector, or the server would judge the stale id afresh.
-    const stale = { ...hot, selector: { component_types: ["gone-type"], components: [uuidFor("comp-gone")] } };
-    expect(updateBody({ ...draftFromRule(stale), label: "Renamed" }, stale)).toEqual({ label: "Renamed" });
-  });
 });
 
 describe("the data layer", () => {
@@ -320,7 +313,7 @@ describe("writing criteria as an expression", () => {
   });
 
   it("previews the draft as a candidate rule: key, selector and criteria, as sent", () => {
-    const d = { ...draftFromRule(hot), fireExpr: "value > 41" };
+    const d = { ...draftFromRule(hot), fireExpr: "value > 41", componentTypes: ["display"] };
     expect(previewBody(d)).toEqual({
       sample_key: "temperature-c", selector: { component_types: ["display"], components: [] },
       fire_criteria: { expr: "value > 41" }, clear_criteria: undefined,

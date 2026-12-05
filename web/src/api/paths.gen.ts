@@ -818,6 +818,16 @@ export interface paths {
       error: og.effectiveVariablesResponseError["data"];
     };
   };
+  "/components/{name}/event-rules": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listComponentEventRulesResponseSuccess["data"];
+      error: og.listComponentEventRulesResponseError["data"];
+    };
+  };
   "/components/{name}/events": {
     get: {
       path: { "name": string };
@@ -1362,6 +1372,42 @@ export interface paths {
       bodyRequired: true;
       data: og.updateEventRuleResponseSuccess["data"];
       error: og.updateEventRuleResponseError["data"];
+    };
+  };
+  "/event-rules/{namespace}/{name}/bindings": {
+    get: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listEventRuleBindingResponseSuccess["data"];
+      error: og.listEventRuleBindingResponseError["data"];
+    };
+    post: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.createEventRuleBinding>[2]>;
+      bodyRequired: true;
+      data: og.createEventRuleBindingResponseSuccess["data"];
+      error: og.createEventRuleBindingResponseError["data"];
+    };
+  };
+  "/event-rules/{namespace}/{name}/bindings/{binding}": {
+    delete: {
+      path: { "namespace": string; "name": string; "binding": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.deleteEventRuleBindingResponseSuccess["data"];
+      error: og.deleteEventRuleBindingResponseError["data"];
+    };
+    patch: {
+      path: { "namespace": string; "name": string; "binding": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.updateEventRuleBinding>[3]>;
+      bodyRequired: true;
+      data: og.updateEventRuleBindingResponseSuccess["data"];
+      error: og.updateEventRuleBindingResponseError["data"];
     };
   };
   "/event-rules/{namespace}/{name}/state": {
@@ -2256,6 +2302,16 @@ export interface paths {
       bodyRequired: true;
       data: og.updateProductResponseSuccess["data"];
       error: og.updateProductResponseError["data"];
+    };
+  };
+  "/products/{namespace}/{id}/event-rules": {
+    get: {
+      path: { "namespace": string; "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listProductEventRulesResponseSuccess["data"];
+      error: og.listProductEventRulesResponseError["data"];
     };
   };
   "/products/{namespace}/{id}/metrics": {

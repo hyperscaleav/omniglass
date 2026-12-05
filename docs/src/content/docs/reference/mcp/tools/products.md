@@ -9,12 +9,13 @@ sidebar:
 
 What a client may assume of each tool, and its agent class, are explained on the [MCP tools overview](/reference/mcp/).
 
-2 tools.
+3 tools.
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
 | [`list-products`](#list-products) | List products | `product:read` | read-only, idempotent |
 | [`get-product`](#get-product) | Get a product | `product:read` | read-only, idempotent |
+| [`list-product-event-rules`](#list-product-event-rules) | List the event rules bound to a product | `product:read` | read-only, idempotent |
 
 ## `list-products`
 
@@ -46,4 +47,20 @@ Fetches a product by its name or its uuid. Either form resolves, so `omniglass p
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `id` | string | yes | The product, by name or uuid |
+| `namespace` | string | yes | The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318) |
+
+## `list-product-event-rules`
+
+List the event rules bound to a product
+
+Lists every rule bound to the product as its product binding makes it: each overridable field's value, and whether it is inherited from the rule or overridden by the binding. Gated by product:read.
+
+- Route: `GET /api/v1/products/{namespace}/{id}/event-rules`
+- Gate: `product:read`
+- Assume: read-only, idempotent
+- Agent class: read
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `id` | string | yes | The product's name or uuid |
 | `namespace` | string | yes | The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318) |

@@ -324,8 +324,10 @@ export function draftFromRule(r: EventRule): RuleDraft {
     clearEventType: r.clear_event_type ?? "",
     message: r.message ?? "",
     enabled: r.enabled,
-    componentTypes: [...(r.selector?.component_types ?? [])],
-    components: [...(r.selector?.components ?? [])],
+    // A rule applies where it is bound (#3252), so the components a draft
+    // names scope only its preview, and a stored rule opens with none.
+    componentTypes: [],
+    components: [],
     instance,
   };
 }
@@ -434,7 +436,6 @@ export function createBody(d: RuleDraft, dataType?: string): CreateEventRule {
     clear_sustain: sustainOut(d.clearSustain),
     fire_event_type: d.fireEventType,
     enabled: d.enabled,
-    selector: { component_types: d.componentTypes, components: d.components },
   };
   // No severity is an informational rule: it records its events, raises no alarm.
   if (d.severity) body.severity = d.severity;
@@ -452,16 +453,13 @@ const sameCriteria = (a: RuleCriteriaInput, b: RuleCriteria | null | undefined) 
   const sf = shortForm(b);
   return !!sf && sf.op === a.op && JSON.stringify(sf.value) === JSON.stringify(a.value);
 };
-const sameList = (a: string[], b: string[] | null | undefined) => a.length === (b ?? []).length && a.every((x, i) => x === b![i]);
 const sameSustain = (draft: string, stored: string | undefined) => sustainWords(sustainOut(draft)) === sustainWords(stored);
 
 // updateBody: the PATCH an edit sends, carrying only what the edit changed
 // (absent is unchanged on the server). Restating an unchanged field is not
-// harmless: the server judges what it is sent, so a rule whose selected
-// component was since deleted could not take a label edit if the selector rode
-// along. The selector replaces wholesale, so it rides whole once any entry
-// moves; choosing "the opposite" over a rule that had a clear criterion says so
-// with clear_negates, since an absent clear_criteria changes nothing.
+// harmless: the server judges what it is sent. Choosing "the opposite" over a
+// rule that had a clear criterion says so with clear_negates, since an absent
+// clear_criteria changes nothing.
 export function updateBody(d: RuleDraft, was: EventRule, dataType?: string): UpdateEventRule {
   const body: UpdateEventRule = {};
   if (d.label.trim() !== (was.label ?? "")) body.label = d.label.trim();
@@ -488,9 +486,6 @@ export function updateBody(d: RuleDraft, was: EventRule, dataType?: string): Upd
   if (d.fireEventType !== was.fire_event_type) body.fire_event_type = d.fireEventType;
   if (d.clearEventType !== (was.clear_event_type ?? "")) body.clear_event_type = d.clearEventType;
   if (d.enabled !== was.enabled) body.enabled = d.enabled;
-  if (!sameList(d.componentTypes, was.selector?.component_types) || !sameList(d.components, was.selector?.components)) {
-    body.selector = { component_types: d.componentTypes, components: d.components };
-  }
   if (d.clearMode === "custom" && d.instance) {
     const clear = clearOut(d, dataType);
     if (d.clearBroken || clear.expr !== was.clear_criteria?.expr) body.clear_criteria = clear;

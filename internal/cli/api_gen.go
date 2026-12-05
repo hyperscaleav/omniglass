@@ -2644,6 +2644,30 @@ func generatedCommands() []*cobra.Command {
 			return parent
 		}())
 		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "event-rule",
+				Short: "Commands for the event-rule resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "list <name>",
+						Short:   "List the event rules bound to a component",
+						Long:    "Lists every rule bound to the component (through its own binding, its product's, or the transport of one of its endpoints) as those bindings make it: each overridable field's value, and whether it is inherited from the rule or overridden by a binding, and which. The component is read within the caller's component read scope (out of scope is a 404). Gated by component:read.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass component event-rule list <name>",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/components/%s/event-rules", pathSegment(args[0]))
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
+		}())
+		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "get <name>",
@@ -4392,6 +4416,174 @@ func generatedCommands() []*cobra.Command {
 			Short: "Commands for the event-rule resource",
 		}
 		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "binding",
+				Short: "Commands for the binding resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var fClearCriteria string
+					var fClearSustain string
+					var fComponent string
+					var fEnabled bool
+					var fFireCriteria string
+					var fFireSustain string
+					var fProduct string
+					var fSeverity string
+					var fTransport string
+					cmd := &cobra.Command{
+						Use:     "create <name>",
+						Short:   "Bind an event rule",
+						Long:    "Binds a rule to exactly one point: a product (every component of it), a component, or a transport (every endpoint on it; an official probe rule only), with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: a product must report the rule's key (its contract declares it, its driver emits it, a component calc rule derives it, or it is a probe key), as must a component's product, else a 422 naming the key. A second binding of the rule to one point is a 409. Every component the binding reaches is judged at once, so a condition that already holds opens without waiting for a sample. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus product:update for a product, component:update (scoped to the component) for a component, or rule:update for a transport.",
+						Example: "  omniglass event-rule binding create <name>",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							ns0, key0, err := catalogAddress(cmd, "event-rules", args[0])
+							if err != nil {
+								return err
+							}
+							path := fmt.Sprintf("/api/v1/event-rules/%s/%s/bindings", ns0, key0)
+							body := map[string]any{}
+							if cmd.Flags().Changed("clear-criteria") {
+								body["clear_criteria"] = jsonOrString(fClearCriteria)
+							}
+							if cmd.Flags().Changed("clear-sustain") {
+								body["clear_sustain"] = fClearSustain
+							}
+							if cmd.Flags().Changed("component") {
+								body["component"] = fComponent
+							}
+							if cmd.Flags().Changed("enabled") {
+								body["enabled"] = fEnabled
+							}
+							if cmd.Flags().Changed("fire-criteria") {
+								body["fire_criteria"] = jsonOrString(fFireCriteria)
+							}
+							if cmd.Flags().Changed("fire-sustain") {
+								body["fire_sustain"] = fFireSustain
+							}
+							if cmd.Flags().Changed("product") {
+								body["product"] = fProduct
+							}
+							if cmd.Flags().Changed("severity") {
+								body["severity"] = fSeverity
+							}
+							if cmd.Flags().Changed("transport") {
+								body["transport"] = fTransport
+							}
+							return runAPICommand(cmd, "POST", path, body)
+						},
+					}
+					cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "Override the clear criteria here: {expr} or {op, value}")
+					cmd.Flags().StringVar(&fClearSustain, "clear-sustain", "", "Override the clear sustain here, a Go duration")
+					cmd.Flags().StringVar(&fComponent, "component", "", "Bind this component, by name")
+					cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Override whether the rule evaluates here")
+					cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "Override the fire criteria here: {expr} or {op, value}")
+					cmd.Flags().StringVar(&fFireSustain, "fire-sustain", "", "Override the fire sustain here, a Go duration")
+					cmd.Flags().StringVar(&fProduct, "product", "", "Bind every component of this product, by name; give exactly one of product, component and transport")
+					cmd.Flags().StringVar(&fSeverity, "severity", "", "Override the severity level the alarm is raised at here, by name")
+					cmd.Flags().StringVar(&fTransport, "transport", "", "Bind every endpoint on this transport (an official probe rule only)")
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "delete <name> <binding>",
+						Short:   "Unbind an event rule",
+						Long:    "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event and the alarm it resolves). A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport. Hard delete: the row is removed.",
+						Example: "  omniglass event-rule binding delete <name> product:generic-device",
+						Args:    pathArgs(2),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							ns0, key0, err := catalogAddress(cmd, "event-rules", args[0])
+							if err != nil {
+								return err
+							}
+							path := fmt.Sprintf("/api/v1/event-rules/%s/%s/bindings/%s", ns0, key0, pathSegment(args[1]))
+							return runAPICommand(cmd, "DELETE", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "list <name>",
+						Short:   "List an event rule's bindings",
+						Long:    "Lists where a rule is bound: its product bindings (every component of the product), its transport bindings (every endpoint on the transport; an official probe rule only), and its component bindings on components the caller may read, each with its overrides. Gated by rule:read.",
+						Example: "  omniglass event-rule binding list <name>",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							ns0, key0, err := catalogAddress(cmd, "event-rules", args[0])
+							if err != nil {
+								return err
+							}
+							path := fmt.Sprintf("/api/v1/event-rules/%s/%s/bindings", ns0, key0)
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var fClearCriteria string
+					var fClearSustain string
+					var fEnabled string
+					var fFireCriteria string
+					var fFireSustain string
+					var fSeverity string
+					cmd := &cobra.Command{
+						Use:     "update <name> <binding>",
+						Short:   "Override an event rule where it is bound",
+						Long:    "Patches a binding's overrides: an absent field is unchanged, null (an empty object {} for criteria) inherits the rule's value again, and a value overrides it. Criteria take {expr} or {op, value} and compile on the rule's key (a 422 names the criteria, line and column). Every component the binding reaches is judged again: an override changing the criteria, the severity or a sustain re-judges there, and one disabling the rule ends what it held. A shipped binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport.",
+						Example: "  omniglass event-rule binding update <name> product:generic-device",
+						Args:    pathArgs(2),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							ns0, key0, err := catalogAddress(cmd, "event-rules", args[0])
+							if err != nil {
+								return err
+							}
+							path := fmt.Sprintf("/api/v1/event-rules/%s/%s/bindings/%s", ns0, key0, pathSegment(args[1]))
+							body := map[string]any{}
+							if cmd.Flags().Changed("clear-criteria") {
+								body["clear_criteria"] = jsonOrString(fClearCriteria)
+							}
+							if cmd.Flags().Changed("clear-sustain") {
+								body["clear_sustain"] = fClearSustain
+							}
+							if cmd.Flags().Changed("enabled") {
+								body["enabled"] = jsonOrString(fEnabled)
+							}
+							if cmd.Flags().Changed("fire-criteria") {
+								body["fire_criteria"] = jsonOrString(fFireCriteria)
+							}
+							if cmd.Flags().Changed("fire-sustain") {
+								body["fire_sustain"] = fFireSustain
+							}
+							if cmd.Flags().Changed("severity") {
+								body["severity"] = fSeverity
+							}
+							return runAPICommand(cmd, "PATCH", path, body)
+						},
+					}
+					cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "The clear criteria here, {expr} or {op, value}; an empty object {} inherits again")
+					cmd.Flags().StringVar(&fClearSustain, "clear-sustain", "", "The clear sustain here, a Go duration; null inherits again")
+					cmd.Flags().StringVar(&fEnabled, "enabled", "", "Whether the rule evaluates here; null inherits again")
+					cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "The fire criteria here, {expr} or {op, value}; an empty object {} inherits again")
+					cmd.Flags().StringVar(&fFireSustain, "fire-sustain", "", "The fire sustain here, a Go duration; null inherits again")
+					cmd.Flags().StringVar(&fSeverity, "severity", "", "The severity level the alarm is raised at here, by name; null inherits again")
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
+		}())
+		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
 				var fClearCriteria string
 				var fClearEventType string
@@ -4407,12 +4599,11 @@ func generatedCommands() []*cobra.Command {
 				var fNamespace string
 				var fSampleKey string
 				var fSampleWindow string
-				var fSelector string
 				var fSeverity string
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create an event rule",
-					Long:    "Authors a rule that fires on each component it watches when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. Audited. Gated by rule:create, with an all-scope grant.",
+					Long:    "Authors a rule that fires on each component it is bound to (POST /event-rules/{namespace}/{name}/bindings; a new rule is bound nowhere) when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. Audited. Gated by rule:create, with an all-scope grant.",
 					Example: "  omniglass event-rule create --fire-criteria <json> --fire-event-type fire_event_type --name name --sample-key sample_key",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -4460,9 +4651,6 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("sample-window") {
 							body["sample_window"] = fSampleWindow
 						}
-						if cmd.Flags().Changed("selector") {
-							body["selector"] = jsonOrString(fSelector)
-						}
 						if cmd.Flags().Changed("severity") {
 							body["severity"] = fSeverity
 						}
@@ -4487,7 +4675,6 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fSampleKey, "sample-key", "", "The property or metric the rule reads")
 				_ = cmd.MarkFlagRequired("sample-key")
 				cmd.Flags().StringVar(&fSampleWindow, "sample-window", "", "A metric rule's trend window, a Go duration up to 168h: the criteria read window, the series' points over it, oldest first; empty is 0s, no window")
-				cmd.Flags().StringVar(&fSelector, "selector", "", "The components the rule watches (component types and components); absent is every component")
 				cmd.Flags().StringVar(&fSeverity, "severity", "", "The severity level the alarm is raised at, by name; absent or empty, the rule is informational and raises no alarm")
 				return cmd
 			}()
@@ -4597,7 +4784,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fFireSustain, "fire-sustain", "", "Accepted so a rule body previews as it is, and ignored: a preview judges each sample alone")
 				cmd.Flags().StringVar(&fSampleKey, "sample-key", "", "The property or metric the candidate rule reads")
 				_ = cmd.MarkFlagRequired("sample-key")
-				cmd.Flags().StringVar(&fSelector, "selector", "", "The components it watches; absent or empty, every component")
+				cmd.Flags().StringVar(&fSelector, "selector", "", "The components the preview judges it on; absent or empty, every component. A rule's own reach is its bindings, never this")
 				return cmd
 			}()
 			return cmd
@@ -4673,7 +4860,6 @@ func generatedCommands() []*cobra.Command {
 				var fMessage string
 				var fSampleKey string
 				var fSampleWindow string
-				var fSelector string
 				var fSeverity string
 				cmd := &cobra.Command{
 					Use:     "update <name>",
@@ -4727,9 +4913,6 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("sample-window") {
 							body["sample_window"] = fSampleWindow
 						}
-						if cmd.Flags().Changed("selector") {
-							body["selector"] = jsonOrString(fSelector)
-						}
 						if cmd.Flags().Changed("severity") {
 							body["severity"] = fSeverity
 						}
@@ -4749,7 +4932,6 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fMessage, "message", "", "The alarm message; empty uses the label or the name")
 				cmd.Flags().StringVar(&fSampleKey, "sample-key", "", "The property or metric the rule reads")
 				cmd.Flags().StringVar(&fSampleWindow, "sample-window", "", "How far back the criteria's window reads the metric's series, a Go duration up to 168h; empty is 0s, no window")
-				cmd.Flags().StringVar(&fSelector, "selector", "", "Replace the components the rule watches; absent leaves them unchanged, and an empty selector watches every component")
 				cmd.Flags().StringVar(&fSeverity, "severity", "", "The severity level the alarm is raised at, by name; empty makes the rule informational (no alarm)")
 				return cmd
 			}()
@@ -7266,6 +7448,34 @@ func generatedCommands() []*cobra.Command {
 				return cmd
 			}()
 			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "event-rule",
+				Short: "Commands for the event-rule resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "list <id>",
+						Short:   "List the event rules bound to a product",
+						Long:    "Lists every rule bound to the product as its product binding makes it: each overridable field's value, and whether it is inherited from the rule or overridden by the binding. Gated by product:read.",
+						Example: "  omniglass product event-rule list generic-device",
+						Args:    pathArgs(1),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							ns0, key0, err := catalogAddress(cmd, "products", args[0])
+							if err != nil {
+								return err
+							}
+							path := fmt.Sprintf("/api/v1/products/%s/%s/event-rules", ns0, key0)
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
 		}())
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {

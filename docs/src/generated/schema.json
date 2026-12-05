@@ -5823,12 +5823,6 @@
       "default": "''::text"
      },
      {
-      "name": "selector",
-      "type": "jsonb",
-      "nullable": false,
-      "default": "'{}'::jsonb"
-     },
-     {
       "name": "sample_key",
       "type": "text",
       "nullable": false
@@ -6041,12 +6035,23 @@
       "type": "timestamp with time zone",
       "nullable": false,
       "default": "now()"
+     },
+     {
+      "name": "transport",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "official",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
      }
     ],
     "checks": [
      {
       "name": "component_event_rule_binding_point_check",
-      "expr": "CHECK ((num_nonnulls(product_id, component_id) = 1))"
+      "expr": "CHECK ((num_nonnulls(product_id, component_id, transport) = 1))"
      }
     ],
     "uniques": [
@@ -6057,6 +6062,10 @@
      {
       "name": "component_event_rule_binding_product_key",
       "definition": "CREATE UNIQUE INDEX component_event_rule_binding_product_key ON public.component_event_rule_binding USING btree (rule_id, product_id) WHERE (product_id IS NOT NULL)"
+     },
+     {
+      "name": "component_event_rule_binding_transport_key",
+      "definition": "CREATE UNIQUE INDEX component_event_rule_binding_transport_key ON public.component_event_rule_binding USING btree (rule_id, transport) WHERE (transport IS NOT NULL)"
      }
     ]
    },

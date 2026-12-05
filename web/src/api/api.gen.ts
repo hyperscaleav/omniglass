@@ -3162,17 +3162,27 @@ export type CriteriaInput = {
   value?: unknown;
 };
 
-export type SelectorBody = {
-  /**
-     * Watch components whose type falls within one of these component types
-     * @nullable
-     */
-  component_types?: string[] | null;
-  /**
-     * Watch these components (by name or id on write; ids on read)
-     * @nullable
-     */
-  components?: string[] | null;
+export type CreateEventRuleBindingInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** Override the clear criteria here: {expr} or {op, value} */
+  clear_criteria?: CriteriaInput;
+  /** Override the clear sustain here, a Go duration */
+  clear_sustain?: string;
+  /** Bind this component, by name */
+  component?: string;
+  /** Override whether the rule evaluates here */
+  enabled?: boolean;
+  /** Override the fire criteria here: {expr} or {op, value} */
+  fire_criteria?: CriteriaInput;
+  /** Override the fire sustain here, a Go duration */
+  fire_sustain?: string;
+  /** Bind every component of this product, by name; give exactly one of product, component and transport */
+  product?: string;
+  /** Override the severity level the alarm is raised at here, by name */
+  severity?: string;
+  /** Bind every endpoint on this transport (an official probe rule only) */
+  transport?: string;
 };
 
 export type CreateEventRuleInputBody = {
@@ -3218,8 +3228,6 @@ export type CreateEventRuleInputBody = {
   sample_key: string;
   /** A metric rule's trend window, a Go duration up to 168h: the criteria read window, the series' points over it, oldest first; empty is 0s, no window */
   sample_window?: string;
-  /** The components the rule watches (component types and components); absent is every component */
-  selector?: SelectorBody;
   /** The severity level the alarm is raised at, by name; absent or empty, the rule is informational and raises no alarm */
   severity?: string;
 };
@@ -4402,6 +4410,54 @@ export type DriverBody = {
   version?: string;
 };
 
+/**
+ * The rule's own value (rule), or the binding at that point that overrides it
+ */
+export type EffectiveFieldBodyFrom = typeof EffectiveFieldBodyFrom[keyof typeof EffectiveFieldBodyFrom];
+
+
+export const EffectiveFieldBodyFrom = {
+  rule: 'rule',
+  component: 'component',
+  product: 'product',
+  transport: 'transport',
+} as const;
+
+export type EffectiveFieldBody = {
+  /** The overriding binding's uuid */
+  binding_id?: string;
+  /** The rule's own value (rule), or the binding at that point that overrides it */
+  from: EffectiveFieldBodyFrom;
+};
+
+/**
+ * Where each overridable field (enabled, severity, fire_criteria, clear_criteria, fire_sustain, clear_sustain) came from: inherited from the rule, or overridden by a binding
+ */
+export type EffectiveEventRuleBodyFields = {[key: string]: EffectiveFieldBody};
+
+export type EffectiveEventRuleBody = {
+  /**
+     * The points binding the rule here: component, product, transport:<name>
+     * @nullable
+     */
+  bound_via: string[] | null;
+  /** Absent, the negation of fire_criteria */
+  clear_criteria?: CriteriaBody;
+  clear_sustain: string;
+  /** Whether the rule evaluates here: the rule enabled and no override disabling it */
+  enabled: boolean;
+  /** Where each overridable field (enabled, severity, fire_criteria, clear_criteria, fire_sustain, clear_sustain) came from: inherited from the rule, or overridden by a binding */
+  fields: EffectiveEventRuleBodyFields;
+  fire_criteria: CriteriaBody;
+  fire_sustain: string;
+  /** The rule, by name */
+  rule: string;
+  rule_namespace: string;
+  sample_key: string;
+  /** The severity its alarm is raised at here; absent, informational */
+  severity?: string;
+};
+
 export type SecretFieldBody = {
   name: string;
   /** Whether the field is encrypted at rest and masked here */
@@ -4808,6 +4864,60 @@ export type EventBody = {
 };
 
 /**
+ * What the binding names: a product (every component of it), a component, or a transport (every endpoint on it; an official rule only)
+ */
+export type EventRuleBindingBodyPoint = typeof EventRuleBindingBodyPoint[keyof typeof EventRuleBindingBodyPoint];
+
+
+export const EventRuleBindingBodyPoint = {
+  product: 'product',
+  component: 'component',
+  transport: 'transport',
+} as const;
+
+export type OverridesBody = {
+  /** The clear criteria here; absent inherits */
+  clear_criteria?: CriteriaBody;
+  /** The clear sustain here, a Go duration; absent inherits */
+  clear_sustain?: string;
+  /** Whether the rule evaluates here; absent inherits (the rule's own enabled is still the global switch) */
+  enabled?: boolean;
+  /** The fire criteria here; absent inherits */
+  fire_criteria?: CriteriaBody;
+  /** The fire sustain here, a Go duration; absent inherits */
+  fire_sustain?: string;
+  /** The severity level the alarm is raised at here, by name; absent inherits */
+  severity?: string;
+};
+
+export type EventRuleBindingBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The binding's address in the bindings routes: its point and name (product:<name>, component:<name>, transport:<name>) */
+  address: string;
+  /** The component, by name, when the point is a component */
+  component?: string;
+  created_at: string;
+  /** The binding's uuid */
+  id: string;
+  /** Shipped with the platform: it takes overrides, and is disabled rather than deleted */
+  official: boolean;
+  /** What the binding overrides of its rule; an absent field inherits */
+  overrides: OverridesBody;
+  /** What the binding names: a product (every component of it), a component, or a transport (every endpoint on it; an official rule only) */
+  point: EventRuleBindingBodyPoint;
+  /** The product, by name, when the point is a product */
+  product?: string;
+  /** The rule it binds, by name */
+  rule: string;
+  /** The rule's namespace */
+  rule_namespace: string;
+  /** The transport, when the point is a transport */
+  transport?: string;
+  updated_at: string;
+};
+
+/**
  * Which lane the key reads, derived from the catalogs
  */
 export type EventRuleBodySampleLane = typeof EventRuleBodySampleLane[keyof typeof EventRuleBodySampleLane];
@@ -4869,8 +4979,6 @@ export type EventRuleBody = {
   sample_lane: EventRuleBodySampleLane;
   /** How far back the criteria's window reads the metric's series, a Go duration; 0s binds no window */
   sample_window: string;
-  /** The components the rule watches; both lists empty is every component */
-  selector: SelectorBody;
   /** The severity level the alarm is raised at, by name; absent, the rule is informational and raises no alarm */
   severity?: string;
   /** Bumps on every update */
@@ -5792,11 +5900,25 @@ export type ListDriversOutputBody = {
   drivers: DriverBody[] | null;
 };
 
+export type ListEffectiveEventRulesOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** @nullable */
+  event_rules: EffectiveEventRuleBody[] | null;
+};
+
 export type ListEndpointsOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /** @nullable */
   endpoints: EndpointBody[] | null;
+};
+
+export type ListEventRuleBindingsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** @nullable */
+  bindings: EventRuleBindingBody[] | null;
 };
 
 export type ListEventRulesOutputBody = {
@@ -8290,6 +8412,19 @@ export type PreviewEdgeBody = {
   kind: PreviewEdgeBodyKind;
 };
 
+export type SelectorBody = {
+  /**
+     * Components whose type falls within one of these component types
+     * @nullable
+     */
+  component_types?: string[] | null;
+  /**
+     * These components, by name or id
+     * @nullable
+     */
+  components?: string[] | null;
+};
+
 export type PreviewEventRuleInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -8306,7 +8441,7 @@ export type PreviewEventRuleInputBody = {
      * @minLength 1
      */
   sample_key: string;
-  /** The components it watches; absent or empty, every component */
+  /** The components the preview judges it on; absent or empty, every component. A rule's own reach is its bindings, never this */
   selector?: SelectorBody;
 };
 
@@ -10468,6 +10603,35 @@ export type UpdateEndpointInputBody = {
   transport?: string;
 };
 
+export type UpdateEventRuleBindingInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The clear criteria here, {expr} or {op, value}; an empty object {} inherits again */
+  clear_criteria?: CriteriaInput;
+  /**
+     * The clear sustain here, a Go duration; null inherits again
+     * @nullable
+     */
+  clear_sustain?: string | null;
+  /**
+     * Whether the rule evaluates here; null inherits again
+     * @nullable
+     */
+  enabled?: boolean | null;
+  /** The fire criteria here, {expr} or {op, value}; an empty object {} inherits again */
+  fire_criteria?: CriteriaInput;
+  /**
+     * The fire sustain here, a Go duration; null inherits again
+     * @nullable
+     */
+  fire_sustain?: string | null;
+  /**
+     * The severity level the alarm is raised at here, by name; null inherits again
+     * @nullable
+     */
+  severity?: string | null;
+};
+
 export type UpdateEventRuleInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -10497,8 +10661,6 @@ export type UpdateEventRuleInputBody = {
   sample_key?: string;
   /** How far back the criteria's window reads the metric's series, a Go duration up to 168h; empty is 0s, no window */
   sample_window?: string;
-  /** Replace the components the rule watches; absent leaves them unchanged, and an empty selector watches every component */
-  selector?: SelectorBody;
   /** The severity level the alarm is raised at, by name; empty makes the rule informational (no alarm) */
   severity?: string;
 };
@@ -15855,6 +16017,50 @@ export const effectiveVariables = async (name: string, options?: Parameters<type
 
 
 
+export type listComponentEventRulesResponse200 = {
+  data: ListEffectiveEventRulesOutputBody
+  status: 200
+}
+
+export type listComponentEventRulesResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listComponentEventRulesResponseSuccess = (listComponentEventRulesResponse200) & {
+  headers: Headers;
+};
+export type listComponentEventRulesResponseError = (listComponentEventRulesResponseDefault) & {
+  headers: Headers;
+};
+
+export type listComponentEventRulesResponse = (listComponentEventRulesResponseSuccess | listComponentEventRulesResponseError)
+
+export const getListComponentEventRulesUrl = (name: string,) => {
+
+
+
+
+  return `/components/${name}/event-rules`
+}
+
+/**
+ * Lists every rule bound to the component (through its own binding, its product's, or the transport of one of its endpoints) as those bindings make it: each overridable field's value, and whether it is inherited from the rule or overridden by a binding, and which. The component is read within the caller's component read scope (out of scope is a 404). Gated by component:read.
+ * @summary List the event rules bound to a component
+ */
+export const listComponentEventRules = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentEventRulesResponse> => {
+
+  return ogFetch<listComponentEventRulesResponse>(getListComponentEventRulesUrl(name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
 export type listComponentEventsResponse200 = {
   data: EventsOutputBody
   status: 200
@@ -18339,7 +18545,7 @@ export const getCreateEventRuleUrl = () => {
 }
 
 /**
- * Authors a rule that fires on each component it watches when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. Audited. Gated by rule:create, with an all-scope grant.
+ * Authors a rule that fires on each component it is bound to (POST /event-rules/{namespace}/{name}/bindings; a new rule is bound nowhere) when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. Audited. Gated by rule:create, with an all-scope grant.
  * @summary Create an event rule
  */
 export const createEventRule = async (createEventRuleInputBody: NonReadonly<CreateEventRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createEventRuleResponse> => {
@@ -18489,6 +18695,196 @@ export const updateEventRule = async (namespace: string,
     method: 'PATCH',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(updateEventRuleInputBody)
+  }
+);}
+
+
+
+export type listEventRuleBindingResponse200 = {
+  data: ListEventRuleBindingsOutputBody
+  status: 200
+}
+
+export type listEventRuleBindingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listEventRuleBindingResponseSuccess = (listEventRuleBindingResponse200) & {
+  headers: Headers;
+};
+export type listEventRuleBindingResponseError = (listEventRuleBindingResponseDefault) & {
+  headers: Headers;
+};
+
+export type listEventRuleBindingResponse = (listEventRuleBindingResponseSuccess | listEventRuleBindingResponseError)
+
+export const getListEventRuleBindingUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/event-rules/${namespace}/${name}/bindings`
+}
+
+/**
+ * Lists where a rule is bound: its product bindings (every component of the product), its transport bindings (every endpoint on the transport; an official probe rule only), and its component bindings on components the caller may read, each with its overrides. Gated by rule:read.
+ * @summary List an event rule's bindings
+ */
+export const listEventRuleBinding = async (namespace: string,
+    name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listEventRuleBindingResponse> => {
+
+  return ogFetch<listEventRuleBindingResponse>(getListEventRuleBindingUrl(namespace,name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type createEventRuleBindingResponse201 = {
+  data: EventRuleBindingBody
+  status: 201
+}
+
+export type createEventRuleBindingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type createEventRuleBindingResponseSuccess = (createEventRuleBindingResponse201) & {
+  headers: Headers;
+};
+export type createEventRuleBindingResponseError = (createEventRuleBindingResponseDefault) & {
+  headers: Headers;
+};
+
+export type createEventRuleBindingResponse = (createEventRuleBindingResponseSuccess | createEventRuleBindingResponseError)
+
+export const getCreateEventRuleBindingUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/event-rules/${namespace}/${name}/bindings`
+}
+
+/**
+ * Binds a rule to exactly one point: a product (every component of it), a component, or a transport (every endpoint on it; an official probe rule only), with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: a product must report the rule's key (its contract declares it, its driver emits it, a component calc rule derives it, or it is a probe key), as must a component's product, else a 422 naming the key. A second binding of the rule to one point is a 409. Every component the binding reaches is judged at once, so a condition that already holds opens without waiting for a sample. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus product:update for a product, component:update (scoped to the component) for a component, or rule:update for a transport.
+ * @summary Bind an event rule
+ */
+export const createEventRuleBinding = async (namespace: string,
+    name: string,
+    createEventRuleBindingInputBody: NonReadonly<CreateEventRuleBindingInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createEventRuleBindingResponse> => {
+
+  return ogFetch<createEventRuleBindingResponse>(getCreateEventRuleBindingUrl(namespace,name),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createEventRuleBindingInputBody)
+  }
+);}
+
+
+
+export type deleteEventRuleBindingResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteEventRuleBindingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type deleteEventRuleBindingResponseSuccess = (deleteEventRuleBindingResponse204) & {
+  headers: Headers;
+};
+export type deleteEventRuleBindingResponseError = (deleteEventRuleBindingResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteEventRuleBindingResponse = (deleteEventRuleBindingResponseSuccess | deleteEventRuleBindingResponseError)
+
+export const getDeleteEventRuleBindingUrl = (namespace: string,
+    name: string,
+    binding: string,) => {
+
+
+
+
+  return `/event-rules/${namespace}/${name}/bindings/${binding}`
+}
+
+/**
+ * Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event and the alarm it resolves). A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport. Hard delete: the row is removed.
+ * @summary Unbind an event rule
+ */
+export const deleteEventRuleBinding = async (namespace: string,
+    name: string,
+    binding: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteEventRuleBindingResponse> => {
+
+  return ogFetch<deleteEventRuleBindingResponse>(getDeleteEventRuleBindingUrl(namespace,name,binding),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type updateEventRuleBindingResponse200 = {
+  data: EventRuleBindingBody
+  status: 200
+}
+
+export type updateEventRuleBindingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type updateEventRuleBindingResponseSuccess = (updateEventRuleBindingResponse200) & {
+  headers: Headers;
+};
+export type updateEventRuleBindingResponseError = (updateEventRuleBindingResponseDefault) & {
+  headers: Headers;
+};
+
+export type updateEventRuleBindingResponse = (updateEventRuleBindingResponseSuccess | updateEventRuleBindingResponseError)
+
+export const getUpdateEventRuleBindingUrl = (namespace: string,
+    name: string,
+    binding: string,) => {
+
+
+
+
+  return `/event-rules/${namespace}/${name}/bindings/${binding}`
+}
+
+/**
+ * Patches a binding's overrides: an absent field is unchanged, null (an empty object {} for criteria) inherits the rule's value again, and a value overrides it. Criteria take {expr} or {op, value} and compile on the rule's key (a 422 names the criteria, line and column). Every component the binding reaches is judged again: an override changing the criteria, the severity or a sustain re-judges there, and one disabling the rule ends what it held. A shipped binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport.
+ * @summary Override an event rule where it is bound
+ */
+export const updateEventRuleBinding = async (namespace: string,
+    name: string,
+    binding: string,
+    updateEventRuleBindingInputBody: NonReadonly<UpdateEventRuleBindingInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<updateEventRuleBindingResponse> => {
+
+  return ogFetch<updateEventRuleBindingResponse>(getUpdateEventRuleBindingUrl(namespace,name,binding),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(updateEventRuleBindingInputBody)
   }
 );}
 
@@ -22829,6 +23225,52 @@ export const updateProduct = async (namespace: string,
     method: 'PATCH',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(updateProductInputBody)
+  }
+);}
+
+
+
+export type listProductEventRulesResponse200 = {
+  data: ListEffectiveEventRulesOutputBody
+  status: 200
+}
+
+export type listProductEventRulesResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listProductEventRulesResponseSuccess = (listProductEventRulesResponse200) & {
+  headers: Headers;
+};
+export type listProductEventRulesResponseError = (listProductEventRulesResponseDefault) & {
+  headers: Headers;
+};
+
+export type listProductEventRulesResponse = (listProductEventRulesResponseSuccess | listProductEventRulesResponseError)
+
+export const getListProductEventRulesUrl = (namespace: string,
+    id: string,) => {
+
+
+
+
+  return `/products/${namespace}/${id}/event-rules`
+}
+
+/**
+ * Lists every rule bound to the product as its product binding makes it: each overridable field's value, and whether it is inherited from the rule or overridden by the binding. Gated by product:read.
+ * @summary List the event rules bound to a product
+ */
+export const listProductEventRules = async (namespace: string,
+    id: string, options?: Parameters<typeof ogFetch>[1]): Promise<listProductEventRulesResponse> => {
+
+  return ogFetch<listProductEventRulesResponse>(getListProductEventRulesUrl(namespace,id),
+  {
+    ...options,
+    method: 'GET'
+
+
   }
 );}
 

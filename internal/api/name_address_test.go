@@ -94,6 +94,7 @@ var reverseNameOnlyOK = map[string]bool{}
 // Each entry is a real decision: if the target has a name, carry the name too.
 var idOnlyIsCorrect = map[string]string{
 	"resource_id":      "an audit row's target is polymorphic and may since have been deleted",
+	"binding_id":       "a rule binding has no name: its address is its point (product:<name>, component:<name>, transport:<name>), which the binding's own body carries",
 	"value_id":         "a stored property value has no name, only the property it answers",
 	"endpoint_id":      "an endpoint's name is unique only within its component: a body carries it beside the component, and the two are its address, <component>/<name> (#1133)",
 	"user_id":          "a user's identifier is per kind (a username, a machine user's name), so a body carries it in a kind-specific field, never a generic name pair",

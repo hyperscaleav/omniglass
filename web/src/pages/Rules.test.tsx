@@ -29,7 +29,7 @@ import { tipOf } from "../test-tip";
 
 const reach: EventRule = {
   id: uuidFor("rule-reachability-lost"), name: "reachability-lost", label: "Reachability lost",
-  selector: { component_types: [], components: [] }, sample_key: "endpoint-reachable", sample_lane: "property",
+  sample_key: "endpoint-reachable", sample_lane: "property",
   fire_criteria: { expr: 'value == "down"' }, clear_criteria: { expr: 'value == "up"' },
   fire_sustain: "15s", clear_sustain: "0s", sample_window: "0s", severity: "high",
   fire_event_type: "rule-fired", clear_event_type: "rule-cleared", enabled: true, namespace: "builtin", official: true, version: 1,
@@ -37,15 +37,13 @@ const reach: EventRule = {
 };
 const hot: EventRule = {
   id: uuidFor("rule-too-hot"), name: "too-hot", label: "Too hot",
-  selector: { component_types: ["display"], components: [] }, sample_key: "temperature-c", sample_lane: "metric",
+  sample_key: "temperature-c", sample_lane: "metric",
   fire_criteria: { expr: "value > 40.0" }, clear_criteria: { expr: "value < 35.0" }, fire_sustain: "1m0s", clear_sustain: "30s", sample_window: "0s",
   severity: "average", fire_event_type: "rule-fired", enabled: false, namespace: "local", official: false, version: 2, open_alarms: 0, pending_streaks: 0, firing: 0,
 };
-// A rule whose component type and component were deleted after it was written:
-// it matches nothing by them, and stays editable.
+// Another operator rule, enabled.
 const stale: EventRule = {
   ...hot, id: uuidFor("rule-stale"), name: "stale-watch", label: "Stale watch", enabled: true,
-  selector: { component_types: ["gone-type"], components: [uuidFor("comp-gone")] },
 };
 
 const levels: SeverityLevel[] = [
@@ -83,7 +81,7 @@ const eventTypes: EventTypeRow[] = [
 // firing.
 const watch: EventRule = {
   id: uuidFor("rule-input-watch"), name: "input-watch", label: "Input watch",
-  selector: { component_types: [], components: [] }, sample_key: "endpoint-reachable", sample_lane: "property",
+  sample_key: "endpoint-reachable", sample_lane: "property",
   fire_criteria: { expr: 'value == "down"' }, fire_sustain: "0s", clear_sustain: "0s", sample_window: "0s",
   fire_event_type: "rule-fired", clear_event_type: "rule-cleared", enabled: true, namespace: "local", official: false, version: 1,
   open_alarms: 0, pending_streaks: 0, firing: 1,
@@ -267,7 +265,6 @@ describe("Rules page", () => {
     // The state's own stamp (polled faster than the list) says when it last judged.
     // (fixtures are stamped at load, so the age is matched, not pinned)
     expect(within(b).getByTestId("rule-judged").textContent).toMatch(/^1\ds ago$/);
-    expect(within(b).getByText("Every component")).toBeTruthy();
     // The level it raises at links to the severity catalog beside the rules.
     expect(within(b).getByRole("link", { name: "All levels" }).getAttribute("href")).toBe("/severity-levels");
   });
@@ -391,7 +388,7 @@ describe("Rules page", () => {
       name: "reach-flap", label: "Reach flap", sample_key: "endpoint-reachable",
       fire_criteria: { op: "ne", value: "up" }, fire_sustain: "45s", clear_sustain: "0s",
       // The default level: the worst that does not take its component out.
-      severity: "average", fire_event_type: "rule-fired", clear_event_type: "rule-cleared", enabled: true, selector: { component_types: [], components: [] },
+      severity: "average", fire_event_type: "rule-fired", clear_event_type: "rule-cleared", enabled: true,
     });
   });
 
@@ -652,19 +649,7 @@ describe("Rules page", () => {
     return writes;
   }
 
-  it("marks a selector entry the catalogs no longer have as deleted, with why", async () => {
-    await editStale();
-    const selected = screen.getByLabelText("Selected");
-    const chips = within(selected).getAllByText("deleted");
-    expect(chips).toHaveLength(2);
-    expect(within(selected).getByText("gone-type")).toBeTruthy();
-    const tip = within(selected).getByRole("button", { name: "More about deleted component type gone-type" });
-    fireEvent.keyDown(document.body, { key: "Tab" });
-    tip.focus();
-    expect(await screen.findByText(/matches nothing by it/)).toBeTruthy();
-  });
-
-  it("saves a label edit on a rule with a deleted selector entry, sending the label alone", async () => {
+  it("saves a label edit, sending the label alone", async () => {
     const writes = await editStale();
     fireEvent.input(screen.getByLabelText("Label"), { target: { value: "Still watching" } });
     fireEvent.click(screen.getByText("Save rule").closest("button")!);
@@ -686,14 +671,6 @@ describe("Rules page", () => {
     fireEvent.click(save);
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0].body).toEqual({ label: "Still quiet" });
-  });
-
-  it("lets the operator remove a deleted selector entry", async () => {
-    const writes = await editStale();
-    fireEvent.click(screen.getByLabelText(`Stop watching ${uuidFor("comp-gone")}`));
-    fireEvent.click(screen.getByText("Save rule").closest("button")!);
-    await waitFor(() => expect(writes).toHaveLength(1));
-    expect(writes[0].body).toEqual({ selector: { component_types: ["gone-type"], components: [] } });
   });
 
   // Disabling clears what the rule holds open (storage settleRuleWrite), and the
@@ -921,7 +898,7 @@ describe("the rule form, found and explained (#2432)", () => {
   it("tells same-named components apart by their place", async () => {
     mount(admin, [reach, hot], opts);
     fireEvent.click(screen.getByText("New rule"));
-    const watches = await waitFor(() => screen.getByLabelText("Watches components"));
+    const watches = await waitFor(() => screen.getByLabelText("Preview on components"));
     expect(await typeInPicker(watches, "display")).toEqual(["Display 1Room A · Teaching A", "Display 1Room B"]);
     expect(await typeInPicker(watches, "room b")).toEqual(["Display 1Room B"]);
     fireEvent.click(within(screen.getByRole("listbox")).getByRole("option"));
@@ -934,7 +911,7 @@ describe("the rule form, found and explained (#2432)", () => {
   it("lists a watched component's own metrics and properties first", async () => {
     mount(admin, [reach, hot], { ...opts, own: { [uuidFor("d1a")]: { metrics: own[uuidFor("d1a")].metrics, properties: [] } } });
     fireEvent.click(screen.getByText("New rule"));
-    const watches = await waitFor(() => screen.getByLabelText("Watches components"));
+    const watches = await waitFor(() => screen.getByLabelText("Preview on components"));
     await pickInPicker(watches, "Display 1");
     const reads = screen.getByLabelText("Reads");
     await typeInPicker(reads, "");
@@ -1015,7 +992,7 @@ describe("the rule form, found and explained (#2432)", () => {
     // No instance to name until the rule watches one component.
     await pickInPicker(screen.getByLabelText("Reads"), "Endpoint reachable");
     expect(screen.queryByLabelText("Instance")).toBeNull();
-    await pickInPicker(screen.getByLabelText("Watches components"), "Display 1");
+    await pickInPicker(screen.getByLabelText("Preview on components"), "Display 1");
     const instance = (await waitFor(() => screen.getByLabelText("Instance"))) as HTMLSelectElement;
     expect([...instance.options].map((o) => o.textContent)).toEqual(["Every instance", "1", "2 (missing)"]);
     fireEvent.change(instance, { target: { value: "2" } });
@@ -1039,7 +1016,7 @@ describe("the rule form, found and explained (#2432)", () => {
     }]);
     fireEvent.click(screen.getByText("New rule"));
     await pickInPicker(await waitFor(() => screen.getByLabelText("Reads")), "Endpoint reachable");
-    await pickInPicker(screen.getByLabelText("Watches components"), "Display 1");
+    await pickInPicker(screen.getByLabelText("Preview on components"), "Display 1");
     const outlet = (await waitFor(() => screen.getByLabelText("Outlet"))) as HTMLSelectElement;
     expect([...outlet.options].map((o) => o.textContent)).toEqual(["Every outlet", "1", "2 (missing)"]);
     expect(screen.queryByLabelText("Instance")).toBeNull();
@@ -1059,7 +1036,7 @@ describe("the rule form, found and explained (#2432)", () => {
     });
     mount(admin, [reach, hot], { components: fleet });
     fireEvent.click(screen.getByText("New rule"));
-    await pickInPicker(await waitFor(() => screen.getByLabelText("Watches components")), "Display 1");
+    await pickInPicker(await waitFor(() => screen.getByLabelText("Preview on components")), "Display 1");
     const reads = await waitFor(() => screen.getByLabelText("Reads"));
     await waitFor(async () => expect((await typeInPicker(reads, "")).some((o) => o.startsWith("Temperature"))).toBe(true));
     const own_ = gets.filter((p) => /\/components\/[^/]+\/(metrics|properties)$/.test(p));

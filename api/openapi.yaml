@@ -3242,6 +3242,44 @@ components:
           description: A transport name from the built-in transports (GET /transports); the endpoint is named by it, unique within the component. Exactly one of transport (a bare probe endpoint) or driver (an attach) is set
           type: string
       type: object
+    CreateEventRuleBindingInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/CreateEventRuleBindingInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        clear_criteria:
+          $ref: "#/components/schemas/CriteriaInput"
+          description: "Override the clear criteria here: {expr} or {op, value}"
+        clear_sustain:
+          description: Override the clear sustain here, a Go duration
+          type: string
+        component:
+          description: Bind this component, by name
+          type: string
+        enabled:
+          description: Override whether the rule evaluates here
+          type: boolean
+        fire_criteria:
+          $ref: "#/components/schemas/CriteriaInput"
+          description: "Override the fire criteria here: {expr} or {op, value}"
+        fire_sustain:
+          description: Override the fire sustain here, a Go duration
+          type: string
+        product:
+          description: Bind every component of this product, by name; give exactly one of product, component and transport
+          type: string
+        severity:
+          description: Override the severity level the alarm is raised at here, by name
+          type: string
+        transport:
+          description: Bind every endpoint on this transport (an official probe rule only)
+          type: string
+      type: object
     CreateEventRuleInputBody:
       additionalProperties: false
       properties:
@@ -3298,9 +3336,6 @@ components:
         sample_window:
           description: "A metric rule's trend window, a Go duration up to 168h: the criteria read window, the series' points over it, oldest first; empty is 0s, no window"
           type: string
-        selector:
-          $ref: "#/components/schemas/SelectorBody"
-          description: The components the rule watches (component types and components); absent is every component
         severity:
           description: The severity level the alarm is raised at, by name; absent or empty, the rule is informational and raises no alarm
           type: string
@@ -5051,6 +5086,71 @@ components:
         - lane
         - namespace
       type: object
+    EffectiveEventRuleBody:
+      additionalProperties: false
+      properties:
+        bound_via:
+          description: "The points binding the rule here: component, product, transport:<name>"
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        clear_criteria:
+          $ref: "#/components/schemas/CriteriaBody"
+          description: Absent, the negation of fire_criteria
+        clear_sustain:
+          type: string
+        enabled:
+          description: "Whether the rule evaluates here: the rule enabled and no override disabling it"
+          type: boolean
+        fields:
+          additionalProperties:
+            $ref: "#/components/schemas/EffectiveFieldBody"
+          description: "Where each overridable field (enabled, severity, fire_criteria, clear_criteria, fire_sustain, clear_sustain) came from: inherited from the rule, or overridden by a binding"
+          type: object
+        fire_criteria:
+          $ref: "#/components/schemas/CriteriaBody"
+        fire_sustain:
+          type: string
+        rule:
+          description: The rule, by name
+          type: string
+        rule_namespace:
+          type: string
+        sample_key:
+          type: string
+        severity:
+          description: The severity its alarm is raised at here; absent, informational
+          type: string
+      required:
+        - rule
+        - rule_namespace
+        - sample_key
+        - enabled
+        - fire_criteria
+        - fire_sustain
+        - clear_sustain
+        - fields
+        - bound_via
+      type: object
+    EffectiveFieldBody:
+      additionalProperties: false
+      properties:
+        binding_id:
+          description: The overriding binding's uuid
+          type: string
+        from:
+          description: The rule's own value (rule), or the binding at that point that overrides it
+          enum:
+            - rule
+            - component
+            - product
+            - transport
+          type: string
+      required:
+        - from
+      type: object
     EffectiveMetricBody:
       additionalProperties: false
       properties:
@@ -5654,6 +5754,67 @@ components:
         - message
         - provenance
       type: object
+    EventRuleBindingBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/EventRuleBindingBody.json
+          format: uri
+          readOnly: true
+          type: string
+        address:
+          description: "The binding's address in the bindings routes: its point and name (product:<name>, component:<name>, transport:<name>)"
+          type: string
+        component:
+          description: The component, by name, when the point is a component
+          type: string
+        created_at:
+          format: date-time
+          type: string
+        id:
+          description: The binding's uuid
+          type: string
+        official:
+          description: "Shipped with the platform: it takes overrides, and is disabled rather than deleted"
+          type: boolean
+        overrides:
+          $ref: "#/components/schemas/OverridesBody"
+          description: What the binding overrides of its rule; an absent field inherits
+        point:
+          description: "What the binding names: a product (every component of it), a component, or a transport (every endpoint on it; an official rule only)"
+          enum:
+            - product
+            - component
+            - transport
+          type: string
+        product:
+          description: The product, by name, when the point is a product
+          type: string
+        rule:
+          description: The rule it binds, by name
+          type: string
+        rule_namespace:
+          description: The rule's namespace
+          type: string
+        transport:
+          description: The transport, when the point is a transport
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+      required:
+        - id
+        - rule
+        - rule_namespace
+        - point
+        - address
+        - official
+        - overrides
+        - created_at
+        - updated_at
+      type: object
     EventRuleBody:
       additionalProperties: false
       description: A rule that watches signals and fires when its criteria hold, raising an alarm if it carries a severity.
@@ -5741,9 +5902,6 @@ components:
         sample_window:
           description: How far back the criteria's window reads the metric's series, a Go duration; 0s binds no window
           type: string
-        selector:
-          $ref: "#/components/schemas/SelectorBody"
-          description: The components the rule watches; both lists empty is every component
         severity:
           description: The severity level the alarm is raised at, by name; absent, the rule is informational and raises no alarm
           type: string
@@ -5754,7 +5912,6 @@ components:
       required:
         - id
         - name
-        - selector
         - sample_key
         - sample_lane
         - fire_criteria
@@ -7606,6 +7763,25 @@ components:
       required:
         - drivers
       type: object
+    ListEffectiveEventRulesOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/ListEffectiveEventRulesOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        event_rules:
+          items:
+            $ref: "#/components/schemas/EffectiveEventRuleBody"
+          type:
+            - array
+            - "null"
+      required:
+        - event_rules
+      type: object
     ListEndpointsOutputBody:
       additionalProperties: false
       properties:
@@ -7624,6 +7800,25 @@ components:
             - "null"
       required:
         - endpoints
+      type: object
+    ListEventRuleBindingsOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/ListEventRuleBindingsOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        bindings:
+          items:
+            $ref: "#/components/schemas/EventRuleBindingBody"
+          type:
+            - array
+            - "null"
+      required:
+        - bindings
       type: object
     ListEventRulesOutputBody:
       additionalProperties: false
@@ -9731,6 +9926,28 @@ components:
         - outpost
         - logs
       type: object
+    OverridesBody:
+      additionalProperties: false
+      properties:
+        clear_criteria:
+          $ref: "#/components/schemas/CriteriaBody"
+          description: The clear criteria here; absent inherits
+        clear_sustain:
+          description: The clear sustain here, a Go duration; absent inherits
+          type: string
+        enabled:
+          description: Whether the rule evaluates here; absent inherits (the rule's own enabled is still the global switch)
+          type: boolean
+        fire_criteria:
+          $ref: "#/components/schemas/CriteriaBody"
+          description: The fire criteria here; absent inherits
+        fire_sustain:
+          description: The fire sustain here, a Go duration; absent inherits
+          type: string
+        severity:
+          description: The severity level the alarm is raised at here, by name; absent inherits
+          type: string
+      type: object
     OwnerStruct:
       additionalProperties: false
       properties:
@@ -10839,7 +11056,7 @@ components:
           type: string
         selector:
           $ref: "#/components/schemas/SelectorBody"
-          description: The components it watches; absent or empty, every component
+          description: The components the preview judges it on; absent or empty, every component. A rule's own reach is its bindings, never this
       required:
         - sample_key
         - fire_criteria
@@ -13185,14 +13402,14 @@ components:
       additionalProperties: false
       properties:
         component_types:
-          description: Watch components whose type falls within one of these component types
+          description: Components whose type falls within one of these component types
           items:
             type: string
           type:
             - array
             - "null"
         components:
-          description: Watch these components (by name or id on write; ids on read)
+          description: These components, by name or id
           items:
             type: string
           type:
@@ -16284,6 +16501,43 @@ components:
           description: "The transport: a driver-attached endpoint takes only one its driver speaks"
           type: string
       type: object
+    UpdateEventRuleBindingInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/UpdateEventRuleBindingInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        clear_criteria:
+          $ref: "#/components/schemas/CriteriaInput"
+          description: The clear criteria here, {expr} or {op, value}; an empty object {} inherits again
+        clear_sustain:
+          description: The clear sustain here, a Go duration; null inherits again
+          type:
+            - string
+            - "null"
+        enabled:
+          description: Whether the rule evaluates here; null inherits again
+          type:
+            - boolean
+            - "null"
+        fire_criteria:
+          $ref: "#/components/schemas/CriteriaInput"
+          description: The fire criteria here, {expr} or {op, value}; an empty object {} inherits again
+        fire_sustain:
+          description: The fire sustain here, a Go duration; null inherits again
+          type:
+            - string
+            - "null"
+        severity:
+          description: The severity level the alarm is raised at here, by name; null inherits again
+          type:
+            - string
+            - "null"
+      type: object
     UpdateEventRuleInputBody:
       additionalProperties: false
       properties:
@@ -16333,9 +16587,6 @@ components:
         sample_window:
           description: How far back the criteria's window reads the metric's series, a Go duration up to 168h; empty is 0s, no window
           type: string
-        selector:
-          $ref: "#/components/schemas/SelectorBody"
-          description: Replace the components the rule watches; absent leaves them unchanged, and an empty selector watches every component
         severity:
           description: The severity level the alarm is raised at, by name; empty makes the rule informational (no alarm)
           type: string
@@ -20753,6 +21004,34 @@ paths:
           description: Error
       summary: Effective variables for a component
       x-omniglass-permission: variable:read
+  /components/{name}/event-rules:
+    get:
+      description: "Lists every rule bound to the component (through its own binding, its product's, or the transport of one of its endpoints) as those bindings make it: each overridable field's value, and whether it is inherited from the rule or overridden by a binding, and which. The component is read within the caller's component read scope (out of scope is a 404). Gated by component:read."
+      operationId: list-component-event-rules
+      parameters:
+        - description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListEffectiveEventRulesOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List the event rules bound to a component
+      x-omniglass-mcp: {}
+      x-omniglass-permission: component:read
   /components/{name}/events:
     get:
       description: Returns the component's recent log occurrences (the log-kind sink), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), narrowed by an optional event type (key), source and message text (q). Gated by component:read; an out-of-scope component is a non-disclosing 404.
@@ -22645,7 +22924,7 @@ paths:
       x-omniglass-mcp: {}
       x-omniglass-permission: rule:read
     post:
-      description: Authors a rule that fires on each component it watches when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. Audited. Gated by rule:create, with an all-scope grant.
+      description: Authors a rule that fires on each component it is bound to (POST /event-rules/{namespace}/{name}/bindings; a new rule is bound nowhere) when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. Audited. Gated by rule:create, with an all-scope grant.
       operationId: create-event-rule
       requestBody:
         content:
@@ -22772,6 +23051,174 @@ paths:
           description: Error
       summary: Update an event rule
       x-omniglass-permission: rule:update
+  /event-rules/{namespace}/{name}/bindings:
+    get:
+      description: "Lists where a rule is bound: its product bindings (every component of the product), its transport bindings (every endpoint on the transport; an official probe rule only), and its component bindings on components the caller may read, each with its overrides. Gated by rule:read."
+      operationId: list-event-rule-binding
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The rule's name
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The rule's name
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListEventRuleBindingsOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List an event rule's bindings
+      x-omniglass-mcp: {}
+      x-omniglass-permission: rule:read
+    post:
+      description: "Binds a rule to exactly one point: a product (every component of it), a component, or a transport (every endpoint on it; an official probe rule only), with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: a product must report the rule's key (its contract declares it, its driver emits it, a component calc rule derives it, or it is a probe key), as must a component's product, else a 422 naming the key. A second binding of the rule to one point is a 409. Every component the binding reaches is judged at once, so a condition that already holds opens without waiting for a sample. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus product:update for a product, component:update (scoped to the component) for a component, or rule:update for a transport."
+      operationId: create-event-rule-binding
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The rule's name
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The rule's name
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateEventRuleBindingInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventRuleBindingBody"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Bind an event rule
+      x-omniglass-alternate-permission: product:update
+      x-omniglass-conditional-permission: rule:update
+      x-omniglass-permission: component:update
+  /event-rules/{namespace}/{name}/bindings/{binding}:
+    delete:
+      description: "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event and the alarm it resolves). A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport. Hard delete: the row is removed."
+      operationId: delete-event-rule-binding
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The rule's name
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The rule's name
+            type: string
+        - description: The binding, by its point (product:<name>, component:<name>, transport:<name>) or its uuid
+          in: path
+          name: binding
+          required: true
+          schema:
+            description: The binding, by its point (product:<name>, component:<name>, transport:<name>) or its uuid
+            examples:
+              - product:generic-device
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Unbind an event rule
+      x-omniglass-alternate-permission: product:update
+      x-omniglass-conditional-permission: rule:update
+      x-omniglass-permission: component:update
+      x-removal: hard
+    patch:
+      description: "Patches a binding's overrides: an absent field is unchanged, null (an empty object {} for criteria) inherits the rule's value again, and a value overrides it. Criteria take {expr} or {op, value} and compile on the rule's key (a 422 names the criteria, line and column). Every component the binding reaches is judged again: an override changing the criteria, the severity or a sustain re-judges there, and one disabling the rule ends what it held. A shipped binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport."
+      operationId: update-event-rule-binding
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The rule's name
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The rule's name
+            type: string
+        - description: The binding, by its point (product:<name>, component:<name>, transport:<name>) or its uuid
+          in: path
+          name: binding
+          required: true
+          schema:
+            description: The binding, by its point (product:<name>, component:<name>, transport:<name>) or its uuid
+            examples:
+              - product:generic-device
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateEventRuleBindingInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventRuleBindingBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Override an event rule where it is bound
+      x-omniglass-alternate-permission: product:update
+      x-omniglass-conditional-permission: rule:update
+      x-omniglass-permission: component:update
   /event-rules/{namespace}/{name}/state:
     get:
       description: "What a rule holds right now: its firings (one per component and instance, whether or not it raises an alarm), the alarms it raised that are still open, each on a component and instance, its streaks waiting out a sustain, and when it last judged an ingested sample. Only firings, alarms and streaks on components the caller may read are listed. Gated by rule:read."
@@ -25744,6 +26191,43 @@ paths:
           description: Error
       summary: Update a product
       x-omniglass-permission: product:update
+  /products/{namespace}/{id}/event-rules:
+    get:
+      description: "Lists every rule bound to the product as its product binding makes it: each overridable field's value, and whether it is inherited from the rule or overridden by the binding. Gated by product:read."
+      operationId: list-product-event-rules
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The product's name or uuid
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The product's name or uuid
+            examples:
+              - generic-device
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListEffectiveEventRulesOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List the event rules bound to a product
+      x-omniglass-mcp: {}
+      x-omniglass-permission: product:read
   /products/{namespace}/{id}/metrics:
     get:
       description: Lists the product's declared-metric contract (which metrics every instance of the product carries), ordered by metric name, each with its optional default and required flag. Gated by product:read.
