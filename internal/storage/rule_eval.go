@@ -101,6 +101,14 @@ type ruleOwner struct {
 // after a rule row: an ingest and a rule write take none, and an ingest's
 // key share on a component passes a no-key-update lock.
 //
+// Above everything sits a variable's name lock (#3255, rule_variables.go): a
+// variable write takes it, then its row, then the rules reading the name FOR
+// UPDATE in id order, then the series and health locks its prime takes, and
+// marks systems due last; a rule or binding write whose criteria read a
+// variable takes the name's lock before any point or rule row. No sample
+// write takes a name lock or a variable row, so a variable write never holds
+// one while waiting on a rule a batch holds that waits on it.
+//
 // In a landing batch the rules were read and locked once, for every lane,
 // before any lane wrote (lockGroups), so a lane judges by those rows rather
 // than reading them again (#1928).

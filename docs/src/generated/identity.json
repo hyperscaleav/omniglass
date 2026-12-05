@@ -161,6 +161,12 @@
       "labelled": false
     },
     {
+      "table": "component_event_rule_variable_read",
+      "shape": "id only",
+      "reason": "a variable a component event rule or an overriding binding reads (#3255), derived from criteria at save; what a variable write evaluates again, never named",
+      "labelled": false
+    },
+    {
       "table": "component_type",
       "shape": "key-bearing",
       "labelled": true
@@ -558,6 +564,12 @@
       "table": "system_event_rule_state",
       "shape": "id only",
       "reason": "a system event rule's pending streak, keyed by rule, system and fill; nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "system_event_rule_variable_read",
+      "shape": "id only",
+      "reason": "a variable a system event rule or an overriding binding reads (#3255), derived from criteria at save; what a variable write evaluates again, never named",
       "labelled": false
     },
     {

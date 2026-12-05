@@ -518,6 +518,12 @@ func standardRuleDedup(ruleID, identity string) string {
 //  4. Rule rows FOR UPDATE, then alarm rows and the health locks a raise or
 //     clear takes, in whatever order the rules interleave them.
 //
+// Above level 1 sits a variable's name lock (#3255, rule_variables.go): a
+// rule or binding write whose criteria read a variable takes it before its
+// point's rows. A variable write takes it, then its row, and marks the
+// systems under its level due last, after any component rule work, the place
+// a sample write marks systems; it takes no lock of the levels above.
+//
 // Nothing takes a lock of a level after one of a deeper level, so no two of
 // them wait on each other in a cycle (#3200 review, blocking finding 1).
 func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.Time) error {

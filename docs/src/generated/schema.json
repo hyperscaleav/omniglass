@@ -6161,6 +6161,35 @@
      }
     ]
    },
+   "component_event_rule_variable_read": {
+    "columns": [
+     {
+      "name": "rule_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "component_event_rule.id"
+     },
+     {
+      "name": "binding_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component_event_rule_binding.id"
+     },
+     {
+      "name": "variable_name",
+      "type": "text",
+      "nullable": false
+     }
+    ],
+    "uniques": [
+     {
+      "name": "component_event_rule_variable_read_entry_key",
+      "definition": "CREATE UNIQUE INDEX component_event_rule_variable_read_entry_key ON public.component_event_rule_variable_read USING btree (rule_id, binding_id, variable_name) NULLS NOT DISTINCT"
+     }
+    ]
+   },
    "event": {
     "columns": [
      {
@@ -8258,6 +8287,35 @@
      {
       "name": "system_event_rule_state_pending_check",
       "expr": "CHECK ((pending = ANY (ARRAY['fire'::text, 'clear'::text])))"
+     }
+    ]
+   },
+   "system_event_rule_variable_read": {
+    "columns": [
+     {
+      "name": "rule_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "system_event_rule.id"
+     },
+     {
+      "name": "binding_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system_event_rule_binding.id"
+     },
+     {
+      "name": "variable_name",
+      "type": "text",
+      "nullable": false
+     }
+    ],
+    "uniques": [
+     {
+      "name": "system_event_rule_variable_read_entry_key",
+      "definition": "CREATE UNIQUE INDEX system_event_rule_variable_read_entry_key ON public.system_event_rule_variable_read USING btree (rule_id, binding_id, variable_name) NULLS NOT DISTINCT"
      }
     ]
    },

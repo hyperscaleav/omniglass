@@ -389,6 +389,11 @@ telemetry: {
     instance: text {constraint: primary_key}
     rule_id: uuid {constraint: primary_key}
   }
+  component_event_rule_variable_read: {
+    shape: sql_table
+    binding_id: uuid {constraint: foreign_key}
+    rule_id: uuid {constraint: foreign_key}
+  }
   event: {
     shape: sql_table
     id: bigint {constraint: primary_key}
@@ -570,6 +575,11 @@ telemetry: {
     identity: text {constraint: primary_key}
     rule_id: uuid {constraint: primary_key}
     system_id: uuid {constraint: primary_key}
+  }
+  system_event_rule_variable_read: {
+    shape: sql_table
+    binding_id: uuid {constraint: foreign_key}
+    rule_id: uuid {constraint: foreign_key}
   }
   telemetry_receipt: {
     shape: sql_table
@@ -939,6 +949,8 @@ telemetry.component_event_rule_firing.rule_id -> telemetry.component_event_rule.
 telemetry.component_event_rule_live.rule_id -> telemetry.component_event_rule.id
 telemetry.component_event_rule_state.component_id -> fleet.component.id
 telemetry.component_event_rule_state.rule_id -> telemetry.component_event_rule.id
+telemetry.component_event_rule_variable_read.binding_id -> telemetry.component_event_rule_binding.id
+telemetry.component_event_rule_variable_read.rule_id -> telemetry.component_event_rule.id
 telemetry.event.alarm_id -> telemetry.alarm.id
 telemetry.event.component_id -> fleet.component.id
 telemetry.event.derived_by_rule_id -> telemetry.component_event_rule.id
@@ -996,6 +1008,8 @@ telemetry.system_event_rule_read.binding_id -> telemetry.system_event_rule_bindi
 telemetry.system_event_rule_read.rule_id -> telemetry.system_event_rule.id
 telemetry.system_event_rule_state.rule_id -> telemetry.system_event_rule.id
 telemetry.system_event_rule_state.system_id -> fleet.system.id
+telemetry.system_event_rule_variable_read.binding_id -> telemetry.system_event_rule_binding.id
+telemetry.system_event_rule_variable_read.rule_id -> telemetry.system_event_rule.id
 ```
 
 <!-- erd:end -->

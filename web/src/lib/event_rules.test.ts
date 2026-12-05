@@ -33,14 +33,14 @@ const reach: EventRule = {
   fire_criteria: { expr: 'value == "down"' }, clear_criteria: { expr: 'value == "up"' },
   fire_sustain: "15s", clear_sustain: "0s", sample_window: "0s", severity: "high",
   fire_event_type: "rule-fired", clear_event_type: "rule-cleared", enabled: true, namespace: "builtin", official: true, version: 1,
-  open_alarms: 0, pending_streaks: 0, firing: 0,
+  open_alarms: 0, pending_streaks: 0, firing: 0, variables: [],
 };
 
 const hot: EventRule = {
   id: uuidFor("rule-too-hot"), name: "too-hot",
   sample_key: "temperature-c", sample_lane: "metric",
   fire_criteria: { expr: "value > 40.0" }, fire_sustain: "1m0s", clear_sustain: "30s", sample_window: "0s",
-  severity: "average", fire_event_type: "rule-fired", enabled: true, namespace: "local", official: false, version: 3, open_alarms: 0, pending_streaks: 0, firing: 0,
+  severity: "average", fire_event_type: "rule-fired", enabled: true, namespace: "local", official: false, version: 3, open_alarms: 0, pending_streaks: 0, firing: 0, variables: [],
 };
 
 function jsonResponse(body: unknown, status = 200) {

@@ -61,6 +61,7 @@ type eventRuleBody struct {
 	LastJudgedAt     *time.Time          `json:"last_judged_at,omitempty" required:"false" doc:"When an ingested sample was last judged by the rule, to within 5s; absent when it never has been. A fleet-wide fact about the rule, naming no component"`
 	CriteriaError    *criteriaErrorBody  `json:"criteria_error,omitempty" required:"false" doc:"Why the rule's stored criteria do not compile (its key's data type changed under them, a row the backfill left in short form, or an expression a newer diagnostic refuses); absent when they compile. While present the rule holds: it judges nothing"`
 	CriteriaWarnings []criteriaErrorBody `json:"criteria_warnings,omitempty" required:"false" doc:"The warnings the stored criteria compile with (a likely mistake, such as == against a decimal), each with its code; notes only, never a fault: the rule judges all the same"`
+	Variables        []string            `json:"variables" doc:"The variables the criteria read by name (var[\"<name>\"]), sorted, each resolved for the component judged; a write of one judges again the components under it"`
 }
 
 // criteriaErrorBody is a stored rule's criteria compile error.
@@ -109,7 +110,7 @@ func toEventRuleBody(r *storage.EventRule) eventRuleBody {
 		FireSustain: r.FireSustain.String(), ClearSustain: r.ClearSustain.String(), SampleWindow: r.SampleWindow.String(), Severity: r.Severity,
 		FireEventType: r.FireEventType, ClearEventType: r.ClearEventType, Message: r.Message, Enabled: r.Enabled, Official: r.Official, Namespace: catalogNamespaceOf(r.Official), Version: r.Version,
 		OpenAlarms: r.OpenAlarms, PendingStreaks: r.PendingStreaks, Firing: r.Firing, LastJudgedAt: r.LastJudgedAt,
-		CriteriaError: toCriteriaErrorBody(r.CriteriaError), CriteriaWarnings: toCriteriaWarnings(r.CriteriaWarnings)}
+		CriteriaError: toCriteriaErrorBody(r.CriteriaError), CriteriaWarnings: toCriteriaWarnings(r.CriteriaWarnings), Variables: orEmpty(r.Variables)}
 	if r.ClearCriteria != nil {
 		c := toCriteriaBody(*r.ClearCriteria)
 		b.ClearCriteria = &c

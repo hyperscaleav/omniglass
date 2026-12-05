@@ -33,13 +33,13 @@ const reach: EventRule = {
   fire_criteria: { expr: 'value == "down"' }, clear_criteria: { expr: 'value == "up"' },
   fire_sustain: "15s", clear_sustain: "0s", sample_window: "0s", severity: "high",
   fire_event_type: "rule-fired", clear_event_type: "rule-cleared", enabled: true, namespace: "builtin", official: true, version: 1,
-  open_alarms: 1, pending_streaks: 1, firing: 1, last_judged_at: new Date(Date.now() - 30_000).toISOString(),
+  open_alarms: 1, pending_streaks: 1, firing: 1, variables: [], last_judged_at: new Date(Date.now() - 30_000).toISOString(),
 };
 const hot: EventRule = {
   id: uuidFor("rule-too-hot"), name: "too-hot", label: "Too hot",
   sample_key: "temperature-c", sample_lane: "metric",
   fire_criteria: { expr: "value > 40.0" }, clear_criteria: { expr: "value < 35.0" }, fire_sustain: "1m0s", clear_sustain: "30s", sample_window: "0s",
-  severity: "average", fire_event_type: "rule-fired", enabled: false, namespace: "local", official: false, version: 2, open_alarms: 0, pending_streaks: 0, firing: 0,
+  severity: "average", fire_event_type: "rule-fired", enabled: false, namespace: "local", official: false, version: 2, open_alarms: 0, pending_streaks: 0, firing: 0, variables: [],
 };
 // Another operator rule, enabled.
 const stale: EventRule = {
@@ -84,7 +84,7 @@ const watch: EventRule = {
   sample_key: "endpoint-reachable", sample_lane: "property",
   fire_criteria: { expr: 'value == "down"' }, fire_sustain: "0s", clear_sustain: "0s", sample_window: "0s",
   fire_event_type: "rule-fired", clear_event_type: "rule-cleared", enabled: true, namespace: "local", official: false, version: 1,
-  open_alarms: 0, pending_streaks: 0, firing: 1,
+  open_alarms: 0, pending_streaks: 0, firing: 1, variables: [],
 };
 const watchState = {
   firings: [{ component: "display-1", component_id: display, instance: "tcp", since: new Date(Date.now() - 90_000).toISOString() }],

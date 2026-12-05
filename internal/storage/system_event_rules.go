@@ -55,6 +55,8 @@ type SystemEventRule struct {
 	// Slots are the slots its criteria read: what a standard it binds to
 	// must declare.
 	Slots []string
+	// Variables are the variables its criteria read, by name, sorted (#3255).
+	Variables []string
 	// CompileError is why the rule's criteria no longer compile (a key
 	// retired from the catalog), "" when they do. While set the rule
 	// evaluates nothing; it can still be disabled or deleted.
@@ -145,6 +147,7 @@ func scanSystemEventRule(row pgx.Row) (*SystemEventRule, error) {
 		r.Reads = append(r.Reads, rules.SlotRead{Slot: slot, Key: key})
 	}
 	r.Slots, _ = rules.SlotsNamed(r.FireCriteria, r.ClearCriteria)
+	r.Variables = readNames(stringReads(r.FireCriteria, r.ClearCriteria))
 	return &r, nil
 }
 

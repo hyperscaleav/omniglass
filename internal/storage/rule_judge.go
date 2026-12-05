@@ -72,16 +72,18 @@ func (j *ruleJudges) judge(r EventRule) (*rules.Judge, error) {
 	return jj, err
 }
 
-// withCriteriaNotes sets r's CriteriaError and CriteriaWarnings from the
-// same cached compile the evaluator judges with: why its stored criteria do
-// not compile, or the warnings they compile with.
+// withCriteriaNotes sets r's CriteriaError, CriteriaWarnings and Variables
+// from the same cached compile the evaluator judges with: why its stored
+// criteria do not compile, or the warnings they compile with and the
+// variables they read.
 func (p *PG) withCriteriaNotes(r *EventRule) {
 	j, err := p.judges.judge(*r)
-	r.CriteriaError, r.CriteriaWarnings = nil, nil
+	r.CriteriaError, r.CriteriaWarnings, r.Variables = nil, nil, nil
 	if err != nil {
 		r.CriteriaError = criteriaFault(err)
 		return
 	}
+	r.Variables = j.Variables()
 	for _, w := range j.Warnings() {
 		r.CriteriaWarnings = append(r.CriteriaWarnings, CriteriaFault{Field: w.Field, Line: w.Line, Column: w.Column, Message: w.Message, Code: w.Code})
 	}

@@ -5074,6 +5074,11 @@ export type EventRuleBody = {
   sample_window: string;
   /** The severity level the alarm is raised at, by name; absent, the rule is informational and raises no alarm */
   severity?: string;
+  /**
+     * The variables the criteria read by name (var["<name>"]), sorted, each resolved for the component judged; a write of one judges again the components under it
+     * @nullable
+     */
+  variables: string[] | null;
   /** Bumps on every update */
   version: number;
 };
@@ -7120,6 +7125,11 @@ export type SystemEventRuleBody = {
      */
   slots: string[] | null;
   updated_at: string;
+  /**
+     * The variables the criteria read by name (var["<name>"]), sorted, each resolved for the system evaluated; a write of one evaluates again the systems under it
+     * @nullable
+     */
+  variables: string[] | null;
 };
 
 export type ListSystemEventRulesOutputBody = {

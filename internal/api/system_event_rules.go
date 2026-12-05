@@ -46,6 +46,7 @@ type systemEventRuleBody struct {
 	Explains       []string                  `json:"explains" doc:"The rules whose alarms this rule's alarm explains on a slot and member both name: a routing mismatch explains the no-picture it causes, so the no-picture alarm is its consequence, its notifications suppressed while it is one"`
 	Slots          []string                  `json:"slots" doc:"The slots its criteria read: a standard it binds to must declare every one"`
 	Reads          []systemEventRuleReadBody `json:"reads" doc:"The keys the rule reads on each slot, derived from its criteria: a member's sample of one of them evaluates the rule on its system"`
+	Variables      []string                  `json:"variables" doc:"The variables the criteria read by name (var[\"<name>\"]), sorted, each resolved for the system evaluated; a write of one evaluates again the systems under it"`
 	CompileError   string                    `json:"compile_error,omitempty" doc:"Why the rule's criteria no longer compile against the catalog (a key retired); absent when they do. While present the rule evaluates nothing, and it can still be disabled or deleted"`
 	CreatedAt      time.Time                 `json:"created_at"`
 	UpdatedAt      time.Time                 `json:"updated_at"`
@@ -63,7 +64,7 @@ func toSystemEventRuleBody(r *storage.SystemEventRule) systemEventRuleBody {
 	return systemEventRuleBody{ID: r.ID, Name: r.Name, Namespace: r.Namespace, Official: r.Official, Label: r.Label, Description: r.Description,
 		FireCriteria: r.FireCriteria, ClearCriteria: r.ClearCriteria, FireSustain: int(r.FireSustain / time.Second),
 		ClearSustain: int(r.ClearSustain / time.Second), Severity: r.Severity, FireEventType: r.FireEventType, ClearEventType: r.ClearEventType,
-		Message: r.Message, Enabled: r.Enabled, Explains: orEmpty(r.Explains), Slots: orEmpty(r.Slots), Reads: readBodies(r.Reads),
+		Message: r.Message, Enabled: r.Enabled, Explains: orEmpty(r.Explains), Slots: orEmpty(r.Slots), Reads: readBodies(r.Reads), Variables: orEmpty(r.Variables),
 		CompileError: r.CompileError, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
 }
 

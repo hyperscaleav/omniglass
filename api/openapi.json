@@ -8046,6 +8046,16 @@
             "description": "The severity level the alarm is raised at, by name; absent, the rule is informational and raises no alarm",
             "type": "string"
           },
+          "variables": {
+            "description": "The variables the criteria read by name (var[\"<name>\"]), sorted, each resolved for the component judged; a write of one judges again the components under it",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "version": {
             "description": "Bumps on every update",
             "format": "int64",
@@ -8068,7 +8078,8 @@
           "version",
           "open_alarms",
           "pending_streaks",
-          "firing"
+          "firing",
+          "variables"
         ],
         "type": "object"
       },
@@ -20499,6 +20510,16 @@
           "updated_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "variables": {
+            "description": "The variables the criteria read by name (var[\"<name>\"]), sorted, each resolved for the system evaluated; a write of one evaluates again the systems under it",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
@@ -20514,6 +20535,7 @@
           "explains",
           "slots",
           "reads",
+          "variables",
           "created_at",
           "updated_at"
         ],

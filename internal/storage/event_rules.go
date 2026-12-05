@@ -78,6 +78,9 @@ type EventRule struct {
 	// (#1021): notes, never a fault; the rule judges all the same. Read
 	// beside the rule, never stored.
 	CriteriaWarnings []CriteriaFault `json:"-"`
+	// Variables are the variables the stored criteria read, by name, sorted
+	// (#3255), from the same compile. Read beside the rule, never stored.
+	Variables []string `json:"-"`
 	// The event types' ids, resolved from their names on a write.
 	fireTypeID, clearTypeID string
 	// resolveIn is the one namespace the rule's names resolve in, builtin for a
