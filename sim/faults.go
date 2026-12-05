@@ -1,9 +1,12 @@
 package sim
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 
+	"github.com/hyperscaleav/omniglass/sim/impair"
+	"github.com/hyperscaleav/omniglass/sim/spec"
 	"github.com/hyperscaleav/omniglass/sim/wire"
 )
 
@@ -45,4 +48,34 @@ func (d *Component) Faults() []Fault {
 		}
 	}
 	return out
+}
+
+// FaultPins is the pins the planted component faults hold on the component
+// (#3175): each by the name its family declares, on the input named or the one
+// the component has selected now. A fault the family does not declare, or an
+// input it does not offer, holds nothing and is returned as an error naming
+// it; the others still hold.
+func (d *Component) FaultPins(faults []impair.ComponentFault) ([]Pin, error) {
+	var declared []spec.Fault
+	if d.fam != nil {
+		declared = d.fam.faults
+	}
+	var pins []Pin
+	var errs []error
+	for _, f := range faults {
+		i := slices.IndexFunc(declared, func(x spec.Fault) bool { return x.Name == f.Name })
+		if i < 0 {
+			errs = append(errs, fmt.Errorf("%s: no fault %s in its family", d.Hostname, f.Name))
+			continue
+		}
+		held, err := declared[i].Resolve(f.Input, d.ReadPath)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", d.Hostname, err))
+			continue
+		}
+		for _, p := range held {
+			pins = append(pins, Pin{Path: p.Path, Value: p.Value})
+		}
+	}
+	return pins, errors.Join(errs...)
 }

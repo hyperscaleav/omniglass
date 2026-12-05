@@ -392,6 +392,34 @@ describe("the simulated component drawer", () => {
     await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(save);
     await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
+    expect(calls.find((c) => c.method === "PUT")!.body).toEqual({ ...saved, faults: [] });
+  });
+
+  // #3175: a component whose family declares faults offers them under Faults
+  // inside, each a toggle with its summary, an input pick where it takes one,
+  // and Save sends the faults planted with the rest of the impairment.
+  it("plants a fault inside the device on an input picked, with the impairment", async () => {
+    const choices = [
+      { name: "lamp-near-end", summary: "The light source has run 97% of its rated life" },
+      { name: "no-sync", summary: "No picture on an input", inputs: ["hdmi1", "hdmi2"] },
+    ];
+    const saved = { unplugged: false, latency_ms: 0, jitter_ms: 0, loss_pct: 0, rate_kbit: 0, faults: [{ name: "no-sync", input: "hdmi2" }] };
+    const withChoices = { ...componentSim, activity: { ...simRow(DISPLAY, "display-1", 7), fault_choices: choices } };
+    stubFetch({ [`GET /components/${DISPLAY}/simulation`]: withChoices, [`PUT /components/${DISPLAY}/impairment`]: saved });
+    const { qc } = mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
+    qc.setQueryData([...componentSimKey(DISPLAY)], withChoices);
+    await openTab("Impairments");
+    const noSync = await screen.findByLabelText("no-sync");
+    expect(screen.getByLabelText("lamp-near-end")).toBeTruthy();
+    const pick = screen.getByLabelText("no-sync input") as HTMLSelectElement;
+    expect(pick.disabled).toBe(true);
+    fireEvent.change(noSync, { target: { checked: true } });
+    await waitFor(() => expect(pick.disabled).toBe(false));
+    fireEvent.change(pick, { target: { value: "hdmi2" } });
+    const save = screen.getByRole("button", { name: "Save impairment" });
+    await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(save);
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
     expect(calls.find((c) => c.method === "PUT")!.body).toEqual(saved);
   });
 
@@ -547,7 +575,7 @@ describe("the simulated component drawer's writes", () => {
     await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
     const put = calls.find((c) => c.method === "PUT")!;
     expect(put.path).toBe(`/components/${DISPLAY}/impairment`);
-    expect(put.body).toEqual({ unplugged: false, latency_ms: 0, jitter_ms: 0, loss_pct: 0, rate_kbit: 0 });
+    expect(put.body).toEqual({ unplugged: false, latency_ms: 0, jitter_ms: 0, loss_pct: 0, rate_kbit: 0, faults: [] });
   });
 
   it("removes after a confirm: DELETE by uuid, the fleet invalidated, the drawer closed", async () => {
@@ -1104,7 +1132,7 @@ describe("one-click faults on the Simulation page", () => {
     fireEvent.click(within(rows[0]).getByRole("button", { name: "Break display-1" }));
     fireEvent.click(await screen.findByRole("button", { name: "Unplug" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
-    expect(calls.find((c) => c.method === "PUT")!.body).toEqual({ unplugged: true, latency_ms: 0, jitter_ms: 0, loss_pct: 0, rate_kbit: 0 });
+    expect(calls.find((c) => c.method === "PUT")!.body).toEqual({ unplugged: true, latency_ms: 0, jitter_ms: 0, loss_pct: 0, rate_kbit: 0, faults: [] });
   });
 
   it("shows a held fault as a chip with its age, from the simulator's read, and restores it in one click", async () => {

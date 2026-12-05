@@ -69,7 +69,7 @@ func (p *PG) OutpostSimDevices(ctx context.Context, name string, read scope.Set)
 	}
 	rows, err := p.pool.Query(ctx, `
 		select c.id, c.name, pr.name, coalesce(i.params->>'target', ''),
-			si.unplugged, si.latency_ms, si.jitter_ms, si.loss_pct::float8, si.rate_kbit, si.updated_at
+			si.unplugged, si.latency_ms, si.jitter_ms, si.loss_pct::float8, si.rate_kbit, si.faults, si.updated_at
 		from endpoint i
 		join component c on c.id = i.component
 		join product pr on pr.id = c.product_id
@@ -88,11 +88,13 @@ func (p *PG) OutpostSimDevices(ctx context.Context, name string, read scope.Set)
 		var latency, jitter, rate *int
 		var loss *float64
 		var changed *time.Time
-		if err := rows.Scan(&d.ComponentID, &d.Name, &d.Product, &target, &unplugged, &latency, &jitter, &loss, &rate, &changed); err != nil {
+		var faults []impair.ComponentFault
+		if err := rows.Scan(&d.ComponentID, &d.Name, &d.Product, &target, &unplugged, &latency, &jitter, &loss, &rate, &faults, &changed); err != nil {
 			return nil, fmt.Errorf("storage: scan sim device: %w", err)
 		}
 		if unplugged != nil {
-			d.Impairment = &impair.Impairment{Unplugged: *unplugged, LatencyMs: *latency, JitterMs: *jitter, LossPct: *loss, RateKbit: *rate}
+			imp := impair.Impairment{Unplugged: *unplugged, LatencyMs: *latency, JitterMs: *jitter, LossPct: *loss, RateKbit: *rate, Faults: faults}.Normalized()
+			d.Impairment = &imp
 			d.ImpairedSince = changed
 		}
 		if visible != nil && !visible[d.ComponentID] {

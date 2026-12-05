@@ -70,8 +70,8 @@ func TestAStoredImpairmentIsAppliedBeforeTheComponentServes(t *testing.T) {
 
 	snaps := []sim.ComponentSnapshot{{ComponentID: "c1", Hostname: "display-1", LoopbackIP: ip,
 		ProfileName: r.Definition.ID(), Product: product, Version: 1}}
-	operator := map[string]sim.Want{"c1": {Impairment: impair.Impairment{Unplugged: true}}}
-	if err := serveFleet(e, arb, snaps, operator); err != nil {
+	operator := map[string]impair.Impairment{"c1": {Unplugged: true}}
+	if err := serveFleet(e, arb, snaps, operator, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !ap.seen {

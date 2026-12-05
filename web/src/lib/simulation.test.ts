@@ -23,6 +23,8 @@ import {
   planShortfall,
   simStatus,
   componentSimPollMs,
+  sameImpairment,
+  toggleFault,
   type SimComponent,
   type SimSurface,
 } from "./simulation";
@@ -53,7 +55,7 @@ describe("risenHits", () => {
 
 describe("draftOf", () => {
   it("leaves a zero field empty, so typing a value replaces it rather than trailing a 0", () => {
-    expect(draftOf(HEALTHY)).toEqual({ unplugged: false, latency_ms: "", jitter_ms: "", loss_pct: "", rate_kbit: "" });
+    expect(draftOf(HEALTHY)).toEqual({ unplugged: false, latency_ms: "", jitter_ms: "", loss_pct: "", rate_kbit: "", faults: [] });
     expect(draftOf({ ...HEALTHY, latency_ms: 120, loss_pct: 2.5 })).toMatchObject({ latency_ms: "120", jitter_ms: "", loss_pct: "2.5" });
     expect(parseImpairment(draftOf(HEALTHY)).value).toEqual(HEALTHY);
   });
@@ -61,9 +63,9 @@ describe("draftOf", () => {
 
 describe("parseImpairment", () => {
   it("returns the full body, empty fields reading as zero", () => {
-    const r = parseImpairment({ unplugged: false, latency_ms: "120", jitter_ms: "", loss_pct: "2.555", rate_kbit: "" });
+    const r = parseImpairment({ unplugged: false, latency_ms: "120", jitter_ms: "", loss_pct: "2.555", rate_kbit: "", faults: [] });
     expect(r.errors).toEqual({});
-    expect(r.value).toEqual({ unplugged: false, latency_ms: 120, jitter_ms: 0, loss_pct: 2.56, rate_kbit: 0 });
+    expect(r.value).toEqual({ unplugged: false, latency_ms: 120, jitter_ms: 0, loss_pct: 2.56, rate_kbit: 0, faults: [] });
   });
 
   it("refuses jitter above latency, out-of-range values and non-numbers", () => {
@@ -72,6 +74,25 @@ describe("parseImpairment", () => {
     expect(parseImpairment({ ...draftOf(HEALTHY), loss_pct: "100.5" }).errors.loss_pct).toBe("At most 100%.");
     expect(parseImpairment({ ...draftOf(HEALTHY), rate_kbit: "1.5" }).errors.rate_kbit).toBe("A whole number.");
     expect(parseImpairment({ ...draftOf(HEALTHY), loss_pct: "-1" }).value).toBeNull();
+  });
+});
+
+// Device faults (#3175) ride the impairment: planted by name, an input only
+// where the fault takes one, and a component with only a fault is impaired.
+describe("device faults", () => {
+  it("plants, moves and lifts a fault, and reads it in the impairment's words", () => {
+    let fs = toggleFault([], "lamp-near-end", true);
+    fs = toggleFault(fs, "no-sync", true, "hdmi2");
+    expect(fs).toEqual([{ name: "lamp-near-end" }, { name: "no-sync", input: "hdmi2" }]);
+    expect(toggleFault(fs, "no-sync", true, "")).toEqual([{ name: "lamp-near-end" }, { name: "no-sync" }]);
+    expect(toggleFault(fs, "lamp-near-end", false)).toEqual([{ name: "no-sync", input: "hdmi2" }]);
+    const imp = { ...HEALTHY, faults: fs };
+    expect(isImpaired(imp)).toBe(true);
+    expect(impairmentSummary(imp)).toBe("lamp-near-end, no-sync on hdmi2");
+    expect(impairmentSummary({ latency_ms: 50, faults: [{ name: "filter-due" }] })).toBe("50 ms, filter-due");
+    expect(parseImpairment({ ...draftOf(HEALTHY), faults: fs }).value?.faults).toEqual(fs);
+    expect(sameImpairment(imp, { ...HEALTHY, faults: [...fs].reverse() })).toBe(true);
+    expect(sameImpairment(imp, HEALTHY)).toBe(false);
   });
 });
 
@@ -125,6 +146,17 @@ describe("a simulated component's status", () => {
       state: "running",
       impairment: { unplugged: false, summary: "64 kbit/s", applied: false },
     });
+  });
+
+  // #3175: faults inside a component are pins, not network, so the impairer
+  // never lists it: they hold whenever the component runs.
+  it("reads faults inside a running component as applied, and names them inside", () => {
+    expect(simStatus(sim("running", { faults: [{ name: "lamp-near-end" }] }, false))).toEqual({
+      state: "running",
+      impairment: { unplugged: false, summary: "lamp-near-end", applied: true, inside: true },
+    });
+    expect(simStatus(sim("starting", { faults: [{ name: "no-sync" }] }, false)).impairment?.applied).toBe(false);
+    expect(simStatus(sim("running", { latency_ms: 50, faults: [{ name: "no-sync" }] }, false)).impairment).toMatchObject({ applied: false, inside: false });
   });
 
   it("treats an all-zero impairment as none, whatever impaired says", () => {

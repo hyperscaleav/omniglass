@@ -18,23 +18,33 @@ var ErrSimImpairmentInvalid = errors.New("storage: invalid simulator impairment"
 // already-resolved id; a healthy device reads as the zero impairment.
 func (p *PG) GetSimImpairment(ctx context.Context, componentID string) (impair.Impairment, error) {
 	var imp impair.Impairment
-	err := p.pool.QueryRow(ctx, `select unplugged, latency_ms, jitter_ms, loss_pct::float8, rate_kbit
+	err := p.pool.QueryRow(ctx, `select unplugged, latency_ms, jitter_ms, loss_pct::float8, rate_kbit, faults
 		from sim_impairment where component_id = $1`, componentID).
-		Scan(&imp.Unplugged, &imp.LatencyMs, &imp.JitterMs, &imp.LossPct, &imp.RateKbit)
+		Scan(&imp.Unplugged, &imp.LatencyMs, &imp.JitterMs, &imp.LossPct, &imp.RateKbit, &imp.Faults)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return impair.Impairment{}, nil
 	}
 	if err != nil {
 		return impair.Impairment{}, fmt.Errorf("storage: sim impairment of %s: %w", componentID, err)
 	}
-	return imp, nil
+	return imp.Normalized(), nil
+}
+
+// faultsJSON is a component's planted faults as the column stores them: an
+// array, empty for none.
+func faultsJSON(fs []impair.ComponentFault) []impair.ComponentFault {
+	if fs == nil {
+		return []impair.ComponentFault{}
+	}
+	return fs
 }
 
 // SetSimImpairment records what is broken on a simulated component (by its
 // already-resolved id, scope checked by the caller), audited in the same
-// transaction, and returns it as stored (loss to hundredths). It replaces
-// the whole impairment; the zero impairment clears it, so a healthy device
-// has no row.
+// transaction, and returns it as stored (loss to hundredths, faults by name).
+// It replaces the whole impairment, its device faults (#3175) with it; the
+// zero impairment clears it, so a healthy device has no row. Whether a fault
+// is one the component's family declares is the caller's to check.
 func (p *PG) SetSimImpairment(ctx context.Context, actorID, componentID string, imp impair.Impairment) (impair.Impairment, error) {
 	imp = imp.Normalized()
 	if err := imp.Validate(); err != nil {
@@ -48,21 +58,22 @@ func (p *PG) SetSimImpairment(ctx context.Context, actorID, componentID string, 
 	// The old value is read under the row's lock, so the audit's before
 	// is the state this write replaced.
 	var old impair.Impairment
-	err = tx.QueryRow(ctx, `select unplugged, latency_ms, jitter_ms, loss_pct::float8, rate_kbit
+	err = tx.QueryRow(ctx, `select unplugged, latency_ms, jitter_ms, loss_pct::float8, rate_kbit, faults
 		from sim_impairment where component_id = $1 for update`, componentID).
-		Scan(&old.Unplugged, &old.LatencyMs, &old.JitterMs, &old.LossPct, &old.RateKbit)
+		Scan(&old.Unplugged, &old.LatencyMs, &old.JitterMs, &old.LossPct, &old.RateKbit, &old.Faults)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return impair.Impairment{}, fmt.Errorf("storage: sim impairment of %s: %w", componentID, err)
 	}
-	if imp == (impair.Impairment{}) {
+	if imp.IsZero() {
 		if _, err := tx.Exec(ctx, `delete from sim_impairment where component_id = $1`, componentID); err != nil {
 			return impair.Impairment{}, fmt.Errorf("storage: clear sim impairment of %s: %w", componentID, err)
 		}
-	} else if _, err := tx.Exec(ctx, `insert into sim_impairment (component_id, unplugged, latency_ms, jitter_ms, loss_pct, rate_kbit)
-		values ($1, $2, $3, $4, $5, $6)
+	} else if _, err := tx.Exec(ctx, `insert into sim_impairment (component_id, unplugged, latency_ms, jitter_ms, loss_pct, rate_kbit, faults)
+		values ($1, $2, $3, $4, $5, $6, $7)
 		on conflict (component_id) do update set unplugged = excluded.unplugged, latency_ms = excluded.latency_ms,
-			jitter_ms = excluded.jitter_ms, loss_pct = excluded.loss_pct, rate_kbit = excluded.rate_kbit, updated_at = now()`,
-		componentID, imp.Unplugged, imp.LatencyMs, imp.JitterMs, imp.LossPct, imp.RateKbit); err != nil {
+			jitter_ms = excluded.jitter_ms, loss_pct = excluded.loss_pct, rate_kbit = excluded.rate_kbit, faults = excluded.faults,
+			updated_at = now()`,
+		componentID, imp.Unplugged, imp.LatencyMs, imp.JitterMs, imp.LossPct, imp.RateKbit, faultsJSON(imp.Faults)); err != nil {
 		return impair.Impairment{}, fmt.Errorf("storage: set sim impairment of %s: %w", componentID, err)
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "update", "sim_impairment", componentID, old, imp); err != nil {

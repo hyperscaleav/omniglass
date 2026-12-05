@@ -22,10 +22,6 @@
         },
         {
           "section": "rules",
-          "item": "event rule light-source-worn"
-        },
-        {
-          "section": "rules",
           "item": "subscription campus-alarms for operator"
         },
         {
@@ -37,6 +33,24 @@
           "item": "the lecture hall's projector stopped answering before the first class of the day, its network link down",
           "role": "main/lecture-hall/projection",
           "at": "main-lecture-hall-1-projection-1"
+        },
+        {
+          "section": "faults",
+          "item": "the classroom's projector shows no picture on its selected input during class, its source cable pulled out",
+          "role": "main/medium-classroom/projection",
+          "at": "main-medium-classroom-1-projection-1"
+        },
+        {
+          "section": "faults",
+          "item": "the classroom's projector lamp has run 97% of its rated life, so its picture is dim and a replacement is due",
+          "role": "main/medium-classroom#2/projection",
+          "at": "main-medium-classroom-2-projection-1"
+        },
+        {
+          "section": "faults",
+          "item": "the classroom's projector filter is past its clean interval, so the projector runs hot until it is cleaned",
+          "role": "main/medium-classroom#3/projection",
+          "at": "main-medium-classroom-3-projection-1"
         },
         {
           "section": "telemetry",
@@ -184,6 +198,12 @@
           "item": "the amplifier's link is congested, so every answer takes 400 ms",
           "role": "hq/auditorium/amplifier",
           "at": "hq-auditorium-1-amplifier-1"
+        },
+        {
+          "section": "faults",
+          "item": "the meeting room's display shows no picture on its selected input, its source cable pulled out",
+          "role": "hq/mr86/main-display",
+          "at": "hq-mr86-1-main-display-1"
         },
         {
           "section": "secrets",

@@ -42,6 +42,18 @@ type Family struct {
 	BootDelay string `json:"bootDelay,omitempty"`
 	// PowerSource says the family powers others from outlets (#2915).
 	PowerSource bool `json:"powerSource,omitempty"`
+	// Faults are the named faults inside it the family declares (#3175).
+	Faults []Fault `json:"faults,omitempty"`
+}
+
+// Fault is one named fault a family declares (#3175): its name, what it is,
+// the inputs it may be planted on (none for one that takes no input), and the
+// state paths it holds at their values.
+type Fault struct {
+	Name    string   `json:"name"`
+	Summary string   `json:"summary"`
+	Inputs  []string `json:"inputs,omitempty"`
+	Holds   []string `json:"holds"`
 }
 
 // Face is one interface a family serves: its protocol and port, whether it is
@@ -140,6 +152,13 @@ func familyOf(s spec.Spec, dir string, seeded func(product string) (driver, comp
 	}
 	if s.Identity.BootDelay > 0 {
 		f.BootDelay = duration(s.Identity.BootDelay)
+	}
+	for _, x := range s.Faults {
+		fault := Fault{Name: x.Name, Summary: x.Summary, Inputs: x.Inputs}
+		for _, p := range x.Pins {
+			fault.Holds = append(fault.Holds, p.Path+" = "+p.Value)
+		}
+		f.Faults = append(f.Faults, fault)
 	}
 	for _, i := range s.Interfaces {
 		face := Face{Name: i.Name, Protocol: i.Protocol, Port: i.Port, TLS: i.TLS, Persistent: i.Persistent}

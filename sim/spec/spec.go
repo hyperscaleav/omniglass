@@ -302,6 +302,7 @@ type Handlers struct {
 	Ticks    []Tick
 	Push     *PushFace
 	Outlets  OutletsFunc
+	Faults   []Fault
 }
 
 // Outlet is one switched outlet of a power source as it reads now (#2915):
@@ -356,6 +357,9 @@ type Spec struct {
 	// Outlets is the face of a power source (#2915): the switched outlets it
 	// feeds other components from, nil for a family that powers nothing.
 	Outlets OutletsFunc
+	// Faults are the named ways the component fails inside itself (see
+	// Fault), which a scene or an operator plants by name (#3175).
+	Faults []Fault
 }
 
 // validate refuses a family the engine could not serve faithfully.
@@ -385,6 +389,9 @@ func (s Spec) validate() error {
 		return fmt.Errorf("family %q: %w", s.Name, err)
 	}
 	if err := validateElapsed(s.Name, s.Elapsed); err != nil {
+		return err
+	}
+	if err := validateFaults(s.Name, s.State, s.Faults); err != nil {
 		return err
 	}
 	if s.Push != nil && (s.Push.Body == nil || s.Push.Every < time.Second) {

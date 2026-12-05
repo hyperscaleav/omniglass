@@ -36,6 +36,11 @@ func TestTestsDoNotBorrowTheSeedCatalog(t *testing.T) {
 		// the shipped Boreal Edge size it is, served by its family, so naming
 		// the shipped products is what it tests (#2832).
 		"internal/api/simfleet_identity_e2e_test.go": true,
+		// Plants the Boreal Beam projector's declared faults through the
+		// impairment route, which checks them against the family that
+		// simulates the product, so naming the shipped product is what it
+		// tests (#3175).
+		"internal/api/impairment_faults_e2e_test.go": true,
 		"internal/seed/seed_test.go":                 true,
 		"internal/seed/facts_test.go":                true,
 		"internal/devseed/devseed_test.go":           true,

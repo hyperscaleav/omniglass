@@ -3,6 +3,7 @@ package devseed_test
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -10,7 +11,9 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/sim/component"
 	"github.com/hyperscaleav/omniglass/sim/impair"
+	"github.com/hyperscaleav/omniglass/sim/spec"
 )
 
 func universityPlan(t testing.TB, size int) *scenario.Plan {
@@ -54,8 +57,13 @@ func TestCampusSceneResolvesWholeAtTheLearnersSize(t *testing.T) {
 			t.Errorf("%s is scoped %q, want %q", u, scoped[u], w)
 		}
 	}
-	if len(k.Doc.Faults) != 1 || k.Doc.Faults[0].Component != "main-lecture-hall-1-projection-1" {
-		t.Fatalf("the scene's faults are %+v, want the first lecture hall's projector", k.Doc.Faults)
+	var faulted []string
+	for _, f := range k.Doc.Faults {
+		faulted = append(faulted, f.Component)
+	}
+	if want := []string{"main-lecture-hall-1-projection-1", "main-medium-classroom-1-projection-1", "main-medium-classroom-2-projection-1",
+		"main-medium-classroom-3-projection-1"}; !slices.Equal(faulted, want) {
+		t.Fatalf("the scene's faults are on %v, want %v", faulted, want)
 	}
 }
 
@@ -352,5 +360,77 @@ func TestCampusProjectorFaultIsTheSimulatorsImpairment(t *testing.T) {
 	}
 	if imp, err := gw.GetSimImpairment(ctx, c.ID); err != nil || imp.Unplugged {
 		t.Fatalf("the lifted impairment: %+v %v", imp, err)
+	}
+}
+
+// Beside the simulator the campus's faults inside a projector (#3175) are the
+// simulator's impairment too: each projector holds its named fault, one its
+// product's simulated family declares, and none of them is unplugged.
+func TestCampusComponentFaultsAreTheSimulatorsImpairments(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("needs Postgres")
+	}
+	ctx, gw, _ := seedUniversity(t, 20, "campus", true, time.Time{})
+	cat, err := component.Catalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, fault := range map[string]string{
+		"main-medium-classroom-1-projection-1": "no-sync",
+		"main-medium-classroom-2-projection-1": "lamp-near-end",
+		"main-medium-classroom-3-projection-1": "filter-due",
+	} {
+		c, err := gw.GetComponent(ctx, name, scope.Set{All: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		imp, err := gw.GetSimImpairment(ctx, c.ID)
+		if err != nil || imp.Unplugged || len(imp.Faults) != 1 || imp.Faults[0].Name != fault {
+			t.Errorf("%s's impairment: %+v %v, want %s alone", name, imp, err, fault)
+			continue
+		}
+		r, ok := cat.ForProduct(*c.ProductHandle)
+		if !ok {
+			t.Fatalf("%s's product %s is not simulated", name, *c.ProductHandle)
+		}
+		if err := spec.CheckFault(r.Definition, fault, imp.Faults[0].Input); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// With no simulator the campus's faults inside a projector land the reading an
+// outpost would have (#3175), and the shipped rules judge them: the lamp near
+// its end and the filter due raise their alarms. The no-sync reading raises
+// nothing: no picture on an input is a reading, not one box's alarm (ADR-3175).
+func TestCampusComponentFaultReadingsRaiseTheShippedRules(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("needs Postgres")
+	}
+	ctx, gw, _ := seedUniversity(t, 20, "campus", false, time.Time{})
+	rulesOn := func(name string) []string {
+		t.Helper()
+		as, err := gw.ListAlarms(ctx, name, storage.AlarmFilter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, a := range as {
+			if a.RaisedByRule != nil {
+				out = append(out, *a.RaisedByRule)
+			}
+		}
+		return out
+	}
+	for name, want := range map[string][]string{
+		"main-medium-classroom-1-projection-1": nil,
+		"main-medium-classroom-2-projection-1": {"light-source-worn"},
+		"main-medium-classroom-3-projection-1": {"filter-due"},
+	} {
+		if got := rulesOn(name); !slices.Equal(got, want) {
+			t.Errorf("%s's alarms are raised by %v, want %v", name, got, want)
+		}
 	}
 }

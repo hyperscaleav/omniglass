@@ -43,6 +43,7 @@ const LOOK: Record<SimState, { badge: string; icon: Component<{ size?: number }>
 
 const UNPLUGGED_HINT = "Unplugged by an operator: dark on every protocol, so a collector sees it down at every layer, as a pulled cable would look.";
 const SHAPED_HINT = "An operator shaped its traffic (latency, jitter, loss or a rate limit), and a collector sees exactly that.";
+const INSIDE_HINT = "An operator planted faults inside it: the simulator holds the state each one sets, and the component reports it on its own faces as the real fault would look.";
 const NOT_APPLIED_HINT = "The impairment is set, but the simulator did not apply it: impairments are unavailable on its outpost, the change has not reached it yet, or the component is not running.";
 
 export default function SimStatusBadge(props: {
@@ -68,7 +69,7 @@ export default function SimStatusBadge(props: {
           {(i) => (
             <Tooltip as="span" tabIndex={0}
               class={`badge badge-soft badge-warning ${size()} min-w-0 gap-1 whitespace-nowrap`}
-              content={i().unplugged ? UNPLUGGED_HINT : `${SHAPED_HINT} Set: ${i().summary}.`}
+              content={i().unplugged ? UNPLUGGED_HINT : i().inside ? `${INSIDE_HINT} Set: ${i().summary}.` : `${SHAPED_HINT} Set: ${i().summary}.`}
               data-testid="sim-impairment-chip"
             >
               <Dynamic component={i().unplugged ? Plug : Sliders} size={glyph()} />

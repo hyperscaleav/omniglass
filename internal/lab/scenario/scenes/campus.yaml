@@ -2,8 +2,10 @@
 # university scenario's world. It carries the distributed administration a
 # university runs: a central operator over every campus, an AV tech for one
 # college who is scoped to that college's building and cannot see the next
-# college's, and a fleet viewer; and one fault worth finding, a lecture hall's
-# projector that stopped answering before the first class of the day. Every
+# college's, and a fleet viewer; and the faults worth finding: a lecture hall's
+# projector that stopped answering before the first class of the day, and three
+# inside projectors that still answer (#3175): no picture in a classroom while
+# class is on, a lamp near the end of its life, a filter due a clean. Every
 # place it names is a ROLE (internal/lab/scenario/role.go), never a name
 # somebody typed: "main@engineering" is the main campus's engineering
 # building, "main/lecture-hall/projection" the projector of the main campus's
@@ -15,8 +17,9 @@ scenario: university
 label: Campus
 description: >-
   A university's distributed AV support: a central operator, a college tech
-  scoped to one college's building, a fleet viewer, and a lecture hall's
-  projector unreachable before the first class.
+  scoped to one college's building, a fleet viewer, a lecture hall's projector
+  unreachable before the first class, and three classroom projectors failing
+  inside: no picture during class, a lamp near its end, a filter due.
 
 # The campus's people: all share the password dev.
 users:
@@ -49,20 +52,32 @@ faults:
     why: the lecture hall's projector stopped answering before the first class of the day, its network link down
     impairment: { unplugged: true }
     reading: { key: endpoint-reachable, instance: snmp, value: down, source: reachability }
+  # Faults inside a projector that still answers (#3175, ADR-3175): each a
+  # named fault the projector's family declares, which the simulator holds on
+  # its state, so the shipped driver reads it off the projector's own SNMP face
+  # and a shipped rule judges it where it is one box's own truth. The first
+  # classroom's projector has no picture on its selected input: its driver
+  # reads signal-state absent, a reading and no alarm, since no picture on the
+  # input a room expects is a system-level standard rule's (a separate epic).
+  - component: main/medium-classroom/projection
+    why: the classroom's projector shows no picture on its selected input during class, its source cable pulled out
+    impairment: { faults: [{ name: no-sync }] }
+    reading: { key: signal-state, value: absent, endpoint: snmp, source: boreal-beam-snmp }
+  # The second classroom's light source has run 97% of its rated life
+  # (light-source-worn): a replacement to plan before it fails in a lecture.
+  - component: main/medium-classroom#2/projection
+    why: the classroom's projector lamp has run 97% of its rated life, so its picture is dim and a replacement is due
+    impairment: { faults: [{ name: lamp-near-end }] }
+    reading: { key: light-source-life, value: 0.03, endpoint: snmp, source: boreal-beam-snmp }
+  # The third classroom's air filter is past its clean interval (filter-due).
+  - component: main/medium-classroom#3/projection
+    why: the classroom's projector filter is past its clean interval, so the projector runs hot until it is cleaned
+    impairment: { faults: [{ name: filter-due }] }
+    reading: { key: filter-state, value: due, endpoint: snmp, source: boreal-beam-snmp }
 
-# A refresh conversation's rule: a projector whose light source has run past
-# its rated hours is due a service, whatever its install date says.
-event_rules:
-  - name: light-source-worn
-    label: Light source worn
-    description: A projector's light source has run past 20,000 hours, its rated life, so it is due a service or a refresh.
-    sample_key: light-source-hours
-    component_types: [projector]
-    fire: 'value > 20000'
-    clear: 'value <= 20000'
-    severity: warning
-    fire_event_type: rule-fired
-    clear_event_type: rule-cleared
+# A refresh conversation's rule (a light source past its rated life) is now an
+# official one, light-source-worn, which reads any projector's life left
+# against its own rating (#3175).
 
 # Each person's alarms reach their inbox: the college tech's only from the
 # rooms they can see.

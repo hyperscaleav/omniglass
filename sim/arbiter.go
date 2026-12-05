@@ -39,6 +39,9 @@ type Pin struct {
 // Want is what one source asks of one component.
 type Want struct {
 	// Impairment is the network's: unplugged, delay, jitter, loss, a rate limit.
+	// Its component faults are not the arbiter's: a source turns them into Pins
+	// (sim.(*Component).FaultPins) before it registers, and the arbiter reads
+	// only the link.
 	Impairment impair.Impairment
 	// Since is when the source began wanting the component unplugged; zero is the
 	// moment the arbiter first saw it.
@@ -47,7 +50,7 @@ type Want struct {
 	Pins []Pin
 }
 
-func (w Want) empty() bool { return w.Impairment == (impair.Impairment{}) && len(w.Pins) == 0 }
+func (w Want) empty() bool { return w.Impairment.Link() == (impair.Link{}) && len(w.Pins) == 0 }
 
 // NetSink is what applies the network's resolved wants: the simulator's
 // impairer. It is called with the served components (component id to address) and
@@ -274,7 +277,7 @@ func (a *Arbiter) resolvedLocked() map[string]impair.Impairment {
 	per := map[string][]impair.Impairment{}
 	for _, byDev := range a.wants {
 		for id, w := range byDev {
-			if w.Impairment != (impair.Impairment{}) {
+			if w.Impairment.Link() != (impair.Link{}) {
 				per[id] = append(per[id], w.Impairment)
 			}
 		}
