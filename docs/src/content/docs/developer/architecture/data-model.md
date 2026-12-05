@@ -285,9 +285,9 @@ telemetry: {
   }
   alarm_snooze: {
     shape: sql_table
-    component_id: uuid {constraint: primary_key}
-    dedup_key: text {constraint: primary_key}
+    component_id: uuid {constraint: foreign_key}
     snoozed_by: uuid {constraint: foreign_key}
+    system_id: uuid {constraint: foreign_key}
   }
   calc_pending: {
     shape: sql_table
@@ -834,6 +834,7 @@ telemetry.alarm.standard_rule_id -> unclustered.standard_rule.id
 telemetry.alarm.system_id -> fleet.system.id
 telemetry.alarm_snooze.component_id -> fleet.component.id
 telemetry.alarm_snooze.snoozed_by -> identity.users.id
+telemetry.alarm_snooze.system_id -> fleet.system.id
 telemetry.calc_pending.component_id -> fleet.component.id
 telemetry.calc_pending.rule_id -> telemetry.calc_rule.id
 telemetry.calc_pending.system_id -> fleet.system.id

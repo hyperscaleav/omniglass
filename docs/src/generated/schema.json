@@ -4748,16 +4748,14 @@
      {
       "name": "component_id",
       "type": "uuid",
-      "nullable": false,
-      "pk": true,
+      "nullable": true,
       "fk": true,
       "fk_target": "component.id"
      },
      {
       "name": "dedup_key",
       "type": "text",
-      "nullable": false,
-      "pk": true
+      "nullable": false
      },
      {
       "name": "snoozed_until",
@@ -4782,6 +4780,29 @@
       "type": "timestamp with time zone",
       "nullable": false,
       "default": "now()"
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
+     }
+    ],
+    "checks": [
+     {
+      "name": "alarm_snooze_owner_arc_check",
+      "expr": "CHECK ((((component_id IS NOT NULL) AND (system_id IS NULL)) OR ((component_id IS NULL) AND (system_id IS NOT NULL))))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "alarm_snooze_component_key",
+      "definition": "CREATE UNIQUE INDEX alarm_snooze_component_key ON public.alarm_snooze USING btree (component_id, dedup_key)"
+     },
+     {
+      "name": "alarm_snooze_system_key",
+      "definition": "CREATE UNIQUE INDEX alarm_snooze_system_key ON public.alarm_snooze USING btree (system_id, dedup_key)"
      }
     ]
    },

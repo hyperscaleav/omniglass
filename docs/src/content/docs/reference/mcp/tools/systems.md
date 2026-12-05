@@ -9,7 +9,7 @@ sidebar:
 
 What a client may assume of each tool, and its agent class, are explained on the [MCP tools overview](/reference/mcp/).
 
-16 tools.
+18 tools.
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
@@ -18,6 +18,8 @@ What a client may assume of each tool, and its agent class, are explained on the
 | [`update-system`](#update-system) | Update a system | `system:update` | destructive |
 | [`list-system-alarms`](#list-system-alarms) | List a system's members' alarms | `system:read` | read-only, idempotent |
 | [`acknowledge-system-alarm`](#acknowledge-system-alarm) | Acknowledge a system's alarm | `alarm:acknowledge` | adds |
+| [`snooze-system-alarm`](#snooze-system-alarm) | Snooze a system's alarm | `alarm:snooze` | adds |
+| [`unsnooze-system-alarm`](#unsnooze-system-alarm) | End a system alarm's snooze | `alarm:snooze` | adds |
 | [`list-system-events`](#list-system-events) | List a system's recent events, members included | `system:read` | read-only, idempotent |
 | [`get-system-health`](#get-system-health) | Read a system's health | `system:read` | read-only, idempotent |
 | [`list-system-logs`](#list-system-logs) | List a system's members' recent log lines | `system:read` | read-only, idempotent |
@@ -104,6 +106,39 @@ Records that a human has seen a system's own alarm (a standard rule's), as ackno
 
 - Route: `POST /api/v1/systems/{name}/alarms/{id}:acknowledge`
 - Gate: `alarm:acknowledge`
+- Assume: adds
+- Agent class: write
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `id` | string | yes | The alarm id |
+| `name` | string | yes | The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
+
+## `snooze-system-alarm`
+
+Snooze a system's alarm
+
+Snoozes a system's own alarm (a standard rule's), by its system and dedup_key, for a duration from now (1m to 7d), exactly as snoozing a component's alarm does: its notifications are written suppressed until the snooze ends, and an alarm still raised when it ends is announced again. Gated by alarm:snooze, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, one it can read but not snooze on a 403.
+
+- Route: `POST /api/v1/systems/{name}/alarms/{id}:snooze`
+- Gate: `alarm:snooze`
+- Assume: adds
+- Agent class: write
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `duration` | string | yes | How long from now the alarm stays snoozed, from 1m to 7d: a duration such as 15m, 1h, 4h or 24h, or whole days such as 7d. Snoozing a snoozed alarm replaces its deadline, shorter or longer |
+| `id` | string | yes | The alarm id: any alarm of the dedup key to snooze |
+| `name` | string | yes | The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1) |
+
+## `unsnooze-system-alarm`
+
+End a system alarm's snooze
+
+Ends the snooze on a system's own alarm early; an alarm of that dedup key still raised is announced again as raised. A snooze already ended changes nothing. Gated by alarm:snooze on the system tier, as snoozing is.
+
+- Route: `POST /api/v1/systems/{name}/alarms/{id}:unsnooze`
+- Gate: `alarm:snooze`
 - Assume: adds
 - Agent class: write
 

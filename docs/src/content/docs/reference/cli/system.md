@@ -58,6 +58,48 @@ Example:
 omniglass system alarm list <name>
 ```
 
+#### `omniglass system alarm snooze`
+
+Snooze a system's alarm
+
+```
+omniglass system alarm snooze <name> <id> [flags]
+```
+
+Snoozes a system's own alarm (a standard rule's), by its system and dedup_key, for a duration from now (1m to 7d), exactly as snoozing a component's alarm does: its notifications are written suppressed until the snooze ends, and an alarm still raised when it ends is announced again. Gated by alarm:snooze, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, one it can read but not snooze on a 403.
+
+Arguments:
+  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--duration` | string | (none) | How long from now the alarm stays snoozed, from 1m to 7d: a duration such as 15m, 1h, 4h or 24h, or whole days such as 7d. Snoozing a snoozed alarm replaces its deadline, shorter or longer |
+
+Example:
+
+```sh
+omniglass system alarm snooze <name> <id> --duration duration
+```
+
+#### `omniglass system alarm unsnooze`
+
+End a system alarm's snooze
+
+```
+omniglass system alarm unsnooze <name> <id>
+```
+
+Ends the snooze on a system's own alarm early; an alarm of that dedup key still raised is announced again as raised. A snooze already ended changes nothing. Gated by alarm:snooze on the system tier, as snoozing is.
+
+Arguments:
+  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass system alarm unsnooze <name> <id>
+```
+
 ### `omniglass system batchCreate`
 
 Create many systems in one write

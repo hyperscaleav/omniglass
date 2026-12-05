@@ -9217,6 +9217,47 @@ func generatedCommands() []*cobra.Command {
 				}()
 				return cmd
 			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var fDuration string
+					cmd := &cobra.Command{
+						Use:     "snooze <name> <id>",
+						Short:   "Snooze a system's alarm",
+						Long:    "Snoozes a system's own alarm (a standard rule's), by its system and dedup_key, for a duration from now (1m to 7d), exactly as snoozing a component's alarm does: its notifications are written suppressed until the snooze ends, and an alarm still raised when it ends is announced again. Gated by alarm:snooze, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, one it can read but not snooze on a 403.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass system alarm snooze <name> <id> --duration duration",
+						Args:    pathArgs(2),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/systems/%s/alarms/%s:snooze", pathSegment(args[0]), pathSegment(args[1]))
+							body := map[string]any{}
+							if cmd.Flags().Changed("duration") {
+								body["duration"] = fDuration
+							}
+							return runAPICommand(cmd, "POST", path, body)
+						},
+					}
+					cmd.Flags().StringVar(&fDuration, "duration", "", "How long from now the alarm stays snoozed, from 1m to 7d: a duration such as 15m, 1h, 4h or 24h, or whole days such as 7d. Snoozing a snoozed alarm replaces its deadline, shorter or longer")
+					_ = cmd.MarkFlagRequired("duration")
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "unsnooze <name> <id>",
+						Short:   "End a system alarm's snooze",
+						Long:    "Ends the snooze on a system's own alarm early; an alarm of that dedup key still raised is announced again as raised. A snooze already ended changes nothing. Gated by alarm:snooze on the system tier, as snoozing is.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+						Example: "  omniglass system alarm unsnooze <name> <id>",
+						Args:    pathArgs(2),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/systems/%s/alarms/%s:unsnooze", pathSegment(args[0]), pathSegment(args[1]))
+							return runAPICommand(cmd, "POST", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
 			return parent
 		}())
 		parent.AddCommand(func() *cobra.Command {

@@ -38932,6 +38932,122 @@
         "x-omniglass-permission": "alarm:acknowledge"
       }
     },
+    "/systems/{name}/alarms/{id}:snooze": {
+      "post": {
+        "description": "Snoozes a system's own alarm (a standard rule's), by its system and dedup_key, for a duration from now (1m to 7d), exactly as snoozing a component's alarm does: its notifications are written suppressed until the snooze ends, and an alarm still raised when it ends is announced again. Gated by alarm:snooze, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, one it can read but not snooze on a 403.",
+        "operationId": "snooze-system-alarm",
+        "parameters": [
+          {
+            "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The alarm id: any alarm of the dedup key to snooze",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The alarm id: any alarm of the dedup key to snooze",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SnoozeAlarmInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlarmBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Snooze a system's alarm",
+        "x-omniglass-mcp": {},
+        "x-omniglass-permission": "alarm:snooze"
+      }
+    },
+    "/systems/{name}/alarms/{id}:unsnooze": {
+      "post": {
+        "description": "Ends the snooze on a system's own alarm early; an alarm of that dedup key still raised is announced again as raised. A snooze already ended changes nothing. Gated by alarm:snooze on the system tier, as snoozing is.",
+        "operationId": "unsnooze-system-alarm",
+        "parameters": [
+          {
+            "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The alarm id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The alarm id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlarmBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "End a system alarm's snooze",
+        "x-omniglass-mcp": {},
+        "x-omniglass-permission": "alarm:snooze"
+      }
+    },
     "/systems/{name}/events": {
       "get": {
         "description": "Returns the system's own events and its members' (only those members the caller's component:read admits), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), each row labeled by the owner that raised it, narrowed by an optional event type (key), source and message text (q). A component shared with another system appears in both systems' lists. Gated by system:read; an out-of-scope system is a non-disclosing 404.",

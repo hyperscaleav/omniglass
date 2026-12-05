@@ -682,7 +682,8 @@ func (p *PG) correlateSystemAlarms(ctx context.Context, tx pgx.Tx, sys ownerRef)
 			if _, err := tx.Exec(ctx, `update alarm set promoted_at = now(), updated_at = now() where id = $1::uuid`, c.id); err != nil {
 				return fmt.Errorf("storage: promote system alarm %s: %w", c.id, err)
 			}
-			if err := writeAuditRes(ctx, tx, "", "promote", "alarm", c.id, map[string]any{"promoted_at": nil},
+			alarmID := c.id
+			if err := writeAuditRes(ctx, tx, "", "promote", "alarm", alarmID, map[string]any{"promoted_at": nil},
 				map[string]any{"system": sys.ID, "Message": ConsequencePromoted}); err != nil {
 				return err
 			}

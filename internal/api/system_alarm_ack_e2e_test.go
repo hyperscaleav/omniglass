@@ -24,7 +24,7 @@ func TestASystemAlarmIsAcknowledgedOnItsSystem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.Exec(f.ctx, `insert into role (name, official, permissions, inherits) values ('room-acker', false, '{"system:read","alarm:acknowledge"}', '{}')`); err != nil {
+	if _, err := conn.Exec(f.ctx, `insert into role (name, official, permissions, inherits) values ('room-acker', false, '{"system:read","alarm:acknowledge","alarm:snooze"}', '{}')`); err != nil {
 		t.Fatal(err)
 	}
 	room, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "ack-room"}, all, all, all)
@@ -60,4 +60,17 @@ func TestASystemAlarmIsAcknowledgedOnItsSystem(t *testing.T) {
 	if !got.Acknowledged || got.AcknowledgedBy != "room-acker-in" || got.System != "ack-room" {
 		t.Fatalf("acknowledged = %+v, want it recorded by room-acker-in on ack-room", got)
 	}
+	// Snoozed on the system too (#3211), under alarm:snooze on its tier.
+	snooze := "/systems/ack-room/alarms/" + alarmID + ":snooze"
+	f.c.do(elsewhere, http.MethodPost, snooze, map[string]any{"duration": "1h"}, http.StatusForbidden)
+	var sn struct {
+		SnoozedUntil *string `json:"snoozed_until"`
+	}
+	if err := json.Unmarshal(f.c.do(acker, http.MethodPost, snooze, map[string]any{"duration": "1h"}, http.StatusOK), &sn); err != nil {
+		t.Fatal(err)
+	}
+	if sn.SnoozedUntil == nil {
+		t.Fatal("the snoozed system alarm reads no snoozed_until")
+	}
+	f.c.do(acker, http.MethodPost, "/systems/ack-room/alarms/"+alarmID+":unsnooze", nil, http.StatusOK)
 }

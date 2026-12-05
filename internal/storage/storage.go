@@ -1144,6 +1144,10 @@ type Gateway interface {
 	// AcknowledgeSystemAlarm records a human seeing a system's own alarm
 	// (#3204); the system is resolved in scope by the caller.
 	AcknowledgeSystemAlarm(ctx context.Context, actorID, systemID, alarmID string) (*Alarm, error)
+	// SnoozeSystemAlarm and UnsnoozeSystemAlarm snooze a system's own alarm
+	// on its identity (#3211).
+	SnoozeSystemAlarm(ctx context.Context, actorID, systemID, alarmID string, d time.Duration) (*Alarm, error)
+	UnsnoozeSystemAlarm(ctx context.Context, actorID, systemID, alarmID string) (*Alarm, error)
 	ListStandardRules(ctx context.Context, stdRef string) ([]StandardRule, error)
 	GetStandardRule(ctx context.Context, stdRef, name string) (*StandardRule, error)
 	CreateStandardRule(ctx context.Context, actorID, stdRef string, spec StandardRuleSpec) (*StandardRule, error)

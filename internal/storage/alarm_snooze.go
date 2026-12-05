@@ -64,6 +64,20 @@ func snoozeTarget(ctx context.Context, tx pgx.Tx, componentName, alarmID string)
 	return component, key, nil
 }
 
+// snoozeOwner is what a snooze is on (#3211): a component's alarm identity,
+// or a system's own, by the owner's id and name.
+type snoozeOwner struct{ kind, id, name string }
+
+// col is the alarm and snooze column naming the owner.
+func (o snoozeOwner) col() string {
+	if o.kind == "system" {
+		return "system_id"
+	}
+	return "component_id"
+}
+
+func componentOwner(c *Component) snoozeOwner { return snoozeOwner{kind: "component", id: c.ID, name: c.Name} }
+
 // snoozeLockKey names one alarm's snooze for the advisory lock.
 func snoozeLockKey(componentID, dedupKey string) string {
 	return "alarm-snooze:" + componentID + "/" + dedupKey
@@ -71,8 +85,8 @@ func snoozeLockKey(componentID, dedupKey string) string {
 
 // readAlarmTx reads one alarm in the caller's transaction, so a verb returns
 // the row as its own write left it.
-func readAlarmTx(ctx context.Context, q querier, componentID, alarmID string) (*Alarm, error) {
-	a, err := scanAlarm(q.QueryRow(ctx, `select `+alarmCols+` from alarm a where a.id = $1 and a.component_id = $2::uuid`, alarmID, componentID))
+func readAlarmTx(ctx context.Context, q querier, o snoozeOwner, alarmID string) (*Alarm, error) {
+	a, err := scanAlarm(q.QueryRow(ctx, `select `+alarmCols+` from alarm a where a.id = $1 and a.`+o.col()+` = $2::uuid`, alarmID, o.id))
 	if err != nil {
 		return nil, fmt.Errorf("storage: read alarm %s: %w", alarmID, err)
 	}
@@ -97,23 +111,29 @@ func (p *PG) SnoozeAlarm(ctx context.Context, actorID, componentName, alarmID st
 	if err != nil {
 		return nil, err
 	}
+	return p.snoozeTx(ctx, tx, actorID, componentOwner(component), alarmID, key, d)
+}
+
+// snoozeTx is a snooze's body on either owner (#3211), its target resolved
+// and its lock held by the caller, committing the caller's transaction.
+func (p *PG) snoozeTx(ctx context.Context, tx pgx.Tx, actorID string, component snoozeOwner, alarmID, key string, d time.Duration) (*Alarm, error) {
 	if err := endExpiredTx(ctx, p, tx, component, key); err != nil {
 		return nil, err
 	}
 	// The deadline in force before, read under the alarm's snooze lock so two
 	// snoozes of one alarm audit a true before each.
 	var before *time.Time
-	err = tx.QueryRow(ctx, `select snoozed_until from alarm_snooze
-		where component_id = $1::uuid and dedup_key = $2 for update`, component.ID, key).Scan(&before)
+	err := tx.QueryRow(ctx, `select snoozed_until from alarm_snooze
+		where `+component.col()+` = $1::uuid and dedup_key = $2 for update`, component.id, key).Scan(&before)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, fmt.Errorf("storage: read snooze: %w", err)
 	}
 	var until time.Time
-	if err := tx.QueryRow(ctx, `insert into alarm_snooze (component_id, dedup_key, snoozed_until, snoozed_by)
+	if err := tx.QueryRow(ctx, `insert into alarm_snooze (`+component.col()+`, dedup_key, snoozed_until, snoozed_by)
 		values ($1::uuid, $2, now() + make_interval(secs => $3), nullif($4, '')::uuid)
-		on conflict (component_id, dedup_key) do update set snoozed_until = excluded.snoozed_until,
+		on conflict (`+component.col()+`, dedup_key) do update set snoozed_until = excluded.snoozed_until,
 			snoozed_by = excluded.snoozed_by, updated_at = now()
-		returning snoozed_until`, component.ID, key, d.Seconds(), actorID).Scan(&until); err != nil {
+		returning snoozed_until`, component.id, key, d.Seconds(), actorID).Scan(&until); err != nil {
 		return nil, fmt.Errorf("storage: snooze alarm %s: %w", alarmID, err)
 	}
 	// The before image always names the deadline, null when the alarm was
@@ -121,10 +141,10 @@ func (p *PG) SnoozeAlarm(ctx context.Context, actorID, componentName, alarmID st
 	// it changed on its own.
 	old := map[string]any{"snoozed_until": before}
 	if err := writeAuditRes(ctx, tx, actorID, "snooze", "alarm", alarmID, old,
-		map[string]any{"component": component.Name, "dedup_key": key, "snoozed_until": until}); err != nil {
+		map[string]any{component.kind: component.name, "dedup_key": key, "snoozed_until": until}); err != nil {
 		return nil, err
 	}
-	a, err := readAlarmTx(ctx, tx, component.ID, alarmID)
+	a, err := readAlarmTx(ctx, tx, component, alarmID)
 	if err != nil {
 		return nil, err
 	}
@@ -146,10 +166,15 @@ func (p *PG) UnsnoozeAlarm(ctx context.Context, actorID, componentName, alarmID 
 		return nil, fmt.Errorf("storage: begin unsnooze alarm: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	component, key, err := snoozeTarget(ctx, tx, componentName, alarmID)
+	c, key, err := snoozeTarget(ctx, tx, componentName, alarmID)
 	if err != nil {
 		return nil, err
 	}
+	return p.unsnoozeTx(ctx, tx, actorID, componentOwner(c), alarmID, key)
+}
+
+// unsnoozeTx is an unsnooze's body on either owner (#3211).
+func (p *PG) unsnoozeTx(ctx context.Context, tx pgx.Tx, actorID string, component snoozeOwner, alarmID, key string) (*Alarm, error) {
 	// A snooze past its deadline that the sweep has not reached was not
 	// ended by this caller: it is ended as the sweep would end it (snooze-end
 	// from the platform, and the announcement it owes), and what is left to
@@ -158,8 +183,8 @@ func (p *PG) UnsnoozeAlarm(ctx context.Context, actorID, componentName, alarmID 
 		return nil, err
 	}
 	var until time.Time
-	err = tx.QueryRow(ctx, `delete from alarm_snooze where component_id = $1::uuid and dedup_key = $2
-		returning snoozed_until`, component.ID, key).Scan(&until)
+	err := tx.QueryRow(ctx, `delete from alarm_snooze where `+component.col()+` = $1::uuid and dedup_key = $2
+		returning snoozed_until`, component.id, key).Scan(&until)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
@@ -169,7 +194,7 @@ func (p *PG) UnsnoozeAlarm(ctx context.Context, actorID, componentName, alarmID 
 			return nil, err
 		}
 	}
-	a, err := readAlarmTx(ctx, tx, component.ID, alarmID)
+	a, err := readAlarmTx(ctx, tx, component, alarmID)
 	if err != nil {
 		return nil, err
 	}
@@ -205,9 +230,11 @@ func SnoozeReason(until time.Time, by string) string {
 // lock and the sweep only tries it, so no order of the three can deadlock.
 func alarmSnooze(ctx context.Context, q txQuerier, alarmID string, lock bool) (string, error) {
 	var componentID, key string
-	// A system's alarm (#3204) carries no component, so no snooze: a
-	// snooze is set on a component's alarm identity.
-	err := q.QueryRow(ctx, `select component_id::text, dedup_key from alarm where id = $1::uuid and component_id is not null`, alarmID).Scan(&componentID, &key)
+	var col string
+	// A snooze is on the alarm's identity, its component's or its
+	// system's (#3211).
+	err := q.QueryRow(ctx, `select coalesce(component_id, system_id)::text, dedup_key,
+		case when component_id is not null then 'component_id' else 'system_id' end from alarm where id = $1::uuid`, alarmID).Scan(&componentID, &key, &col)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
@@ -222,7 +249,7 @@ func alarmSnooze(ctx context.Context, q txQuerier, alarmID string, lock bool) (s
 	var until time.Time
 	var username, serviceName, outpostName *string
 	err = q.QueryRow(ctx, `select s.snoozed_until, `+userIdentCols("s.snoozed_by")+`
-		from alarm_snooze s where s.component_id = $1::uuid and s.dedup_key = $2 and s.snoozed_until > now()`,
+		from alarm_snooze s where s.`+col+` = $1::uuid and s.dedup_key = $2 and s.snoozed_until > now()`,
 		componentID, key).Scan(&until, &username, &serviceName, &outpostName)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
@@ -242,23 +269,23 @@ func alarmSnooze(ctx context.Context, q txQuerier, alarmID string, lock bool) (s
 // at one instant the timeline reads the end before the rows it caused. It is
 // the one operator act that queues notifications: a snooze notifies nothing,
 // and its end re-sends only a transition the platform already announced.
-func endSnoozeTx(ctx context.Context, p *PG, tx pgx.Tx, actorID, verb, auditAlarmID string, component *Component, key string, until time.Time) error {
+func endSnoozeTx(ctx context.Context, p *PG, tx pgx.Tx, actorID, verb, auditAlarmID string, component snoozeOwner, key string, until time.Time) error {
 	if auditAlarmID != "" {
 		if err := writeAuditRes(ctx, tx, actorID, verb, "alarm", auditAlarmID,
-			map[string]any{"snoozed_until": until}, map[string]any{"component": component.Name, "dedup_key": key, "snoozed_until": nil}); err != nil {
+			map[string]any{"snoozed_until": until}, map[string]any{component.kind: component.name, "dedup_key": key, "snoozed_until": nil}); err != nil {
 			return err
 		}
 	}
 	var open string
-	err := tx.QueryRow(ctx, `select id::text from alarm where component_id = $1::uuid and dedup_key = $2 and cleared_at is null`,
-		component.ID, key).Scan(&open)
+	err := tx.QueryRow(ctx, `select id::text from alarm where `+component.col()+` = $1::uuid and dedup_key = $2 and cleared_at is null`,
+		component.id, key).Scan(&open)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("storage: read the open row of a snoozed alarm: %w", err)
 	}
-	return p.queueNotificationsTx(ctx, tx, component.ID, open, TransitionRaised)
+	return p.queueOwnerNotificationsTx(ctx, tx, alarmOwner{kind: component.kind, id: component.id}, open, TransitionRaised)
 }
 
 // endExpiredTx ends the alarm's snooze if it is past its deadline, as
@@ -267,10 +294,10 @@ func endSnoozeTx(ctx context.Context, p *PG, tx pgx.Tx, actorID, verb, auditAlar
 // verb calls it first under the alarm's snooze lock, so a snooze whose deadline
 // passed is never swallowed by a later act (an unsnooze or a re-snooze in
 // the moments before the sweep reaches it) without the announcement it owes.
-func endExpiredTx(ctx context.Context, p *PG, tx pgx.Tx, component *Component, key string) error {
+func endExpiredTx(ctx context.Context, p *PG, tx pgx.Tx, component snoozeOwner, key string) error {
 	var until time.Time
-	err := tx.QueryRow(ctx, `delete from alarm_snooze where component_id = $1::uuid and dedup_key = $2 and snoozed_until <= now()
-		returning snoozed_until`, component.ID, key).Scan(&until)
+	err := tx.QueryRow(ctx, `delete from alarm_snooze where `+component.col()+` = $1::uuid and dedup_key = $2 and snoozed_until <= now()
+		returning snoozed_until`, component.id, key).Scan(&until)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -278,8 +305,8 @@ func endExpiredTx(ctx context.Context, p *PG, tx pgx.Tx, component *Component, k
 		return fmt.Errorf("storage: end an expired snooze: %w", err)
 	}
 	var latest string
-	err = tx.QueryRow(ctx, `select id::text from alarm where component_id = $1::uuid and dedup_key = $2
-		order by raised_at desc, id desc limit 1`, component.ID, key).Scan(&latest)
+	err = tx.QueryRow(ctx, `select id::text from alarm where `+component.col()+` = $1::uuid and dedup_key = $2
+		order by raised_at desc, id desc limit 1`, component.id, key).Scan(&latest)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("storage: read a snoozed alarm's latest row: %w", err)
 	}
@@ -325,13 +352,14 @@ func (p *PG) endNextExpiredSnooze(ctx context.Context, skip []string) (bool, str
 		return false, "", fmt.Errorf("storage: begin end snooze: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	var c Component
+	var c snoozeOwner
 	var key string
-	err = tx.QueryRow(ctx, `select s.component_id::text, c.name, s.dedup_key
-		from alarm_snooze s join component c on c.id = s.component_id
-		where s.snoozed_until <= now() and not (('alarm-snooze:' || s.component_id::text || '/' || s.dedup_key) = any($1::text[]))
-		order by s.snoozed_until, s.component_id, s.dedup_key
-		for update of s skip locked limit 1`, skip).Scan(&c.ID, &c.Name, &key)
+	err = tx.QueryRow(ctx, `select case when s.component_id is not null then 'component' else 'system' end,
+			coalesce(s.component_id, s.system_id)::text, coalesce(c.name, y.name, ''), s.dedup_key
+		from alarm_snooze s left join component c on c.id = s.component_id left join system y on y.id = s.system_id
+		where s.snoozed_until <= now() and not (('alarm-snooze:' || coalesce(s.component_id, s.system_id)::text || '/' || s.dedup_key) = any($1::text[]))
+		order by s.snoozed_until, coalesce(s.component_id, s.system_id), s.dedup_key
+		for update of s skip locked limit 1`, skip).Scan(&c.kind, &c.id, &c.name, &key)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, "", nil
 	}
@@ -343,7 +371,7 @@ func (p *PG) endNextExpiredSnooze(ctx context.Context, skip []string) (bool, str
 	// A held lock means a verb or a transition of this alarm is in
 	// flight; the alarm is skipped for this pass and the next tick sees
 	// what it left.
-	lockKey := snoozeLockKey(c.ID, key)
+	lockKey := snoozeLockKey(c.id, key)
 	var locked bool
 	if err := tx.QueryRow(ctx, `select pg_try_advisory_xact_lock(hashtextextended($1, 0))`, lockKey).Scan(&locked); err != nil {
 		return false, "", fmt.Errorf("storage: lock an expired snooze: %w", err)
@@ -351,7 +379,7 @@ func (p *PG) endNextExpiredSnooze(ctx context.Context, skip []string) (bool, str
 	if !locked {
 		return false, lockKey, nil
 	}
-	if err := endExpiredTx(ctx, p, tx, &c, key); err != nil {
+	if err := endExpiredTx(ctx, p, tx, c, key); err != nil {
 		return false, "", err
 	}
 	if err := tx.Commit(ctx); err != nil {

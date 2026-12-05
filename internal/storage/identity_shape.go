@@ -187,7 +187,7 @@ var IdentityShapes = map[string]TableIdentity{
 
 	// Id only.
 	"alarm":        {Shape: ShapeIDOnly},
-	"alarm_snooze": {Shape: ShapeIDOnly, Reason: "a snooze on an alarm, keyed by component and dedup key; it is set and ended through an alarm, never named"},
+	"alarm_snooze": {Shape: ShapeIDOnly, Reason: "a snooze on an alarm, keyed by its owner (component or system) and dedup key; it is set and ended through an alarm, never named"},
 	// A person's omnibot conversation (#2113): its owner types the name, unique
 	// among their own, and only they ever see it.
 	"assistant_conversation": {Shape: ShapeKeyBearing,

@@ -291,3 +291,58 @@ func (p *PG) AcknowledgeSystemAlarm(ctx context.Context, actorID, systemID, alar
 	}
 	return acked, nil
 }
+
+// SnoozeSystemAlarm snoozes a system's own alarm on its identity
+// (system, dedup_key) for d (#3211), as SnoozeAlarm does a component's.
+// systemID is resolved in the caller's scopes.
+func (p *PG) SnoozeSystemAlarm(ctx context.Context, actorID, systemID, alarmID string, d time.Duration) (*Alarm, error) {
+	if d < SnoozeMin || d > SnoozeMax {
+		return nil, ErrSnoozeDuration
+	}
+	tx, o, key, err := p.systemSnoozeTarget(ctx, systemID, alarmID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	return p.snoozeTx(ctx, tx, actorID, o, alarmID, key, d)
+}
+
+// UnsnoozeSystemAlarm ends a system alarm's snooze early, announcing a
+// still-raised alarm again (#3211).
+func (p *PG) UnsnoozeSystemAlarm(ctx context.Context, actorID, systemID, alarmID string) (*Alarm, error) {
+	tx, o, key, err := p.systemSnoozeTarget(ctx, systemID, alarmID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	return p.unsnoozeTx(ctx, tx, actorID, o, alarmID, key)
+}
+
+// systemSnoozeTarget opens the snooze verb's transaction on a system's own
+// alarm: its key read, its snooze lock held.
+func (p *PG) systemSnoozeTarget(ctx context.Context, systemID, alarmID string) (pgx.Tx, snoozeOwner, string, error) {
+	if _, err := uuid.Parse(alarmID); err != nil {
+		return nil, snoozeOwner{}, "", ErrAlarmNotFound
+	}
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return nil, snoozeOwner{}, "", fmt.Errorf("storage: begin snooze system alarm: %w", err)
+	}
+	o := snoozeOwner{kind: "system", id: systemID}
+	var key string
+	err = tx.QueryRow(ctx, `select a.dedup_key, s.name from alarm a join system s on s.id = a.system_id
+		where a.id = $1 and a.system_id = $2::uuid`, alarmID, systemID).Scan(&key, &o.name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		_ = tx.Rollback(ctx)
+		return nil, snoozeOwner{}, "", ErrAlarmNotFound
+	}
+	if err != nil {
+		_ = tx.Rollback(ctx)
+		return nil, snoozeOwner{}, "", fmt.Errorf("storage: read system alarm %s: %w", alarmID, err)
+	}
+	if err := lockAdvisory(ctx, tx, snoozeLockKey(systemID, key)); err != nil {
+		_ = tx.Rollback(ctx)
+		return nil, snoozeOwner{}, "", err
+	}
+	return tx, o, key, nil
+}

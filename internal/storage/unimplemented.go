@@ -1525,3 +1525,11 @@ func (UnimplementedGateway) PreviewStandardRules(context.Context, string, string
 func (UnimplementedGateway) AcknowledgeSystemAlarm(context.Context, string, string, string) (*Alarm, error) {
 	return nil, ErrAlarmNotFound
 }
+
+func (UnimplementedGateway) SnoozeSystemAlarm(context.Context, string, string, string, time.Duration) (*Alarm, error) {
+	return nil, ErrAlarmNotFound
+}
+
+func (UnimplementedGateway) UnsnoozeSystemAlarm(context.Context, string, string, string) (*Alarm, error) {
+	return nil, ErrAlarmNotFound
+}

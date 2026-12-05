@@ -2878,6 +2878,26 @@ export interface paths {
       error: og.acknowledgeSystemAlarmResponseError["data"];
     };
   };
+  "/systems/{name}/alarms/{id}:snooze": {
+    post: {
+      path: { "name": string; "id": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.snoozeSystemAlarm>[2]>;
+      bodyRequired: true;
+      data: og.snoozeSystemAlarmResponseSuccess["data"];
+      error: og.snoozeSystemAlarmResponseError["data"];
+    };
+  };
+  "/systems/{name}/alarms/{id}:unsnooze": {
+    post: {
+      path: { "name": string; "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.unsnoozeSystemAlarmResponseSuccess["data"];
+      error: og.unsnoozeSystemAlarmResponseError["data"];
+    };
+  };
   "/systems/{name}/events": {
     get: {
       path: { "name": string };

@@ -25605,6 +25605,99 @@ export const acknowledgeSystemAlarm = async (name: string,
 
 
 
+export type snoozeSystemAlarmResponse200 = {
+  data: AlarmBody
+  status: 200
+}
+
+export type snoozeSystemAlarmResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type snoozeSystemAlarmResponseSuccess = (snoozeSystemAlarmResponse200) & {
+  headers: Headers;
+};
+export type snoozeSystemAlarmResponseError = (snoozeSystemAlarmResponseDefault) & {
+  headers: Headers;
+};
+
+export type snoozeSystemAlarmResponse = (snoozeSystemAlarmResponseSuccess | snoozeSystemAlarmResponseError)
+
+export const getSnoozeSystemAlarmUrl = (name: string,
+    id: string,) => {
+
+
+
+
+  return `/systems/${name}/alarms/${id}:snooze`
+}
+
+/**
+ * Snoozes a system's own alarm (a standard rule's), by its system and dedup_key, for a duration from now (1m to 7d), exactly as snoozing a component's alarm does: its notifications are written suppressed until the snooze ends, and an alarm still raised when it ends is announced again. Gated by alarm:snooze, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, one it can read but not snooze on a 403.
+ * @summary Snooze a system's alarm
+ */
+export const snoozeSystemAlarm = async (name: string,
+    id: string,
+    snoozeAlarmInputBody: NonReadonly<SnoozeAlarmInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<snoozeSystemAlarmResponse> => {
+
+  return ogFetch<snoozeSystemAlarmResponse>(getSnoozeSystemAlarmUrl(name,id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(snoozeAlarmInputBody)
+  }
+);}
+
+
+
+export type unsnoozeSystemAlarmResponse200 = {
+  data: AlarmBody
+  status: 200
+}
+
+export type unsnoozeSystemAlarmResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type unsnoozeSystemAlarmResponseSuccess = (unsnoozeSystemAlarmResponse200) & {
+  headers: Headers;
+};
+export type unsnoozeSystemAlarmResponseError = (unsnoozeSystemAlarmResponseDefault) & {
+  headers: Headers;
+};
+
+export type unsnoozeSystemAlarmResponse = (unsnoozeSystemAlarmResponseSuccess | unsnoozeSystemAlarmResponseError)
+
+export const getUnsnoozeSystemAlarmUrl = (name: string,
+    id: string,) => {
+
+
+
+
+  return `/systems/${name}/alarms/${id}:unsnooze`
+}
+
+/**
+ * Ends the snooze on a system's own alarm early; an alarm of that dedup key still raised is announced again as raised. A snooze already ended changes nothing. Gated by alarm:snooze on the system tier, as snoozing is.
+ * @summary End a system alarm's snooze
+ */
+export const unsnoozeSystemAlarm = async (name: string,
+    id: string, options?: Parameters<typeof ogFetch>[1]): Promise<unsnoozeSystemAlarmResponse> => {
+
+  return ogFetch<unsnoozeSystemAlarmResponse>(getUnsnoozeSystemAlarmUrl(name,id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
 export type listSystemEventsResponse200 = {
   data: SystemEventsOutputBody
   status: 200

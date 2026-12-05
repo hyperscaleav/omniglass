@@ -88,7 +88,8 @@ refs: [3200, 3204, 3205, 3206, 3207, 3208, 3209, 3210, 3211, 3212, 3213, 3175, 2
      read. **`alarm` and `notification` scopes resolve on both tiers**, each root matched against its own
      tier's chain (telemetry's precedent), so a system alarm is acknowledged (and its notification
      retried) under a grant scoped to the system. A system alarm is acknowledged at
-     `POST /systems/{name}/alarms/{id}:acknowledge`; its snooze lands with the console slice (#3211).
+     `POST /systems/{name}/alarms/{id}:acknowledge`, and snoozed on its identity (system, dedup_key) at
+     `:snooze` and `:unsnooze` (#3211), `alarm_snooze` gaining the owner arc.
 - **Divergences:** A system alarm is not correlated along component dependencies. Each system recompute reads its own open alarms, one
   statement per system on every alarm write that reaches it (the alarm cost pin moves from
   `16 + 5*S + 4*L` to `16 + 6*S + 4*L`).

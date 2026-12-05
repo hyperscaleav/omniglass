@@ -255,3 +255,65 @@ func TestTheQueuesLocationFilterKeepsANestedSystemsAlarm(t *testing.T) {
 		t.Fatalf("queue filtered to hq = %+v, want the nested system's alarm", got)
 	}
 }
+
+// A system's alarm is snoozed on its identity (Fred's ruling on #3200):
+// while snoozed its notifications are written suppressed, and unsnoozing a
+// still-raised alarm announces it again.
+func TestASystemAlarmIsSnoozedOnItsIdentity(t *testing.T) {
+	t.Parallel()
+	f := newSysAlarmFixture(t)
+	if _, err := f.gw.CreateNotificationTarget(f.ctx, "", storage.NotificationTargetSpec{Name: "hook", Kind: storage.ChannelWebhook,
+		URL: "https://hooks.example.com/ops"}, f.all, storage.SecretUse{}, storage.PeopleUse{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.gw.CreateActionRule(f.ctx, "", storage.ActionRuleSpec{Name: "page-rooms", On: []string{"raised", "cleared"},
+		When: `system != ""`, Targets: []string{"hook"}}, f.all); err != nil {
+		t.Fatal(err)
+	}
+	a := f.raise(t, "high")
+	snoozed, err := f.gw.SnoozeSystemAlarm(f.ctx, "", f.sysID, a.ID, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snoozed.SnoozedUntil == nil {
+		t.Fatal("the snoozed system alarm reads no snooze")
+	}
+	if _, err := f.gw.ExportClearSystemAlarm(f.ctx, f.sysID, a.ID, storage.ClearReasonResolved); err != nil {
+		t.Fatal(err)
+	}
+	status := func(alarmID string) map[string]string {
+		t.Helper()
+		ns, err := f.gw.ListNotifications(f.ctx, storage.NotificationFilter{AlarmID: alarmID}, scope.Set{}, f.all, storage.RecipientView{All: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, n := range ns {
+			out[n.Transition] = n.Status
+		}
+		return out
+	}
+	if got := status(a.ID); got["cleared"] != storage.NotificationSuppressed || got["raised"] == storage.NotificationSuppressed {
+		t.Fatalf("notifications = %v, want the raise told and the clear suppressed under the snooze", got)
+	}
+	b := f.raise(t, "high")
+	if got := status(b.ID); got["raised"] != storage.NotificationSuppressed {
+		t.Fatalf("a re-raise under the snooze = %v, want suppressed", got)
+	}
+	if _, err := f.gw.UnsnoozeSystemAlarm(f.ctx, "", f.sysID, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	ns, err := f.gw.ListNotifications(f.ctx, storage.NotificationFilter{AlarmID: b.ID}, scope.Set{}, f.all, storage.RecipientView{All: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	told := 0
+	for _, n := range ns {
+		if n.Transition == "raised" && n.Status != storage.NotificationSuppressed {
+			told++
+		}
+	}
+	if told != 1 {
+		t.Fatalf("after unsnoozing, %d raised rows told, want the alarm announced again once", told)
+	}
+}

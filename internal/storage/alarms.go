@@ -263,7 +263,7 @@ func rootCol(col string) string {
 // deadline that the sweep has not yet ended reads as no snooze: the row is
 // only waiting to be swept.
 func snoozeOf(col string) string {
-	return "(select s." + col + " from alarm_snooze s where s.component_id = a.component_id and s.dedup_key = a.dedup_key and s.snoozed_until > now())"
+	return "(select s." + col + " from alarm_snooze s where (s.component_id = a.component_id or s.system_id = a.system_id) and s.dedup_key = a.dedup_key and s.snoozed_until > now())"
 }
 
 func scanAlarm(row pgx.Row) (*Alarm, error) { return scanAlarmWith(row) }

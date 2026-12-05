@@ -566,6 +566,48 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		return a.alarmOut(ctx, gw, alarm)
 	})
 
+	huma.Register(api, a.gated(huma.Operation{
+		OperationID: "snooze-system-alarm",
+		Extensions:  mcpExposed(),
+		Method:      http.MethodPost,
+		Path:        "/systems/{name}/alarms/{id}:snooze",
+		Summary:     "Snooze a system's alarm",
+		Description: "Snoozes a system's own alarm (a standard rule's), by its system and dedup_key, for a duration from now (1m to 7d), exactly as snoozing a component's alarm does: its notifications are written suppressed until the snooze ends, and an alarm still raised when it ends is announced again. Gated by alarm:snooze, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, one it can read but not snooze on a 403.",
+	}, "alarm", "snooze"), func(ctx context.Context, in *snoozeAlarmInput) (*alarmOutput, error) {
+		d, err := parseSnoozeDuration(in.Body.Duration)
+		if err != nil {
+			return nil, mapAlarmErr(err)
+		}
+		sysID, err := gw.ResolveActionTarget(ctx, "system", in.Name, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "alarm", "snooze"))
+		if err != nil {
+			return nil, mapSystemErr(err)
+		}
+		alarm, err := gw.SnoozeSystemAlarm(ctx, actorID(ctx), sysID, in.ID, d)
+		if err != nil {
+			return nil, mapAlarmErr(err)
+		}
+		return a.alarmOut(ctx, gw, alarm)
+	})
+
+	huma.Register(api, a.gated(huma.Operation{
+		OperationID: "unsnooze-system-alarm",
+		Extensions:  mcpExposed(),
+		Method:      http.MethodPost,
+		Path:        "/systems/{name}/alarms/{id}:unsnooze",
+		Summary:     "End a system alarm's snooze",
+		Description: "Ends the snooze on a system's own alarm early; an alarm of that dedup key still raised is announced again as raised. A snooze already ended changes nothing. Gated by alarm:snooze on the system tier, as snoozing is.",
+	}, "alarm", "snooze"), func(ctx context.Context, in *clearAlarmInput) (*alarmOutput, error) {
+		sysID, err := gw.ResolveActionTarget(ctx, "system", in.Name, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "alarm", "snooze"))
+		if err != nil {
+			return nil, mapSystemErr(err)
+		}
+		alarm, err := gw.UnsnoozeSystemAlarm(ctx, actorID(ctx), sysID, in.ID)
+		if err != nil {
+			return nil, mapAlarmErr(err)
+		}
+		return a.alarmOut(ctx, gw, alarm)
+	})
+
 	// Snooze (#1318, ADR-1318) is acknowledgement's shape exactly: its own
 	// permission, alarm:snooze, whose scope resolves on the component tier
 	// from that permission, with the caller's component:read deciding only

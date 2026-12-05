@@ -42,8 +42,9 @@ health report and the fleet queue), each member named only where the reader's `c
 admits it, so a reader with the room but not the projector sees the slot `projection`, never the
 projector. Action rules route it like any alarm: its facts name `System`, `SystemLabel` and the
 `Slots`, the component facts read empty, and a person is told only when their system read admits
-the system. A system's alarm is not snoozed (a snooze is set on a component's alarm), and moves its
-system's health directly by its level ([health](/concepts/health-and-alarms/health/#a-systems-own-alarm),
+the system. A system's alarm is acknowledged and snoozed on its system
+(`POST /systems/{name}/alarms/{id}:acknowledge`, `:snooze`, `:unsnooze`), under `alarm:acknowledge` and
+`alarm:snooze` resolved on the system tier, and moves its system's health directly by its level ([health](/concepts/health-and-alarms/health/#a-systems-own-alarm),
 [ADR-3200](/developer/architecture/decisions/adr-3200/)).
 
 Raising or clearing an alarm recomputes health in the same transaction, and the rollup records the
@@ -794,6 +795,5 @@ with the targets it sends to and its opt-outs, and the `notification` delivery r
 ## Limits today
 
 - **No event rules over a system's samples, or expression selector.** A system's alarm is raised by a standard rule over its members' readings; an event rule cannot judge a system-owned sample (a system calc output), and a rule's scope is a type-and-id selector with no expression. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002) and [#1023](https://github.com/hyperscaleav/omniglass/issues/1023).
-- **No snooze on a system's alarm.** A snooze is set on a component's alarm identity; a system's alarm is acknowledged and routed, not snoozed.
 - **No flows or lineage guard.** An action rule runs one `notify` step. There are no multi-step flows (notify, wait, re-check, escalate), no action runs a command, and there is no lineage guard that would suppress an action whose own command caused the event it reacts to. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344).
 - **No action-level grouping.** Each alarm dispatches its own notification: alarms that share an owner, a tag or a correlation are not coalesced into one ticket (a consequence of an upstream outage is suppressed, not merged), and notifications are not rolled up by location. Tracked in [#1345](https://github.com/hyperscaleav/omniglass/issues/1345).
