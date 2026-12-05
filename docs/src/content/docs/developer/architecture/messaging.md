@@ -179,6 +179,23 @@ An outpost's spool is memory, so an outpost that restarts with batches in it los
 that landed says how many items they held. The read names such a boot's unshipped tail beside the
 table; counting it on the outpost hop is not built.
 
+## Non-durable hot-path state
+
+JetStream is where state goes that makes the hot path cheaper but need not survive a restart
+([ADR-3216](/developer/architecture/decisions/adr-3216/)); anything that must survive is a Postgres
+row through the [Storage Gateway](/developer/architecture/storage/).
+
+| State | JetStream primitive | Why it fits |
+|---|---|---|
+| A cache or an input fingerprint | a key-value bucket, history 1, a TTL where entries age out | last value wins, read by key, replicated in a cluster |
+| Ownership of work and its epoch | a key-value bucket (create or compare-and-swap on the revision) | one writer per key, a changed revision is a new epoch |
+| Work marks to coalesce | a stream with `MaxMsgsPerSubject: 1`, one subject per item | many changes to one item collapse into one pending mark |
+
+Every use says how its loss is recovered from Postgres (a miss recomputes, a lost mark is caught by a
+reconcile pass over written data) and has a test that drops it. A mark that must be atomic with a
+Postgres write stays in Postgres beside it, as the calc pending set does
+([ADR-0148](/developer/architecture/decisions/adr-0148/)).
+
 ## The pipeline, end to end
 
 What is built, from the edge to an alarm:
@@ -275,4 +292,4 @@ calc or event rule derives, and a change to a scoped collection (a list page's),
 - **Unshipped tail is uncounted.** Counting a killed boot's unshipped tail on the outpost hop is not built; the read names the boot but not how many items it held. Tracked in [#1733](https://github.com/hyperscaleav/omniglass/issues/1733).
 - **Ingest is inline.** One stream's ingest lanes do admission and persistence inline, and the record lane runs on ticks over Postgres rows, with no admission consumer, persistence consumer or CDC publisher. Tracked in [#2611](https://github.com/hyperscaleav/omniglass/issues/2611).
 - **The live tail is partial.** The live stream does not carry rows a calc or event rule derives, or a change to a scoped collection such as a list page's. Tracked in [#1830](https://github.com/hyperscaleav/omniglass/issues/1830) and [#2732](https://github.com/hyperscaleav/omniglass/issues/2732).
-- **No JetStream KV or object store.** Config, locks, leader election and the permission cache do not use the JetStream KV or object store. Tracked in [#529](https://github.com/hyperscaleav/omniglass/issues/529).
+- **No JetStream KV or object store yet.** JetStream KV is the sanctioned home for non-durable hot-path state (below), but nothing uses it yet; config, locks, leader election and the permission cache do not use the KV or object store either. Tracked in [#529](https://github.com/hyperscaleav/omniglass/issues/529).

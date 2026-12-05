@@ -69,6 +69,16 @@ Rows written before the ruling are held to it too
 A one-time backfill moved every reserved-key row the ruling refuses into `retired_sample`, with its
 lane, id and reason, so no read serves it and its record survives.
 
+## What goes in Postgres, and what does not
+
+Postgres holds what must survive: every row an outcome depends on after a restart is written through
+the gateway and replicated with the database, and no `UNLOGGED` or non-replicated store carries it.
+Hot-path state that need not survive, and can be rebuilt from these rows (a cache, an input
+fingerprint, a coalesced work mark, which server owns which work), lives in NATS JetStream instead,
+so it costs the database nothing ([ADR-3216](/developer/architecture/decisions/adr-3216/); the
+[messaging](/developer/architecture/messaging/) page says which JetStream primitive fits). Losing it
+may only repeat or delay work, never change an outcome.
+
 ## Conventions
 
 - **Identity is three columns.** `id` is a uuid: immutable, the primary key, and what every foreign
