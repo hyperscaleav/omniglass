@@ -86,6 +86,11 @@ identity: {
     slot_id: uuid {constraint: foreign_key}
     system_id: uuid {constraint: foreign_key}
   }
+  system_slot_override: {
+    shape: sql_table
+    slot_id: uuid {constraint: primary_key}
+    system_id: uuid {constraint: primary_key}
+  }
   system_slot_product: {
     shape: sql_table
     product_id: uuid {constraint: primary_key}
@@ -283,6 +288,12 @@ telemetry: {
     standard_rule_id: uuid {constraint: foreign_key}
     system_id: uuid {constraint: foreign_key}
   }
+  alarm_slot: {
+    shape: sql_table
+    alarm_id: uuid {constraint: primary_key}
+    slot_name: text {constraint: primary_key}
+    component_id: uuid {constraint: foreign_key}
+  }
   alarm_snooze: {
     shape: sql_table
     component_id: uuid {constraint: foreign_key}
@@ -470,6 +481,29 @@ telemetry: {
   severity_level: {
     shape: sql_table
     id: uuid {constraint: primary_key}
+  }
+  standard_rule: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    severity: text {constraint: foreign_key}
+    standard_id: uuid {constraint: foreign_key}
+  }
+  standard_rule_due: {
+    shape: sql_table
+    system_id: uuid {constraint: primary_key}
+  }
+  standard_rule_read: {
+    shape: sql_table
+    key: text {constraint: primary_key}
+    rule_id: uuid {constraint: primary_key}
+    slot_name: text {constraint: primary_key}
+    standard_id: uuid {constraint: foreign_key}
+  }
+  standard_rule_state: {
+    shape: sql_table
+    identity: text {constraint: primary_key}
+    rule_id: uuid {constraint: primary_key}
+    system_id: uuid {constraint: primary_key}
   }
   telemetry_receipt: {
     shape: sql_table
@@ -667,43 +701,6 @@ audit: {
   }
 }
 
-unclustered: {
-  alarm_slot: {
-    shape: sql_table
-    alarm_id: uuid {constraint: primary_key}
-    slot_name: text {constraint: primary_key}
-    component_id: uuid {constraint: foreign_key}
-  }
-  standard_rule: {
-    shape: sql_table
-    id: uuid {constraint: primary_key}
-    severity: text {constraint: foreign_key}
-    standard_id: uuid {constraint: foreign_key}
-  }
-  standard_rule_due: {
-    shape: sql_table
-    system_id: uuid {constraint: primary_key}
-  }
-  standard_rule_read: {
-    shape: sql_table
-    key: text {constraint: primary_key}
-    rule_id: uuid {constraint: primary_key}
-    slot_name: text {constraint: primary_key}
-    standard_id: uuid {constraint: foreign_key}
-  }
-  standard_rule_state: {
-    shape: sql_table
-    identity: text {constraint: primary_key}
-    rule_id: uuid {constraint: primary_key}
-    system_id: uuid {constraint: primary_key}
-  }
-  system_slot_override: {
-    shape: sql_table
-    slot_id: uuid {constraint: primary_key}
-    system_id: uuid {constraint: primary_key}
-  }
-}
-
 audit.audit_log.actor_user_id -> identity.users.id
 audit.audit_log.real_actor_user_id -> identity.users.id
 catalog.component_type.parent_id -> catalog.component_type.id
@@ -809,6 +806,8 @@ identity.system_slot.system_id -> fleet.system.id
 identity.system_slot_assignment.component_id -> fleet.component.id
 identity.system_slot_assignment.slot_id -> identity.system_slot.id
 identity.system_slot_assignment.system_id -> fleet.system.id
+identity.system_slot_override.slot_id -> identity.system_slot.id
+identity.system_slot_override.system_id -> fleet.system.id
 identity.system_slot_product.product_id -> catalog.product.id
 identity.system_slot_product.slot_id -> identity.system_slot.id
 identity.system_slot_type.component_type_id -> catalog.component_type.id
@@ -830,8 +829,10 @@ telemetry.alarm.component_id -> fleet.component.id
 telemetry.alarm.raised_by_rule_id -> telemetry.event_rule.id
 telemetry.alarm.root_alarm_id -> telemetry.alarm.id
 telemetry.alarm.severity -> telemetry.severity_level.name
-telemetry.alarm.standard_rule_id -> unclustered.standard_rule.id
+telemetry.alarm.standard_rule_id -> telemetry.standard_rule.id
 telemetry.alarm.system_id -> fleet.system.id
+telemetry.alarm_slot.alarm_id -> telemetry.alarm.id
+telemetry.alarm_slot.component_id -> fleet.component.id
 telemetry.alarm_snooze.component_id -> fleet.component.id
 telemetry.alarm_snooze.snoozed_by -> identity.users.id
 telemetry.alarm_snooze.system_id -> fleet.system.id
@@ -902,17 +903,13 @@ telemetry.property.location_id -> fleet.location.id
 telemetry.property.outpost_id -> collection.outpost.user_id
 telemetry.property.property_type_id -> telemetry.property_type.id
 telemetry.property.system_id -> fleet.system.id
-unclustered.alarm_slot.alarm_id -> telemetry.alarm.id
-unclustered.alarm_slot.component_id -> fleet.component.id
-unclustered.standard_rule.severity -> telemetry.severity_level.name
-unclustered.standard_rule.standard_id -> catalog.standard.id
-unclustered.standard_rule_due.system_id -> fleet.system.id
-unclustered.standard_rule_read.rule_id -> unclustered.standard_rule.id
-unclustered.standard_rule_read.standard_id -> catalog.standard.id
-unclustered.standard_rule_state.rule_id -> unclustered.standard_rule.id
-unclustered.standard_rule_state.system_id -> fleet.system.id
-unclustered.system_slot_override.slot_id -> identity.system_slot.id
-unclustered.system_slot_override.system_id -> fleet.system.id
+telemetry.standard_rule.severity -> telemetry.severity_level.name
+telemetry.standard_rule.standard_id -> catalog.standard.id
+telemetry.standard_rule_due.system_id -> fleet.system.id
+telemetry.standard_rule_read.rule_id -> telemetry.standard_rule.id
+telemetry.standard_rule_read.standard_id -> catalog.standard.id
+telemetry.standard_rule_state.rule_id -> telemetry.standard_rule.id
+telemetry.standard_rule_state.system_id -> fleet.system.id
 ```
 
 <!-- erd:end -->

@@ -370,7 +370,12 @@ func contractBake(drv string, p driver.Poll, lanes map[string]string) (*driver.B
 			fn.Emits = append(fn.Emits, driver.BakedEmit{Lane: driver.LaneLog, Message: em.Message, Attributes: em.Attributes, Log: em.Log, TS: em.TS})
 			continue
 		}
-		lane, ok := lanes[em.Name]
+		// A static instance (selected-source[out1]) rides its bare key's lane.
+		bare, _, err := driver.SplitEmitName(em.Name)
+		if err != nil {
+			return nil, fmt.Errorf("emit %q: %w", em.Name, err)
+		}
+		lane, ok := lanes[bare]
 		if !ok {
 			return nil, fmt.Errorf("emit %q is in no seeded metric, property or event type", em.Name)
 		}

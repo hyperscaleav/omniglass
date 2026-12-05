@@ -4138,6 +4138,37 @@
      }
     ]
    },
+   "system_slot_override": {
+    "columns": [
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "slot_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "system_slot.id"
+     },
+     {
+      "name": "expected_input",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ]
+   },
    "system_slot_product": {
     "columns": [
      {
@@ -4740,6 +4771,31 @@
      {
       "name": "alarm_open_system_identity_key",
       "definition": "CREATE UNIQUE INDEX alarm_open_system_identity_key ON public.alarm USING btree (system_id, dedup_key) WHERE ((cleared_at IS NULL) AND (system_id IS NOT NULL))"
+     }
+    ]
+   },
+   "alarm_slot": {
+    "columns": [
+     {
+      "name": "alarm_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "alarm.id"
+     },
+     {
+      "name": "slot_name",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component.id"
      }
     ]
    },
@@ -7302,101 +7358,6 @@
      }
     ]
    },
-   "telemetry_receipt": {
-    "columns": [
-     {
-      "name": "batch_id",
-      "type": "text",
-      "nullable": false,
-      "pk": true
-     },
-     {
-      "name": "landed_at",
-      "type": "timestamp with time zone",
-      "nullable": false,
-      "default": "now()"
-     },
-     {
-      "name": "outpost",
-      "type": "text",
-      "nullable": true
-     },
-     {
-      "name": "boot",
-      "type": "text",
-      "nullable": true
-     },
-     {
-      "name": "seq",
-      "type": "bigint",
-      "nullable": true
-     },
-     {
-      "name": "minted",
-      "type": "timestamp with time zone",
-      "nullable": true
-     },
-     {
-      "name": "resolved",
-      "type": "bigint",
-      "nullable": true
-     },
-     {
-      "name": "deliveries",
-      "type": "integer",
-      "nullable": false,
-      "default": "1"
-     },
-     {
-      "name": "ledger",
-      "type": "ARRAY",
-      "nullable": true
-     },
-     {
-      "name": "outcome",
-      "type": "ARRAY",
-      "nullable": true
-     },
-     {
-      "name": "termed",
-      "type": "boolean",
-      "nullable": false,
-      "default": "false"
-     },
-     {
-      "name": "outpost_loss",
-      "type": "jsonb",
-      "nullable": true
-     }
-    ]
-   }
-  },
-  "unclustered": {
-   "alarm_slot": {
-    "columns": [
-     {
-      "name": "alarm_id",
-      "type": "uuid",
-      "nullable": false,
-      "pk": true,
-      "fk": true,
-      "fk_target": "alarm.id"
-     },
-     {
-      "name": "slot_name",
-      "type": "text",
-      "nullable": false,
-      "pk": true
-     },
-     {
-      "name": "component_id",
-      "type": "uuid",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "component.id"
-     }
-    ]
-   },
    "standard_rule": {
     "columns": [
      {
@@ -7597,34 +7558,71 @@
      }
     ]
    },
-   "system_slot_override": {
+   "telemetry_receipt": {
     "columns": [
      {
-      "name": "system_id",
-      "type": "uuid",
+      "name": "batch_id",
+      "type": "text",
       "nullable": false,
-      "pk": true,
-      "fk": true,
-      "fk_target": "system.id"
+      "pk": true
      },
      {
-      "name": "slot_id",
-      "type": "uuid",
+      "name": "landed_at",
+      "type": "timestamp with time zone",
       "nullable": false,
-      "pk": true,
-      "fk": true,
-      "fk_target": "system_slot.id"
+      "default": "now()"
      },
      {
-      "name": "expected_input",
+      "name": "outpost",
       "type": "text",
       "nullable": true
      },
      {
-      "name": "updated_at",
+      "name": "boot",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "seq",
+      "type": "bigint",
+      "nullable": true
+     },
+     {
+      "name": "minted",
       "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "resolved",
+      "type": "bigint",
+      "nullable": true
+     },
+     {
+      "name": "deliveries",
+      "type": "integer",
       "nullable": false,
-      "default": "now()"
+      "default": "1"
+     },
+     {
+      "name": "ledger",
+      "type": "ARRAY",
+      "nullable": true
+     },
+     {
+      "name": "outcome",
+      "type": "ARRAY",
+      "nullable": true
+     },
+     {
+      "name": "termed",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
+     },
+     {
+      "name": "outpost_loss",
+      "type": "jsonb",
+      "nullable": true
      }
     ]
    }
