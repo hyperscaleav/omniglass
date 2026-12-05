@@ -447,7 +447,8 @@ func writeAuthEventTx(ctx context.Context, tx pgx.Tx, actorID, verb string, deta
 }
 
 // LinkRecheck is one link the re-check sweep redeems: its refresh token,
-// unsealed, in process only.
+// unsealed, in process only, filled by ClaimLinkRecheck (LinksToRecheck
+// lists candidates without it).
 type LinkRecheck struct {
 	LinkID       string
 	UserID       string
@@ -455,47 +456,72 @@ type LinkRecheck struct {
 	RefreshToken string
 }
 
-// LinksToRecheck lists the links of issuer that hold a refresh token and have
-// a live credential through them, their tokens unsealed. A token that no
-// longer unseals is listed with an empty one, which the sweep treats as a
-// refusal.
+// LinksToRecheck lists the links of issuer that hold a refresh token, have a
+// live credential through them and are not claimed by a pass in flight. It
+// reads no token: a pass claims each link (ClaimLinkRecheck) and redeems the
+// token that claim read, never one listed earlier, which another server may
+// have rotated since (#3265).
 func (p *PG) LinksToRecheck(ctx context.Context, issuer string) ([]LinkRecheck, error) {
-	rows, err := p.pool.Query(ctx, `select l.id, l.user_id, l.identifier, l.refresh_sealed
+	rows, err := p.pool.Query(ctx, `select l.id, l.user_id, l.identifier
 		from credential l
 		where l.kind = 'oidc' and l.refresh_sealed is not null and starts_with(l.identifier, $1 || '|')
+		  and (l.recheck_claimed_until is null or l.recheck_claimed_until <= now())
 		  and exists (select 1 from credential c where c.via_link = l.id and (c.expires_at is null or c.expires_at > now()))
 		order by l.id`, issuer)
 	if err != nil {
 		return nil, fmt.Errorf("storage: list links to re-check: %w", err)
 	}
-	type sealedRow struct {
-		LinkRecheck
-		sealed []byte
-	}
-	var raw []sealedRow
+	defer rows.Close()
+	var out []LinkRecheck
 	for rows.Next() {
-		var r sealedRow
-		if err := rows.Scan(&r.LinkID, &r.UserID, &r.Identifier, &r.sealed); err != nil {
-			rows.Close()
+		var r LinkRecheck
+		if err := rows.Scan(&r.LinkID, &r.UserID, &r.Identifier); err != nil {
 			return nil, fmt.Errorf("storage: scan link to re-check: %w", err)
 		}
-		raw = append(raw, r)
+		out = append(out, r)
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, err
+	return out, rows.Err()
+}
+
+// ClaimLinkRecheck claims a link for one redemption of its refresh token,
+// until lease lapses, and returns the link with its token unsealed as the
+// claim read it. ok is false when another pass holds the claim or the link no
+// longer holds a refresh token (revoked or unlinked since it was listed). The
+// claim is released by AcceptLinkRefresh, RevokeLink or ReleaseLinkRecheck; a
+// server that dies holding it leaves it to lapse. The caller bounds its
+// redemption well inside lease, so a lapsed claim never covers a redemption
+// still in flight. A token that no longer unseals is returned empty, which
+// the sweep treats as a refusal.
+func (p *PG) ClaimLinkRecheck(ctx context.Context, linkID string, lease time.Duration) (LinkRecheck, bool, error) {
+	r := LinkRecheck{LinkID: linkID}
+	var sealed []byte
+	err := p.pool.QueryRow(ctx, `update credential set recheck_claimed_until = now() + make_interval(secs => $2)
+		where id = $1 and kind = 'oidc' and refresh_sealed is not null
+		  and (recheck_claimed_until is null or recheck_claimed_until <= now())
+		returning user_id::text, identifier, refresh_sealed`, linkID, lease.Seconds()).Scan(&r.UserID, &r.Identifier, &sealed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return LinkRecheck{}, false, nil
 	}
-	out := make([]LinkRecheck, 0, len(raw))
-	for _, r := range raw {
-		var env secret.Envelope
-		if json.Unmarshal(r.sealed, &env) == nil {
-			if b, err := secret.Open(ctx, p.secret, env, refreshAAD(r.LinkID)); err == nil {
-				r.RefreshToken = string(b)
-			}
+	if err != nil {
+		return LinkRecheck{}, false, fmt.Errorf("storage: claim link re-check: %w", err)
+	}
+	var env secret.Envelope
+	if json.Unmarshal(sealed, &env) == nil {
+		if b, err := secret.Open(ctx, p.secret, env, refreshAAD(linkID)); err == nil {
+			r.RefreshToken = string(b)
 		}
-		out = append(out, r.LinkRecheck)
 	}
-	return out, nil
+	return r, true, nil
+}
+
+// ReleaseLinkRecheck releases a link's re-check claim after a redemption that
+// neither the provider accepted nor refused (a network error, a 5xx), so the
+// next pass on any server retries it.
+func (p *PG) ReleaseLinkRecheck(ctx context.Context, linkID string) error {
+	if _, err := p.pool.Exec(ctx, `update credential set recheck_claimed_until = null where id = $1 and kind = 'oidc'`, linkID); err != nil {
+		return fmt.Errorf("storage: release link re-check: %w", err)
+	}
+	return nil
 }
 
 // AcceptLinkRefresh records a refresh the provider accepted: the rotated
@@ -515,7 +541,7 @@ func (p *PG) AcceptLinkRefresh(ctx context.Context, linkID, rotated string, grac
 	defer func() { _ = tx.Rollback(ctx) }()
 	var userID string
 	err = tx.QueryRow(ctx, `update credential set refresh_sealed = coalesce($2, refresh_sealed), refresh_accepted_at = now(),
-			recheck_grace_until = now() + make_interval(secs => $3) where id = $1 and kind = 'oidc' returning user_id::text`,
+			recheck_grace_until = now() + make_interval(secs => $3), recheck_claimed_until = null where id = $1 and kind = 'oidc' returning user_id::text`,
 		linkID, sealed, grace.Seconds()).Scan(&userID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// Unlinked since the sweep listed it: nothing to keep, and no reason
@@ -548,7 +574,7 @@ func (p *PG) RevokeLink(ctx context.Context, linkID, reason string) (int, error)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	var img identityLinkImage
-	err = tx.QueryRow(ctx, `update credential set refresh_sealed = null where id = $1 and kind = 'oidc'
+	err = tx.QueryRow(ctx, `update credential set refresh_sealed = null, recheck_claimed_until = null where id = $1 and kind = 'oidc'
 		returning user_id::text, identifier`, linkID).Scan(&img.UserID, &img.Identifier)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, ErrIdentityLinkNotFound

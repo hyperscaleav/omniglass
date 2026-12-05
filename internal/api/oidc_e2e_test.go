@@ -670,3 +670,99 @@ func TestBindingTheSSOClientSecretTakesSecretBind(t *testing.T) {
 	p.c.do(p.toks["bea"], http.MethodPatch, "/settings/sso", map[string]any{"issuer": "https://login.example.com"}, http.StatusOK)
 	p.c.do(p.toks["bea"], http.MethodPost, "/secrets/sso-client:reveal", nil, http.StatusForbidden)
 }
+
+// Two servers re-check the same links (#3265): each pass claims a link and
+// reads its refresh token in that claim, so a pass never redeems a token the
+// other server has already rotated. A provider that refuses a reused refresh
+// token (as rotating providers do) would otherwise revoke the person.
+func TestSSORecheckOnTwoServersNeverRedeemsOneTokenTwice(t *testing.T) {
+	t.Parallel()
+	s := newSSOStack(t)
+	alice := s.person(t, "alice")
+	s.link(t, alice, "alice-sub")
+	b := s.browser(t)
+	b.signIn()
+	sess := b.session()
+
+	// A second server: its own gateway on the same database.
+	gw2, err := storage.NewPG(s.ctx, s.dsn, storage.WithSecretProvider(secret.NewStaticProvider(bytes.Repeat([]byte{0x7}, 32))))
+	if err != nil {
+		t.Fatalf("open the second gateway: %v", err)
+	}
+	t.Cleanup(gw2.Close)
+	opts := egress.Options{RootCAs: s.idp.Roots()}
+	sweepers := []*sso.Sweeper{sso.NewSweeper(s.gw, opts, nil), sso.NewSweeper(gw2, opts, nil)}
+
+	var accepted int
+	for round := range 10 {
+		passes := make([]sso.Pass, len(sweepers))
+		errs := make([]error, len(sweepers))
+		start := make(chan struct{})
+		done := make(chan int)
+		for i, sw := range sweepers {
+			go func() {
+				<-start
+				passes[i], _, errs[i] = sw.RunOnce(s.ctx)
+				done <- i
+			}()
+		}
+		close(start)
+		for range sweepers {
+			<-done
+		}
+		for i := range sweepers {
+			if errs[i] != nil {
+				t.Fatalf("round %d, server %d: %v", round, i, errs[i])
+			}
+			if passes[i].Revoked != 0 || passes[i].Failed != 0 {
+				t.Fatalf("round %d, server %d: pass = %+v; a concurrent re-check must not refuse or fail the link", round, i, passes[i])
+			}
+			accepted += passes[i].Accepted
+		}
+	}
+	if accepted < 10 {
+		t.Fatalf("accepted %d refreshes over 10 rounds; want at least one a round", accepted)
+	}
+	if code, _ := s.username(t, sess); code != http.StatusOK {
+		t.Fatalf("session after concurrent re-checks: %d, want 200", code)
+	}
+}
+
+// A link's re-check claim (#3265) is held by one pass until it is released or
+// lapses: a second claim while it holds is refused, a lapsed claim is taken
+// again, and a release frees it at once.
+func TestSSORecheckClaimHoldsUntilReleasedOrLapsed(t *testing.T) {
+	t.Parallel()
+	s := newSSOStack(t)
+	alice := s.person(t, "alice")
+	s.link(t, alice, "alice-sub")
+	b := s.browser(t)
+	b.signIn()
+	links, err := s.gw.LinksToRecheck(s.ctx, s.idp.Issuer())
+	if err != nil || len(links) != 1 {
+		t.Fatalf("links to re-check = %v, %v; want one", links, err)
+	}
+	id := links[0].LinkID
+
+	first, ok, err := s.gw.ClaimLinkRecheck(s.ctx, id, time.Hour)
+	if err != nil || !ok || first.RefreshToken == "" {
+		t.Fatalf("first claim = %+v, %v, %v; want the link with its token", first, ok, err)
+	}
+	if _, ok, err := s.gw.ClaimLinkRecheck(s.ctx, id, time.Hour); err != nil || ok {
+		t.Fatalf("second claim while held = %v, %v; want refused", ok, err)
+	}
+	if again, err := s.gw.LinksToRecheck(s.ctx, s.idp.Issuer()); err != nil || len(again) != 0 {
+		t.Fatalf("a claimed link is listed: %v, %v", again, err)
+	}
+
+	s.exec(t, `update credential set recheck_claimed_until = now() - interval '1 second' where id = $1`, id)
+	if _, ok, err := s.gw.ClaimLinkRecheck(s.ctx, id, time.Hour); err != nil || !ok {
+		t.Fatalf("claim after the lapse = %v, %v; want taken", ok, err)
+	}
+	if err := s.gw.ReleaseLinkRecheck(s.ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := s.gw.ClaimLinkRecheck(s.ctx, id, time.Hour); err != nil || !ok {
+		t.Fatalf("claim after the release = %v, %v; want taken", ok, err)
+	}
+}

@@ -17,15 +17,31 @@ import (
 // through the link; anything else (a network error, a 5xx) is retried at the
 // next pass, and once the grace runs out authentication refuses the link's
 // credentials until a refresh is accepted.
+//
+// Several servers may sweep at once (#3265). Each link is claimed in Postgres
+// before its token is redeemed, and the token redeemed is the one that claim
+// read: a pass never redeems a token another server is redeeming or has
+// already rotated, which a rotating provider would refuse as a reuse and the
+// sweep would then revoke.
 
 // idleEvery is how often a sweeper with no provider re-reads the settings.
 const idleEvery = time.Minute
+
+// claimLease is how long a link's claim holds before it lapses (a server that
+// died holding it), and refreshTimeout bounds one redemption well inside it,
+// so a claim never lapses while its redemption is still in flight.
+const (
+	claimLease     = 5 * time.Minute
+	refreshTimeout = time.Minute
+)
 
 // Store is the slice of the Storage Gateway the sweep uses.
 type Store interface {
 	SSOProvider(ctx context.Context, name string) (*storage.SSOProvider, error)
 	EgressPolicy(ctx context.Context) (egress.Policy, error)
 	LinksToRecheck(ctx context.Context, issuer string) ([]storage.LinkRecheck, error)
+	ClaimLinkRecheck(ctx context.Context, linkID string, lease time.Duration) (storage.LinkRecheck, bool, error)
+	ReleaseLinkRecheck(ctx context.Context, linkID string) error
 	AcceptLinkRefresh(ctx context.Context, linkID, rotated string, grace time.Duration, groups *storage.IdPGroups) error
 	RevokeLink(ctx context.Context, linkID, reason string) (int, error)
 }
@@ -72,8 +88,18 @@ func (s *Sweeper) RunOnce(ctx context.Context) (Pass, time.Duration, error) {
 		return Pass{Failed: len(links)}, p.Recheck, err
 	}
 	var out Pass
-	for _, l := range links {
-		r, err := c.Refresh(ctx, l.RefreshToken)
+	for _, listed := range links {
+		l, ok, err := s.store.ClaimLinkRecheck(ctx, listed.LinkID, claimLease)
+		if err != nil {
+			return out, p.Recheck, err
+		}
+		if !ok {
+			// Another server holds it, or it was revoked or unlinked since.
+			continue
+		}
+		rctx, cancel := context.WithTimeout(ctx, refreshTimeout)
+		r, err := c.Refresh(rctx, l.RefreshToken)
+		cancel()
 		switch {
 		case err == nil:
 			// A refresh whose id_token carries the groups claim syncs the
@@ -95,6 +121,9 @@ func (s *Sweeper) RunOnce(ctx context.Context) (Pass, time.Duration, error) {
 			out.Revoked++
 		default:
 			s.log.Warn("sso: a link's refresh failed; retried at the next pass", "link", l.LinkID, "err", err.Error())
+			if err := s.store.ReleaseLinkRecheck(ctx, l.LinkID); err != nil {
+				return out, p.Recheck, err
+			}
 			out.Failed++
 		}
 	}

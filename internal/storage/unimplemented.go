@@ -1440,6 +1440,10 @@ func (UnimplementedGateway) SignInByIdentity(context.Context, SSOSignIn) (*User,
 func (UnimplementedGateway) LinksToRecheck(context.Context, string) ([]LinkRecheck, error) {
 	return nil, nil
 }
+func (UnimplementedGateway) ClaimLinkRecheck(context.Context, string, time.Duration) (LinkRecheck, bool, error) {
+	return LinkRecheck{}, false, nil
+}
+func (UnimplementedGateway) ReleaseLinkRecheck(context.Context, string) error { return nil }
 func (UnimplementedGateway) AcceptLinkRefresh(context.Context, string, string, time.Duration, *IdPGroups) error {
 	return nil
 }
