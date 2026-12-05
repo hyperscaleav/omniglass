@@ -26,3 +26,11 @@ refs: [2934, 2863, 2757]
   reads as its site calls it, the address staying in its name. A component's health still needs an
   endpoint that has delivered (or an alarm), so a lab with no outpost reads its unfaulted components
   unknown; no endpoint is faked to read them healthy.
+
+- **Amendment (#3192):** the same seed-time rule extends to components. The plan generates a placed
+  component's label from the slot it fills (the standard's slot label, a variant's own over its
+  parents'), numbered by the slot ordinal when the slot holds several, so a lectern PC reads "Lectern PC"
+  rather than its type's "Computer". A component filling no slot, a system member or a service, keeps
+  the type's label (or the manifest's). Labels stay generated at seed time in one place
+  (`componentRow.label`); no read-time derivation is added, and the platform's own label for a component
+  an operator places is unchanged.

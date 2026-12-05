@@ -1086,3 +1086,67 @@ func openSeededGateway(t *testing.T) (context.Context, *storage.PG, *pgx.Conn) {
 	t.Cleanup(func() { _ = conn.Close(ctx) })
 	return ctx, gw, conn
 }
+
+// A component placed in a standard's slot reads by the slot's label, not its
+// type's generic one (#3192): the lectern PC is "Lectern PC", not "Computer".
+// A slot of several numbers its members as labels always have; a component
+// outside any slot (a service, a sender) keeps its type's label.
+func TestPlannedComponentsReadBySlotLabel(t *testing.T) {
+	t.Parallel()
+	m, err := scenario.Shipped("university")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat, err := scenario.ShippedCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := scenario.Resolve(m, cat, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, c := range devseed.PlannedComponentLabels(p) {
+		got[c.Component] = c.Label
+	}
+	checked := map[string]bool{}
+	for _, site := range p.Sites {
+		for _, s := range site.Systems {
+			for _, fill := range s.Slots {
+				if fill.Member {
+					continue
+				}
+				for n := 1; n <= fill.Count; n++ {
+					name := scenario.ComponentName(s.Name, fill.Slot, n)
+					switch {
+					case fill.Slot == "lectern-pc" && fill.Count == 1:
+						checked["lectern"] = true
+						if got[name] != "Lectern PC" {
+							t.Errorf("%s reads %q, want %q", name, got[name], "Lectern PC")
+						}
+					case fill.Slot == "capture-appliance" && fill.Count == 1:
+						checked["capture"] = true
+						if got[name] != "Lecture Capture" {
+							t.Errorf("%s reads %q, want %q", name, got[name], "Lecture Capture")
+						}
+					case fill.Slot == "camera" && fill.Count > 1:
+						checked["camera"] = true
+						if want := fmt.Sprintf("Camera %d", n); got[name] != want {
+							t.Errorf("%s reads %q, want %q", name, got[name], want)
+						}
+					}
+				}
+			}
+		}
+	}
+	for _, k := range []string{"lectern", "capture", "camera"} {
+		if !checked[k] {
+			t.Errorf("the university plan has no %s slot to judge", k)
+		}
+	}
+	for _, c := range devseed.PlannedComponentLabels(corporatePlan(t, 20)) {
+		if c.System == "" && (c.Label == "" || strings.Contains(c.Label, "Lectern")) {
+			t.Errorf("unslotted %s reads %q, want its type's label", c.Component, c.Label)
+		}
+	}
+}
