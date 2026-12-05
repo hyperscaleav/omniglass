@@ -68,7 +68,7 @@ func (p *PG) LabState(ctx context.Context) (LabState, error) {
 		}
 	}
 	// The platform guest (#3226) is not anyone's data; read through to_jsonb so
-	// a database from before its column is judged too.
+	// a database from before its column is read too.
 	if hasPerson {
 		if err := p.pool.QueryRow(ctx, `select exists(select 1 from person p where not coalesce((to_jsonb(p)->>'platform_guest')::boolean, false))`).Scan(&st.HoldsData); err != nil {
 			return LabState{}, fmt.Errorf("storage: lab state: %w", err)

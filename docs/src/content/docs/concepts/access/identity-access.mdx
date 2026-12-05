@@ -525,7 +525,7 @@ guest sign-in then has no guest). It is no one's data: an install that holds onl
 the bootstrap hint, and a lab still counts its database as empty.
 
 Guest sign-in is off until an administrator turns on the `auth` setting `guest_enabled` (through
-`PATCH /settings/auth`, `settings:update`, audited like every setting change). **Turning it on
+`PATCH /settings/{namespace}` on `auth`, `settings:update`, audited like every setting change). **Turning it on
 exposes everything a viewer can read to anyone who can reach the console, with no login.** On,
 `GET /auth/status` reports `guest_enabled`, the sign-in page leads with **Sign in as guest** (the
 account form waits behind **Sign in with another user**),
