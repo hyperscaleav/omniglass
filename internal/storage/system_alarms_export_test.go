@@ -1,0 +1,34 @@
+package storage
+
+import "context"
+
+// ExportRaiseSystemAlarm raises a system's own alarm through the raise seam a
+// standard rule uses (#3204), so a test of the owner arc, its health and its
+// notifications need not stand a rule up. created is false when it landed on
+// an open alarm of the same identity.
+func (p *PG) ExportRaiseSystemAlarm(ctx context.Context, systemID string, spec SystemAlarmSpec) (*Alarm, bool, error) {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	a, created, err := p.raiseSystemAlarmTx(ctx, tx, "", ownerRef{ID: systemID}, spec)
+	if err != nil {
+		return nil, false, err
+	}
+	return a, created, tx.Commit(ctx)
+}
+
+// ExportClearSystemAlarm clears a system's own alarm with a reason.
+func (p *PG) ExportClearSystemAlarm(ctx context.Context, systemID, alarmID, reason string) (bool, error) {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	ok, err := p.clearSystemAlarmTx(ctx, tx, "", ownerRef{ID: systemID}, alarmID, reason, reason)
+	if err != nil {
+		return false, err
+	}
+	return ok, tx.Commit(ctx)
+}

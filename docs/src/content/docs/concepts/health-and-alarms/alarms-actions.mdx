@@ -32,6 +32,20 @@ at most one alarm per identity is open at a time, enforced by a partial unique i
 an open alarm returns the one already open. A hand-raised alarm's key defaults to its message; a key
 beginning `rule:` is reserved for rules and refused (a 422).
 
+**An alarm is owned by a component or by a system.** A component's alarm states something true of
+one box (a lamp worn, a filter due, unreachable). A system's alarm is a
+[standard rule](/admin-guide/catalog/standards/#standard-rules)'s judgment over the system's slots
+together (a routing mismatch, no picture on the input the room expects): `owner_kind` is `system`,
+its identity is `(system, dedup_key)`, and it names the slots it is about with the member it judged
+in each. It is read by whoever reads its system (`system:read`, on the system's alarm list, its
+health report and the fleet queue), each member named only where the reader's `component:read`
+admits it, so a reader with the room but not the projector sees the slot `projection`, never the
+projector. Action rules route it like any alarm: its facts name `System`, `SystemLabel` and the
+`Slots`, the component facts read empty, and a person is told only when their system read admits
+the system. A system's alarm is not snoozed (a snooze is set on a component's alarm), and moves its
+system's health directly by its level ([health](/concepts/health-and-alarms/health/#a-systems-own-alarm),
+[ADR-3200](/developer/architecture/decisions/adr-3200/)).
+
 Raising or clearing an alarm recomputes health in the same transaction, and the rollup records the
 transition as a calculated `property` sample (`source_rule='health-rollup'`). An open alarm moves its
 component by the effect its level declares; only an `outage` component stops filling its
@@ -779,6 +793,7 @@ with the targets it sends to and its opt-outs, and the `notification` delivery r
 
 ## Limits today
 
-- **No system-owned alarms or expression selector.** An alarm is owned by a component, so an event rule cannot judge member data and raise an alarm on a system, and a rule's scope is a type-and-id selector with no expression. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002) and [#1023](https://github.com/hyperscaleav/omniglass/issues/1023).
+- **No event rules over a system's samples, or expression selector.** A system's alarm is raised by a standard rule over its members' readings; an event rule cannot judge a system-owned sample (a system calc output), and a rule's scope is a type-and-id selector with no expression. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002) and [#1023](https://github.com/hyperscaleav/omniglass/issues/1023).
+- **No snooze on a system's alarm.** A snooze is set on a component's alarm identity; a system's alarm is acknowledged and routed, not snoozed.
 - **No flows or lineage guard.** An action rule runs one `notify` step. There are no multi-step flows (notify, wait, re-check, escalate), no action runs a command, and there is no lineage guard that would suppress an action whose own command caused the event it reacts to. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344).
 - **No action-level grouping.** Each alarm dispatches its own notification: alarms that share an owner, a tag or a correlation are not coalesced into one ticket (a consequence of an upstream outage is suppressed, not merged), and notifications are not rolled up by location. Tracked in [#1345](https://github.com/hyperscaleav/omniglass/issues/1345).

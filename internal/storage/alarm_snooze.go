@@ -205,7 +205,9 @@ func SnoozeReason(until time.Time, by string) string {
 // lock and the sweep only tries it, so no order of the three can deadlock.
 func alarmSnooze(ctx context.Context, q txQuerier, alarmID string, lock bool) (string, error) {
 	var componentID, key string
-	err := q.QueryRow(ctx, `select component_id::text, dedup_key from alarm where id = $1::uuid`, alarmID).Scan(&componentID, &key)
+	// A system's alarm (#3204) carries no component, so no snooze: a
+	// snooze is set on a component's alarm identity.
+	err := q.QueryRow(ctx, `select component_id::text, dedup_key from alarm where id = $1::uuid and component_id is not null`, alarmID).Scan(&componentID, &key)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}

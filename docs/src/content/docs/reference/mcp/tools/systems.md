@@ -82,7 +82,7 @@ Patches a system's label, standard, or system_type. The name is not patchable: r
 
 List a system's members' alarms
 
-Every member's alarms in one read, newest first, each naming its component: the active ones whatever their age, and those cleared in the last 30 days, capped at 500. With since (and optionally until) it is instead every alarm raised during that range, active or cleared, the same cap applying. It is what a system's Timeline reads to lay its alarms on the axis, one request however many members the system has. It names only the alarms on members the caller's component:read admits. since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+Every member's alarms and the system's own (a standard rule's, naming its slots) in one read, newest first, each naming its component or its system: the active ones whatever their age, and those cleared in the last 30 days, capped at 500. With since (and optionally until) it is instead every alarm raised during that range, active or cleared, the same cap applying. It is what a system's Timeline reads to lay its alarms on the axis, one request however many members the system has. It names only the alarms on members the caller's component:read admits. since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
 
 - Route: `GET /api/v1/systems/{name}/alarms`
 - Gate: `system:read`

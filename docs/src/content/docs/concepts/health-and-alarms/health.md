@@ -25,8 +25,11 @@ an alarm on a component
     -> only an outage component stops filling the slots it is assigned to
       -> a slot with fewer filling components than its quorum is impaired
         -> an impaired slot contributes its impact to its system
-          -> the system takes the worst contribution
+          -> the system takes the worst contribution, and the worst of its own alarms
             -> a location takes the worst of the systems and locations under it
+
+an alarm on a system (a standard rule's judgment over its slots together)
+  -> the system's health moves directly by the effect its severity level declares
 ```
 
 - An [alarm](/concepts/health-and-alarms/alarms-actions/#the-alarm-a-stateful-entity) is **component-local** and
@@ -45,6 +48,20 @@ an alarm on a component
 A component's own health is the only thing that travels from the device that broke to the slot that
 cares ([ADR-0050](/developer/architecture/decisions/adr-0050/)).
 A component that fills no slot still records its own health, and moves nothing above it.
+
+### A system's own alarm
+
+Some faults are true of no single box: the control processor routes `hdmi1` to the projection slot
+while the projector sits on `hdmi3`, or the projector is on, on the input the room's standard
+expects, and shows no picture. A [standard rule](/admin-guide/catalog/standards/#standard-rules)
+judges the system's slots together and raises such a fault **on the system**, naming the slots and
+the members it judged in them. A system alarm moves the system's health **directly**, by its
+severity level's `health_effect`, beside its slots: the system takes the worst of its slot
+contributions and its own open alarms. An `outage` system alarm takes a fully staffed system to
+`outage`; clearing it returns the system to the worst of its slots. Its recorded cause is `own`,
+or `impacted` when the alarm is itself a consequence of another rule's on the same system
+([ADR-3200](/developer/architecture/decisions/adr-3200/)). The system's health report lists its
+own open alarms beside its slots, each member named only where the reader can read it.
 
 ### A component nothing has observed
 
@@ -294,7 +311,7 @@ reads as the grey of an unknown health
 ## Limits today
 
 - **Stale and unmeasured members.** A stale or never-measured member does not show in its system's health: `unknown` is a reading on the component's own reads and never enters the rollup. Tracked in [#2608](https://github.com/hyperscaleav/omniglass/issues/2608).
-- **Component-owned alarms only.** An alarm is owned by a component, so a rule cannot raise an alarm for a fault only a system or location cares about. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002).
+- **No event rules on a system's own samples.** A standard rule raises on a system from its members' readings; an event rule over a system-owned sample (a system calc output crossing a threshold) is not built, and no alarm is owned by a location. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002).
 - **No fleet top, service levels or KPIs.** The rollup ends at a top location. There is no `global` owner, no recorded availability over a window (SLI, SLO, SLA) and no KPI set. Tracked in [#2607](https://github.com/hyperscaleav/omniglass/issues/2607).
 
 Related: [core entities](/concepts/fleet/core-entities/#system-slots-what-a-system-needs-filled) for

@@ -1359,22 +1359,22 @@ func (UnimplementedGateway) UpdateActionRule(context.Context, string, string, Ac
 func (UnimplementedGateway) DeleteActionRule(context.Context, string, string, scope.Set) error {
 	return nil
 }
-func (UnimplementedGateway) ListNotifications(context.Context, NotificationFilter, scope.Set, RecipientView) ([]Notification, error) {
+func (UnimplementedGateway) ListNotifications(context.Context, NotificationFilter, scope.Set, scope.Set, RecipientView) ([]Notification, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) GetNotification(context.Context, string, scope.Set, RecipientView) (*Notification, error) {
+func (UnimplementedGateway) GetNotification(context.Context, string, scope.Set, scope.Set, RecipientView) (*Notification, error) {
 	return nil, ErrNotificationNotFound
 }
-func (UnimplementedGateway) RetryNotification(context.Context, string, string, scope.Set, scope.Set, RecipientView) (*Notification, error) {
+func (UnimplementedGateway) RetryNotification(context.Context, string, string, scope.Set, scope.Set, scope.Set, RecipientView) (*Notification, error) {
 	return nil, ErrNotificationNotFound
 }
-func (UnimplementedGateway) ListInbox(context.Context, string, InboxFilter, scope.Set) (*Inbox, error) {
+func (UnimplementedGateway) ListInbox(context.Context, string, InboxFilter, scope.Set, scope.Set) (*Inbox, error) {
 	return &Inbox{Notifications: []Notification{}}, nil
 }
-func (UnimplementedGateway) MarkInboxRead(context.Context, string, string, string, scope.Set) (*Notification, error) {
+func (UnimplementedGateway) MarkInboxRead(context.Context, string, string, string, scope.Set, scope.Set) (*Notification, error) {
 	return nil, ErrNotificationNotFound
 }
-func (UnimplementedGateway) MarkInboxAllRead(context.Context, string, string, scope.Set) (int, error) {
+func (UnimplementedGateway) MarkInboxAllRead(context.Context, string, string, scope.Set, scope.Set) (int, error) {
 	return 0, nil
 }
 func (UnimplementedGateway) DeliverNext(context.Context, SendFunc) (bool, error) { return false, nil }

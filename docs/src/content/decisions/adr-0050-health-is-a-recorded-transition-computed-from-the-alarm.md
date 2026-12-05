@@ -117,3 +117,8 @@ summary: "Health is **recorded as a transition** and **recomputed at the write**
   verdict wholesale, and a role's occupant satisfies it whenever that verdict is not `outage`. Items 2 through
   5 (the pure judgement package, the transition-only record on `state_datapoint`, recompute-at-the-write, and a
   report computing what it serves) are unchanged.
+- **Amended by [ADR-3200](/developer/architecture/decisions/adr-3200/):** an alarm may be owned by a
+  system (a standard rule's judgment over its slots together), and a system takes the worst of its
+  slot contributions and its own open alarms' severity health effect. The deferral of system-owned
+  alarms above is closed for standard rules; system calc outputs judged by event rules stay
+  [#1002](https://github.com/hyperscaleav/omniglass/issues/1002).

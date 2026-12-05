@@ -98,7 +98,7 @@ func (f *peopleFixture) groupRule(t *testing.T) {
 
 func (f *peopleFixture) rows(t *testing.T, alarmID string) []storage.Notification {
 	t.Helper()
-	ns, err := f.gw.ListNotifications(f.ctx, storage.NotificationFilter{AlarmID: alarmID}, f.all, storage.RecipientView{All: true})
+	ns, err := f.gw.ListNotifications(f.ctx, storage.NotificationFilter{AlarmID: alarmID}, f.all, scope.Set{}, storage.RecipientView{All: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,11 +154,11 @@ func TestAGroupTargetQueuesOneRowPerMemberWhoCanReadTheAlarm(t *testing.T) {
 	}
 
 	// A raise whose transaction rolls back writes no person row.
-	before, _ := f.gw.ListNotifications(f.ctx, storage.NotificationFilter{}, f.all, storage.RecipientView{All: true})
+	before, _ := f.gw.ListNotifications(f.ctx, storage.NotificationFilter{}, f.all, scope.Set{}, storage.RecipientView{All: true})
 	if err := f.gw.ExportRaiseThenFail(f.ctx, "display-1", storage.AlarmSpec{Severity: "critical", Message: "rolled back"}); err == nil {
 		t.Fatal("the raise did not fail")
 	}
-	after, _ := f.gw.ListNotifications(f.ctx, storage.NotificationFilter{}, f.all, storage.RecipientView{All: true})
+	after, _ := f.gw.ListNotifications(f.ctx, storage.NotificationFilter{}, f.all, scope.Set{}, storage.RecipientView{All: true})
 	if len(after) != len(before) {
 		t.Fatalf("a rolled-back raise left %d rows, want %d", len(after), len(before))
 	}
@@ -273,7 +273,7 @@ func TestTheInboxIsTheCallersAloneAndScopedAtRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	alice, bob := f.ids["alice"], f.ids["bob"]
-	inbox, err := f.gw.ListInbox(f.ctx, alice, storage.InboxFilter{}, f.all)
+	inbox, err := f.gw.ListInbox(f.ctx, alice, storage.InboxFilter{}, f.all, scope.Set{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,23 +282,23 @@ func TestTheInboxIsTheCallersAloneAndScopedAtRead(t *testing.T) {
 	}
 	entry := inbox.Notifications[0].ID
 	// bob cannot mark alice's entry read: it is not his, so it does not exist.
-	if _, err := f.gw.MarkInboxRead(f.ctx, bob, bob, entry, f.all); !errors.Is(err, storage.ErrNotificationNotFound) {
+	if _, err := f.gw.MarkInboxRead(f.ctx, bob, bob, entry, f.all, scope.Set{}); !errors.Is(err, storage.ErrNotificationNotFound) {
 		t.Fatalf("bob marking alice's entry = %v, want not found", err)
 	}
-	if _, err := f.gw.MarkInboxRead(f.ctx, alice, alice, entry, f.all); err != nil {
+	if _, err := f.gw.MarkInboxRead(f.ctx, alice, alice, entry, f.all, scope.Set{}); err != nil {
 		t.Fatal(err)
 	}
-	inbox, _ = f.gw.ListInbox(f.ctx, alice, storage.InboxFilter{}, f.all)
+	inbox, _ = f.gw.ListInbox(f.ctx, alice, storage.InboxFilter{}, f.all, scope.Set{})
 	if inbox.Unread != 0 || inbox.Notifications[0].ReadAt == nil {
 		t.Fatalf("after marking read alice's inbox = %+v", inbox)
 	}
 	// alice loses display-2: the entry about it is unreadable at once.
 	only1 := scope.Set{IDs: []string{f.comps["display-1"]}}
-	inbox, _ = f.gw.ListInbox(f.ctx, alice, storage.InboxFilter{}, only1)
+	inbox, _ = f.gw.ListInbox(f.ctx, alice, storage.InboxFilter{}, only1, scope.Set{})
 	if len(inbox.Notifications) != 0 || inbox.Unread != 0 {
 		t.Fatalf("an entry outside alice's read scope still reads: %+v", inbox)
 	}
-	if _, err := f.gw.MarkInboxRead(f.ctx, alice, alice, entry, only1); !errors.Is(err, storage.ErrNotificationNotFound) {
+	if _, err := f.gw.MarkInboxRead(f.ctx, alice, alice, entry, only1, scope.Set{}); !errors.Is(err, storage.ErrNotificationNotFound) {
 		t.Fatalf("marking an entry outside the scope = %v, want not found", err)
 	}
 	// Mark all read reaches only the caller's in-scope unread rows.
@@ -307,11 +307,11 @@ func TestTheInboxIsTheCallersAloneAndScopedAtRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = b
-	n, err := f.gw.MarkInboxAllRead(f.ctx, bob, bob, f.all)
+	n, err := f.gw.MarkInboxAllRead(f.ctx, bob, bob, f.all, scope.Set{})
 	if err != nil || n != 1 {
 		t.Fatalf("bob marking all read = %d, %v; want his one entry", n, err)
 	}
-	inbox, _ = f.gw.ListInbox(f.ctx, alice, storage.InboxFilter{}, f.all)
+	inbox, _ = f.gw.ListInbox(f.ctx, alice, storage.InboxFilter{}, f.all, scope.Set{})
 	if inbox.Unread != 1 {
 		t.Fatalf("bob's mark-all touched alice's inbox: %+v", inbox)
 	}
@@ -335,7 +335,7 @@ func TestARecipientsNameIsTheirsAndTheAdminsAlone(t *testing.T) {
 		{storage.RecipientView{Self: f.ids["bob"]}, "[- bob]"},
 		{storage.RecipientView{}, "[- -]"},
 	} {
-		ns, err := f.gw.ListNotifications(f.ctx, storage.NotificationFilter{AlarmID: a.ID}, f.all, c.view)
+		ns, err := f.gw.ListNotifications(f.ctx, storage.NotificationFilter{AlarmID: a.ID}, f.all, scope.Set{}, c.view)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -491,7 +491,7 @@ func TestAWebhookRowsReasonIsNotWithheld(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	ns, err := f.gw.ListNotifications(f.ctx, storage.NotificationFilter{AlarmID: a.ID}, f.all, storage.RecipientView{Self: f.ids["bob"]})
+	ns, err := f.gw.ListNotifications(f.ctx, storage.NotificationFilter{AlarmID: a.ID}, f.all, scope.Set{}, storage.RecipientView{Self: f.ids["bob"]})
 	if err != nil || len(ns) != 1 || ns[0].LastError != "the receiver answered 503" {
 		t.Fatalf("a webhook row's reason read by a non-admin = %+v, %v", ns, err)
 	}

@@ -1,0 +1,242 @@
+package storage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/health"
+	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+// A system alarm (#3204, ADR-3200 amending ADR-0050) is a standard rule's
+// judgment over a system's slots together: a routing mismatch between the
+// control processor and a display, no picture on the input the room's
+// standard expects. It is owned by the system (alarm.owner_kind 'system'),
+// names the slots it is about with the member it judged in each
+// (alarm_slot), moves the system's health directly by its level's health
+// effect, and is read by whoever may read the system, each member named only
+// within the reader's component read.
+
+// SystemAlarmSpec is a system alarm's raise input: a severity level, the
+// message, the dedup key naming what it is about (one open alarm per
+// (system, dedup_key)), and the slots with the member judged in each.
+type SystemAlarmSpec struct {
+	Severity string
+	Message  string
+	DedupKey string
+	Slots    []AlarmSlot
+}
+
+// Clear reasons a system alarm carries in its audit image (#3207): resolved
+// when its rule's clear held, replaced when a member it named left its slot
+// (the old member's alarm is not the new one's), and rule when its rule was
+// disabled, deleted or changed.
+const (
+	ClearReasonResolved = "resolved"
+	ClearReasonReplaced = "replaced"
+	ClearReasonRule     = "rule"
+)
+
+// raiseSystemAlarmTx raises an alarm on a system inside the caller's
+// transaction, through the same guarded conditional insert a component's
+// raise uses (ADR-0075): a raise landing on an open alarm of the same
+// (system, dedup_key) returns it and writes nothing. A new alarm writes its
+// slots, an audit row, the system's health chain and its notifications.
+func (p *PG) raiseSystemAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, sys ownerRef, spec SystemAlarmSpec) (*Alarm, bool, error) {
+	if spec.DedupKey == "" {
+		return nil, false, fmt.Errorf("%w: a system alarm needs a dedup key", ErrAlarmInvalid)
+	}
+	var id string
+	err := tx.QueryRow(ctx, `
+		insert into alarm (owner_kind, system_id, severity, message, dedup_key)
+		values ('system', $1::uuid, $2, $3, $4)
+		on conflict (system_id, dedup_key) where cleared_at is null and system_id is not null do nothing
+		returning id`, sys.ID, spec.Severity, spec.Message, spec.DedupKey).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		existing, gerr := scanAlarm(tx.QueryRow(ctx, `select `+alarmCols+` from alarm a
+			where a.system_id = $1::uuid and a.dedup_key = $2 and a.cleared_at is null`, sys.ID, spec.DedupKey))
+		if gerr != nil {
+			return nil, false, fmt.Errorf("storage: read existing open alarm on system %s: %w", sys.ID, gerr)
+		}
+		return existing, false, nil
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23503" && pgErr.ConstraintName == "alarm_severity_fkey" {
+		return nil, false, ErrAlarmSeverity
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("storage: insert alarm on system %s: %w", sys.ID, err)
+	}
+	if len(spec.Slots) > 0 {
+		names := make([]string, len(spec.Slots))
+		comps := make([]*string, len(spec.Slots))
+		for i, s := range spec.Slots {
+			names[i] = s.Slot
+			if s.ComponentID != "" {
+				c := s.ComponentID
+				comps[i] = &c
+			}
+		}
+		if _, err := tx.Exec(ctx, `insert into alarm_slot (alarm_id, slot_name, component_id)
+			select $1::uuid, s, c::uuid from unnest($2::text[], $3::text[]) as t(s, c)`, id, names, comps); err != nil {
+			return nil, false, fmt.Errorf("storage: name the slots of alarm %s: %w", id, err)
+		}
+	}
+	a, err := scanAlarm(tx.QueryRow(ctx, `select `+alarmCols+` from alarm a where a.id = $1::uuid`, id))
+	if err != nil {
+		return nil, false, fmt.Errorf("storage: read raised system alarm %s: %w", id, err)
+	}
+	a.Slots = append([]AlarmSlot(nil), spec.Slots...)
+	if err := writeAuditRes(ctx, tx, actorID, "create", "alarm", a.ID, nil, a); err != nil {
+		return nil, false, err
+	}
+	if err := p.recomputeChain(ctx, tx, nil, []ownerRef{sys}, nil); err != nil {
+		return nil, false, err
+	}
+	if err := p.queueSystemNotificationsTx(ctx, tx, sys.ID, a.ID, TransitionRaised); err != nil {
+		return nil, false, err
+	}
+	return a, true, nil
+}
+
+// clearSystemAlarmTx clears one open system alarm inside the caller's
+// transaction, with the reason its audit image carries, then recomputes the
+// system's health and queues its clear's notifications. An alarm already
+// cleared is no error: nothing is written and false is returned.
+func (p *PG) clearSystemAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, sys ownerRef, alarmID, reason, message string) (bool, error) {
+	var cleared time.Time
+	var dedupKey, root string
+	err := tx.QueryRow(ctx, `
+		update alarm set cleared_at = now(), updated_at = now()
+		where id = $1::uuid and system_id = $2::uuid and cleared_at is null
+		returning cleared_at, dedup_key, `+consequenceRootSQL, alarmID, sys.ID).Scan(&cleared, &dedupKey, &root)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("storage: clear system alarm %s: %w", alarmID, err)
+	}
+	image := map[string]any{"system": sys.ID, "dedup_key": dedupKey, "cleared_at": cleared}
+	if reason != "" {
+		image["reason"], image["Message"] = reason, message
+	}
+	if root != "" {
+		image["root_alarm_id"] = root
+	}
+	if err := writeAuditRes(ctx, tx, actorID, "update", "alarm", alarmID, map[string]any{"cleared_at": nil}, image); err != nil {
+		return false, err
+	}
+	if err := p.recomputeChain(ctx, tx, nil, []ownerRef{sys}, nil); err != nil {
+		return false, err
+	}
+	return true, p.queueSystemNotificationsTx(ctx, tx, sys.ID, alarmID, TransitionCleared)
+}
+
+// systemAlarmInputs are a system's open alarms as its health reads them: each
+// level's health effect, its message, and its root while it is a consequence
+// (named, not promoted) with the root's start.
+func systemAlarmInputs(ctx context.Context, q txQuerier, systemID string) ([]health.SystemAlarm, error) {
+	rows, err := q.Query(ctx, `
+		select l.health_effect, a.message, coalesce(case when a.promoted_at is null then a.root_alarm_id::text end, ''), r.raised_at
+		from alarm a join severity_level l on l.name = a.severity
+		left join alarm r on r.id = a.root_alarm_id and a.promoted_at is null
+		where a.system_id = $1::uuid and a.cleared_at is null
+		order by a.raised_at, a.id`, systemID)
+	if err != nil {
+		return nil, fmt.Errorf("storage: system alarms of %s: %w", systemID, err)
+	}
+	defer rows.Close()
+	var out []health.SystemAlarm
+	for rows.Next() {
+		var a health.SystemAlarm
+		var since *time.Time
+		if err := rows.Scan(&a.Effect, &a.Message, &a.Root, &since); err != nil {
+			return nil, fmt.Errorf("storage: scan system alarm of %s: %w", systemID, err)
+		}
+		if since != nil {
+			a.RootSince = *since
+		} else {
+			a.Root = ""
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// attachAlarmSlots fills each system alarm's Slots in one read, naming a
+// member only where compRead admits it (#3040's rule): a reader with the
+// system but not the member sees the slot, never the component.
+func (p *PG) attachAlarmSlots(ctx context.Context, q querier, alarms []Alarm, compRead scope.Set) error {
+	var ids []string
+	for _, a := range alarms {
+		if a.OwnerKind == "system" {
+			ids = append(ids, a.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	cf := newReadFilter(componentTable, compRead, 2)
+	args := append([]any{ids}, cf.Args...)
+	rows, err := q.Query(ctx, cf.With+`
+		select s.alarm_id::text, s.slot_name,
+			coalesce(case when c.id is not null and `+cf.Pred("c.id")+` then c.id::text end, ''),
+			coalesce(case when c.id is not null and `+cf.Pred("c.id")+` then c.name end, '')
+		from alarm_slot s left join component c on c.id = s.component_id
+		where s.alarm_id = any($1::uuid[])
+		order by s.alarm_id, s.slot_name`, args...)
+	if err != nil {
+		return fmt.Errorf("storage: read alarm slots: %w", err)
+	}
+	defer rows.Close()
+	by := map[string][]AlarmSlot{}
+	for rows.Next() {
+		var id string
+		var s AlarmSlot
+		if err := rows.Scan(&id, &s.Slot, &s.ComponentID, &s.ComponentName); err != nil {
+			return fmt.Errorf("storage: scan alarm slot: %w", err)
+		}
+		by[id] = append(by[id], s)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for i := range alarms {
+		if alarms[i].OwnerKind == "system" {
+			alarms[i].Slots = by[alarms[i].ID]
+			if alarms[i].Slots == nil {
+				alarms[i].Slots = []AlarmSlot{}
+			}
+		}
+	}
+	return nil
+}
+
+// openSystemAlarms is a system's open alarms, newest first, their slots named
+// within compRead: what the system's health report shows beside its slots.
+func (p *PG) openSystemAlarms(ctx context.Context, q txQuerier, systemID string, compRead scope.Set) ([]Alarm, error) {
+	rows, err := q.Query(ctx, `select `+alarmCols+` from alarm a
+		where a.system_id = $1::uuid and a.cleared_at is null
+		order by a.raised_at desc, a.id desc`, systemID)
+	if err != nil {
+		return nil, fmt.Errorf("storage: open system alarms %s: %w", systemID, err)
+	}
+	out := []Alarm{}
+	for rows.Next() {
+		a, err := scanAlarm(rows)
+		if err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("storage: scan system alarm: %w", err)
+		}
+		out = append(out, *a)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, p.attachAlarmSlots(ctx, q, out, compRead)
+}

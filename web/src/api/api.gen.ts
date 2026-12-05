@@ -632,6 +632,17 @@ export type AguiResumeInput = {
   [key: string]: unknown;
  };
 
+/**
+ * What the alarm is on: a component, or a system for a standard rule's judgment over its slots together (#3200)
+ */
+export type AlarmBodyOwnerKind = typeof AlarmBodyOwnerKind[keyof typeof AlarmBodyOwnerKind];
+
+
+export const AlarmBodyOwnerKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
 export type AlarmRootBody = {
   /** When the root alarm cleared; absent while it is open */
   cleared_at?: string;
@@ -645,6 +656,15 @@ export type AlarmRootBody = {
   message: string;
   /** When the root alarm was raised: the outage's start */
   raised_at?: string;
+};
+
+export type AlarmSlotBody = {
+  /** The member in it the rule judged, by name; absent when the caller may not read it */
+  component?: string;
+  /** That member's uuid */
+  component_id?: string;
+  /** The slot, by name */
+  slot: string;
 };
 
 /**
@@ -662,9 +682,9 @@ export type AlarmBody = {
   active: boolean;
   /** Null while the alarm is active */
   cleared_at?: string;
-  /** The component the alarm is on, by name */
+  /** The component the alarm is on, by name; empty for a system's alarm */
   component: string;
-  /** The component's uuid, the stable form of component */
+  /** The component's uuid, the stable form of component; empty for a system's alarm */
   component_id: string;
   /** Whether an upstream's outage explains this alarm (a component it depends on, by power, host, path or signal, directly or further up, is in outage): it is a consequence of root_alarm, grouped under it, and its notifications are written suppressed as a consequence of an upstream outage while it is one (its clear too, unless its raise was told). False for a root */
   consequential?: boolean;
@@ -682,6 +702,8 @@ export type AlarmBody = {
   /** That location's dotted ancestor path, root first (for example boi.17c) */
   location_path?: string;
   message: string;
+  /** What the alarm is on: a component, or a system for a standard rule's judgment over its slots together (#3200) */
+  owner_kind: AlarmBodyOwnerKind;
   /** When this alarm stopped being a consequence and became a root of its own: its root cleared and it was still failing once its rule's fire sustain had run since. root_alarm still names the outage that once explained it. Absent otherwise */
   promoted_at?: string;
   raised_at: string;
@@ -693,10 +715,19 @@ export type AlarmBody = {
   root_alarm?: AlarmRootBody;
   /** The severity level the alarm was raised at, by name (see /severity-levels) */
   severity: string;
+  /**
+     * The slots a system's alarm is about, each with the member it judged; a member outside the caller's component:read is left unnamed, its slot still named. Absent for a component's alarm
+     * @nullable
+     */
+  slots?: AlarmSlotBody[] | null;
   /** Who snoozed the alarm, by name; empty while it is not snoozed, or once that user has been purged (the audit log keeps the name) */
   snoozed_by?: string;
   /** Until when the alarm (by component and dedup_key) is snoozed: its notifications are written suppressed until then. Null while it is not snoozed. Independent of acknowledged and cleared_at */
   snoozed_until?: string;
+  /** The system a system's alarm is on, by name; absent for a component's alarm */
+  system?: string;
+  /** That system's uuid */
+  system_id?: string;
   /**
      * Those systems' uuids, in the same order as systems; only on the fleet queue
      * @nullable
@@ -4960,6 +4991,11 @@ export type HealthTransitionBody = {
 export type FleetHealthOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /**
+     * A system's own open alarms (#3200): a standard rule's judgments over its slots together, each naming its slots and, within the caller's component:read, the members it judged. They move the health beside the slots, by their level's health effect. Absent for a location and a component
+     * @nullable
+     */
+  alarms?: AlarmBody[] | null;
   /** The health in force when the range opened: the last recorded edge before its start, whether the caller bounded the start (an explicit since, or the one derived from until) or the default window opened it. Absent when nothing was recorded before it. A timeline draws the stretch before the first transition from it, and uptime counts that stretch as it */
   carried_in?: string;
   /** Why the health is what it is: impacted when every alarm pulling the owner down is a consequence of an upstream outage (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102) */
@@ -5671,9 +5707,9 @@ export type NotificationBody = {
   attempts: number;
   /** How it travels: a webhook post, a person's console inbox (delivered by its own commit), or email */
   channel: NotificationBodyChannel;
-  /** The alarm's component, by name */
+  /** The alarm's component, by name; empty for a system's alarm */
   component: string;
-  /** The component's uuid */
+  /** The component's uuid; empty for a system's alarm */
   component_id: string;
   /** When it was queued: the transition's own moment */
   created_at: string;
@@ -5700,6 +5736,10 @@ export type NotificationBody = {
   status: NotificationBodyStatus;
   /** The rendered subject */
   subject: string;
+  /** The system a system's alarm is on, by name (a standard rule's judgment over its slots); absent for a component's alarm */
+  system?: string;
+  /** That system's uuid */
+  system_id?: string;
   /** The target it goes to, by name: a webhook, or the group or person target it reached its recipient through */
   target: string;
   /** The rendered text */
@@ -11621,7 +11661,7 @@ export const getListAlarmsUrl = (params?: ListAlarmsParams,) => {
 }
 
 /**
- * What is wrong now across every component the caller may read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to, each only where the caller may read it. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read; the caller's component scope bounds the list, so an out-of-scope alarm is never named.
+ * What is wrong now across every component the caller may read, and every system's own alarm (a standard rule's, naming its slots) in the caller's system:read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to, each only where the caller may read it. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read; the caller's component scope bounds the list, so an out-of-scope alarm is never named.
  * @summary List the fleet's alarms
  */
 export const listAlarms = async (params?: ListAlarmsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listAlarmsResponse> => {
@@ -20876,7 +20916,7 @@ export const getCreateNotificationTypeUrl = () => {
 }
 
 /**
- * Registers an operator notification type (official=false). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422, and is never stored. A taken name is a 409. Audited. Gated by notification_type:create.
+ * Registers an operator notification type (official=false). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link, System, SystemLabel, Slots; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422, and is never stored. A taken name is a 409. Audited. Gated by notification_type:create.
  * @summary Create a notification type
  */
 export const createNotificationType = async (createNotificationTypeInputBody: NonReadonly<CreateNotificationTypeInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createNotificationTypeResponse> => {
@@ -21060,7 +21100,7 @@ export const getUpdateNotificationTypeUrl = (namespace: string,
 }
 
 /**
- * Patches an operator type's label, description, subject or text (an absent field is unchanged). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422. An official type is read-only (409). The name moves only through :rename. Audited. Gated by notification_type:update.
+ * Patches an operator type's label, description, subject or text (an absent field is unchanged). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link, System, SystemLabel, Slots; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422. An official type is read-only (409). The name moves only through :rename. Audited. Gated by notification_type:update.
  * @summary Update a notification type
  */
 export const updateNotificationType = async (namespace: string,
@@ -21160,7 +21200,7 @@ export const getListNotificationUrl = (params?: ListNotificationParams,) => {
 }
 
 /**
- * The messages sent, on their way, or failed about alarms, newest first, filtered by alarm, target or status. Only notifications about components in the caller's component read scope are listed. A row addressed to a person names them only to that person and to holders of user:read:admin. Gated by notification:read.
+ * The messages sent, on their way, or failed about alarms, newest first, filtered by alarm, target or status. Only notifications about components in the caller's component read scope, and about systems in their system read scope (a system's alarm, raised by a standard rule), are listed. A row addressed to a person names them only to that person and to holders of user:read:admin. Gated by notification:read.
  * @summary List notifications
  */
 export const listNotification = async (params?: ListNotificationParams, options?: Parameters<typeof ogFetch>[1]): Promise<listNotificationResponse> => {
@@ -25030,7 +25070,7 @@ export const getListSystemAlarmsUrl = (name: string,
 }
 
 /**
- * Every member's alarms in one read, newest first, each naming its component: the active ones whatever their age, and those cleared in the last 30 days, capped at 500. With since (and optionally until) it is instead every alarm raised during that range, active or cleared, the same cap applying. It is what a system's Timeline reads to lay its alarms on the axis, one request however many members the system has. It names only the alarms on members the caller's component:read admits. since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * Every member's alarms and the system's own (a standard rule's, naming its slots) in one read, newest first, each naming its component or its system: the active ones whatever their age, and those cleared in the last 30 days, capped at 500. With since (and optionally until) it is instead every alarm raised during that range, active or cleared, the same cap applying. It is what a system's Timeline reads to lay its alarms on the axis, one request however many members the system has. It names only the alarms on members the caller's component:read admits. since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary List a system's members' alarms
  */
 export const listSystemAlarms = async (name: string,

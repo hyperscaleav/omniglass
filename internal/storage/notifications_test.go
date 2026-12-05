@@ -61,7 +61,7 @@ func newNotifyFixture(t *testing.T) *notifyFixture {
 
 func (f *notifyFixture) list(t *testing.T, filter storage.NotificationFilter) []storage.Notification {
 	t.Helper()
-	ns, err := f.gw.ListNotifications(f.ctx, filter, f.all, storage.RecipientView{All: true})
+	ns, err := f.gw.ListNotifications(f.ctx, filter, f.all, scope.Set{}, storage.RecipientView{All: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,15 +214,15 @@ func TestTheDrainRetriesWithBackoffToAFinalFailureAndARetryRequeues(t *testing.T
 
 	// :retry re-queues one, and a later success reads sent.
 	n := f.list(t, storage.NotificationFilter{AlarmID: a.ID})[0]
-	if _, err := f.gw.RetryNotification(f.ctx, "", n.ID, f.all, f.all, storage.RecipientView{All: true}); err != nil {
+	if _, err := f.gw.RetryNotification(f.ctx, "", n.ID, f.all, scope.Set{}, f.all, storage.RecipientView{All: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.RetryNotification(f.ctx, "", n.ID, f.all, f.all, storage.RecipientView{All: true}); err != storage.ErrNotificationNotRetryable {
+	if _, err := f.gw.RetryNotification(f.ctx, "", n.ID, f.all, scope.Set{}, f.all, storage.RecipientView{All: true}); err != storage.ErrNotificationNotRetryable {
 		t.Fatalf("retrying a queued notification = %v, want not retryable", err)
 	}
 	up := &sender{sent: map[string]int{}, answer: func(int) storage.SendResult { return storage.SendResult{OK: true, Status: 200} }}
 	drainAll(t, f, up)
-	got, err := f.gw.GetNotification(f.ctx, n.ID, f.all, storage.RecipientView{All: true})
+	got, err := f.gw.GetNotification(f.ctx, n.ID, f.all, scope.Set{}, storage.RecipientView{All: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,7 +312,7 @@ func TestNotificationReadsAreScopedByTheAlarmsComponent(t *testing.T) {
 		t.Fatal(err)
 	}
 	only1 := scope.Set{IDs: []string{a1.ComponentID}}
-	ns, err := f.gw.ListNotifications(f.ctx, storage.NotificationFilter{}, only1, storage.RecipientView{All: true})
+	ns, err := f.gw.ListNotifications(f.ctx, storage.NotificationFilter{}, only1, scope.Set{}, storage.RecipientView{All: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,13 +326,13 @@ func TestNotificationReadsAreScopedByTheAlarmsComponent(t *testing.T) {
 			other = n.ID
 		}
 	}
-	if _, err := f.gw.GetNotification(f.ctx, other, only1, storage.RecipientView{All: true}); err != storage.ErrNotificationNotFound {
+	if _, err := f.gw.GetNotification(f.ctx, other, only1, scope.Set{}, storage.RecipientView{All: true}); err != storage.ErrNotificationNotFound {
 		t.Fatalf("a notification outside the scope = %v, want not found", err)
 	}
-	if _, err := f.gw.RetryNotification(f.ctx, "", ns[0].ID, only1, scope.Set{}, storage.RecipientView{All: true}); err != storage.ErrNotificationForbidden {
+	if _, err := f.gw.RetryNotification(f.ctx, "", ns[0].ID, only1, scope.Set{}, scope.Set{}, storage.RecipientView{All: true}); err != storage.ErrNotificationForbidden {
 		t.Fatalf("a retry outside the action scope = %v, want forbidden", err)
 	}
-	if _, err := f.gw.ListNotifications(f.ctx, storage.NotificationFilter{}, scope.Set{}, storage.RecipientView{All: true}); err != nil {
+	if _, err := f.gw.ListNotifications(f.ctx, storage.NotificationFilter{}, scope.Set{}, scope.Set{}, storage.RecipientView{All: true}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -389,7 +389,7 @@ func TestARenderTheDatabaseWouldRefuseFailsTheRowNotTheTransition(t *testing.T) 
 	if len(ns) != 2 || ns[0].Status != storage.NotificationFailed || ns[0].Attempts != 0 || !strings.Contains(ns[0].LastError, "NUL") {
 		t.Fatalf("notifications = %+v, want failed with the reason", ns)
 	}
-	if _, err := f.gw.RetryNotification(f.ctx, "", ns[0].ID, f.all, f.all, storage.RecipientView{All: true}); err != storage.ErrNotificationNotRetryable {
+	if _, err := f.gw.RetryNotification(f.ctx, "", ns[0].ID, f.all, scope.Set{}, f.all, storage.RecipientView{All: true}); err != storage.ErrNotificationNotRetryable {
 		t.Fatalf("retrying a row never attempted = %v, want not retryable", err)
 	}
 }

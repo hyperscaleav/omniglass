@@ -280,6 +280,7 @@ telemetry: {
     raised_by_rule_id: uuid {constraint: foreign_key}
     root_alarm_id: uuid {constraint: foreign_key}
     severity: text {constraint: foreign_key}
+    system_id: uuid {constraint: foreign_key}
   }
   alarm_snooze: {
     shape: sql_table
@@ -431,6 +432,7 @@ telemetry: {
     notification_type_id: uuid {constraint: foreign_key}
     recipient_user_id: uuid {constraint: foreign_key}
     rule_id: uuid {constraint: foreign_key}
+    system_id: uuid {constraint: foreign_key}
     target_id: uuid {constraint: foreign_key}
   }
   notification_target: {
@@ -664,6 +666,15 @@ audit: {
   }
 }
 
+unclustered: {
+  alarm_slot: {
+    shape: sql_table
+    alarm_id: uuid {constraint: primary_key}
+    slot_name: text {constraint: primary_key}
+    component_id: uuid {constraint: foreign_key}
+  }
+}
+
 audit.audit_log.actor_user_id -> identity.users.id
 audit.audit_log.real_actor_user_id -> identity.users.id
 catalog.component_type.parent_id -> catalog.component_type.id
@@ -790,6 +801,7 @@ telemetry.alarm.component_id -> fleet.component.id
 telemetry.alarm.raised_by_rule_id -> telemetry.event_rule.id
 telemetry.alarm.root_alarm_id -> telemetry.alarm.id
 telemetry.alarm.severity -> telemetry.severity_level.name
+telemetry.alarm.system_id -> fleet.system.id
 telemetry.alarm_snooze.component_id -> fleet.component.id
 telemetry.alarm_snooze.snoozed_by -> identity.users.id
 telemetry.calc_pending.component_id -> fleet.component.id
@@ -846,6 +858,7 @@ telemetry.notification.component_id -> fleet.component.id
 telemetry.notification.notification_type_id -> telemetry.notification_type.id
 telemetry.notification.recipient_user_id -> identity.users.id
 telemetry.notification.rule_id -> telemetry.action_rule.id
+telemetry.notification.system_id -> fleet.system.id
 telemetry.notification.target_id -> telemetry.notification_target.id
 telemetry.notification_target.role_id -> identity.role.id
 telemetry.notification_target.secret_id -> config.secret.id
@@ -858,6 +871,8 @@ telemetry.property.location_id -> fleet.location.id
 telemetry.property.outpost_id -> collection.outpost.user_id
 telemetry.property.property_type_id -> telemetry.property_type.id
 telemetry.property.system_id -> fleet.system.id
+unclustered.alarm_slot.alarm_id -> telemetry.alarm.id
+unclustered.alarm_slot.component_id -> fleet.component.id
 ```
 
 <!-- erd:end -->

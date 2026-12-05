@@ -1398,14 +1398,14 @@ type Gateway interface {
 	// The notification delivery rows (#618): every read scoped by the
 	// alarm's component; the drain takes one due row per call.
 	// A person-addressed row's recipient is withheld as view says (#1341).
-	ListNotifications(ctx context.Context, f NotificationFilter, read scope.Set, view RecipientView) ([]Notification, error)
-	GetNotification(ctx context.Context, id string, read scope.Set, view RecipientView) (*Notification, error)
-	RetryNotification(ctx context.Context, actorID, id string, read, action scope.Set, view RecipientView) (*Notification, error)
+	ListNotifications(ctx context.Context, f NotificationFilter, read, sysRead scope.Set, view RecipientView) ([]Notification, error)
+	GetNotification(ctx context.Context, id string, read, sysRead scope.Set, view RecipientView) (*Notification, error)
+	RetryNotification(ctx context.Context, actorID, id string, read, sysRead, action scope.Set, view RecipientView) (*Notification, error)
 	// The inbox (#1341): the caller's own inbox rows, scoped by their
 	// component read scope at read; another's entry is not found.
-	ListInbox(ctx context.Context, userID string, f InboxFilter, read scope.Set) (*Inbox, error)
-	MarkInboxRead(ctx context.Context, actorID, userID, id string, read scope.Set) (*Notification, error)
-	MarkInboxAllRead(ctx context.Context, actorID, userID string, read scope.Set) (int, error)
+	ListInbox(ctx context.Context, userID string, f InboxFilter, read, sysRead scope.Set) (*Inbox, error)
+	MarkInboxRead(ctx context.Context, actorID, userID, id string, read, sysRead scope.Set) (*Notification, error)
+	MarkInboxAllRead(ctx context.Context, actorID, userID string, read, sysRead scope.Set) (int, error)
 	DeliverNext(ctx context.Context, send SendFunc) (bool, error)
 	NotificationBacklog(ctx context.Context) (int, error)
 

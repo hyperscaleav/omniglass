@@ -43,11 +43,23 @@
   },
   {
    "name": "Rule",
-   "summary": "The event rule that raised it, by name; empty for an alarm an operator raised."
+   "summary": "The rule that raised it, by name: an event rule on a component's alarm, a standard rule on a system's; empty for an alarm an operator raised."
   },
   {
    "name": "Link",
-   "summary": "The component's page in the console, built on the notification.console_url setting; empty while that is unset."
+   "summary": "The alarm's page in the console (its component's, or its system's for a system's alarm), built on the notification.console_url setting; empty while that is unset."
+  },
+  {
+   "name": "System",
+   "summary": "The system a system's alarm is on, by name (a standard rule's judgment over its slots); empty on a component's alarm."
+  },
+  {
+   "name": "SystemLabel",
+   "summary": "How that system reads: its label, else its name; empty on a component's alarm."
+  },
+  {
+   "name": "Slots",
+   "summary": "The slots a system's alarm names, comma-separated (for example control-system, projection); empty on a component's alarm."
   }
  ],
  "subject_max": 200,

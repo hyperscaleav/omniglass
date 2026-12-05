@@ -98,7 +98,7 @@ func (f *corrFixture) alarm(t *testing.T, comp, id string) storage.Alarm {
 
 func (f *corrFixture) rows(t *testing.T, alarmID string) []storage.Notification {
 	t.Helper()
-	ns, err := f.gw.ListNotifications(f.ctx, storage.NotificationFilter{AlarmID: alarmID}, f.all, storage.RecipientView{All: true})
+	ns, err := f.gw.ListNotifications(f.ctx, storage.NotificationFilter{AlarmID: alarmID}, f.all, scope.Set{}, storage.RecipientView{All: true})
 	if err != nil {
 		t.Fatal(err)
 	}

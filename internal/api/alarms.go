@@ -36,9 +36,13 @@ import (
 // caller is owed, which is the distinction #728 could not make and filed.
 
 type alarmBody struct {
-	ID          string `json:"id"`
-	Component   string `json:"component" doc:"The component the alarm is on, by name"`
-	ComponentID string `json:"component_id" doc:"The component's uuid, the stable form of component"`
+	ID          string          `json:"id"`
+	OwnerKind   string          `json:"owner_kind" enum:"component,system" doc:"What the alarm is on: a component, or a system for a standard rule's judgment over its slots together (#3200)"`
+	Component   string          `json:"component" doc:"The component the alarm is on, by name; empty for a system's alarm"`
+	ComponentID string          `json:"component_id" doc:"The component's uuid, the stable form of component; empty for a system's alarm"`
+	System      string          `json:"system,omitempty" doc:"The system a system's alarm is on, by name; absent for a component's alarm"`
+	SystemID    string          `json:"system_id,omitempty" doc:"That system's uuid"`
+	Slots       []alarmSlotBody `json:"slots,omitempty" doc:"The slots a system's alarm is about, each with the member it judged; a member outside the caller's component:read is left unnamed, its slot still named. Absent for a component's alarm"`
 	// The rule that raised the alarm (#919), absent on a hand-raised one.
 	RaisedByRule   string     `json:"raised_by_rule,omitempty" doc:"The event rule that raised the alarm, by name; absent when an operator raised it"`
 	RaisedByRuleID string     `json:"raised_by_rule_id,omitempty" doc:"The raising rule's uuid"`
@@ -73,6 +77,24 @@ type alarmBody struct {
 	RootAlarm     *alarmRootBody `json:"root_alarm,omitempty" doc:"The root alarm this one is (or, once promoted, was) a consequence of: the nearest upstream in outage, a chain of outages naming one root. Absent for a root, and when the root's component is outside the caller's component:read (consequential still says it is one)"`
 }
 
+// alarmSlotBody is one slot a system alarm names (#3204).
+type alarmSlotBody struct {
+	Slot        string `json:"slot" doc:"The slot, by name"`
+	Component   string `json:"component,omitempty" doc:"The member in it the rule judged, by name; absent when the caller may not read it"`
+	ComponentID string `json:"component_id,omitempty" doc:"That member's uuid"`
+}
+
+func toAlarmSlotBodies(slots []storage.AlarmSlot) []alarmSlotBody {
+	if slots == nil {
+		return nil
+	}
+	out := make([]alarmSlotBody, len(slots))
+	for i, x := range slots {
+		out[i] = alarmSlotBody{Slot: x.Slot, Component: x.ComponentName, ComponentID: x.ComponentID}
+	}
+	return out
+}
+
 // alarmRootBody names an alarm's root (#3100): the alarm on the upstream whose
 // outage explains it.
 type alarmRootBody struct {
@@ -87,8 +109,12 @@ type alarmRootBody struct {
 func toAlarmBody(a *storage.Alarm) alarmBody {
 	return alarmBody{
 		ID:                   a.ID,
+		OwnerKind:            ownerKindOr(a.OwnerKind),
 		Component:            a.ComponentName,
 		ComponentID:          a.ComponentID,
+		System:               a.SystemName,
+		SystemID:             a.SystemID,
+		Slots:                toAlarmSlotBodies(a.Slots),
 		RaisedByRule:         derefStr(a.RaisedByRule),
 		RaisedByRuleID:       derefStr(a.RaisedByRuleID),
 		Severity:             a.Severity,
@@ -113,6 +139,14 @@ func toAlarmBody(a *storage.Alarm) alarmBody {
 		PromotedAt:           a.PromotedAt,
 		RootAlarm:            rootBodyOf(a),
 	}
+}
+
+// ownerKindOr is an alarm's owner kind, a component's when unset.
+func ownerKindOr(k string) string {
+	if k == "" {
+		return "component"
+	}
+	return k
 }
 
 func rootBodyOf(a *storage.Alarm) *alarmRootBody {
@@ -315,7 +349,7 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/alarms",
 		Summary:     "List the fleet's alarms",
-		Description: "What is wrong now across every component the caller may read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to, each only where the caller may read it. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read; the caller's component scope bounds the list, so an out-of-scope alarm is never named.",
+		Description: "What is wrong now across every component the caller may read, and every system's own alarm (a standard rule's, naming its slots) in the caller's system:read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to, each only where the caller may read it. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read; the caller's component scope bounds the list, so an out-of-scope alarm is never named.",
 	}, "component", "read"), func(ctx context.Context, in *listFleetAlarmsInput) (*listFleetAlarmsOutput, error) {
 		limit := in.Limit
 		if limit <= 0 {
@@ -366,7 +400,7 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/systems/{name}/alarms",
 		Summary:     "List a system's members' alarms",
-		Description: "Every member's alarms in one read, newest first, each naming its component: the active ones whatever their age, and those cleared in the last 30 days, capped at 500. With since (and optionally until) it is instead every alarm raised during that range, active or cleared, the same cap applying. It is what a system's Timeline reads to lay its alarms on the axis, one request however many members the system has. It names only the alarms on members the caller's component:read admits. since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+		Description: "Every member's alarms and the system's own (a standard rule's, naming its slots) in one read, newest first, each naming its component or its system: the active ones whatever their age, and those cleared in the last 30 days, capped at 500. With since (and optionally until) it is instead every alarm raised during that range, active or cleared, the same cap applying. It is what a system's Timeline reads to lay its alarms on the axis, one request however many members the system has. It names only the alarms on members the caller's component:read admits. since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
 	}, "system", "read"), func(ctx context.Context, in *systemAlarmsInput) (*systemAlarmsOutput, error) {
 		if err := alarmRangeErr(in.Since, in.Until); err != nil {
 			return nil, err
