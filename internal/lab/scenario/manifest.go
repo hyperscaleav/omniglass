@@ -29,13 +29,19 @@ import (
 // the line it was written on, so a refusal names the line to fix.
 type Manifest struct {
 	// File is the manifest's file name, the prefix of every refusal.
-	File        string      `yaml:"-"`
-	Name        string      `yaml:"name"`
-	Label       string      `yaml:"label"`
-	Description string      `yaml:"description"`
-	Sites       SiteBounds  `yaml:"sites"`
-	Standards   []Standard  `yaml:"standards"`
-	Archetypes  []Archetype `yaml:"archetypes"`
+	File        string `yaml:"-"`
+	Name        string `yaml:"name"`
+	Label       string `yaml:"label"`
+	Description string `yaml:"description"`
+	// TimeZone is the scenario's home IANA zone (#3219): every calendar time
+	// the manifest declares (the calendar's hours, a timetable's periods and
+	// term dates, a problem's at) is read on that zone's clock, daylight saving
+	// included, so a lab shows its day when its place is awake. Empty is UTC,
+	// the clock a lab ran on before. An archetype may override it.
+	TimeZone   Ref         `yaml:"time_zone"`
+	Sites      SiteBounds  `yaml:"sites"`
+	Standards  []Standard  `yaml:"standards"`
+	Archetypes []Archetype `yaml:"archetypes"`
 	// Pushers are the outside actors each site has (#1743), declared like
 	// its devices: an emulator profile with a push face (a token pusher) or
 	// a webhook face (a signed-webhook sender, #1747), how many a site, and
@@ -56,6 +62,20 @@ type Manifest struct {
 	// Lifecycle is the fleet's refresh wave (#3052): where every room sits
 	// in its equipment's life; nil when the scenario declares none.
 	Lifecycle *Lifecycle `yaml:"lifecycle"`
+}
+
+// ZoneOf is the IANA zone a site of the archetype keeps: the archetype's own
+// when it declares one, else the scenario's, else "" (UTC) (#3219).
+func (m *Manifest) ZoneOf(archetype string) string {
+	if m == nil {
+		return ""
+	}
+	for _, a := range m.Archetypes {
+		if a.Name.Name == archetype && a.TimeZone.Name != "" {
+			return a.TimeZone.Name
+		}
+	}
+	return m.TimeZone.Name
 }
 
 // Pusher is one outside actor a scenario places at every site, PerSite of
@@ -196,7 +216,11 @@ type Archetype struct {
 	// more than one, so the ratios' standards keep their rooms and their
 	// order. A site too small to spare one places none of it.
 	OneEach []Ref `yaml:"one_each"`
-	Line    int   `yaml:"-"`
+	// TimeZone is the IANA zone this kind of site keeps (#3219), overriding the
+	// scenario's: a satellite campus in another time zone. Empty takes the
+	// scenario's.
+	TimeZone Ref `yaml:"time_zone"`
+	Line     int `yaml:"-"`
 }
 
 // Building is one building of a site and how many floors it has.
@@ -261,7 +285,7 @@ func (s *Standard) UnmarshalYAML(n *yaml.Node) error {
 // UnmarshalYAML decodes an archetype and keeps its line.
 func (a *Archetype) UnmarshalYAML(n *yaml.Node) error {
 	type plain Archetype
-	if err := decodeKnown(n, (*plain)(a), "name", "label", "headquarters", "weight", "typical_systems", "buildings", "systems", "room_names", "one_each"); err != nil {
+	if err := decodeKnown(n, (*plain)(a), "name", "label", "headquarters", "weight", "typical_systems", "buildings", "systems", "room_names", "one_each", "time_zone"); err != nil {
 		return err
 	}
 	a.Line = n.Line
@@ -322,7 +346,7 @@ func Parse(file string, data []byte) (*Manifest, error) {
 	}
 	m := &Manifest{}
 	type plain Manifest
-	if err := decodeKnown(root.Content[0], (*plain)(m), "name", "label", "description", "sites", "standards", "archetypes", "pushers", "services", "health_history", "calendar", "lifecycle"); err != nil {
+	if err := decodeKnown(root.Content[0], (*plain)(m), "name", "label", "description", "time_zone", "sites", "standards", "archetypes", "pushers", "services", "health_history", "calendar", "lifecycle"); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
 	m.File = file

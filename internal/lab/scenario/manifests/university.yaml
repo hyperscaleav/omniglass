@@ -15,6 +15,10 @@
 # what they are.
 name: university
 label: University
+# Every calendar time below (the class grid, the term dates, the hours) is read
+# on this clock, daylight saving included (#3219); an archetype may keep
+# another with its own time_zone.
+time_zone: America/Denver
 description: >-
   A university: a main campus of college buildings and shared facilities,
   satellite campuses and research and extension stations, with classrooms,

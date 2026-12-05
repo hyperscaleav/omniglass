@@ -147,6 +147,8 @@ and a research station 1, and each grows with `--systems`; more satellites and s
 size passes the main campus's typical 300 systems, up to nine sites. It runs the same booking pusher and the same
 scheduling, meeting and recording services as `corporate`.
 
+The university keeps its place's clock: the manifest's `time_zone` is `America/Denver`, so the class grid below, the term dates and the hours are read in Denver, daylight saving included (an 08:00 period books at 15:00 UTC in winter and 14:00 UTC in summer), and a visitor in a US afternoon finds classes in session. A site kind may set its own `time_zone` for a campus elsewhere ([the manifest format](/developer/contributing/lab/manifest/#the-manifest-format)). `corporate` stays on UTC for the perf gate's pinned clock.
+
 The teaching spaces book by a **class timetable**, not by slot: 50-minute periods Monday, Wednesday and
 Friday on the hour from 08:00, 75-minute periods Tuesday and Thursday every hour and a half, a fall and
 a spring term from the first to the last day of classes, and a recess in each. A period on a day of

@@ -159,7 +159,7 @@ func siteWorld(m *Manifest, cat Catalog, plan *Plan, sp SitePlan) (*world.World,
 		rooms = append(rooms, r)
 		cover[sys.Name] = world.Cover{System: sys.Name, Site: site, Building: sys.Building, Room: sys.Room, Label: sys.Label}
 	}
-	w.Sites = []world.Site{{Name: site, Archetype: sp.Archetype, Rooms: rooms}}
+	w.Sites = []world.Site{{Name: site, Archetype: sp.Archetype, TimeZone: m.ZoneOf(sp.Archetype), Rooms: rooms}}
 	// A service covers rooms beyond its own site (#2765): the other sites'
 	// rooms come in as rooms with no devices, so the world places their systems
 	// and the calendar holds their meetings.
@@ -190,7 +190,7 @@ func siteWorld(m *Manifest, cat Catalog, plan *Plan, sp SitePlan) (*world.World,
 				rs = append(rs, r)
 				cover[sys.Name] = world.Cover{System: sys.Name, Site: other.Name, Building: sys.Building, Room: sys.Room, Label: sys.Label}
 			}
-			w.Sites = append(w.Sites, world.Site{Name: other.Name, Archetype: other.Archetype, Rooms: rs})
+			w.Sites = append(w.Sites, world.Site{Name: other.Name, Archetype: other.Archetype, TimeZone: m.ZoneOf(other.Archetype), Rooms: rs})
 		}
 		break
 	}
