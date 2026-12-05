@@ -334,3 +334,30 @@ func TestARoutingAlarmExplainsTheNoPictureAlarm(t *testing.T) {
 		t.Fatalf("after the route is fixed, open = %+v, want the no-picture alarm alone, promoted", open)
 	}
 }
+
+// Deleting a rule whose alarm roots another's leaves no consequence rooted
+// under a cleared root: the delete marks the standard's systems, so the next
+// tick promotes the consequence and pages it (#3200 review, finding 4).
+func TestDeletingARootsRulePromotesItsConsequence(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	f.rule(t, "no-picture", noPictureFire, noPictureClear)
+	if _, err := f.gw.CreateStandardRule(f.ctx, "", "classroom-std", storage.StandardRuleSpec{Name: "routing", Label: sp("Routing mismatch"),
+		FireCriteria: sp(routingFire), ClearCriteria: sp(routingClear), Severity: sp("high"), Explains: []string{"no-picture"}}); err != nil {
+		t.Fatal(err)
+	}
+	f.report(t, f.projectorN, "power-state", "on", "video-input", "hdmi1", "signal-state", "absent")
+	f.report(t, "core-1", "selected-source#out1", "hdmi2")
+	f.sweep(t)
+	if open := f.open(t); len(open) != 2 {
+		t.Fatalf("open = %d, want the routing alarm and its consequence", len(open))
+	}
+	if err := f.gw.DeleteStandardRule(f.ctx, "", "classroom-std", "routing"); err != nil {
+		t.Fatal(err)
+	}
+	f.sweep(t)
+	open := f.open(t)
+	if len(open) != 1 || open[0].Consequential() {
+		t.Fatalf("after the root's rule is deleted, open = %+v, want the no-picture alarm alone, promoted", open)
+	}
+}

@@ -380,6 +380,11 @@ func (p *PG) DeleteStandardRule(ctx context.Context, actorID, stdRef, name strin
 	if err := writeAuditRes(ctx, tx, actorID, "delete", "standard_rule", before.ID, before, nil); err != nil {
 		return err
 	}
+	// Its cleared alarms may root others' consequences: the next judgment
+	// promotes them, as it does when a root clears on its own.
+	if err := p.markStandardSystemsDue(ctx, tx, stdID); err != nil {
+		return err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("storage: commit delete standard rule: %w", err)
 	}
