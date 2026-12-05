@@ -11,6 +11,7 @@ import HealthBadge from "./HealthBadge";
 import ImpactedBy from "./ImpactedBy";
 import { rootSuffix } from "../lib/consequence";
 import Eyebrow from "./Eyebrow";
+import AtAGlance from "./AtAGlance";
 import DetailGate from "./DetailGate";
 import LocationCard from "./LocationCard";
 import AlarmActions from "./AlarmActions";
@@ -51,6 +52,7 @@ import { PRODUCTS_KEY, listProducts } from "../lib/products";
 import { ENDPOINTS_KEY, listEndpoints } from "../lib/endpoints";
 import { PROPERTIES_KEY, listProperties } from "../lib/properties";
 import { LEAF_OUTPOST_POLL_MS, LEAF_POLL_MS, collectionState, dotHealth, identityRows, runningDriverIds, runningDrivers, leafAlarmSince, membershipRows, probeRows } from "../lib/component_leaf";
+import { componentGlance, componentGlanceKey, starredOf } from "../lib/glance";
 import { entityLabel } from "../lib/entities";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { systemSlots, systemSlotsKey, SYSTEM_SLOTS_PREFIX } from "../lib/system_slots";
@@ -156,6 +158,15 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   const endpointsQ = useQuery(() => ({ queryKey: ENDPOINTS_KEY, queryFn: listEndpoints, enabled: !!component() }));
   const drivers = createMemo(() => runningDrivers(endpointsQ.data ?? [], component()?.id ?? id()));
   const driverIds = createMemo(() => runningDriverIds(endpointsQ.data ?? [], component()?.id ?? id()));
+  // At a glance (#3069): the starred values the component holds, picked by
+  // the server from each value's provenance; polled with the values beside it.
+  const glanceQ = useQuery(() => ({
+    queryKey: componentGlanceKey(id()),
+    queryFn: () => componentGlance(id()),
+    enabled: !!component(),
+    refetchInterval: LEAF_POLL_MS,
+  }));
+  const starred = createMemo(() => starredOf(glanceQ.data), [], { equals: (a, b) => a.map((s) => s.key).join() === b.map((s) => s.key).join() });
 
   const memberships = useQuery(() => ({
     queryKey: componentSystemsKey(id()),
@@ -234,6 +245,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
       qc.invalidateQueries({ queryKey: effectiveMetricsKey(id()) }),
       qc.invalidateQueries({ queryKey: effectivePropertiesKey(id()) }),
       qc.invalidateQueries({ queryKey: componentAlarmsReadKey(id()) }),
+      qc.invalidateQueries({ queryKey: componentGlanceKey(id()) }),
     ]);
   };
   const identity = createMemo(() => identityRows(propsQ.data ?? []).filter((r) => !instanceKeys().has(r.name)));
@@ -373,7 +385,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
               <CursorProvider>
                 <div data-testid="timeline-tab" class="flex min-w-0 flex-col gap-5 p-4">
                   {/* Keyed on the id: another component is another timeline, its picks and its open detail left behind. */}
-                  <Show when={id()} keyed>{(oid) => <TimelineOverlay kind="components" host={props.host} id={oid} range={range()} openCommand={openCommand()} commands={commandTarget()} />}</Show>
+                  <Show when={id()} keyed>{(oid) => <TimelineOverlay kind="components" host={props.host} id={oid} range={range()} openCommand={openCommand()} commands={commandTarget()} starred={starred()} />}</Show>
                 </div>
               </CursorProvider>
             </Show>
@@ -435,6 +447,18 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                     </For>
                   </section>
                 </Show>
+                {/* At a glance (#3162, #3069): its starred values, below Why. */}
+                <AtAGlance
+                  id={id()}
+                  componentId={component()?.id ?? id()}
+                  host={props.host}
+                  glance={glanceQ.data}
+                  reporter={component() ? entityLabel(component()!) : "the component"}
+                  canRemove={canUpdate()}
+                  onRemove={removeRow}
+                  onTimeline={() => tabState.select("timeline")}
+                  range={range()}
+                />
                 <div class="grid grid-cols-1 gap-3 @3xl:grid-cols-2">
               <section data-testid="leaf-identity" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
                 <Eyebrow label="What it is" />

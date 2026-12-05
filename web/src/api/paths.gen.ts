@@ -3722,6 +3722,16 @@ export interface paths {
       error: og.renameVendorResponseError["data"];
     };
   };
+  "/views/components/{name}/glance": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getComponentGlanceViewResponseSuccess["data"];
+      error: og.getComponentGlanceViewResponseError["data"];
+    };
+  };
   "/views/fleet": {
     get: {
       path: never;
@@ -3750,6 +3760,16 @@ export interface paths {
       bodyRequired: false;
       data: og.getPlatformSimulationViewResponseSuccess["data"];
       error: og.getPlatformSimulationViewResponseError["data"];
+    };
+  };
+  "/views/systems/{name}/glance": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getSystemGlanceViewResponseSuccess["data"];
+      error: og.getSystemGlanceViewResponseError["data"];
     };
   };
   "/views:run": {

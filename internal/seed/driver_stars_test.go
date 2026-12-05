@@ -1,0 +1,39 @@
+package seed
+
+import (
+	"testing"
+
+	"gopkg.in/yaml.v3"
+)
+
+// TestShippedDriversStar: every shipped driver with a spec stars at least one
+// key, and its stars hold to the write's rules against the shipped catalog
+// (#3160), so a lab's pages open on headline values from first boot.
+func TestShippedDriversStar(t *testing.T) {
+	var doc driversDoc
+	if err := yaml.Unmarshal(driversYAML, &doc); err != nil {
+		t.Fatal(err)
+	}
+	cat := loadShippedCatalog(t)
+	specs := 0
+	for _, d := range doc.Drivers {
+		if len(d.Spec) == 0 {
+			continue
+		}
+		specs++
+		sp, err := ShippedDriverSpec(d.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(sp.Stars) == 0 {
+			t.Errorf("shipped driver %s stars no key; star the values an operator reads at a glance", d.ID)
+			continue
+		}
+		if err := sp.Validate(cat); err != nil {
+			t.Errorf("shipped driver %s: %v", d.ID, err)
+		}
+	}
+	if specs == 0 {
+		t.Fatal("no shipped driver carries a spec; the seed did not parse")
+	}
+}

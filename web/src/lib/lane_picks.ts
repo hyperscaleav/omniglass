@@ -1,15 +1,18 @@
 import { createSignal } from "solid-js";
 import { useSearchParams } from "@solidjs/router";
+import type { StarredKey } from "./glance";
 
 // What the Timeline's Properties and Metrics lanes show before and after the
 // operator picks (#3061). By default a lane shows the keys the driver stars;
 // the operator's picks then live in the page's address.
 
-// starredKeys is the keys the driver stars for the owner's lanes. Driver stars
-// do not exist yet (#3069), so this is the one place that fills in later: it
-// returns none today, and the lanes start empty.
-export function starredKeys(): { properties: string[]; metrics: string[] } {
-  return { properties: [], metrics: [] };
+// starredKeys splits the owner's starred keys (its glance view, #3069) into the two lanes,
+// each in star order.
+export function starredKeys(stars: readonly StarredKey[]): { properties: string[]; metrics: string[] } {
+  return {
+    properties: stars.filter((s) => s.lane === "property").map((s) => s.key),
+    metrics: stars.filter((s) => s.lane === "metric").map((s) => s.key),
+  };
 }
 
 // laneDefault is a lane's keys before any pick: the starred ones the owner has,

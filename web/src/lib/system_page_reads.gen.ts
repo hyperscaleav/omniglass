@@ -17,4 +17,5 @@ export const SYSTEM_PAGE_READS: readonly string[] = [
   "/systems/{system}/members",
   "/systems/{system}/slots",
   "/views/fleet",
+  "/views/systems/{system}/glance",
 ];

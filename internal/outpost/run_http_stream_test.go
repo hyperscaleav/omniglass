@@ -36,6 +36,9 @@ func (s *httpStack) streamDriver(shipped, name string) {
 		s.t.Fatal(err)
 	}
 	spec["polls"] = spec["polls"].([]any)[:1]
+	// The shipped stars name keys the dropped polls emit, and a spec may
+	// star only what it emits (#3159), so the trimmed copy stars nothing.
+	delete(spec, "stars")
 	s.authorDriver(name, spec)
 }
 

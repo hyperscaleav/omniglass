@@ -100,7 +100,7 @@ func registerCatalogRenames(api huma.API, a *authenticator, gw storage.Gateway) 
 			if err != nil {
 				return nil, err
 			}
-			return &driverOutput{Body: toDriverBody(d)}, nil
+			return driverOut(ctx, gw, d)
 		},
 		mapErr: mapDriverErr,
 	})

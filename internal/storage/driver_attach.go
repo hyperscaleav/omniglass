@@ -29,6 +29,9 @@ var (
 // pure walk.
 type catalogMaps struct {
 	lanes map[string]string
+	// namespaces is the namespace of the row each name resolves to, which a
+	// driver's stars read back (#3069).
+	namespaces map[string]string
 	// schemas is each event type's payload_schema, which an event emit's
 	// attributes are held to at write (#1145).
 	schemas  map[string][]byte
@@ -45,6 +48,10 @@ type catalogMaps struct {
 func (c catalogMaps) LaneOf(name string) (string, bool) {
 	lane, ok := c.lanes[name]
 	return lane, ok
+}
+func (c catalogMaps) ResolveKey(name string) (string, string, bool) {
+	lane, ok := c.lanes[name]
+	return lane, c.namespaces[name], ok
 }
 func (c catalogMaps) EventPayloadSchema(name string) []byte { return c.schemas[name] }
 func (c catalogMaps) CommandTypeExists(name string) bool    { return c.commands[name] }
@@ -67,6 +74,7 @@ func loadDriverCatalog(ctx context.Context, q querier) (catalogMaps, error) {
 func loadDriverCatalogIn(ctx context.Context, q querier, namespace string) (catalogMaps, error) {
 	cat := catalogMaps{
 		lanes:          map[string]string{},
+		namespaces:     map[string]string{},
 		schemas:        map[string][]byte{},
 		commands:       map[string]bool{},
 		commandTargets: map[string]bool{},
@@ -113,6 +121,7 @@ func loadDriverCatalogIn(ctx context.Context, q querier, namespace string) (cata
 			continue
 		}
 		cat.lanes[name] = h.Lane
+		cat.namespaces[name] = h.Namespace
 		if h.Lane == "event" {
 			if s, has := eventSchemas[h.Namespace+"/"+name]; has {
 				cat.schemas[name] = s

@@ -524,6 +524,7 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 		viewLog = slog.Default()
 	}
 	registerViewRoutes(api, a, gw, viewLog)
+	registerGlanceViewRoutes(api, a, gw, viewLog)
 	registerSearchRoutes(api, a, gw, viewLog)
 	watch := o.viewWatch
 	watch.shutdown = o.streams

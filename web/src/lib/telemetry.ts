@@ -239,6 +239,19 @@ function nounOf(g: InstanceGroup): { id: string; noun: string; label: (n: number
 
 const item = (x: TelemetryItem, variant: ItemVariant, folded?: string): TelemetryEntry => ({ kind: "item", id: `${variant}:${x.id}`, item: x, variant, folded });
 
+// glanceEntries is the At a glance section's list (#3162): a key row per
+// starred key the owner holds, in star order (the driver's, not the label's),
+// a key with instances carrying them as on Telemetry and its sub-rows only when
+// expanded. A probe is no driver's emit, so it is never starred.
+export function glanceEntries(items: TelemetryItem[], keys: readonly string[], expanded: ReadonlySet<string>): TelemetryEntry[] {
+  const rows = new Map(keyRows(items.filter((x) => !x.probe)).map((r) => [r.key, r]));
+  return keys.flatMap((k) => {
+    const r = rows.get(k);
+    if (!r) return [];
+    return [{ kind: "key", id: `key:${r.id}`, row: r } as TelemetryEntry, ...(r.instances.length && expanded.has(r.key) ? r.instances.map((x) => item(x, "sub")) : [])];
+  });
+}
+
 // listEntries lays the items out under one grouping. expanded holds the keys
 // whose instance sub-rows are open (group by key).
 export function listEntries(items: TelemetryItem[], group: GroupBy, expanded: ReadonlySet<string>, ownLabel: string): TelemetryEntry[] {

@@ -73,7 +73,8 @@ export type ValueDrawerProps = {
   onClose: () => void;
   // Focus the drawer on one instance, or (undefined) across them all.
   onFocus: (instance: string | undefined) => void;
-  onTimeline: () => void;
+  // Absent where the host has no Timeline to show.
+  onTimeline?: () => void;
 };
 
 export default function ValueDrawer(p: ValueDrawerProps): JSX.Element {
@@ -201,7 +202,9 @@ export default function ValueDrawer(p: ValueDrawerProps): JSX.Element {
             <Show when={p.canAlarm && p.componentId}>
               <Button size="xs" intent="quiet" onClick={() => navigate(alarmOnThisHref(row().key, p.componentId))}>Alarm on this</Button>
             </Show>
-            <Button size="xs" intent="quiet" onClick={p.onTimeline}>Show on Timeline</Button>
+            <Show when={p.onTimeline}>
+              {(go) => <Button size="xs" intent="quiet" onClick={go()}>Show on Timeline</Button>}
+            </Show>
             <Show when={many() && metric()}>
               <SegmentedControl
                 data-testid="drawer-each"
