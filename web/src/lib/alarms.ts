@@ -101,16 +101,24 @@ export function slotWords(slots: { slot: string; component?: string }[] | null |
 // ownerOf takes the older form (a component's uuid) or an AlarmOwner.
 const ownerOf = (o: string | AlarmOwner): AlarmOwner => (typeof o === "string" ? { kind: "component", id: o } : o);
 
-// One call shape for every owner's verb: the system's snooze and unsnooze
-// routes are newer than the generated paths, so the verbs go through the
-// path-keyed client untyped, by route template, on either owner.
-type LoosePost = (route: string, init: { params: { path: Record<string, string> }; body?: unknown }) => Promise<{ data?: unknown; error?: unknown }>;
-const loosePost = api.POST as unknown as LoosePost;
-
-async function alarmVerb(o: string | AlarmOwner, id: string, verb: "acknowledge" | "snooze" | "unsnooze", body?: unknown): Promise<Alarm> {
+// alarmVerb posts a verb on an alarm on its owner's route, the component's or
+// the system's (#3211), so a system alarm never calls /components//.
+async function alarmVerb(o: string | AlarmOwner, id: string, verb: "acknowledge" | "snooze" | "unsnooze", body?: { duration: string }): Promise<Alarm> {
   const owner = ownerOf(o);
-  const base = owner.kind === "system" ? "/systems/{name}/alarms/{id}" : "/components/{name}/alarms/{id}";
-  const { data, error } = await loosePost(`${base}:${verb}`, { params: { path: { name: owner.id, id } }, ...(body === undefined ? {} : { body }) });
+  const params = { path: { name: owner.id, id } };
+  const sys = owner.kind === "system";
+  const { data, error } =
+    verb === "snooze"
+      ? sys
+        ? await api.POST("/systems/{name}/alarms/{id}:snooze", { params, body: body! })
+        : await api.POST("/components/{name}/alarms/{id}:snooze", { params, body: body! })
+      : verb === "unsnooze"
+        ? sys
+          ? await api.POST("/systems/{name}/alarms/{id}:unsnooze", { params })
+          : await api.POST("/components/{name}/alarms/{id}:unsnooze", { params })
+        : sys
+          ? await api.POST("/systems/{name}/alarms/{id}:acknowledge", { params })
+          : await api.POST("/components/{name}/alarms/{id}:acknowledge", { params });
   if (error) throw error;
   return data as Alarm;
 }

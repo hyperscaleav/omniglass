@@ -699,6 +699,9 @@ describe("the Why strip holds the system's own alarms", () => {
     fireEvent.click(within(row).getByRole("button", { name: "Acknowledge" }));
     await waitFor(() => expect(calls).toContain(`POST /api/v1/systems/${SID}/alarms/sa-root:acknowledge`));
     expect(calls.some((c) => c.includes("/components//"))).toBe(false);
+  });
+});
+
 // At a glance (#3163, #3069): the system's own starred values and each
 // member's, from the one system glance view: the server picks them from each
 // value's provenance, so the page reads no endpoint list and no driver catalog.
