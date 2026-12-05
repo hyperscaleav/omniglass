@@ -2747,14 +2747,16 @@
       "label": "Projection",
       "accepted_types": [
        "projector"
-      ]
+      ],
+      "expected_input": "hdmi1"
      },
      {
       "name": "confidence-display",
       "label": "Confidence Display",
       "accepted_types": [
        "display"
-      ]
+      ],
+      "expected_input": "hdmi1"
      },
      {
       "name": "stage-mic",
@@ -2908,7 +2910,51 @@
        "y": 0.3
       }
      ]
-    }
+    },
+    "rules": [
+     {
+      "name": "no-picture-confidence-display",
+      "label": "No picture on the Confidence Display",
+      "description": "The Confidence Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.",
+      "fire": "slot[\"confidence-display\"][\"power-state\"] == \"on\" \u0026\u0026 slot[\"confidence-display\"][\"video-input\"] == slot[\"confidence-display\"].expected_input \u0026\u0026 slot[\"confidence-display\"][\"signal-state\"] == \"absent\"",
+      "clear": "slot[\"confidence-display\"][\"signal-state\"] == \"present\" || slot[\"confidence-display\"][\"video-input\"] != slot[\"confidence-display\"].expected_input",
+      "fire_sustain_seconds": 15,
+      "severity": "average"
+     },
+     {
+      "name": "no-picture-projection",
+      "label": "No picture on the Projection",
+      "description": "The Projection is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.",
+      "fire": "slot.projection[\"power-state\"] == \"on\" \u0026\u0026 slot.projection[\"video-input\"] == slot.projection.expected_input \u0026\u0026 slot.projection[\"signal-state\"] == \"absent\"",
+      "clear": "slot.projection[\"signal-state\"] == \"present\" || slot.projection[\"video-input\"] != slot.projection.expected_input",
+      "fire_sustain_seconds": 15,
+      "severity": "high"
+     },
+     {
+      "name": "routing-confidence-display",
+      "label": "Routing mismatch on the Confidence Display",
+      "description": "The control processor routes one source to the output feeding the Confidence Display while it shows another input. Explains the no-picture alarm it causes.",
+      "fire": "slot[\"control-system\"][\"selected-source\"][slot[\"confidence-display\"].route_instance] != slot[\"confidence-display\"][\"video-input\"]",
+      "clear": "slot[\"control-system\"][\"selected-source\"][slot[\"confidence-display\"].route_instance] == slot[\"confidence-display\"][\"video-input\"]",
+      "fire_sustain_seconds": 15,
+      "severity": "average",
+      "explains": [
+       "no-picture-confidence-display"
+      ]
+     },
+     {
+      "name": "routing-projection",
+      "label": "Routing mismatch on the Projection",
+      "description": "The control processor routes one source to the output feeding the Projection while it shows another input. Explains the no-picture alarm it causes.",
+      "fire": "slot[\"control-system\"][\"selected-source\"][slot.projection.route_instance] != slot.projection[\"video-input\"]",
+      "clear": "slot[\"control-system\"][\"selected-source\"][slot.projection.route_instance] == slot.projection[\"video-input\"]",
+      "fire_sustain_seconds": 15,
+      "severity": "high",
+      "explains": [
+       "no-picture-projection"
+      ]
+     }
+    ]
    }
   },
   {
@@ -2941,7 +2987,8 @@
        "display"
       ],
       "choice": "presentation",
-      "alternate": "flat-panel"
+      "alternate": "flat-panel",
+      "expected_input": "hdmi1"
      },
      {
       "name": "projection",
@@ -2950,7 +2997,8 @@
        "projector"
       ],
       "choice": "presentation",
-      "alternate": "projection"
+      "alternate": "projection",
+      "expected_input": "hdmi1"
      },
      {
       "name": "podium-mic",
@@ -3085,7 +3133,51 @@
        "y": 0.6
       }
      ]
-    }
+    },
+    "rules": [
+     {
+      "name": "no-picture-class-display",
+      "label": "No picture on the Main Display",
+      "description": "The Main Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.",
+      "fire": "slot[\"class-display\"][\"power-state\"] == \"on\" \u0026\u0026 slot[\"class-display\"][\"video-input\"] == slot[\"class-display\"].expected_input \u0026\u0026 slot[\"class-display\"][\"signal-state\"] == \"absent\"",
+      "clear": "slot[\"class-display\"][\"signal-state\"] == \"present\" || slot[\"class-display\"][\"video-input\"] != slot[\"class-display\"].expected_input",
+      "fire_sustain_seconds": 15,
+      "severity": "high"
+     },
+     {
+      "name": "no-picture-projection",
+      "label": "No picture on the Projector",
+      "description": "The Projector is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.",
+      "fire": "slot.projection[\"power-state\"] == \"on\" \u0026\u0026 slot.projection[\"video-input\"] == slot.projection.expected_input \u0026\u0026 slot.projection[\"signal-state\"] == \"absent\"",
+      "clear": "slot.projection[\"signal-state\"] == \"present\" || slot.projection[\"video-input\"] != slot.projection.expected_input",
+      "fire_sustain_seconds": 15,
+      "severity": "high"
+     },
+     {
+      "name": "routing-class-display",
+      "label": "Routing mismatch on the Main Display",
+      "description": "The control processor routes one source to the output feeding the Main Display while it shows another input. Explains the no-picture alarm it causes.",
+      "fire": "slot[\"control-system\"][\"selected-source\"][slot[\"class-display\"].route_instance] != slot[\"class-display\"][\"video-input\"]",
+      "clear": "slot[\"control-system\"][\"selected-source\"][slot[\"class-display\"].route_instance] == slot[\"class-display\"][\"video-input\"]",
+      "fire_sustain_seconds": 15,
+      "severity": "high",
+      "explains": [
+       "no-picture-class-display"
+      ]
+     },
+     {
+      "name": "routing-projection",
+      "label": "Routing mismatch on the Projector",
+      "description": "The control processor routes one source to the output feeding the Projector while it shows another input. Explains the no-picture alarm it causes.",
+      "fire": "slot[\"control-system\"][\"selected-source\"][slot.projection.route_instance] != slot.projection[\"video-input\"]",
+      "clear": "slot[\"control-system\"][\"selected-source\"][slot.projection.route_instance] == slot.projection[\"video-input\"]",
+      "fire_sustain_seconds": 15,
+      "severity": "high",
+      "explains": [
+       "no-picture-projection"
+      ]
+     }
+    ]
    }
   },
   {
@@ -3146,7 +3238,8 @@
       "quorum": 2,
       "accepted_types": [
        "display"
-      ]
+      ],
+      "expected_input": "hdmi1"
      },
      {
       "name": "room-mic",
@@ -3238,7 +3331,8 @@
       "label": "Projection",
       "accepted_types": [
        "projector"
-      ]
+      ],
+      "expected_input": "hdmi1"
      }
     ],
     "metrics": [
@@ -3247,6 +3341,50 @@
      },
      {
       "name": "occupancy-count"
+     }
+    ],
+    "rules": [
+     {
+      "name": "no-picture-main-display",
+      "label": "No picture on the Main Display",
+      "description": "The Main Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.",
+      "fire": "slot[\"main-display\"][\"power-state\"] == \"on\" \u0026\u0026 slot[\"main-display\"][\"video-input\"] == slot[\"main-display\"].expected_input \u0026\u0026 slot[\"main-display\"][\"signal-state\"] == \"absent\"",
+      "clear": "slot[\"main-display\"][\"signal-state\"] == \"present\" || slot[\"main-display\"][\"video-input\"] != slot[\"main-display\"].expected_input",
+      "fire_sustain_seconds": 15,
+      "severity": "high"
+     },
+     {
+      "name": "no-picture-projection",
+      "label": "No picture on the Projection",
+      "description": "The Projection is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.",
+      "fire": "slot.projection[\"power-state\"] == \"on\" \u0026\u0026 slot.projection[\"video-input\"] == slot.projection.expected_input \u0026\u0026 slot.projection[\"signal-state\"] == \"absent\"",
+      "clear": "slot.projection[\"signal-state\"] == \"present\" || slot.projection[\"video-input\"] != slot.projection.expected_input",
+      "fire_sustain_seconds": 15,
+      "severity": "high"
+     },
+     {
+      "name": "routing-main-display",
+      "label": "Routing mismatch on the Main Display",
+      "description": "The control processor routes one source to the output feeding the Main Display while it shows another input. Explains the no-picture alarm it causes.",
+      "fire": "slot[\"control-system\"][\"selected-source\"][slot[\"main-display\"].route_instance] != slot[\"main-display\"][\"video-input\"]",
+      "clear": "slot[\"control-system\"][\"selected-source\"][slot[\"main-display\"].route_instance] == slot[\"main-display\"][\"video-input\"]",
+      "fire_sustain_seconds": 15,
+      "severity": "high",
+      "explains": [
+       "no-picture-main-display"
+      ]
+     },
+     {
+      "name": "routing-projection",
+      "label": "Routing mismatch on the Projection",
+      "description": "The control processor routes one source to the output feeding the Projection while it shows another input. Explains the no-picture alarm it causes.",
+      "fire": "slot[\"control-system\"][\"selected-source\"][slot.projection.route_instance] != slot.projection[\"video-input\"]",
+      "clear": "slot[\"control-system\"][\"selected-source\"][slot.projection.route_instance] == slot.projection[\"video-input\"]",
+      "fire_sustain_seconds": 15,
+      "severity": "high",
+      "explains": [
+       "no-picture-projection"
+      ]
      }
     ]
    }
@@ -3352,7 +3490,8 @@
       "label": "Main Display",
       "accepted_types": [
        "display"
-      ]
+      ],
+      "expected_input": "hdmi1"
      },
      {
       "name": "conf-bar",
@@ -3464,7 +3603,18 @@
        "y": 0.55
       }
      ]
-    }
+    },
+    "rules": [
+     {
+      "name": "no-picture-main-display",
+      "label": "No picture on the Main Display",
+      "description": "The Main Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.",
+      "fire": "slot[\"main-display\"][\"power-state\"] == \"on\" \u0026\u0026 slot[\"main-display\"][\"video-input\"] == slot[\"main-display\"].expected_input \u0026\u0026 slot[\"main-display\"][\"signal-state\"] == \"absent\"",
+      "clear": "slot[\"main-display\"][\"signal-state\"] == \"present\" || slot[\"main-display\"][\"video-input\"] != slot[\"main-display\"].expected_input",
+      "fire_sustain_seconds": 15,
+      "severity": "high"
+     }
+    ]
    }
   },
   {
@@ -3480,14 +3630,16 @@
       "label": "Projection",
       "accepted_types": [
        "projector"
-      ]
+      ],
+      "expected_input": "hdmi1"
      },
      {
       "name": "confidence-display",
       "label": "Confidence Display",
       "accepted_types": [
        "display"
-      ]
+      ],
+      "expected_input": "hdmi1"
      },
      {
       "name": "stage-mic",
@@ -3693,7 +3845,51 @@
        "y": 0.94
       }
      ]
-    }
+    },
+    "rules": [
+     {
+      "name": "no-picture-confidence-display",
+      "label": "No picture on the Confidence Display",
+      "description": "The Confidence Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.",
+      "fire": "slot[\"confidence-display\"][\"power-state\"] == \"on\" \u0026\u0026 slot[\"confidence-display\"][\"video-input\"] == slot[\"confidence-display\"].expected_input \u0026\u0026 slot[\"confidence-display\"][\"signal-state\"] == \"absent\"",
+      "clear": "slot[\"confidence-display\"][\"signal-state\"] == \"present\" || slot[\"confidence-display\"][\"video-input\"] != slot[\"confidence-display\"].expected_input",
+      "fire_sustain_seconds": 15,
+      "severity": "average"
+     },
+     {
+      "name": "no-picture-projection",
+      "label": "No picture on the Projection",
+      "description": "The Projection is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.",
+      "fire": "slot.projection[\"power-state\"] == \"on\" \u0026\u0026 slot.projection[\"video-input\"] == slot.projection.expected_input \u0026\u0026 slot.projection[\"signal-state\"] == \"absent\"",
+      "clear": "slot.projection[\"signal-state\"] == \"present\" || slot.projection[\"video-input\"] != slot.projection.expected_input",
+      "fire_sustain_seconds": 15,
+      "severity": "high"
+     },
+     {
+      "name": "routing-confidence-display",
+      "label": "Routing mismatch on the Confidence Display",
+      "description": "The control processor routes one source to the output feeding the Confidence Display while it shows another input. Explains the no-picture alarm it causes.",
+      "fire": "slot[\"control-system\"][\"selected-source\"][slot[\"confidence-display\"].route_instance] != slot[\"confidence-display\"][\"video-input\"]",
+      "clear": "slot[\"control-system\"][\"selected-source\"][slot[\"confidence-display\"].route_instance] == slot[\"confidence-display\"][\"video-input\"]",
+      "fire_sustain_seconds": 15,
+      "severity": "average",
+      "explains": [
+       "no-picture-confidence-display"
+      ]
+     },
+     {
+      "name": "routing-projection",
+      "label": "Routing mismatch on the Projection",
+      "description": "The control processor routes one source to the output feeding the Projection while it shows another input. Explains the no-picture alarm it causes.",
+      "fire": "slot[\"control-system\"][\"selected-source\"][slot.projection.route_instance] != slot.projection[\"video-input\"]",
+      "clear": "slot[\"control-system\"][\"selected-source\"][slot.projection.route_instance] == slot.projection[\"video-input\"]",
+      "fire_sustain_seconds": 15,
+      "severity": "high",
+      "explains": [
+       "no-picture-projection"
+      ]
+     }
+    ]
    }
   },
   {
@@ -3709,7 +3905,8 @@
       "label": "Projector",
       "accepted_types": [
        "projector"
-      ]
+      ],
+      "expected_input": "hdmi1"
      },
      {
       "name": "podium-mic",
@@ -3854,7 +4051,30 @@
        "y": 0.42
       }
      ]
-    }
+    },
+    "rules": [
+     {
+      "name": "no-picture-projection",
+      "label": "No picture on the Projector",
+      "description": "The Projector is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.",
+      "fire": "slot.projection[\"power-state\"] == \"on\" \u0026\u0026 slot.projection[\"video-input\"] == slot.projection.expected_input \u0026\u0026 slot.projection[\"signal-state\"] == \"absent\"",
+      "clear": "slot.projection[\"signal-state\"] == \"present\" || slot.projection[\"video-input\"] != slot.projection.expected_input",
+      "fire_sustain_seconds": 15,
+      "severity": "high"
+     },
+     {
+      "name": "routing-projection",
+      "label": "Routing mismatch on the Projector",
+      "description": "The control processor routes one source to the output feeding the Projector while it shows another input. Explains the no-picture alarm it causes.",
+      "fire": "slot[\"control-system\"][\"selected-source\"][slot.projection.route_instance] != slot.projection[\"video-input\"]",
+      "clear": "slot[\"control-system\"][\"selected-source\"][slot.projection.route_instance] == slot.projection[\"video-input\"]",
+      "fire_sustain_seconds": 15,
+      "severity": "high",
+      "explains": [
+       "no-picture-projection"
+      ]
+     }
+    ]
    }
   },
   {
@@ -3877,7 +4097,8 @@
       "impact": "outage",
       "accepted_types": [
        "display"
-      ]
+      ],
+      "expected_input": "hdmi1"
      },
      {
       "name": "touch-control",
@@ -3900,6 +4121,17 @@
      },
      {
       "name": "occupancy-count"
+     }
+    ],
+    "rules": [
+     {
+      "name": "no-picture-main-display",
+      "label": "No picture on the Main Display",
+      "description": "The Main Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.",
+      "fire": "slot[\"main-display\"][\"power-state\"] == \"on\" \u0026\u0026 slot[\"main-display\"][\"video-input\"] == slot[\"main-display\"].expected_input \u0026\u0026 slot[\"main-display\"][\"signal-state\"] == \"absent\"",
+      "clear": "slot[\"main-display\"][\"signal-state\"] == \"present\" || slot[\"main-display\"][\"video-input\"] != slot[\"main-display\"].expected_input",
+      "fire_sustain_seconds": 15,
+      "severity": "high"
      }
     ]
    }
@@ -3928,7 +4160,8 @@
       ],
       "pinned_products": [
        "boreal-edge-55"
-      ]
+      ],
+      "expected_input": "hdmi1"
      },
      {
       "name": "touch-control",
@@ -3981,7 +4214,18 @@
        "y": 0.9
       }
      ]
-    }
+    },
+    "rules": [
+     {
+      "name": "no-picture-main-display",
+      "label": "No picture on the Main Display",
+      "description": "The Main Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.",
+      "fire": "slot[\"main-display\"][\"power-state\"] == \"on\" \u0026\u0026 slot[\"main-display\"][\"video-input\"] == slot[\"main-display\"].expected_input \u0026\u0026 slot[\"main-display\"][\"signal-state\"] == \"absent\"",
+      "clear": "slot[\"main-display\"][\"signal-state\"] == \"present\" || slot[\"main-display\"][\"video-input\"] != slot[\"main-display\"].expected_input",
+      "fire_sustain_seconds": 15,
+      "severity": "high"
+     }
+    ]
    }
   },
   {
@@ -4008,7 +4252,8 @@
       ],
       "pinned_products": [
        "boreal-edge-65"
-      ]
+      ],
+      "expected_input": "hdmi1"
      },
      {
       "name": "touch-control",
@@ -4031,6 +4276,17 @@
      },
      {
       "name": "occupancy-count"
+     }
+    ],
+    "rules": [
+     {
+      "name": "no-picture-main-display",
+      "label": "No picture on the Main Display",
+      "description": "The Main Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.",
+      "fire": "slot[\"main-display\"][\"power-state\"] == \"on\" \u0026\u0026 slot[\"main-display\"][\"video-input\"] == slot[\"main-display\"].expected_input \u0026\u0026 slot[\"main-display\"][\"signal-state\"] == \"absent\"",
+      "clear": "slot[\"main-display\"][\"signal-state\"] == \"present\" || slot[\"main-display\"][\"video-input\"] != slot[\"main-display\"].expected_input",
+      "fire_sustain_seconds": 15,
+      "severity": "high"
      }
     ]
    }
@@ -4059,7 +4315,8 @@
       ],
       "pinned_products": [
        "boreal-edge-75"
-      ]
+      ],
+      "expected_input": "hdmi1"
      },
      {
       "name": "touch-control",
@@ -4082,6 +4339,17 @@
      },
      {
       "name": "occupancy-count"
+     }
+    ],
+    "rules": [
+     {
+      "name": "no-picture-main-display",
+      "label": "No picture on the Main Display",
+      "description": "The Main Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.",
+      "fire": "slot[\"main-display\"][\"power-state\"] == \"on\" \u0026\u0026 slot[\"main-display\"][\"video-input\"] == slot[\"main-display\"].expected_input \u0026\u0026 slot[\"main-display\"][\"signal-state\"] == \"absent\"",
+      "clear": "slot[\"main-display\"][\"signal-state\"] == \"present\" || slot[\"main-display\"][\"video-input\"] != slot[\"main-display\"].expected_input",
+      "fire_sustain_seconds": 15,
+      "severity": "high"
      }
     ]
    }
@@ -4110,7 +4378,8 @@
       ],
       "pinned_products": [
        "boreal-edge-86"
-      ]
+      ],
+      "expected_input": "hdmi1"
      },
      {
       "name": "touch-control",
@@ -4133,6 +4402,17 @@
      },
      {
       "name": "occupancy-count"
+     }
+    ],
+    "rules": [
+     {
+      "name": "no-picture-main-display",
+      "label": "No picture on the Main Display",
+      "description": "The Main Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.",
+      "fire": "slot[\"main-display\"][\"power-state\"] == \"on\" \u0026\u0026 slot[\"main-display\"][\"video-input\"] == slot[\"main-display\"].expected_input \u0026\u0026 slot[\"main-display\"][\"signal-state\"] == \"absent\"",
+      "clear": "slot[\"main-display\"][\"signal-state\"] == \"present\" || slot[\"main-display\"][\"video-input\"] != slot[\"main-display\"].expected_input",
+      "fire_sustain_seconds": 15,
+      "severity": "high"
      }
     ]
    }
@@ -4161,7 +4441,8 @@
       ],
       "pinned_products": [
        "boreal-edge-98"
-      ]
+      ],
+      "expected_input": "hdmi1"
      },
      {
       "name": "touch-control",
@@ -4185,6 +4466,17 @@
      {
       "name": "occupancy-count"
      }
+    ],
+    "rules": [
+     {
+      "name": "no-picture-main-display",
+      "label": "No picture on the Main Display",
+      "description": "The Main Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.",
+      "fire": "slot[\"main-display\"][\"power-state\"] == \"on\" \u0026\u0026 slot[\"main-display\"][\"video-input\"] == slot[\"main-display\"].expected_input \u0026\u0026 slot[\"main-display\"][\"signal-state\"] == \"absent\"",
+      "clear": "slot[\"main-display\"][\"signal-state\"] == \"present\" || slot[\"main-display\"][\"video-input\"] != slot[\"main-display\"].expected_input",
+      "fire_sustain_seconds": 15,
+      "severity": "high"
+     }
     ]
    }
   },
@@ -4201,7 +4493,8 @@
       "label": "Main Display",
       "accepted_types": [
        "display"
-      ]
+      ],
+      "expected_input": "hdmi1"
      },
      {
       "name": "touch-control",
@@ -4261,7 +4554,18 @@
        "y": 0.3
       }
      ]
-    }
+    },
+    "rules": [
+     {
+      "name": "no-picture-class-display",
+      "label": "No picture on the Main Display",
+      "description": "The Main Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.",
+      "fire": "slot[\"class-display\"][\"power-state\"] == \"on\" \u0026\u0026 slot[\"class-display\"][\"video-input\"] == slot[\"class-display\"].expected_input \u0026\u0026 slot[\"class-display\"][\"signal-state\"] == \"absent\"",
+      "clear": "slot[\"class-display\"][\"signal-state\"] == \"present\" || slot[\"class-display\"][\"video-input\"] != slot[\"class-display\"].expected_input",
+      "fire_sustain_seconds": 15,
+      "severity": "high"
+     }
+    ]
    }
   },
   {
@@ -4280,7 +4584,8 @@
       ],
       "pinned_products": [
        "boreal-edge-86"
-      ]
+      ],
+      "expected_input": "hdmi1"
      },
      {
       "name": "ceiling-mic",
@@ -4468,7 +4773,30 @@
        "y": 0.9
       }
      ]
-    }
+    },
+    "rules": [
+     {
+      "name": "no-picture-front-display",
+      "label": "No picture on the Front Display",
+      "description": "The Front Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.",
+      "fire": "slot[\"front-display\"][\"power-state\"] == \"on\" \u0026\u0026 slot[\"front-display\"][\"video-input\"] == slot[\"front-display\"].expected_input \u0026\u0026 slot[\"front-display\"][\"signal-state\"] == \"absent\"",
+      "clear": "slot[\"front-display\"][\"signal-state\"] == \"present\" || slot[\"front-display\"][\"video-input\"] != slot[\"front-display\"].expected_input",
+      "fire_sustain_seconds": 15,
+      "severity": "high"
+     },
+     {
+      "name": "routing-front-display",
+      "label": "Routing mismatch on the Front Display",
+      "description": "The control processor routes one source to the output feeding the Front Display while it shows another input. Explains the no-picture alarm it causes.",
+      "fire": "slot[\"control-system\"][\"selected-source\"][slot[\"front-display\"].route_instance] != slot[\"front-display\"][\"video-input\"]",
+      "clear": "slot[\"control-system\"][\"selected-source\"][slot[\"front-display\"].route_instance] == slot[\"front-display\"][\"video-input\"]",
+      "fire_sustain_seconds": 15,
+      "severity": "high",
+      "explains": [
+       "no-picture-front-display"
+      ]
+     }
+    ]
    }
   },
   {

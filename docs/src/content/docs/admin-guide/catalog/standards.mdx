@@ -258,6 +258,14 @@ parent's outage gives its dependents
 Fix the route and the picture still missing, and the no-picture alarm becomes a root of its own,
 announced as raised. Correlation is by declaration only, never inferred from timing.
 
+**The rules that ship.** A standard created from a shipped template arrives with them, as your own
+rows: **no picture on the expected input** (`no-picture-<slot>`) on every display and projector slot
+that shows the room's content (`projection`, `main-display`, `class-display`, `front-display`,
+`confidence-display`), and **routing mismatch** (`routing-<slot>`) on each of those when the standard
+has a `control-system` slot, declared to explain the no-picture on the same slot. Each such slot
+expects `hdmi1`; a room cabled otherwise overrides it. Both hold fire for 15 seconds and clear at once;
+a confidence monitor's rules raise at `average`, the rest at `high`.
+
 **Preview before you save.** `omniglass standard rule preview <standard> --system <room>` (or the
 standard's Rules panel) judges the saved rules, or a draft, against one conforming system as it reads
 now, writing nothing: what each slot's member reports and whether the rule would fire, clear or hold. A

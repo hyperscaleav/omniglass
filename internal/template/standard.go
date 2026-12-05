@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
@@ -47,7 +48,7 @@ func StandardSpec(t *Template, opt StandardOptions) (storage.StandardFromTemplat
 		f.Slots = append(f.Slots, storage.TemplateSlot{
 			SystemSlotSpec: storage.SystemSlotSpec{
 				Name: r.Name, Label: r.Label, Quorum: r.Quorum, Capacity: r.Capacity, Impact: r.Impact,
-				AcceptedTypes: r.AcceptedTypes, PinnedProducts: r.PinnedProducts,
+				AcceptedTypes: r.AcceptedTypes, PinnedProducts: r.PinnedProducts, ExpectedInput: r.ExpectedInput,
 			},
 			Choice: r.Choice, Alternate: r.Alternate,
 		})
@@ -57,6 +58,15 @@ func StandardSpec(t *Template, opt StandardOptions) (storage.StandardFromTemplat
 	}
 	for _, l := range s.Metrics {
 		f.Metrics = append(f.Metrics, storage.StandardMetricSpec{MetricTypeName: l.Name, DefaultValue: l.Default, Required: l.Required})
+	}
+	for _, r := range s.Rules {
+		spec := storage.StandardRuleSpec{Name: r.Name, Label: ptr(r.Label), Description: ptr(r.Description),
+			FireCriteria: ptr(r.Fire), ClearCriteria: ptr(r.Clear), Severity: ptr(r.Severity), Explains: r.Explains}
+		if r.FireSustain > 0 {
+			d := time.Duration(r.FireSustain) * time.Second
+			spec.FireSustain = &d
+		}
+		f.Rules = append(f.Rules, spec)
 	}
 	if s.Map != nil {
 		b, err := json.Marshal(s.Map)
@@ -128,3 +138,5 @@ func orDefault(v, def string) string {
 	}
 	return v
 }
+
+func ptr(s string) *string { return &s }
