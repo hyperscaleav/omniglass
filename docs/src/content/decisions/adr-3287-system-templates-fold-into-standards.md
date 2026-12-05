@@ -21,7 +21,9 @@ refs: [3287, 3288, 3289, 3290, 3291, 3284]
     `empty_slots`. The route is a custom method, `POST /systems:createFromStandard`, gated by
     `system:create` plus the permissions every piece it writes needs (as the system template's route
     was), rather than an option on `POST /systems`, whose body the batch create shares and whose answer
-    is one system.
+    is one system. Of each choice it staffs one alternate, the planner's own rule: the first by name
+    whose slots all fill, else the one staffing the most; every slot of an alternate not taken is listed
+    empty too.
   - **Location template** (stays, reshaped): a subtree of locations whose systems name the
     **standard** they are built to (and their system type and label), each created from that standard
     with its pinned components.
@@ -37,7 +39,12 @@ refs: [3287, 3288, 3289, 3290, 3291, 3284]
   and answers from the new path, reading the standard the caller names or, when none, the template
   name as a standard. With no system template left in any catalog, a request naming a retired system
   template (`mr55-system`) is a 404 that names the replacement. `GET /templates?kind=system_template`
-  lists nothing. The CLI's generated `system createFromTemplate` follows the route.
+  lists nothing, the value still accepted for released clients. The CLI's generated
+  `system createFromTemplate` follows the route, and `system createFromStandard` is the new command. A
+  location template's systems are read back as `{standard, system_type, label}` where they were
+  `{template, label}`. The console's New system offers **From a standard** where it offered **From a
+  template**. Because a pin is now what a system is staffed with, the build's dry-run holds every pinned
+  product to a type its slot accepts.
 - **Context:** The architect questioned what a system template adds over a standard (#3284, 2026-12-05)
   and ruled on #3287 to fold it in. Holding both made an operator choose between two things that
   describe the same room: a standard said what the room needs, the system template said what fills it,

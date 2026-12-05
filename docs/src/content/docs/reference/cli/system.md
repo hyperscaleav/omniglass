@@ -177,7 +177,7 @@ Create a system from a standard, with its pinned components
 omniglass system createFromStandard [flags]
 ```
 
-Creates a system built to a standard at a location, with a component for every slot that pins exactly one product, filled to the slot's quorum with that product and assigned. Of each choice it staffs one alternate, the first by name whose slots all fill. Every other slot (no pinned product, several, or an alternate not taken) lands empty and understaffed, listed in empty_slots. The standard is yours of that name, else created from the standard template of that name, with any parent it hangs off, in the same write. A component whose slot you give an address in attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row. Gated by system:create, and also needs system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template. A location outside your location scope is a 404, an unknown standard a 404, an attach on a slot left empty a 422 naming it.
+Creates a system built to a standard at a location, with a component for every slot that pins exactly one product, filled to the slot's quorum with that product and assigned. Of each choice it staffs one alternate, the first by name whose slots all fill, else the one staffing the most. Every other slot (no pinned product, several, or an alternate not taken) lands empty and understaffed, listed in empty_slots. The standard is yours of that name, else created from the standard template of that name, with any parent it hangs off, in the same write. A component whose slot you give an address in attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row. Gated by system:create, and also needs system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template. A location outside your location scope is a 404, an unknown standard a 404, an attach on a slot left empty a 422 naming it.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -197,23 +197,23 @@ omniglass system createFromStandard --standard standard
 
 ### `omniglass system createFromTemplate`
 
-Start a whole system from a template
+Start a system from a standard (deprecated alias)
 
 ```
 omniglass system createFromTemplate [flags]
 ```
 
-Creates a system from a system template at a location, built to the standard you name or the template's own (yours of that name when you hold one, else created from its standard template, with any parent it hangs off, in the same write), with a component for each slot filled to its quorum and assigned, and the declared values. A component whose slot you give an address in attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row carrying from_template. Gated by system:create, and also needs system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template. A location outside your location scope is a 404, an unknown template or standard a 404, a standard the template cannot staff a 422 naming the slots.
+Deprecated: system templates retired into standards (ADR-3287); use POST /systems:createFromStandard. This alias stays for released clients and answers from that route: it builds to the standard you name, else to the standard (yours, or a standard template) named as template was, with a component for every slot pinning exactly one product; the rest of the slots land empty, listed in empty_slots. A template naming no standard (a retired system template) is a 404 naming the replacement. Gated as POST /systems:createFromStandard is: system:create, and also system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--attach` | string | (none) | Driver inputs per slot, one object per component of the slot in order; an object with an address (host) attaches that component, the rest land unattached |
 | `--label` | string | (none) | The system's label |
 | `--location` | string | (none) | The location the system and its components sit in, by name or dotted path |
-| `--name` | string | (none) | The system's name; minted from its type when empty |
+| `--name` | string | (none) | The system's name; this alias takes no system_type, so name it |
 | `--outpost` | string | (none) | The outpost the endpoints are placed on; needed when any component attaches |
-| `--standard` | string | (none) | A standard of your own to build to, by name; omitted takes the template's, created from its template in the same write when you hold none of that name |
-| `--template` | string | (none) | The system template, by name (a lab offers its own, ADR-3250) |
+| `--standard` | string | (none) | The standard to build to, by name: yours when you hold one, else created from the standard template of that name in the same write |
+| `--template` | string | (none) | Read as the standard to build to when standard is omitted; system templates retired into standards (ADR-3287) |
 
 Example:
 

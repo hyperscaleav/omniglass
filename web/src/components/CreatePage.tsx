@@ -5,6 +5,7 @@ import Button from "./Button";
 import FormActionBar from "./FormActionBar";
 import { EntityCreateForm } from "./EntityForm";
 import TemplateCreate, { CreateModeChoice, useTemplateChoice } from "./TemplateCreate";
+import SystemFromStandardForm from "./SystemFromStandardForm";
 import { FormActionsContext, createFormActions } from "../lib/formactions";
 import { CREATE_KIND } from "../lib/templates";
 import { LOCATIONS_KEY, listLocations } from "../lib/locations";
@@ -23,7 +24,8 @@ const KIND_NOUN = { location: "Location", system: "System", component: "Componen
 //
 // The page offers two ways in (#1329): from scratch, the default, or from a
 // template of the kind (a location template for a location), carrying ?under= as
-// the template's default location. The template face binds a form slot, so the page
+// the template's default location. A system's second way in is from a standard,
+// with the components its slots pin (ADR-3287). The template face binds a form slot, so the page
 // hosts one and draws its rail inline, as the scratch form draws its own.
 export default function CreatePage(props: { kind: "location" | "system" | "component" }) {
   const navigate = useNavigate();
@@ -38,17 +40,17 @@ export default function CreatePage(props: { kind: "location" | "system" | "compo
     return place ? { href: `/locations/${encodeURIComponent(place.id)}`, label: entityLabel(place) } : { href: "/explore", label: "Explore" };
   });
   const back = () => navigate(origin().href);
-  const choice = useTemplateChoice();
+  const choice = useTemplateChoice(props.kind === "system" ? "standard" : "template");
   const actions = createFormActions();
   return (
     <section class="fade-in flex max-w-3xl flex-col gap-4">
       <Button class="flex-none self-start" onClick={back}>{"←"} {origin().label}</Button>
       <div class="card border border-base-300 bg-base-200 og-pad flex flex-col gap-5">
         <Show when={choice.offered()}>
-          <CreateModeChoice mode={choice.mode()} onChange={choice.setMode} />
+          <CreateModeChoice mode={choice.mode()} onChange={choice.setMode} second={choice.second} />
         </Show>
         <Show
-          when={choice.mode() === "template"}
+          when={choice.mode() !== "scratch"}
           fallback={
             <EntityCreateForm
               kind={props.kind}
@@ -61,13 +63,26 @@ export default function CreatePage(props: { kind: "location" | "system" | "compo
             />
           }
         >
-          <div class="flex flex-col gap-5" data-testid="create-from-template">
-            <h2 class="text-lg font-semibold tracking-tight">New {props.kind} from a template</h2>
-            <FormActionsContext.Provider value={actions}>
-              <TemplateCreate kind={CREATE_KIND[props.kind]} location={under()} onDone={(href) => navigate(href)} onCancel={back} />
-              <FormActionBar actions={actions} inline />
-            </FormActionsContext.Provider>
-          </div>
+          <Show
+            when={props.kind !== "system"}
+            fallback={
+              <div class="flex flex-col gap-5">
+                <h2 class="text-lg font-semibold tracking-tight">New system from a standard</h2>
+                <FormActionsContext.Provider value={actions}>
+                  <SystemFromStandardForm location={under()} onDone={(href) => navigate(href)} onCancel={back} />
+                  <FormActionBar actions={actions} inline />
+                </FormActionsContext.Provider>
+              </div>
+            }
+          >
+            <div class="flex flex-col gap-5" data-testid="create-from-template">
+              <h2 class="text-lg font-semibold tracking-tight">New {props.kind} from a template</h2>
+              <FormActionsContext.Provider value={actions}>
+                <TemplateCreate kind={CREATE_KIND[props.kind as "location" | "component"]} location={under()} onDone={(href) => navigate(href)} onCancel={back} />
+                <FormActionBar actions={actions} inline />
+              </FormActionsContext.Provider>
+            </div>
+          </Show>
         </Show>
       </div>
     </section>

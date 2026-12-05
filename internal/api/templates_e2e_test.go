@@ -73,6 +73,14 @@ func TestTemplatesAPI(t *testing.T) {
 		}
 	}
 	c.do(viewer, http.MethodGet, "/templates?kind=room_template", nil, http.StatusUnprocessableEntity)
+	// The retired system_template kind is still accepted, for released
+	// clients, and lists nothing (ADR-3287).
+	var retired struct {
+		Templates []body `json:"templates"`
+	}
+	if err := json.Unmarshal(c.do(viewer, http.MethodGet, "/templates?kind=system_template", nil, http.StatusOK), &retired); err != nil || len(retired.Templates) != 0 {
+		t.Fatalf("kind=system_template = %+v (%v), want an empty list", retired.Templates, err)
+	}
 
 	var one body
 	if err := json.Unmarshal(c.do(viewer, http.MethodGet, "/templates/mr55", nil, http.StatusOK), &one); err != nil {
@@ -224,13 +232,13 @@ func TestANonLabServerOffersNoLabTemplate(t *testing.T) {
 		}
 	}
 	c.do(owner, http.MethodGet, "/templates/mr55", nil, http.StatusNotFound)
-	c.do(owner, http.MethodGet, "/templates/mr55-system", nil, http.StatusNotFound)
+	c.do(owner, http.MethodGet, "/templates/meeting-floor", nil, http.StatusNotFound)
 	c.do(owner, http.MethodPost, "/standards:createFromTemplate", map[string]any{"template": "ds55"}, http.StatusNotFound)
 
 	labSrv := httptest.NewServer(api.NewHandler(gw, api.WithLab(true)))
 	defer labSrv.Close()
 	lc := &apiClient{t: t, ctx: ctx, base: labSrv.URL}
-	lc.do(owner, http.MethodGet, "/templates/mr55-system", nil, http.StatusOK)
+	lc.do(owner, http.MethodGet, "/templates/meeting-floor", nil, http.StatusOK)
 }
 
 // Every install ships the Simple Meeting Room standard template (#3284): a

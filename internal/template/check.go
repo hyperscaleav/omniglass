@@ -35,8 +35,6 @@ func checkOne(ctx context.Context, c *Catalog, gw storage.Gateway, t *Template) 
 		return checkStandard(ctx, gw, t.Standard)
 	case KindComponent:
 		return checkComponent(ctx, gw, t.Component)
-	case KindSystem:
-		return checkSystem(ctx, c, gw, t.System)
 	case KindLocation:
 		return checkLocation(ctx, gw, t.Location, "")
 	}
@@ -52,7 +50,14 @@ func checkStandard(ctx context.Context, gw storage.Gateway, s *Standard) []error
 			}
 		}
 		for _, p := range r.PinnedProducts {
-			if _, err := gw.GetProduct(ctx, p); err != nil {
+			prod, err := gw.GetProduct(ctx, p)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("slot %s pins product %q: %w", r.Name, p, err))
+				continue
+			}
+			// A pin is what a system created from the standard is staffed
+			// with (ADR-3287), so it must be a product the slot accepts.
+			if err := checkAccepts(ctx, gw, r, prod); err != nil {
 				errs = append(errs, fmt.Errorf("slot %s pins product %q: %w", r.Name, p, err))
 			}
 		}
@@ -146,47 +151,7 @@ func checkValues(ctx context.Context, gw storage.Gateway, v Values) []error {
 	return errs
 }
 
-func checkSystem(ctx context.Context, c *Catalog, gw storage.Gateway, s *System) []error {
-	var errs []error
-	if s.SystemType != "" {
-		if _, err := gw.GetSystemType(ctx, s.SystemType); err != nil {
-			errs = append(errs, fmt.Errorf("names system type %q: %w", s.SystemType, err))
-		}
-	}
-	declared := map[string]Slot{}
-	if st, err := c.GetKind(s.Standard, KindStandard); err == nil {
-		for _, r := range st.Standard.Slots {
-			declared[r.Name] = r
-		}
-	}
-	for _, slot := range sortedKeys(s.Slots) {
-		product := s.Slots[slot].Product
-		if comp := s.Slots[slot].Component; comp != "" {
-			ct, err := c.GetKind(comp, KindComponent)
-			if err != nil {
-				errs = append(errs, fmt.Errorf("slot %s: %w", slot, err))
-				continue
-			}
-			product = ct.Component.Product
-		}
-		prod, err := gw.GetProduct(ctx, product)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("slot %s names product %q: %w", slot, product, err))
-			continue
-		}
-		r := declared[slot]
-		if p := r.PinnedProducts; len(p) > 0 && !slices.Contains(p, product) {
-			errs = append(errs, fmt.Errorf("slot %s fills with product %q, but the standard pins %v", slot, product, p))
-		}
-		if err := checkAccepts(ctx, gw, r, prod); err != nil {
-			errs = append(errs, fmt.Errorf("slot %s fills with product %q: %w", slot, product, err))
-		}
-	}
-	errs = append(errs, checkValues(ctx, gw, s.Properties)...)
-	return errs
-}
-
-// checkAccepts holds a fill to the slot's typed slot, as an assignment does:
+// checkAccepts holds a pin to the slot's typed slot, as an assignment does:
 // the product's component type must be one the slot accepts or a subtype of
 // one. A slot accepting no type takes any.
 func checkAccepts(ctx context.Context, gw storage.Gateway, r Slot, prod *storage.Product) error {

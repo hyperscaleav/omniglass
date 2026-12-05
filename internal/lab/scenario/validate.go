@@ -123,7 +123,7 @@ func compile(m *Manifest, cat Catalog) (*compiled, error) {
 // compileStandard checks one standard and plans the components a system of
 // it takes, through the shared system planner (internal/systemplan) with
 // each slot's one candidate the product the manifest names for it, the way
-// a system template is planned.
+// a system created from a standard is planned.
 func compileStandard(s Standard, cat Catalog) (compiledStandard, []Problem) {
 	var probs []Problem
 	add := func(line int, format string, args ...any) {
@@ -184,11 +184,11 @@ func compileStandard(s Standard, cat Catalog) (compiledStandard, []Problem) {
 	if undeclared {
 		return cs, probs
 	}
-	sys := &template.System{Standard: name, Slots: map[string]template.SlotFill{}}
-	for slot, ref := range s.Products {
-		sys.Slots[slot] = template.SlotFill{Product: ref.Name}
+	filled := make([]string, 0, len(s.Products))
+	for slot := range s.Products {
+		filled = append(filled, slot)
 	}
-	staffed, err := template.StaffedSlots(st, sys)
+	staffed, err := template.StaffedSlots(st, name, filled)
 	if err != nil {
 		add(s.Line, "standard %q: the products %v", name, err)
 		return cs, probs

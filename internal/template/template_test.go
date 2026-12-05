@@ -52,8 +52,8 @@ func TestGetKindRefusesAnotherKind(t *testing.T) {
 	if _, err := cat.GetKind(std.Name, template.KindStandard); err != nil {
 		t.Fatalf("GetKind(%s, standard): %v", std.Name, err)
 	}
-	if _, err := cat.GetKind(std.Name, template.KindSystem); !errors.Is(err, template.ErrNotFound) {
-		t.Fatalf("GetKind(%s, system) = %v, want ErrNotFound", std.Name, err)
+	if _, err := cat.GetKind(std.Name, template.KindLocation); !errors.Is(err, template.ErrNotFound) {
+		t.Fatalf("GetKind(%s, location) = %v, want ErrNotFound", std.Name, err)
 	}
 	if _, err := cat.Get("no-such-template"); !errors.Is(err, template.ErrNotFound) {
 		t.Fatalf("Get(absent) = %v, want ErrNotFound", err)
@@ -88,14 +88,6 @@ func load(t *testing.T, body string) error {
 
 func TestLoadAcceptsAWellFormedCatalog(t *testing.T) {
 	cat, err := template.Load(map[string][]byte{"t.yaml": []byte("templates:\n" + stdOK + `
-  - kind: system_template
-    name: base-system
-    label: Base, staffed
-    system:
-      standard: base
-      slots:
-        display: { component: panel }
-        bar: { product: some-bar }
   - kind: component_template
     name: panel
     label: Panel
@@ -197,41 +189,6 @@ func TestLoadRefuses(t *testing.T) {
     name: x
     label: X
     component: { product: p, attach: { inputs: { host: 10.0.0.1 } } }`, `sets "host"`},
-		{"fill names both", stdOK + `
-  - kind: system_template
-    name: s
-    label: S
-    system: { standard: base, slots: { display: { component: c, product: p } } }`, "names both"},
-		{"fill names an unknown component template", stdOK + `
-  - kind: system_template
-    name: s
-    label: S
-    system: { standard: base, slots: { display: { component: nobody }, bar: { product: p } } }`, `"nobody"`},
-		{"leaves an unconditional slot unfilled", stdOK + `
-  - kind: system_template
-    name: s
-    label: S
-    system: { standard: base, slots: { bar: { product: p } } }`, `leaves slot "display" unfilled`},
-		{"fills an undeclared slot", stdOK + `
-  - kind: system_template
-    name: s
-    label: S
-    system: { standard: base, slots: { display: { product: p }, bar: { product: p }, mixer: { product: p } } }`, `slot "mixer"`},
-		{"answers a choice twice", stdOK + `
-  - kind: system_template
-    name: s
-    label: S
-    system: { standard: base, slots: { display: { product: p }, bar: { product: p }, codec: { product: p }, camera: { product: p } } }`, "with both"},
-		{"answers a choice in part", stdOK + `
-  - kind: system_template
-    name: s
-    label: S
-    system: { standard: base, slots: { display: { product: p }, codec: { product: p } } }`, `leaves its slot "camera" unfilled`},
-		{"answers no alternate", stdOK + `
-  - kind: system_template
-    name: s
-    label: S
-    system: { standard: base, slots: { display: { product: p } } }`, "with no alternate"},
 		{"place builds a system to a component template", stdOK + `
   - kind: component_template
     name: c
@@ -248,11 +205,15 @@ func TestLoadRefuses(t *testing.T) {
     standard:
       slots: [{ name: a, label: A }]
       map: { aspect: 1, positions: [{ slot: a, position: 1, x: 0.5, y: 0.5 }, { slot: a, position: 1, x: 0.2, y: 0.2 }] }`, "duplicate position a/1"},
-		{"system builds to a standard the catalog lacks", `
+		{"place builds a system to a standard the catalog lacks", `
+  - kind: location_template
+    name: p
+    label: P
+    location: { type: floor, systems: [{ standard: mr-55 }] }`, `builds to template: not in the catalog: "mr-55"`},
+		{"system template retired", stdOK + `
   - kind: system_template
     name: s
-    label: S
-    system: { standard: mr-55, slots: { whatever: { product: p } } }`, `builds to template: not in the catalog: "mr-55"`},
+    label: S`, `unknown kind "system_template"`},
 		{"place holds two locations of one name", `
   - kind: location_template
     name: p

@@ -8,29 +8,22 @@ import {
   type TemplateSlot,
   locationTreeRows,
   quorumText,
-  systemSlotFills,
   valueText,
 } from "../lib/templates";
 
 // TemplatePreview (#1329): what a template creates, rendered from the template
 // body itself, never a description of it. Each kind reads its own body: a
-// standard its slots (quorum, accepted types, pins) and choices, a system the
-// fill of each slot, a place its subtree as an indented tree with the systems
-// that land in it, a component its product, preset inputs and declared values.
-// `all` is the catalog, so a system's fills read as the component templates'
-// labels and its slot counts come from its standard template.
+// standard its slots (quorum, accepted types, pins) and choices, a place its
+// subtree as an indented tree with the systems that land in it (each by its
+// standard), a component its product, preset inputs and declared values.
+// `all` is the catalog, so a system reads as its standard template's label.
 
 const CHIP = "badge badge-ghost badge-sm whitespace-nowrap font-data";
 
-// heldSlots: the slots of the fleet's own standard a system template builds to,
-// when it holds one; the counts come from those, else from the standard template.
-type HeldSlot = { name: string; label?: string; quorum: number };
-
-export default function TemplatePreview(props: { template: Template; all: Template[]; heldSlots?: HeldSlot[] }): JSX.Element {
+export default function TemplatePreview(props: { template: Template; all: Template[] }): JSX.Element {
   return (
     <Switch>
       <Match when={props.template.standard}>{(s) => <StandardPreview standard={s()} />}</Match>
-      <Match when={props.template.system && props.template}>{(t) => <SystemPreview template={t()} all={props.all} heldSlots={props.heldSlots} />}</Match>
       <Match when={props.template.location}>{(p) => <LocationPreview template={props.template} all={props.all} location={p()} />}</Match>
       <Match when={props.template.component}>{(c) => <ComponentPreview component={c()} />}</Match>
     </Switch>
@@ -138,34 +131,6 @@ function Contract(props: { label: string; lines?: NonNullable<Template["standard
         </ul>
       </section>
     </Show>
-  );
-}
-
-function SystemPreview(props: { template: Template; all: Template[]; heldSlots?: HeldSlot[] }): JSX.Element {
-  const sys = () => props.template.system!;
-  const slots = () => systemSlotFills(props.template, props.all, props.heldSlots);
-  return (
-    <div class="flex flex-col gap-4" data-testid="preview-system">
-      <div class="grid grid-cols-2 gap-3">
-        <KVStacked label="Standard" mono hint="The standard the system is built to: yours of that name when you hold one, else created from its template in the same write." value={<span data-testid="preview-standard-source">{sys().standard} <span class="font-sans text-xs text-muted">{props.heldSlots ? "(yours)" : "(created from its template)"}</span></span>} />
-        <KVStacked label="System type" mono value={sys().system_type || "none"} />
-      </div>
-      <section class="flex flex-col gap-1.5">
-        <Eyebrow label="Slot fills" hint="A component for each slot, as many as the quorum of the standard it is built to (yours of that name when you hold one), each assigned to its slot. They land unattached unless you give an address." />
-        <ul class="flex flex-col divide-y divide-base-300 rounded-box border border-base-300 text-sm">
-          <For each={slots()}>
-            {(s) => (
-              <li data-slot={s.slot} class="flex items-center gap-3 px-3 py-2">
-                <span class="flex-1">{s.label}</span>
-                <span class="text-base-content/70">{s.fill}</span>
-                <span class="font-data tabular-nums text-xs text-faint">x{s.count}</span>
-              </li>
-            )}
-          </For>
-        </ul>
-      </section>
-      <Values label="Declared values" values={sys().properties} />
-    </div>
   );
 }
 

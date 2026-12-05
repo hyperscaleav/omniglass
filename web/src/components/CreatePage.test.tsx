@@ -17,6 +17,7 @@ import { PRODUCTS_KEY } from "../lib/products";
 import { DRIVERS_KEY } from "../lib/drivers";
 import { SECRETS_KEY } from "../lib/secrets";
 import { TAGS_KEY } from "../lib/tags";
+import { standardSlotsKey } from "../lib/system_slots";
 import { uuidFor } from "../lib/testids";
 import { toasts, clearToasts } from "../lib/toast";
 import { treeValue } from "../components/TreeSelect.testkit";
@@ -27,10 +28,11 @@ import { treeValue } from "../components/TreeSelect.testkit";
 // templates (a location template for a location), shows what the chosen one
 // creates, asks only what it needs, posts the kind's :createFromTemplate, and
 // lands on the created row's id with the notice. ?under= is the default location.
+// A system's second way in is from a standard (ADR-3287): the slots it pins to
+// one product get that component, posted as POST /systems:createFromStandard.
 
 const catalog: Template[] = [
   { kind: "standard_template", name: "mr55", label: "Meeting Room 55", standard: { slots: [{ name: "main-display", label: "Main display", quorum: 1 }] } },
-  { kind: "system_template", name: "mr55-system", label: "Meeting Room 55, staffed", system: { standard: "mr55", slots: { "main-display": { component: "boreal-edge-55" } } } },
   { kind: "location_template", name: "meeting-floor", label: "A floor of meeting rooms", location: { type: "floor", label: "Meeting floor" } },
   { kind: "component_template", name: "boreal-edge-55", label: "Boreal Edge 55 display", component: { product: "boreal-edge-55", inputs: { port: "161" } } },
 ];
@@ -82,6 +84,10 @@ function mount(path: string, me: Me = admin, standards: Standard[] = []) {
   qc.setQueryData([...COMPONENTS_KEY], []);
   qc.setQueryData([...OUTPOSTS_KEY], [{ name: "lab-outpost", enrolled: true, tags: {} }]);
   qc.setQueryData([...STANDARDS_KEY], standards);
+  qc.setQueryData([...standardSlotsKey(mr55.id)], [
+    { id: uuidFor("slot-md"), owner_kind: "standard", name: "main-display", label: "Main Display", quorum: 1, accepted_types: ["display"], pinned_products: ["boreal-edge-55"], position_labels: [], impact: "outage" },
+    { id: uuidFor("slot-vb"), owner_kind: "standard", name: "video-bar", label: "Video Bar", quorum: 1, accepted_types: ["video-bar"], pinned_products: [], position_labels: [], impact: "degraded" },
+  ]);
   qc.setQueryData([...PRODUCTS_KEY], []);
   qc.setQueryData([...DRIVERS_KEY], []);
   qc.setQueryData([...SECRETS_KEY], []);
@@ -149,23 +155,6 @@ describe("CreatePage's From a template", () => {
     expect(screen.queryByTestId("template-create")).toBeNull();
   });
 
-  it("creates a system from a template at the carried location and lands on its id", async () => {
-    const posts = api({ "/systems:createFromTemplate": { template: "mr55-system", system: "meeting-1", system_id: uuidFor("sys-1"), standard: "mr55", standards_created: [], components: [], to_attach: [] } });
-    mount(`/systems/create?under=${west.id}`, admin, [mr55]);
-    const picker = await fromTemplate();
-    expect(offered(picker)).toEqual(["mr55-system"]);
-    expect(screen.queryByTestId("entity-create-form")).toBeNull();
-    fireEvent.change(picker, { target: { value: "mr55-system" } });
-    const form = await screen.findByTestId("start-form-system");
-    expect(treeValue(within(form).getByLabelText("Location"))).toBe("West");
-    fireEvent.click(screen.getByRole("button", { name: "Start system" }));
-    await waitFor(() => expect(landed).toBe(`/systems/${uuidFor("sys-1")}?from=mr55-system`));
-    // The unclassified scratch form asks no name preview (#1548) and the template face mounts
-    // none, so the one write is the create.
-    expect(posts.filter((p) => p.url.includes(":renderLabel"))).toEqual([]);
-    expect(posts.filter((p) => p.url.includes("FromTemplate"))).toEqual([{ url: expect.stringMatching(/\/systems:createFromTemplate$/), body: { template: "mr55-system", location: "hq.west" } }]);
-  });
-
   it("creates locations from a location template under the carried parent", async () => {
     const posts = api({ "/locations:createFromTemplate": { template: "meeting-floor", locations: [{ location: "level-9", location_id: uuidFor("l-9"), type: "floor" }], systems: [], standards_created: [], to_attach: [] } });
     mount(`/locations/create?under=${west.id}`);
@@ -179,13 +168,10 @@ describe("CreatePage's From a template", () => {
     expect(posts.find((p) => p.url.includes("FromTemplate"))).toEqual({ url: expect.stringMatching(/\/locations:createFromTemplate$/), body: { template: "meeting-floor", parent: "hq.west", name: "level-9" } });
   });
 
-  it("has a Cancel that goes back, and says why the other standards are not offered (#2465)", async () => {
+  it("has a Cancel that goes back (#2465)", async () => {
     api({});
-    mount(`/systems/create?under=${west.id}`, admin, [mr55, { id: uuidFor("std-other"), name: "huddle", label: "Huddle", namespace: "local", official: false }]);
-    await fromTemplate();
-    expect(screen.getByTestId("template-scope")).toHaveTextContent(/1 of the 2 standards/);
-    expect(screen.getByTestId("template-scope")).toHaveTextContent(/has no system template/i);
-    fireEvent.change(screen.getByLabelText("Template"), { target: { value: "mr55-system" } });
+    mount(`/components/create?under=${west.id}`);
+    fireEvent.change(await fromTemplate(), { target: { value: "boreal-edge-55" } });
     const cancel = await screen.findByRole("button", { name: "Cancel" });
     fireEvent.click(cancel);
     await waitFor(() => expect(landed).toBe(`/locations/${west.id}`));
@@ -205,19 +191,67 @@ describe("CreatePage's From a template", () => {
     expect(posts.find((p) => p.url.includes("FromTemplate"))?.body).toEqual({ template: "boreal-edge-55", location: "hq", outpost: "lab-outpost", inputs: { host: "10.0.0.20" } });
   });
 
-  it("refuses submit while the caller lacks what the start writes, naming it", async () => {
-    api({});
-    // mr55 is not held: the start would create it from its template, which deploy may not.
-    mount("/systems/create", deploy);
-    fireEvent.change(await fromTemplate(), { target: { value: "mr55-system" } });
-    expect(await screen.findByTestId("start-missing")).toHaveTextContent("standard:create");
-    expect(screen.getByRole("button", { name: "Start system" })).toBeDisabled();
-  });
-
   it("hides the template choice from a caller who may not read templates", async () => {
     api({});
-    mount("/systems/create", { ...admin, permissions: ["system:read", "system:create", "location:read"] });
+    mount("/components/create", { ...admin, permissions: ["component:read", "component:create", "location:read"] });
     await screen.findByTestId("entity-create-form");
     expect(screen.queryByRole("radio", { name: "From a template" })).toBeNull();
+  });
+});
+
+describe("CreatePage's From a standard (#3291)", () => {
+  afterEach(() => { vi.restoreAllMocks(); clearToasts(); });
+
+  const fromStandard = async () => {
+    fireEvent.click(await screen.findByRole("radio", { name: "From a standard" }));
+    return (await screen.findByLabelText("Standard")) as HTMLSelectElement;
+  };
+
+  it("offers a system no template, only a standard", async () => {
+    api({});
+    mount("/systems/create", admin, [mr55]);
+    expect(await screen.findByRole("radio", { name: "From a standard" })).toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: "From a template" })).toBeNull();
+  });
+
+  it("creates a system from a standard with its pinned component at the carried location, and lands on it with a note", async () => {
+    const posts = api({ "/systems:createFromStandard": { system: "room-b", system_id: uuidFor("sys-b"), standard: "mr55", standards_created: [], components: [{ component: "display-1", component_id: uuidFor("c-d1"), slot: "main-display", product: "boreal-edge-55", attached: false }], to_attach: ["display-1"], empty_slots: ["video-bar"] } });
+    mount(`/systems/create?under=${west.id}`, admin, [mr55]);
+    fireEvent.change(await fromStandard(), { target: { value: "mr55" } });
+    const preview = await screen.findByTestId("standard-create-preview");
+    expect(preview).toHaveTextContent("Main Display");
+    expect(preview).toHaveTextContent("boreal-edge-55");
+    expect(screen.getByTestId("standard-create-empty")).toHaveTextContent("No component: Video Bar.");
+    const form = screen.getByTestId("create-from-standard");
+    expect(treeValue(within(form).getByLabelText("Location"))).toBe("West");
+    fireEvent.input(within(form).getByLabelText("Name"), { target: { value: "room-b" } });
+    // An address with no outpost is refused before submit.
+    fireEvent.input(within(form).getByPlaceholderText("unattached"), { target: { value: "10.0.0.5" } });
+    expect(await within(form).findByText("An address needs an outpost to place its endpoint on.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create system" })).toBeDisabled();
+    fireEvent.change(within(form).getByLabelText("Outpost"), { target: { value: "lab-outpost" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create system" }));
+    await waitFor(() => expect(landed).toBe(`/systems/${uuidFor("sys-b")}`));
+    expect(posts.filter((p) => p.url.includes("FromStandard"))).toEqual([{ url: expect.stringMatching(/\/systems:createFromStandard$/), body: { standard: "mr55", location: "hq.west", name: "room-b", outpost: "lab-outpost", attach: { "main-display": [{ host: "10.0.0.5" }] } } }]);
+    expect(toasts().map((t) => t.title)).toEqual(["System created with 1 component. 1 slot has no component yet."]);
+  });
+
+  it("lets deploy create without attaching: no address fields, nothing missing", async () => {
+    api({});
+    mount("/systems/create", deploy, [mr55]);
+    fireEvent.change(await fromStandard(), { target: { value: "mr55" } });
+    const form = await screen.findByTestId("create-from-standard");
+    await screen.findByTestId("standard-create-preview");
+    expect(within(form).queryAllByPlaceholderText("unattached")).toHaveLength(0);
+    expect(within(form).getByPlaceholderText(/attaching needs endpoint:create/)).toBeDisabled();
+    expect(within(form).queryByTestId("start-missing")).toBeNull();
+  });
+
+  it("refuses submit while the caller lacks what the create writes, naming it", async () => {
+    api({});
+    mount("/systems/create", { ...admin, permissions: ["*:read", "system:create", "system:update"] }, [mr55]);
+    fireEvent.change(await fromStandard(), { target: { value: "mr55" } });
+    expect(await screen.findByTestId("start-missing")).toHaveTextContent("component:create, component:update");
+    expect(screen.getByRole("button", { name: "Create system" })).toBeDisabled();
   });
 });

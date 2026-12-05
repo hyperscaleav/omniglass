@@ -35,10 +35,6 @@ const catalog: Template[] = [
     },
   },
   {
-    kind: "system_template", name: "mr55-system", label: "Meeting Room 55, staffed",
-    system: { standard: "mr55", system_type: "meeting", slots: { "video-bar": { component: "kestrel-vroom" }, "main-display": { component: "boreal-edge-55" } } },
-  },
-  {
     kind: "location_template", name: "meeting-floor", label: "A floor of meeting rooms",
     location: { type: "floor", label: "Meeting floor", locations: [{ type: "room", name: "mr-1", label: "Meeting room 1", systems: [{ standard: "mr55", system_type: "meeting" }] }] },
   },
@@ -51,7 +47,6 @@ const hq: Location = { id: uuidFor("l-hq"), name: "hq", label: "HQ", location_ty
 const west: Location = { id: uuidFor("l-west"), name: "west", label: "West", location_type: "building", parent_id: hq.id, path: "hq.west" };
 const standards: Standard[] = [{ id: uuidFor("std-mr"), name: "meeting-room", label: "Meeting room", namespace: "local", official: false }];
 
-const SYS_ID = uuidFor("sys-meeting-1");
 const LVL_ID = uuidFor("l-level-9");
 const COMP_ID = uuidFor("c-display-1");
 
@@ -73,7 +68,7 @@ const deploy: Me = {
   permissions: ["*:read", ...["location", "system", "component"].flatMap((r) => ["create", "update", "rename", "move"].map((a) => `${r}:${a}`))],
 };
 
-// The fleet's own mr55, whose slots differ from the template's copy.
+// The fleet's own mr55, which a location template's system builds to.
 const mr55: Standard = { id: uuidFor("std-mr55"), name: "mr55", label: "Meeting Room 55", namespace: "local", official: false };
 
 function mount(path: string, me: Me = admin, held: Standard[] = standards, slots: Record<string, unknown[]> = {}) {
@@ -126,11 +121,11 @@ describe("Templates page", () => {
   });
 
   it("filters to the kinds the URL asks for, the chip reading the kind's word", async () => {
-    mount("/templates?kind=system_template");
-    expect(await screen.findByText("Meeting Room 55, staffed")).toBeInTheDocument();
+    mount("/templates?kind=component_template");
+    expect(await screen.findByText("Boreal Edge 55 display")).toBeInTheDocument();
     expect(screen.queryByText("Meeting Room 55")).toBeNull();
-    expect(screen.queryByText("Boreal Edge 55 display")).toBeNull();
-    expect(screen.getAllByText("system").length).toBeGreaterThan(0);
+    expect(screen.queryByText("A floor of meeting rooms")).toBeNull();
+    expect(screen.getAllByText("component").length).toBeGreaterThan(0);
   });
 
   it("renders a standard template's slots and choices from its body", async () => {
@@ -141,14 +136,6 @@ describe("Templates page", () => {
     expect(within(preview).getByText("boreal-edge-55")).toBeInTheDocument();
     expect(within(preview).getByText("From the bar (default)")).toBeInTheDocument();
     expect(within(b).getByText("A 55-inch meeting room.")).toBeInTheDocument();
-  });
-
-  it("renders a system's slot fills by their component templates' labels", async () => {
-    mount("/templates?kind=system_template");
-    const b = await blade("Meeting Room 55, staffed");
-    const preview = within(b).getByTestId("preview-system");
-    expect(within(preview).getByText("Kestrel VRoom video bar")).toBeInTheDocument();
-    expect(within(preview).getByText("Main display")).toBeInTheDocument();
   });
 
   it("renders a location template as an indented tree with the systems that land in it", async () => {
@@ -167,36 +154,11 @@ describe("Templates page", () => {
   });
 
   it("offers Start only to a caller who may create what it makes", async () => {
-    mount("/templates?kind=system_template", viewer);
-    const b = await blade("Meeting Room 55, staffed");
+    mount("/templates?kind=location_template", viewer);
+    const b = await blade("A floor of meeting rooms");
     expect(within(b).queryByRole("button", { name: /start from this template/i })).toBeNull();
     // Every write the start makes, not only the route's own gate.
-    expect(within(b).getByTestId("start-needs")).toHaveTextContent("needs system:create, system:update, component:create, component:update, standard:create");
-  });
-
-  it("starts a system at the carried location and lands on it with ?from=", async () => {
-    let sent: unknown;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "POST" && req.url.endsWith("/systems:createFromTemplate")) {
-        sent = JSON.parse(await req.clone().text());
-        return json({ template: "mr55-system", system: "meeting-1", system_id: SYS_ID, standard: "mr55", standards_created: ["meeting-room", "mr55"], components: [], to_attach: ["display-1"] }, 201);
-      }
-      return json({});
-    });
-    mount(`/templates?kind=system_template&location=${west.id}`);
-    const b = await blade("Meeting Room 55, staffed");
-    fireEvent.click(within(b).getByRole("button", { name: /start from this template/i }));
-    const form = await screen.findByTestId("start-form-system");
-    // An address with no outpost is refused before submit.
-    fireEvent.input(within(form).getAllByPlaceholderText("unattached")[0], { target: { value: "10.0.0.5" } });
-    expect(await within(form).findByText("An address needs an outpost to place its endpoint on.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /start system/i })).toBeDisabled();
-    fireEvent.change(within(form).getByLabelText("Outpost"), { target: { value: "lab-outpost" } });
-    fireEvent.click(screen.getByRole("button", { name: /start system/i }));
-    // Lands on the id the answer carries, with the standards it created and what it left to attach.
-    await waitFor(() => expect(landed).toBe(`/systems/${SYS_ID}?created_standards=meeting-room%2Cmr55&unattached=1&from=mr55-system`));
-    expect(sent).toEqual({ template: "mr55-system", location: "hq.west", outpost: "lab-outpost", attach: { "video-bar": [{ host: "10.0.0.5" }] } });
+    expect(within(b).getByTestId("start-needs")).toHaveTextContent("needs location:create, system:create, system:update, component:create, component:update, standard:create");
   });
 
   it("shows the API's refusal and lands nowhere", async () => {
@@ -273,41 +235,22 @@ describe("Templates page", () => {
   });
 
   it("names everything a deploy-shaped caller lacks, and offers no Start", async () => {
-    // mr55 is not held, so starting would create it from its template: standard:create, which deploy lacks.
-    mount("/templates?kind=system_template", deploy);
-    const b = await blade("Meeting Room 55, staffed");
+    // mr55 is not held, so the floor's system would create it from its template: standard:create, which deploy lacks.
+    mount("/templates?kind=location_template", deploy);
+    const b = await blade("A floor of meeting rooms");
     expect(within(b).queryByRole("button", { name: /start from this template/i })).toBeNull();
     expect(within(b).getByTestId("start-needs")).toHaveTextContent("needs standard:create");
   });
 
-  it("lets deploy start a system to a held standard, with no address fields to attach", async () => {
-    mount("/templates?kind=system_template", deploy, [...standards, mr55], { [mr55.id]: [] });
-    const b = await blade("Meeting Room 55, staffed");
-    fireEvent.click(within(b).getByRole("button", { name: /start from this template/i }));
-    const form = await screen.findByTestId("start-form-system");
-    expect(within(form).queryAllByPlaceholderText("unattached")).toHaveLength(0);
-    expect(within(form).getByPlaceholderText(/attaching needs endpoint:create/)).toBeDisabled();
-    expect(within(form).queryByTestId("start-missing")).toBeNull();
+  it("lets deploy start a floor whose systems' standards it holds", async () => {
+    mount("/templates?kind=location_template", deploy, [...standards, mr55]);
+    const b = await blade("A floor of meeting rooms");
+    expect(within(b).getByRole("button", { name: /start from this template/i })).toBeInTheDocument();
   });
 
   it("refuses a standard deploy cannot create, naming the permission", async () => {
     mount("/templates?kind=standard_template", deploy);
     const b = await blade("Meeting Room 55");
     expect(within(b).getByTestId("start-needs")).toHaveTextContent("needs standard:create");
-  });
-
-  it("staffs the address slots to the fleet's own standard when it holds one", async () => {
-    const slots = [
-      { name: "video-bar", label: "Video bar", quorum: 1, accepted_types: [], pinned_products: [], position_labels: [], impact: "degraded" },
-      { name: "main-display", label: "Main display", quorum: 2, accepted_types: [], pinned_products: [], position_labels: [], impact: "degraded" },
-    ];
-    mount("/templates?kind=system_template", admin, [...standards, mr55], { [mr55.id]: slots });
-    const b = await blade("Meeting Room 55, staffed");
-    expect(within(b).getByTestId("preview-standard-source")).toHaveTextContent("(yours)");
-    expect(within(b).getByText("x2")).toBeInTheDocument();
-    fireEvent.click(within(b).getByRole("button", { name: /start from this template/i }));
-    const form = await screen.findByTestId("start-form-system");
-    expect(within(form).getByText("Main display 1")).toBeInTheDocument();
-    expect(within(form).getByText("Main display 2")).toBeInTheDocument();
   });
 });

@@ -60,46 +60,6 @@ func TestPlanLocationsRefusesWhatTheFleetCannotHold(t *testing.T) {
 	}
 }
 
-// TestPlanSystemFillsToQuorumAndCreatesTheChain: a system template on a fresh
-// fleet plans the fork of its standard with every ancestor, parents first,
-// and a component per slot to quorum; a slot filled with a product its type
-// refuses is refused naming the slot.
-func TestPlanSystemFillsToQuorumAndCreatesTheChain(t *testing.T) {
-	gw := seeded(t)
-	ctx := context.Background()
-	sp, err := template.PlanSystem(ctx, gw, labcatalog.Templates(), template.SystemRequest{Template: "mr55-system"})
-	if err != nil {
-		t.Fatalf("plan: %v", err)
-	}
-	var forks []string
-	for _, f := range sp.Plan.Standards {
-		forks = append(forks, f.Name)
-	}
-	if strings.Join(forks, ",") != "meeting-room,mr55" || !sp.CreatesStandards || sp.Standard != "mr55" {
-		t.Fatalf("forks = %v, want meeting-room then mr55", forks)
-	}
-	if len(sp.Pieces) != 4 {
-		t.Fatalf("pieces = %+v, want one per slot", sp.Pieces)
-	}
-
-	bad, err := template.Load(map[string][]byte{"s.yaml": []byte(`templates:
-  - kind: standard_template
-    name: one-screen
-    label: One screen
-    standard: { slots: [{ name: screen, label: Screen, quorum: 2, accepted_types: [display] }] }
-  - kind: system_template
-    name: wrong-screen
-    label: Wrong
-    system: { standard: one-screen, slots: { screen: { product: boreal-cast-m1 } } }
-`)})
-	if err != nil {
-		t.Fatalf("load: %v", err)
-	}
-	if _, err := template.PlanSystem(ctx, gw, bad, template.SystemRequest{Template: "wrong-screen"}); !errors.Is(err, template.ErrInvalid) || !strings.Contains(err.Error(), "screen (") {
-		t.Fatalf("a fill of the wrong type: %v, want an ErrInvalid naming the slot", err)
-	}
-}
-
 // TestPlanSystemFromStandardStaffsOnlySinglePins: a system built to a standard
 // plans a component for every slot pinning exactly one product, to its quorum,
 // and leaves a slot with no pin, or several, empty (#3289). An attach naming a

@@ -75,15 +75,11 @@ func TestDryRunNamesTheTemplateAndTheWithdrawnRow(t *testing.T) {
   - kind: standard_template
     name: display-only
     label: Display only
-    standard: { slots: [{ name: panel, label: Panel, accepted_types: [display] }] }
-  - kind: system_template
-    name: odd-fill
-    label: Odd
-    system: { standard: display-only, slots: { panel: { product: boreal-cast-m1 } } }
+    standard: { slots: [{ name: panel, label: Panel, accepted_types: [display], pinned_products: [boreal-cast-m1] }] }
   - kind: location_template
     name: odd-places
     label: Odd
-    location: { type: floor, locations: [{ type: campus, name: c }, { type: annex, name: x }] }
+    location: { type: floor, systems: [{ standard: display-only, system_type: no-such-type }], locations: [{ type: campus, name: c }, { type: annex, name: x }] }
 `)})
 	if err != nil {
 		t.Fatalf("Load: %v", err)
@@ -102,8 +98,9 @@ func TestDryRunNamesTheTemplateAndTheWithdrawnRow(t *testing.T) {
 		`component_template odd-values: presets input "port" as "four-four-three", which is not a number`,
 		`component_template odd-values: presets input tls-mode`,
 		`component_template odd-values: declares 42 for property "power-state"`,
-		`system_template odd-fill: slot panel fills with product "boreal-cast-m1": a media-player`,
+		`standard_template display-only: slot panel pins product "boreal-cast-m1": a media-player`,
 		`location_template odd-places: names location type "annex"`,
+		`location_template odd-places: a system names system type "no-such-type"`,
 	} {
 		if !strings.Contains(all, want) {
 			t.Errorf("dry run missed %q; got:\n%s", want, all)

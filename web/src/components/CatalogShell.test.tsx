@@ -65,11 +65,10 @@ const PRIMED: [readonly string[], number][] = [
 ];
 
 // The one template catalog list the three Templates slots share, each counting
-// its own kinds of it: 5 component, 2 standard + 2 system, 1 location.
+// its own kinds of it: 5 component, 4 standard, 1 location.
 const TEMPLATE_ROWS = [
   ...Array.from({ length: 5 }, (_, i) => ({ name: `c-${i}`, kind: "component_template" })),
-  ...Array.from({ length: 2 }, (_, i) => ({ name: `st-${i}`, kind: "standard_template" })),
-  ...Array.from({ length: 2 }, (_, i) => ({ name: `sy-${i}`, kind: "system_template" })),
+  ...Array.from({ length: 4 }, (_, i) => ({ name: `st-${i}`, kind: "standard_template" })),
   { name: "p-0", kind: "location_template" },
 ];
 
@@ -140,7 +139,7 @@ describe("CatalogShell", () => {
       "/metrics", "/properties", "/event-types",
       "/command-types", "/event-rules", "/calc-rules", "/severity-levels", "/notifications", "/action-rules", "/notification-targets",
       "/vendors", "/products", "/drivers", "/component-types", "/templates?kind=component_template",
-      "/standards", "/system-types", "/templates?kind=standard_template,system_template",
+      "/standards", "/system-types", "/templates?kind=standard_template",
       "/location-types", "/templates?kind=location_template",
       "/tags",
     ]);
@@ -182,7 +181,7 @@ describe("CatalogShell", () => {
     expect([...nav().querySelectorAll("button[disabled]")]).toHaveLength(0);
     const slot = (q: string) => nav().querySelector(`a[href="/templates?kind=${q}"]`)!;
     expect(slot("component_template").textContent).toBe("Templates5");
-    expect(slot("standard_template,system_template").textContent).toBe("Templates4");
+    expect(slot("standard_template").textContent).toBe("Templates4");
     expect(slot("location_template").textContent).toBe("Templates1");
     // Notifications went live (#618): a plain link with its count.
     const a = nav().querySelector(`a[href="/notifications"]`)!;

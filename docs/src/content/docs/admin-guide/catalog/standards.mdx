@@ -327,7 +327,7 @@ what fills it, so a system created **from the standard** gets that component for
 /systems:createFromStandard` (or `omniglass system createFromStandard --standard <standard>`) creates the
 system and, for every slot pinning exactly one product, a component of that product filled to the slot's
 quorum and assigned, together or not at all. Of each choice it staffs one alternate, the first by name
-whose slots all fill. Every other slot (no pin, several products pinned, or an alternate not taken)
+whose slots all fill, else the one staffing the most. Every other slot (no pin, several products pinned, or an alternate not taken)
 lands empty and reads understaffed until you assign one; the answer lists it under `empty_slots`. An address per slot
 in `attach` (with an `outpost`) attaches that component as it lands. It needs `system:create`,
 `system:read`, `system:update`, `component:create` and `component:update`, plus `endpoint:create` to

@@ -102,8 +102,8 @@ export type CatalogGroup = {
 // Every slot is a built page: Rules went live with the event rules (#921), notifications with #618,
 // and the three Templates slots with the template catalog (#1329, closing #615,
 // #616 and #617): each opens /templates filtered, and the Systems slot reaches
-// standard templates too, since a standard is the system-side contract a
-// system template is built to. Group copy follows the direction axis: Telemetry is what you
+// standard templates, since a standard is the system-side contract a system
+// is built to (and created from, ADR-3287). Group copy follows the direction axis: Telemetry is what you
 // receive, Actions is what you send or run.
 export const CATALOG_GROUPS: CatalogGroup[] = [
   {
@@ -156,7 +156,7 @@ export const CATALOG_GROUPS: CatalogGroup[] = [
       // Components and Locations groups). The system type taxonomy
       // (ADR-0096): a system is classified as one of its types.
       { label: "Types", path: "/system-types", gate: ["system_type", "read"], key: SYSTEM_TYPES_KEY, list: listSystemTypes },
-      templatesSlot(["standard_template", "system_template"]),
+      templatesSlot(["standard_template"]),
     ],
   },
   {

@@ -7,7 +7,7 @@ sidebar:
 
 import SeededSet from '../../../../components/SeededSet.astro';
 
-A **template** is an example you clone to start a standard, a component, a system or a set of locations,
+A **template** is an example you clone to start a standard, a component or a set of locations,
 then own what you get. Templates ship inside the binary as a menu, never as data: nothing is inserted
 until somebody picks one, and what they pick lands as ordinary rows. **Nothing points back at the
 template**: creating from one is one-time, with no inheritance and no back-pointer, so a template can be
@@ -37,7 +37,7 @@ freezes the defaults; a pinned version means persuading every install to re-poin
 release updates and the thing the operator owns are never the same object, a template change needs no
 migration.
 
-## The four kinds
+## The three kinds
 
 - **Standard template**: a [standard](/concepts/fleet/core-entities/)'s attributes, its
   [system slots](/concepts/fleet/core-entities/#system-slots-what-a-system-needs-filled) (accepted types,
@@ -45,14 +45,16 @@ migration.
   meeting room" yields the slots the room needs filled, not only a name.
 - **Component template**: a product, a driver attach preset (every driver input except the address,
   secret inputs as references) and declared property values.
-- **System template**: a standard (a standard template by name, or an existing standard), a component
-  template or product per slot, and declared system property values.
 - **Location template**: a nested tree of locations, each naming a location type, an optional label,
   optional nested locations, and the systems that land in it, each named by the **standard** it is built
   to (with its system type and label) and created from that standard with its pinned components.
 
 A location type is not a template kind: it is an official row an operator reshapes through the catalog
 fork ([ADR-0106](/developer/architecture/decisions/adr-0106/)).
+Nor is a system: the system template retired into the standard
+([ADR-3287](/developer/architecture/decisions/adr-3287/)). A standard already names what each slot accepts
+and can pin the products that fill it, so a system is created **from a standard**, below, and gets a
+component for each slot that pins exactly one product.
 A location template only builds a subtree whose types its parents allow, with no logic keyed on any
 particular type.
 
@@ -61,13 +63,13 @@ particular type.
 Templates are authored as kind-tagged YAML in the repo and embedded into the binary (`internal/template`),
 like the seed files; the difference is the loader. A **seed** inserts rows unasked; a **template** inserts
 nothing. The loader exposes a read-only catalog, validated at load: an unknown field, a slot naming half a
-choice, a system template leaving a slot unfilled or answering a choice two ways, or a component preset
-setting the address is refused, naming the template.
+choice, a location's system naming no standard template, or a component preset setting the address is
+refused, naming the template.
 
 A build test dry-runs every shipped template against the boot seed alone, and every lab template
 against the boot seed and the lab catalog: each product, type, driver input,
-property, metric and location type a template names must exist, and each nested location's type must
-allow its parent's. A template naming a row a release withdrew fails the build, not an operator.
+property, metric, system type and location type a template names must exist, each pinned product must
+be one its slot accepts, and each nested location's type must allow its parent's. A template naming a row a release withdrew fails the build, not an operator.
 
 There is no template versioning: a template is addressed by its name and replaced by the next release.
 The standards boot seed is retired (#1324): a fresh install starts with no standards, and the catalog
@@ -91,8 +93,8 @@ is `omniglass template list` and `omniglass template get <template>`.
 
 ## Creating from a template
 
-One custom method, `:createFromTemplate`, creates from a template on each of the four collections, so the
-one verb means one thing everywhere. Each is gated by that resource's own create permission and turns the
+One custom method, `:createFromTemplate`, creates from a template on each of the three collections it has
+a kind for (standards, components, locations), so the one verb means one thing everywhere. Each is gated by that resource's own create permission and turns the
 template into one **plan**, landed through the [plan primitive](#one-primitive-lands-a-plan): every piece
 is the ordinary create, checked as its own route checks it, in the caller's own scope, with its own audit
 row, in **one transaction**. A refused piece is answered as its own route answers it, and nothing lands.
@@ -106,12 +108,6 @@ row, in **one transaction**. A refused piece is answered as its own route answer
   endpoint attaches through the driver with the template's preset (which also needs `endpoint:create`);
   a secret input resolves exactly as an attach resolves it, so one the caller cannot use is refused
   indistinguishably from one that does not exist.
-- **`POST /systems:createFromTemplate`** (`system:create`, plus the component permissions it uses): a
-  whole system at a location, built to the standard the caller names, else the template's own (theirs
-  when they hold it, otherwise created from its standard template in the same write, ancestors first). A
-  component is created for each slot, filled to its quorum and assigned, so the system's staffing reads
-  complete. Slots given an address in `attach` land attached; the rest land unattached and are listed in
-  `to_attach`. A standard the template cannot staff is a 422 naming the slots.
 - **`POST /locations:createFromTemplate`** (`location:create`, plus the system permissions when the
   subtree carries systems): a subtree of locations under a parent, or as a new top. Each location's type
   must be one the fleet holds and must allow its parent's, read from the fleet's own effective
@@ -124,15 +120,18 @@ row, in **one transaction**. A refused piece is answered as its own route answer
 /systems:createFromStandard` (`system:create`, plus the component permissions it uses) creates a system
 built to a standard at a location and, for every slot that pins exactly one product, a component of that
 product filled to the slot's quorum and assigned. Of each choice it staffs one alternate, the first by
-name whose slots all fill. Every other slot (no pinned product, several, or an alternate not taken)
+name whose slots all fill, else the one staffing the most. Every other slot (no pinned product, several, or an alternate not taken)
 lands empty and understaffed, listed in `empty_slots`. The standard is the caller's own of that name, else created
 from the standard template of that name in the same write, ancestors first. It is the same plan and the
-same planned create a system template uses, its candidates the standard's single pins
-([ADR-3287](/developer/architecture/decisions/adr-3287/)).
+same planned create every template uses, its candidates the standard's single pins
+([ADR-3287](/developer/architecture/decisions/adr-3287/)). `POST /systems:createFromTemplate`, released
+before system templates retired, stays as a **deprecated alias** for a deprecation period: it answers
+from `:createFromStandard`, reading the standard named, else its `template` as a standard's name, and a
+retired system template's name is a 404 that names the replacement.
 
 A location outside the caller's read scope is a non-disclosing 404, as is an unknown template. The CLI is
 `omniglass standard createFromTemplate`, `omniglass component createFromTemplate`,
-`omniglass system createFromTemplate` and `omniglass location createFromTemplate`.
+`omniglass location createFromTemplate` and `omniglass system createFromStandard`.
 
 **Provenance lives in the audit trail only.** Every row created from a template is audited as a create
 whose detail names the template as `from_template`. There is no column and no back-pointer, which keeps
@@ -141,9 +140,10 @@ leaves every row created from it reading identically.
 
 ## One primitive lands a plan
 
-The simulator's "add a simulated system" and every create from a template share one primitive in two
-halves (#1325). The pure planner, `internal/systemplan`, staffs a standard's slots from each slot's
-candidate products (the products the simulator serves, or the one a template names), filling each to its
+The simulator's "add a simulated system", a system created from a standard and every create from a
+template share one primitive in two halves (#1325). The pure planner, `internal/systemplan`, staffs a
+standard's slots from each slot's candidate products (the products the simulator serves, or the one
+product a slot pins alone), filling each to its
 quorum, capped by its capacity, and taking one alternate per choice. The planned create,
 `storage.CreatePlan`, lands the standards to create, the locations parents first, each system with its
 components, endpoints, declared values and slot assignments, in one transaction, with one health
@@ -152,10 +152,12 @@ recompute before commit ([health](/concepts/health-and-alarms/health/)).
 ## In the console
 
 **Catalog > Templates** lists the catalog by kind. Each template's blade renders what it creates (a
-standard's slots and choices, a system's slot fills, a location subtree with its systems, a component's
-preset), and **Start from this template** opens the form that calls the matching route. The standard,
-system, location and component create flows each offer **Start from a template**, and a row a template
-created opens with a notice that it is the operator's own and nothing follows the template (#1329).
+standard's slots and choices, a location subtree with its systems, a component's preset), and **Start
+from this template** opens the form that calls the matching route. The standard, location and component
+create flows each offer **From a template**, and a row a template created opens with a notice that it is
+the operator's own and nothing follows the template (#1329). The system create flow offers **From a
+standard** instead: choose a standard you hold, read which components its pinned slots bring, and create
+the system with them (ADR-3287).
 
 ## Limits today
 

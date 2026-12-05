@@ -5739,48 +5739,6 @@
    }
   },
   {
-   "kind": "system_template",
-   "name": "ds55-system",
-   "label": "Digital Sign 55",
-   "description": "A Digital Sign 55 system with its pinned 55-inch panel and a media player.",
-   "system": {
-    "standard": "ds55",
-    "system_type": "sign",
-    "slots": {
-     "panel": {
-      "component": "boreal-edge-55"
-     },
-     "player": {
-      "component": "boreal-cast-m1"
-     }
-    }
-   }
-  },
-  {
-   "kind": "system_template",
-   "name": "mr55-system",
-   "label": "Meeting Room 55",
-   "description": "A Meeting Room 55 system with a video bar, its pinned 55-inch display, touch control and a scheduling panel.",
-   "system": {
-    "standard": "mr55",
-    "system_type": "meeting",
-    "slots": {
-     "main-display": {
-      "component": "boreal-edge-55"
-     },
-     "scheduling-panel": {
-      "component": "newtron-slate-5"
-     },
-     "touch-control": {
-      "component": "newtron-panel-7"
-     },
-     "video-bar": {
-      "component": "kestrel-vroom"
-     }
-    }
-   }
-  },
-  {
    "kind": "location_template",
    "name": "meeting-floor",
    "label": "A floor of meeting rooms",

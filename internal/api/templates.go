@@ -74,18 +74,6 @@ type templateComponentBody struct {
 	Properties map[string]json.RawMessage `json:"properties,omitempty" doc:"Declared property values, by property name"`
 }
 
-type templateSlotFillBody struct {
-	Component string `json:"component,omitempty" doc:"The component template that fills the slot"`
-	Product   string `json:"product,omitempty" doc:"The product that fills the slot, when no component template does"`
-}
-
-type templateSystemBody struct {
-	Standard   string                          `json:"standard" doc:"The standard the system conforms to, a standard template's name"`
-	SystemType string                          `json:"system_type,omitempty" doc:"The system type the system is classified as"`
-	Slots      map[string]templateSlotFillBody `json:"slots" doc:"What fills each slot, by slot name"`
-	Properties map[string]json.RawMessage      `json:"properties,omitempty" doc:"Declared system property values, by property name"`
-}
-
 type templateLocationSystemBody struct {
 	Standard   string `json:"standard" doc:"The standard the system is built to: created with a component for every slot pinning exactly one product"`
 	SystemType string `json:"system_type,omitempty" doc:"The system_type it is classified as"`
@@ -96,18 +84,17 @@ type templateLocationBody struct {
 	Type      string                       `json:"type" doc:"The location's location type"`
 	Name      string                       `json:"name,omitempty" doc:"The location's name; omitted where its type's name rule mints one, or the caller names it"`
 	Label     string                       `json:"label,omitempty" doc:"The location's label"`
-	Systems   []templateLocationSystemBody `json:"systems,omitempty" doc:"The system templates that land in the location"`
+	Systems   []templateLocationSystemBody `json:"systems,omitempty" doc:"The systems that land in the location, each named by the standard it is built to"`
 	Locations []templateLocationBody       `json:"locations,omitempty" doc:"The locations nested under this one"`
 }
 
 type templateBody struct {
-	Kind        string                 `json:"kind" enum:"standard_template,system_template,location_template,component_template" doc:"What the template creates"`
+	Kind        string                 `json:"kind" enum:"standard_template,location_template,component_template" doc:"What the template creates"`
 	Name        string                 `json:"name" doc:"The template's name, unique across the catalog"`
 	Label       string                 `json:"label" doc:"What an operator reads for the template"`
 	Description string                 `json:"description,omitempty" doc:"What the template is for"`
 	Standard    *templateStandardBody  `json:"standard,omitempty" doc:"A standard template's body: what creating a standard from it writes"`
 	Component   *templateComponentBody `json:"component,omitempty" doc:"A component template's body"`
-	System      *templateSystemBody    `json:"system,omitempty" doc:"A system template's body"`
 	Location    *templateLocationBody  `json:"location,omitempty" doc:"A location template's body: the root of the subtree"`
 }
 
@@ -121,15 +108,6 @@ func toTemplateBody(t *template.Template) templateBody {
 			Product: t.Component.Product, Driver: t.Component.Attach.Driver,
 			Inputs: t.Component.Attach.Inputs, Properties: t.Component.Properties,
 		}
-	case t.System != nil:
-		sys := &templateSystemBody{
-			Standard: t.System.Standard, SystemType: t.System.SystemType,
-			Slots: map[string]templateSlotFillBody{}, Properties: t.System.Properties,
-		}
-		for slot, f := range t.System.Slots {
-			sys.Slots[slot] = templateSlotFillBody{Component: f.Component, Product: f.Product}
-		}
-		out.System = sys
 	case t.Location != nil:
 		p := toTemplateLocationBody(t.Location)
 		out.Location = &p
@@ -180,7 +158,7 @@ func toTemplateLocationBody(p *template.Location) templateLocationBody {
 }
 
 type listTemplatesInput struct {
-	Kind string `query:"kind" enum:"standard_template,system_template,location_template,component_template" doc:"Only templates of this kind; omitted lists every kind"`
+	Kind string `query:"kind" enum:"standard_template,system_template,location_template,component_template" doc:"Only templates of this kind; omitted lists every kind. system_template retired into the standard (ADR-3287) and lists nothing; it is accepted for released clients"`
 }
 
 type listTemplatesOutput struct {
@@ -206,7 +184,7 @@ func registerTemplateRoutes(api huma.API, a *authenticator, cat *template.Catalo
 		Method:      http.MethodGet,
 		Path:        "/templates",
 		Summary:     "List templates",
-		Description: "Lists the template catalog this binary ships, ordered by kind then name, optionally one kind. A template is an example an operator clones: creating from one (POST /standards:createFromTemplate, and the same method on components, systems and locations) writes ordinary rows the operator owns, and nothing points back at the template. Gated by template:read.",
+		Description: "Lists the template catalog this binary ships, ordered by kind then name, optionally one kind. A template is an example an operator clones: creating from one (POST /standards:createFromTemplate, and the same method on components and locations) writes ordinary rows the operator owns, and nothing points back at the template. A system is created from a standard (POST /systems:createFromStandard). Gated by template:read.",
 	}, "template", "read"), func(_ context.Context, in *listTemplatesInput) (*listTemplatesOutput, error) {
 		out := &listTemplatesOutput{}
 		list := cat.List(template.Kind(in.Kind))

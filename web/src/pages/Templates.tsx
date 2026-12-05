@@ -8,7 +8,7 @@ import KVStacked from "../components/KVStacked";
 import Eyebrow from "../components/Eyebrow";
 import InfoTip from "../components/InfoTip";
 import TemplatePreview from "../components/TemplatePreview";
-import StartFromTemplateForm, { useHeldSlots, useHeldStandards } from "../components/StartFromTemplateForm";
+import StartFromTemplateForm, { useHeldStandards } from "../components/StartFromTemplateForm";
 import { identityColumn } from "../components/IdentityCell";
 import { Plus } from "../components/icons";
 import { useMe, can } from "../lib/auth";
@@ -134,7 +134,7 @@ function TemplateBladeBody(p: { name: string }): JSX.Element {
   const ui = useContext(TemplatesUiContext);
   const templates = useQuery(() => ({ queryKey: TEMPLATES_KEY, queryFn: listTemplates }));
   const row = () => (templates.data ?? []).find((t) => t.name === p.name);
-  const { held, byName } = useHeldStandards();
+  const { held } = useHeldStandards();
   // Everything the route asks of a start as the form opens (no address, the
   // template's own standard), not only the create permission it is gated by.
   const missing = createMemo(() => {
@@ -142,8 +142,6 @@ function TemplateBladeBody(p: { name: string }): JSX.Element {
     return t ? missingNeeds(startNeeds(t, { all: templates.data ?? [], held }), (r, a) => can(me.data, r, a)) : [];
   });
   const mayStart = () => !!row() && missing().length === 0;
-  // A system template is staffed to the fleet's standard of that name when it holds one.
-  const heldSlots = useHeldSlots(byName, () => row()?.system?.standard ?? "");
 
   useBladeEdit().bind({
     primary: () => (row() && mayStart() && ui ? { label: "Start from this template", icon: <Plus size={15} />, onClick: () => ui.openStart(p.name) } : undefined),
@@ -166,8 +164,8 @@ function TemplateBladeBody(p: { name: string }): JSX.Element {
               <KVStacked label="To start one" hint="Starting one writes every piece as you, so it needs each permission those writes need." value={<span data-testid="start-needs" class="font-data text-xs text-muted">needs {permText(missing())}</span>} />
             </Show>
           </div>
-          <Eyebrow label="What it creates" hint="Read from the template itself. A system is staffed to the slots of the standard it is built to: yours of that name when you hold one, which may differ from the template's copy." />
-          <TemplatePreview template={t()} all={templates.data ?? []} heldSlots={heldSlots()} />
+          <Eyebrow label="What it creates" hint="Read from the template itself. A system it carries gets a component for each slot its standard pins to one product; the rest land empty." />
+          <TemplatePreview template={t()} all={templates.data ?? []} />
         </div>
       )}
     </Show>

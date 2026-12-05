@@ -170,7 +170,7 @@ func TestCreateComponentFromTemplateAPI(t *testing.T) {
 	// Inputs with no address, and an attach with no outpost, are 422s.
 	f.c.do(f.owner, http.MethodPost, "/components:createFromTemplate", map[string]any{"template": "newtron-panel-7", "location": "hq", "inputs": map[string]string{"port": "1"}}, http.StatusUnprocessableEntity)
 	f.c.do(f.owner, http.MethodPost, "/components:createFromTemplate", map[string]any{"template": "newtron-panel-7", "location": "hq", "inputs": map[string]string{"host": "10.20.0.9"}}, http.StatusUnprocessableEntity)
-	f.c.do(f.owner, http.MethodPost, "/components:createFromTemplate", map[string]any{"template": "mr55-system", "location": "hq"}, http.StatusNotFound)
+	f.c.do(f.owner, http.MethodPost, "/components:createFromTemplate", map[string]any{"template": "meeting-floor", "location": "hq"}, http.StatusNotFound)
 	if n := f.count(`select count(*) from component`); n != before {
 		t.Fatalf("refused instantiates left %d components", n-before)
 	}
@@ -188,91 +188,58 @@ func TestCreateComponentFromTemplateAPI(t *testing.T) {
 	f.c.do(viewer, http.MethodPost, "/components:createFromTemplate", map[string]any{"template": "newtron-panel-7", "location": "hq"}, http.StatusForbidden)
 }
 
-func TestCreateSystemFromTemplateAPI(t *testing.T) {
+// TestCreateSystemFromTemplateIsADeprecatedAliasAPI (#3291): system templates
+// retired into standards, and the released route stays for a deprecation
+// period, answering from POST /systems:createFromStandard: it builds to the
+// standard named, else to the standard named as the template, and a retired
+// system template's name is a 404 naming the replacement. Gated as the new
+// route is.
+func TestCreateSystemFromTemplateIsADeprecatedAliasAPI(t *testing.T) {
 	t.Parallel()
 	f := newInstFixture(t)
-	type comp struct {
-		Component string `json:"component"`
-		Slot      string `json:"slot"`
-		Attached  bool   `json:"attached"`
-	}
 	type out struct {
-		System           string   `json:"system"`
-		Standard         string   `json:"standard"`
-		StandardsCreated []string `json:"standards_created"`
-		Components       []comp   `json:"components"`
-		ToAttach         []string `json:"to_attach"`
+		Template   string `json:"template"`
+		System     string `json:"system"`
+		Standard   string `json:"standard"`
+		Components []struct {
+			Slot string `json:"slot"`
+		} `json:"components"`
+		EmptySlots []string `json:"empty_slots"`
 	}
-
-	// A caller lacking component:create is refused, and no system, standard or component lands.
-	noComp := f.user("sys-only", grant{scopeKind: "all"})
-	f.c.do(noComp, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "mr55-system", "location": "hq"}, http.StatusForbidden)
-	// One whose component:create reaches only annex gets past the fork and the
-	// system, is refused at the first component, and still nothing lands.
-	annexComp := f.split("annex-comp", "annex")
-	f.c.do(annexComp, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "mr55-system", "location": "hq"}, http.StatusForbidden)
-	// A fresh fleet holds the boot seed's platform system and edge-1's platform
-	// component (#1625), and nothing else.
-	if n := f.count(`select count(*) from system where name <> 'platform'`) + f.count(`select count(*) from standard`) +
-		f.count(`select count(*) from component where id not in (select platform_component_id from outpost where platform_component_id is not null)`); n != 0 {
-		t.Fatalf("a refused instantiate left %d rows", n)
-	}
-
-	// The owner lands the whole system on a fresh fleet: the standard and its
-	// parent forked, a component per slot, one attached.
 	var got out
-	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/systems:createFromTemplate", map[string]any{
-		"template": "mr55-system", "location": "hq", "outpost": "edge-1",
-		"attach": map[string][]map[string]string{"touch-control": {{"host": "10.30.0.5"}}},
-	}, http.StatusCreated), &got); err != nil {
+	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "mr55", "location": "hq", "name": "room-a"}, http.StatusCreated), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Standard != "mr55" || strings.Join(got.StandardsCreated, ",") != "meeting-room,mr55" {
-		t.Fatalf("standard = %s forked %v, want mr55 forked with its parent", got.Standard, got.StandardsCreated)
+	if got.Template != "mr55" || got.Standard != "mr55" || len(got.Components) != 1 || got.Components[0].Slot != "main-display" || len(got.EmptySlots) != 3 {
+		t.Fatalf("alias by template name = %+v, want mr55 with its pinned main display", got)
 	}
-	if len(got.Components) != 4 || len(got.ToAttach) != 3 {
-		t.Fatalf("components = %+v to_attach %v, want 4 with 3 to attach", got.Components, got.ToAttach)
-	}
-	var slots struct {
-		Slots []struct {
-			Name         string `json:"name"`
-			Understaffed int    `json:"understaffed"`
-		} `json:"slots"`
-	}
-	if err := json.Unmarshal(f.c.do(f.owner, http.MethodGet, "/systems/"+got.System+"/slots", nil, http.StatusOK), &slots); err != nil {
+	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "anything", "standard": "ds55", "location": "hq", "name": "sign-a"}, http.StatusCreated), &got); err != nil {
 		t.Fatal(err)
 	}
-	for _, r := range slots.Slots {
-		if r.Understaffed != 0 {
-			t.Errorf("slot %s understaffed %d, want the system staffed complete", r.Name, r.Understaffed)
-		}
+	if got.Standard != "ds55" || len(got.Components) != 1 {
+		t.Fatalf("alias with a standard = %+v, want ds55 with its pinned panel", got)
 	}
-	if n := f.count(`select count(*) from audit_log where new->>'from_template' = 'mr55-system'`); n < 10 {
-		t.Fatalf("audit rows naming the template = %d, want every piece", n)
+	detail := string(f.c.do(f.owner, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "mr55-system", "location": "hq", "name": "room-b"}, http.StatusNotFound))
+	if !strings.Contains(detail, "systems:createFromStandard") {
+		t.Fatalf("a retired system template = %s, want the replacement named", detail)
 	}
-
-	// A second instantiate builds to the held standard: no fork.
-	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "mr55-system", "location": "annex"}, http.StatusCreated), &got); err != nil {
-		t.Fatal(err)
-	}
-	if len(got.StandardsCreated) != 0 {
-		t.Fatalf("second instantiate forked %v, want none", got.StandardsCreated)
-	}
-
-	// A caller who cannot fork, on a template whose standard is absent, is refused and nothing lands.
-	noFork := f.user("no-fork", grant{scopeKind: "all"})
-	before := f.count(`select count(*) from system`)
-	f.c.do(noFork, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "ds55-system", "location": "hq"}, http.StatusForbidden)
-	if n := f.count(`select count(*) from system`); n != before {
-		t.Fatal("a refused fork left a system")
-	}
-	// A location the caller cannot read is a 404; an unknown template or standard a 404.
-	hqOnly := f.split("annex-reader", "annex")
-	f.c.do(hqOnly, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "mr55-system", "location": "hq"}, http.StatusNotFound)
-	f.c.do(f.owner, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "nope", "location": "hq"}, http.StatusNotFound)
-	f.c.do(f.owner, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "mr55-system", "location": "hq", "standard": "nope"}, http.StatusNotFound)
+	noComp := f.user("sys-only", grant{scopeKind: "all"})
+	f.c.do(noComp, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "mr55", "location": "hq", "name": "room-c"}, http.StatusForbidden)
 	viewer := userWithGrants(t, f.ctx, f.dsn, "sys-viewer", []grant{{role: "viewer", scopeKind: "all"}})
-	f.c.do(viewer, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "mr55-system", "location": "hq"}, http.StatusForbidden)
+	f.c.do(viewer, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "mr55", "location": "hq"}, http.StatusForbidden)
+
+	var spec struct {
+		Paths map[string]map[string]struct {
+			Deprecated bool   `json:"deprecated"`
+			ReplacedBy string `json:"x-replaced-by"`
+		} `json:"paths"`
+	}
+	if err := json.Unmarshal(f.c.do("", http.MethodGet, "/openapi.json", nil, http.StatusOK), &spec); err != nil {
+		t.Fatal(err)
+	}
+	if op := spec.Paths["/systems:createFromTemplate"]["post"]; !op.Deprecated || op.ReplacedBy != "POST /systems:createFromStandard" {
+		t.Fatalf("the alias's operation = %+v, want deprecated and replaced by createFromStandard", op)
+	}
 }
 
 func TestCreateLocationsFromTemplateAPI(t *testing.T) {

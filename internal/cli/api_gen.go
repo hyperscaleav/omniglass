@@ -9522,7 +9522,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "createFromStandard",
 					Short:   "Create a system from a standard, with its pinned components",
-					Long:    "Creates a system built to a standard at a location, with a component for every slot that pins exactly one product, filled to the slot's quorum with that product and assigned. Of each choice it staffs one alternate, the first by name whose slots all fill. Every other slot (no pinned product, several, or an alternate not taken) lands empty and understaffed, listed in empty_slots. The standard is yours of that name, else created from the standard template of that name, with any parent it hangs off, in the same write. A component whose slot you give an address in attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row. Gated by system:create, and also needs system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template. A location outside your location scope is a 404, an unknown standard a 404, an attach on a slot left empty a 422 naming it.",
+					Long:    "Creates a system built to a standard at a location, with a component for every slot that pins exactly one product, filled to the slot's quorum with that product and assigned. Of each choice it staffs one alternate, the first by name whose slots all fill, else the one staffing the most. Every other slot (no pinned product, several, or an alternate not taken) lands empty and understaffed, listed in empty_slots. The standard is yours of that name, else created from the standard template of that name, with any parent it hangs off, in the same write. A component whose slot you give an address in attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row. Gated by system:create, and also needs system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template. A location outside your location scope is a 404, an unknown standard a 404, an attach on a slot left empty a 422 naming it.",
 					Example: "  omniglass system createFromStandard --standard standard",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -9575,8 +9575,8 @@ func generatedCommands() []*cobra.Command {
 				var fTemplate string
 				cmd := &cobra.Command{
 					Use:     "createFromTemplate",
-					Short:   "Start a whole system from a template",
-					Long:    "Creates a system from a system template at a location, built to the standard you name or the template's own (yours of that name when you hold one, else created from its standard template, with any parent it hangs off, in the same write), with a component for each slot filled to its quorum and assigned, and the declared values. A component whose slot you give an address in attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row carrying from_template. Gated by system:create, and also needs system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template. A location outside your location scope is a 404, an unknown template or standard a 404, a standard the template cannot staff a 422 naming the slots.",
+					Short:   "Start a system from a standard (deprecated alias)",
+					Long:    "Deprecated: system templates retired into standards (ADR-3287); use POST /systems:createFromStandard. This alias stays for released clients and answers from that route: it builds to the standard you name, else to the standard (yours, or a standard template) named as template was, with a component for every slot pinning exactly one product; the rest of the slots land empty, listed in empty_slots. A template naming no standard (a retired system template) is a 404 naming the replacement. Gated as POST /systems:createFromStandard is: system:create, and also system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template.",
 					Example: "  omniglass system createFromTemplate --template template",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -9609,10 +9609,10 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fAttach, "attach", "", "Driver inputs per slot, one object per component of the slot in order; an object with an address (host) attaches that component, the rest land unattached")
 				cmd.Flags().StringVar(&fLabel, "label", "", "The system's label")
 				cmd.Flags().StringVar(&fLocation, "location", "", "The location the system and its components sit in, by name or dotted path")
-				cmd.Flags().StringVar(&fName, "name", "", "The system's name; minted from its type when empty")
+				cmd.Flags().StringVar(&fName, "name", "", "The system's name; this alias takes no system_type, so name it")
 				cmd.Flags().StringVar(&fOutpost, "outpost", "", "The outpost the endpoints are placed on; needed when any component attaches")
-				cmd.Flags().StringVar(&fStandard, "standard", "", "A standard of your own to build to, by name; omitted takes the template's, created from its template in the same write when you hold none of that name")
-				cmd.Flags().StringVar(&fTemplate, "template", "", "The system template, by name (a lab offers its own, ADR-3250)")
+				cmd.Flags().StringVar(&fStandard, "standard", "", "The standard to build to, by name: yours when you hold one, else created from the standard template of that name in the same write")
+				cmd.Flags().StringVar(&fTemplate, "template", "", "Read as the standard to build to when standard is omitted; system templates retired into standards (ADR-3287)")
 				_ = cmd.MarkFlagRequired("template")
 				return cmd
 			}()
@@ -11082,7 +11082,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "list",
 					Short:   "List templates",
-					Long:    "Lists the template catalog this binary ships, ordered by kind then name, optionally one kind. A template is an example an operator clones: creating from one (POST /standards:createFromTemplate, and the same method on components, systems and locations) writes ordinary rows the operator owns, and nothing points back at the template. Gated by template:read.",
+					Long:    "Lists the template catalog this binary ships, ordered by kind then name, optionally one kind. A template is an example an operator clones: creating from one (POST /standards:createFromTemplate, and the same method on components and locations) writes ordinary rows the operator owns, and nothing points back at the template. A system is created from a standard (POST /systems:createFromStandard). Gated by template:read.",
 					Example: "  omniglass template list",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -11097,7 +11097,7 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "GET", path, nil)
 					},
 				}
-				cmd.Flags().StringVar(&qKind, "kind", "", "Only templates of this kind; omitted lists every kind")
+				cmd.Flags().StringVar(&qKind, "kind", "", "Only templates of this kind; omitted lists every kind. system_template retired into the standard (ADR-3287) and lists nothing; it is accepted for released clients")
 				return cmd
 			}()
 			return cmd

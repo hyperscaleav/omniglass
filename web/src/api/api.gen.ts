@@ -4075,14 +4075,14 @@ export type CreateSystemFromTemplateInputBody = {
   label?: string;
   /** The location the system and its components sit in, by name or dotted path */
   location?: string;
-  /** The system's name; minted from its type when empty */
+  /** The system's name; this alias takes no system_type, so name it */
   name?: string;
   /** The outpost the endpoints are placed on; needed when any component attaches */
   outpost?: string;
-  /** A standard of your own to build to, by name; omitted takes the template's, created from its template in the same write when you hold none of that name */
+  /** The standard to build to, by name: yours when you hold one, else created from the standard template of that name in the same write */
   standard?: string;
   /**
-     * The system template, by name (a lab offers its own, ADR-3250)
+     * Read as the standard to build to when standard is omitted; system templates retired into standards (ADR-3287)
      * @minLength 1
      */
   template: string;
@@ -4092,10 +4092,15 @@ export type CreateSystemFromTemplateOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * A component per slot, filled to quorum and assigned
+     * A component for each slot pinning exactly one product, filled to its quorum and assigned
      * @nullable
      */
   components: CreatedComponentBody[] | null;
+  /**
+     * The slots left empty and understaffed, as POST /systems:createFromStandard lists them
+     * @nullable
+     */
+  empty_slots: string[] | null;
   /** The standard it is built to */
   standard: string;
   /**
@@ -4107,7 +4112,7 @@ export type CreateSystemFromTemplateOutputBody = {
   system: string;
   /** The system's id, the stable address a link to it uses */
   system_id: string;
-  /** The template it came from; recorded in the audit detail only */
+  /** The template named in the request, echoed */
   template: string;
   /**
      * The components that landed with no endpoint, still to attach
@@ -7065,7 +7070,6 @@ export type TemplateBodyKind = typeof TemplateBodyKind[keyof typeof TemplateBody
 
 export const TemplateBodyKind = {
   standard_template: 'standard_template',
-  system_template: 'system_template',
   location_template: 'location_template',
   component_template: 'component_template',
 } as const;
@@ -7090,7 +7094,7 @@ export type TemplateLocationBody = {
   /** The location's name; omitted where its type's name rule mints one, or the caller names it */
   name?: string;
   /**
-     * The system templates that land in the location
+     * The systems that land in the location, each named by the standard it is built to
      * @nullable
      */
   systems?: TemplateLocationSystemBody[] | null;
@@ -7201,34 +7205,6 @@ export type TemplateStandardBody = {
   slots: TemplateSlotBody[] | null;
 };
 
-export type TemplateSlotFillBody = {
-  /** The component template that fills the slot */
-  component?: string;
-  /** The product that fills the slot, when no component template does */
-  product?: string;
-};
-
-/**
- * Declared system property values, by property name
- */
-export type TemplateSystemBodyProperties = {[key: string]: unknown};
-
-/**
- * What fills each slot, by slot name
- */
-export type TemplateSystemBodySlots = {[key: string]: TemplateSlotFillBody};
-
-export type TemplateSystemBody = {
-  /** Declared system property values, by property name */
-  properties?: TemplateSystemBodyProperties;
-  /** What fills each slot, by slot name */
-  slots: TemplateSystemBodySlots;
-  /** The standard the system conforms to, a standard template's name */
-  standard: string;
-  /** The system type the system is classified as */
-  system_type?: string;
-};
-
 /**
  * An example you clone to start a standard, a component, a system or a set of locations, then own what you get.
  */
@@ -7249,8 +7225,6 @@ export type TemplateBody = {
   name: string;
   /** A standard template's body: what creating a standard from it writes */
   standard?: TemplateStandardBody;
-  /** A system template's body */
-  system?: TemplateSystemBody;
 };
 
 export type ListTemplatesOutputBody = {
@@ -11743,7 +11717,7 @@ export type ListSystemPropertySeriesParams = {
 };
 
 export type ListTemplatesParams = {
-  /** Only templates of this kind; omitted lists every kind */
+  /** Only templates of this kind; omitted lists every kind. system_template retired into the standard (ADR-3287) and lists nothing; it is accepted for released clients */
   kind?: ListTemplatesKind;
 };
 
@@ -27543,7 +27517,7 @@ export const getCreateSystemFromStandardUrl = () => {
 }
 
 /**
- * Creates a system built to a standard at a location, with a component for every slot that pins exactly one product, filled to the slot's quorum with that product and assigned. Of each choice it staffs one alternate, the first by name whose slots all fill. Every other slot (no pinned product, several, or an alternate not taken) lands empty and understaffed, listed in empty_slots. The standard is yours of that name, else created from the standard template of that name, with any parent it hangs off, in the same write. A component whose slot you give an address in attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row. Gated by system:create, and also needs system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template. A location outside your location scope is a 404, an unknown standard a 404, an attach on a slot left empty a 422 naming it.
+ * Creates a system built to a standard at a location, with a component for every slot that pins exactly one product, filled to the slot's quorum with that product and assigned. Of each choice it staffs one alternate, the first by name whose slots all fill, else the one staffing the most. Every other slot (no pinned product, several, or an alternate not taken) lands empty and understaffed, listed in empty_slots. The standard is yours of that name, else created from the standard template of that name, with any parent it hangs off, in the same write. A component whose slot you give an address in attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row. Gated by system:create, and also needs system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template. A location outside your location scope is a 404, an unknown standard a 404, an attach on a slot left empty a 422 naming it.
  * @summary Create a system from a standard, with its pinned components
  */
 export const createSystemFromStandard = async (createSystemFromStandardInputBody: NonReadonly<CreateSystemFromStandardInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createSystemFromStandardResponse> => {
@@ -27587,8 +27561,9 @@ export const getCreateSystemFromTemplateUrl = () => {
 }
 
 /**
- * Creates a system from a system template at a location, built to the standard you name or the template's own (yours of that name when you hold one, else created from its standard template, with any parent it hangs off, in the same write), with a component for each slot filled to its quorum and assigned, and the declared values. A component whose slot you give an address in attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row carrying from_template. Gated by system:create, and also needs system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template. A location outside your location scope is a 404, an unknown template or standard a 404, a standard the template cannot staff a 422 naming the slots.
- * @summary Start a whole system from a template
+ * Deprecated: system templates retired into standards (ADR-3287); use POST /systems:createFromStandard. This alias stays for released clients and answers from that route: it builds to the standard you name, else to the standard (yours, or a standard template) named as template was, with a component for every slot pinning exactly one product; the rest of the slots land empty, listed in empty_slots. A template naming no standard (a retired system template) is a 404 naming the replacement. Gated as POST /systems:createFromStandard is: system:create, and also system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template.
+ * @deprecated
+ * @summary Start a system from a standard (deprecated alias)
  */
 export const createSystemFromTemplate = async (createSystemFromTemplateInputBody: NonReadonly<CreateSystemFromTemplateInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createSystemFromTemplateResponse> => {
 
@@ -28256,7 +28231,7 @@ export const getListTemplatesUrl = (params?: ListTemplatesParams,) => {
 }
 
 /**
- * Lists the template catalog this binary ships, ordered by kind then name, optionally one kind. A template is an example an operator clones: creating from one (POST /standards:createFromTemplate, and the same method on components, systems and locations) writes ordinary rows the operator owns, and nothing points back at the template. Gated by template:read.
+ * Lists the template catalog this binary ships, ordered by kind then name, optionally one kind. A template is an example an operator clones: creating from one (POST /standards:createFromTemplate, and the same method on components and locations) writes ordinary rows the operator owns, and nothing points back at the template. A system is created from a standard (POST /systems:createFromStandard). Gated by template:read.
  * @summary List templates
  */
 export const listTemplates = async (params?: ListTemplatesParams, options?: Parameters<typeof ogFetch>[1]): Promise<listTemplatesResponse> => {

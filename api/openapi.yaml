@@ -4397,16 +4397,16 @@ components:
           description: The location the system and its components sit in, by name or dotted path
           type: string
         name:
-          description: The system's name; minted from its type when empty
+          description: The system's name; this alias takes no system_type, so name it
           type: string
         outpost:
           description: The outpost the endpoints are placed on; needed when any component attaches
           type: string
         standard:
-          description: A standard of your own to build to, by name; omitted takes the template's, created from its template in the same write when you hold none of that name
+          description: "The standard to build to, by name: yours when you hold one, else created from the standard template of that name in the same write"
           type: string
         template:
-          description: The system template, by name (a lab offers its own, ADR-3250)
+          description: Read as the standard to build to when standard is omitted; system templates retired into standards (ADR-3287)
           minLength: 1
           type: string
       required:
@@ -4423,9 +4423,16 @@ components:
           readOnly: true
           type: string
         components:
-          description: A component per slot, filled to quorum and assigned
+          description: A component for each slot pinning exactly one product, filled to its quorum and assigned
           items:
             $ref: "#/components/schemas/CreatedComponentBody"
+          type:
+            - array
+            - "null"
+        empty_slots:
+          description: The slots left empty and understaffed, as POST /systems:createFromStandard lists them
+          items:
+            type: string
           type:
             - array
             - "null"
@@ -4446,7 +4453,7 @@ components:
           description: The system's id, the stable address a link to it uses
           type: string
         template:
-          description: The template it came from; recorded in the audit detail only
+          description: The template named in the request, echoed
           type: string
         to_attach:
           description: The components that landed with no endpoint, still to attach
@@ -4463,6 +4470,7 @@ components:
         - standards_created
         - components
         - to_attach
+        - empty_slots
       type: object
     CreateSystemInputBody:
       additionalProperties: false
@@ -15599,7 +15607,6 @@ components:
           description: What the template creates
           enum:
             - standard_template
-            - system_template
             - location_template
             - component_template
           type: string
@@ -15615,9 +15622,6 @@ components:
         standard:
           $ref: "#/components/schemas/TemplateStandardBody"
           description: "A standard template's body: what creating a standard from it writes"
-        system:
-          $ref: "#/components/schemas/TemplateSystemBody"
-          description: A system template's body
       required:
         - kind
         - name
@@ -15696,7 +15700,7 @@ components:
           description: The location's name; omitted where its type's name rule mints one, or the caller names it
           type: string
         systems:
-          description: The system templates that land in the location
+          description: The systems that land in the location, each named by the standard it is built to
           items:
             $ref: "#/components/schemas/TemplateLocationSystemBody"
           type:
@@ -15810,16 +15814,6 @@ components:
         - label
         - quorum
       type: object
-    TemplateSlotFillBody:
-      additionalProperties: false
-      properties:
-        component:
-          description: The component template that fills the slot
-          type: string
-        product:
-          description: The product that fills the slot, when no component template does
-          type: string
-      type: object
     TemplateStandardBody:
       additionalProperties: false
       properties:
@@ -15858,28 +15852,6 @@ components:
             - array
             - "null"
       required:
-        - slots
-      type: object
-    TemplateSystemBody:
-      additionalProperties: false
-      properties:
-        properties:
-          additionalProperties: {}
-          description: Declared system property values, by property name
-          type: object
-        slots:
-          additionalProperties:
-            $ref: "#/components/schemas/TemplateSlotFillBody"
-          description: What fills each slot, by slot name
-          type: object
-        standard:
-          description: The standard the system conforms to, a standard template's name
-          type: string
-        system_type:
-          description: The system type the system is classified as
-          type: string
-      required:
-        - standard
         - slots
       type: object
     TestDraftInputBody:
@@ -29370,7 +29342,7 @@ paths:
       x-omniglass-permission: system:update
   /systems:createFromStandard:
     post:
-      description: "Creates a system built to a standard at a location, with a component for every slot that pins exactly one product, filled to the slot's quorum with that product and assigned. Of each choice it staffs one alternate, the first by name whose slots all fill. Every other slot (no pinned product, several, or an alternate not taken) lands empty and understaffed, listed in empty_slots. The standard is yours of that name, else created from the standard template of that name, with any parent it hangs off, in the same write. A component whose slot you give an address in attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row. Gated by system:create, and also needs system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template. A location outside your location scope is a 404, an unknown standard a 404, an attach on a slot left empty a 422 naming it."
+      description: "Creates a system built to a standard at a location, with a component for every slot that pins exactly one product, filled to the slot's quorum with that product and assigned. Of each choice it staffs one alternate, the first by name whose slots all fill, else the one staffing the most. Every other slot (no pinned product, several, or an alternate not taken) lands empty and understaffed, listed in empty_slots. The standard is yours of that name, else created from the standard template of that name, with any parent it hangs off, in the same write. A component whose slot you give an address in attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row. Gated by system:create, and also needs system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template. A location outside your location scope is a 404, an unknown standard a 404, an attach on a slot left empty a 422 naming it."
       operationId: create-system-from-standard
       requestBody:
         content:
@@ -29397,7 +29369,8 @@ paths:
       x-omniglass-permission: system:create
   /systems:createFromTemplate:
     post:
-      description: "Creates a system from a system template at a location, built to the standard you name or the template's own (yours of that name when you hold one, else created from its standard template, with any parent it hangs off, in the same write), with a component for each slot filled to its quorum and assigned, and the declared values. A component whose slot you give an address in attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row carrying from_template. Gated by system:create, and also needs system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template. A location outside your location scope is a 404, an unknown template or standard a 404, a standard the template cannot staff a 422 naming the slots."
+      deprecated: true
+      description: "Deprecated: system templates retired into standards (ADR-3287); use POST /systems:createFromStandard. This alias stays for released clients and answers from that route: it builds to the standard you name, else to the standard (yours, or a standard template) named as template was, with a component for every slot pinning exactly one product; the rest of the slots land empty, listed in empty_slots. A template naming no standard (a retired system template) is a 404 naming the replacement. Gated as POST /systems:createFromStandard is: system:create, and also system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template."
       operationId: create-system-from-template
       requestBody:
         content:
@@ -29418,10 +29391,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Start a whole system from a template
+      summary: Start a system from a standard (deprecated alias)
       x-omniglass-conditional-permission: secret:bind
       x-omniglass-mcp: {}
       x-omniglass-permission: system:create
+      x-replaced-by: POST /systems:createFromStandard
   /systems:health:
     get:
       description: "The current health for every system in the caller's read scope, in one call: the bulk counterpart of the per-system health read, carrying the one fact a list's health column renders and none of the explanation. A console painting a page of systems reads this once instead of resolving every slot, occupant, alarm and transition per row. A system that has never been recomputed reads healthy. Gated by system:read; an empty scope is an empty list, not a 403."
@@ -29762,15 +29736,15 @@ paths:
       x-omniglass-permission: telemetry:push
   /templates:
     get:
-      description: "Lists the template catalog this binary ships, ordered by kind then name, optionally one kind. A template is an example an operator clones: creating from one (POST /standards:createFromTemplate, and the same method on components, systems and locations) writes ordinary rows the operator owns, and nothing points back at the template. Gated by template:read."
+      description: "Lists the template catalog this binary ships, ordered by kind then name, optionally one kind. A template is an example an operator clones: creating from one (POST /standards:createFromTemplate, and the same method on components and locations) writes ordinary rows the operator owns, and nothing points back at the template. A system is created from a standard (POST /systems:createFromStandard). Gated by template:read."
       operationId: list-templates
       parameters:
-        - description: Only templates of this kind; omitted lists every kind
+        - description: Only templates of this kind; omitted lists every kind. system_template retired into the standard (ADR-3287) and lists nothing; it is accepted for released clients
           explode: false
           in: query
           name: kind
           schema:
-            description: Only templates of this kind; omitted lists every kind
+            description: Only templates of this kind; omitted lists every kind. system_template retired into the standard (ADR-3287) and lists nothing; it is accepted for released clients
             enum:
               - standard_template
               - system_template

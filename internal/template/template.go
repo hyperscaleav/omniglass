@@ -6,11 +6,12 @@
 // and the create-from-template primitives read a template from it and write
 // ordinary rows the operator owns outright, with nothing pointing back.
 //
-// The catalog holds four kinds: a standard_template (a standard's attributes, slots,
+// The catalog holds three kinds: a standard_template (a standard's attributes, slots,
 // choices and contract lines), a component_template (a product, its driver's
-// attach preset and declared values), a system_template (a standard and a
-// component per slot) and a location_template (a subtree of locations and the
-// systems that land in them). Every template is validated at load against
+// attach preset and declared values) and a location_template (a subtree of
+// locations and the systems that land in them, each named by its standard).
+// The system_template kind retired into the standard (ADR-3287): a system
+// created from a standard gets a component for each slot pinning one product. Every template is validated at load against
 // the shape below; a template naming a catalog row a release withdrew is
 // caught by the dry-run test against the seeded catalogs, not here, since
 // this package knows no database.
@@ -40,18 +41,17 @@ import (
 // Kind is a template's kind, the tag every catalog entry carries.
 type Kind string
 
-// The four kinds the catalog holds.
+// The three kinds the catalog holds.
 const (
 	KindStandard  Kind = "standard_template"
 	KindComponent Kind = "component_template"
-	KindSystem    Kind = "system_template"
 	KindLocation  Kind = "location_template"
 )
 
 // Kinds is every kind, in the order the catalog lists them.
-var Kinds = []Kind{KindStandard, KindSystem, KindLocation, KindComponent}
+var Kinds = []Kind{KindStandard, KindLocation, KindComponent}
 
-// Valid reports whether k is one of the four kinds.
+// Valid reports whether k is one of the three kinds.
 func (k Kind) Valid() bool {
 	for _, known := range Kinds {
 		if k == known {
@@ -76,7 +76,6 @@ type Template struct {
 
 	Standard  *Standard  `yaml:"standard,omitempty" json:"standard,omitempty"`
 	Component *Component `yaml:"component,omitempty" json:"component,omitempty"`
-	System    *System    `yaml:"system,omitempty" json:"system,omitempty"`
 	Location  *Location  `yaml:"location,omitempty" json:"location,omitempty"`
 }
 
@@ -119,7 +118,7 @@ type Choice struct {
 }
 
 // Alternate is one way to answer a choice. The first is the template's
-// default, the one a system template staffs.
+// default.
 type Alternate struct {
 	Name  string `yaml:"name" json:"name"`
 	Label string `yaml:"label" json:"label"`
@@ -203,24 +202,6 @@ type Component struct {
 type Attach struct {
 	Driver string            `yaml:"driver,omitempty" json:"driver,omitempty"`
 	Inputs map[string]string `yaml:"inputs,omitempty" json:"inputs,omitempty"`
-}
-
-// System is a system_template's body.
-type System struct {
-	// Standard names the standard the system conforms to: a standard
-	// template's name, which is also the name a standard created from it takes by default.
-	Standard   string `yaml:"standard" json:"standard"`
-	SystemType string `yaml:"system_type,omitempty" json:"system_type,omitempty"`
-	// Slots fills each slot, by slot name.
-	Slots      map[string]SlotFill `yaml:"slots" json:"slots"`
-	Properties Values              `yaml:"properties,omitempty" json:"properties,omitempty"`
-}
-
-// SlotFill names what fills a slot: a component template or a bare product,
-// exactly one.
-type SlotFill struct {
-	Component string `yaml:"component,omitempty" json:"component,omitempty"`
-	Product   string `yaml:"product,omitempty" json:"product,omitempty"`
 }
 
 // Location is a location_template's body, and each location within it.
@@ -484,7 +465,7 @@ func (t *Template) Validate() error {
 	}
 	bodies := map[Kind]bool{
 		KindStandard: t.Standard != nil, KindComponent: t.Component != nil,
-		KindSystem: t.System != nil, KindLocation: t.Location != nil,
+		KindLocation: t.Location != nil,
 	}
 	for k, set := range bodies {
 		if set != (k == t.Kind) {
@@ -500,8 +481,6 @@ func (t *Template) Validate() error {
 		err = t.Standard.validate()
 	case KindComponent:
 		err = t.Component.validate()
-	case KindSystem:
-		err = t.System.validate()
 	case KindLocation:
 		err = t.Location.validate(true)
 	}
@@ -618,33 +597,6 @@ func (c *Component) validate() error {
 	return nil
 }
 
-func (s *System) validate() error {
-	if err := checkName("the standard", s.Standard); err != nil {
-		return err
-	}
-	if len(s.Slots) == 0 {
-		return errors.New("a system template fills no slots")
-	}
-	for slot, fill := range s.Slots {
-		if (fill.Component == "") == (fill.Product == "") {
-			return fmt.Errorf("slot %q names %s, want exactly one of a component template or a product", slot, fillWords(fill))
-		}
-	}
-	for _, name := range s.Properties.Names() {
-		if err := checkName("a declared value", name); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func fillWords(f SlotFill) string {
-	if f.Component == "" && f.Product == "" {
-		return "neither"
-	}
-	return "both"
-}
-
 func (p *Location) validate(root bool) error {
 	if err := checkName("a location's location type", p.Type); err != nil {
 		return err
@@ -681,11 +633,7 @@ func (p *Location) validate(root bool) error {
 }
 
 // validateRefs checks every reference between templates: a variant's parent
-// is a standard template, a system's slot fills name component templates, a
-// system template built on a standard template fills exactly the slots a
-// conforming system needs (every unconditional slot, and one alternate's
-// slots in full for each choice), and a location's systems name system
-// templates.
+// is a standard template, and a location's systems name standard templates.
 func (c *Catalog) validateRefs() error {
 	for i := range c.list {
 		t := &c.list[i]
@@ -698,8 +646,6 @@ func (c *Catalog) validateRefs() error {
 					err = errors.New("a standard template is its own parent")
 				}
 			}
-		case KindSystem:
-			err = c.validateSystemRefs(t.System)
 		case KindLocation:
 			err = c.validateLocationRefs(t.Location)
 		}
@@ -710,44 +656,28 @@ func (c *Catalog) validateRefs() error {
 	return nil
 }
 
-func (c *Catalog) validateSystemRefs(s *System) error {
-	for _, slot := range sortedKeys(s.Slots) {
-		if comp := s.Slots[slot].Component; comp != "" {
-			if _, err := c.GetKind(comp, KindComponent); err != nil {
-				return fmt.Errorf("slot %q: %w", slot, err)
-			}
-		}
-	}
-	// A shipped system template builds to a standard the catalog ships, so
-	// its fills are checked against that standard's slots here, and a
-	// release withdrawing the standard template fails the load. (A create
-	// from it may still name a standard of the operator's own.)
-	std, err := c.GetKind(s.Standard, KindStandard)
-	if err != nil {
-		return fmt.Errorf("builds to %w", err)
-	}
-	_, err = StaffedSlots(std.Standard, s)
-	return err
-}
-
-// StaffedSlots returns the slots of standard st a system built from sys
-// fills, in declaration order, refusing a fill that names a slot st does not
-// declare, an unconditional slot left unfilled, or a choice answered by
-// anything but exactly one alternate's slots in full.
-func StaffedSlots(st *Standard, sys *System) ([]Slot, error) {
+// StaffedSlots returns the slots of standard st (named standard) a system
+// filling the slots named in filled staffs, in declaration order, refusing a
+// fill of a slot st does not declare, an unconditional slot left unfilled, or
+// a choice answered by anything but exactly one alternate's slots in full.
+func StaffedSlots(st *Standard, standard string, filled []string) ([]Slot, error) {
 	declared := map[string]Slot{}
 	for _, r := range st.Slots {
 		declared[r.Name] = r
 	}
-	for _, name := range sortedKeys(sys.Slots) {
+	fills := map[string]bool{}
+	for _, name := range filled {
+		fills[name] = true
+	}
+	for _, name := range sortedKeys(fills) {
 		if _, ok := declared[name]; !ok {
-			return nil, fmt.Errorf("fills slot %q, which standard %s does not declare", name, sysStandardName(sys))
+			return nil, fmt.Errorf("fills slot %q, which standard %s does not declare", name, standard)
 		}
 	}
 	answered := map[string]string{}
 	var out []Slot
 	for _, r := range st.Slots {
-		_, filled := sys.Slots[r.Name]
+		filled := fills[r.Name]
 		if r.Choice == "" {
 			if !filled {
 				return nil, fmt.Errorf("leaves slot %q unfilled", r.Name)
@@ -770,17 +700,13 @@ func StaffedSlots(st *Standard, sys *System) ([]Slot, error) {
 			return nil, fmt.Errorf("answers choice %q with no alternate", ch.Name)
 		}
 		for _, r := range st.Slots {
-			if r.Choice == ch.Name && r.Alternate == alt {
-				if _, filled := sys.Slots[r.Name]; !filled {
-					return nil, fmt.Errorf("answers choice %q with %s but leaves its slot %q unfilled", ch.Name, alt, r.Name)
-				}
+			if r.Choice == ch.Name && r.Alternate == alt && !fills[r.Name] {
+				return nil, fmt.Errorf("answers choice %q with %s but leaves its slot %q unfilled", ch.Name, alt, r.Name)
 			}
 		}
 	}
 	return out, nil
 }
-
-func sysStandardName(s *System) string { return s.Standard }
 
 func (c *Catalog) validateLocationRefs(p *Location) error {
 	for _, s := range p.Systems {

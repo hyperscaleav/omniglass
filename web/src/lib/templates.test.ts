@@ -17,8 +17,6 @@ import {
   splitKindChip,
   standardBody,
   startNeeds,
-  systemBody,
-  systemSlotFills,
   templateSummary,
   templatesHref,
 } from "./templates";
@@ -41,12 +39,6 @@ const std: Template = {
   },
 };
 const comp: Template = { kind: "component_template", name: "boreal-edge-55", label: "Boreal Edge 55 display", component: { product: "boreal-edge-55", inputs: { port: "161" } } };
-const sys: Template = {
-  kind: "system_template",
-  name: "mr55-system",
-  label: "Meeting Room 55, staffed",
-  system: { standard: "mr55", slots: { "main-display": { component: "boreal-edge-55" }, "video-bar": { product: "kestrel-vroom" } } },
-};
 const location: Template = {
   kind: "location_template",
   name: "meeting-floor",
@@ -61,42 +53,42 @@ const location: Template = {
     ],
   },
 };
-const all = [std, sys, location, comp];
+const all = [std, location, comp];
 
 describe("which kinds an address asks for", () => {
   it("reads a comma list in catalog order, dropping unknown words", () => {
-    expect(parseKinds("system_template,standard_template,room_template")).toEqual(["standard_template", "system_template"]);
+    // A retired kind (system_template, ADR-3287) reads as an unknown word.
+    expect(parseKinds("location_template,standard_template,system_template,room_template")).toEqual(["standard_template", "location_template"]);
     expect(parseKinds(undefined)).toEqual([]);
     expect(parseKinds(["location_template"])).toEqual(["location_template"]);
   });
 
   it("builds the filtered address with the place a create flow carried", () => {
-    expect(templatesHref(["standard_template", "system_template"])).toBe("/templates?kind=standard_template,system_template");
+    expect(templatesHref(["standard_template", "location_template"])).toBe("/templates?kind=standard_template,location_template");
     expect(templatesHref(["location_template"], "loc-uuid")).toBe("/templates?kind=location_template&location=loc-uuid");
     expect(templatesHref([])).toBe("/templates");
   });
 
   it("keeps the kind chip in the URL and every other chip on the page", () => {
-    expect(kindChip(["system_template"])).toEqual([{ key: "kind", op: "eq", values: ["system_template"] }]);
+    expect(kindChip(["location_template"])).toEqual([{ key: "kind", op: "eq", values: ["location_template"] }]);
     expect(kindChip([])).toEqual([]);
     const name = { key: "name", op: "contains" as const, values: ["mr"] };
     const notKind = { key: "kind", op: "neq" as const, values: ["location_template"] };
-    expect(splitKindChip([{ key: "kind", op: "eq", values: ["system_template", "standard_template", "bogus"] }, name, notKind])).toEqual({
-      kinds: ["standard_template", "system_template"],
+    expect(splitKindChip([{ key: "kind", op: "eq", values: ["component_template", "standard_template", "bogus"] }, name, notKind])).toEqual({
+      kinds: ["standard_template", "component_template"],
       rest: [name, notKind],
     });
   });
 
   it("filters rows to the kinds asked, every row when none is", () => {
     expect(ofKinds(all, ["component_template"]).map((t) => t.name)).toEqual(["boreal-edge-55"]);
-    expect(ofKinds(all, [])).toHaveLength(4);
+    expect(ofKinds(all, [])).toHaveLength(3);
   });
 });
 
 describe("what a template creates", () => {
   it("summarizes each kind from its own body", () => {
     expect(templateSummary(std)).toBe("2 slots, a variant of meeting-room");
-    expect(templateSummary(sys)).toBe("built to mr55, 2 components");
     expect(templateSummary(location)).toBe("3 locations, 3 systems");
     expect(templateSummary(comp)).toBe("boreal-edge-55");
   });
@@ -110,20 +102,6 @@ describe("what a template creates", () => {
       ["location", 1, "room"],
       ["system", 2, "mr55"],
     ]);
-  });
-
-  it("staffs a system template's slots to the quorum its standard template declares, in declared order", () => {
-    expect(systemSlotFills(sys, all)).toEqual([
-      { slot: "video-bar", label: "Video bar", count: 1, fill: "kestrel-vroom" },
-      { slot: "main-display", label: "Main display", count: 2, fill: "Boreal Edge 55 display" },
-    ]);
-    // The fleet's own standard of that name sets the counts when it holds one.
-    expect(systemSlotFills(sys, all, [{ name: "main-display", label: "Displays", quorum: 3 }, { name: "video-bar", label: "Bar", quorum: 1 }]).map((s) => [s.slot, s.label, s.count])).toEqual([
-      ["main-display", "Displays", 3],
-      ["video-bar", "Bar", 1],
-    ]);
-    // A standard the catalog does not hold staffs one per slot, by its name.
-    expect(systemSlotFills({ ...sys, system: { ...sys.system!, standard: "absent" } }, all).map((s) => s.count)).toEqual([1, 1]);
   });
 
   it("reads a slot's quorum as exact, a range, or a floor", () => {
@@ -148,14 +126,6 @@ describe("what a start needs, mirroring the routes", () => {
     expect(startNeeds(valued, { ...ctx, address: true })).toEqual([["component", "create"], ["component", "update"], ["endpoint", "create"]]);
   });
 
-  it("asks a system for the system set, standard:create only when its standard would be created from its template", () => {
-    expect(startNeeds(sys, ctx)).toEqual(sysSet);
-    expect(startNeeds(sys, { ...ctx, held: holds() })).toEqual([...sysSet, ["standard", "create"]]);
-    // The form's own choice of a held standard creates none.
-    expect(startNeeds(sys, { ...ctx, held: holds("mine"), standard: "mine" })).toEqual(sysSet);
-    expect(startNeeds(sys, { ...ctx, address: true })).toEqual([...sysSet, ["endpoint", "create"]]);
-  });
-
   it("asks places for location:create, and the system set when the subtree carries systems", () => {
     // meeting-floor builds its systems to ds55 and mr55, both held here.
     expect(startNeeds(location, ctx)).toEqual([["location", "create"], ...sysSet]);
@@ -167,8 +137,8 @@ describe("what a start needs, mirroring the routes", () => {
   it("names what a deploy-shaped caller lacks", () => {
     const deploy = new Set(["location:create", "location:update", "system:create", "system:update", "component:create", "component:update", "system:read", "component:read"]);
     const allow = (r: string, a: string) => deploy.has(`${r}:${a}`);
-    expect(missingNeeds(startNeeds(sys, ctx), allow)).toEqual([]);
-    expect(permText(missingNeeds(startNeeds(sys, { ...ctx, held: holds(), address: true }), allow))).toBe("standard:create, endpoint:create");
+    expect(missingNeeds(startNeeds(location, ctx), allow)).toEqual([]);
+    expect(permText(missingNeeds(startNeeds(location, { ...ctx, held: holds() }), allow))).toBe("standard:create");
     expect(permText(missingNeeds(startNeeds(std, ctx), allow))).toBe("standard:create");
   });
 });
@@ -184,16 +154,6 @@ describe("what each start form posts", () => {
       template: "boreal-edge-55", location: "p1", name: undefined, label: "Lobby", outpost: "n1", inputs: { host: "10.0.0.9", community: "snmp-ro" },
     });
     expect(componentBody("x", { location: "", name: "", label: "", outpost: "", address: "", secrets: {} }).inputs).toBeUndefined();
-  });
-
-  it("attaches a system's slots in slot order up to the last address given", () => {
-    const body = systemBody("mr55-system", {
-      location: "p1", name: "", label: "", standard: "", outpost: "n1",
-      addresses: { "main-display": ["", "10.0.0.2"], "video-bar": [""] },
-    });
-    expect(body.attach).toEqual({ "main-display": [{}, { host: "10.0.0.2" }] });
-    expect(body.standard).toBeUndefined();
-    expect(systemBody("s", { location: "", name: "", label: "", standard: "mine", outpost: "", addresses: {} })).toMatchObject({ standard: "mine", attach: undefined });
   });
 
   it("starts locations under a parent, or as a new top", () => {

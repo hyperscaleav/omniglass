@@ -1,13 +1,13 @@
 import { api } from "../api/client";
-import type { CreateComponentFromTemplateInputBody, CreateComponentFromTemplateOutputBody, CreateLocationsFromTemplateInputBody, CreateLocationsFromTemplateOutputBody, CreateStandardFromTemplateInputBody, CreateSystemFromTemplateInputBody, CreateSystemFromTemplateOutputBody, TemplateBody, TemplateLocationBody, TemplateSlotBody } from "../api/api.gen";
+import type { CreateComponentFromTemplateInputBody, CreateComponentFromTemplateOutputBody, CreateLocationsFromTemplateInputBody, CreateLocationsFromTemplateOutputBody, CreateStandardFromTemplateInputBody, TemplateBody, TemplateLocationBody, TemplateSlotBody } from "../api/api.gen";
 import type { Chip } from "./predicate";
-import { entityLabel } from "./entities";
 
 // The template catalog's data layer (#827, #1329): the binary's shipped
-// templates, read-only, and the four routes that start something from one. A
-// template is an example an operator clones: creating a standard, a component,
-// a system or a subtree of locations from a template writes ordinary rows the
-// operator owns, and nothing points back at the template (ADR-0071). Shapes are
+// templates, read-only, and the three routes that start something from one. A
+// template is an example an operator clones: creating a standard, a component
+// or a subtree of locations from a template writes ordinary rows the operator
+// owns, and nothing points back at the template (ADR-0071). A system is created
+// from a standard instead (lib/system_from_standard, ADR-3287). Shapes are
 // the generated client's; everything below the fetches is pure, so the page's
 // rules (which kinds a URL asks for, what a form posts, where a success lands)
 // are unit-tested without a server.
@@ -20,8 +20,6 @@ export type TemplateSlot = TemplateSlotBody;
 export type StandardFromTemplateBody = CreateStandardFromTemplateInputBody;
 export type ComponentFromTemplateBody = CreateComponentFromTemplateInputBody;
 export type ComponentFromTemplateResult = CreateComponentFromTemplateOutputBody;
-export type SystemFromTemplateBody = CreateSystemFromTemplateInputBody;
-export type SystemFromTemplateResult = CreateSystemFromTemplateOutputBody;
 export type LocationsFromTemplateBody = CreateLocationsFromTemplateInputBody;
 export type LocationsFromTemplateResult = CreateLocationsFromTemplateOutputBody;
 
@@ -31,10 +29,9 @@ export const TEMPLATE_HINT =
   "A template is an example you clone. Starting from one writes ordinary rows that are yours from that moment: nothing points back at the template, so a later release can change it without touching your fleet.";
 
 // The kinds in catalog order, and the one word an operator reads for each.
-export const TEMPLATE_KINDS: TemplateKind[] = ["standard_template", "system_template", "location_template", "component_template"];
+export const TEMPLATE_KINDS: TemplateKind[] = ["standard_template", "location_template", "component_template"];
 export const KIND_WORD: Record<TemplateKind, string> = {
   standard_template: "standard",
-  system_template: "system",
   location_template: "location",
   component_template: "component",
 };
@@ -61,12 +58,6 @@ export async function createComponentFromTemplate(body: ComponentFromTemplateBod
   return data as ComponentFromTemplateResult;
 }
 
-export async function createSystemFromTemplate(body: SystemFromTemplateBody): Promise<SystemFromTemplateResult> {
-  const { data, error } = await api.POST("/systems:createFromTemplate", { body });
-  if (error) throw error;
-  return data as SystemFromTemplateResult;
-}
-
 export async function createLocationsFromTemplate(body: LocationsFromTemplateBody): Promise<LocationsFromTemplateResult> {
   const { data, error } = await api.POST("/locations:createFromTemplate", { body });
   if (error) throw error;
@@ -77,8 +68,7 @@ export async function createLocationsFromTemplate(body: LocationsFromTemplateBod
 
 const isKind = (s: string): s is TemplateKind => (TEMPLATE_KINDS as string[]).includes(s);
 
-// parseKinds reads `?kind=` (a comma list, so the Catalog's Systems slot can ask
-// for standard and system templates at once). Unknown words are dropped, the
+// parseKinds reads `?kind=` (a comma list). Unknown words are dropped, the
 // order is the catalog's, and an empty answer means every kind.
 export function parseKinds(raw: string | string[] | undefined | null): TemplateKind[] {
   const s = Array.isArray(raw) ? raw.join(",") : (raw ?? "");
@@ -97,10 +87,10 @@ export function templatesHref(kinds: TemplateKind[], location?: string): string 
 }
 
 // The kind a fleet create flow starts from: a location's create starts from a
-// location template, the others from their own kind.
-export const CREATE_KIND: Record<"location" | "system" | "component", TemplateKind> = {
+// location template, a component's from a component template. A system starts
+// from a standard instead (ADR-3287).
+export const CREATE_KIND: Record<"location" | "component", TemplateKind> = {
   location: "location_template",
-  system: "system_template",
   component: "component_template",
 };
 
@@ -134,9 +124,8 @@ export function ofKinds(rows: Template[], kinds: TemplateKind[]): Template[] {
 
 // The permission a kind's start route is gated by: each :createFromTemplate
 // writes the collection it is a custom method on.
-export const START_RESOURCE: Record<TemplateKind, "standard" | "system" | "location" | "component"> = {
+export const START_RESOURCE: Record<TemplateKind, "standard" | "location" | "component"> = {
   standard_template: "standard",
-  system_template: "system",
   location_template: "location",
   component_template: "component",
 };
@@ -145,15 +134,13 @@ export const START_RESOURCE: Record<TemplateKind, "standard" | "system" | "locat
 // each route is gated by one create permission and then requires the rest of
 // what its pieces write, and a plan that creates a standard from its template
 // needs standard:create (the storage refuses it without). The form's own choices move the
-// set: an address needs endpoint:create, and a system built to a standard the
-// fleet does not hold creates it from its template. held answers whether the fleet holds a
-// standard of that name.
+// set: an address needs endpoint:create, and a location template's system built to a
+// standard the fleet does not hold creates it from its template. held answers whether the
+// fleet holds a standard of that name.
 export type Perm = readonly [string, string];
 export type StartContext = {
   all: Template[];
   held: (standard: string) => boolean;
-  // The form's Standard choice for a system template; empty takes the template's.
-  standard?: string;
   // Whether any address is entered (an attach).
   address?: boolean;
 };
@@ -179,13 +166,6 @@ export function startNeeds(t: Template, ctx: StartContext): Perm[] {
       if (Object.keys(t.component?.properties ?? {}).length) add(["component", "update"]);
       if (ctx.address) add(["endpoint", "create"]);
       break;
-    case "system_template": {
-      SYSTEM_NEEDS.forEach(add);
-      const std = ctx.standard || t.system?.standard || "";
-      if (std && !ctx.held(std)) add(["standard", "create"]);
-      if (ctx.address) add(["endpoint", "create"]);
-      break;
-    }
     case "location_template": {
       add(["location", "create"]);
       const stds = t.location ? locationStandards(t.location) : [];
@@ -213,10 +193,6 @@ export function templateSummary(t: Template): string {
     const head = `${slots} ${slots === 1 ? "slot" : "slots"}`;
     return t.standard.parent ? `${head}, a variant of ${t.standard.parent}` : head;
   }
-  if (t.system) {
-    const slots = Object.keys(t.system.slots ?? {}).length;
-    return `built to ${t.system.standard}, ${slots} ${slots === 1 ? "component" : "components"}`;
-  }
   if (t.location) {
     const rows = locationTreeRows(t.location);
     const locations = rows.filter((r) => r.kind === "location").length;
@@ -239,38 +215,6 @@ export function locationTreeRows(p: TemplateLocation, depth = 0): LocationTreeRo
   for (const s of p.systems ?? []) out.push({ kind: "system", depth: depth + 1, standard: s.standard, systemType: s.system_type, label: s.label });
   for (const c of p.locations ?? []) out.push(...locationTreeRows(c, depth + 1));
   return out;
-}
-
-// A slot a system template staffs, with how many components fill it and what
-// fills it. The count is the quorum of the standard the plan builds to: the
-// fleet's own standard of that name when it holds one (its slots passed as
-// `held`, which is what the route reads), else the standard template it creates the standard from
-// (one when the catalog does not hold that either).
-export type SlotFill = { slot: string; label: string; count: number; fill: string };
-type DeclaredLike = { name: string; label?: string; quorum: number };
-
-export function systemSlotFills(t: Template, all: Template[], held?: DeclaredLike[]): SlotFill[] {
-  if (!t.system) return [];
-  const tpl = all.find((x) => x.kind === "standard_template" && x.name === t.system!.standard);
-  const slots: DeclaredLike[] = held ?? tpl?.standard?.slots ?? [];
-  const declared = new Map(slots.map((r) => [r.name, r]));
-  return Object.entries(t.system.slots ?? {})
-    .map(([slot, f]) => {
-      const r = declared.get(slot);
-      const comp = f.component ? all.find((x) => x.kind === "component_template" && x.name === f.component) : undefined;
-      return {
-        slot,
-        label: r ? entityLabel(r) : slot,
-        count: Math.max(1, r?.quorum ?? 1),
-        fill: comp ? entityLabel(comp) : (f.component ?? f.product ?? ""),
-      };
-    })
-    .sort((a, b) => declaredOrder(slots, a.slot) - declaredOrder(slots, b.slot) || a.slot.localeCompare(b.slot));
-}
-
-function declaredOrder(slots: DeclaredLike[], slot: string): number {
-  const i = slots.findIndex((r) => r.name === slot);
-  return i < 0 ? Number.MAX_SAFE_INTEGER : i;
 }
 
 // The quorum cell: "2" for an exact slot, "1 to 3" for a capped range, "2 or
@@ -319,38 +263,6 @@ export function componentBody(template: string, d: ComponentDraft): ComponentFro
     label: opt(d.label),
     outpost: opt(d.outpost),
     inputs: Object.keys(inputs).length ? inputs : undefined,
-  };
-}
-
-export type SystemDraft = {
-  location: string;
-  name: string;
-  label: string;
-  standard: string;
-  outpost: string;
-  // Per slot, one address per component slot in order; an empty one leaves
-  // that component unattached.
-  addresses: Record<string, string[]>;
-};
-
-export function systemBody(template: string, d: SystemDraft): SystemFromTemplateBody {
-  const attach: Record<string, Record<string, string>[]> = {};
-  for (const [slot, list] of Object.entries(d.addresses)) {
-    // Keep the slots in order up to the last address given, so the second
-    // component of a slot can attach while the first does not.
-    let last = -1;
-    list.forEach((a, i) => { if (opt(a)) last = i; });
-    if (last < 0) continue;
-    attach[slot] = list.slice(0, last + 1).map((a): Record<string, string> => (opt(a) ? { [ADDRESS_INPUT]: a.trim() } : {}));
-  }
-  return {
-    template,
-    location: opt(d.location),
-    name: opt(d.name),
-    label: opt(d.label),
-    standard: opt(d.standard),
-    outpost: opt(d.outpost),
-    attach: Object.keys(attach).length ? attach : undefined,
   };
 }
 

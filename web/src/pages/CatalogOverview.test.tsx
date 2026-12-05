@@ -71,7 +71,7 @@ function mount(me: Me = owner, opts: { skip?: (readonly string[])[] } = {}) {
   qc.setQueryData([...TEMPLATES_KEY], [
     { name: "c-0", kind: "component_template" },
     { name: "c-1", kind: "component_template" },
-    { name: "sy-0", kind: "system_template" },
+    { name: "st-0", kind: "standard_template" },
     { name: "p-0", kind: "location_template" },
   ]);
   const result = render(() => (
