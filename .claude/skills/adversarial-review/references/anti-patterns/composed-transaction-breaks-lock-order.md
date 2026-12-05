@@ -31,3 +31,16 @@
   downstream rule as it writes, so the two take marks in opposite orders and Postgres aborts the
   variable write (a 500). Fixed by retrying the write whole on a deadlock (`retryDeadlock`, as a
   component retype does), pinned by `TestDefaultWindowWriteRetriesADeadlock`.
+- **Instance (#3200):** a standard-rule evaluation raises one rule's alarm (taking the system's health
+  lock) and then clears another's alarm row, while a rule edit or an unassign took that row first
+  and the health lock second. A raise's foreign key also takes a share lock on its rule's row, which
+  the edit held FOR UPDATE. Fixed with evaluation locks every clearing writer takes before any alarm
+  row: an evaluation holds the system's and, shared, its standard's; a rule edit or delete takes the
+  standard's exclusive, an unassign the system's
+  (`TestEvaluatingAndAnEditThatClearsItsAlarmsNeverDeadlock`).
+- **Instance (#3200, round 2):** the first fix left a rule edit and an unassign each holding a lock
+  the other never took: the unassign held the health lock and waited on the edit's alarm row, the
+  edit waited on the health lock. Fixed by every clearing writer taking, after the system's lock, a
+  shared lock on every standard whose rules have an alarm open on it (`lockSystemStandardsShared`),
+  which covers an alarm a former standard left too
+  (`TestAnEditAndAnUnassignThatClearTheSameMembersAlarmsNeverDeadlock`).
