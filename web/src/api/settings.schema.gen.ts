@@ -114,7 +114,7 @@ export const settingsSchema = {
   },
   "ingest": {
     "partitions": {
-      "description": "How many ingest lanes land outpost telemetry side by side, each outpost's batches always on one lane and in the order it sent them. One value for the whole deployment, read by every server replica at boot; a change applies at the next restart of all servers, and should follow a drain of the telemetry backlog, or an outpost's batches held across the change may land out of order. 1 to 64, held under the database pool less one",
+      "description": "How many ingest lanes land outpost telemetry side by side, each outpost's batches always on one lane and in the order it sent them. One value for the whole deployment, read by every server replica at boot; a change applies at the next restart of all servers, and should follow a drain of the telemetry backlog, or an outpost's batches held across the change may land out of order. 1 to 64. Each server needs a database pool of at least one more connection than this: a single server holds the lanes under its pool and logs it, and a clustered server refuses to start",
       "type": "integer",
       "minimum": 1,
       "maximum": 64,
