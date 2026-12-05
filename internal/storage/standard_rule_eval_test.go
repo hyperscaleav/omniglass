@@ -361,3 +361,52 @@ func TestDeletingARootsRulePromotesItsConsequence(t *testing.T) {
 		t.Fatalf("after the root's rule is deleted, open = %+v, want the no-picture alarm alone, promoted", open)
 	}
 }
+
+// In a chain (root explains mid, mid explains leaf) every consequence is
+// rooted under the ultimate root, whichever order the rules are judged in
+// (#3200 review, finding 8): the leaf never raises unexplained, and no
+// consequence is left under a root that is itself a consequence.
+func TestAChainOfExplainedRulesRootsUnderTheUltimateRoot(t *testing.T) {
+	t.Parallel()
+	for name, names := range map[string][3]string{
+		"root judged first": {"a-root", "b-mid", "c-leaf"},
+		"mid judged first":  {"z-root", "b-mid", "c-leaf"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newRuleFixture(t)
+			absent := `slot.projection["signal-state"] == "absent"`
+			present := `slot.projection["signal-state"] == "present"`
+			// The leaf first, so each rule's explains names a rule that exists.
+			for i := 2; i >= 0; i-- {
+				spec := storage.StandardRuleSpec{Name: names[i], FireCriteria: sp(absent), ClearCriteria: sp(present), Severity: sp("high")}
+				if i < 2 {
+					spec.Explains = []string{names[i+1]}
+				}
+				if _, err := f.gw.CreateStandardRule(f.ctx, "", "classroom-std", spec); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.report(t, f.projectorN, "signal-state", "absent")
+			f.sweep(t)
+			open := f.open(t)
+			if len(open) != 3 {
+				t.Fatalf("open = %d, want three", len(open))
+			}
+			var rootID string
+			for _, a := range open {
+				if *a.RaisedByRule == names[0] {
+					rootID = a.ID
+				}
+			}
+			for _, a := range open {
+				switch {
+				case a.ID == rootID && a.RootAlarmID != "":
+					t.Fatalf("the root %s is rooted under %s", names[0], a.RootAlarmID)
+				case a.ID != rootID && a.RootAlarmID != rootID:
+					t.Fatalf("%s is rooted under %q, want the ultimate root %s", *a.RaisedByRule, a.RootAlarmID, rootID)
+				}
+			}
+		})
+	}
+}

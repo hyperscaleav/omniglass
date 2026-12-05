@@ -625,20 +625,23 @@ func (p *PG) reconcileStandardMarks(ctx context.Context) error {
 	return nil
 }
 
-// explainingRoot is the open alarm on the system whose rule explains the
-// rule named, on a slot and member the new alarm names too: the earliest,
-// "" for none.
+// explainingRoot is the root the open alarm on the system whose rule
+// explains the rule named, on a slot and member the new alarm names too,
+// stands under: that alarm itself, or, when it is an unpromoted consequence
+// in a chain (root explains mid explains leaf), its own root. The earliest
+// explainer; "" for none.
 func explainingRoot(ctx context.Context, q querier, systemID, rule string, slots []AlarmSlot) (string, error) {
 	names, comps := make([]string, len(slots)), make([]string, len(slots))
 	for i, s := range slots {
 		names[i], comps[i] = s.Slot, s.ComponentID
 	}
 	var root string
-	err := q.QueryRow(ctx, `select a.id::text from alarm a
+	err := q.QueryRow(ctx, `select (case when a.root_alarm_id is not null and a.promoted_at is null then a.root_alarm_id else a.id end)::text
+		from alarm a
 		join standard_rule sr on sr.id = a.standard_rule_id
 		join alarm_slot x on x.alarm_id = a.id
 		join unnest($3::text[], $4::uuid[]) as t(slot, comp) on t.slot = x.slot_name and t.comp = x.component_id
-		where a.system_id = $1::uuid and a.cleared_at is null and $2 = any(sr.explains) and a.root_alarm_id is null
+		where a.system_id = $1::uuid and a.cleared_at is null and $2 = any(sr.explains)
 		order by a.raised_at, a.id limit 1`, systemID, rule, names, comps).Scan(&root)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
@@ -724,6 +727,22 @@ func (p *PG) correlateSystemAlarms(ctx context.Context, tx pgx.Tx, sys ownerRef)
 			}
 			moved = true
 		}
+	}
+	// A mid rule judged before its own explainer raised unrooted and its
+	// consequences were rooted under it; rooting it since leaves them two
+	// levels deep. Lift each onto its root's root until none is (a root is
+	// never itself rooted, so a chain lifts in as many passes as it is long).
+	for range 8 {
+		tag, err := tx.Exec(ctx, `update alarm c set root_alarm_id = r.root_alarm_id, updated_at = now()
+			from alarm r where c.root_alarm_id = r.id and r.root_alarm_id is not null and r.promoted_at is null
+			and c.system_id = $1::uuid and c.cleared_at is null and c.promoted_at is null and r.root_alarm_id <> c.id`, sys.ID)
+		if err != nil {
+			return fmt.Errorf("storage: lift chained system alarms: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			break
+		}
+		moved = true
 	}
 	if moved {
 		return p.recomputeChain(ctx, tx, nil, []ownerRef{sys}, nil)
