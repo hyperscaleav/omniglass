@@ -183,8 +183,9 @@ func TestCalcFoldMetricCombinableEqualsTheSamples(t *testing.T) {
 		r.checkFolds("compacted, raw kept: "+name, ss, s[0], s[1])
 	}
 
-	// A late sample in a closed hour: its hour and those after it read from
-	// the samples until the recompute folds it again.
+	// A late sample in a closed hour: that hour alone reads from the samples
+	// until the recompute folds it again; the hours around it read their
+	// trends.
 	late := foldSample{base.Add(2*24*time.Hour + 30*time.Minute + 1*time.Second), 1000}
 	r.rtt(late)
 	ss = append(ss, late)
@@ -208,6 +209,14 @@ func TestCalcFoldMetricCombinableEqualsTheSamples(t *testing.T) {
 		r.checkFolds("raw purged: "+name, ss, s[0], s[1])
 	}
 
+	// A late sample (a spool replay) lands in an hour whose other samples are
+	// purged, and its hour then falls past raw retention before the recompute
+	// folds it: the recompute will keep the hour's trend (its samples are not
+	// all there), so the read takes the trend too, not the lone sample, and
+	// the fold is the samples' without the replayed one.
+	stray := foldSample{base.Add(3*24*time.Hour + 30*time.Minute + time.Second), 9000}
+	r.rtt(stray)
+
 	// The old edge past raw retention: a span starting inside an hour whose
 	// samples are past it reads that hour whole from its trend, so the fold
 	// is the samples' from that hour's start, and the coverage says so.
@@ -220,6 +229,12 @@ func TestCalcFoldMetricCombinableEqualsTheSamples(t *testing.T) {
 		"a start just after the first sample": {base.Add(2*time.Minute + time.Second), end},
 	} {
 		r.checkFoldsReadFrom("raw past retention: "+name, ss, s[0], s[0].Truncate(time.Hour), s[1])
+	}
+	for name, s := range map[string][2]time.Time{
+		"whole hours to now":     {base, end},
+		"the stray's hour alone": {stray.ts.Truncate(time.Hour), stray.ts.Truncate(time.Hour).Add(time.Hour)},
+	} {
+		r.checkFolds("a dirty hour past raw retention, not yet recomputed: "+name, ss, s[0], s[1])
 	}
 
 	// On the calc tick: avg over last_30d, from the trends and the recent

@@ -295,7 +295,11 @@ const metricFoldSeries = `s.owner_id = $1::uuid and s.metric_type_id = $2::uuid 
 // [span start, lo) and [hi, span end) (the partial hours at each edge and
 // the hours past the mark) and for each dirty hour alone (#3103: an hour's
 // trend is good whatever an earlier hour holds, so one pending dirty hour
-// costs its own samples, not every sample after it). Each hour is read once, from one of them, so the fold equals the
+// costs its own samples, not every sample after it). A dirty hour past the
+// series' raw retention (its type's retention_days, else the lane's) reads
+// its trend, as the recompute does (recomputeDirtyChunk's intact rule): its
+// samples are pruned or about to be, and the recompute keeps the trend it
+// has. The old edge's hour, past raw retention by its own test, likewise. Each hour is read once, from one of them, so the fold equals the
 // fold of the samples. A series without trends (a calculated one) reads the
 // series read for the whole span.
 //
@@ -356,14 +360,16 @@ func combinableFoldTemplate(lane string, hourly bool) string {
 					and $4::timestamptz < now() - make_interval(days => coalesce(mt.retention_days, ` + lane + `::int))
 					and ` + edge + ` >= now() - make_interval(days => $6::int)
 					and ` + edge + ` + interval '1 hour' <= coalesce((select tm.compacted_through from metric_trend_mark tm), '-infinity')
-					and not exists (select 1 from metric_trend_dirty td where td.series_id = s.id and td.hour = ` + edge + `)
-				then ` + edge + ` else $4::timestamptz end as read_from
+				then ` + edge + ` else $4::timestamptz end as read_from,
+				now() - make_interval(days => coalesce(mt.retention_days, ` + lane + `::int)) as raw_from
 			from metric_series s join metric_type mt on mt.id = s.metric_type_id
 			where ` + metricFoldSeries + `),
 		b as (
 			select e.id, e.read_from, x.lo, greatest(x.lo, least(date_bin('1 hour', $5::timestamptz, ` + trendEpoch + `),
 				coalesce((select tm.compacted_through from metric_trend_mark tm), '-infinity'))) as hi,
-				array(select td.hour from metric_trend_dirty td where td.series_id = e.id and td.hour >= x.lo) as dh
+				array(select td.hour from metric_trend_dirty td where td.series_id = e.id and td.hour >= x.lo
+					and td.hour >= e.raw_from and td.hour < least(date_bin('1 hour', $5::timestamptz, ` + trendEpoch + `),
+						coalesce((select tm.compacted_through from metric_trend_mark tm), '-infinity'))) as dh
 			from e
 			cross join lateral (select case when ` + trendedSeries("e") + ` then least($5::timestamptz,
 				date_bin('1 hour', greatest(e.read_from, now() - make_interval(days => $6::int)) - interval '1 microsecond', ` + trendEpoch + `)
