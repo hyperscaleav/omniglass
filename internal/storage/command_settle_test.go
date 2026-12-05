@@ -689,3 +689,45 @@ func TestSweepTimesOutAFireAndForgetCommandPastItsDeliveryWindow(t *testing.T) {
 		t.Fatalf("inside its delivery window: %s, want issued", status)
 	}
 }
+
+// A reply recorded as an observation of a key a standard rule reads marks
+// the member's system for judging, as a polled or pushed sample of it does
+// (#3200 review, finding 2). The reconcile's watermark cannot be relied on to
+// catch it: a property row's id is not in commit order.
+func TestAReplyObservationMarksItsSystemForJudging(t *testing.T) {
+	// Serial: the mark counter is the process's, so a parallel test's marks would count.
+	r := newSettleRig(t, valueReply)
+	all := scope.Set{All: true}
+	if err := r.gw.UpsertStandard(r.ctx, storage.Standard{Name: "reply-std"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.gw.SetSystemSlot(r.ctx, "", "standard", "reply-std", storage.SystemSlotSpec{Name: "switching", Quorum: 1}); err != nil {
+		t.Fatal(err)
+	}
+	std := "reply-std"
+	if _, err := r.gw.CreateSystem(r.ctx, "", storage.SystemSpec{Name: "reply-room", StandardID: &std}, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.gw.AssignSlot(r.ctx, "", "reply-room", "switching", "switcher", all, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	fire, clear, sev := `slot.switching["video-input"] == "hdmi3"`, `slot.switching["video-input"] != "hdmi3"`, "high"
+	if _, err := r.gw.CreateStandardRule(r.ctx, "", "reply-std", storage.StandardRuleSpec{Name: "on-hdmi3",
+		FireCriteria: &fire, ClearCriteria: &clear, Severity: &sev}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.gw.SweepStandardRules(r.ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	marks := storage.StandardRuleMarkCount()
+	id := r.issueAndDispatch(t, "hdmi3")
+	if err := r.gw.RecordCommandExecution(r.ctx, "edge", id, "", "INPUT hdmi3"); err != nil {
+		t.Fatal(err)
+	}
+	if r.observedRows(t) != 1 {
+		t.Fatal("the reply was not recorded as an observation")
+	}
+	if n := storage.StandardRuleMarkCount() - marks; n != 1 {
+		t.Fatalf("the reply observation marked %d systems, want its member's one", n)
+	}
+}

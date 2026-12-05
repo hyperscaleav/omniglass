@@ -676,6 +676,14 @@ func (p *PG) settleFromResponse(ctx context.Context, tx pgx.Tx, commandID int64,
 			if err := writeReplyObservation(ctx, tx, ownerKind, arc, ct.TargetPropertyType, at, verdict.Value, observer, now); err != nil {
 				return nil, fmt.Errorf("storage: record command %d reply as an observation: %w", commandID, err)
 			}
+			// Judged like any sample of the key (#3207): the reconcile's
+			// watermark cannot be relied on, a property id not being in
+			// commit order.
+			if ownerKind == "component" {
+				if err := p.noteSampledDue(ctx, tx, []string{arc}, []string{ct.TargetPropertyType}); err != nil {
+					return nil, err
+				}
+			}
 		}
 	}
 	intended, err := p.commandIntendedValue(ctx, tx, ct, commandID)
