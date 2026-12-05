@@ -40,6 +40,7 @@ type simDeviceBody struct {
 	Impairment      *impairmentFields `json:"impairment,omitempty" doc:"What an operator has broken on the device; absent when healthy."`
 	ImpairmentSince *time.Time        `json:"impairment_since,omitempty" doc:"When the impairment was last set; absent when healthy."`
 	Impaired        bool              `json:"impaired" doc:"Whether the simulator reported applying an impairment to the device in its latest batch."`
+	FaultChoices    []faultChoiceBody `json:"fault_choices,omitempty" doc:"The named faults the device's simulated family declares, which an impairment's faults plant inside it (#3175); absent for a family that declares none."`
 	Faults          []simFaultBody    `json:"faults,omitempty" doc:"The device's settable state paths the simulator reports held off their profile defaults (a display powered off), each with when the server first heard it. In memory, per server process, like the hits."`
 }
 
@@ -111,11 +112,11 @@ func simulationBody(devices []storage.SimDevice, st simhub.Status, seen bool, no
 	}
 	out.Body.Devices = make([]simDeviceBody, 0, len(devices))
 	for _, d := range devices {
-		b := simDeviceBody{ComponentID: d.ComponentID, Component: d.Name, Product: d.Product, Address: d.Address,
+		b := simDeviceBody{ComponentID: d.ComponentID, Component: d.Name, Product: d.Product, Address: d.Address, FaultChoices: faultChoices(d.Product),
 			Serving: st.Serving[d.ComponentID], HitsByProtocol: map[string]int{}, Impaired: impaired[d.ComponentID],
 			Status: simState(out.Body.Connected, st.Listed[d.ComponentID], st.Serving[d.ComponentID], now.Sub(st.ListedSince[d.ComponentID]))}
 		if d.Impairment != nil {
-			f := impairmentFields(*d.Impairment)
+			f := fieldsOf(*d.Impairment)
 			b.Impairment = &f
 			b.ImpairmentSince = d.ImpairedSince
 		}

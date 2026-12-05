@@ -125,3 +125,57 @@ func readReceipts(t *testing.T, r *outpost.HopRig, w delivery.Window) []delivery
 	}
 	return receipts
 }
+
+// TestAGroupOverTheBusMaxPayloadShipsSplit (#3129): one task's group of
+// 2,000 log lines of a KiB each encodes past the bus's 1 MiB max payload.
+// The spool ships it in parts under the payload, so every line lands, and
+// the outpost hop reads every line shipped and none bus-refused. Before the
+// fix the bus refused the batch whole and nothing landed.
+func TestAGroupOverTheBusMaxPayloadShipsSplit(t *testing.T) {
+	t.Parallel()
+	const n = 2000
+	r := outpost.NewHopRig(t, 100)
+	from := time.Now().UTC().Add(-time.Second)
+
+	r.TickGroup(t, n, from.Add(time.Millisecond))
+	if p := r.Pending(); p != 0 {
+		t.Fatalf("held %d batches after the bus took them", p)
+	}
+	waitLanded(t, r, `select count(*) from log_line where message like 'line-%'`, n)
+	time.Sleep(5 * time.Millisecond)
+	to := time.Now().UTC()
+	time.Sleep(5 * time.Millisecond)
+	r.Tick(t, 1, to.Add(time.Millisecond)) // minted after the window: the boot settles
+	waitLanded(t, r, `select count(*) from metric m join metric_series s on s.id = m.series_id
+		where s.metric_type_id = (select id from metric_type where name = 'tcp-connect-time')`, 1)
+
+	w := delivery.Window{From: from, To: to}
+	rows, unsettled, ended := labfootprint.DeliveryOf(labfootprint.DeliveryRead{
+		Read: true, Window: w, Receipts: readReceipts(t, r, w), StreamClear: true})
+	if len(unsettled) != 0 || len(ended) != 0 {
+		t.Fatalf("unsettled %v ended %v, want the boot settled", unsettled, ended)
+	}
+	row := rowOf(t, rows, delivery.Outpost, delivery.Log)
+	if row.In != n || row.Outcomes[delivery.Shipped] != n || row.Outcomes[delivery.BusRefused] != 0 {
+		t.Fatalf("outpost row %+v, want %d minted, %d shipped, none bus-refused", row, n, n)
+	}
+}
+
+// waitLanded waits until the count query reads want.
+func waitLanded(t *testing.T, r *outpost.HopRig, count string, want int) {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		var landed int
+		if err := r.Conn.QueryRow(context.Background(), count).Scan(&landed); err != nil {
+			t.Fatalf("count landed: %v", err)
+		}
+		if landed == want {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d landed, want %d", landed, want)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}

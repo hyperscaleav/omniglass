@@ -76,6 +76,9 @@ const (
 	pathModel       = "configuration.device.model"
 	pathSerial      = "configuration.device.serial"
 	pathFirmware    = "configuration.firmware.version"
+	// pathSync is each input's source: present while something cabled to it
+	// sends a picture, absent with nothing there (#3175).
+	pathSync = "status.display.sync"
 )
 
 // The choices the panel offers.
@@ -99,6 +102,9 @@ func stateFor(r Row) map[string]any {
 			},
 			"display": map[string]any{
 				"input": "hdmi1", "brightness": 80, "contrast": 70, "temperature": 38, "resolution": r.Resolution,
+				// The room's codec or PC is cabled to hdmi1 and always sends;
+				// the other inputs are empty until something is plugged in.
+				"sync": map[string]any{"hdmi1": "present", "hdmi2": "absent", "hdmi3": "absent", "dp1": "absent", "usbc": "absent"},
 			},
 			"sim":   sim,
 			"audio": map[string]any{"volume": 20, "mute": false},
@@ -154,6 +160,11 @@ func Spec() spec.Spec {
 		},
 		State: stateFor(base()),
 		HTTP:  routes(),
+		// No picture on an input (#3175), the selected one unless named.
+		Faults: []spec.Fault{{
+			Name: "no-sync", Summary: "No picture on an input (the selected one unless named): the cable came out or the source sends nothing",
+			Input: pathInput, Inputs: inputs, Pins: []spec.FaultPin{{Path: pathSync + ".{input}", Value: "absent"}},
+		}},
 		// Uptime is read-derived: now minus the boot anchor, never a timer.
 		Elapsed: []spec.Elapsed{{Path: pathUptime, Since: pathBootEpoch}},
 		Ticks: []spec.Tick{
@@ -290,6 +301,13 @@ func surfaceOf(d spec.Component) spec.Surface {
 		text("4.1.0", pathAddress),
 		text("4.2.0", pathMAC),
 		text("5.2.0", pathSerial),
+		// The sync on the selected input (#3175).
+		surface.Text(arc("2.5.0"), func() string {
+			if spec.String(d, pathSync+"."+spec.String(d, pathInput)) == "present" {
+				return "present"
+			}
+			return "absent"
+		}).At(pathSync),
 	)
 	return spec.Surface{OIDs: oids}
 }

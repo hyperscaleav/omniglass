@@ -42,6 +42,7 @@ func TestOutpostBorealEdgeReadsItsDisplayState(t *testing.T) {
 	s.waitFor("display-1", ep.Name, "serial-number", is(fmt.Sprint(dev.ReadPath("configuration.device.serial"))), "the serial, off the Boreal arc")
 	s.waitFor("display-1", ep.Name, "power-state", is("on"), "on at rest")
 	s.waitFor("display-1", ep.Name, "video-input", is("hdmi1"), "hdmi1 at rest")
+	s.waitFor("display-1", ep.Name, "signal-state", is("present"), "present: the room's source on hdmi1 sends (#3175)")
 
 	// Power cycled and the input switched on the display's web admin.
 	for _, op := range []sim.Operation{
@@ -55,4 +56,5 @@ func TestOutpostBorealEdgeReadsItsDisplayState(t *testing.T) {
 	s.runOutpost("edge-display") // a restarted outpost polls at once, rather than in 30s
 	s.waitFor("display-1", ep.Name, "power-state", is("standby"), "standby, set over HTTP")
 	s.waitFor("display-1", ep.Name, "video-input", is("dp1"), "dp1, set over HTTP")
+	s.waitFor("display-1", ep.Name, "signal-state", is("absent"), "absent: nothing is cabled to dp1")
 }

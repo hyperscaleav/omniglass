@@ -263,7 +263,7 @@ func TestIntegrationLabOnARealDaemon(t *testing.T) {
 			}
 		}
 		hq := base.SiteOutposts[0]
-		for _, want := range []string{"cpu.max=1,", fmt.Sprintf("memory.max=%dMiB", OutpostMemoryLimit(hq.Components)>>20)} {
+		for _, want := range []string{fmt.Sprintf("cpu.max=%g,", OutpostCPULimit(hq.Components)), fmt.Sprintf("memory.max=%dMiB", OutpostMemoryLimit(hq.Components)>>20)} {
 			if !strings.Contains(line, want) {
 				t.Errorf("outpost lane log %q lacks %s", line, want)
 			}

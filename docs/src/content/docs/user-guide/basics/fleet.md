@@ -464,8 +464,9 @@ returns you to the row you came from.
   change's time, what it changed from and to, and how long it held. A stretch carried in from
   before the range reads **range start**.
 
-A metric's samples are its raw readings, the newest 2,000 in the range; past that the history says
-so and a shorter range reads every one. A property's changes read through the
+A metric's samples are its raw readings, every one in the range: the drawer pages the series route
+back from the range's end to its start, so a busy metric and a range older than 30 days read in
+full, within the metric's retention. A property's changes read through the
 [views](/developer/architecture/views/) read, so a viewer without `view:read` is told so in place of its chart
 and history.
 

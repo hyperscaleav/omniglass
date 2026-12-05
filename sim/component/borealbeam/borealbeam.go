@@ -13,6 +13,7 @@ package borealbeam
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/hyperscaleav/omniglass/sim/behave"
 	"github.com/hyperscaleav/omniglass/sim/component/internal/bind"
@@ -37,11 +38,19 @@ type Row struct {
 	// source is rated for about 20,000, and this one is a few years into a
 	// lecture hall's timetable.
 	LightSourceHours float64
+	// LightSourceRatedHours is the life the source is rated for: the hours at
+	// which its brightness has fallen to half and it is due a replacement.
+	LightSourceRatedHours int
+	// FilterHours are the hours its air filter has run since its last clean,
+	// and FilterIntervalHours the hours between cleans.
+	FilterHours         float64
+	FilterIntervalHours int
 }
 
 // Rows is the model table: the Beam line, one model.
 var Rows = []Row{
-	{Product: "boreal-beam-340", Model: "Beam 340", Firmware: "1.12.0", LightSourceHours: 12480.5},
+	{Product: "boreal-beam-340", Model: "Beam 340", Firmware: "1.12.0", LightSourceHours: 12480.5, LightSourceRatedHours: 20000,
+		FilterHours: 412.5, FilterIntervalHours: 2000},
 }
 
 // The state paths of the projector.
@@ -53,9 +62,15 @@ const (
 	pathShutter     = "status.projector.shutter"
 	pathInput       = "status.projector.input"
 	pathTemperature = "status.projector.temperature"
-	pathModel       = "configuration.device.model"
-	pathSerial      = "configuration.device.serial"
-	pathFirmware    = "configuration.firmware.version"
+	pathRated       = "configuration.projector.light_source_rated_hours"
+	pathFilterHours = "status.projector.filter_hours"
+	pathFilterEvery = "configuration.projector.filter_interval_hours"
+	// pathSync is each input's source: present while something plugged into
+	// it sends a picture, absent with nothing there (#3175).
+	pathSync     = "status.projector.sync"
+	pathModel    = "configuration.device.model"
+	pathSerial   = "configuration.device.serial"
+	pathFirmware = "configuration.firmware.version"
 )
 
 // The choices the projector offers: it has no off, only standby.
@@ -73,14 +88,20 @@ func stateFor(r Row) map[string]any {
 			"device": map[string]any{"power": "on", "boot_epoch": 0},
 			"projector": map[string]any{
 				"light_source_hours": r.LightSourceHours, "shutter": "open", "input": "hdmi1", "temperature": 36,
+				"filter_hours": r.FilterHours,
+				// The room's own source is cabled to hdmi1 and always sends;
+				// hdmi2 is the lectern's laptop input, empty until one is
+				// plugged in.
+				"sync": map[string]any{"hdmi1": "present", "hdmi2": "absent"},
 			},
 			"sim":     bind.RoomDefaults(),
 			"network": map[string]any{"ipv4": map[string]any{"address": "", "mac": ""}},
 		},
 		"configuration": map[string]any{
-			"device":   map[string]any{"serial": "", "model": r.Model, "manufacturer": "Boreal"},
-			"firmware": map[string]any{"version": r.Firmware},
-			"network":  map[string]any{"hostname": ""},
+			"device":    map[string]any{"serial": "", "model": r.Model, "manufacturer": "Boreal"},
+			"firmware":  map[string]any{"version": r.Firmware},
+			"projector": map[string]any{"light_source_rated_hours": r.LightSourceRatedHours, "filter_interval_hours": r.FilterIntervalHours},
+			"network":   map[string]any{"hostname": ""},
 		},
 	}
 }
@@ -118,10 +139,62 @@ func Spec() spec.Spec {
 			// The light source ages only while it is lit: a minute on adds a
 			// minute's hours, standby adds none.
 			bind.Wear("light_source_aging", bind.Seconds(60), pathHours, behave.DefaultLightSource),
+			// The filter clogs by the same lit hours.
+			bind.Wear("filter_aging", bind.Seconds(60), pathFilterHours, behave.DefaultLightSource),
 			bind.Drift("temperature_drift", bind.Seconds(60), pathTemperature, behave.Band{Lo: 30, Hi: 48, Step: 1}, behave.SigFigs(3)),
 		},
 		Surface: surfaceOf,
+		Faults:  faults(Rows[0]),
 	}
+}
+
+// faults are what goes wrong inside a projector that an AV team chases
+// (#3175): its lamp near the end of its rated life, its filter past the clean
+// interval, and no signal on an input because a cable came out. Each holds the
+// state a real one would show, and the projector's own faces report it.
+func faults(r Row) []spec.Fault {
+	return []spec.Fault{
+		{
+			Name: "lamp-near-end", Summary: "The light source has run 97% of its rated life, so its picture is dim and it is due a replacement",
+			Pins: []spec.FaultPin{{Path: pathHours, Value: fmt.Sprint(r.LightSourceRatedHours * 97 / 100)}},
+		},
+		{
+			Name: "filter-due", Summary: "The air filter has run past its clean interval, so the projector runs hot until it is cleaned",
+			Pins: []spec.FaultPin{{Path: pathFilterHours, Value: fmt.Sprint(r.FilterIntervalHours + 140)}},
+		},
+		{
+			Name: "no-sync", Summary: "No picture on an input (the selected one unless named): the cable came out or the source sends nothing",
+			Input: pathInput, Inputs: inputs,
+			Pins: []spec.FaultPin{{Path: pathSync + ".{input}", Value: "absent"}},
+		},
+	}
+}
+
+// lifeLeft is the share of its rated life the light source has left, in whole
+// percent, none below zero.
+func lifeLeft(hours float64, rated int) int {
+	if rated <= 0 {
+		return 0
+	}
+	return max(0, int(math.Round(100*(1-hours/float64(rated)))))
+}
+
+// filterState is whether the filter is due a clean: due once its hours reach
+// the interval.
+func filterState(hours float64, interval int) string {
+	if interval > 0 && hours >= float64(interval) {
+		return "due"
+	}
+	return "clean"
+}
+
+// signal is the sync on the selected input: present while its source sends a
+// picture, absent with nothing there.
+func signal(d spec.Component) string {
+	if spec.String(d, pathSync+"."+spec.String(d, pathInput)) == "present" {
+		return "present"
+	}
+	return "absent"
 }
 
 // statusDoc is GET /api/status: identity, power, and the projector's own
@@ -220,6 +293,14 @@ func surfaceOf(d spec.Component) spec.Surface {
 		text("6.2.0", pathShutter),
 		text("6.3.0", pathInput),
 		surface.Integer(arc("6.4.0"), func() int { return spec.Int(d, pathTemperature) }).At(pathTemperature),
+		// The light source's rated life and the share of it left, the
+		// filter's hours since its clean and whether one is due, and the sync
+		// on the selected input (#3175).
+		surface.Integer(arc("6.5.0"), func() int { return spec.Int(d, pathRated) }).At(pathRated),
+		surface.Integer(arc("6.6.0"), func() int { return lifeLeft(spec.Float(d, pathHours), spec.Int(d, pathRated)) }).At(pathHours),
+		text("6.7.0", pathFilterHours),
+		surface.Text(arc("6.8.0"), func() string { return filterState(spec.Float(d, pathFilterHours), spec.Int(d, pathFilterEvery)) }).At(pathFilterHours),
+		surface.Text(arc("6.9.0"), func() string { return signal(d) }).At(pathSync),
 	)
 	oids = append(oids, snmp.Identity{
 		Enterprise: enterprise,

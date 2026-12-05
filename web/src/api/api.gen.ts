@@ -1995,6 +1995,20 @@ export type CommandTypeBody = {
   value_param?: string;
 };
 
+export type ComponentFaultBody = {
+  /**
+     * For a fault that takes an input (no-sync), the input it is on; empty is the input the device has selected, followed as it changes
+     * @maxLength 64
+     */
+  input?: string;
+  /**
+     * The fault, by the name the device's simulated family declares it (lamp-near-end, filter-due, no-sync)
+     * @minLength 1
+     * @maxLength 64
+     */
+  name: string;
+};
+
 /**
  * live while some observer still reads it (a table's row: while its table's latest complete read saw it); missing once a complete read of its table no longer did
  */
@@ -2391,6 +2405,18 @@ export type ComponentPropertyBody = {
   value_id: string;
 };
 
+export type FaultChoiceBody = {
+  /**
+     * The inputs a fault that takes one may be planted on; absent for a fault that takes none
+     * @nullable
+     */
+  inputs?: string[] | null;
+  /** The fault's name, what an impairment plants it by */
+  name: string;
+  /** What the fault is, in one line */
+  summary: string;
+};
+
 export type SimFaultBody = {
   /** What the profile defaults it to. */
   default: string;
@@ -2405,6 +2431,12 @@ export type SimFaultBody = {
 export type ImpairmentFields = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /**
+     * Named faults planted inside the device, not on its link (a lamp near the end of its life, no signal on an input), each by a name its simulated family declares (the simulation view's fault_choices), at most once; the simulator holds the state each one sets until it is cleared
+     * @maxItems 8
+     * @nullable
+     */
+  faults?: ComponentFaultBody[] | null;
   /**
      * Variation on the delay, in milliseconds; at most the latency
      * @minimum 0
@@ -2453,6 +2485,11 @@ export type SimDeviceBody = {
   /** The component's name. */
   component: string;
   component_id: string;
+  /**
+     * The named faults the device's simulated family declares, which an impairment's faults plant inside it (#3175); absent for a family that declares none.
+     * @nullable
+     */
+  fault_choices?: FaultChoiceBody[] | null;
   /**
      * The device's settable state paths the simulator reports held off their profile defaults (a display powered off), each with when the server first heard it. In memory, per server process, like the hits.
      * @nullable
@@ -7266,6 +7303,8 @@ export type MetricSeriesOutputBody = {
   instance?: string;
   /** The series' metric_type name */
   metric: string;
+  /** On a range read (from set) whose page came back full, the cursor of the next, older page; absent on the last page, so a caller pages until it is gone and has every sample of the range exactly once */
+  next_cursor?: string;
   /** The owner's name */
   owner: string;
   /** The bucket width applied: the one asked for, raised to whole hours over a window of more than 48 hours or past the series' retention (ADR-1566); present only on a bucketed read */
@@ -10974,6 +11013,12 @@ export type ListComponentMetricSeriesParams = {
   resolution?: number;
   /** The instance a bucketed read aggregates. Unset, the one instance with measured samples in the window; when more than one has them the read is refused with a 422 listing them. Ignored without a resolution */
   instance?: string;
+  /** The start of an explicit range (RFC 3339), inclusive, of any age within the series' retention. Set, the raw read serves [from, to] newest first instead of the hours-back window, and pages by cursor; hours and from together are refused with a 422. Ignored with a resolution */
+  from?: string;
+  /** The end of the explicit range (RFC 3339), inclusive; now when unset. Needs from */
+  to?: string;
+  /** Resumes a range read where the previous page ended: the next_cursor of that page, passed back with the same from and to. Needs from */
+  cursor?: string;
 };
 
 export type ListComponentPropertySeriesParams = {
@@ -11207,6 +11252,12 @@ export type ListSystemMetricSeriesParams = {
   resolution?: number;
   /** The instance a bucketed read aggregates. Unset, the one instance with measured samples in the window; when more than one has them the read is refused with a 422 listing them. Ignored without a resolution */
   instance?: string;
+  /** The start of an explicit range (RFC 3339), inclusive, of any age within the series' retention. Set, the raw read serves [from, to] newest first instead of the hours-back window, and pages by cursor; hours and from together are refused with a 422. Ignored with a resolution */
+  from?: string;
+  /** The end of the explicit range (RFC 3339), inclusive; now when unset. Needs from */
+  to?: string;
+  /** Resumes a range read where the previous page ended: the next_cursor of that page, passed back with the same from and to. Needs from */
+  cursor?: string;
 };
 
 export type ListSystemPropertySeriesParams = {
@@ -15600,7 +15651,7 @@ export const getGetComponentImpairmentUrl = (name: string,) => {
 }
 
 /**
- * The impairment an operator set on a simulated component (unplugged, or a degraded link), applied by the simulator beside its outpost when that simulator runs with impairments and NET_ADMIN. A healthy device reads all zero. Gated by simulation:read; the component resolves within the caller's component read scope.
+ * The impairment an operator set on a simulated component (unplugged, or a degraded link, and the named faults planted inside it), applied by the simulator beside its outpost when that simulator runs with impairments and NET_ADMIN. A healthy device reads all zero. Gated by simulation:read; the component resolves within the caller's component read scope.
  * @summary Get what is broken on a simulated component
  */
 export const getComponentImpairment = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getComponentImpairmentResponse> => {
@@ -15644,7 +15695,7 @@ export const getSetComponentImpairmentUrl = (name: string,) => {
 }
 
 /**
- * Sets what is broken on a simulated component: unplugged, or a link with added latency, jitter, loss or a rate limit. It replaces the whole impairment, so a field left out reads as zero (setting a latency on an unplugged device plugs it back in); an empty body repairs it. Returns the impairment as stored, loss rounded to hundredths. Audited. The simulator beside the component's outpost applies it on its next pull. Gated by simulation:update, whose scope is resolved on the component tier; a component outside the caller's component:read is a non-disclosing 404, and one it can read but not impair is a 403. Jitter above latency, or a value outside its range, is a 422.
+ * Sets what is broken on a simulated component: unplugged, or a link with added latency, jitter, loss or a rate limit, and named faults inside it that its simulated family declares (a lamp near the end of its life, a filter due, no signal on an input), which the simulator holds on the component's state until they are cleared. It replaces the whole impairment, so a field left out reads as zero (setting a latency on an unplugged device plugs it back in); an empty body repairs it. Returns the impairment as stored, loss rounded to hundredths. Audited. The simulator beside the component's outpost applies it on its next pull. Gated by simulation:update, whose scope is resolved on the component tier; a component outside the caller's component:read is a non-disclosing 404, and one it can read but not impair is a 403. Jitter above latency, a value outside its range, a fault the component's family does not declare, a fault twice, or an input its fault does not offer is a 422.
  * @summary Break or repair a simulated component
  */
 export const setComponentImpairment = async (name: string,
@@ -15947,7 +15998,7 @@ export const getListComponentMetricSeriesUrl = (name: string,
 }
 
 /**
- * The samples behind the effective read's latest value for one series, newest first, windowed (hours) and capped (limit, newest kept). With a resolution (seconds) it answers instead with every regular bucket of the window, oldest first, each with count, min, max, avg and last (null when empty), and covered_from, the earliest instant retention leaves data for. A bucket aggregates one instance's measured samples (observed and calculated, never declared or intended): instance names it, and unset it is the one instance with measured samples in the window, or a 422 listing them when there are several. Over more than 48 hours, or past the series' retention, the resolution is raised to whole hours, and resolution_seconds is the width applied. At whole hours a series with hourly trends (an observed one) takes every hour the trend fold has closed from its trend, so the read reaches back as far as the trends are kept, and its open hours from the samples; any other series, or a finer resolution, reads its samples, within their retention (ADR-1566). Gated by component:read; an out-of-scope owner is a non-disclosing 404.
+ * The samples behind the effective read's latest value for one series, newest first, windowed (hours) and capped (limit, newest kept), or, with from (and to), over an explicit range of any age within retention, paged by cursor: a full page carries next_cursor, and walking it to its absence returns every sample of the range exactly once. With a resolution (seconds) it answers instead with every regular bucket of the window, oldest first, each with count, min, max, avg and last (null when empty), and covered_from, the earliest instant retention leaves data for. A bucket aggregates one instance's measured samples (observed and calculated, never declared or intended): instance names it, and unset it is the one instance with measured samples in the window, or a 422 listing them when there are several. Over more than 48 hours, or past the series' retention, the resolution is raised to whole hours, and resolution_seconds is the width applied. At whole hours a series with hourly trends (an observed one) takes every hour the trend fold has closed from its trend, so the read reaches back as far as the trends are kept, and its open hours from the samples; any other series, or a finer resolution, reads its samples, within their retention (ADR-1566). Gated by component:read; an out-of-scope owner is a non-disclosing 404.
  * @summary Read one metric series' samples
  */
 export const listComponentMetricSeries = async (name: string,
@@ -25547,7 +25598,7 @@ export const getListSystemMetricSeriesUrl = (name: string,
 }
 
 /**
- * The samples behind the effective read's latest value for one series, newest first, windowed (hours) and capped (limit, newest kept). With a resolution (seconds) it answers instead with every regular bucket of the window, oldest first, each with count, min, max, avg and last (null when empty), and covered_from, the earliest instant retention leaves data for. A bucket aggregates one instance's measured samples (observed and calculated, never declared or intended): instance names it, and unset it is the one instance with measured samples in the window, or a 422 listing them when there are several. Over more than 48 hours, or past the series' retention, the resolution is raised to whole hours, and resolution_seconds is the width applied. At whole hours a series with hourly trends (an observed one) takes every hour the trend fold has closed from its trend, so the read reaches back as far as the trends are kept, and its open hours from the samples; any other series, or a finer resolution, reads its samples, within their retention (ADR-1566). Gated by system:read; an out-of-scope owner is a non-disclosing 404.
+ * The samples behind the effective read's latest value for one series, newest first, windowed (hours) and capped (limit, newest kept), or, with from (and to), over an explicit range of any age within retention, paged by cursor: a full page carries next_cursor, and walking it to its absence returns every sample of the range exactly once. With a resolution (seconds) it answers instead with every regular bucket of the window, oldest first, each with count, min, max, avg and last (null when empty), and covered_from, the earliest instant retention leaves data for. A bucket aggregates one instance's measured samples (observed and calculated, never declared or intended): instance names it, and unset it is the one instance with measured samples in the window, or a 422 listing them when there are several. Over more than 48 hours, or past the series' retention, the resolution is raised to whole hours, and resolution_seconds is the width applied. At whole hours a series with hourly trends (an observed one) takes every hour the trend fold has closed from its trend, so the read reaches back as far as the trends are kept, and its open hours from the samples; any other series, or a finer resolution, reads its samples, within their retention (ADR-1566). Gated by system:read; an out-of-scope owner is a non-disclosing 404.
  * @summary Read one metric series' samples
  */
 export const listSystemMetricSeries = async (name: string,

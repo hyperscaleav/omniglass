@@ -19,10 +19,6 @@ import { rangeKey, type TimeRange } from "./time_range";
 
 export const HISTORY_PAGE = 50;
 
-// SERIES_LIMIT is the most raw samples the series route serves in one read
-// (a larger limit is refused with a 422), newest kept.
-export const SERIES_LIMIT = 2000;
-
 export type ValueAddress = { key: string; instance?: string };
 
 // parseValueAddress reads ?value=: the key up to the first colon (a catalog
@@ -68,19 +64,11 @@ export function resolveAddress(items: readonly TelemetryItem[], a: ValueAddress)
   return { row, focus: row.instances.length ? undefined : row.own };
 }
 
-const HOUR = 3600_000;
-
-// seriesHours is the hours back from now a series read counts to reach the
-// window's start, within the route's 1 to 720.
-export function seriesHours(from: number, now: number): number {
-  return Math.min(720, Math.max(1, Math.ceil((now - from) / HOUR)));
-}
-
 export type Pt = { t: number; v: number };
 
 // The drawer's one read over its range: a metric's samples by instance, or a
 // property's stretches by instance, and the window it was read over.
-export type DrawerData = { from: number; to: number; points: Map<string, Pt[]>; spans: Map<string, ValueSpan[]>; capped: boolean };
+export type DrawerData = { from: number; to: number; points: Map<string, Pt[]>; spans: Map<string, ValueSpan[]> };
 
 export const valueDrawerKey = (owner: "components" | "systems", id: string, key: string, lane: "metric" | "property", range: TimeRange) =>
   ["value-drawer", owner, id, key, lane, rangeKey(range)] as const;

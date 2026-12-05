@@ -44,6 +44,32 @@ rules:
     severity: average
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
+  # A projector's light source near the end of its rated life (#3175,
+  # ADR-3175): less than a tenth of it left, as the projector reports it, so
+  # the picture is dimming and a replacement is due. It clears on a new
+  # source. (The campus scene's light-source-worn read hours past a fixed
+  # 20,000; the life left reads any projector against its own rating.) Each
+  # judges one box's own reading, a truth of that box alone.
+  - name: light-source-worn
+    label: Light source worn
+    description: A projector's light source has less than a tenth of its rated life left, so its picture is dimming and a replacement is due.
+    sample_key: light-source-life
+    fire: 'value < 0.1'
+    clear: 'value >= 0.1'
+    severity: warning
+    fire_event_type: rule-fired
+    clear_event_type: rule-cleared
+  # A projector's air filter past its clean interval: it runs hot until the
+  # filter is cleaned, which clears it.
+  - name: filter-due
+    label: Filter due
+    description: A projector's air filter has run past its clean interval, so it runs hot until the filter is cleaned.
+    sample_key: filter-state
+    fire: 'value == "due"'
+    clear: 'value == "clean"'
+    severity: warning
+    fire_event_type: rule-fired
+    clear_event_type: rule-cleared
   # The server falling behind its fleet (#1094, #1628): the oldest sample
   # landed in a report window is past the threshold for a sustained stretch,
   # so one slow window (a burst, a restart's catch-up) does not page. Raised

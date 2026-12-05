@@ -26,6 +26,77 @@ export async function metricSeries(kind: "components" | "systems", owner: string
   return ((res.data as { samples?: MetricPoint[] })?.samples ?? []) as MetricPoint[];
 }
 
+// SERIES_PAGE is the raw samples one page of a range read holds (the route's
+// most).
+export const SERIES_PAGE = 2000;
+
+// metricSeriesRange reads every raw sample of [from, to], newest first, by
+// walking the route's cursor page by page to the start of the range (#3111).
+// `fetchPage` is the read of one page, injectable for a test.
+export async function metricSeriesRange(
+  kind: "components" | "systems",
+  owner: string,
+  metric: string,
+  from: number,
+  to: number,
+  fetchPage: PageFetch = (q) => rangePage(kind, owner, metric, q),
+): Promise<MetricPoint[]> {
+  const out: MetricPoint[] = [];
+  const range = { from: new Date(from).toISOString(), to: new Date(to).toISOString() };
+  let cursor: string | undefined;
+  do {
+    const page = await fetchPage(cursor ? { ...range, cursor } : range);
+    out.push(...page.samples);
+    cursor = page.next_cursor || undefined;
+  } while (cursor);
+  return out;
+}
+
+type PageFetch = (q: { from: string; to: string; cursor?: string }) => Promise<{ samples: MetricPoint[]; next_cursor?: string }>;
+
+// metricSeriesRefresh brings a held range read (newest first, from
+// metricSeriesRange) up to `to` with one request, not a walk of the whole
+// range again (#3111): it reads from REFRESH_OVERLAP_MS before the newest held
+// sample (clamped to the range start), so a sample that lands late inside the
+// margin is picked up, and splices the read over that window (the fresh read is
+// authoritative there), time ordered. What fell before `from` (a preset that
+// slid) is dropped. With nothing held it is the full walk.
+// How far before the newest held sample a refresh reads again, so samples an
+// outpost replays late from its spool still appear. The spool drops items at
+// maxSpoolAge (12h, internal/outpost/spool.go); a replay after a short outage
+// is minutes, so 10 minutes covers it without re-reading a day of a wide
+// metric on every notice. Older replays wait for a range change or Retry.
+export const REFRESH_OVERLAP_MS = 10 * 60_000;
+
+export async function metricSeriesRefresh(
+  kind: "components" | "systems",
+  owner: string,
+  metric: string,
+  held: readonly MetricPoint[],
+  from: number,
+  to: number,
+  fetchPage: PageFetch = (q) => rangePage(kind, owner, metric, q),
+): Promise<MetricPoint[]> {
+  if (held.length === 0) return metricSeriesRange(kind, owner, metric, from, to, fetchPage);
+  const newest = held.reduce((m, s) => Math.max(m, Date.parse(s.ts)), -Infinity);
+  const start = Math.max(from, newest - REFRESH_OVERLAP_MS);
+  const fresh = await metricSeriesRange(kind, owner, metric, start, to, fetchPage);
+  // The fresh read is authoritative for [start, to]: it replaces what was held
+  // there (a correction, a second sample at one instant) and the older held
+  // samples stay.
+  const kept = held.filter((s) => Date.parse(s.ts) < start);
+  return [...fresh, ...kept].filter((s) => Date.parse(s.ts) >= from).sort((x, y) => Date.parse(y.ts) - Date.parse(x.ts));
+}
+
+async function rangePage(kind: "components" | "systems", owner: string, metric: string, q: { from: string; to: string; cursor?: string }) {
+  const res = await api.GET(`/${kind}/{name}/metrics/{metric}/samples`, {
+    params: { path: { name: owner, metric }, query: { ...q, limit: SERIES_PAGE } },
+  });
+  if (res.error) throw res.error;
+  const d = res.data as { samples?: MetricPoint[]; next_cursor?: string };
+  return { samples: d?.samples ?? [], next_cursor: d?.next_cursor };
+}
+
 export const propertySeriesKey = (kind: "components" | "systems", owner: string, property: string, hours: number) =>
   ["property-series", kind, owner, property, hours] as const;
 

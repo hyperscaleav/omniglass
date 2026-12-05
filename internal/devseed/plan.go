@@ -329,11 +329,13 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 		}
 		res.SceneSkipped = scene.Skipped
 		// The scene's faults are set once, on the seed that first lays the scene
-		// down (its first event rule is the sentinel), before the rest of the
-		// scene: a lab kept without its scene and run again with it gets them, and
-		// a presenter who lifts one finds it still lifted after a re-run.
-		if opts.Endpoints && len(scene.Doc.EventRules) > 0 {
-			if _, err := gw.GetEventRule(ctx, scene.Doc.EventRules[0].Name, scope.Set{All: true}); errors.Is(err, storage.ErrEventRuleNotFound) {
+		// down (sceneLaidDown), before the rest of the scene: a lab kept without
+		// its scene and run again with it gets them, and a presenter who lifts one
+		// finds it still lifted after a re-run.
+		if opts.Endpoints {
+			if laid, err := sceneLaidDown(ctx, gw, scene.Doc); err != nil {
+				return res, err
+			} else if !laid {
 				faults, err := scene.impairments(byName)
 				if err != nil {
 					return res, err
@@ -343,8 +345,6 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 						return res, fmt.Errorf("devseed: impair %s: %w", id, err)
 					}
 				}
-			} else if err != nil {
-				return res, fmt.Errorf("devseed: look up the scene's event rule: %w", err)
 			}
 		}
 		if err := seedSceneConfig(ctx, gw, actorID, scene, locIDs, byName); err != nil {
@@ -645,4 +645,40 @@ func seedRoomRules(ctx context.Context, gw storage.Gateway, actorID string) erro
 		}
 	}
 	return nil
+}
+
+// sceneLaidDown reports whether an earlier seed laid the scene down: its first
+// event rule exists, or, for a scene with none (its rules are official,
+// #3175), its first subscription. A scene with neither reads as never laid
+// down, so its faults are set on every seed.
+func sceneLaidDown(ctx context.Context, gw storage.Gateway, doc Doc) (bool, error) {
+	if len(doc.EventRules) > 0 {
+		_, err := gw.GetEventRule(ctx, doc.EventRules[0].Name, scope.Set{All: true})
+		if errors.Is(err, storage.ErrEventRuleNotFound) {
+			return false, nil
+		}
+		if err != nil {
+			return false, fmt.Errorf("devseed: look up the scene's event rule: %w", err)
+		}
+		return true, nil
+	}
+	if len(doc.Subscriptions) == 0 {
+		return false, nil
+	}
+	s := doc.Subscriptions[0]
+	owner, err := gw.ResolveUsername(ctx, s.User)
+	if errors.Is(err, storage.ErrUserNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("devseed: look up the scene's subscription owner: %w", err)
+	}
+	_, err = gw.GetPersonalRule(ctx, owner, s.Name)
+	if errors.Is(err, storage.ErrActionRuleNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("devseed: look up the scene's subscription: %w", err)
+	}
+	return true, nil
 }

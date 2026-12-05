@@ -1,6 +1,7 @@
 package labfootprint
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"slices"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
 	"github.com/hyperscaleav/omniglass/internal/delivery"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
@@ -115,4 +117,120 @@ func WithSchedule(schedule, rows []DeliveryRow) []DeliveryRow {
 		}
 	}
 	return out
+}
+
+// OutpostSkips is one outpost's schedule over the window (#3130): the polls that
+// fell due on its endpoints, how many it skipped because the poll's last run was
+// still in flight (#1634), and the rest, made. One outpost past its CPU skips
+// while the fleet's sum stays small.
+type OutpostSkips struct {
+	Outpost string `json:"outpost"`
+	Due     uint64 `json:"due"`
+	Made    uint64 `json:"made"`
+	Skipped uint64 `json:"skipped"`
+}
+
+// ScheduleByOutpostQuery sums each outpost's endpoint poll counts reported in
+// (from, to], the dues and the skipped dues, one `outpost|due|skipped` a line.
+// The schedule hop above reads skips only summed across the fleet, diluted by
+// the outposts that skipped nothing; the endpoints' own due and skipped counts
+// name the outpost.
+func ScheduleByOutpostQuery(from, to time.Time) string {
+	return fmt.Sprintf(`select concat_ws('|', o.name,
+			coalesce(sum(m.value) filter (where mt.name = '%[1]s'), 0), coalesce(sum(m.value) filter (where mt.name = '%[2]s'), 0))
+		from metric m
+		join metric_series s on s.id = m.series_id join metric_type mt on mt.id = s.metric_type_id
+		join outpost o on o.user_id = s.collector_outpost_id
+		where mt.name in ('%[1]s', '%[2]s')
+			and m.ts > to_timestamp(%[3]s) and m.ts <= to_timestamp(%[4]s)
+		group by o.name order by o.name`,
+		probekeys.PollDueCount, probekeys.PollSkippedCount, epoch(from), epoch(to))
+}
+
+// ParseScheduleByOutpost reads what ScheduleByOutpostQuery writes (dues, then skipped), the outposts
+// that skipped most first, then by name.
+func ParseScheduleByOutpost(out string) ([]OutpostSkips, error) {
+	var rows []OutpostSkips
+	for _, line := range strings.Split(out, "\n") {
+		parts := strings.Split(strings.TrimSpace(line), "|")
+		if len(parts) != 3 || parts[0] == "" {
+			continue
+		}
+		var n [2]uint64
+		for i, v := range parts[1:] {
+			f, err := strconv.ParseFloat(v, 64)
+			if err != nil || f < 0 {
+				return nil, fmt.Errorf("read an outpost's schedule count %q: not a count", line)
+			}
+			n[i] = uint64(math.Round(f))
+		}
+		r := OutpostSkips{Outpost: parts[0], Due: n[0], Skipped: min(n[1], n[0])}
+		r.Made = r.Due - r.Skipped
+		rows = append(rows, r)
+	}
+	slices.SortFunc(rows, func(a, b OutpostSkips) int {
+		if a.Skipped != b.Skipped {
+			return cmp.Compare(b.Skipped, a.Skipped)
+		}
+		return strings.Compare(a.Outpost, b.Outpost)
+	})
+	return rows, nil
+}
+
+// OutpostNamesQuery lists every outpost the lab has, one name a line, so the
+// per-outpost schedule read can say which outposts it could not see.
+func OutpostNamesQuery() string { return `select name from outpost order by name` }
+
+// ParseOutpostNames reads what OutpostNamesQuery writes, sorted.
+func ParseOutpostNames(out string) []string {
+	var names []string
+	for _, line := range strings.Split(out, "\n") {
+		if n := strings.TrimSpace(line); n != "" {
+			names = append(names, n)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
+// skipTable is the schedule skips per outpost: how many outposts the read saw,
+// each outpost that skipped due runs, worst first, with its share of its dues,
+// and each outpost with no counts landed yet, named. "none" reads only when
+// every outpost reported and none skipped; a read that missed any says their
+// skips are unknown. A report that read no per-outpost counts prints nothing.
+func (r ScaleReport) skipTable(b *strings.Builder) {
+	if len(r.ScheduleOutposts) == 0 {
+		return
+	}
+	read := map[string]bool{}
+	for _, s := range r.ScheduleSkips {
+		read[s.Outpost] = true
+	}
+	var missing []string
+	for _, n := range r.ScheduleOutposts {
+		if !read[n] {
+			missing = append(missing, n)
+		}
+	}
+	fmt.Fprintf(b, "%-18sskips read for %d of %d outposts\n", "schedule skips", len(r.ScheduleOutposts)-len(missing), len(r.ScheduleOutposts))
+	skipped := false
+	for _, s := range r.ScheduleSkips {
+		if s.Skipped == 0 {
+			continue
+		}
+		if !skipped {
+			fmt.Fprintf(b, "%-18s%-9s%-9s%-9s%s\n", "", "due", "made", "skipped", "loss")
+			skipped = true
+		}
+		fmt.Fprintf(b, "%-18s%-9d%-9d%-9d%s\n", s.Outpost, s.Due, s.Made, s.Skipped, ratio(float64(s.Skipped)/float64(s.Due)))
+	}
+	for _, n := range missing {
+		fmt.Fprintf(b, "%-18sno counts in the window\n", n)
+	}
+	switch {
+	case len(missing) > 0:
+		fmt.Fprintf(b, "%-18sskips unknown for the %d outposts with no counts\n", "", len(missing))
+	case !skipped:
+		fmt.Fprintf(b, "%-18snone on any outpost\n", "")
+	}
 }

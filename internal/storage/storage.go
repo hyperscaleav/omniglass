@@ -772,6 +772,10 @@ type Gateway interface {
 	// ListMetricSeries returns one metric series' raw samples newest first,
 	// windowed and capped: the rows behind the effective read (#794).
 	ListMetricSeries(ctx context.Context, ownerKind, ownerRef, key string, window time.Duration, limit int) ([]MetricSample, error)
+	// ListMetricSeriesRange is ListMetricSeries over an explicit [From, To]
+	// range with a resume point, so a caller pages newest to oldest through a
+	// range of any age within retention (#3111).
+	ListMetricSeriesRange(ctx context.Context, ownerKind, ownerRef, key string, r SeriesRange) ([]MetricSample, error)
 	// ListPropertySeries mirrors ListMetricSeries over the property lane:
 	// the change history behind the effective value (#794).
 	ListPropertySeries(ctx context.Context, ownerKind, ownerRef, key string, window time.Duration, limit int) ([]PropertySample, error)

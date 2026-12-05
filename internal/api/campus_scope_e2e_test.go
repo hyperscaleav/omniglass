@@ -63,7 +63,7 @@ func TestCampusCollegeTechSeesOnlyTheirCollegesBuilding(t *testing.T) {
 	}
 	engineering, arts := inBuilding["main-engineering"], inBuilding["main-arts-and-sciences"]
 	slices.Sort(engineering)
-	if len(engineering) == 0 || len(arts) == 0 || !slices.Contains(engineering, "main-auditorium-1") {
+	if len(engineering) == 0 || len(arts) == 0 || !slices.Contains(engineering, "main-lecture-hall-1") {
 		t.Fatalf("the plan puts %v in engineering and %v in arts and sciences, want both and the lecture hall in engineering", engineering, arts)
 	}
 
@@ -76,8 +76,8 @@ func TestCampusCollegeTechSeesOnlyTheirCollegesBuilding(t *testing.T) {
 			t.Errorf("the engineering tech lists location %s, outside the engineering building", loc)
 		}
 	}
-	c.do(tech, http.MethodGet, "/systems/main-auditorium-1", nil, http.StatusOK)
-	c.do(tech, http.MethodGet, "/components/main-auditorium-1-projection-1", nil, http.StatusOK)
+	c.do(tech, http.MethodGet, "/systems/main-lecture-hall-1", nil, http.StatusOK)
+	c.do(tech, http.MethodGet, "/components/main-lecture-hall-1-projection-1", nil, http.StatusOK)
 	c.do(tech, http.MethodGet, "/locations/main-engineering", nil, http.StatusOK)
 	// The next college's building, and what is in it, is as absent as a name
 	// that does not exist; the central operator opens each, so every 404 is

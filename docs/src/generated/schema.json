@@ -1346,6 +1346,12 @@
       "type": "timestamp with time zone",
       "nullable": false,
       "default": "now()"
+     },
+     {
+      "name": "faults",
+      "type": "jsonb",
+      "nullable": false,
+      "default": "'[]'::jsonb"
      }
     ],
     "checks": [
