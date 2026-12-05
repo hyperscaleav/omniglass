@@ -46,12 +46,16 @@ type Config struct {
 	// (#1577); zero means DefaultWorklistWorkers. It is held under DBPoolSize
 	// less one, so a pull never takes the whole pool.
 	WorklistWorkers int
+	// CalcWorkers is how many calc marks a drain pass serves at once (#3202);
+	// zero means DefaultCalcWorkers. It is held under DBPoolSize less one,
+	// like WorklistWorkers.
+	CalcWorkers int
 	// IngestPartitions is how many ingest lanes land telemetry side by side
 	// (#1896); zero means DefaultIngestPartitions. It is held under
 	// DBPoolSize less one, like WorklistWorkers.
 	IngestPartitions int
-	// DBPoolSize is the database pool's size, the cap on WorklistWorkers and
-	// IngestPartitions; zero means no cap.
+	// DBPoolSize is the database pool's size, the cap on WorklistWorkers,
+	// CalcWorkers and IngestPartitions; zero means no cap.
 	DBPoolSize int
 	// Metrics is the process's platform metric recorder (#1627), which the
 	// pipeline records into (#1628); nil means a recorder of the Server's own,
@@ -99,6 +103,7 @@ type Server struct {
 	worklistSizes     worklistSizes      // each outpost's latest worklist reply size, warned near the limit (#1579)
 	worklistCounts    worklistCounts     // how worklist pulls ended (#1577)
 	worklistWorkers   int                // how many pulls the pool builds at once (#1577)
+	calcWorkers       int                // how many calc marks a drain pass serves at once (#3202)
 	worklistQueue     chan worklistPull  // pulls waiting for a worker
 	worklistCtx       context.Context    // the pool's life; a pull's build runs under it
 	stopWorklist      context.CancelFunc // ends the pool and cancels builds in flight
@@ -122,7 +127,7 @@ func New(cfg Config, store Store) (*Server, error) {
 		return nil, fmt.Errorf("bus: internal token: %w", err)
 	}
 	s := &Server{store: store, internalToken: hex.EncodeToString(tok), sims: simhub.New(), orphans: newOrphanTally(orphanWindow),
-		worklistWorkers: worklistWorkers(cfg.WorklistWorkers, cfg.DBPoolSize), metrics: pipelineMetrics{cfg.Metrics},
+		worklistWorkers: worklistWorkers(cfg.WorklistWorkers, cfg.DBPoolSize), calcWorkers: calcWorkers(cfg.CalcWorkers, cfg.DBPoolSize), metrics: pipelineMetrics{cfg.Metrics},
 		platformComponentID: cfg.PlatformComponentID, sweepClock: newSweepClock(time.Now()), push: delivery.NewPublisher(collection.NewBatchID(), time.Now, pushTurnWait)}
 	if s.metrics.rec == nil {
 		s.metrics.rec = platformmetric.NewRecorder(time.Now)
@@ -840,7 +845,7 @@ func (s *Server) calcPass(ctx context.Context) {
 	pass, done := context.WithTimeout(ctx, calcTickTimeout)
 	defer done()
 	start := time.Now()
-	d, err := s.store.DrainCalcPending(pass, calcTickBatch)
+	d, err := s.store.DrainCalcPending(pass, calcTickBatch, s.calcWorkers)
 	if err != nil && ctx.Err() == nil {
 		slog.Warn("calc tick failed", "facility", "rules", "error", err.Error())
 	}

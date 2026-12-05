@@ -41,6 +41,26 @@ func worklistWorkers(want, dbPool int) int {
 	return max(want, 1)
 }
 
+// DefaultCalcWorkers is how many calc marks a drain pass serves at once when
+// the server is not told otherwise (#3202). A mark's cost is mostly its
+// commit's WAL flush and its round trips, which concurrent workers overlap
+// (their commits share flushes); on the 3,000-system lab one worker served
+// about 22 marks a second.
+const DefaultCalcWorkers = 4
+
+// calcWorkers is the calc drain's worker count: want, or DefaultCalcWorkers
+// when want is not positive, held under the database pool less one
+// connection as the worklist's workers are, and never under one.
+func calcWorkers(want, dbPool int) int {
+	if want <= 0 {
+		want = DefaultCalcWorkers
+	}
+	if dbPool > 0 && want > dbPool-1 {
+		want = dbPool - 1
+	}
+	return max(want, 1)
+}
+
 // worklistDeadline is when a pull's outpost stops waiting: its arrival plus the
 // budget its header states, or defaultWorklistBudget.
 func worklistDeadline(hdr nats.Header, arrived time.Time) time.Time {

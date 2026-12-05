@@ -44,7 +44,7 @@ func (r *evalRig) property(key, v string) {
 
 func (r *evalRig) drain() int {
 	r.t.Helper()
-	d, err := r.gw.DrainCalcPending(r.ctx, 100)
+	d, err := r.gw.DrainCalcPending(r.ctx, 100, 1)
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -232,7 +232,7 @@ func TestCalcChainAndNoSelfMark(t *testing.T) {
 	// Drain one at a time until the queue is empty: first's write marks
 	// second (again), never first.
 	for i := 0; i < 5 && r.pending() > 0; i++ {
-		if _, err := r.gw.DrainCalcPending(r.ctx, 1); err != nil {
+		if _, err := r.gw.DrainCalcPending(r.ctx, 1, 1); err != nil {
 			t.Fatal(err)
 		}
 		if n := count(t, r.conn, `select count(*) from calc_pending p join calc_rule c on c.id = p.rule_id where c.name = 'first'`); n != 0 {
@@ -308,7 +308,7 @@ func TestCalcDrainReplicasAndRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d, err := first.DrainCalcPending(r.ctx, 3); err != nil || d.Served != 3 {
+	if d, err := first.DrainCalcPending(r.ctx, 3, 1); err != nil || d.Served != 3 {
 		t.Fatalf("the first process drained %+v (%v), want 3", d, err)
 	}
 	first.Close()
@@ -334,7 +334,7 @@ func TestCalcDrainReplicasAndRestart(t *testing.T) {
 		go func(i int, gw *storage.PG) {
 			defer wg.Done()
 			for {
-				d, err := gw.DrainCalcPending(context.Background(), 1)
+				d, err := gw.DrainCalcPending(context.Background(), 1, 1)
 				if err != nil {
 					errs[i] = err
 					return
@@ -494,7 +494,7 @@ func TestCalcComponentRetypeWhileServing(t *testing.T) {
 		return nil
 	})
 	drained := make(chan error, 1)
-	go func() { _, err := r.gw.DrainCalcPending(r.ctx, 1); drained <- err }()
+	go func() { _, err := r.gw.DrainCalcPending(r.ctx, 1, 1); drained <- err }()
 	<-taken
 	r.gw.SetCalcServeHook(nil)
 	retyped := make(chan error, 1)

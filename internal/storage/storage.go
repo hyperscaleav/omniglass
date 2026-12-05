@@ -579,7 +579,7 @@ type Gateway interface {
 	DeleteCalcRule(ctx context.Context, actorID, ref string, action scope.Set) error
 	// DrainCalcPending serves up to limit pending calc rule marks (#996):
 	// reduce each rule's inputs on its owner and write the output.
-	DrainCalcPending(ctx context.Context, limit int) (CalcDrain, error)
+	DrainCalcPending(ctx context.Context, limit, workers int) (CalcDrain, error)
 	// CalcRuleCounts counts every calc rule's live state over the owners the
 	// read scopes admit (#999), keyed by rule id.
 	CalcRuleCounts(ctx context.Context, components, systems scope.Set) (map[string]CalcCounts, error)

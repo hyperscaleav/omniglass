@@ -284,7 +284,7 @@ func TestTrainingSceneWithNoOutpostLandsTheRoomsInputs(t *testing.T) {
 		}
 		newest[key] = last.Value
 	}
-	if _, err := gw.DrainCalcPending(ctx, 1000); err != nil {
+	if _, err := gw.DrainCalcPending(ctx, 1000, 1); err != nil {
 		t.Fatal(err)
 	}
 	eff, err := gw.EffectiveMetrics(ctx, "system", room.ID, all)

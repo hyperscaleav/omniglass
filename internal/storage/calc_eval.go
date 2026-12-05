@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -225,34 +226,77 @@ type CalcDrain struct {
 }
 
 // DrainCalcPending serves up to limit due marks, oldest first, each in its
-// own transaction. A mark is taken FOR UPDATE SKIP LOCKED, so replicas
-// draining at once never serve one mark twice, and deleted in the
-// transaction that computes it, so a crash before the commit leaves it for
-// the next drain. A mark whose rule a rule write holds is passed over for
-// this pass; a mark whose computation fails is recorded in the rule's state
-// and pushed back by calcRetryBackoff, and the pass goes on.
-func (p *PG) DrainCalcPending(ctx context.Context, limit int) (CalcDrain, error) {
+// own transaction, on up to workers marks at once. A mark is taken FOR UPDATE
+// SKIP LOCKED, so workers and replicas draining at once never serve one mark
+// twice, and deleted in the transaction that computes it, so a crash before
+// the commit leaves it for the next drain. A mark whose rule a rule write
+// holds is passed over for this pass; a mark whose computation fails is
+// recorded in the rule's state and pushed back by calcRetryBackoff, and the
+// pass goes on. Most of a mark's cost is its commit's WAL flush and its round
+// trips rather than the database's work (#3202), so concurrent workers
+// overlap it (their commits share flushes) where one worker pays it in
+// series. Each worker holds one pool connection while it serves.
+func (p *PG) DrainCalcPending(ctx context.Context, limit, workers int) (CalcDrain, error) {
 	var d CalcDrain
 	if err := p.markCalcWindowsDue(ctx, limit); err != nil {
 		return d, err
 	}
-	held := []string{}
-pass:
-	for d.Served+d.Deferred < limit {
-		res, err := p.serveCalcMark(ctx, held)
-		if err != nil {
-			return d, err
+	var (
+		mu       sync.Mutex
+		held     []string
+		taken    int
+		firstErr error
+		wg       sync.WaitGroup
+	)
+	// next claims a slot in the pass's budget and a copy of the rules held
+	// so far; false when the budget is spent or a worker failed.
+	next := func() ([]string, bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		if firstErr != nil || taken >= limit {
+			return nil, false
 		}
-		switch res.outcome {
-		case markNone:
-			break pass
-		case markHeld:
-			held = append(held, res.ruleID)
-		case markServed:
-			d.Served++
-		case markDeferred:
-			d.Deferred++
-		}
+		taken++
+		return append([]string{}, held...), true
+	}
+	for range max(workers, 1) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				h, ok := next()
+				if !ok {
+					return
+				}
+				res, err := p.serveCalcMark(ctx, h)
+				mu.Lock()
+				switch {
+				case err != nil:
+					if firstErr == nil {
+						firstErr = err
+					}
+				case res.outcome == markHeld:
+					held = append(held, res.ruleID)
+					taken-- // a held rule's mark is not served: its slot goes back
+				case res.outcome == markServed:
+					d.Served++
+				case res.outcome == markDeferred:
+					d.Deferred++
+				}
+				done := err != nil || res.outcome == markNone
+				if res.outcome == markNone {
+					taken--
+				}
+				mu.Unlock()
+				if done {
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	if firstErr != nil {
+		return d, firstErr
 	}
 	if err := p.pool.QueryRow(ctx, `select count(*) from calc_pending`).Scan(&d.Depth); err != nil {
 		return d, fmt.Errorf("storage: calc pending depth: %w", err)

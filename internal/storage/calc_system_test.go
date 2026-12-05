@@ -271,7 +271,7 @@ func TestCalcRetypeWhileServing(t *testing.T) {
 		return nil
 	})
 	drained := make(chan error, 1)
-	go func() { _, err := r.gw.DrainCalcPending(r.ctx, 1); drained <- err }()
+	go func() { _, err := r.gw.DrainCalcPending(r.ctx, 1, 1); drained <- err }()
 	<-taken
 	r.gw.SetCalcServeHook(nil)
 	retyped := make(chan error, 1)

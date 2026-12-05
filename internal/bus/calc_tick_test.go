@@ -17,14 +17,16 @@ type drainStore struct {
 	drains      atomic.Int64
 	hadDeadline atomic.Bool
 	limit       atomic.Int64
+	workers     atomic.Int64
 	block       chan struct{}
 	once        sync.Once
 }
 
-func (s *drainStore) DrainCalcPending(ctx context.Context, limit int) (storage.CalcDrain, error) {
+func (s *drainStore) DrainCalcPending(ctx context.Context, limit, workers int) (storage.CalcDrain, error) {
 	_, ok := ctx.Deadline()
 	s.hadDeadline.Store(ok)
 	s.limit.Store(int64(limit))
+	s.workers.Store(int64(workers))
 	switch s.drains.Add(1) {
 	case 1:
 		panic("a drain fault")
@@ -65,5 +67,8 @@ func TestCalcTickDrains(t *testing.T) {
 	}
 	if got := st.limit.Load(); got != calcTickBatch {
 		t.Errorf("a pass drained up to %d, want calcTickBatch %d", got, calcTickBatch)
+	}
+	if got := st.workers.Load(); got != DefaultCalcWorkers {
+		t.Errorf("a pass drained on %d workers, want DefaultCalcWorkers %d (no pool cap given)", got, DefaultCalcWorkers)
 	}
 }

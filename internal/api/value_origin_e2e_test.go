@@ -245,7 +245,7 @@ func TestCalcOutputNamesItsRule(t *testing.T) {
 	r.push(t, map[string]any{"owner": map[string]any{"kind": "component", "ref": r.roomPC}, "source": "http",
 		"metrics": []map[string]any{{"name": "participant-count", "value": 6}}})
 	waitFor(t, "the calc output", func() bool {
-		_, _ = r.gw.DrainCalcPending(r.ctx, 100)
+		_, _ = r.gw.DrainCalcPending(r.ctx, 100, 1)
 		return r.metrics(t, r.owner, "/components/room-pc/metrics")["occupancy-load"].Origin != nil
 	})
 	o := r.metrics(t, r.owner, "/components/room-pc/metrics")["occupancy-load"].Origin

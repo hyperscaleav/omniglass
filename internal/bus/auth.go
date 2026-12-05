@@ -66,7 +66,7 @@ type Store interface {
 	DiscoverSwitchPorts(ctx context.Context, now time.Time) (storage.DependencyDiscovery, error)
 	// DrainCalcPending serves up to limit pending calc rule marks (#996),
 	// returning how many it served.
-	DrainCalcPending(ctx context.Context, limit int) (storage.CalcDrain, error)
+	DrainCalcPending(ctx context.Context, limit, workers int) (storage.CalcDrain, error)
 	// The telemetry ingest consumer surface: resolve+confine a tick's task
 	// owners, snapshot the sample catalog (reject-not-project), and write the
 	// typed rows through one LandBatch. The catalog is two lanes (#587):

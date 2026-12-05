@@ -46,7 +46,7 @@ func TestCalcMarkHeldByUncommittedBatch(t *testing.T) {
 			Key: "room-temperature", Value: 99, TS: time.Now()}}, func() { close(held); <-release })
 	}()
 	<-held
-	if _, err := r.gw.DrainCalcPending(r.ctx, 100); err != nil {
+	if _, err := r.gw.DrainCalcPending(r.ctx, 100, 1); err != nil {
 		t.Fatal(err)
 	}
 	close(release)
@@ -122,7 +122,7 @@ func TestCalcIngestRetriesADeadlock(t *testing.T) {
 		return nil
 	})
 	drained := make(chan error, 1)
-	go func() { _, err := r.gw.DrainCalcPending(r.ctx, 1); drained <- err }()
+	go func() { _, err := r.gw.DrainCalcPending(r.ctx, 1, 1); drained <- err }()
 	<-taken
 	r.gw.SetCalcServeHook(nil)
 	ingested := make(chan error, 1)
@@ -250,7 +250,7 @@ func TestCalcFailingMarkDefers(t *testing.T) {
 		}
 		return nil
 	})
-	d, err := r.gw.DrainCalcPending(r.ctx, 100)
+	d, err := r.gw.DrainCalcPending(r.ctx, 100, 1)
 	r.gw.SetCalcServeHook(nil)
 	if err != nil || d.Served != 1 || d.Deferred != 1 || d.Depth != 1 {
 		t.Fatalf("drain %+v (%v), want one served, one deferred, one still pending", d, err)
@@ -262,7 +262,7 @@ func TestCalcFailingMarkDefers(t *testing.T) {
 		t.Fatal("the failure is not in the rule's state")
 	}
 	// Not due yet: a drain leaves it.
-	if d, _ := r.gw.DrainCalcPending(r.ctx, 100); d.Served != 0 || d.Depth != 1 {
+	if d, _ := r.gw.DrainCalcPending(r.ctx, 100, 1); d.Served != 0 || d.Depth != 1 {
 		t.Fatalf("a drain before the backoff: %+v", d)
 	}
 }

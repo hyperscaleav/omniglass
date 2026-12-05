@@ -913,7 +913,7 @@ func TestSeedPlanRoomOccupancyFollowsItsPeopleCounter(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.DrainCalcPending(ctx, 1000); err != nil {
+	if _, err := gw.DrainCalcPending(ctx, 1000, 1); err != nil {
 		t.Fatal(err)
 	}
 	eff, err := gw.EffectiveMetrics(ctx, "system", sysID, scope.Set{All: true})
@@ -963,7 +963,7 @@ func TestSeedPlanHuddleOccupancyFollowsItsVideoBar(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.DrainCalcPending(ctx, 1000); err != nil {
+	if _, err := gw.DrainCalcPending(ctx, 1000, 1); err != nil {
 		t.Fatal(err)
 	}
 	eff, err := gw.EffectiveMetrics(ctx, "system", sysID, scope.Set{All: true})
@@ -1005,7 +1005,7 @@ func TestSeedPlanRoomTemperatureFollowsItsControlProcessor(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.DrainCalcPending(ctx, 1000); err != nil {
+	if _, err := gw.DrainCalcPending(ctx, 1000, 1); err != nil {
 		t.Fatal(err)
 	}
 	eff, err := gw.EffectiveMetrics(ctx, "system", sysID, scope.Set{All: true})

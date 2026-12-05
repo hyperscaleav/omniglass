@@ -176,7 +176,7 @@ func TestCalcRuleStateAndPreviewAPI(t *testing.T) {
 	// Saved and computed, its state reads the same way.
 	rule["name"] = "av-mean"
 	c.do(ownerTok, http.MethodPost, "/calc-rules", rule, http.StatusCreated)
-	if _, err := gw.DrainCalcPending(ctx, 100); err != nil {
+	if _, err := gw.DrainCalcPending(ctx, 100, 1); err != nil {
 		t.Fatal(err)
 	}
 	var st calcStateBody

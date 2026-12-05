@@ -95,7 +95,7 @@ func TestOutletCalcRulesSurviveTheBackfill(t *testing.T) {
 	}
 	drain := func() {
 		t.Helper()
-		if _, err := d.gw.DrainCalcPending(ctx, 100); err != nil {
+		if _, err := d.gw.DrainCalcPending(ctx, 100, 1); err != nil {
 			t.Fatalf("drain: %v", err)
 		}
 	}

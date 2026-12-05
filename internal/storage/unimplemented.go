@@ -1213,7 +1213,7 @@ func (UnimplementedGateway) UpdateCalcRule(context.Context, string, string, Calc
 func (UnimplementedGateway) RenameCalcRule(context.Context, string, string, string, scope.Set) (*CalcRule, error) {
 	return nil, ErrCalcRuleNotFound
 }
-func (UnimplementedGateway) DrainCalcPending(context.Context, int) (CalcDrain, error) {
+func (UnimplementedGateway) DrainCalcPending(context.Context, int, int) (CalcDrain, error) {
 	return CalcDrain{}, nil
 }
 func (UnimplementedGateway) CalcRuleCounts(context.Context, scope.Set, scope.Set) (map[string]CalcCounts, error) {
