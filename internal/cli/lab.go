@@ -53,21 +53,22 @@ func newLabCmd(version, imageDigest string) *cobra.Command {
 
 func newLabRunCmd(version, imageDigest string) *cobra.Command {
 	var (
-		port     int
-		listen   string
-		fresh    bool
-		keep     bool
-		scenario string
-		image    string
-		project  string
-		systems  int
-		plan     bool
-		scene    string
-		keyEnv   string
-		replay   string
-		public   bool
-		script   labScript
-		scale    labScale
+		port         int
+		listen       string
+		fresh        bool
+		keep         bool
+		scenario     string
+		image        string
+		project      string
+		systems      int
+		plan         bool
+		scene        string
+		presentation string
+		keyEnv       string
+		replay       string
+		public       bool
+		script       labScript
+		scale        labScale
 	)
 	cmd := &cobra.Command{
 		Use:   "run",
@@ -103,7 +104,7 @@ func newLabRunCmd(version, imageDigest string) *cobra.Command {
 			go func() { <-ctx.Done(); stop() }()
 			return runLab(ctx, cmd.OutOrStdout(), version, labFlags{
 				imageDigest: imageDigest, port: port, listen: listen, fresh: fresh, keep: keep, scenario: scenario, image: image, project: project,
-				systems: systems, plan: plan, scene: scene, script: script, scale: scale, omnibotKeyEnv: keyEnv, omnibotReplay: replay,
+				systems: systems, plan: plan, scene: scene, presentation: namedPresentation(cmd, presentation), script: script, scale: scale, omnibotKeyEnv: keyEnv, omnibotReplay: replay,
 				public: public,
 			})
 		},
@@ -121,6 +122,7 @@ func newLabRunCmd(version, imageDigest string) *cobra.Command {
 	// The one world's scene (#2932, ADR-2863): a learner's lab carries it, a
 	// lab that measures does not.
 	cmd.Flags().StringVar(&scene, "scene", "", "layer this scene onto the scenario's world ("+strings.Join(labscenario.SceneNames(), ", ")+"); the learner's lab (no --systems) carries its scenario's own ("+lab.SceneDefaults()+"): the people, rules, faults to find and, on the default world, every collection method and worked telemetry")
+	cmd.Flags().StringVar(&presentation, "presentation", lab.PresentationLab, "how the lab's console renders: "+lab.PresentationLab+" (the lab banner and the simulator's surfaces show) or "+lab.PresentationShowcase+" (the same world with them hidden, to read as a real install)")
 	cmd.Flags().BoolVar(&plan, "plan", false, "print the scale lab scenario's resolved plan (sites, systems per standard, components per product) and exit, starting nothing")
 	cmd.Flags().StringVar(&image, "image", "", "run this omniglass image instead of the one this binary was built with (env OMNIGLASS_LAB_IMAGE); one that is not this binary's own build is warned about")
 	// A live omnibot (#2109): the key stays in the host's env, named here,
@@ -128,7 +130,7 @@ func newLabRunCmd(version, imageDigest string) *cobra.Command {
 	cmd.Flags().StringVar(&keyEnv, "omnibot-key-env", "", "run omnibot on a live model (OpenRouter by default) with the key in this environment variable, e.g. OPENROUTER_API_KEY, handed to the server as its env secret lab-omnibot-key; without it, or the shell's own OMNIGLASS_SETTING__ASSISTANT__ and OMNIGLASS_SECRET__ variables, omnibot plays the recording --omnibot-replay names")
 	cmd.Flags().StringVar(&replay, "omnibot-replay", "", "the recording omnibot plays when no live model is configured, by name ("+strings.Join(lab.OmnibotReplays(), ", ")+"); default: the one written for the lab's world (a scene's own for a lab with a scene: training on the learner's, campus on the university's; corporate-outage for the bare corporate world; default, which calls nothing, for the empty install)")
 	// A public demo (#3226, ruled under #2145): the lab a visitor signs in to.
-	cmd.Flags().BoolVar(&public, "public", false, "a public demo: sign visitors in as the read-only guest (user "+lab.GuestUser+", password "+lab.GuestPassword+", named on the sign-in page), disable every other login, the owner's included, play omnibot's recording whatever model key the shell holds, and start over from the seed (implies --fresh)")
+	cmd.Flags().BoolVar(&public, "public", false, "a public demo: sign visitors in as the read-only guest (user "+lab.GuestUser+", password "+lab.GuestPassword+", named on the sign-in page), disable every other login, the owner's included, play omnibot's recording whatever model key the shell holds, and start over from the seed (implies --fresh, and --presentation showcase unless --presentation is given)")
 	cmd.Flags().StringVar(&project, "project", lab.DefaultProject, "the Docker compose project name")
 	_ = cmd.Flags().MarkHidden("project")
 	// For scripts, not learners (the demo pipeline's recorders and the
@@ -316,7 +318,7 @@ func runLabScenario(ctx context.Context, out io.Writer, m *labscenario.Manifest,
 			Systems: plan.Totals.Systems, SiteOutposts: outposts, Pushers: pushers,
 			Owner: lab.CurrentOwner(host), WorkDir: wd,
 			Ephemeral: ephemeral, Learner: learner, Cadence: cadence, InduceUnregistered: f.scale.induce, SimClockOffset: f.scale.simClockOffset, HealthHistory: f.scale.healthHistory,
-			NoOutpost: f.script.noOutpost, PlatformHistory: f.script.platformHistory, SSO: f.script.sso, Scene: f.scene,
+			NoOutpost: f.script.noOutpost, PlatformHistory: f.script.platformHistory, SSO: f.script.sso, Scene: f.scene, Presentation: f.presentation,
 			ServerEnv: settingsEnv, OmnibotKey: omnibotKey, OmnibotReplay: f.omnibotReplay, Public: f.public,
 		},
 		Image: choice, Fresh: f.fresh, Hold: true, ReadyFile: f.script.readyFile, WhilePID: f.script.whilePID,
@@ -471,6 +473,8 @@ type labFlags struct {
 	plan                             bool
 	// scene seeds a scale lab scenario's scene beside its plan (#2932).
 	scene string
+	// presentation is how the console renders: lab or showcase (#3225).
+	presentation string
 	// omnibotKeyEnv names the host env var holding a live model's key.
 	omnibotKeyEnv string
 	// omnibotReplay names the recording omnibot plays with no live model.
@@ -493,6 +497,12 @@ type labFlags struct {
 func runLab(ctx context.Context, out io.Writer, version string, f labFlags) error {
 	f.version = version
 	if f.public {
+		// A public lab renders as the showcase (#3225) unless the run named
+		// a presentation: a visitor sees a real install, not the lab's
+		// surfaces.
+		if f.presentation == "" {
+			f.presentation = lab.PresentationShowcase
+		}
 		// A public lab starts from the seed every run (#2145's nightly
 		// reset): no session, token or password a run before it handed out
 		// outlives it.
@@ -500,8 +510,12 @@ func runLab(ctx context.Context, out io.Writer, version string, f labFlags) erro
 		if f.omnibotKeyEnv != "" {
 			return errors.New("--public plays omnibot's recording, never a live model: drop --omnibot-key-env")
 		}
-		// TODO(#3225): a public lab renders as the showcase presentation
-		// once lab run takes --presentation.
+	}
+	if err := lab.CheckPresentation(f.presentation); err != nil {
+		return err
+	}
+	if f.presentation == "" {
+		f.presentation = lab.PresentationLab
 	}
 	if m, err := labscenario.Shipped(f.scenario); err == nil {
 		return runLabScenario(ctx, out, m, f)
@@ -570,7 +584,7 @@ func runLab(ctx context.Context, out io.Writer, version string, f labFlags) erro
 			OutpostToken: token, OutpostTokenHash: hex.EncodeToString(hash),
 			Owner: lab.CurrentOwner(host), WorkDir: wd,
 			Ephemeral: f.script.ephemeral, NoOutpost: f.script.noOutpost, Cadence: f.script.cadence,
-			PlatformHistory: f.script.platformHistory, SSO: f.script.sso, OmnibotKey: omnibotKey, OmnibotReplay: f.omnibotReplay,
+			PlatformHistory: f.script.platformHistory, SSO: f.script.sso, OmnibotKey: omnibotKey, OmnibotReplay: f.omnibotReplay, Presentation: f.presentation,
 			ServerEnv: settingsEnv, Public: f.public,
 		},
 		Image: choice, Fresh: f.fresh, Hold: true,
@@ -1531,4 +1545,14 @@ func labSeedGate(ctx context.Context, dsn string) error {
 		return err
 	}
 	return storage.CheckLabMark(true, st.Marked, st.HoldsData)
+}
+
+// namedPresentation is the --presentation a run named, or none when it left
+// the flag at its default, so a public lab can tell "showcase by default" from
+// a lab presentation asked for outright.
+func namedPresentation(cmd *cobra.Command, value string) string {
+	if !cmd.Flags().Changed("presentation") {
+		return ""
+	}
+	return value
 }

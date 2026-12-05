@@ -558,7 +558,7 @@
    "name": "lamp-state",
    "data_type": "string",
    "label": "Lamp State",
-   "description": "Whether a component's own light is lit, as it reports it (a document camera's stage lamp)."
+   "description": "Whether a component's own light is lit, out, or failed (burnt out), as it reports it (a document camera's stage lamp)."
   },
   {
    "name": "camera-source",
@@ -582,7 +582,7 @@
    "name": "recording-state",
    "data_type": "string",
    "label": "Recording State",
-   "description": "What a capture appliance reports it is doing: recording a session, processing one that just ended before it is handed on, or idle."
+   "description": "What a capture appliance reports it is doing: recording a session, processing one that just ended before it is handed on, idle, or failed (its recorder stopped in a recording, #3220)."
   },
   {
    "name": "transmit-channel",
@@ -1458,6 +1458,13 @@
    "unit": "dBFS",
    "label": "Audio Level",
    "description": "The audio level a component reports, in decibels relative to digital full scale (0 is the loudest it can carry)."
+  },
+  {
+   "name": "peak-level",
+   "data_type": "float",
+   "unit": "dBFS",
+   "label": "Peak Level",
+   "description": "The peak audio level a component reports on one of its channels, in decibels relative to digital full scale (at 0 the channel clips)."
   },
   {
    "name": "battery-charge",
@@ -4799,7 +4806,7 @@
    "label": "Polaris DSP SNMP",
    "version": "1.0.0",
    "transport": "snmp",
-   "polls": 2,
+   "polls": 3,
    "stars": [
     "mute",
     "audio-level",
@@ -5592,6 +5599,61 @@
    "sample_key": "filter-state",
    "fire": "value == \"due\"",
    "clear": "value == \"clean\"",
+   "severity": "warning",
+   "fire_event_type": "rule-fired",
+   "clear_event_type": "rule-cleared"
+  },
+  {
+   "name": "battery-low",
+   "label": "Battery low",
+   "description": "A component's battery has less than a tenth of its charge left, so it dies in use unless it is charged or swapped.",
+   "sample_key": "battery-charge",
+   "fire": "value \u003c 0.1",
+   "clear": "value \u003e= 0.2",
+   "severity": "warning",
+   "fire_event_type": "rule-fired",
+   "clear_event_type": "rule-cleared"
+  },
+  {
+   "name": "storage-full",
+   "label": "Storage full",
+   "description": "A component's own storage is more than 95 percent full, so what it writes next has nowhere to go.",
+   "sample_key": "storage-utilization",
+   "fire": "value \u003e 0.95",
+   "clear": "value \u003c= 0.9",
+   "severity": "average",
+   "fire_event_type": "rule-fired",
+   "clear_event_type": "rule-cleared"
+  },
+  {
+   "name": "recorder-failed",
+   "label": "Recorder failed",
+   "description": "A capture appliance reports its recorder failed, so the class it was scheduled to record is not being captured.",
+   "sample_key": "recording-state",
+   "fire": "value == \"failed\"",
+   "clear": "value != \"failed\"",
+   "severity": "high",
+   "fire_event_type": "rule-fired",
+   "clear_event_type": "rule-cleared"
+  },
+  {
+   "name": "lamp-out",
+   "label": "Lamp out",
+   "description": "A component reports its own lamp failed, so what it shows is dark until the lamp is replaced.",
+   "sample_key": "lamp-state",
+   "fire": "value == \"failed\"",
+   "clear": "value != \"failed\"",
+   "severity": "average",
+   "fire_event_type": "rule-fired",
+   "clear_event_type": "rule-cleared"
+  },
+  {
+   "name": "agent-stale",
+   "label": "Agent stale",
+   "description": "A component's management agent has not completed its heartbeat for more than five minutes, so what it reports is stale.",
+   "sample_key": "heartbeat-age",
+   "fire": "value \u003e 300",
+   "clear": "value \u003c= 300",
    "severity": "warning",
    "fire_event_type": "rule-fired",
    "clear_event_type": "rule-cleared"

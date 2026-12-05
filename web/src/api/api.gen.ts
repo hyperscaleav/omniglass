@@ -964,6 +964,17 @@ export type AuditListOutputBody = {
   events: AuditEventBody[] | null;
 };
 
+/**
+ * How a lab's console renders: lab shows the lab banner and the simulator surfaces, showcase hides them. Present only on a lab, never on a real deployment
+ */
+export type AuthStatusOutputBodyPresentation = typeof AuthStatusOutputBodyPresentation[keyof typeof AuthStatusOutputBodyPresentation];
+
+
+export const AuthStatusOutputBodyPresentation = {
+  lab: 'lab',
+  showcase: 'showcase',
+} as const;
+
 export type GuestLogin = {
   /** The guest's password, published: the guest reads and changes nothing */
   password: string;
@@ -979,6 +990,8 @@ export type AuthStatusOutputBody = {
   guest_login?: GuestLogin;
   /** Whether this server is a lab started by omniglass lab run: disposable data and a well-known login, never a real deployment */
   lab: boolean;
+  /** How a lab's console renders: lab shows the lab banner and the simulator surfaces, showcase hides them. Present only on a lab, never on a real deployment */
+  presentation?: AuthStatusOutputBodyPresentation;
   /** The identity providers a person may sign in through, by the name /auth/oidc/start/{provider} takes; empty when single sign-on is not configured */
   sso_providers: string[];
 };

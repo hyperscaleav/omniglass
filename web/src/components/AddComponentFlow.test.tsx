@@ -12,6 +12,7 @@ import { LOCATION_TYPES_KEY } from "../lib/location_types";
 import { OUTPOSTS_KEY } from "../lib/outposts";
 import { SECRETS_KEY } from "../lib/secrets";
 import { SIMULATION_KEY } from "../lib/simulation";
+import { AUTH_STATUS_KEY } from "../lib/authStatus";
 import { METRICS_KEY } from "../lib/metric_types";
 import { ME_KEY, type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
@@ -121,7 +122,7 @@ function stub(opts: { pollFails?: { status: number; detail: string }; addressTak
   return calls;
 }
 
-function mount(path = "/components/add") {
+function mount(path = "/components/add", presentation = "lab") {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   qc.setQueryData([...ME_KEY], me);
   qc.setQueryData([...PRODUCTS_KEY], products);
@@ -133,6 +134,7 @@ function mount(path = "/components/add") {
   qc.setQueryData([...OUTPOSTS_KEY], [{ name: "edge-hq", enrolled: true }]);
   qc.setQueryData([...SECRETS_KEY], secrets);
   qc.setQueryData([...SIMULATION_KEY], fleet);
+  qc.setQueryData([...AUTH_STATUS_KEY], { bootstrapped: true, lab: true, presentation, sso_providers: [] });
   qc.setQueryData([...METRICS_KEY], []);
   window.history.pushState({}, "", path);
   render(() => (
@@ -177,6 +179,33 @@ async function walkToCredentials() {
 afterEach(() => vi.restoreAllMocks());
 
 describe("AddComponentFlow", () => {
+  // A showcase hides the lab's simulator (#3225): the Endpoint step offers no
+  // "Use a simulated device", so the flow reads as a real install's. A lab does.
+  it.each([
+    ["showcase", false],
+    ["lab", true],
+  ])("in %s, the Endpoint step's simulated device block shown is %s", async (presentation, shown) => {
+    stub();
+    mount("/components/add", presentation);
+    await pickInPicker(screen.getByLabelText("Product"), "Boreal Edge 55");
+    await next();
+    await waitFor(() => expect(current()).toBe("Where"));
+    await pickTree(screen.getByLabelText("System"), "Lobby AV");
+    await waitFor(() => expect(screen.getByText(/Taken from Lobby AV/)).toBeTruthy());
+    const slot = (await screen.findByLabelText("Slot")) as HTMLSelectElement;
+    await waitFor(() => expect([...slot.options].map((o) => o.textContent)).toEqual(["No slot", "Display"]));
+    fireEvent.change(slot, { target: { value: "display" } });
+    await next();
+    await waitFor(() => expect(current()).toBe("Endpoint"));
+    await screen.findByLabelText(/host/);
+    if (shown) expect(await screen.findByTestId("simulated-device")).toBeTruthy();
+    else {
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.queryByTestId("simulated-device")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Use a simulated device" })).toBeNull();
+    }
+  });
+
   it("offers products by name, type and vendor", async () => {
     stub();
     mount();

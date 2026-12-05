@@ -120,8 +120,8 @@ func TestEventRuleAPI(t *testing.T) {
 	if err := json.Unmarshal(c.do(viewer, http.MethodGet, "/event-rules", nil, http.StatusOK), &list); err != nil {
 		t.Fatal(err)
 	}
-	if len(list.EventRules) != 14 {
-		t.Fatalf("listed %d rules, want 14 (the authored one and the official reachability-lost, port-link-down, light-source-worn, filter-due, ingest-lag-high, outpost-silent, worklist-stale, rule-sweep-stalled, disk-nearly-full, retention-behind, process-heap-growing, process-goroutines-growing and db-size-growing)", len(list.EventRules))
+	if len(list.EventRules) != 19 {
+		t.Fatalf("listed %d rules, want 19 (the authored one and the official reachability-lost, port-link-down, light-source-worn, filter-due, battery-low, storage-full, recorder-failed, lamp-out, agent-stale, ingest-lag-high, outpost-silent, worklist-stale, rule-sweep-stalled, disk-nearly-full, retention-behind, process-heap-growing, process-goroutines-growing and db-size-growing)", len(list.EventRules))
 	}
 	for _, r := range list.EventRules {
 		if r.OpenAlarms == nil || r.Pending == nil {
@@ -203,8 +203,8 @@ func TestEventRuleAPI(t *testing.T) {
 		if err := json.Unmarshal(c.do(tok, http.MethodGet, "/event-rules", nil, http.StatusOK), &list); err != nil {
 			t.Fatal(err)
 		}
-		if len(list.EventRules) != 14 {
-			t.Fatalf("a scoped viewer lists %d rules, want all 14 (both here and the official port-link-down, light-source-worn, filter-due, ingest-lag-high, outpost-silent, worklist-stale, rule-sweep-stalled, disk-nearly-full, retention-behind, process-heap-growing, process-goroutines-growing and db-size-growing)", len(list.EventRules))
+		if len(list.EventRules) != 19 {
+			t.Fatalf("a scoped viewer lists %d rules, want all 19 (both here and the official port-link-down, light-source-worn, filter-due, battery-low, storage-full, recorder-failed, lamp-out, agent-stale, ingest-lag-high, outpost-silent, worklist-stale, rule-sweep-stalled, disk-nearly-full, retention-behind, process-heap-growing, process-goroutines-growing and db-size-growing)", len(list.EventRules))
 		}
 		for _, r := range list.EventRules {
 			if r.Name == "reach-lost" && *r.Pending != len(want) {

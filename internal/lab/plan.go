@@ -382,6 +382,10 @@ type Options struct {
 	// OmnibotReplay names the recording the lab's omnibot plays when no live
 	// model is configured (#2298); empty is the scenario's own (OmnibotReplayFor).
 	OmnibotReplay string
+	// Presentation is how the lab's console renders: lab (the default, empty
+	// too) or showcase, which hides the lab banner and the simulator's
+	// surfaces (#3225). The server is told on its command line.
+	Presentation string
 	// OmnibotKey is a live model's key (#2109), read from the host's env:
 	// the server alone is handed it, as the env-backed platform secret
 	// OmnibotKeySecret with the assistant settings naming it (#2223), so
@@ -655,6 +659,9 @@ func Plan(o Options) (Spec, error) {
 			return Spec{}, err
 		}
 	}
+	if err := CheckPresentation(o.Presentation); err != nil {
+		return Spec{}, err
+	}
 	cadence, err := LookupCadence(o.Cadence, o.Ephemeral)
 	if err != nil {
 		return Spec{}, err
@@ -858,6 +865,9 @@ func Plan(o Options) (Spec, error) {
 		Labels:  svc("server", false),
 		Role: "The control plane and the console, in lab mode. Its console is the one published port; " +
 			"its bus listens on the lab network for the outpost.",
+	}
+	if o.Presentation != "" {
+		spec.Server.Cmd = append(spec.Server.Cmd, "--presentation", o.Presentation)
 	}
 	// The seed writes the lab's omnibot recording (#2121), a scale lab's
 	// too (#2298), and the server plays it when no live model is configured.

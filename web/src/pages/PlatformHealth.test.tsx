@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import PlatformHealth from "./PlatformHealth";
@@ -8,6 +8,7 @@ import { PLATFORM_SIM_KEY, PLATFORM_VIEW_KEY, WARMING_UP, type PlatformServer, t
 import { SIMULATION_KEY, type SimFleet } from "../lib/simulation";
 import { OUTPOST_DOWN_AFTER_MS } from "../lib/outposts";
 import { ME_KEY, type Me } from "../lib/auth";
+import { AUTH_STATUS_KEY } from "../lib/authStatus";
 import { uuidFor } from "../lib/testids";
 import { tipOf } from "../test-tip";
 import { axeViolations } from "../test-axe";
@@ -123,11 +124,12 @@ function openAll(view: PlatformView | null): string {
 // A reported row's chart toggle: the button in its first cell, which carries the
 // disclosure state a row cannot.
 const disclosure = (row: HTMLElement) => within(row).getByRole("button", { name: /^Chart for / });
-function mount(view: PlatformView | null, sim: { me?: Me; fleet?: SimFleet; body?: PlatformSimulation; open?: string } = {}) {
+function mount(view: PlatformView | null, sim: { me?: Me; fleet?: SimFleet; body?: PlatformSimulation; open?: string; presentation?: string } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: view ? { staleTime: Infinity, retry: false } : { staleTime: Infinity } } });
   if (view) qc.setQueryData([...PLATFORM_VIEW_KEY], view);
   qc.setQueryData([...ME_KEY], sim.me ?? viewer);
   qc.setQueryData([...SIMULATION_KEY], sim.fleet ?? disconnected);
+  qc.setQueryData([...AUTH_STATUS_KEY], { bootstrapped: true, lab: true, presentation: sim.presentation ?? "lab", sso_providers: [] });
   if (sim.body) qc.setQueryData([...PLATFORM_SIM_KEY], sim.body);
   // Under the console's own base, so an in-app link proves it routes there.
   const open = sim.open ?? openAll(view);
@@ -496,6 +498,14 @@ describe("PlatformHealth with a simulator", () => {
   it("is absent with no simulator connected, even on a lab instance", () => {
     mount(full, { body: simBody([measured]) });
     expect(screen.queryByTestId("platform-simulation")).toBeNull();
+  });
+
+  it("is absent in a showcase, simulator connected (#3225), and present in a lab", () => {
+    mount(full, { fleet: connected, body: simBody([measured]), presentation: "showcase" });
+    expect(screen.queryByTestId("platform-simulation")).toBeNull();
+    cleanup();
+    mount(full, { fleet: connected, body: simBody([measured]), presentation: "lab" });
+    expect(screen.getByTestId("platform-simulation")).toBeInTheDocument();
   });
 
   it("is absent for a user who cannot read simulation", () => {

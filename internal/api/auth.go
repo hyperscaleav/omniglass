@@ -172,6 +172,8 @@ type authenticator struct {
 	// publicGuest is the guest login /auth/status names on a public lab
 	// (#3226).
 	publicGuest *GuestLogin
+	// presentation is a lab's render mode (#3225); reported only on a lab.
+	presentation string
 	// sso dials the identity provider single sign-on goes through (#2362).
 	sso *ssoDialer
 
@@ -709,6 +711,7 @@ type authStatusOutput struct {
 	Body struct {
 		Bootstrapped bool        `json:"bootstrapped"`
 		Lab          bool        `json:"lab" doc:"Whether this server is a lab started by omniglass lab run: disposable data and a well-known login, never a real deployment"`
+		Presentation string      `json:"presentation,omitempty" enum:"lab,showcase" doc:"How a lab's console renders: lab shows the lab banner and the simulator surfaces, showcase hides them. Present only on a lab, never on a real deployment"`
 		SSOProviders []string    `json:"sso_providers" nullable:"false" doc:"The identity providers a person may sign in through, by the name /auth/oidc/start/{provider} takes; empty when single sign-on is not configured"`
 		GuestLogin   *GuestLogin `json:"guest_login,omitempty" doc:"The guest login a public lab publishes (omniglass lab run --public): read-only on every route, its password no secret. Absent on every other server, a lab included"`
 	}
@@ -722,6 +725,12 @@ func (a *authenticator) statusHandler(ctx context.Context, _ *struct{}) (*authSt
 	out := &authStatusOutput{}
 	out.Body.Bootstrapped = exists
 	out.Body.Lab = a.lab
+	if a.lab {
+		out.Body.Presentation = a.presentation
+		if out.Body.Presentation == "" {
+			out.Body.Presentation = "lab"
+		}
+	}
 	out.Body.GuestLogin = a.publicGuest
 	providers, err := a.gw.SSOProviders(ctx)
 	if err != nil {

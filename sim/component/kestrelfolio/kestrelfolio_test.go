@@ -127,3 +127,22 @@ func TestStandbyPutsTheLampOut(t *testing.T) {
 		t.Fatalf("after waking: %v", doc)
 	}
 }
+
+// The fault a document camera suffers inside itself (#3220), declared as data:
+// its stage lamp burnt out, so the camera reports the lamp failed on the camera
+// route its shipped driver polls, and lifting the fault lights it again.
+func TestALampOutReadsFailedOnTheCameraRoute(t *testing.T) {
+	if got := spectest.FaultNames(Spec()); len(got) != 1 || got[0] != "lamp-out" {
+		t.Fatalf("the camera declares %v, want lamp-out", got)
+	}
+	f := spectest.NewFake(Spec(), "kestrel-folio-d4")
+	if doc := get(t, f, "GET /api/camera"); doc["lamp"] != "on" || doc["power"] != "on" {
+		t.Fatalf("at rest the camera reads %v, want on with its lamp lit", doc)
+	}
+	if err := spectest.Plant(f, "lamp-out", ""); err != nil {
+		t.Fatal(err)
+	}
+	if doc := get(t, f, "GET /api/camera"); doc["lamp"] != "failed" || doc["power"] != "on" {
+		t.Errorf("with its lamp out the camera reads %v, want on with its lamp failed", doc)
+	}
+}

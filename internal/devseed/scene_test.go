@@ -421,3 +421,32 @@ func TestTrainingSceneSecretCascadeResolvesWinnerFirst(t *testing.T) {
 	want("a sibling in the conference room", copies("hq-divisible-conference-1-camera-1"), "location", "platform")
 	want("a component in another room", copies("hq-auditorium-1-camera-1"), "platform")
 }
+
+// The training scene plants a fault inside the training room's presenter mic
+// (#3220): beside the simulator its impairment holds battery-low, one its
+// family declares; with no outpost the reading an outpost would have landed,
+// which the shipped battery-low rule raises.
+func TestTrainingScenePresenterMicBatteryRunsLow(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("needs Postgres")
+	}
+	const mic = "hq-training-room-1-presenter-mic-1"
+	all := scope.Set{All: true}
+	ctx, gw, _ := seedTrainingScene(t, true)
+	c, err := gw.GetComponent(ctx, mic, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if imp, err := gw.GetSimImpairment(ctx, c.ID); err != nil || len(imp.Faults) != 1 || imp.Faults[0].Name != "battery-low" {
+		t.Fatalf("the presenter mic's impairment: %+v %v, want battery-low", imp, err)
+	}
+	ctx, gw, _ = seedTrainingScene(t, false)
+	as, err := gw.ListAlarms(ctx, mic, storage.AlarmFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(as) != 1 || as[0].RaisedByRule == nil || *as[0].RaisedByRule != "battery-low" {
+		t.Fatalf("the presenter mic's alarms: %+v, want battery-low's", as)
+	}
+}

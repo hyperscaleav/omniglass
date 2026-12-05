@@ -289,6 +289,52 @@ func TestAuthStatusReportsALab(t *testing.T) {
 	}
 }
 
+// A lab reports how its console renders (#3225): lab by default, showcase when
+// the run asked. A server that is not a lab reports none at all, whatever it
+// was handed: a showcase is always a lab.
+func TestAuthStatusReportsThePresentationOnALab(t *testing.T) {
+	t.Parallel()
+	dsn := seededDSN(t)
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatalf("open gateway: %v", err)
+	}
+	defer gw.Close()
+	for _, tc := range []struct {
+		name string
+		opts []api.Option
+		want any // nil: the key is absent
+	}{
+		{"a real server", nil, nil},
+		{"a real server handed a showcase", []api.Option{api.WithPresentation("showcase")}, nil},
+		{"a lab with no presentation named", []api.Option{api.WithLab(true)}, "lab"},
+		{"a lab", []api.Option{api.WithLab(true), api.WithPresentation("lab")}, "lab"},
+		{"a showcase", []api.Option{api.WithLab(true), api.WithPresentation("showcase")}, "showcase"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(api.NewHandler(gw, tc.opts...))
+			defer srv.Close()
+			resp, err := http.DefaultClient.Get(srv.URL + "/api/v1/auth/status")
+			if err != nil {
+				t.Fatalf("status: %v", err)
+			}
+			defer resp.Body.Close()
+			var body map[string]any
+			if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			got, present := body["presentation"]
+			if tc.want == nil && present {
+				t.Fatalf("auth/status presentation = %v, want it absent", got)
+			}
+			if tc.want != nil && got != tc.want {
+				t.Fatalf("auth/status presentation = %v (present %v), want %v", got, present, tc.want)
+			}
+		})
+	}
+}
+
 // A public lab (#3226) publishes its guest login on the public /auth/status,
 // so the sign-in page can name it before anyone signs in; any other server,
 // a lab included, names none.
@@ -333,5 +379,36 @@ func TestAuthStatusNamesAPublicLabsGuestLogin(t *testing.T) {
 				t.Fatalf("auth/status guest_login = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// A public lab in the showcase reports both on /auth/status (#3226, #3225):
+// the showcase presentation, so the console drops the lab's surfaces, and the
+// guest login, so the sign-in page names it.
+func TestAuthStatusReportsAPublicShowcase(t *testing.T) {
+	t.Parallel()
+	dsn := seededDSN(t)
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatalf("open gateway: %v", err)
+	}
+	defer gw.Close()
+	srv := httptest.NewServer(api.NewHandler(gw, api.WithLab(true), api.WithPresentation("showcase"), api.WithPublicGuest("guest", "guest")))
+	defer srv.Close()
+	resp, err := http.DefaultClient.Get(srv.URL + "/api/v1/auth/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var body struct {
+		Presentation string                    `json:"presentation"`
+		GuestLogin   struct{ Username string } `json:"guest_login"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Presentation != "showcase" || body.GuestLogin.Username != "guest" {
+		t.Fatalf("auth/status = %+v, want the showcase and the guest login", body)
 	}
 }

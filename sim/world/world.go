@@ -82,7 +82,10 @@ type Site struct {
 	// Archetype is the kind of site it is (headquarters, regional), so a
 	// problem scoped to every site of a kind finds it.
 	Archetype string `json:"archetype,omitempty"`
-	Rooms     []Room `json:"rooms"`
+	// TimeZone is the IANA zone the site's calendar is read in (#3219): the
+	// scenario's, or the site's own when it overrides it. Empty is UTC.
+	TimeZone string `json:"time_zone,omitempty"`
+	Rooms    []Room `json:"rooms"`
 }
 
 // Room is a place with a system built to a standard, and the components planned
@@ -298,10 +301,12 @@ func (w *World) Calendar() *calendar.Calendar {
 		for _, r := range s.Rooms {
 			room := calendar.Room{Site: s.Name, Building: r.Building, Room: r.Name}
 			if k, ok := w.Meetings[r.Standard]; ok {
+				k.TimeZone = s.TimeZone
 				byRoom[room] = k
 			}
 			for _, p := range w.Problems {
 				if p.Scope.Matches(r.Standard, s.Name, s.Archetype, r.System) {
+					p.TimeZone = s.TimeZone
 					problems[room] = append(problems[room], p)
 				}
 			}

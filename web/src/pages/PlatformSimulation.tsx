@@ -9,6 +9,7 @@ import { deviceStateText, devicePlaceText, filterDevices, pageSlice, simulationS
 import { can, useMe } from "../lib/auth";
 import { describeError, fmtTime } from "../lib/format";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
+import { useShowcase } from "../lib/authStatus";
 import { SIMULATION_KEY, getSimulation, sidebarPollMs, simulatorConnected } from "../lib/simulation";
 import {
   PLATFORM_SIM_KEY,
@@ -62,14 +63,15 @@ const READING_BADGE: Record<string, string> = {
 
 export default function PlatformSimulation(props: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const me = useMe();
+  const showcase = useShowcase();
   const fleet = useQuery(() => ({
     queryKey: SIMULATION_KEY,
     queryFn: getSimulation,
-    enabled: can(me.data, "simulation", "read"),
+    enabled: can(me.data, "simulation", "read") && !showcase(),
     refetchInterval: (q) => sidebarPollMs(q.state.data),
     retry: false,
   }));
-  const on = () => simulatorConnected(me.data, fleet.data);
+  const on = () => simulatorConnected(me.data, fleet.data, showcase());
   const sim = useQuery(() => ({
     queryKey: PLATFORM_SIM_KEY,
     queryFn: platformSimulation,

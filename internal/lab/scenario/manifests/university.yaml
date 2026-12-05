@@ -15,6 +15,10 @@
 # what they are.
 name: university
 label: University
+# Every calendar time below (the class grid, the term dates, the hours) is read
+# on this clock, daylight saving included (#3219); an archetype may keep
+# another with its own time_zone.
+time_zone: America/Denver
 description: >-
   A university: a main campus of college buildings and shared facilities,
   satellite campuses and research and extension stations, with classrooms,
@@ -304,7 +308,7 @@ lifecycle:
     - { system: main-medium-classroom-1, band: new }
     - { system: main-mr75-1, band: mid }
 
-# What every room acts out on the simulator's clock (#2757). Times are UTC.
+# What every room acts out on the simulator's clock (#2757). Times are read on the scenario's time_zone clock (America/Denver above), DST included.
 calendar:
   # The class timetable (#3052): 50-minute periods Monday, Wednesday and
   # Friday on the hour from 08:00, 75-minute periods Tuesday and Thursday every

@@ -123,7 +123,24 @@ func Spec() spec.Spec {
 			roomCapture(),
 			bind.Drift("storage_drift", bind.Seconds(300), pathStorage, storageBand, behave.Places(1)),
 		},
+		Faults: faults,
 	}
+}
+
+// faults are what goes wrong inside a capture appliance that an AV team
+// chases (#3220): its disk filled because recordings were not handed on, and
+// its recorder failed partway through a class it was scheduled to record.
+// Each holds the state a real one would show on its recorder route, and each
+// is the appliance's own truth, so a shipped rule raises it wherever it sits.
+var faults = []spec.Fault{
+	{
+		Name: "storage-full", Summary: "The recording disk is nearly full, so the next recording has nowhere to go",
+		Pins: []spec.FaultPin{{Path: pathStorage, Value: "98.6"}},
+	},
+	{
+		Name: "recording-failed", Summary: "The recorder failed in a scheduled recording, so the class is not being captured",
+		Pins: []spec.FaultPin{{Path: pathState, Value: "failed"}},
+	},
 }
 
 // roomCapture is the appliance following its room's timetable: what it is

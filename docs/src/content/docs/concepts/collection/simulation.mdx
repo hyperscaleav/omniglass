@@ -485,6 +485,19 @@ alarm states a truth of that one box, and no picture on the input a room expects
 the room's components (the source, the switcher, the display), which is a system-level standard
 rule's, a separate epic ([ADR-3175](/developer/architecture/decisions/adr-3175/)).
 
+The rest of a teaching space's gear fails inside the same way (#3220). A wireless microphone's
+`battery-low` reads as `battery-charge` under a tenth, which `battery-low` raises; a capture
+appliance's `storage-full` as `storage-utilization` past 95%, which `storage-full` raises, and its
+`recording-failed` as `recording-state` `failed`, which `recorder-failed` raises; a document camera's
+`lamp-out` as `lamp-state` `failed`, which `lamp-out` raises; and a lectern computer's `agent-stale` as
+a `heartbeat-age` past five minutes, which `agent-stale` raises. Each is true of that one box wherever
+it sits. Two are readings and no alarm, for the same reason as `no-sync`: a microphone's `muted` reads
+`mute` `true`, and a DSP's `input-clipping` reads the first table microphone's `peak-level` (an
+instance per channel, walked off the DSP's channel table) at 0 dBFS. A mute can be meant (a panel
+waiting for its turn, a mic parked for the break) and a level is right or wrong only against what the
+room feeds the channel, so whether either is a fault is for the room's standard rules to evaluate
+(#3200), not for a single box's rule.
+
 A fault that takes an input (`no-sync`) is planted on the input named, or with none on the input the
 component has selected, followed as it changes: the cable came out of whatever the room is showing.
 The projector's `hdmi1` carries the room's own source and `hdmi2` is the lectern's laptop input,
@@ -607,7 +620,7 @@ The scenario declares meetings in its `calendar.meetings` block, a set of knobs 
 `walk_in_rate`, `hours`, `recording_rate`, and the room's timing, `wake_lead_seconds`,
 `cooldown_seconds`, `recording_tail_seconds` and `sharing`, [below](#the-room-phase)); a bad block is refused at load naming the field
 ([the lab guide](/developer/contributing/lab/scale/#scale-lab-scenarios)). Each room's day is generated whole from its
-seed, its room key and the UTC day, so a day reads the same whichever window asks for it, across
+seed, its room key and the day on the lab's clock (its scenario's time zone, UTC when none is declared), so a day reads the same whichever window asks for it, across
 runs and across engines:
 
 - a slot opens on every 15-minute boundary where its length (15, 30 or 60 minutes, weighted by
@@ -918,7 +931,7 @@ the same room cannot disagree. A lab with no world (no plan) has an empty calend
 Not everything on the calendar is a meeting. A scenario scripts **recurring problems** in
 `calendar.problems`: a display dark on Tuesday afternoons, a wireless pack that reads dead every Thursday, a
 codec that takes a firmware window every night. Each is scripted, not drawn: a **cadence** (daily; weekly on
-a weekday; monthly on a date or on the nth weekday), a UTC time of day and a duration, a **scope** (a
+a weekday; monthly on a date or on the nth weekday), a time of day on the lab's clock and a duration, a **scope** (a
 standard, a site or its kind, or named rooms, resolved from the plan and the world) with the **role** of the
 room it lands on (a slot such as `main-display` or `wireless-mic`, never a product), and one
 **impairment**. Only one thing is drawn: with a `spread`, each room's occurrence starts a seeded whole number

@@ -501,7 +501,7 @@ run counts the same whole rounds:
 
 The gate also pins the simulated clock: every lab it brings up reads 10:05 UTC at bring-up
 (`lab run --sim-clock-offset`, computed from the real clock then), inside the corporate rooms' office
-hours (08:00 to 18:00 UTC) and clear of a half-hour boundary. Properties are written only on change,
+hours (08:00 to 18:00, on the UTC clock corporate declares) and clear of a half-hour boundary. Properties are written only on change,
 so without the pin a run's property rows moved with the hour it ran in: a run after 18:00 UTC wrote
 almost none. A baseline records its pin in its inputs, and a check brings its labs up on the
 baseline's. `omniglass lab measure --systems` pins the same way (`--sim-clock`, empty for real time);

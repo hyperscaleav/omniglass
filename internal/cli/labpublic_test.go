@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 
@@ -143,5 +144,56 @@ func TestAPublicLabsSeedRefusesADatabaseThatHoldsData(t *testing.T) {
 	err := runLabSeed(ctx, io.Discard, lab.OutpostName, lab.LoginUser, lab.LoginPassword, "", true, 0, false, false, true)
 	if err == nil || !strings.Contains(err.Error(), "--fresh") {
 		t.Fatalf("a public seed over a kept lab: %v, want a refusal naming --fresh", err)
+	}
+}
+
+// A public lab renders as the showcase (#3226, #3225) unless the run names a
+// presentation: lab run --public with no --presentation plans a showcase,
+// which the lab hands its server, so /auth/status reports showcase; with
+// --presentation lab it stays a lab.
+func TestLabRunPublicImpliesTheShowcaseUnlessAPresentationIsNamed(t *testing.T) {
+	plan := func(args ...string) lab.Config {
+		t.Helper()
+		cmd := newLabRunCmd("test", "")
+		if err := cmd.ParseFlags(args); err != nil {
+			t.Fatal(err)
+		}
+		presentation, _ := cmd.Flags().GetString("presentation")
+		var got lab.Config
+		f := labFlags{scenario: "university", listen: lab.DefaultListen, project: lab.DefaultProject, public: true,
+			presentation: namedPresentation(cmd, presentation),
+			start:        func(_ context.Context, _ io.Writer, cfg lab.Config) error { got = cfg; return nil }}
+		if err := runLab(context.Background(), io.Discard, "test", f); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--public"}, lab.PresentationShowcase},
+		{[]string{"--public", "--presentation", "lab"}, lab.PresentationLab},
+		{[]string{"--public", "--presentation", "showcase"}, lab.PresentationShowcase},
+	} {
+		got := plan(tc.args...)
+		if got.Presentation != tc.want {
+			t.Errorf("lab run %v plans presentation %q, want %q", tc.args, got.Presentation, tc.want)
+		}
+		spec, err := lab.Plan(got.Options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i := slices.Index(spec.Server.Cmd, "--presentation"); i < 0 || spec.Server.Cmd[i+1] != tc.want {
+			t.Errorf("lab run %v runs its server as %v, want --presentation %s", tc.args, spec.Server.Cmd, tc.want)
+		}
+	}
+	// A lab that is not public keeps the lab presentation it defaults to.
+	cmd := newLabRunCmd("test", "")
+	if err := cmd.ParseFlags(nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := namedPresentation(cmd, lab.PresentationLab); got != "" {
+		t.Errorf("an unnamed presentation reads %q, want none named", got)
 	}
 }

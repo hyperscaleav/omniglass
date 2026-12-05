@@ -61,17 +61,20 @@ const (
 	pathUptime    = "status.device.uptime"
 	pathBootEpoch = "status.device.boot_epoch"
 	pathAgent     = "status.agent.state"
-	pathSession   = "status.session.state"
-	pathUser      = "status.session.user"
-	pathCPU       = "status.system.cpu_percent"
-	pathMemory    = "status.system.memory_percent"
-	pathDisk      = "status.system.disk_percent"
-	pathModel     = "configuration.device.model"
-	pathMaker     = "configuration.device.manufacturer"
-	pathSerial    = "configuration.device.serial"
-	pathDiskGB    = "configuration.device.disk_gb"
-	pathVersion   = "configuration.agent.version"
-	pathOS        = "configuration.os.version"
+	// pathMissed is the beats the agent has missed: none while it beats, more
+	// once it hangs (#3220), each adding an interval to its heartbeat's age.
+	pathMissed  = "status.agent.missed_beats"
+	pathSession = "status.session.state"
+	pathUser    = "status.session.user"
+	pathCPU     = "status.system.cpu_percent"
+	pathMemory  = "status.system.memory_percent"
+	pathDisk    = "status.system.disk_percent"
+	pathModel   = "configuration.device.model"
+	pathMaker   = "configuration.device.manufacturer"
+	pathSerial  = "configuration.device.serial"
+	pathDiskGB  = "configuration.device.disk_gb"
+	pathVersion = "configuration.agent.version"
+	pathOS      = "configuration.os.version"
 )
 
 // The bands the load walks in.
@@ -85,7 +88,7 @@ func stateFor(r Row) map[string]any {
 	return map[string]any{
 		"status": map[string]any{
 			"device":  map[string]any{"boot_epoch": 0},
-			"agent":   map[string]any{"state": "ok"},
+			"agent":   map[string]any{"state": "ok", "missed_beats": 0},
 			"session": map[string]any{"state": behave.DefaultLogin.LoggedOut, "user": ""},
 			"system":  map[string]any{"cpu_percent": 12.0, "memory_percent": 48.0, "disk_percent": 55.0},
 			"network": map[string]any{"ipv4": map[string]any{"address": "", "mac": ""}},
@@ -129,8 +132,19 @@ func Spec() spec.Spec {
 			bind.Drift("memory_drift", bind.Seconds(60), pathMemory, memoryBand, behave.Places(1)),
 			bind.Drift("disk_drift", bind.Seconds(300), pathDisk, diskBand, behave.Places(1)),
 		},
+		// The fault an AV team chases inside a lectern computer (#3220): its
+		// management agent hung, still answering its API but no longer
+		// beating, so whatever it reports of the computer is stale. A stale
+		// agent is the computer's own truth, which a shipped rule raises.
+		Faults: []spec.Fault{{
+			Name: "agent-stale", Summary: "The management agent has stopped beating, so what it reports of the computer is half an hour stale",
+			Pins: []spec.FaultPin{{Path: pathMissed, Value: fmt.Sprint(staleBeats)}},
+		}},
 	}
 }
+
+// staleBeats are the beats a hung agent has missed: half an hour of them.
+const staleBeats = 30
 
 // roomSession signs the instructor in while the room's class runs and out
 // between classes (behave.LoginFollowsRoom). A room with no calendar keeps the
@@ -201,13 +215,14 @@ func document(v any) spec.HTTPResponse {
 }
 
 // heartbeatAge is how long ago the agent completed its last beat: it beats
-// every interval since the computer booted.
+// every interval since the computer booted, and each beat it has missed adds
+// an interval.
 func heartbeatAge(d spec.Component) int64 {
 	since := d.Now().Unix() - spec.Int64(d, pathBootEpoch)
 	if since < 0 {
-		return 0
+		since = 0
 	}
-	return since % heartbeatInterval
+	return since%heartbeatInterval + spec.Int64(d, pathMissed)*heartbeatInterval
 }
 
 func routes() []spec.HTTPRoute {

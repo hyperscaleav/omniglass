@@ -220,6 +220,11 @@ describe("simulatorConnected", () => {
     expect(simulatorConnected(me(["outpost:read"]), { connected: true, outposts: [] })).toBe(false);
     expect(simulatorConnected(undefined, { connected: true, outposts: [] })).toBe(false);
   });
+  // A showcase hides the lab's simulator surfaces whatever is connected (#3225).
+  it("is false in a showcase, simulator connected or not", () => {
+    expect(simulatorConnected(me(["simulation:read"]), { connected: true, outposts: [] }, true)).toBe(false);
+    expect(simulatorConnected(me(["simulation:read"]), { connected: true, outposts: [] }, false)).toBe(true);
+  });
 });
 
 describe("validateAddSystem and addSystemBody", () => {

@@ -45,6 +45,8 @@ type healthOutput struct {
 // options are the handler's tunables, set with the Option functions.
 type options struct {
 	secureCookies bool
+	// presentation is a lab's render mode, reported by /auth/status (#3225).
+	presentation string
 	// egressOpts tunes the outbound client a notification send uses (#618):
 	// a test hands it its receiver's certificate roots. The zero value is the
 	// production client.
@@ -139,6 +141,11 @@ type GuestLogin struct {
 func WithPublicGuest(username, password string) Option {
 	return func(o *options) { o.publicGuest = &GuestLogin{Username: username, Password: password} }
 }
+
+// WithPresentation says how a lab's console renders (#3225): "lab" or
+// "showcase". /auth/status reports it only on a lab; a server that is not a
+// lab reports none, whatever it is handed.
+func WithPresentation(p string) Option { return func(o *options) { o.presentation = p } }
 
 // WithEgressOptions tunes the outbound client a notification target's :test
 // send uses (a test's certificate roots).
@@ -295,7 +302,7 @@ func NewHandler(gw storage.Gateway, opts ...Option) http.Handler {
 // (the live server) and OpenAPIJSON (the server-less spec dump), so the routed
 // surface and the generated spec can never drift.
 func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o options) {
-	a := &authenticator{gw: gw, api: api, secureCookies: o.secureCookies, lab: o.lab, publicGuest: o.publicGuest, perms: map[string]struct{}{}, sso: o.ssoDialer}
+	a := &authenticator{gw: gw, api: api, secureCookies: o.secureCookies, lab: o.lab, presentation: o.presentation, publicGuest: o.publicGuest, perms: map[string]struct{}{}, sso: o.ssoDialer}
 	if a.sso == nil {
 		a.sso = &ssoDialer{gw: gw, eo: o.egressOpts, cache: sso.NewCache(ssoClientTTL)}
 	}

@@ -110,3 +110,38 @@ func TestAnApplianceWithNoTimetableSchedulesNothing(t *testing.T) {
 		t.Errorf("schedule = %+v, want an empty list", sched)
 	}
 }
+
+// The faults a capture appliance suffers inside itself (#3220), declared as
+// data: its disk full, so a recording has nowhere to go, and its recorder
+// failed in a scheduled recording. Each reads on the recorder route its shipped
+// driver polls.
+func TestTheAppliancesFaultsReadOnItsRecorder(t *testing.T) {
+	if got := spectest.FaultNames(Spec()); len(got) != 2 || got[0] != "storage-full" || got[1] != "recording-failed" {
+		t.Fatalf("the appliance declares %v, want storage-full and recording-failed", got)
+	}
+	type recorder struct {
+		State   string `json:"state"`
+		Storage struct {
+			FreeGB      float64 `json:"free_gb"`
+			UsedPercent float64 `json:"used_percent"`
+		} `json:"storage"`
+	}
+	full := spectest.NewFake(Spec(), "shinra-capture-c2")
+	if err := spectest.Plant(full, "storage-full", ""); err != nil {
+		t.Fatal(err)
+	}
+	var got recorder
+	get(t, full, "GET /api/recorder", &got)
+	if got.Storage.UsedPercent < 95 || got.Storage.FreeGB > 100 {
+		t.Errorf("a full disk reads %v%% used and %v GB free, want at least 95%% and little left", got.Storage.UsedPercent, got.Storage.FreeGB)
+	}
+	failed := spectest.NewFake(Spec(), "shinra-capture-c2")
+	if err := spectest.Plant(failed, "recording-failed", ""); err != nil {
+		t.Fatal(err)
+	}
+	got = recorder{}
+	get(t, failed, "GET /api/recorder", &got)
+	if got.State != "failed" {
+		t.Errorf("a failed recorder reads %q, want failed", got.State)
+	}
+}

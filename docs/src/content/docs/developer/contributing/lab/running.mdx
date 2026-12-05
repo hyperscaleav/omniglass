@@ -64,8 +64,9 @@ ps` and `docker compose -p omniglass-lab logs server` all see it, and Docker Des
 
 Open the printed console address and sign in as user `dev`, password `dev`: an owner, so every
 screen is open to you. The login is the same well-known one every walkthrough is recorded with, so
-the steps you follow match the screen you have. Every screen, the sign-in page included, carries a
-**Lab instance** banner, so a lab is never mistaken for a real deployment.
+the steps you follow match the screen you have. In a lab (not a [showcase](#flags)), every screen, the
+sign-in page included, carries a **Lab instance** banner, so a lab is never mistaken for a real
+deployment.
 
 The fleet is the corporate world at 20 systems, the same one every walkthrough is recorded on: a
 headquarters campus (`hq`), a regional office (`regional-01`) and a branch office (`branch-01`),
@@ -115,9 +116,11 @@ fourth fails inside while it answers, so the readiness line waits on it like any
 room's display (`hq-mr86-1-main-display-1`) has no picture on its selected input, a
 [device fault](/concepts/collection/simulation/#faults-inside-a-component) its page shows as Signal
 State `absent`, a reading and no alarm (no picture on the input a room expects is a system-level
-rule's, ADR-3175). A rule raised each of the other three's alarms, the
+rule's, ADR-3175). A fifth fails inside too: the training room's presenter mic
+(`hq-training-room-1-presenter-mic-1`) has its battery nearly flat (`battery-low`), the pack's own
+truth, so the shipped **Battery low** rule raises it. A rule raised each of those four's alarms, the
 device's own page agrees with it, and repairing the device on the Simulation page clears it
-([three faults the lab starts with](/user-guide/platform/simulation/#three-faults-the-lab-starts-with)). You and
+([the faults the lab starts with](/user-guide/platform/simulation/#the-faults-the-lab-starts-with)). You and
 `operator` are subscribed to the fleet's alarms in the console inbox, so the bell in the top bar
 lights as they raise and your **Inbox** lists each raise and clear (edit or remove the subscription
 under **Profile, Subscriptions**).
@@ -253,9 +256,9 @@ A lab's login is well known and its data is disposable, so it is kept apart from
   can reach that address can sign in with the well-known login (on a [public
   lab](#running-the-public-demo), as the read-only guest, the only login that works there).
 - **It says it is a lab.** The server runs in lab mode, a setting only `omniglass lab run` passes,
-  and reports it on `GET /auth/status`; the console shows the **Lab instance** banner on the sign-in
-  page and in the shell, as a thin strip across the very top that never scrolls away (the long
-  explanation is in its tooltip).
+  and reports it on `GET /auth/status`; in a lab (not a showcase, see `--presentation` under
+  [flags](#flags)) the console shows the **Lab instance** banner on the sign-in page and in the shell,
+  as a thin strip across the very top that never scrolls away (the long explanation is in its tooltip).
 - **Lab and real databases refuse each other.** The lab writes a mark into the database it creates.
   A server outside lab mode refuses a database that carries the mark, and a lab refuses a database
   that holds data and no mark (a real deployment's). Each refusal says why and what to do. The mark
@@ -286,6 +289,15 @@ command itself; here is when you would reach for each:
   refused, naming the scenarios that exist. On a lab that already has data, pair it with `--fresh`.
 - `--scene` layers another scene onto the world (the learner's lab layers its scenario's own:
   `training` on `corporate`, `campus` on `university`).
+- `--presentation lab|showcase` says how the console renders the same lab (default `lab`). In a **lab**
+  the console shows everything that marks it as one: the lab banner, the Simulation entry in the
+  navigation, a component's Simulation card with its "Open simulation" action and its fault chip,
+  Platform health's simulation section, and the add-a-component flow's simulated-component shortcut. A
+  **showcase** hides all of them, so a public demo or a marketing capture reads as a real install.
+  The world, the routes (`/simulation` still opens), the permissions and the data are the same in
+  both, and a showcase is always a lab: the server reports the presentation on `/auth/status` only
+  when it is a lab, and a server that is not one takes none. Changing it needs a restart of the lab,
+  not `--fresh`.
 - `--image` runs an omniglass image of your choosing (env `OMNIGLASS_LAB_IMAGE`), with a warning: a lab
   whose server and binary disagree is yours to debug. A build-keyed `make` image needs no flag; reach
   for it for an image that is not the one this binary's `make` built, such as a private build.
@@ -392,6 +404,9 @@ What `--public` changes:
   none of them signs in. The ready line proves the guest login and prints it as the lab's.
 - **The sign-in page names it.** The server reports the guest login on `GET /auth/status`, and the
   sign-in page shows it with a button that fills it in.
+- **It renders as the showcase.** `--public` implies `--presentation showcase` (no lab banner, no
+  simulator surfaces), so a visitor sees what a real install looks like; name `--presentation lab`
+  to keep the lab's own surfaces.
 - **It starts over every run.** `--public` implies `--fresh`, and its seed refuses a database that
   holds data, so no password, session or token an earlier run handed out survives into it. A
   `--ready-file` carries the guest's own session as `LAB_TOKEN`, since a guest mints no token.
@@ -402,8 +417,7 @@ What `--public` changes:
 
 The lab says once it is ready that the console is published beyond loopback and that anyone who can
 reach it signs in as the guest. Where it is published, behind what, and how it is reset are the
-host's, kept outside this repository. The `showcase` presentation is not on `lab run` yet
-([#3225](https://github.com/hyperscaleav/omniglass/issues/3225)); a public lab takes it once it is.
+host's, kept outside this repository.
 
 ## Why Docker is required
 

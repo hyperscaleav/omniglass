@@ -340,9 +340,9 @@ property_types:
   # assistive listening transmitter's channel.
   - name: lamp-state
     data_type: string
-    validation: { enum: ["on", "off"] }
+    validation: { enum: ["on", "off", failed] }
     label: Lamp State
-    description: Whether a component's own light is lit, as it reports it (a document camera's stage lamp).
+    description: Whether a component's own light is lit, out, or failed (burnt out), as it reports it (a document camera's stage lamp).
   - name: camera-source
     data_type: string
     validation: { enum: [camera, hdmi1] }
@@ -360,11 +360,12 @@ property_types:
     description: Whether someone is signed in at a computer's console, as its management agent reports it.
   - name: recording-state
     data_type: string
-    validation: { enum: [idle, recording, processing] }
+    validation: { enum: [idle, recording, processing, failed] }
     label: Recording State
     description: >-
       What a capture appliance reports it is doing: recording a session,
-      processing one that just ended before it is handed on, or idle.
+      processing one that just ended before it is handed on, idle, or failed
+      (its recorder stopped in a recording, #3220).
   - name: transmit-channel
     data_type: string
     validation: { pattern: "^[0-9]{1,2}$" }
