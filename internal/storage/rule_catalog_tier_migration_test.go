@@ -48,9 +48,11 @@ func TestRuleCatalogsSplitByTierCarryEveryRow(t *testing.T) {
 	// A component event rule with a streak, a firing, its live row and the
 	// alarm it raised.
 	mustExec(t, conn, `insert into event_type (name) values ('tier-up'), ('tier-down')`)
-	mustExec(t, conn, `insert into event_rule (name, sample_key, sample_lane, fire_criteria, fire_event_type_id, clear_event_type_id)
+	// Its selector names no type, so the later binding migration (#3252)
+	// binds it nowhere and the bindings below are the only ones it holds.
+	mustExec(t, conn, `insert into event_rule (name, sample_key, sample_lane, fire_criteria, fire_event_type_id, clear_event_type_id, selector)
 		values ('tier-rule', 'endpoint-reachable', 'property', '{"op":"eq","value":"down"}',
-		        (select id from event_type where name = 'tier-up'), (select id from event_type where name = 'tier-down'))`)
+		        (select id from event_type where name = 'tier-up'), (select id from event_type where name = 'tier-down'), '{"component_types":["tier-none"]}')`)
 	mustExec(t, conn, `insert into component (name, product_id) values ('tier-c', (select id from product where name = 'generic-device'))`)
 	mustExec(t, conn, `insert into event_rule_state (rule_id, component_id, pending, since)
 		values ((select id from event_rule where name = 'tier-rule'), (select id from component where name = 'tier-c'), 'fire', '2026-12-05T00:00:00Z')`)

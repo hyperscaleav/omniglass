@@ -1,0 +1,145 @@
+-- migrate:up
+-- #3224, #3252, #3254: a component event rule applies where it is bound, not
+-- where a selector reaches. A binding gains a third point, the transport (an
+-- official probe rule binds to the transport its endpoints are probed over),
+-- and an official flag (a binding the boot seed ships, overridden but never
+-- deleted). Every selector becomes bindings, then the selector retires:
+--   - a component list becomes a binding on each listed component;
+--   - a component type becomes a binding on each product whose type is that
+--     type or one beneath it;
+--   - an empty selector (every component) becomes a binding on each product
+--     reporting the rule's key (its contract, its driver's emits, or a sample
+--     its components already hold), or, for an official rule on a probe key,
+--     on each dialed transport; an operator's rule on a probe key, which every
+--     endpoint is probed for, or on a key no product reports yet, binds to
+--     every product.
+-- Rules, firings, streaks and alarms are untouched.
+
+ALTER TABLE public.component_event_rule_binding ADD COLUMN IF NOT EXISTS transport text;
+ALTER TABLE public.component_event_rule_binding ADD COLUMN IF NOT EXISTS official boolean NOT NULL DEFAULT false;
+ALTER TABLE public.component_event_rule_binding DROP CONSTRAINT IF EXISTS component_event_rule_binding_point_check;
+ALTER TABLE public.component_event_rule_binding ADD CONSTRAINT component_event_rule_binding_point_check
+    CHECK (num_nonnulls(product_id, component_id, transport) = 1);
+CREATE UNIQUE INDEX IF NOT EXISTS component_event_rule_binding_transport_key
+    ON public.component_event_rule_binding (rule_id, transport) WHERE transport IS NOT NULL;
+
+DO $$
+DECLARE held text;
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'component_event_rule' AND column_name = 'selector') THEN
+    -- A component list: each listed component that still exists.
+    INSERT INTO public.component_event_rule_binding (rule_id, component_id)
+    SELECT r.id, c.id
+      FROM public.component_event_rule r
+      CROSS JOIN LATERAL jsonb_array_elements_text(coalesce(r.selector->'components', '[]'::jsonb)) x(ref)
+      JOIN public.component c ON c.id::text = x.ref
+    ON CONFLICT (rule_id, component_id) WHERE component_id IS NOT NULL DO NOTHING;
+
+    -- A component type: every product of that type or one beneath it.
+    INSERT INTO public.component_event_rule_binding (rule_id, product_id)
+    WITH RECURSIVE named(rule_id, type_id) AS (
+        SELECT r.id, t.id
+          FROM public.component_event_rule r
+          CROSS JOIN LATERAL jsonb_array_elements_text(coalesce(r.selector->'component_types', '[]'::jsonb)) x(name)
+          JOIN public.component_type_in_effect() t ON t.name = x.name
+    ), down(rule_id, type_id) AS (
+        SELECT rule_id, type_id FROM named
+        UNION
+        SELECT down.rule_id, ct.id FROM public.component_type ct JOIN down ON ct.parent_id = down.type_id
+    )
+    SELECT DISTINCT down.rule_id, p.id FROM down JOIN public.product p ON p.component_type_id = down.type_id
+    ON CONFLICT (rule_id, product_id) WHERE product_id IS NOT NULL DO NOTHING;
+
+    -- An official rule on a probe key that watched every component: each
+    -- dialed transport (the registry as this migration ships).
+    INSERT INTO public.component_event_rule_binding (rule_id, transport, official)
+    SELECT r.id, tr.name, true
+      FROM public.component_event_rule r
+      CROSS JOIN unnest(ARRAY['icmp', 'tcp', 'tls', 'telnet', 'ssh', 'http', 'https', 'websocket', 'wss', 'snmp']) tr(name)
+     WHERE r.official
+       AND coalesce(jsonb_array_length(r.selector->'components'), 0) = 0
+       AND coalesce(jsonb_array_length(r.selector->'component_types'), 0) = 0
+       AND r.sample_key = ANY (ARRAY['collection-failed', 'endpoint-authenticated', 'endpoint-reachable', 'endpoint-rejection',
+           'endpoint-rejection-reason', 'endpoint-responsive', 'endpoint-responsive-reason', 'hold-expiry-count',
+           'http-response-time', 'icmp-reachable', 'icmp-rtt-avg', 'poll-cpu-time', 'poll-due-count', 'poll-duration',
+           'poll-failure-count', 'poll-held-count', 'poll-skipped-count', 'push-message-count', 'push-unclaimed-count',
+           'session-reason', 'session-state', 'snmp-response-time', 'ssh-handshake-time', 'ssh-host-key', 'tcp-connect-time',
+           'tcp-open', 'telnet-response-time', 'tls-certificate', 'tls-certificate-days-left', 'tls-certificate-expiry',
+           'tls-handshake-time', 'udp-response-time'])
+    ON CONFLICT (rule_id, transport) WHERE transport IS NOT NULL DO NOTHING;
+
+    -- Any other rule that watched every component: each product reporting
+    -- its key, or every product for an operator's rule on a probe key. A
+    -- sample a component already holds counts as reporting; the metric
+    -- series are read only where the narrow metric lane stands.
+    held := '';
+    IF to_regclass('public.metric_series') IS NOT NULL THEN
+      held := $h$ OR EXISTS (SELECT 1 FROM public.metric_series s JOIN public.metric_type t ON t.id = s.metric_type_id
+                             WHERE s.owner_kind = 'component' AND s.owner_id = c.id AND t.name = r.sample_key)$h$;
+    END IF;
+    EXECUTE $q$
+    INSERT INTO public.component_event_rule_binding (rule_id, product_id, official)
+    SELECT r.id, p.id, r.official
+      FROM public.component_event_rule r
+      JOIN public.product p ON (
+            (NOT r.official AND r.sample_key = ANY (ARRAY['collection-failed', 'endpoint-authenticated', 'endpoint-reachable',
+                'endpoint-rejection', 'endpoint-rejection-reason', 'endpoint-responsive', 'endpoint-responsive-reason',
+                'hold-expiry-count', 'http-response-time', 'icmp-reachable', 'icmp-rtt-avg', 'poll-cpu-time', 'poll-due-count',
+                'poll-duration', 'poll-failure-count', 'poll-held-count', 'poll-skipped-count', 'push-message-count',
+                'push-unclaimed-count', 'session-reason', 'session-state', 'snmp-response-time', 'ssh-handshake-time',
+                'ssh-host-key', 'tcp-connect-time', 'tcp-open', 'telnet-response-time', 'tls-certificate',
+                'tls-certificate-days-left', 'tls-certificate-expiry', 'tls-handshake-time', 'udp-response-time']))
+         OR EXISTS (SELECT 1 FROM public.product_property pp JOIN public.property_type t ON t.id = pp.property_type_id
+                     WHERE pp.product_id = p.id AND t.name = r.sample_key)
+         OR EXISTS (SELECT 1 FROM public.product_metric pm JOIN public.metric_type t ON t.id = pm.metric_type_id
+                     WHERE pm.product_id = p.id AND t.name = r.sample_key)
+         OR EXISTS (SELECT 1 FROM public.driver d
+                      CROSS JOIN LATERAL jsonb_array_elements(coalesce(d.spec->'polls', '[]'::jsonb) || coalesce(d.spec->'listeners', '[]'::jsonb)) f
+                      CROSS JOIN LATERAL jsonb_array_elements(coalesce(f->'emits', '[]'::jsonb)) e
+                     WHERE d.id = p.driver_id
+                       AND (e->>'name' = r.sample_key OR left(e->>'name', length(r.sample_key) + 1) = r.sample_key || '['))
+         OR EXISTS (SELECT 1 FROM public.component c
+                     WHERE c.product_id = p.id
+                       AND (EXISTS (SELECT 1 FROM public.property s JOIN public.property_type t ON t.id = s.property_type_id
+                                     WHERE s.component_id = c.id AND t.name = r.sample_key)$q$ || held || $q$)))
+     WHERE coalesce(jsonb_array_length(r.selector->'components'), 0) = 0
+       AND coalesce(jsonb_array_length(r.selector->'component_types'), 0) = 0
+       AND NOT EXISTS (SELECT 1 FROM public.component_event_rule_binding b WHERE b.rule_id = r.id AND b.transport IS NOT NULL)
+    ON CONFLICT (rule_id, product_id) WHERE product_id IS NOT NULL DO NOTHING$q$;
+
+    -- An operator's rule that watched every component and that no product
+    -- reports yet (a key a push or a calc rule writes) keeps watching every
+    -- component: it binds to every product.
+    INSERT INTO public.component_event_rule_binding (rule_id, product_id)
+    SELECT r.id, p.id
+      FROM public.component_event_rule r CROSS JOIN public.product p
+     WHERE NOT r.official
+       AND coalesce(jsonb_array_length(r.selector->'components'), 0) = 0
+       AND coalesce(jsonb_array_length(r.selector->'component_types'), 0) = 0
+       AND NOT EXISTS (SELECT 1 FROM public.component_event_rule_binding b WHERE b.rule_id = r.id)
+    ON CONFLICT (rule_id, product_id) WHERE product_id IS NOT NULL DO NOTHING;
+
+    ALTER TABLE public.component_event_rule DROP COLUMN selector;
+  END IF;
+END $$;
+
+-- migrate:down
+-- The selector returns, rebuilt from the bindings as nearly as it can say
+-- them: a rule bound to components lists them, and any other rule watches
+-- every component again. Product and transport bindings have no selector
+-- spelling; transport bindings go, since a two-point binding cannot hold
+-- them.
+ALTER TABLE public.component_event_rule ADD COLUMN IF NOT EXISTS selector jsonb NOT NULL DEFAULT '{}'::jsonb;
+UPDATE public.component_event_rule r
+   SET selector = jsonb_build_object('components', b.ids)
+  FROM (SELECT rule_id, jsonb_agg(component_id::text ORDER BY component_id) AS ids
+          FROM public.component_event_rule_binding WHERE component_id IS NOT NULL GROUP BY rule_id) b
+ WHERE b.rule_id = r.id;
+DELETE FROM public.component_event_rule_binding WHERE transport IS NOT NULL;
+DROP INDEX IF EXISTS public.component_event_rule_binding_transport_key;
+ALTER TABLE public.component_event_rule_binding DROP CONSTRAINT IF EXISTS component_event_rule_binding_point_check;
+ALTER TABLE public.component_event_rule_binding ADD CONSTRAINT component_event_rule_binding_point_check
+    CHECK (num_nonnulls(product_id, component_id) = 1);
+ALTER TABLE public.component_event_rule_binding DROP COLUMN IF EXISTS official;
+ALTER TABLE public.component_event_rule_binding DROP COLUMN IF EXISTS transport;
