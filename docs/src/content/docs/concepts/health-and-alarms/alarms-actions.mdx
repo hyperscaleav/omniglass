@@ -118,8 +118,8 @@ ended by a clear, and notifies nothing itself except at its end.
 
 ## The `component_event_rule`
 
-An **event rule** watches one sample key on the components it selects, and **fires** when its criteria
-hold and **clears** when they stop (#819, #918;
+An **event rule** watches one sample key on the components it is bound to, and **fires** when its
+criteria hold and **clears** when they stop (#819, #918;
 [ADR-0144](/developer/architecture/decisions/adr-0144/)).
 There is no separate alarm rule.
 
@@ -135,12 +135,37 @@ event_rule:
   severity: high                        # optional: absent, informational (no alarm)
   fire_event_type: rule-fired           # the event written when it fires
   clear_event_type: rule-cleared        # optional: the event written when it clears
-  selector: { component_types: [display], components: [] }   # empty: every component
 ```
 
-The **selector** picks components whose type falls within a listed component type (subtypes included)
-and components listed by id; empty, every component. Writing one, field by field, is on
-[rules](/admin-guide/automation/rules/#write-a-rule).
+Writing one, field by field, is on [rules](/admin-guide/automation/rules/#write-a-rule).
+
+### Where a rule applies: bindings
+
+A rule applies where a **binding** reaches (#3252, #3254). A binding names exactly one point:
+
+- a **product**: every component of that product;
+- a **component**: that one component;
+- a **transport**: every endpoint on that transport, so a probe sample whose instance names one of a
+  component's endpoints on it. Only an official rule binds to a transport.
+
+A rule bound nowhere evaluates nowhere, and one rule bound to two products evaluates on both with no
+copy. A binding must **fit**: a product must report the rule's key (its contract declares it, its driver
+emits it, a component calc rule derives it, or it is a probe key every endpoint reports), as must a
+component's product; the platform's own products report the platform keys landed on them. A binding that
+does not fit is refused, naming the key.
+
+A binding may **override** the rule there: its `enabled`, its `severity`, its criteria and its sustains,
+each left empty to inherit. The bindings reaching a component merge field by field, most specific first:
+the component's own binding, then its product's (or the transport's), then the rule itself. The rule's
+own `enabled` stays the global switch. A component bound at more than one level holds **one**
+evaluation, so it raises one alarm. Overridden criteria compile once per version of the binding they
+came from.
+
+The boot seed binds each **official** rule to the shipped products that report its key, and a rule on a
+probe key (`reachability-lost` on `endpoint-reachable`) to every dialed transport; the lab binds its own
+products the same way. Those bindings are inserted only when absent, never deleted, and their overrides
+are never touched: an official rule is overridden (a binding with `enabled` false turns it off there),
+never edited. How to bind and override is on [rules](/admin-guide/automation/rules/#bind-a-rule).
 
 ### Firings, alarms and events
 
@@ -245,27 +270,24 @@ command's last delivery plus its type's `hold_seconds`, so an outpost gone silen
 an alarm past the backstop. Nothing else is held: a refusal beside the disruption (the device answered
 and refused), every other key, every other endpoint, and a clear.
 
-Only a **material** edit (key, criteria, selector, sustains) restarts a rule's streaks. Creating,
-enabling or materially editing a rule **primes** it from each selected series' newest sample, so
+Only a **material** edit (key, criteria, sustains) restarts a rule's streaks. Creating,
+enabling or materially editing a rule **primes** it from each bound series' newest sample, so
 criteria that already hold start their sustain at once instead of waiting for a change the input may
 never send ([rules](/admin-guide/automation/rules/#edit-disable-delete)).
 
-A component can also move into or out of a rule's selection without the rule changing, when it changes
-type; what the admin sees is on [rules](/admin-guide/automation/rules/#write-a-rule). Two writes move it, and each
-re-judges in its own transaction (`reselectComponentRules`, #2475):
+A component can also move into or out of a rule's bindings without the rule changing. Two writes move
+it, and each re-judges in its own transaction:
 
-- **A component's product edit** (#941) that lands it on a product of another type.
-- **A product's type edit** (#1920), for every component of that product.
+- **A component's product edit** (#941): the rules its old product binds and its new one does not let
+  go of it, and those its new product binds take it up.
+- **A binding's write**: a binding created takes up every component it reaches, one deleted lets them go,
+  and an override changing the criteria, the severity or a sustain re-judges them.
 
 A rule the component came into primes from its newest sample, so the alarm opens after the sustain
-through the sweep; a rule it left ends its condition as narrowing the selector does. A rule that selects
-it on both sides, and every rule across a swap between two products of one type, is left alone: no second
-condition, no second fire event. Only the rules naming a type in the old or new lineage are read, so a
-retype never re-judges every rule. A type's parent moves the components beneath it too, but no operator
-write moves it (a component type's patch has no parent, so #1921 closed with nothing to wire). Only the
-boot seed's upsert of an official type sets its parent, and it does not call the step: a release that
-moves an official type under another parent leaves its components' conditions as they were until the
-next sample.
+through the sweep; a rule it left ends its firing there (with its clear event and the alarm it
+resolves). A rule bound to it on both sides is left alone: no second firing, no second fire event. Only
+the rules whose bindings reaching the component moved are read. A product's type edit moves no event
+rule, since a rule is bound to the product, not selected by its type.
 
 A **reconcile pass** (#928) heals the narrow races left: a rule enabled while a batch carrying its key is
 uncommitted, or a judgement Postgres aborts on a deadlock. Once a minute, on a loop of its own, it
@@ -304,7 +326,7 @@ refuses a trend's criteria, is on [rules](/admin-guide/automation/rules/#write-a
 ### Reading a rule
 
 Rules read like a catalog and are written fleet-wide ([rules](/admin-guide/automation/rules/)): a write takes `rule:*`
-on an all-scope grant, since a selector reaches every component. A version bumps on every change.
+on an all-scope grant, since its bindings may reach every component. A version bumps on every change.
 
 A rule's **live state** is a read, not a column: `GET /event-rules/{namespace}/{name}/state` returns its
 firings, its open alarms and its streaks waiting out a sustain, and the list carries the same as counts
@@ -346,7 +368,7 @@ read, or criteria reading `window` without one, is refused at write. The reconci
 series too, since a trend can move with no sample arriving, at most 200 a pass
 ([ADR-1985](/developer/architecture/decisions/adr-1985/)).
 
-Event rules do not judge a system-owned sample, and a rule's scope is the type-and-id selector only.
+Event rules do not judge a system-owned sample.
 
 ## Severity: a catalog of named levels
 
@@ -709,7 +731,8 @@ A snooze is a row of its own, one per snoozed alarm identity:
   }}
 />
 
-The event rule is the authored `component_event_rule`, the streak each rule holds per component and instance while
+The event rule is the authored `component_event_rule`, the bindings saying where it applies
+(`component_event_rule_binding`), the streak each rule holds per component and instance while
 it waits out a sustain (`component_event_rule_state`), and the firing it holds (`component_event_rule_firing`). The severity
 catalog is `severity_level`.
 
@@ -719,11 +742,27 @@ catalog is `severity_level`.
     sample_key: 'The property or metric it reads, by name; sample_lane records which catalog',
     fire_criteria: 'The expression the rule fires on, {"expr": "..."} (#957); the short form {op, value} is lowered to it on input',
     clear_criteria: 'The expression it clears on, {"expr": "..."}; NULL clears on the negation of fire_criteria',
-    selector: 'Component types and components it watches; empty, every component',
     severity: 'The level its alarms are raised at, by name; NULL is an informational rule, which raises no alarm',
     fire_event_type_id: 'The event type written when the rule fires (FK event_type, required)',
     clear_event_type_id: 'The event type written when it clears; NULL writes none',
     version: 'Bumps on every change',
+  }}
+/>
+
+<SchemaTable
+  table="component_event_rule_binding"
+  notes={{
+    product_id: 'Binds every component of the product; exactly one of product_id, component_id and transport is set',
+    component_id: 'Binds one component',
+    transport: 'Binds every endpoint on the transport, by name; an official rule only',
+    rule_revision_id: 'The rule version it follows; NULL follows the current one',
+    enabled: 'Overrides whether the rule evaluates here; NULL inherits. The rule\'s own enabled is the global switch',
+    severity: 'Overrides the level its alarm is raised at here; NULL inherits',
+    fire_criteria: 'Overrides the fire criteria here, as an expression; NULL inherits',
+    clear_criteria: 'Overrides the clear criteria here; NULL inherits',
+    fire_sustain: 'Overrides the fire sustain here; NULL inherits',
+    clear_sustain: 'Overrides the clear sustain here; NULL inherits',
+    official: 'Shipped by the boot seed: overridden, never deleted',
   }}
 />
 
@@ -799,6 +838,6 @@ with the targets it sends to and its opt-outs, and the `notification` delivery r
 
 ## Limits today
 
-- **No event rules over a system's samples, or expression selector.** A system's alarm is raised by a standard rule over its members' readings; an event rule cannot evaluate a system-owned sample (a system calc output), and a rule's scope is a type-and-id selector with no expression. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002) and [#1023](https://github.com/hyperscaleav/omniglass/issues/1023).
+- **No event rules over a system's samples.** A system's alarm is raised by a standard rule over its members' readings; an event rule cannot evaluate a system-owned sample (a system calc output). Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002).
 - **No flows or lineage guard.** An action rule runs one `notify` step. There are no multi-step flows (notify, wait, re-check, escalate), no action runs a command, and there is no lineage guard that would suppress an action whose own command caused the event it reacts to. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344).
 - **No action-level grouping.** Each alarm dispatches its own notification: alarms that share an owner, a tag or a correlation are not coalesced into one ticket (a consequence of an upstream outage is suppressed, not merged), and notifications are not rolled up by location. Tracked in [#1345](https://github.com/hyperscaleav/omniglass/issues/1345).
