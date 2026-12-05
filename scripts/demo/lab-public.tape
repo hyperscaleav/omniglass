@@ -35,13 +35,19 @@ Wait
 Type "# The owner's well-known dev / dev no longer signs in"
 Enter
 Wait
-Type `omniglass auth login --username dev --password dev || true`
+Type `omniglass auth login --username dev --password dev 2>&1 | sed -n '/^{/,/^}/p' | jq -c '{status, detail}'`
 Enter
 Wait
 Type "# The guest does, and reads the fleet as a viewer would"
 Enter
 Wait
-Type `guest=$(curl -s -o /dev/null -c - -H 'Content-Type: application/json' -d '{"username":"guest","password":"guest"}' $OMNIGLASS_SERVER/api/v1/auth/login | awk '/og-session/ {print $7}')`
+Type `omniglass auth login --username guest --password guest && echo "guest signed in"`
+Enter
+Wait
+Type "# The lab's ready file holds the guest's own session: a guest mints no token"
+Enter
+Wait
+Type `guest=$LAB_TOKEN`
 Enter
 Wait
 Type `OMNIGLASS_TOKEN=$guest omniglass auth me | jq -c '{user: .person.username, roles: [.grants[].role], permissions}'`
@@ -56,13 +62,13 @@ Wait
 Type `alarm=$(OMNIGLASS_TOKEN=$guest omniglass component alarm list main-lecture-hall-1-projection-1 | jq -r '.alarms[0].id')`
 Enter
 Wait
-Type `OMNIGLASS_TOKEN=$guest omniglass component alarm acknowledge main-lecture-hall-1-projection-1 $alarm || true`
+Type `OMNIGLASS_TOKEN=$guest omniglass component alarm acknowledge main-lecture-hall-1-projection-1 $alarm 2>&1 | sed -n '/^{/,/^}/p' | jq -c '{status, detail}'`
 Enter
 Wait
 Type "# And so is changing the shared login's own password"
 Enter
 Wait
-Type `OMNIGLASS_TOKEN=$guest omniglass auth change-password --current-password guest --new-password mine-now-123 || true`
+Type `OMNIGLASS_TOKEN=$guest omniglass auth change-password --current-password guest --new-password mine-now-123 2>&1 | sed -n '/^{/,/^}/p' | jq -c '{status, detail}'`
 Enter
 Wait
 
