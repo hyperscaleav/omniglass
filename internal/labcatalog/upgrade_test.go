@@ -88,6 +88,17 @@ func TestAnUpgradedInstallKeepsNoLabRowBuiltinAndWhatItUsesLocal(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// A command type of the operator's that delays its settlement on outlet
+	// state, accepted because the planted PDU driver reads it as a table.
+	// Nothing is attached through that driver, but the delay still needs it:
+	// without it every later driver edit is refused naming this type.
+	five := 5
+	if _, err := gw.CreateCommandType(ctx, "", storage.CommandTypeSpec{Name: "outlet-hold",
+		ParamsSchema:  []byte(`{"type": "object", "required": ["outlet", "state"], "properties": {"outlet": {"type": "integer"}, "state": {"enum": ["on", "off"]}}}`),
+		InstanceParam: "outlet", ValueParam: "state", TargetPropertyType: "outlet-state", SettleWindowSeconds: 60, SettleAfterSeconds: &five}); err != nil {
+		t.Fatalf("a delayed command type of the operator's: %v", err)
+	}
+
 	// A local row already holding a lab name (an operator's own, from
 	// before the platform shipped it), beside the builtin one a component
 	// of the operator's is of.
@@ -109,7 +120,7 @@ func TestAnUpgradedInstallKeepsNoLabRowBuiltinAndWhatItUsesLocal(t *testing.T) {
 
 	kept := map[string][]string{
 		"product": {"kestrel-vroom", "boreal-edge-55"},
-		"driver":  {"kestrel-api", "boreal-edge-snmp", "newtron-panel-nvp", "polaris-amp-snmp"},
+		"driver":  {"kestrel-api", "boreal-edge-snmp", "newtron-panel-nvp", "polaris-amp-snmp", "ferrite-pdu-snmp"},
 		"vendor":  {"kestrel", "boreal", "polaris"},
 	}
 	ids := map[string]string{}
@@ -168,6 +179,13 @@ func TestAnUpgradedInstallKeepsNoLabRowBuiltinAndWhatItUsesLocal(t *testing.T) {
 	var pins int
 	if err := conn.QueryRow(ctx, `select count(*) from system_slot_product s join product p on p.id = s.product_id where p.name = 'boreal-edge-55'`).Scan(&pins); err != nil || pins == 0 {
 		t.Errorf("mr55's main display pins boreal-edge-55 %d times (%v) after the upgrade, want its pin kept", pins, err)
+	}
+
+	// A driver edit after the upgrade is not refused for the operator's
+	// delayed command type: its table read survived.
+	label := "Panel NVP (edited)"
+	if _, err := gw.UpdateDriver(ctx, "", "newtron-panel-nvp", storage.DriverPatch{Label: &label}); err != nil {
+		t.Errorf("edit a driver after the upgrade: %v", err)
 	}
 
 	// A re-run of the backfill finds nothing to do.

@@ -22,8 +22,9 @@ refs: [3250, 1431, 1432, 658]
   3. **An upgraded install keeps nothing builtin of the lab's, and nothing dangles.** A one-time
      dbmate backfill, with the release's lab names frozen in it, takes each builtin lab row out: a
      product a component is of, a standard's slot accepts, or an operator product is built on; a
-     driver an endpoint is attached through or a staying product names; a vendor a staying product
-     names, moves to `local` in place (`official` false), keeping its uuid. Everything else is
+     driver an endpoint is attached through or a staying product names, or the only table read of
+     an operator's delayed command type's target (#2891, whose driver-edit check would otherwise
+     refuse every later edit); a vendor a staying product names, moves to `local` in place (`official` false), keeping its uuid. Everything else is
      deleted. A kept row whose name a `local` row already holds (one created before the platform
      shipped the name) is not moved: the operator's data is repointed at the local row, which the
      name already resolved to along the search path, and the builtin row is deleted.

@@ -50,7 +50,7 @@ to the whole line, and a severity or attribute that does not is left out, each a
 and a `layout`: `rfc3339`, `rfc3164` with an optional `zone`, `unix`, `unix-ms`, or `go:` a Go
 reference layout); a time more than five minutes ahead lands at arrival. On a plain poll an event or
 a log line lands when its content changes, not every run. `unmatched: log` lands each line no
-listener claims as a log line, whole. The shipped `newtron-panel-nvp` lands an input push as the
+listener claims as a log line, whole. The lab's `newtron-panel-nvp` lands an input push as the
 `video-input` property and an `input-changed` event, the panel's diagnostics lines as log lines
 with their severity, and anything else it pushes as raw log lines:
 
@@ -135,7 +135,7 @@ instances on that room. Rows are named within their owner (two rooms may each ho
 a name shared within one owner lands as `<name>#<index>`, the index its position among that owner's rows,
 with a fault. No complete read is accounted for an identified table, so its rows are not tracked
 missing or ended and it takes no `expiry`: a row a read stops listing holds its last value, live to the
-owner's reads, until the poll stops emitting the key or the identity's binding goes. The shipped `ucc-rooms` driver reads each
+owner's reads, until the poll stops emitting the key or the identity's binding goes. The lab's `ucc-rooms` driver reads each
 room's peripherals this way (`records: peripherals`, `identity` the room, `instance: { jsonpath: id }`).
 
 A row instance is **live** while the latest complete read of its table saw it: a read that no longer
@@ -244,7 +244,7 @@ A driver on `tls` speaks the line protocol over a TLS connection, its handshake 
 `tls-mode` input, a string input the engine reads by name, like `host` and `port`: `verify` (the
 certificate chains to one of the outpost's system roots and names the host), `pin` (the first public
 key offered is trusted, any other refused) or `skip` (nothing is checked). The driver declares its
-default, as the official `newtron-nvp-tls` declares `pin` for gear that signs its own certificate; a
+default, as the lab's `newtron-nvp-tls` declares `pin` for gear that signs its own certificate; a
 driver that declares no `tls-mode` input verifies; and a spec that defaults it to `skip` refuses at
 write, since skipping verification is only ever an operator's choice. An operator edits the mode in
 location on the endpoint like any input, which moves its connection fingerprint, so a session a
@@ -541,7 +541,7 @@ redelivery land once. `webhook.format` says how the body is read (`json`, `xml`,
 `key`, or `text`), `webhook.challenge` names the query parameter a sender's `GET` verifies the URL
 with, and a listener's `match` may read a header the sender sets (`header: { name, equals }` or
 `regex`). What no listener claims lands as a log line, and a claimed post also lands its raw line
-unless the listener says `log: false`. The shipped `ucc-webhook` driver maps the simulated UCC
+unless the listener says `log: false`. The lab's `ucc-webhook` driver maps the simulated UCC
 service's meetings:
 
 ```yaml

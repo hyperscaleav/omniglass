@@ -10,7 +10,8 @@
 --   - a row the operator's data names (a component of the product, a
 --     standard's slot accepting it, an operator product built on it or made by
 --     the vendor or collected by the driver, an endpoint attached through the
---     driver) moves to local in place, keeping its uuid, so nothing that names
+--     driver, an operator's delayed command type whose only table read is the
+--     driver's) moves to local in place, keeping its uuid, so nothing that names
 --     it dangles and a lab's next seed finds it as its own;
 --   - where a local row of the same name already holds the name, the
 --     operator's data is repointed at that row and the builtin one deleted, as
@@ -84,13 +85,35 @@ UPDATE product q SET parent_product_id = m.to_id FROM lab_catalog_repoint m WHER
 UPDATE lab_catalog_row r SET kept = false FROM lab_catalog_repoint m WHERE m.from_id = r.id;
 TRUNCATE lab_catalog_repoint;
 
--- A driver is kept when an endpoint is attached through it or a product that
--- stays names it: a kept product, or one outside this set.
+-- A driver is kept when an endpoint is attached through it, a product that
+-- stays names it (a kept product, or one outside this set), or it reads as a
+-- table the target of an operator's command type that delays its settlement
+-- and no driver outside this set reads that target so: the delay was accepted
+-- on that read (#2891), and a driver edit refuses a state that leaves it none.
+CREATE TEMP TABLE lab_catalog_delay_target (name text NOT NULL) ON COMMIT DROP;
+INSERT INTO lab_catalog_delay_target (name)
+SELECT DISTINCT coalesce(pt.name, mt.name) FROM command_type ct
+  LEFT JOIN property_type pt ON pt.id = ct.target_property_type_id
+  LEFT JOIN metric_type mt ON mt.id = ct.target_metric_type_id
+ WHERE NOT ct.official AND coalesce(pt.name, mt.name) IS NOT NULL
+   AND (ct.settle_after_seconds IS NOT NULL
+        OR jsonb_path_exists(coalesce(ct.value_map, '{}'::jsonb), '$.*.settle_after_seconds'));
+DELETE FROM lab_catalog_delay_target k
+ WHERE EXISTS (SELECT 1 FROM driver o
+                WHERE o.id NOT IN (SELECT id FROM lab_catalog_row WHERE catalog = 'driver')
+                  AND jsonb_path_exists(o.spec,
+                        '$.polls[*] ? ((exists(@.records) || exists(@.request.walk)) && !(exists(@.identity))).emits[*] ? (@.name == $k)',
+                        jsonb_build_object('k', k.name)));
 UPDATE lab_catalog_row r SET kept = true
  WHERE r.catalog = 'driver'
    AND (EXISTS (SELECT 1 FROM endpoint e WHERE e.driver_id = r.id)
         OR EXISTS (SELECT 1 FROM product q WHERE q.driver_id = r.id
-                    AND q.id NOT IN (SELECT id FROM lab_catalog_row WHERE catalog = 'product' AND NOT kept)));
+                    AND q.id NOT IN (SELECT id FROM lab_catalog_row WHERE catalog = 'product' AND NOT kept))
+        OR EXISTS (SELECT 1 FROM driver d JOIN lab_catalog_delay_target k
+                     ON jsonb_path_exists(d.spec,
+                          '$.polls[*] ? ((exists(@.records) || exists(@.request.walk)) && !(exists(@.identity))).emits[*] ? (@.name == $k)',
+                          jsonb_build_object('k', k.name))
+                    WHERE d.id = r.id));
 INSERT INTO lab_catalog_repoint (from_id, to_id)
 SELECT r.id, l.id FROM lab_catalog_row r JOIN driver l ON l.namespace = 'local' AND l.name = r.name
  WHERE r.catalog = 'driver' AND r.kept;
