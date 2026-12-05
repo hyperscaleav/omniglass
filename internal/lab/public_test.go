@@ -61,6 +61,11 @@ func TestPlanPublicRefusesALiveModelAndSingleSignOn(t *testing.T) {
 	if _, err := Plan(o); err == nil || !strings.Contains(err.Error(), "--sso") {
 		t.Fatalf("a public lab with single sign-on: %v, want a refusal naming --sso", err)
 	}
+	o = testOptions()
+	o.Public, o.ServerEnv = true, []string{"OMNIGLASS_SETTING__Assistant__Provider=openai"}
+	if _, err := Plan(o); err == nil {
+		t.Fatal("a public lab with an assistant setting in mixed case: planned, want a refusal")
+	}
 	// Another setting reaches its server as on any lab.
 	o = testOptions()
 	o.Public, o.ServerEnv = true, []string{"OMNIGLASS_SETTING__COLLECTION__REPORT_SECONDS=30"}
@@ -77,12 +82,13 @@ func TestPublicServerEnvDropsTheAssistantSettings(t *testing.T) {
 		"OMNIGLASS_SECRET__BEDROCK=x",
 		"OMNIGLASS_SETTING__ASSISTANT__PROVIDER=bedrock",
 		"OMNIGLASS_SETTING__ASSISTANT__KEY_SECRET=bedrock",
+		"OMNIGLASS_SETTING__assistant__model=x",
 		"OMNIGLASS_SETTING__COLLECTION__REPORT_SECONDS=30",
 	})
 	if !slices.Equal(kept, []string{"OMNIGLASS_SECRET__BEDROCK=x", "OMNIGLASS_SETTING__COLLECTION__REPORT_SECONDS=30"}) {
 		t.Errorf("kept %v", kept)
 	}
-	if !slices.Equal(dropped, []string{"OMNIGLASS_SETTING__ASSISTANT__PROVIDER", "OMNIGLASS_SETTING__ASSISTANT__KEY_SECRET"}) {
+	if !slices.Equal(dropped, []string{"OMNIGLASS_SETTING__ASSISTANT__PROVIDER", "OMNIGLASS_SETTING__ASSISTANT__KEY_SECRET", "OMNIGLASS_SETTING__assistant__model"}) {
 		t.Errorf("dropped %v", dropped)
 	}
 }

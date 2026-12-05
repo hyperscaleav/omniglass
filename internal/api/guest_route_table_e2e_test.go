@@ -29,6 +29,19 @@ var publicOps = map[string]bool{
 	"POST /webhooks/{token}": true,
 }
 
+// readPosts are the POSTs a guest may make: each one a read whose query
+// rides in a body, and each one reviewed as writing nothing. The route table
+// must hold exactly these, so a new POST gated by a read permission fails the
+// test until someone checks it writes nothing and adds it here.
+var readPosts = map[string]bool{
+	"POST /views:run":                                     true,
+	"POST /calc-rules:preview":                            true,
+	"POST /event-rules:preview":                           true,
+	"POST /expressions:validate":                          true,
+	"POST /drivers:validate":                              true,
+	"POST /notification-types/{namespace}/{name}:preview": true,
+}
+
 // guestReads is the test's own statement of which requests read: a GET or a
 // HEAD, or a POST gated by a <resource>:read permission whose query rides in
 // the body, outside the caller's own /auth/me state. Everything else writes.
@@ -170,6 +183,20 @@ func TestGuestReadsWhatAViewerReadsAndWritesNothing(t *testing.T) {
 		}
 		if got != want {
 			t.Errorf("%s as guest = %d, as viewer = %d: a guest reads exactly what a viewer reads", key, got, want)
+		}
+	}
+	seen := map[string]bool{}
+	for _, op := range ops {
+		if op.method == http.MethodPost && guestReads(op) {
+			seen[op.method+" "+op.path] = true
+			if !readPosts[op.method+" "+op.path] {
+				t.Errorf("%s is a POST a guest may make (gated by %s): check it writes nothing, then add it to readPosts", op.method+" "+op.path, op.perm)
+			}
+		}
+	}
+	for k := range readPosts {
+		if !seen[k] {
+			t.Errorf("%s is in readPosts but not a POST a guest may make", k)
 		}
 	}
 	if reads < 100 || writes < 100 {

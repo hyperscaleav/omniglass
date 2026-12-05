@@ -1150,6 +1150,12 @@ func RestartCommand(o Options) string {
 // omnibot at a live model.
 const assistantEnvPrefix = settings.EnvPrefix + "ASSISTANT__"
 
+// isAssistantEnv reports whether a variable is an assistant setting, in any
+// case: the settings layer reads the namespace and key case-insensitively.
+func isAssistantEnv(name string) bool {
+	return strings.HasPrefix(strings.ToUpper(name), assistantEnvPrefix)
+}
+
 // checkPublic refuses what a public lab (#3226) must not run: omnibot on a
 // live model (a model's key, or an assistant setting that names one), and
 // single sign-on through the script's identity provider, whose demo person
@@ -1162,7 +1168,7 @@ func checkPublic(o Options) error {
 		return fmt.Errorf("--public plays omnibot's recording, never a live model: drop --omnibot-key-env")
 	}
 	for _, e := range o.ServerEnv {
-		if name, _, _ := strings.Cut(e, "="); strings.HasPrefix(name, assistantEnvPrefix) {
+		if name, _, _ := strings.Cut(e, "="); isAssistantEnv(name) {
 			return fmt.Errorf("--public plays omnibot's recording, never a live model: %s would point it at one", name)
 		}
 	}
@@ -1180,7 +1186,7 @@ func checkPublic(o Options) error {
 func PublicServerEnv(env []string) (kept, dropped []string) {
 	for _, e := range env {
 		name, _, _ := strings.Cut(e, "=")
-		if strings.HasPrefix(name, assistantEnvPrefix) {
+		if isAssistantEnv(name) {
 			dropped = append(dropped, name)
 			continue
 		}

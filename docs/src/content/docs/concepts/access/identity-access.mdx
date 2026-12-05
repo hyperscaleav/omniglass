@@ -509,7 +509,11 @@ sessions and identity links belong to a login every visitor shares. A request re
 `GET` or `HEAD`, or a `POST` gated by a `<resource>:read` permission whose query rides in the body
 (`/views:run`, a preview, a validate) outside the caller's own `/auth/me` state; every other request
 is a 403. One grant of any other role makes the user an ordinary one again, whose permissions
-alone decide. A test drives the whole route table from the generated spec as a guest and as a
+alone decide. Three per-user rules change for a login every visitor shares, so one visitor cannot
+spoil it for the rest: a guest-only user is never locked out by wrong passwords (its password is
+published, so a lock would only let a stranger keep everyone out), its open live views are capped
+per session rather than per user, and its session list shows only the session asking, never the
+addresses and browsers of the other visitors. A test drives the whole route table from the generated spec as a guest and as a
 viewer: every read answers both alike, and every write refuses the guest.
 
 A user's lifecycle is reversible until the end: `:disable` and `:enable`; the soft `DELETE` and

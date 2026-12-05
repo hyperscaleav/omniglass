@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/auth"
+	"github.com/hyperscaleav/omniglass/internal/rbac"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -544,6 +545,17 @@ func (p *PG) AuthenticatePassword(ctx context.Context, username, password string
 		return nil, ErrBadCredentials
 	}
 	now := time.Now()
+	// A guest-only person (#3226) is never locked out: its password is
+	// published on a public lab's sign-in page, so a lock guards nothing and
+	// would hand any stranger, five wrong guesses at a time, the power to keep
+	// every visitor out. Read after the verify, so its cost does not tell a
+	// guest from anyone else.
+	if p.guestOnly(ctx, pr.ID) {
+		if !ok {
+			return &User{ID: pr.ID, Kind: pr.Kind}, ErrBadCredentials
+		}
+		lockedUntil, failedCount = nil, 0
+	}
 	if isLocked(lockedUntil, now) {
 		// Inside the lockout window: refuse whatever the password is (a correct one
 		// is still refused until the window passes), decided after the verify so it is
@@ -578,6 +590,21 @@ func (p *PG) AuthenticatePassword(ctx context.Context, username, password string
 		return nil, err
 	}
 	return &pr, nil
+}
+
+// guestOnly reports whether a user's every grant, direct and through its
+// groups, is the guest role (rbac.GuestOnly). A read error answers false, so
+// the brute-force policy holds.
+func (p *PG) guestOnly(ctx context.Context, userID string) bool {
+	u := User{ID: userID, Kind: "person"}
+	if err := p.loadUser(ctx, &u); err != nil {
+		return false
+	}
+	roles := make([]string, 0, len(u.Grants))
+	for _, g := range u.Grants {
+		roles = append(roles, g.Role)
+	}
+	return rbac.GuestOnly(roles)
 }
 
 // SetPassword installs or replaces the password credential for a human, returning

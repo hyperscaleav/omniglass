@@ -1084,6 +1084,18 @@ func (a *authenticator) listMeSessionsHandler(ctx context.Context, _ *struct{}) 
 	if err != nil {
 		return nil, huma.Error500InternalServerError("list sessions")
 	}
+	// Every visitor to a public lab is the one guest user (#3226): its list
+	// would show each visitor every other one's address and browser, so a
+	// guest-only user sees its own session alone.
+	if rbac.GuestOnly(grantRoles(pr)) {
+		own := creds[:0]
+		for _, c := range creds {
+			if c.Current {
+				own = append(own, c)
+			}
+		}
+		creds = own
+	}
 	out := &listMeSessionsOutput{}
 	out.Body.Sessions = toSessionBodies(creds)
 	return out, nil
