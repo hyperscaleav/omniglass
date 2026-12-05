@@ -35,7 +35,7 @@ screenshots:
     path: /web/systems/hq-divisible-conference-1
     steps:
       - action: click
-        selector: "button:has([data-label]:text-is('Power Device'))"
+        selector: "button:has([data-label]:text-is('Power Conditioner'))"
       - action: click
         selector: "aside[data-blade] button[aria-label=Expand]"
       - action: wait

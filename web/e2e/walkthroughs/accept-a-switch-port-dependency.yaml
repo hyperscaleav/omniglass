@@ -14,13 +14,13 @@ ready:
 steps:
   - goto: /systems/hq-divisible-conference-1
     caption: The headquarters conference room's system. Its network switch knows what is plugged into each of its ports.
-  - click: 'button:has([data-label]:text-is("Network Device"))'
+  - click: 'button:has([data-label]:text-is("Network Switch"))'
     caption: Open the network switch.
   - click: 'aside[data-blade] button[aria-label=Expand]'
     caption: Expand it to the component's view.
   - wait: { selector: '[data-testid=dep-proposals]:has-text("ge2")' }
     caption: Dependencies lists what discovery proposes, each with its evidence. Nothing is recorded yet.
-  - click: { role: button, name: 'Accept PTZ Camera on Network Device port ge2' }
+  - click: { role: button, name: 'Accept PTZ Camera on Network Switch port ge2' }
     caption: The LLDP neighbor on ge2 names itself the camera. Accept it.
   - wait: { selector: '[data-testid=dep-downstream]:has-text("port ge2")' }
     caption: The dependency is recorded, and the camera joins the switch's downstream on ge2. A port the switch reports down now explains the camera.

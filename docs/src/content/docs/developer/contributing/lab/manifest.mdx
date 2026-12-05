@@ -289,7 +289,9 @@ its label (#2757). Every location takes the label the site calls it by, generate
 while its name stays the address: a building its manifest name in words ("Tower", "Annex", "Main"),
 a floor its number ("Floor 12"), and a room the label of the system it holds ("Curie"; the first the
 plan puts there when a room holds two), so the room `hq-tower-12-01` reads "Auditorium", and the
-console shows the system's label alone where the room's would repeat it. A site names its rooms after one theme, a word list the
+console shows the system's label alone where the room's would repeat it. A component reads by the slot it fills (#3192): the lectern PC is "Lectern PC" and the capture
+appliance "Lecture Capture", not their types' "Computer" and "Recorder", a slot holding several numbering its
+members ("Camera 1", "Camera 2"); a component filling no slot, a member or a service, keeps its type's label. A site names its rooms after one theme, a word list the
 scenario package holds in one place (`scientists`, `peaks`, `rivers`, `parks`, `lakes`, `bridges`), the
 archetype's `room_names` giving the theme (a repeated archetype's sites take its themes in turn: the
 headquarters after scientists, the regional offices after peaks, rivers and parks), each word taken
