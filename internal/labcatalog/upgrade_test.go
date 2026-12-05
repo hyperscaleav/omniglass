@@ -2,7 +2,6 @@ package labcatalog_test
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +12,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 	"github.com/hyperscaleav/omniglass/internal/template"
 )
 
@@ -36,51 +36,6 @@ func labCatalogLocalUpSQL(t *testing.T) string {
 	return strings.TrimPrefix(up, "-- migrate:up")
 }
 
-// plantAsBuiltin writes the lab's catalog the way the boot seed did before
-// this release: builtin, official rows through the seed's unaudited upserts,
-// each contract line resolved in builtin.
-func plantAsBuiltin(t *testing.T, gw storage.Gateway) {
-	t.Helper()
-	ctx := context.Background()
-	for _, v := range labcatalog.Vendors() {
-		if err := gw.UpsertVendor(ctx, storage.Vendor{Name: v.Name, Official: true, Label: v.Label, Kind: v.Kind, Website: v.Website}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, d := range labcatalog.Drivers() {
-		spec, err := json.Marshal(d.Spec)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := gw.UpsertDriver(ctx, storage.Driver{Name: d.Name, Official: true, Label: d.Label, Version: d.Version, Spec: spec}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, p := range labcatalog.Products() {
-		ref := func(s string) *string {
-			if s == "" {
-				return nil
-			}
-			return &s
-		}
-		if err := gw.UpsertProduct(ctx, storage.Product{Name: p.Name, Official: true, Label: p.Label,
-			VendorID: ref(p.Vendor), DriverID: ref(p.Driver), Kind: p.Kind, ComponentType: p.ComponentType}); err != nil {
-			t.Fatal(err)
-		}
-		for _, line := range p.Properties {
-			var def json.RawMessage
-			if line.Default != "" {
-				def = json.RawMessage(line.Default)
-			}
-			if err := gw.UpsertProductProperty(ctx, p.Name, storage.ProductPropertySpec{
-				PropertyTypeName: line.Name, DefaultValue: def, Required: line.Required, ResolveIn: storage.NamespaceBuiltin,
-			}); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-}
-
 // idOf is the uuid of the row of that name in that namespace, "" for none.
 func idOf(t *testing.T, conn *pgx.Conn, catalog, namespace, name string) string {
 	t.Helper()
@@ -100,7 +55,7 @@ func TestAnUpgradedInstallKeepsNoLabRowBuiltinAndWhatItUsesLocal(t *testing.T) {
 	gw, conn := bootSeeded(t)
 	ctx := context.Background()
 	all := scope.Set{All: true}
-	plantAsBuiltin(t, gw)
+	storagetest.PlantLabCatalogAsBuiltin(t, gw)
 
 	// The operator's data on the planted rows: a video bar in service, the
 	// sized meeting room standard pinning its 55-inch display, a panel

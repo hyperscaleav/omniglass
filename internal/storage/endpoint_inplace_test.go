@@ -38,6 +38,7 @@ func TestADriverEndpointEditsItsConnectionInputsInPlace(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatal(err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	all := scope.Set{All: true}
 	comp, drv := "panel-e", "newtron-nvp-telnet"
 	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: comp}, all, all, all, all, all); err != nil {
@@ -164,6 +165,7 @@ func TestAnInPlaceEditSurvivesADriverDroppingAnInput(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatal(err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	all := scope.Set{All: true}
 	spec := func(extra string) []byte {
 		return []byte(`{"version":1,"transport":"tcp","inputs":[{"name":"host","kind":"string","required":true},{"name":"port","kind":"number","default":"4998"}` + extra + `],

@@ -59,6 +59,7 @@ func rederiveFixture(t *testing.T) (context.Context, *storage.PG, *pgx.Conn, *st
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatal(err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	all := scope.Set{All: true}
 	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "panel-r"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
@@ -83,7 +84,9 @@ func rederiveFixture(t *testing.T) (context.Context, *storage.PG, *pgx.Conn, *st
 }
 
 // A re-seed with nothing changed touches no task and no endpoint: the derived
-// ids are content hashes, so the same spec re-derives the same rows.
+// ids are content hashes, so the same spec re-derives the same rows. The
+// driver is the lab's (ADR-3250), so the re-seed is the boot seed and then
+// the lab's.
 func TestReseedWithNoChangeTouchesNothing(t *testing.T) {
 	t.Parallel()
 	ctx, gw, conn, ep := rederiveFixture(t)
@@ -108,6 +111,7 @@ func TestReseedWithNoChangeTouchesNothing(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatal(err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	if got := xmins(); got != xminBefore {
 		t.Fatalf("an unchanged re-seed wrote the driver or its tasks (xmin %s -> %s)", xminBefore, got)
 	}
@@ -129,13 +133,15 @@ func TestReseedWithNoChangeTouchesNothing(t *testing.T) {
 	}
 }
 
-// A reply and error shape added to an official spec reaches an endpoint that
+// A reply and error shape added to a seeded spec reaches an endpoint that
 // was attached before it: the seed re-derives, the superseded tasks retire.
+// The driver is the lab's (ADR-3250): the rollback is the seed's upsert of the
+// lab's own row, and the next lab seed brings the current spec back.
 func TestSeededSpecChangeReachesAttachedEndpoints(t *testing.T) {
 	t.Parallel()
 	ctx, gw, conn, ep := rederiveFixture(t)
-	// Roll the official spec back to one without reply shapes, as an older
-	// binary's seed carried it.
+	// Roll the spec back to one without reply shapes, as an older binary's
+	// seed carried it.
 	d, err := gw.GetDriver(ctx, "newtron-panel-nvp")
 	if err != nil {
 		t.Fatal(err)
@@ -144,7 +150,7 @@ func TestSeededSpecChangeReachesAttachedEndpoints(t *testing.T) {
 	if old == compactJSON(t, d.Spec) {
 		t.Fatalf("the seeded spec carries no reply shape to roll back: %s", d.Spec)
 	}
-	if err := gw.UpsertDriver(ctx, storage.Driver{Name: d.Name, Label: d.Label, Version: d.Version, Official: true, Spec: []byte(old)}); err != nil {
+	if err := gw.UpsertDriver(ctx, storage.Driver{Name: d.Name, Label: d.Label, Version: d.Version, Spec: []byte(old)}); err != nil {
 		t.Fatal(err)
 	}
 	for _, task := range endpointTasks(t, ctx, conn, ep.ID) {
@@ -156,6 +162,7 @@ func TestSeededSpecChangeReachesAttachedEndpoints(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatal(err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	wl, err := gw.OutpostWorklist(ctx, "edge-r")
 	if err != nil {
 		t.Fatal(err)
@@ -206,6 +213,7 @@ func TestDriverUpdateRederivesAttachedEndpoints(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatal(err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	all := scope.Set{All: true}
 	wrong := strings.Replace(lineProtoSpec, `"^INPUT (\\S+)$"`, `"^INPUT (\\d+)$"`, 1)
 	if wrong == lineProtoSpec {
@@ -328,6 +336,7 @@ func raceFixture(t *testing.T) (context.Context, *storage.PG, string) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatal(err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	all := scope.Set{All: true}
 	wrong := strings.Replace(lineProtoSpec, `"^INPUT (\\S+)$"`, `"^INPUT (\\d+)$"`, 1)
 	if _, err := gw.CreateDriver(ctx, "", storage.Driver{Name: "panel-race", Label: "Panel", Version: "1.0.0", Spec: []byte(wrong)}); err != nil {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/template"
 )
@@ -18,9 +17,7 @@ import (
 // as a lab does (ADR-3250).
 func CreateShippedStandards(t testing.TB, gw storage.Gateway) {
 	t.Helper()
-	if err := labcatalog.Seed(context.Background(), gw, ""); err != nil {
-		t.Fatalf("seed the lab catalog: %v", err)
-	}
+	SeedLabCatalog(t, gw)
 	if _, err := template.CreateAllStandards(context.Background(), gw, template.Shipped(), ""); err != nil {
 		t.Fatalf("create the shipped standards: %v", err)
 	}

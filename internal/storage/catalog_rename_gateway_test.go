@@ -134,7 +134,7 @@ func TestCatalogRenameThroughTheGateway(t *testing.T) {
 	// seeded standards are example content the operator owns, official=false, so
 	// they rename like any custom row), a taken name is a conflict, an illegal or
 	// uuid-shaped name is refused, an unknown ref is not found on every table.
-	officials := map[string]string{"vendor": "kestrel", "driver": "snmp-generic", "product": "generic-device", "location_type": "room"}
+	officials := map[string]string{"vendor": "omniglass", "driver": "snmp-generic", "product": "generic-device", "location_type": "room"}
 	for table, official := range officials {
 		if _, err := gw.RenameCatalog(ctx, "", table, official, "renamed-official"); !errors.Is(err, storage.ErrTypeOfficial) {
 			t.Errorf("rename official %s %q: want ErrTypeOfficial, got %v", table, official, err)
@@ -145,7 +145,7 @@ func TestCatalogRenameThroughTheGateway(t *testing.T) {
 			t.Errorf("rename unknown %s: want ErrTypeNotFound, got %v", table, err)
 		}
 	}
-	if _, err := gw.RenameCatalog(ctx, "", "vendor", "acme-av", "kestrel"); !errors.Is(err, storage.ErrTypeExists) {
+	if _, err := gw.RenameCatalog(ctx, "", "vendor", "acme-av", "omniglass"); !errors.Is(err, storage.ErrTypeExists) {
 		t.Errorf("rename vendor onto a taken name: want ErrTypeExists, got %v", err)
 	}
 	if _, err := gw.RenameCatalog(ctx, "", "product", "acme-soundbar", "Acme_Bar"); !errors.Is(err, storage.ErrInvalidEntityName) {

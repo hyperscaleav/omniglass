@@ -32,6 +32,7 @@ func TestProductPatchClearsANullableField(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	if _, err := gw.CreateProduct(ctx, "", storage.Product{
 		Name: "acme-base", Label: "Acme Base", Kind: "device", ComponentType: "video-bar"}); err != nil {
 		t.Fatalf("parent: %v", err)
