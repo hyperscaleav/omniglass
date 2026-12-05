@@ -43,7 +43,7 @@
     "gray-matter": "^4.0.3",
     "js-yaml": "^5.5.0",
     "jsdom": "^31.0.1",
-    "orval": "^8.49.0",
+    "orval": "^8.51.0",
     "pixelmatch": "^8.0.0",
     "pngjs": "^7.0.0",
     "tailwindcss": "^4.1.0",
