@@ -681,12 +681,15 @@ not mutually exclusive.
   notes={{
     severity: 'A severity level by name (FK, ON UPDATE CASCADE); the rollup and the console sort on its rank',
     raised_by_rule_id: 'The event rule that raised it; NULL for a hand-raised alarm or once the rule is deleted',
-    dedup_key: 'The alarm\'s identity (ADR-0075): one open alarm per (component, dedup_key), enforced by the partial unique index while open',
+    dedup_key: 'The alarm\'s identity (ADR-0075): one open alarm per (component, dedup_key), or per (system, dedup_key) for a system\'s own, each enforced by a partial unique index while open',
     root_alarm_id: 'The root alarm an upstream\'s outage makes this one a consequence of (ADR-2895); NULL for a root',
     promoted_at: 'When a consequence whose root cleared, still failing past its rule\'s fire sustain, became a root of its own (#3101)',
     raised_at: 'When the alarm was raised',
     cleared_at: 'NULL while open; the one-open index keys on it',
-    component_id: 'The component the alarm is about',
+    owner_kind: 'component or system: which of component_id and system_id the alarm is about (ADR-3200)',
+    component_id: 'The component the alarm is about; NULL on a system\'s own alarm',
+    system_id: 'The system a standard rule raised the alarm on, about its slots together (ADR-3200); NULL on a component\'s alarm',
+    standard_rule_id: 'The standard rule that raised a system\'s alarm; NULL otherwise',
     acknowledged_at: 'When a person first recorded seeing it; NULL while nobody has. Orthogonal to cleared_at',
     acknowledged_by: 'Who recorded it; ON DELETE SET NULL, so purging a user keeps the time, and audit_log keeps the name',
     source: 'Empty for every alarm the platform raises; devseed for an alarm a throwaway lab seeded in the past (ADR-2726)',
@@ -698,7 +701,8 @@ A snooze is a row of its own, one per snoozed alarm identity:
 <SchemaTable
   table="alarm_snooze"
   notes={{
-    component_id: 'With dedup_key, the alarm identity (ADR-0075) the snooze is on; it goes with its component',
+    component_id: 'With dedup_key, the alarm identity (ADR-0075) the snooze is on; it goes with its component. NULL on a system alarm\'s snooze',
+    system_id: 'With dedup_key, the identity of a system\'s own alarm the snooze is on; it goes with its system. NULL on a component alarm\'s snooze',
     dedup_key: 'The alarm snoozed; every row of it, past and future, reads the snooze while it holds',
     snoozed_until: 'When it ends; the index on it is what the end-of-snooze sweep reads. Snoozing again replaces it',
     snoozed_by: 'Who set it; ON DELETE SET NULL, its name resolved when read, and audit_log keeps the name',
@@ -778,7 +782,8 @@ with the targets it sends to and its opt-outs, and the `notification` delivery r
   table="notification"
   notes={{
     alarm_id: 'The alarm it is about; written in that alarm transition\'s own transaction',
-    component_id: 'The alarm\'s component, denormalized for the scope filter every read injects',
+    component_id: 'The alarm\'s component, denormalized for the scope filter every read injects; NULL for a system\'s alarm',
+    system_id: 'The alarm\'s system, for a system\'s own alarm, denormalized for the system-scope filter; NULL for a component\'s',
     rule_name: 'The action rule that queued it, kept by name after the rule is deleted (as type_name and target_name are)',
     facts: 'The alarm facts the rules rendered over, sent as the envelope\'s facts',
     status: 'queued, sent, failed or suppressed; the partial index on due queued rows is what the tick drains',

@@ -40,6 +40,10 @@ func (p *PG) ExportClearSystemAlarm(ctx context.Context, systemID, alarmID, reas
 // rule marks, as a crash between a commit and the mark would.
 func (p *PG) ExportDropStandardMarks(drop bool) { p.dropStandardMarks.Store(drop) }
 
+// ExportSetEvaluationHook fails a system's standard-rule evaluation while h
+// returns an error.
+func (p *PG) ExportSetEvaluationHook(h func(systemID string) error) { p.evaluationHook = h }
+
 // ExportEvaluateSystem evaluates one system's standard rules now.
 func (p *PG) ExportEvaluateSystem(ctx context.Context, systemID string) error {
 	return p.evaluateSystemRules(ctx, systemID, time.Now())

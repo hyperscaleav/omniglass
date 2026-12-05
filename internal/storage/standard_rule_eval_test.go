@@ -2,6 +2,8 @@ package storage_test
 
 import (
 	"context"
+	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -457,4 +459,52 @@ func TestALeafStaysUnderAnOpenRootWhenTheChainsRootClears(t *testing.T) {
 	if o["c-leaf"].RootAlarmID != o["b-mid"].ID {
 		t.Fatalf("the leaf is under %q (root cleared at %v), want the middle %s", o["c-leaf"].RootAlarmID, o["c-leaf"].RootClearedAt, o["b-mid"].ID)
 	}
+}
+
+// A system whose evaluation fails is evaluated again on the next tick (#3248
+// review): its mark, a sample's in memory or a rule write's in
+// standard_rule_due, is spent only by an evaluation that commits.
+func TestAFailedEvaluationIsEvaluatedAgainOnTheNextTick(t *testing.T) {
+	t.Parallel()
+	failOnce := func(f *sysAlarmFixture) {
+		var failed atomic.Bool
+		f.gw.ExportSetEvaluationHook(func(string) error {
+			if failed.CompareAndSwap(false, true) {
+				return errors.New("injected evaluation failure")
+			}
+			return nil
+		})
+	}
+	t.Run("a sample's mark", func(t *testing.T) {
+		t.Parallel()
+		f := newRuleFixture(t)
+		f.rule(t, "dark", `slot.projection["signal-state"] == "absent"`, `slot.projection["signal-state"] == "present"`)
+		f.sweep(t)
+		failOnce(f)
+		f.report(t, f.projectorN, "signal-state", "absent")
+		f.sweep(t)
+		if n := len(f.open(t)); n != 0 {
+			t.Fatalf("open = %d after the failed evaluation, want none", n)
+		}
+		f.sweep(t)
+		if n := len(f.open(t)); n != 1 {
+			t.Fatalf("open = %d on the next tick, want the alarm the failed evaluation owed", n)
+		}
+	})
+	t.Run("a rule write's mark", func(t *testing.T) {
+		t.Parallel()
+		f := newRuleFixture(t)
+		f.report(t, f.projectorN, "signal-state", "absent")
+		f.sweep(t)
+		failOnce(f)
+		f.rule(t, "dark", `slot.projection["signal-state"] == "absent"`, `slot.projection["signal-state"] == "present"`)
+		f.sweep(t)
+		if n := len(f.open(t)); n != 0 {
+			t.Fatalf("open = %d after the failed evaluation, want none", n)
+		}
+		f.sweep(t)
+		if n := len(f.open(t)); n != 1 {
+			t.Fatalf("open = %d on the next tick, want the alarm the failed evaluation owed", n)
+		}
+	})
 }

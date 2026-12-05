@@ -275,9 +275,11 @@ func (p *PG) SweepStandardRules(ctx context.Context, now time.Time) error {
 	if err := p.reconcileStandardMarks(ctx); err != nil {
 		return err
 	}
+	// The durable marks are read here and spent by the evaluation that
+	// commits (evaluateSystemRules deletes its own), so a failed evaluation,
+	// or a system another process owns, keeps its mark for a later tick.
 	rows, err := p.pool.Query(ctx, `
-		with taken as (delete from standard_rule_due returning system_id)
-		select system_id::text from taken
+		select system_id::text from standard_rule_due
 		union
 		select distinct st.system_id::text from standard_rule_state st join standard_rule r on r.id = st.rule_id
 		where r.enabled and st.since + make_interval(secs => case when st.pending = 'fire' then r.fire_sustain_seconds else r.clear_sustain_seconds end) <= $1`, now)
@@ -302,7 +304,10 @@ func (p *PG) SweepStandardRules(ctx context.Context, now time.Time) error {
 			continue
 		}
 		if err := p.evaluateSystemRules(ctx, id, now); err != nil {
-			slog.Warn("standard rule evaluation failed; evaluated again when next marked", "facility", "rules", "system", id, "error", err.Error())
+			// Its durable mark, if any, was not spent; an in-memory one
+			// was drained above, so it is marked again for the next tick.
+			p.standardDue.add(id)
+			slog.Warn("standard rule evaluation failed; evaluated again on the next tick", "facility", "rules", "system", id, "error", err.Error())
 		}
 	}
 	return nil
@@ -393,6 +398,16 @@ func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.
 	}
 	if err := lockSystemStandardsShared(ctx, tx, systemID); err != nil {
 		return err
+	}
+	if p.evaluationHook != nil {
+		if err := p.evaluationHook(systemID); err != nil {
+			return err
+		}
+	}
+	// This evaluation spends the system's durable mark; it commits with it,
+	// so a failure leaves the mark for the next tick.
+	if _, err := tx.Exec(ctx, `delete from standard_rule_due where system_id = $1::uuid`, systemID); err != nil {
+		return fmt.Errorf("storage: spend the standard rule mark of %s: %w", systemID, err)
 	}
 	standardRuleEvaluations.Add(1)
 	sys := ownerRef{ID: systemID}

@@ -1491,6 +1491,9 @@ type PG struct {
 	standardWatermark atomic.Int64
 	// dropStandardMarks is a test's injected loss of in-memory marks.
 	dropStandardMarks atomic.Bool
+	// evaluationHook is a test seam on a system's standard-rule evaluation
+	// (system_alarms_export_test.go): an error fails that evaluation.
+	evaluationHook func(systemID string) error
 }
 
 // Option configures a PG at construction. The secret provider is optional so
