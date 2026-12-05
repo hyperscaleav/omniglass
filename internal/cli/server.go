@@ -420,6 +420,9 @@ func resolveIngestPartitions(ctx context.Context, gw ingestPartitionSeeder, c co
 	if err != nil {
 		return 0, fmt.Errorf("server: resolve ingest partitions: %w", err)
 	}
+	if _, err := bus.ParseIngestPartitions(strconv.Itoa(s.Ingest.Partitions)); err != nil {
+		return 0, fmt.Errorf("setting ingest.partitions (stored value %d): %w", s.Ingest.Partitions, err)
+	}
 	return s.Ingest.Partitions, nil
 }
 
