@@ -27,6 +27,6 @@
     "yaml": "^2.9.1"
   },
   "devDependencies": {
-    "astro-d2": "^0.14.1"
+    "astro-d2": "^0.15.0"
   }
 }
