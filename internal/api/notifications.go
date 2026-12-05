@@ -54,7 +54,9 @@ func toNotificationBody(n *storage.Notification) notificationBody {
 }
 
 func notificationRootOf(n *storage.Notification) *alarmRootBody {
-	if n.RootAlarmID == "" || n.RootComponentID == "" {
+	// A system's alarm's root is its own system's (#3209), with no component
+	// to name; a component's root always names one.
+	if n.RootAlarmID == "" || (n.RootComponentID == "" && n.SystemID == "") {
 		return nil
 	}
 	return &alarmRootBody{ID: n.RootAlarmID, Component: n.RootComponentName, ComponentID: n.RootComponentID, Message: n.RootMessage}

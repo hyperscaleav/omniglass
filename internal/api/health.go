@@ -205,20 +205,21 @@ func toHealthOutput(rep *storage.HealthReport) *fleetHealthOutput {
 		out.Body.Systems = append(out.Body.Systems, healthSystemBody{ID: s.ID, Name: s.Name, Path: s.Path, Label: s.Label, Location: s.Location, Health: s.Verdict})
 	}
 	out.Body.Cause = rep.Cause
-	out.Body.RootAlarm = healthRootOf(rep.RootAlarmID, rep.RootComponentID, rep.RootComponentName)
+	out.Body.RootAlarm = healthRootOf(rep.OwnerKind, rep.RootAlarmID, rep.RootComponentID, rep.RootComponentName)
 	for i := range rep.Alarms {
 		out.Body.Alarms = append(out.Body.Alarms, toAlarmBody(&rep.Alarms[i]))
 	}
 	out.Body.Transitions = make([]healthTransitionBody, 0, len(rep.Transitions))
 	for _, t := range rep.Transitions {
 		out.Body.Transitions = append(out.Body.Transitions, healthTransitionBody{TS: t.TS, Health: t.Value, Cause: t.Cause,
-			RootAlarm: healthRootOf(t.RootAlarmID, t.RootComponentID, t.RootComponentName)})
+			RootAlarm: healthRootOf(rep.OwnerKind, t.RootAlarmID, t.RootComponentID, t.RootComponentName)})
 	}
 	return out
 }
 
-func healthRootOf(id, componentID, component string) *alarmRootBody {
-	if id == "" || componentID == "" {
+func healthRootOf(ownerKind, id, componentID, component string) *alarmRootBody {
+	// A system's root may be its own alarm (#3209), with no component to name.
+	if id == "" || (componentID == "" && ownerKind != "system") {
 		return nil
 	}
 	return &alarmRootBody{ID: id, Component: component, ComponentID: componentID}
