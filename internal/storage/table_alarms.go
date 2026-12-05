@@ -272,13 +272,15 @@ func (p *PG) releaseSeries(ctx context.Context, actorID string, h ruleHeld, caus
 	if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(r.ID, h.component, h.instance)); err != nil {
 		return false, err
 	}
-	o, err := newRuleMatcher(p, nil).ownerFacts(ctx, tx, h.component)
+	m := newRuleMatcher(p, nil)
+	o, err := m.ownerFacts(ctx, tx, h.component)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
+	r, _ = m.bound(r, o, h.instance)
 	released, err := p.judgeSeriesTx(ctx, tx, actorID, r, o, h.instance, true, cause)
 	if err != nil {
 		return false, err
@@ -412,15 +414,11 @@ func (p *PG) releaseDeletedObserver(ctx context.Context, tx pgx.Tx, actorID, com
 	if err != nil {
 		return err
 	}
-	for i, r := range rs {
-		picked, err := m.selects(ctx, tx, r, o)
-		if err != nil {
-			return err
-		}
-		if !picked {
-			continue
-		}
+	for i, rule := range rs {
 		for _, in := range insts[i] {
+			// The rule as its bindings make it on the instance; one no
+			// binding reaches any more still lets go of what it held there.
+			r, _ := m.bound(rule, o, in)
 			if _, err := p.judgeSeriesTx(ctx, tx, actorID, r, o, in, true, endpointGoneCause(endpoint)); err != nil {
 				return err
 			}

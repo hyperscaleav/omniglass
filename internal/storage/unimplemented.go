@@ -1219,6 +1219,31 @@ func (UnimplementedGateway) RenameEventRule(context.Context, string, string, str
 func (UnimplementedGateway) DeleteEventRule(context.Context, string, string, scope.Set) error {
 	return nil
 }
+func (UnimplementedGateway) ListEventRuleBindings(context.Context, string, scope.Set) ([]EventRuleBinding, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) GetEventRuleBinding(context.Context, string, string, scope.Set) (*EventRuleBinding, error) {
+	return nil, ErrEventRuleBindingNotFound
+}
+func (UnimplementedGateway) CreateEventRuleBinding(context.Context, string, string, EventRuleBindingSpec, scope.Set, scope.Set) (*EventRuleBinding, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) UpdateEventRuleBinding(context.Context, string, string, string, EventRuleBindingPatch, scope.Set, scope.Set) (*EventRuleBinding, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) DeleteEventRuleBinding(context.Context, string, string, string, scope.Set, scope.Set) error {
+	return nil
+}
+func (UnimplementedGateway) EffectiveEventRulesForProduct(context.Context, string) ([]EffectiveEventRule, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) EffectiveEventRulesForComponent(context.Context, string, scope.Set) ([]EffectiveEventRule, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) BindOfficialEventRules(context.Context, string) error { return nil }
+func (UnimplementedGateway) UnboundOfficialEventRules(context.Context) ([]string, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) ListCalcRules(context.Context) ([]CalcRule, error) { return nil, nil }
 func (UnimplementedGateway) GetCalcRule(context.Context, string) (*CalcRule, error) {
 	return nil, ErrCalcRuleNotFound

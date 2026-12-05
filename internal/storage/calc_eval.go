@@ -202,7 +202,7 @@ func (p *PG) markCalcPending(ctx context.Context, tx pgx.Tx, marks *calcMarks, e
 			if err != nil {
 				return err
 			}
-			ok, err := m.selects(ctx, tx, EventRule{ID: c.id, Selector: c.sel.components()}, o)
+			ok, err := m.selectsBy(ctx, tx, c.id, c.sel.components(), o)
 			if err != nil {
 				return err
 			}
@@ -471,7 +471,7 @@ func (p *PG) calcSelects(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcO
 	if err != nil {
 		return false, err
 	}
-	return m.selects(ctx, tx, EventRule{ID: r.ID, Selector: r.Selector.components()}, o)
+	return m.selectsBy(ctx, tx, r.ID, r.Selector.components(), o)
 }
 
 // deferCalcMark records a failed computation in the rule's state and puts
@@ -1403,7 +1403,7 @@ func (p *PG) markComponentCalcRules(ctx context.Context, tx pgx.Tx, componentID 
 	}
 	marked, dropped := []string{}, []string{}
 	for _, c := range found {
-		ok, err := m.selects(ctx, tx, EventRule{ID: c.id, Selector: c.sel.components()}, o)
+		ok, err := m.selectsBy(ctx, tx, c.id, c.sel.components(), o)
 		if err != nil {
 			return err
 		}

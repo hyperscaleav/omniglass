@@ -193,6 +193,7 @@ func millisecondScenario(t *testing.T, noisy bool) []string {
 		Severity: "high", FireEventType: "rule-fired", ClearEventType: "rule-cleared"}, r.all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, r.gw, "room-hot")
 	base := time.Now().UTC().Add(-time.Minute).Truncate(time.Second)
 	for i, v := range []float64{80, 95, 96, 97, 98, 70, 71} {
 		ts := base.Add(time.Duration(i) * time.Second)

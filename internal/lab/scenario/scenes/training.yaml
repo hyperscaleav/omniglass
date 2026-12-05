@@ -157,7 +157,7 @@ event_rules:
     label: Display powered off
     description: A display reports its power off, so its room shows nothing.
     sample_key: power-state
-    component_types: [display]
+    products: [boreal-edge-55, boreal-edge-65, boreal-edge-75, boreal-edge-86, boreal-edge-98]
     fire: 'value == "off"'
     severity: warning
     fire_event_type: rule-fired

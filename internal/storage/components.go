@@ -743,11 +743,12 @@ func (p *PG) updateComponentOnce(ctx context.Context, actorID, name string, patc
 			namePatch, ordinalPatch = &newName, &newOrdinal
 		}
 	}
-	// A product patch can move the component between types, so the event rules
-	// that select it by type are re-judged below against its selection before.
-	var selectionBefore componentSelection
+	// A product patch moves the component out of its product's event rule
+	// bindings and into the new product's, so the rules either binds are
+	// re-judged below against the bindings before (#3252).
+	var bindingsBefore []bindingRow
 	if patch.ProductName != nil {
-		if selectionBefore, err = readComponentSelection(ctx, tx, before.ID); err != nil {
+		if bindingsBefore, err = readComponentBindings(ctx, tx, before.ID); err != nil {
 			return nil, err
 		}
 	}
@@ -808,20 +809,21 @@ func (p *PG) updateComponentOnce(ctx context.Context, actorID, name string, patc
 	// A product swap no longer moves health (see the doc comment above): a
 	// component's verdict is its own active alarms, unaffected by what it is
 	// classified as. The next AssignSlot is where a changed product matters.
-	// It does move which event rules select it (#941): a rule it came into
-	// judges its newest sample now, and one it left ends its conditions here,
-	// so neither waits on a sample a transition-only input may never send.
+	// It does move which event rules are bound to it (#941, #3252): a rule it
+	// came into judges its newest sample now, and one it left ends its
+	// conditions here, so neither waits on a sample a transition-only input
+	// may never send.
 	// And it moves which component calc rules select it (#1015). The three
 	// steps keep the lock order a sample write takes: the event rule rows,
 	// then the calc marks, then the series and health locks the judging takes.
 	if before.ProductID == nil || after.ProductID == nil || *before.ProductID != *after.ProductID {
 		var rs ruleReselect
 		if patch.ProductName != nil {
-			selectionAfter, err := readComponentSelection(ctx, tx, after.ID)
+			bindingsAfter, err := readComponentBindings(ctx, tx, after.ID)
 			if err != nil {
 				return nil, err
 			}
-			if rs, err = lockReselect(ctx, tx, selectionBefore.lineage, selectionAfter.lineage); err != nil {
+			if rs, err = lockReselect(ctx, tx, bindingsBefore, bindingsAfter); err != nil {
 				return nil, err
 			}
 		}

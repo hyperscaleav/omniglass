@@ -63,6 +63,8 @@ func newDisruptionRig(t *testing.T) *disruptionRig {
 	if err != nil {
 		t.Fatalf("create component: %v", err)
 	}
+	// The shipped rules bind to the product its components share (#3252).
+	bindOfficialRules(t, gw, "generic-device")
 	if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "edge-9"}, all, all); err != nil {
 		t.Fatalf("create outpost: %v", err)
 	}

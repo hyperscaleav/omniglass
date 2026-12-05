@@ -43,6 +43,7 @@ func TestRuleCriteriaAreExpressions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, gw, "short-form")
 	if !eqC(short.FireCriteria, exprCriteria(`value == "down"`)) || short.ClearCriteria == nil || !eqC(*short.ClearCriteria, exprCriteria(`value == "up"`)) {
 		t.Fatalf("stored %+v / %+v, want the lowered expressions", short.FireCriteria, short.ClearCriteria)
 	}
@@ -58,6 +59,7 @@ func TestRuleCriteriaAreExpressions(t *testing.T) {
 		Fire: exprCriteria(src), Clear: ptrCriteria(exprCriteria(`value == "up"`)), Severity: "high", FireEventType: "rule-fired"}, all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, gw, "expr-form")
 	prop := func(instance, value string) {
 		t.Helper()
 		if err := insertProperties(ctx, gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: "bar-1",
@@ -79,6 +81,7 @@ func TestRuleCriteriaAreExpressions(t *testing.T) {
 		Fire: exprCriteria("value >= 40"), Severity: "high", FireEventType: "rule-fired"}, all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, gw, "metric-expr")
 	if err := insertMetrics(ctx, gw, []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: "bar-1",
 		Key: "room-temperature", Value: 41, TS: time.Now()}}); err != nil {
 		t.Fatal(err)
@@ -124,6 +127,7 @@ func TestRuleCompilesOncePerVersion(t *testing.T) {
 		Fire: criteria("gt", 40), Severity: "high", FireEventType: "rule-fired"}, f.all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, f.gw, "hot")
 	batch := func(base float64) {
 		t.Helper()
 		var ws []storage.MetricSampleWrite
@@ -161,6 +165,7 @@ func TestRuleRunErrorHoldsAndLogsOnce(t *testing.T) {
 		Fire: exprCriteria(`value + value + value contains "zz"`), Severity: "high", FireEventType: "rule-fired"}, f.all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, f.gw, "greedy")
 	long := strings.Repeat("a", 6000)
 	for i := 0; i < 3; i++ {
 		if err := insertProperties(ctx, f.gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: "bar-1",
@@ -406,6 +411,7 @@ func TestCriteriaThatCannotCompileAreVisible(t *testing.T) {
 		Fire: criteria("eq", "down"), Severity: "high", FireEventType: "rule-fired"}, f.all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, f.gw, "was-text")
 	mustExec(t, f.conn, `update property_type set data_type = 'bool' where name = 'endpoint-reachable'`)
 
 	// The official reachability rule reads the same key, so two rules'

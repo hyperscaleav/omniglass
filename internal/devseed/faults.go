@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -80,9 +81,9 @@ type EventRule struct {
 	Label       string `yaml:"label"`
 	Description string `yaml:"description"`
 	SampleKey   string `yaml:"sample_key"`
-	// ComponentTypes narrows the rule to components of these types (each
-	// with its descendants); empty is every component.
-	ComponentTypes []string `yaml:"component_types"`
+	// Products are the products the rule is bound to (#3252); empty binds
+	// it to every product reporting its key (a probe key: every product).
+	Products       []string `yaml:"products"`
 	Fire           string   `yaml:"fire"`
 	FireSustain    string   `yaml:"fire_sustain"`
 	Clear          string   `yaml:"clear"`
@@ -91,13 +92,15 @@ type EventRule struct {
 	ClearEventType string   `yaml:"clear_event_type"`
 }
 
-// seedEventRules creates the fleet's own rules. One that exists is left as
-// it stands, so a re-run changes nothing.
+// seedEventRules creates the fleet's own rules and binds them. One that
+// exists is left as it stands, and a binding already there too, so a re-run
+// changes nothing. The official rules bind to the lab's own (local)
+// products by the boot seed's function (#3252).
 func seedEventRules(ctx context.Context, gw storage.Gateway, actorID string, doc Doc) error {
+	var products []string
 	for _, r := range doc.EventRules {
 		spec := storage.EventRuleSpec{Name: r.Name, Label: r.Label, Description: r.Description, SampleKey: r.SampleKey,
-			Selector: storage.EventRuleSelector{ComponentTypes: r.ComponentTypes},
-			Fire:     rules.Criteria{Expr: r.Fire}, Severity: r.Severity, FireEventType: r.FireEventType, ClearEventType: r.ClearEventType}
+			Fire: rules.Criteria{Expr: r.Fire}, Severity: r.Severity, FireEventType: r.FireEventType, ClearEventType: r.ClearEventType}
 		if r.Clear != "" {
 			spec.Clear = &rules.Criteria{Expr: r.Clear}
 		}
@@ -111,6 +114,31 @@ func seedEventRules(ctx context.Context, gw storage.Gateway, actorID string, doc
 		if _, err := gw.CreateEventRule(ctx, actorID, spec, scope.Set{All: true}); err != nil && !errors.Is(err, storage.ErrEventRuleExists) {
 			return fmt.Errorf("devseed: create event rule %s: %w", r.Name, err)
 		}
+		bindTo, every := r.Products, len(r.Products) == 0
+		if every {
+			if products == nil {
+				ps, err := gw.ListProducts(ctx)
+				if err != nil {
+					return fmt.Errorf("devseed: list products: %w", err)
+				}
+				for _, p := range ps {
+					products = append(products, p.Name)
+				}
+			}
+			bindTo = products
+		}
+		for _, p := range bindTo {
+			_, err := gw.CreateEventRuleBinding(ctx, actorID, r.Name, storage.EventRuleBindingSpec{Product: p}, scope.Set{All: true}, scope.Set{All: true})
+			switch {
+			case err == nil, errors.Is(err, storage.ErrEventRuleBindingExists):
+			case every && errors.Is(err, storage.ErrEventRuleBindingUnfit):
+			default:
+				return fmt.Errorf("devseed: bind event rule %s to %s: %w", r.Name, p, err)
+			}
+		}
+	}
+	if err := gw.BindOfficialEventRules(ctx, storage.NamespaceLocal); err != nil {
+		return fmt.Errorf("devseed: bind official event rules: %w", err)
 	}
 	return nil
 }
@@ -146,6 +174,9 @@ func seedFaultReadings(ctx context.Context, gw storage.Gateway, doc Doc, compIDs
 			endpoint = r.Instance
 		}
 		w := storage.OutpostWriter(id, endpoint)
+		if err := bindProbeRules(ctx, gw, id, r.Key); err != nil {
+			return fmt.Errorf("devseed: fault reading %s on %q: %w", r.Key, f.Component, err)
+		}
 		var err error
 		switch v := r.Value.(type) {
 		case string:
@@ -165,6 +196,30 @@ func seedFaultReadings(ctx context.Context, gw storage.Gateway, doc Doc, compIDs
 		}
 		if err != nil {
 			return fmt.Errorf("devseed: fault reading %s on %q: %w", r.Key, f.Component, err)
+		}
+	}
+	return nil
+}
+
+// bindProbeRules binds the official rules on a probe key to a component
+// directly, ahead of a fault reading on it: a fleet with no simulator plants
+// no endpoint, so the transport binding the rule ships with (#3254) reaches
+// nothing there. A binding already there is left alone.
+func bindProbeRules(ctx context.Context, gw storage.Gateway, componentID, key string) error {
+	if !probekeys.IsNative(key) {
+		return nil
+	}
+	rs, err := gw.ListEventRules(ctx, scope.Set{All: true})
+	if err != nil {
+		return err
+	}
+	for _, r := range rs {
+		if !r.Official || r.SampleKey != key {
+			continue
+		}
+		if _, err := gw.CreateEventRuleBinding(ctx, "", r.Name, storage.EventRuleBindingSpec{Component: componentID},
+			scope.Set{All: true}, scope.Set{All: true}); err != nil && !errors.Is(err, storage.ErrEventRuleBindingExists) {
+			return fmt.Errorf("bind %s: %w", r.Name, err)
 		}
 	}
 	return nil

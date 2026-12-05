@@ -25,9 +25,10 @@ func TestRuleLastJudged(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := f.gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "judge", SampleKey: "endpoint-reachable",
-		Fire: criteria("eq", "down"), Severity: "high", Selector: storage.EventRuleSelector{Components: []string{"bar-1"}}}, all); err != nil {
+		Fire: criteria("eq", "down"), Severity: "high"}, all); err != nil {
 		t.Fatal(err)
 	}
+	bindComponents(t, f.gw, "judge", "bar-1")
 	judged := func() *time.Time {
 		t.Helper()
 		r, err := f.gw.GetEventRule(ctx, "judge", all)

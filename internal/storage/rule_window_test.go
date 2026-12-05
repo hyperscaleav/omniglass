@@ -63,6 +63,7 @@ func TestWindowedRuleFiresOnATrend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, gw, "trend-primed")
 	if primed.SampleWindow != time.Hour {
 		t.Fatalf("stored sample_window %s, want 1h", primed.SampleWindow)
 	}
@@ -74,6 +75,7 @@ func TestWindowedRuleFiresOnATrend(t *testing.T) {
 	if _, err := gw.CreateEventRule(ctx, "", spec("trend-ingest"), all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, gw, "trend-ingest")
 	series("rise-after", rise)
 	series("flat-after", flat)
 	if open("trend-ingest", "rise-after") != 1 || open("trend-ingest", "flat-after") != 0 {
@@ -189,6 +191,7 @@ func TestARuleReadsItsSeriesAge(t *testing.T) {
 			SampleWindow: time.Hour, Severity: "high", FireEventType: "rule-fired"}, all); err != nil {
 			t.Fatal(err)
 		}
+		bindEverywhere(t, gw, name)
 	}
 	open := func(rule, component string) int {
 		t.Helper()

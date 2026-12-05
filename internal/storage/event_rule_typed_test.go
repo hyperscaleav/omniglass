@@ -29,6 +29,7 @@ func TestEventRuleTypedAndOptionalAlarm(t *testing.T) {
 	if err != nil {
 		t.Fatalf("an informational rule: %v", err)
 	}
+	bindEverywhere(t, gw, "hot-note")
 	if info.Severity != "" || info.FireEventType != "rule-fired" || info.ClearEventType != "" {
 		t.Fatalf("created %+v, want no severity, fire rule-fired, no clear type", info)
 	}
@@ -37,6 +38,7 @@ func TestEventRuleTypedAndOptionalAlarm(t *testing.T) {
 	if err != nil || paged.Severity != "high" || paged.ClearEventType != "rule-cleared" {
 		t.Fatalf("an alarm-raising rule %+v (%v), want high with the generic pair", paged, err)
 	}
+	bindEverywhere(t, gw, "hot-page")
 
 	for name, bad := range map[string]storage.EventRuleSpec{
 		"no fire type":      {Name: "t1", SampleKey: "room-temperature", Fire: criteria("gt", 1)},
@@ -132,11 +134,11 @@ func TestInformationalRuleRaisesNoAlarm(t *testing.T) {
 	f := newHealthFixture(t)
 	ctx := context.Background()
 	if _, err := f.gw.CreateEventRule(ctx, "", storage.EventRuleSpec{Name: "note-down", SampleKey: "endpoint-reachable",
-		Fire: criteria("eq", "down"), FireSustain: 10 * time.Second, FireEventType: "rule-fired",
-		Selector: storage.EventRuleSelector{Components: []string{"bar-1"}}},
+		Fire: criteria("eq", "down"), FireSustain: 10 * time.Second, FireEventType: "rule-fired"},
 		f.all); err != nil {
 		t.Fatal(err)
 	}
+	bindComponents(t, f.gw, "note-down", "bar-1")
 	// The official reachability rule reads the same key; disable it here so
 	// the only rule judging is the informational one.
 	off := false

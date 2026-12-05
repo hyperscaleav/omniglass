@@ -13,7 +13,7 @@ import (
 type previewEventRuleInput struct {
 	Body struct {
 		SampleKey     string         `json:"sample_key" minLength:"1" doc:"The property or metric the candidate rule reads"`
-		Selector      *selectorBody  `json:"selector,omitempty" required:"false" doc:"The components it watches; absent or empty, every component"`
+		Selector      *selectorBody  `json:"selector,omitempty" required:"false" doc:"The components the preview judges it on; absent or empty, every component. A rule's own reach is its bindings, never this"`
 		FireCriteria  criteriaInput  `json:"fire_criteria" doc:"The criteria it fires on: {expr}, or the short form {op, value}"`
 		ClearCriteria *criteriaInput `json:"clear_criteria,omitempty" required:"false" doc:"The criteria it clears on; absent, the negation of fire_criteria"`
 		FireSustain   string         `json:"fire_sustain,omitempty" required:"false" doc:"Accepted so a rule body previews as it is, and ignored: a preview judges each sample alone"`

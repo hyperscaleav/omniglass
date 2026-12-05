@@ -89,6 +89,7 @@ func TestReconcileReadsSkipAFinishedDay(t *testing.T) {
 		Fire: criteria("gt", 30), Severity: "warning"}, f.all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, f.gw, "slow")
 	part, _ := finishedDay(t, f)
 	done, err := f.gw.SummarizeMetricPartitions(ctx)
 	if err != nil {
@@ -193,6 +194,7 @@ func TestReconcileFiresOnALateSampleOnce(t *testing.T) {
 		Fire: criteria("gt", 30), Severity: "warning"}, all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, f.gw, "late")
 	_, at := finishedDay(t, f)
 	if _, err := f.gw.SummarizeMetricPartitions(ctx); err != nil {
 		t.Fatal(err)

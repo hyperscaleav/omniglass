@@ -578,6 +578,28 @@ type Gateway interface {
 	// its uuid, so nothing inside the platform moves with it.
 	RenameEventRule(ctx context.Context, actorID, name, newName string, action scope.Set) (*EventRule, error)
 	DeleteEventRule(ctx context.Context, actorID, name string, action scope.Set) error
+	// Event rule bindings (#3252): a rule applies where a binding reaches,
+	// a product, a component or (an official rule) a transport, and a binding
+	// may override the rule there. A component binding takes the caller's
+	// component update scope (read picks the refusal); a binding is addressed
+	// by its uuid or by its point (product:<name>, component:<name>,
+	// transport:<name>).
+	ListEventRuleBindings(ctx context.Context, rule string, visible scope.Set) ([]EventRuleBinding, error)
+	GetEventRuleBinding(ctx context.Context, rule, ref string, visible scope.Set) (*EventRuleBinding, error)
+	CreateEventRuleBinding(ctx context.Context, actorID, rule string, spec EventRuleBindingSpec, read, action scope.Set) (*EventRuleBinding, error)
+	UpdateEventRuleBinding(ctx context.Context, actorID, rule, binding string, patch EventRuleBindingPatch, read, action scope.Set) (*EventRuleBinding, error)
+	DeleteEventRuleBinding(ctx context.Context, actorID, rule, binding string, read, action scope.Set) error
+	// EffectiveEventRulesForProduct and EffectiveEventRulesForComponent read
+	// the rules bound there as their bindings make them, each field marked
+	// with where it came from.
+	EffectiveEventRulesForProduct(ctx context.Context, product string) ([]EffectiveEventRule, error)
+	EffectiveEventRulesForComponent(ctx context.Context, component string, read scope.Set) ([]EffectiveEventRule, error)
+	// BindOfficialEventRules binds each official rule to the products of a
+	// namespace reporting its key, or a probe rule to every dialed
+	// transport, insert only: the boot seed (builtin) and the lab (local).
+	BindOfficialEventRules(ctx context.Context, namespace string) error
+	// UnboundOfficialEventRules names the official rules no binding reaches.
+	UnboundOfficialEventRules(ctx context.Context) ([]string, error)
 	// Calc rules (#995): read like a catalog, written with an all-scope
 	// grant; official rules read-only. A ref is a rule's name or uuid.
 	ListCalcRules(ctx context.Context) ([]CalcRule, error)

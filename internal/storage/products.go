@@ -501,19 +501,11 @@ func (p *PG) updateProductOnce(ctx context.Context, actorID, id string, patch Pr
 	setLabel, labelVal := labelPatch(patch.Label)
 	// The type before the write, to tell a reclassification from a patch that
 	// restates it (#1030).
-	// The type lineage before it too, which the event rules select its
-	// components by (#1920).
-	var (
-		priorTypeID  string
-		priorLineage []string
-	)
+	var priorTypeID string
 	if componentTypeID != nil {
 		if err := tx.QueryRow(ctx, `select component_type_id::text from product where id = $1::uuid`, auditImageID(before)).
 			Scan(&priorTypeID); err != nil {
 			return nil, fmt.Errorf("storage: read product component_type: %w", err)
-		}
-		if priorLineage, err = readProductLineage(ctx, tx, auditImageID(before)); err != nil {
-			return nil, err
 		}
 	}
 	m, err := scanProduct(tx.QueryRow(ctx, `
@@ -555,25 +547,11 @@ func (p *PG) updateProductOnce(ctx context.Context, actorID, id string, patch Pr
 		return nil, err
 	}
 	// A reclassification moves every component of the product into or out of
-	// the rules that select by type, as a component's product change does.
-	// Each event rule a component came into judges its newest sample now, and
-	// each it left ends its conditions there (#1920). The calc rules are
-	// marked, and the serve settles each (#1015). The three steps keep the
-	// lock order a sample write takes: the event rule rows, then the calc
-	// marks, then the series and health locks the judging takes.
+	// the calc rules that select by type: they are marked, and the serve
+	// settles each (#1015). Event rules are bound, not selected by type
+	// (#3252), so a type move leaves them as they are.
 	if componentTypeID != nil && *componentTypeID != priorTypeID {
-		lineage, err := readProductLineage(ctx, tx, m.ID)
-		if err != nil {
-			return nil, err
-		}
-		rs, err := lockReselect(ctx, tx, priorLineage, lineage)
-		if err != nil {
-			return nil, err
-		}
 		if err := markProductCalcRules(ctx, tx, m.ID); err != nil {
-			return nil, err
-		}
-		if err := p.applyProductReselect(ctx, tx, actorID, rs, m.ID); err != nil {
 			return nil, err
 		}
 	}

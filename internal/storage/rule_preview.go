@@ -114,7 +114,7 @@ func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	r := EventRule{SampleKey: spec.SampleKey, Selector: spec.Selector, FireCriteria: spec.Fire, ClearCriteria: spec.Clear}
+	r := EventRule{SampleKey: spec.SampleKey, FireCriteria: spec.Fire, ClearCriteria: spec.Clear}
 	if err := resolveRuleLane(ctx, tx, &r); err != nil {
 		return nil, err
 	}

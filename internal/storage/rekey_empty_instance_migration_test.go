@@ -63,6 +63,7 @@ func TestEndpointNamedSeriesMoveToTheEmptyInstance(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create rule: %v", err)
 	}
+	bindEverywhere(t, gw, "hot-snmp")
 	if err := migrate.RollbackBelow(dsn, rekeyEmptyInstanceVersion); err != nil {
 		t.Fatalf("roll back below the rewrite: %v", err)
 	}
@@ -293,6 +294,7 @@ func TestAnAlarmOpenAtTheRewriteIsRaisedAfreshOnTheNewKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create rule: %v", err)
 	}
+	bindEverywhere(t, gw, "lamp-hot")
 	base := time.Now().UTC().Truncate(time.Second).Add(-10 * time.Minute)
 	land := func(id, instance string, v float64, at time.Duration) {
 		t.Helper()

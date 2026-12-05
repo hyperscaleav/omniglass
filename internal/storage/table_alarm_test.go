@@ -22,6 +22,7 @@ func (r *tableRig) hot(t *testing.T) {
 		scope.Set{All: true}); err != nil {
 		t.Fatalf("create the fan-hot rule: %v", err)
 	}
+	bindEverywhere(t, r.gw, "fan-hot")
 }
 
 // alarm is the rig's rule alarm on instance, the newest (open or not).

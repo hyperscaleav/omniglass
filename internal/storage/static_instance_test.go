@@ -140,11 +140,11 @@ func TestARuleOnAStaticInstanceKeyRaisesOneAlarmPerHotInstance(t *testing.T) {
 	r := newFanRig(t)
 	all := scope.Set{All: true}
 	rule, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "fan-fast",
-		SampleKey: "fan-speed", Fire: criteria("gt", 3000), Severity: "high",
-		Selector: storage.EventRuleSelector{Components: []string{"rack-1"}}}, all)
+		SampleKey: "fan-speed", Fire: criteria("gt", 3000), Severity: "high"}, all)
 	if err != nil {
 		t.Fatalf("create fan-fast: %v", err)
 	}
+	bindComponents(t, r.gw, "fan-fast", "rack-1")
 	open := func() []string {
 		t.Helper()
 		alarms, err := r.gw.ListAlarms(r.ctx, "rack-1", storage.AlarmFilter{})

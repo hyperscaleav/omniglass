@@ -184,6 +184,7 @@ func TestCalcPropertyOutputAndEventRule(t *testing.T) {
 		Fire: rules.Criteria{Expr: "value"}, Severity: "high", FireEventType: "rule-fired"}, r.all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, r.gw, "busy-now")
 	r.property("in-call", "false")
 	r.metric("occupancy-count", "", 0)
 	r.drain()

@@ -238,9 +238,10 @@ func (r *blockRig) lowRule(name string) {
 		}
 	}
 	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: name, SampleKey: "prune-rtt", Fire: criteria("lt", 10),
-		Selector: storage.EventRuleSelector{Components: []string{"prune-c1"}}, FireEventType: "readers-low"}, scope.Set{All: true}); err != nil {
+		FireEventType: "readers-low"}, scope.Set{All: true}); err != nil {
 		r.t.Fatal(err)
 	}
+	bindComponents(r.t, r.gw, name, "prune-c1")
 }
 
 // TestAnEventRuleJudgesTheSameOnceFolded: an event rule primes from a

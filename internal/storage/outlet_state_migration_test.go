@@ -102,16 +102,19 @@ func TestOutletSeriesMoveToOutletStateInstances(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create the expression rule: %v", err)
 	}
+	bindEverywhere(t, d.gw, "amp-off")
 	shortRule, err := d.gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "video-off",
 		SampleKey: "outlet-1-state", Fire: criteria("eq", "off"), Severity: "high"}, all)
 	if err != nil {
 		t.Fatalf("create the short-form rule: %v", err)
 	}
+	bindEverywhere(t, d.gw, "video-off")
 	shadowed, err := d.gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "dsp-off",
 		SampleKey: "outlet-2-state", Fire: rules.Criteria{Expr: `value == "off"`}, Severity: "high"}, all)
 	if err != nil {
 		t.Fatalf("create the rule an operator's own type comes to shadow: %v", err)
 	}
+	bindEverywhere(t, d.gw, "dsp-off")
 	// A criterion that does not lower (a short form on a non-string value)
 	// is left as it is, never replaced by {"expr": null}.
 	odd, err := d.gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "pump-odd",
@@ -119,11 +122,13 @@ func TestOutletSeriesMoveToOutletStateInstances(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create the rule whose criterion will not lower: %v", err)
 	}
+	bindEverywhere(t, d.gw, "pump-odd")
 	other, err := d.gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "hot",
 		SampleKey: "temperature", Fire: rules.Criteria{Expr: `value > 50`}, Severity: "high"}, all)
 	if err != nil {
 		t.Fatalf("create the other rule: %v", err)
 	}
+	bindEverywhere(t, d.gw, "hot")
 	d.rollBack(t)
 	conn := d.conn
 	mustExec(t, conn, `update event_rule set fire_criteria = '{"op": "eq", "value": 1}'::jsonb where id = $1::uuid`, odd.ID)
@@ -288,6 +293,10 @@ func TestARuleOnAnOutletFiresOnItsInstanceAfterTheBackfill(t *testing.T) {
 	if err := seed.Run(ctx, d.gw); err != nil {
 		t.Fatalf("seed after the backfill: %v", err)
 	}
+	// pdu-1's product reports no outlet-state and pdu-1 holds no sample of it
+	// yet, so the binding migration (#3252) bound the rule to the products
+	// that do; it is bound to pdu-1 as an operator would.
+	bindComponents(t, d.gw, "amp-off", "pdu-1")
 	if _, err := d.gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "edge"}, all, all); err != nil {
 		t.Fatalf("create outpost: %v", err)
 	}

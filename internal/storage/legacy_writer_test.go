@@ -141,6 +141,7 @@ func TestCommandLifecycleIsTheCommandsAlone(t *testing.T) {
 		Fire: rules.Criteria{Expr: `value == "hdmi1"`}, FireEventType: "rule-fired"}, all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, f.gw, "legacy-forge")
 	if _, err := f.conn.Exec(f.ctx, `update component_event_rule set fire_event_type_id = (select id from event_type where name = 'command-issued')
 		where name = 'legacy-forge'`); err != nil {
 		t.Fatal(err)
@@ -581,6 +582,7 @@ func TestARuleWhoseEventBecameReservedCanStillLetGo(t *testing.T) {
 		Fire: rules.Criteria{Expr: `value == "hdmi1"`}, FireEventType: "rule-fired", ClearEventType: "rule-cleared"}, all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, f.gw, "legacy-clear")
 	if err := f.gw.InsertPropertySamples(f.ctx, storage.PushWriter(), []storage.PropertySampleWrite{
 		{OwnerKind: "component", OwnerID: d1, Key: "video-input", Value: "hdmi1"}}); err != nil {
 		t.Fatal(err)

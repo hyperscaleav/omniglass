@@ -50,6 +50,13 @@ func newCorrFixture(t *testing.T) *corrFixture {
 		}
 		f.comps[n] = c.ID
 	}
+	// Every rule watched every component before bindings (#3252): the
+	// shipped rules bind to the components' product, and the probe rule to
+	// each component, which has no endpoint row for its transport to reach.
+	bindOfficialRules(t, gw, "generic-device")
+	for n := range f.comps {
+		bindComponents(t, gw, "reachability-lost", n)
+	}
 	for _, e := range []struct{ dep, up, kind, role string }{
 		{"display-1", "switch-1", "path", ""},
 		{"display-2", "switch-1", "path", ""},
@@ -276,6 +283,7 @@ func TestOnlyAPortsLinkAlarmRootsWhatIsPluggedIntoIt(t *testing.T) {
 		Fire: criteria("eq", "down"), Clear: ptrCriteria(criteria("eq", "up")), Severity: "warning"}, f.all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, f.gw, "port-down")
 	link := func(port string) {
 		t.Helper()
 		if err := insertProperties(f.ctx, f.gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: "switch-1",

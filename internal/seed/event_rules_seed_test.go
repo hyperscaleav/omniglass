@@ -58,3 +58,76 @@ func TestSeedShipsARuleDisabled(t *testing.T) {
 		}
 	}
 }
+
+// TestSeedBindsEveryOfficialRule boots the seed and reads where each official
+// rule applies (#3252, #3254): every one is bound somewhere, by the products
+// reporting its key (a platform rule by the platform products), and
+// reachability-lost by every dialed transport; the bindings are the seed's own
+// (official), and a second boot adds none and keeps an override on one.
+func TestSeedBindsEveryOfficialRule(t *testing.T) {
+	t.Parallel()
+	dsn := storagetest.NewDSN(t)
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	all := scope.Set{All: true}
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	unbound, err := gw.UnboundOfficialEventRules(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(unbound) != 0 {
+		t.Errorf("official rules bound nowhere: %v", unbound)
+	}
+	points := func(rule string) map[string]bool {
+		t.Helper()
+		bs, err := gw.ListEventRuleBindings(ctx, rule, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]bool{}
+		for _, b := range bs {
+			if !b.Official {
+				t.Errorf("%s's shipped binding to %s %s%s is not official", rule, b.Point, b.Product, b.Transport)
+			}
+			out[b.Point+":"+b.Product+b.Transport] = true
+		}
+		return out
+	}
+	reach := points("reachability-lost")
+	for _, tr := range []string{"tcp", "icmp", "http", "snmp", "ssh"} {
+		if !reach["transport:"+tr] {
+			t.Errorf("reachability-lost is not bound to the %s transport: %v", tr, reach)
+		}
+	}
+	if p := points("outpost-silent"); !p["product:"+storage.OutpostProductName] {
+		t.Errorf("outpost-silent is not bound to the outpost product: %v", p)
+	}
+	if p := points("rule-sweep-stalled"); !p["product:"+storage.ServerProductName] {
+		t.Errorf("rule-sweep-stalled is not bound to the server product: %v", p)
+	}
+	if p := points("port-link-down"); len(p) == 0 {
+		t.Error("port-link-down is bound to no product whose driver emits link-state")
+	}
+	off := false
+	if _, err := gw.UpdateEventRuleBinding(ctx, "", "reachability-lost", "transport:tcp",
+		storage.EventRuleBindingPatch{Enabled: storage.PatchField[bool]{Set: true, Value: &off}}, all, all); err != nil {
+		t.Fatal(err)
+	}
+	before := len(reach)
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(points("reachability-lost")); n != before {
+		t.Errorf("a second boot moved reachability-lost's bindings from %d to %d", before, n)
+	}
+	b, err := gw.GetEventRuleBinding(ctx, "reachability-lost", "transport:tcp", all)
+	if err != nil || b.Overrides.Enabled == nil || *b.Overrides.Enabled {
+		t.Errorf("a second boot touched the override on a shipped binding: %+v (%v)", b, err)
+	}
+}

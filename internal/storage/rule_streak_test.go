@@ -27,6 +27,7 @@ func newStreakRig(t *testing.T, name string, sustain time.Duration) *streakRig {
 		Severity: "high"}, scope.Set{All: true}); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, f.gw, name)
 	return &streakRig{f: f, name: name}
 }
 
@@ -192,15 +193,18 @@ func TestRuleCreatedWhileConditionHolds(t *testing.T) {
 		Fire: criteria("eq", "down"), FireSustain: 10 * time.Second, Severity: "high"}, all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, f.gw, "late")
 	if _, err := f.gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "at-once", SampleKey: "endpoint-reachable",
 		Fire: criteria("eq", "down"), Severity: "high"}, all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, f.gw, "at-once")
 	off := false
 	if _, err := f.gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "dormant", SampleKey: "endpoint-reachable",
 		Fire: criteria("eq", "down"), FireSustain: 10 * time.Second, Severity: "high", Enabled: &off}, all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, f.gw, "dormant")
 	if n := openRuleAlarms(t, f, "at-once"); n != 1 {
 		t.Fatalf("a zero-sustain rule created on a down: %d alarms, want 1 at once", n)
 	}
@@ -263,6 +267,8 @@ func TestOfficialRuleSeedPrimes(t *testing.T) {
 	if err := f.gw.UpsertEventRule(ctx, spec); err != nil {
 		t.Fatal(err)
 	}
+	// The seed binds a shipped rule after it lands it (#3252).
+	bindComponents(t, f.gw, "seeded", "bar-1")
 	spec.Message = "reworded"
 	if err := f.gw.UpsertEventRule(ctx, spec); err != nil {
 		t.Fatal(err)
@@ -301,6 +307,8 @@ func TestOfficialRuleShipsDisabled(t *testing.T) {
 	if err := f.gw.UpsertEventRule(ctx, spec); err != nil {
 		t.Fatal(err)
 	}
+	// The seed binds a shipped rule after it lands it (#3252).
+	bindComponents(t, f.gw, "shipped-off", "bar-1")
 	seeded, err := f.gw.GetEventRule(ctx, "shipped-off", all)
 	if err != nil || seeded.Enabled || !seeded.Official {
 		t.Fatalf("the rule shipped off reads %+v (%v), want an official rule, disabled", seeded, err)

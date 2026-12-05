@@ -45,13 +45,13 @@ func (r *edgeRig) rule(spec storage.EventRuleSpec) {
 	spec.SampleKey = "endpoint-reachable"
 	spec.Fire = criteria("eq", "down")
 	spec.Clear = ptrCriteria(criteria("eq", "up"))
-	spec.Selector = storage.EventRuleSelector{Components: []string{"bar-1"}}
 	if spec.FireEventType == "" {
 		spec.FireEventType = "rule-fired"
 	}
 	if _, err := r.f.gw.CreateEventRule(r.ctx, "", spec, r.f.all); err != nil {
 		r.t.Fatal(err)
 	}
+	bindComponents(r.t, r.f.gw, spec.Name, "bar-1")
 	r.name = spec.Name
 }
 
@@ -411,14 +411,13 @@ func TestRuleEdgeSettlePathsEndFirings(t *testing.T) {
 	end("disable", func() { r.patch(storage.EventRulePatch{Enabled: &off}) }, 2)
 	r.patch(storage.EventRulePatch{Enabled: &on}) // the series reads down: priming fires again
 	r.observe("tcp", "up")
-	// Narrowing to a component that is not bar-1.
-	if _, err := r.f.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "other-1"}, r.f.all, r.f.all, r.f.all, r.f.all, r.f.all); err != nil {
-		t.Fatal(err)
-	}
-	end("narrow", func() {
-		r.patch(storage.EventRulePatch{Selector: &storage.EventRuleSelector{Components: []string{"other-1"}}})
+	// Unbinding bar-1.
+	end("unbind", func() {
+		if err := r.f.gw.DeleteEventRuleBinding(r.ctx, "", "settle", "component:bar-1", r.f.all, r.f.all); err != nil {
+			t.Fatal(err)
+		}
 	}, 6)
-	r.patch(storage.EventRulePatch{Selector: &storage.EventRuleSelector{Components: []string{"bar-1"}}})
+	bindComponents(t, r.f.gw, "settle", "bar-1")
 	r.observe("tcp", "up")
 	n := len(r.events())
 	r.observe("tcp", "down")

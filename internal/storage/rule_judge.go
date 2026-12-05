@@ -10,11 +10,12 @@ import (
 )
 
 // ruleJudges holds each rule's compiled criteria per (rule, version, data
-// type) (#957), so every path that decides a sample (the ingest, the prime,
-// the sweep, the reconcile scan and its settle) evaluates a program compiled
-// once per rule version, never per sample or per batch. A rule write bumps
-// the version, so an edit is a new key and needs no invalidation; the data
-// type is in the key because it types the value the program reads. Bounded:
+// type, override source) (#957, #3252), so every path that decides a sample
+// (the ingest, the prime, the sweep, the reconcile scan and its settle)
+// evaluates a program compiled once per rule version, never per sample or per
+// batch. A rule write bumps the version and a binding write its updated_at,
+// so an edit is a new key and needs no invalidation; the data type is in the
+// key because it types the value the program reads. Bounded:
 // past ruleJudgeCap entries the map starts over (keys are content-addressed,
 // a recompile is cheap). The zero value is ready; safe for concurrent use.
 type ruleJudges struct {
@@ -36,11 +37,17 @@ type ruleJudgeKey struct {
 	id       string
 	version  int
 	dataType string
+	// from is the binding versions an override's criteria came from
+	// (EventRule.criteriaFrom), "" for the rule's own: an override compiles
+	// once per binding version, and an edit to it is a new key (#3252).
+	from string
 }
 
 const ruleJudgeCap = 4096
 
-func judgeKey(r EventRule) ruleJudgeKey { return ruleJudgeKey{r.ID, r.Version, r.dataType} }
+func judgeKey(r EventRule) ruleJudgeKey {
+	return ruleJudgeKey{r.ID, r.Version, r.dataType, r.criteriaFrom}
+}
 
 // judge is the rule's compiled criteria, compiled on its version's first
 // use; a compile error is cached and returned the same way.

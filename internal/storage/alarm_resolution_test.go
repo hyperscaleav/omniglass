@@ -37,6 +37,7 @@ func newResolutionRig(t *testing.T) *resolutionRig {
 		Fire: criteria("eq", "down"), FireSustain: 10 * time.Second, Clear: ptrCriteria(criteria("eq", "up")), Severity: "high"}, f.all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, f.gw, "probe-lost")
 	r.root = f.raise(t, "switch-1", "high", "unreachable")
 	for _, d := range []string{"display-1", "display-2"} {
 		r.probe(t, d, "down")

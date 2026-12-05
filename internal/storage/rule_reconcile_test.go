@@ -81,6 +81,7 @@ func TestReconcileHealsEnableDuringBatch(t *testing.T) {
 		Fire: criteria("eq", "down"), Clear: ptrCriteria(criteria("eq", "up")), Severity: "high", Enabled: &off}, all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, f.gw, "late-on")
 	stall := holdLock(t, f, seriesLockKey(t, f, "reachability-lost", "tcp"))
 	var wg sync.WaitGroup
 	wg.Add(1)
@@ -126,6 +127,7 @@ func TestReconcileHealsDeadlockAbort(t *testing.T) {
 		Fire: criteria("eq", "hdmi1"), Clear: ptrCriteria(criteria("eq", "hdmi2")), Severity: "high"}, all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, f.gw, "dl")
 	var compID string
 	if err := f.conn.QueryRow(ctx, `select id::text from component where name = 'bar-1'`).Scan(&compID); err != nil {
 		t.Fatal(err)
@@ -284,6 +286,7 @@ func TestReconcileRetriesAFailedSeriesWithoutPinningTheMark(t *testing.T) {
 		Fire: criteria("eq", "down"), Clear: ptrCriteria(criteria("eq", "up")), Severity: "high"}, all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, f.gw, "pin")
 	// A down written around the evaluator: drift on the series.
 	drift := func(instance string) {
 		t.Helper()
@@ -339,10 +342,10 @@ func TestReconcileMetricLaneAndSelector(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := f.gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "slow", SampleKey: "http-response-time",
-		Fire: criteria("gt", 30), FireSustain: time.Minute, Severity: "warning",
-		Selector: storage.EventRuleSelector{Components: []string{"bar-1"}}}, all); err != nil {
+		Fire: criteria("gt", 30), FireSustain: time.Minute, Severity: "warning"}, all); err != nil {
 		t.Fatal(err)
 	}
+	bindComponents(t, f.gw, "slow", "bar-1")
 	for _, c := range []string{"bar-1", "other-c"} {
 		if err := insertMetrics(ctx, f.gw, []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: c,
 			Key: "http-response-time", Instance: "http", Value: 35, TS: time.Now()}}); err != nil {

@@ -29,6 +29,7 @@ func TestSeverityRenameDuringARaisingBatch(t *testing.T) {
 		Fire: criteria("eq", "down"), Severity: "major"}, all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, f.gw, "at-major")
 	stall := holdLock(t, f, seriesLockKey(t, f, "at-major", "tcp"))
 	var wg sync.WaitGroup
 	var ingestErr, renameErr error

@@ -110,6 +110,7 @@ func TestEventRuleAPI(t *testing.T) {
 	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "rule-target"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
+	c.do(ownerTok, http.MethodPost, "/event-rules/local/reach-lost/bindings", map[string]any{"component": "rule-target"}, http.StatusCreated)
 	if err := insertProperties(ctx, gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: "rule-target",
 		Key: "endpoint-reachable", Instance: "tcp", Value: "down", TS: time.Now()}}); err != nil {
 		t.Fatal(err)
@@ -162,6 +163,7 @@ func TestEventRuleAPI(t *testing.T) {
 	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "rule-other"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
+	c.do(ownerTok, http.MethodPost, "/event-rules/local/reach-lost/bindings", map[string]any{"component": "rule-other"}, http.StatusCreated)
 	if err := insertProperties(ctx, gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: "rule-other",
 		Key: "endpoint-reachable", Instance: "tcp", Value: "down", TS: time.Now()}}); err != nil {
 		t.Fatal(err)
@@ -382,8 +384,8 @@ func TestRuleEventsOnTheEventsRead(t *testing.T) {
 		t.Fatalf("add member = %d %s", st, b)
 	}
 	c.do(ownerTok, http.MethodPost, "/event-rules", map[string]any{"name": "ev-watch", "sample_key": "endpoint-reachable",
-		"fire_criteria": map[string]any{"op": "eq", "value": "down"}, "severity": "high", "fire_event_type": "rule-fired",
-		"selector": map[string]any{"components": []string{"ev-target"}}}, http.StatusCreated)
+		"fire_criteria": map[string]any{"op": "eq", "value": "down"}, "severity": "high", "fire_event_type": "rule-fired"}, http.StatusCreated)
+	c.do(ownerTok, http.MethodPost, "/event-rules/local/ev-watch/bindings", map[string]any{"component": "ev-target"}, http.StatusCreated)
 	if err := insertProperties(ctx, gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: "ev-target",
 		Key: "endpoint-reachable", Instance: "tcp", Value: "down", TS: time.Now()}}); err != nil {
 		t.Fatal(err)
@@ -514,8 +516,8 @@ func TestAlarmTimelineAPI(t *testing.T) {
 	}
 	c.do(ownerTok, http.MethodPost, "/event-rules", map[string]any{"name": "tl-watch", "sample_key": "endpoint-reachable",
 		"fire_criteria": map[string]any{"op": "eq", "value": "down"}, "clear_criteria": map[string]any{"op": "eq", "value": "up"},
-		"severity": "high", "fire_event_type": "rule-fired", "clear_event_type": "rule-cleared",
-		"selector": map[string]any{"components": []string{"tl-target"}}}, http.StatusCreated)
+		"severity": "high", "fire_event_type": "rule-fired", "clear_event_type": "rule-cleared"}, http.StatusCreated)
+	c.do(ownerTok, http.MethodPost, "/event-rules/local/tl-watch/bindings", map[string]any{"component": "tl-target"}, http.StatusCreated)
 	sample := func(v string) {
 		if err := insertProperties(ctx, gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: "tl-target",
 			Key: "endpoint-reachable", Instance: "tcp", Value: v, TS: time.Now()}}); err != nil {
@@ -755,10 +757,10 @@ func TestEventRuleRenameAPI(t *testing.T) {
 	}
 	if err := json.Unmarshal(c.do(ownerTok, http.MethodPost, "/event-rules", map[string]any{"name": "rn-before", "sample_key": "endpoint-reachable",
 		"fire_criteria": map[string]any{"expr": `value == "down"`}, "clear_criteria": map[string]any{"expr": `value == "up"`},
-		"severity": "high", "fire_event_type": "rule-fired", "clear_event_type": "rule-cleared",
-		"selector": map[string]any{"components": []string{"rn-target"}}}, http.StatusCreated), &made); err != nil || made.ID == "" {
+		"severity": "high", "fire_event_type": "rule-fired", "clear_event_type": "rule-cleared"}, http.StatusCreated), &made); err != nil || made.ID == "" {
 		t.Fatalf("created %+v (%v)", made, err)
 	}
+	c.do(ownerTok, http.MethodPost, "/event-rules/local/rn-before/bindings", map[string]any{"component": "rn-target"}, http.StatusCreated)
 	sample := func(v string) {
 		t.Helper()
 		if err := insertProperties(ctx, gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: "rn-target",
