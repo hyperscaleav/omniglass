@@ -222,6 +222,7 @@ func registerSystemEventRuleBindingRoutes(api huma.API, a *authenticator, gw sto
 			Standard: b.Standard, System: b.System,
 			Overrides: storage.SystemEventRuleOverrides{Enabled: b.Enabled, Severity: b.Severity, FireCriteria: b.FireCriteria,
 				ClearCriteria: b.ClearCriteria, FireSustain: durationOf(b.FireSustain), ClearSustain: durationOf(b.ClearSustain)},
+			VariableRead: a.scopeFor(ctx, "variable", "read"),
 		}, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update"), a.scopeFor(ctx, "component", "read"))
 		if err != nil {
 			return nil, mapSystemEventRuleBindingCreateErr(err)
@@ -247,6 +248,7 @@ func registerSystemEventRuleBindingRoutes(api huma.API, a *authenticator, gw sto
 		if err != nil {
 			return nil, err
 		}
+		patch.VariableRead = a.scopeFor(ctx, "variable", "read")
 		updated, err := gw.UpdateSystemEventRuleBinding(ctx, actorID(ctx), in.Name, in.Binding, patch,
 			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update"), a.scopeFor(ctx, "component", "read"))
 		if err != nil {
@@ -360,6 +362,8 @@ func mapSystemEventRuleBindingErr(err error) error {
 		return huma.Error403Forbidden("a standard binding reaches every system built to it, so it takes an all-scope grant")
 	case errors.Is(err, storage.ErrSystemForbidden):
 		return huma.Error403Forbidden("binding a system event rule to this system takes system:update over it")
+	case errors.Is(err, storage.ErrCriteriaVariableForbidden):
+		return huma.Error403Forbidden("criteria that read a variable take variable:read over every component or system they evaluate on: all-scope for a rule or a product, transport or standard binding")
 	case errors.Is(err, storage.ErrSystemEventRuleCriteriaForbidden):
 		return huma.Error403Forbidden("an overriding criteria on a system binding reads the members filling the slots it names, so it takes your component read over every one")
 	case errors.Is(err, storage.ErrSystemEventRuleBindingExists):

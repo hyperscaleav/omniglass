@@ -74,7 +74,7 @@ func BenchmarkStandardRuleDecide(b *testing.B) {
 	bind := noPictureBinding()
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, _, err := j.Decide(bind); err != nil {
+		if _, _, err := j.Decide(bind, nil); err != nil {
 			b.Fatal(err)
 		}
 	}

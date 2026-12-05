@@ -580,6 +580,16 @@ func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.
 		if err != nil {
 			return err
 		}
+		// The system's number variables, resolved once for every rule that
+		// reads any (#3255).
+		var vars map[string]float64
+		for _, r := range evaluated {
+			if vars == nil && len(r.evaluate.Variables()) > 0 {
+				if vars, err = ownerVariables(ctx, tx, "", systemID); err != nil {
+					return err
+				}
+			}
+		}
 		for _, r := range evaluated {
 			evaluating[r.ID] = true
 			values, err := p.memberValues(ctx, tx, componentIDsOf(r.evaluate, slots), r.evaluate)
@@ -595,7 +605,7 @@ func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.
 				seen[key] = true
 				action := rules.Hold
 				if b.missing == "" {
-					a, _, err := r.evaluate.Decide(b.values, nil)
+					a, _, err := r.evaluate.Decide(b.values, vars)
 					if err != nil {
 						slog.Warn("system event rule could not evaluate a fill", "facility", "rules", "rule", r.Name, "system", systemID, "error", err.Error())
 					} else {

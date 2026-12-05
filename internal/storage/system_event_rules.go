@@ -92,6 +92,10 @@ type SystemEventRuleSpec struct {
 	// or uuid) in the same transaction, so a bind the standard refuses leaves
 	// no rule behind. Ignored on an update.
 	BindStandard string
+	// VariableRead is the caller's variable read scope (#3255): criteria
+	// reading a variable need it over every owner they evaluate on
+	// (ErrCriteriaVariableForbidden). It grants nothing else.
+	VariableRead scope.Set
 }
 
 // System event rule sentinels.
@@ -313,7 +317,7 @@ func (p *PG) CreateSystemEventRule(ctx context.Context, actorID string, spec Sys
 	if spec.BindStandard != "" {
 		// The rule is this transaction's alone until it commits, so taking
 		// the standard's row after it breaks no lock order.
-		if _, err := p.createSystemBindingTx(ctx, tx, actorID, out.ID, SystemEventRuleBindingSpec{Standard: spec.BindStandard}, action, action, action); err != nil {
+		if _, err := p.createSystemBindingTx(ctx, tx, actorID, out.ID, SystemEventRuleBindingSpec{Standard: spec.BindStandard, VariableRead: spec.VariableRead}, action, action, action); err != nil {
 			return nil, err
 		}
 	}
@@ -336,9 +340,13 @@ func (p *PG) createSystemEventRuleTx(ctx context.Context, tx pgx.Tx, actorID str
 	if spec.FireCriteria == nil || strings.TrimSpace(*spec.FireCriteria) == "" {
 		return nil, invalidSystemRule("fire_criteria is required")
 	}
+	// The names its criteria read, locked before any row (rule_variables.go).
+	if err := lockVariableNames(ctx, tx, *spec.FireCriteria, overrideValue("", spec.ClearCriteria)); err != nil {
+		return nil, err
+	}
 	r := SystemEventRule{Namespace: NamespaceLocal, Name: spec.Name, Enabled: true}
 	applySystemEventRuleSpec(&r, spec)
-	ruleID, err := writeSystemEventRuleTx(ctx, tx, &r, true, true)
+	ruleID, err := writeSystemEventRuleTx(ctx, tx, &r, true, true, spec.VariableRead)
 	if err != nil {
 		return nil, err
 	}
@@ -402,6 +410,11 @@ func (p *PG) UpdateSystemEventRule(ctx context.Context, actorID, ref string, spe
 		return nil, fmt.Errorf("storage: begin update system event rule: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// The names the spec's criteria read, locked before the rule's locks
+	// (rule_variables.go).
+	if err := lockVariableNames(ctx, tx, overrideValue("", spec.FireCriteria), overrideValue("", spec.ClearCriteria)); err != nil {
+		return nil, err
+	}
 	before, err := lockMutableSystemEventRule(ctx, tx, ref)
 	if err != nil {
 		return nil, err
@@ -411,7 +424,7 @@ func (p *PG) UpdateSystemEventRule(ctx context.Context, actorID, ref string, spe
 	// Only a changed criteria is compiled again: a rule a retired key broke
 	// can still be relabeled or disabled.
 	compile := r.FireCriteria != before.FireCriteria || r.ClearCriteria != before.ClearCriteria
-	if _, err := writeSystemEventRuleTx(ctx, tx, &r, false, compile); err != nil {
+	if _, err := writeSystemEventRuleTx(ctx, tx, &r, false, compile, spec.VariableRead); err != nil {
 		return nil, err
 	}
 	if compile {
@@ -538,9 +551,10 @@ func ruleEventType(ctx context.Context, q querier, field, name string) (id, refu
 }
 
 // writeSystemEventRuleTx checks the rule (its criteria compiled alone when
-// compile, its explains, its severity and event types) and writes its row
-// and its own read index in the caller's transaction, returning its id.
-func writeSystemEventRuleTx(ctx context.Context, tx pgx.Tx, r *SystemEventRule, create, compile bool) (string, error) {
+// compile, the variables they read held to the catalog and to varRead, its
+// explains, its severity and event types) and writes its row and its own read
+// index in the caller's transaction, returning its id.
+func writeSystemEventRuleTx(ctx context.Context, tx pgx.Tx, r *SystemEventRule, create, compile bool, varRead scope.Set) (string, error) {
 	if r.FireSustain < 0 || r.ClearSustain < 0 {
 		return "", invalidSystemRule("a sustain is never negative")
 	}
@@ -548,6 +562,11 @@ func writeSystemEventRuleTx(ctx context.Context, tx pgx.Tx, r *SystemEventRule, 
 	if compile {
 		var err error
 		if j, err = compileSystemRuleAlone(ctx, tx, r.FireCriteria, r.ClearCriteria); err != nil {
+			return "", err
+		}
+		// A catalog rule evaluates wherever it is bound: an all-scope read.
+		if _, err := criteriaVariables(ctx, tx, stringReads(r.FireCriteria, r.ClearCriteria), nil, varRead, systemTable, "",
+			ErrSystemEventRuleInvalid); err != nil {
 			return "", err
 		}
 	}
@@ -626,14 +645,15 @@ func writeSystemEventRuleTx(ctx context.Context, tx pgx.Tx, r *SystemEventRule, 
 }
 
 // writeSystemRuleReads replaces the read index rows of a rule's own criteria
-// (bindingID "") or of one binding's overriding criteria.
+// (bindingID "") or of one binding's overriding criteria: the slots and keys
+// they read, and the variables (#3255).
 func writeSystemRuleReads(ctx context.Context, tx pgx.Tx, ruleID, bindingID string, j *rules.StandardEvaluator) error {
 	if _, err := tx.Exec(ctx, `delete from system_event_rule_read where rule_id = $1::uuid and binding_id is not distinct from nullif($2, '')::uuid`,
 		ruleID, bindingID); err != nil {
 		return fmt.Errorf("storage: clear system event rule reads: %w", err)
 	}
 	if j == nil {
-		return nil
+		return writeVariableReads(ctx, tx, systemVariableReads, ruleID, bindingID, nil)
 	}
 	reads := j.Reads()
 	slots, keys := make([]string, len(reads)), make([]string, len(reads))
@@ -645,7 +665,7 @@ func writeSystemRuleReads(ctx context.Context, tx pgx.Tx, ruleID, bindingID stri
 		ruleID, bindingID, slots, keys); err != nil {
 		return fmt.Errorf("storage: write system event rule reads: %w", err)
 	}
-	return nil
+	return writeVariableReads(ctx, tx, systemVariableReads, ruleID, bindingID, j.Variables())
 }
 
 // endSystemRuleFirings ends what a rule holds, on the systems given (nil for
@@ -755,8 +775,10 @@ type SystemEventRuleDraft struct {
 // given, compiled against the system's standard. The system resolves in read
 // (system:read; out of scope ErrSystemNotFound) and must be built to a
 // standard (ErrSystemNotConforming); its members are named only within
-// compRead. A draft that does not compile is ErrSystemEventRuleInvalid.
-func (p *PG) PreviewSystemEventRule(ctx context.Context, ref, systemName string, draft *SystemEventRuleDraft, read, compRead scope.Set) (*SystemEventRulePreview, error) {
+// compRead, and criteria reading variables need varRead over it
+// (ErrCriteriaVariableForbidden). A draft that does not compile is
+// ErrSystemEventRuleInvalid.
+func (p *PG) PreviewSystemEventRule(ctx context.Context, ref, systemName string, draft *SystemEventRuleDraft, read, compRead, varRead scope.Set) (*SystemEventRulePreview, error) {
 	r, err := getSystemEventRule(ctx, p.pool, ref, false)
 	if err != nil {
 		return nil, err
@@ -794,6 +816,17 @@ func (p *PG) PreviewSystemEventRule(ctx context.Context, ref, systemName string,
 		}
 		pv.Error = err.Error()
 		return pv, nil
+	}
+	// Criteria reading variables preview only for a caller who may read
+	// them on the system: the outcome would read their values back (#3255).
+	var vars map[string]float64
+	if len(j.Variables()) > 0 {
+		if err := requireVariableRead(ctx, p.pool, true, varRead, systemTable, sys.ID); err != nil {
+			return nil, err
+		}
+		if vars, err = ownerVariables(ctx, p.pool, "", sys.ID); err != nil {
+			return nil, err
+		}
 	}
 	slots, err := p.systemRuleSlots(ctx, p.pool, sys.ID)
 	if err != nil {
@@ -842,7 +875,7 @@ func (p *PG) PreviewSystemEventRule(ctx context.Context, ref, systemName string,
 			pb.Slots = append(pb.Slots, rd)
 		}
 		if pb.Applies && !hidden {
-			action, _, err := j.Decide(b.values, nil)
+			action, _, err := j.Decide(b.values, vars)
 			switch {
 			case err != nil:
 				pb.Error = err.Error()

@@ -62,6 +62,10 @@ type EventRuleBindingSpec struct {
 	Component string
 	Transport string
 	Overrides EventRuleOverrides
+	// VariableRead is the caller's variable read scope (#3255): criteria
+	// reading a variable need it over every owner they evaluate on
+	// (ErrCriteriaVariableForbidden). It grants nothing else.
+	VariableRead scope.Set
 }
 
 // PatchField is one field of a PATCH: unset leaves it, set with a nil Value
@@ -85,6 +89,10 @@ type EventRuleBindingPatch struct {
 	Clear        PatchField[rules.Criteria]
 	FireSustain  PatchField[time.Duration]
 	ClearSustain PatchField[time.Duration]
+	// VariableRead is the caller's variable read scope (#3255): criteria
+	// reading a variable need it over every owner they evaluate on
+	// (ErrCriteriaVariableForbidden). It grants nothing else.
+	VariableRead scope.Set
 }
 
 // Event rule binding sentinels. ErrEventRuleBindingUnfit wraps a message
@@ -528,6 +536,10 @@ func (p *PG) createBinding(ctx context.Context, actorID, rule string, spec Event
 		return nil, fmt.Errorf("storage: begin bind event rule: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// The names its override reads, locked first (rule_variables.go).
+	if err := lockVariableNames(ctx, tx, criteriaSources(spec.Overrides.Fire, spec.Overrides.Clear)...); err != nil {
+		return nil, err
+	}
 	if err := lockPoint(ctx, tx, spec.Product, spec.Component); err != nil {
 		return nil, err
 	}
@@ -541,6 +553,10 @@ func (p *PG) createBinding(ctx context.Context, actorID, rule string, spec Event
 	}
 	ov := spec.Overrides
 	if err := prepareOverrides(ctx, tx, r, &ov); err != nil {
+		return nil, err
+	}
+	vars, err := bindingVariables(ctx, tx, r, ov, spec.VariableRead, pt.componentID)
+	if err != nil {
 		return nil, err
 	}
 	comps, err := bindingReach(ctx, tx, pt.kind, pt.productID, pt.componentID, pt.transport)
@@ -569,6 +585,9 @@ func (p *PG) createBinding(ctx context.Context, actorID, rule string, spec Event
 			make_interval(secs => $9::float8 / 1000000), make_interval(secs => $10::float8 / 1000000))
 		returning id::text`, append([]any{r.ID, productID, componentID, nullIfEmpty(pt.transport)}, args...)...).Scan(&id); err != nil {
 		return nil, mapBindingWriteErr(err)
+	}
+	if err := writeVariableReads(ctx, tx, componentVariableReads, r.ID, id, vars); err != nil {
+		return nil, err
 	}
 	created, err := getBinding(ctx, tx, id)
 	if err != nil {
@@ -690,6 +709,10 @@ func (p *PG) UpdateEventRuleBinding(ctx context.Context, actorID, rule, binding 
 		return nil, fmt.Errorf("storage: begin update event rule binding: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// The names the patch's criteria read, locked first (rule_variables.go).
+	if err := lockVariableNames(ctx, tx, criteriaSources(patch.Fire.Value, patch.Clear.Value)...); err != nil {
+		return nil, err
+	}
 	r, old, err := lockBindingForWrite(ctx, tx, rule, binding, read, action)
 	if err != nil {
 		return nil, err
@@ -722,6 +745,13 @@ func (p *PG) UpdateEventRuleBinding(ctx context.Context, actorID, rule, binding 
 	if sameRuleJSON(ov, old.Overrides) {
 		return &old, nil
 	}
+	var vars []string
+	criteria := patch.Fire.Set || patch.Clear.Set
+	if criteria {
+		if vars, err = bindingVariables(ctx, tx, r, ov, patch.VariableRead, old.ComponentID); err != nil {
+			return nil, err
+		}
+	}
 	comps, err := bindingReach(ctx, tx, old.Point, old.ProductID, old.ComponentID, old.Transport)
 	if err != nil {
 		return nil, err
@@ -739,6 +769,11 @@ func (p *PG) UpdateEventRuleBinding(ctx context.Context, actorID, rule, binding 
 			updated_at = clock_timestamp()
 		where id = $1::uuid`, append([]any{old.ID}, args...)...); err != nil {
 		return nil, mapBindingWriteErr(err)
+	}
+	if criteria {
+		if err := writeVariableReads(ctx, tx, componentVariableReads, r.ID, old.ID, vars); err != nil {
+			return nil, err
+		}
 	}
 	updated, err := getBinding(ctx, tx, old.ID)
 	if err != nil {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -264,6 +265,8 @@ func mapVariableErr(err error) error {
 		return huma.Error403Forbidden("forbidden")
 	case errors.Is(err, storage.ErrVariableExists):
 		return huma.Error409Conflict("a variable with this name already exists at this scope")
+	case errors.Is(err, storage.ErrVariableInUse):
+		return huma.Error409Conflict(strings.TrimPrefix(err.Error(), storage.ErrVariableInUse.Error()+": "))
 	case errors.Is(err, storage.ErrUnknownValueType):
 		return huma.Error422UnprocessableEntity("unknown value_type")
 	case errors.Is(err, storage.ErrVariableOwnerNotFound):

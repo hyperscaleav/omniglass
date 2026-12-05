@@ -17,6 +17,9 @@ import (
 type ruleHistory struct {
 	window []rules.Point
 	age    float64
+	// vars are the owner's number variables, for a rule whose criteria
+	// read any (#3255).
+	vars map[string]float64
 }
 
 // windowBucketSamples is the most samples one bucket of a window averages:
@@ -73,15 +76,21 @@ const processAgeSQL = `select coalesce((select greatest(extract(epoch from now()
 // newest sample: its window over the rule's sample_window, oldest first, and
 // its age. Nothing, with no query, for a rule whose criteria read neither,
 // or one whose criteria do not compile (decide reports it).
-func (p *PG) ruleHistory(ctx context.Context, tx pgx.Tx, r EventRule, componentID, instance string) (ruleHistory, error) {
+func (p *PG) ruleHistory(ctx context.Context, tx pgx.Tx, r EventRule, o *ruleOwner, instance string) (ruleHistory, error) {
 	var h ruleHistory
-	if r.SampleLane != rules.LaneMetric {
-		return h, nil
-	}
 	j, err := p.judges.judge(r)
 	if err != nil {
 		return h, nil
 	}
+	if j.ReadsVariables() {
+		if h.vars, err = o.variables(ctx, tx); err != nil {
+			return h, err
+		}
+	}
+	if r.SampleLane != rules.LaneMetric {
+		return h, nil
+	}
+	componentID := o.comp.ID
 	if r.SampleWindow > 0 && j.ReadsWindow() {
 		if h.window, err = ruleWindow(ctx, tx, r, componentID, instance); err != nil {
 			return h, err

@@ -124,7 +124,7 @@ func TestASystemEventRuleIsPreviewedAgainstASystem(t *testing.T) {
 		t.Fatal(err)
 	}
 	draft := &storage.SystemEventRuleDraft{FireCriteria: sp(routingFire), ClearCriteria: sp(routingClear)}
-	pv, err := f.gw.PreviewSystemEventRule(f.ctx, "routing", "room-101", draft, f.all, f.all)
+	pv, err := f.gw.PreviewSystemEventRule(f.ctx, "routing", "room-101", draft, f.all, f.all, f.all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,14 +135,14 @@ func TestASystemEventRuleIsPreviewedAgainstASystem(t *testing.T) {
 	if b.Slots[0].Slot != "control-system" || b.Slots[0].Instances["selected-source"]["out1"] != "hdmi1" || b.Slots[1].Values["video-input"] != "hdmi3" {
 		t.Fatalf("preview readings = %+v", b.Slots)
 	}
-	hidden, err := f.gw.PreviewSystemEventRule(f.ctx, "routing", "room-101", draft, f.all, scope.Set{})
+	hidden, err := f.gw.PreviewSystemEventRule(f.ctx, "routing", "room-101", draft, f.all, scope.Set{}, f.all)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if s := hidden.Fills[0].Slots[1]; s.Component != "" || s.Values != nil {
 		t.Fatalf("a member outside component read reads %+v, want unnamed and its values withheld", s)
 	}
-	if _, err := f.gw.PreviewSystemEventRule(f.ctx, "routing", "room-101", draft, scope.Set{}, f.all); !errors.Is(err, storage.ErrSystemNotFound) {
+	if _, err := f.gw.PreviewSystemEventRule(f.ctx, "routing", "room-101", draft, scope.Set{}, f.all, f.all); !errors.Is(err, storage.ErrSystemNotFound) {
 		t.Fatalf("a preview outside system read = %v, want not found", err)
 	}
 	// Nothing was raised.

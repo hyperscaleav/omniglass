@@ -63,6 +63,11 @@ type ruleOwner struct {
 	// bindings is every event rule binding reaching the component: its own,
 	// its product's, and those of the transports its endpoints are on (#3252).
 	bindings []bindingRow
+	// vars are the component's number variables down its cascade, what a
+	// criteria's var reads (#3255), resolved on the first rule that reads
+	// any (variables).
+	vars     map[string]float64
+	varsRead bool
 }
 
 // newRuleEvaluator loads the enabled rules reading any of keys; nil when no
@@ -444,7 +449,7 @@ func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, o
 		if !on {
 			continue
 		}
-		history, err := e.p.ruleHistory(ctx, tx, r, ownerID, instance)
+		history, err := e.p.ruleHistory(ctx, tx, r, o, instance)
 		if err != nil {
 			return nil, err
 		}
@@ -854,8 +859,8 @@ func (p *PG) primeRule(ctx context.Context, tx pgx.Tx, r EventRule) error {
 // instance it selects, and reselectComponentRules for a rule a component
 // came into.
 func (p *PG) primeSeries(ctx context.Context, tx pgx.Tx, r EventRule, o *ruleOwner, inst []seriesSample, now time.Time) error {
-	component, instance := inst[0].component, inst[0].instance
-	history, err := p.ruleHistory(ctx, tx, r, component, instance)
+	instance := inst[0].instance
+	history, err := p.ruleHistory(ctx, tx, r, o, instance)
 	if err != nil {
 		return err
 	}
@@ -1178,7 +1183,7 @@ func (p *PG) streakStillHolds(ctx context.Context, tx pgx.Tx, r EventRule, d due
 	if err != nil || len(newest) == 0 {
 		return nil, nil, nil, err
 	}
-	history, err := p.ruleHistory(ctx, tx, r, d.component, d.instance)
+	history, err := p.ruleHistory(ctx, tx, r, o, d.instance)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -1564,12 +1569,13 @@ func (p *PG) drifted(c ruleCandidate) bool {
 }
 
 // readsHistory reports whether a rule's criteria read its series' window
-// or age (#1985), which only a query reads: drifted cannot judge its series
-// in memory, so a pass rejudges each one it touched (rejudgeSeries reads
-// the history and leaves an agreeing series as it found it).
+// or age (#1985), or its owner's variables (#3255), which only a query
+// reads: drifted cannot judge its series in memory, so a pass rejudges each
+// one it touched (rejudgeSeries reads the history and leaves an agreeing
+// series as it found it).
 func (p *PG) readsHistory(r EventRule) bool {
 	j, err := p.judges.judge(r)
-	return err == nil && ((r.SampleWindow > 0 && j.ReadsWindow()) || j.ReadsAge())
+	return err == nil && ((r.SampleWindow > 0 && j.ReadsWindow()) || j.ReadsAge() || j.ReadsVariables())
 }
 
 // ruleWork is one series a reconcile pass works, and what the scan read of it.
@@ -1931,7 +1937,7 @@ func (p *PG) judgeSeriesTx(ctx context.Context, tx pgx.Tx, actorID string, r Eve
 		}
 		return true, nil
 	}
-	history, err := p.ruleHistory(ctx, tx, r, o.comp.ID, instance)
+	history, err := p.ruleHistory(ctx, tx, r, o, instance)
 	if err != nil {
 		return false, err
 	}

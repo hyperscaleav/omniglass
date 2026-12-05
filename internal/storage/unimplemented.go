@@ -1565,7 +1565,7 @@ func (UnimplementedGateway) DeleteSystemEventRule(context.Context, string, strin
 	return nil
 }
 
-func (UnimplementedGateway) PreviewSystemEventRule(context.Context, string, string, *SystemEventRuleDraft, scope.Set, scope.Set) (*SystemEventRulePreview, error) {
+func (UnimplementedGateway) PreviewSystemEventRule(context.Context, string, string, *SystemEventRuleDraft, scope.Set, scope.Set, scope.Set) (*SystemEventRulePreview, error) {
 	return nil, ErrSystemEventRuleNotFound
 }
 

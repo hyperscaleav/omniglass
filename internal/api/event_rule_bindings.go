@@ -276,7 +276,7 @@ func registerEventRuleBindingRoutes(api huma.API, a *authenticator, gw storage.G
 			return nil, err
 		}
 		created, err := gw.CreateEventRuleBinding(ctx, actorID(ctx), in.Name, storage.EventRuleBindingSpec{
-			Product: b.Product, Component: b.Component, Transport: b.Transport, Overrides: ov,
+			Product: b.Product, Component: b.Component, Transport: b.Transport, Overrides: ov, VariableRead: a.scopeFor(ctx, "variable", "read"),
 		}, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "update"))
 		if err != nil {
 			return nil, mapEventRuleBindingCreateErr(err)
@@ -302,6 +302,7 @@ func registerEventRuleBindingRoutes(api huma.API, a *authenticator, gw storage.G
 		if err != nil {
 			return nil, err
 		}
+		patch.VariableRead = a.scopeFor(ctx, "variable", "read")
 		updated, err := gw.UpdateEventRuleBinding(ctx, actorID(ctx), in.Name, in.Binding, patch,
 			a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "update"))
 		if err != nil {
@@ -433,6 +434,8 @@ func mapEventRuleBindingErr(err error) error {
 		return huma.Error403Forbidden("a product or transport binding reaches the whole fleet, so it takes an all-scope grant")
 	case errors.Is(err, storage.ErrComponentForbidden):
 		return huma.Error403Forbidden("binding an event rule to this component takes component:update over it")
+	case errors.Is(err, storage.ErrCriteriaVariableForbidden):
+		return huma.Error403Forbidden("criteria that read a variable take variable:read over every component or system they evaluate on: all-scope for a rule or a product, transport or standard binding")
 	case errors.Is(err, storage.ErrEventRuleBindingExists):
 		return huma.Error409Conflict("the rule is already bound there")
 	case errors.Is(err, storage.ErrEventRuleBindingOfficial):

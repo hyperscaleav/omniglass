@@ -248,7 +248,7 @@ func registerEventRuleRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		}
 		spec := storage.EventRuleSpec{Name: b.Name, Label: b.Label, Description: b.Description, SampleKey: b.SampleKey,
 			Fire: fire, Severity: b.Severity, Message: b.Message, Enabled: b.Enabled,
-			FireEventType: b.FireEventType, ClearEventType: b.ClearEventType}
+			FireEventType: b.FireEventType, ClearEventType: b.ClearEventType, VariableRead: a.scopeFor(ctx, "variable", "read")}
 		if b.ClearCriteria != nil {
 			c, err := fromCriteriaBody(*b.ClearCriteria)
 			if err != nil {
@@ -282,7 +282,7 @@ func registerEventRuleRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		b := in.Body
 		patch := storage.EventRulePatch{Label: b.Label, Description: b.Description, SampleKey: b.SampleKey,
 			ClearNegates: b.ClearNegates, Severity: b.Severity, Message: b.Message, Enabled: b.Enabled,
-			FireEventType: b.FireEventType, ClearEventType: b.ClearEventType}
+			FireEventType: b.FireEventType, ClearEventType: b.ClearEventType, VariableRead: a.scopeFor(ctx, "variable", "read")}
 		if b.FireCriteria != nil {
 			c, err := fromCriteriaBody(*b.FireCriteria)
 			if err != nil {
@@ -472,6 +472,8 @@ func mapEventRuleErr(err error) error {
 		return huma.Error409Conflict("an event rule already has that name")
 	case errors.Is(err, storage.ErrEventRuleForbidden):
 		return huma.Error403Forbidden("writing an event rule needs an all-scope grant: its bindings may reach the whole fleet")
+	case errors.Is(err, storage.ErrCriteriaVariableForbidden):
+		return huma.Error403Forbidden("criteria that read a variable take variable:read over every component or system they evaluate on: all-scope for a rule or a product, transport or standard binding")
 	case errors.Is(err, storage.ErrEventRuleInvalid):
 		var ce *rules.CriteriaError
 		if errors.As(err, &ce) {

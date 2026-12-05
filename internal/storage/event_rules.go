@@ -123,6 +123,10 @@ type EventRuleSpec struct {
 	Enabled      *bool
 
 	FireEventType, ClearEventType string
+	// VariableRead is the caller's variable read scope (#3255): criteria
+	// reading a variable need it over every owner they evaluate on
+	// (ErrCriteriaVariableForbidden). It grants nothing else.
+	VariableRead scope.Set
 }
 
 // EventRulePatch carries an update; nil is unchanged. ClearNegates, when
@@ -144,6 +148,10 @@ type EventRulePatch struct {
 	Enabled      *bool
 
 	FireEventType, ClearEventType *string
+	// VariableRead is the caller's variable read scope (#3255): criteria
+	// reading a variable need it over every owner they evaluate on
+	// (ErrCriteriaVariableForbidden). It grants nothing else.
+	VariableRead scope.Set
 }
 
 // Event rule sentinels.
@@ -589,7 +597,15 @@ func (p *PG) CreateEventRule(ctx context.Context, actorID string, spec EventRule
 		return nil, fmt.Errorf("storage: begin create event rule: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// The names its criteria read, locked first (rule_variables.go).
+	if err := lockVariableNames(ctx, tx, criteriaSources(&r.FireCriteria, r.ClearCriteria)...); err != nil {
+		return nil, err
+	}
 	if err := prepareEventRule(ctx, tx, &r, checkAll); err != nil {
+		return nil, err
+	}
+	vars, err := eventRuleVariables(ctx, tx, r, spec.VariableRead)
+	if err != nil {
 		return nil, err
 	}
 	fire, clear, err := ruleArgs(r)
@@ -607,6 +623,9 @@ func (p *PG) CreateEventRule(ctx context.Context, actorID string, spec EventRule
 		r.fireTypeID, nullIfEmpty(r.clearTypeID), r.SampleWindow.Microseconds()))
 	if err != nil {
 		return nil, mapRuleWriteErr(err, r.Name)
+	}
+	if err := writeVariableReads(ctx, tx, componentVariableReads, created.ID, "", vars); err != nil {
+		return nil, err
 	}
 	if err := p.settleRuleWrite(ctx, tx, actorID, nil, created); err != nil {
 		return nil, err
@@ -649,6 +668,12 @@ func (p *PG) UpdateEventRule(ctx context.Context, actorID, name string, patch Ev
 		return nil, fmt.Errorf("storage: begin update event rule: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// The names the patch's criteria read, locked before the rule's row
+	// (rule_variables.go); a name the stored criteria keep reading is
+	// already held to the catalog by the read index.
+	if err := lockVariableNames(ctx, tx, criteriaSources(patch.Fire, patch.Clear)...); err != nil {
+		return nil, err
+	}
 	old, err := lockMutableEventRule(ctx, tx, name)
 	if err != nil {
 		return nil, err
@@ -713,9 +738,18 @@ func (p *PG) UpdateEventRule(ctx context.Context, actorID, name string, patch Ev
 		return nil, err
 	}
 	// What the rule judges moved: its bindings' override criteria are held
-	// to it too (#3252).
+	// to it too (#3252), and the variables it reads to the catalog and the
+	// caller's read of them (#3255) when the criteria changed.
+	var vars []string
 	if check.criteria {
 		if err := checkOverridesOn(ctx, tx, r); err != nil {
+			return nil, err
+		}
+		varRead := patch.VariableRead
+		if sameRuleJSON(r.FireCriteria, old.FireCriteria) && sameRuleJSON(r.ClearCriteria, old.ClearCriteria) {
+			varRead = scope.Set{All: true}
+		}
+		if vars, err = eventRuleVariables(ctx, tx, r, varRead); err != nil {
 			return nil, err
 		}
 	}
@@ -741,6 +775,11 @@ func (p *PG) UpdateEventRule(ctx context.Context, actorID, name string, patch Ev
 		r.fireTypeID, nullIfEmpty(r.clearTypeID), r.SampleWindow.Microseconds()))
 	if err != nil {
 		return nil, mapRuleWriteErr(err, name)
+	}
+	if check.criteria {
+		if err := writeVariableReads(ctx, tx, componentVariableReads, old.ID, "", vars); err != nil {
+			return nil, err
+		}
 	}
 	if err := p.settleRuleWrite(ctx, tx, actorID, &old, updated); err != nil {
 		return nil, err
@@ -953,7 +992,14 @@ func (p *PG) UpsertEventRule(ctx context.Context, spec EventRuleSpec) error {
 		return fmt.Errorf("storage: begin upsert event rule: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := lockVariableNames(ctx, tx, criteriaSources(&r.FireCriteria, r.ClearCriteria)...); err != nil {
+		return err
+	}
 	if err := prepareEventRule(ctx, tx, &r, checkAll); err != nil {
+		return fmt.Errorf("storage: official event rule %q: %w", r.Name, err)
+	}
+	vars, err := eventRuleVariables(ctx, tx, r, scope.Set{All: true})
+	if err != nil {
 		return fmt.Errorf("storage: official event rule %q: %w", r.Name, err)
 	}
 	// The shipped rule's own builtin row; an operator's rule of the same name is a
@@ -991,6 +1037,9 @@ func (p *PG) UpsertEventRule(ctx context.Context, spec EventRuleSpec) error {
 		r.fireTypeID, nullIfEmpty(r.clearTypeID), r.SampleWindow.Microseconds(), r.Enabled))
 	if err != nil {
 		return mapRuleWriteErr(err, r.Name)
+	}
+	if err := writeVariableReads(ctx, tx, componentVariableReads, upserted.ID, "", vars); err != nil {
+		return err
 	}
 	if err := p.settleRuleWrite(ctx, tx, "", old, upserted); err != nil {
 		return err

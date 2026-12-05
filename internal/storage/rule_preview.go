@@ -42,6 +42,10 @@ type RulePreviewSpec struct {
 	Selector  EventRuleSelector
 	Fire      rules.Criteria
 	Clear     *rules.Criteria
+	// VariableRead is the caller's variable read scope (#3255): criteria
+	// reading a variable need it over every owner they evaluate on
+	// (ErrCriteriaVariableForbidden). It grants nothing else.
+	VariableRead scope.Set
 }
 
 // RulePreviewSeries is a series the candidate holds in force now (since the
@@ -153,6 +157,20 @@ func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible
 	if err != nil {
 		return nil, err
 	}
+	// Criteria reading variables judge each component by its own (#3255),
+	// and only a component the caller may read them on: the outcome would
+	// read their values back.
+	vars := map[string]map[string]float64{}
+	if judge.ReadsVariables() {
+		if cands, err = previewVariableCandidates(ctx, tx, cands, spec.VariableRead); err != nil {
+			return nil, err
+		}
+		for _, c := range cands {
+			if vars[c.id], err = ownerVariables(ctx, tx, c.id, ""); err != nil {
+				return nil, err
+			}
+		}
+	}
 	byID := map[string]previewCandidate{}
 	candIDs := make([]string, 0, len(cands))
 	for _, c := range cands {
@@ -185,7 +203,8 @@ func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible
 	for _, k := range all {
 		c := byID[k.component]
 		sample := func(v any) rules.Sample {
-			return rules.Sample{Value: v, Key: r.SampleKey, Instance: k.instance, Component: rules.Component{Name: c.name, Type: c.typeName, DependentPorts: c.ports}}
+			return rules.Sample{Value: v, Key: r.SampleKey, Instance: k.instance, Component: rules.Component{Name: c.name, Type: c.typeName, DependentPorts: c.ports},
+				Variables: vars[c.id]}
 		}
 		decide := func(v any) rules.Action {
 			a, err := judge.Decide(sample(v))
@@ -426,4 +445,32 @@ func previewProbe(ctx context.Context, tx pgx.Tx, sql string, args ...any) ([]pr
 		out = append(out, s)
 	}
 	return out, rows.Err()
+}
+
+// previewVariableCandidates keeps the candidates the caller's variable read
+// covers: a preview of criteria reading variables judges no other.
+func previewVariableCandidates(ctx context.Context, tx pgx.Tx, cands []previewCandidate, varRead scope.Set) ([]previewCandidate, error) {
+	if varRead.All || len(cands) == 0 {
+		return cands, nil
+	}
+	ids := make([]string, 0, len(cands))
+	for _, c := range cands {
+		ids = append(ids, c.id)
+	}
+	vf := newReadFilter(componentTable, varRead, 2)
+	rows, err := tx.Query(ctx, vf.With+`select id::text from component where id = any($1::uuid[]) and `+vf.Pred("id"), append([]any{ids}, vf.Args...)...)
+	if err != nil {
+		return nil, fmt.Errorf("storage: preview variable read: %w", err)
+	}
+	keep, err := scanNames(rows, "preview variable read")
+	if err != nil {
+		return nil, err
+	}
+	out := cands[:0:0]
+	for _, c := range cands {
+		if slices.Contains(keep, c.id) {
+			out = append(out, c)
+		}
+	}
+	return out, nil
 }

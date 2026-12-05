@@ -56,6 +56,10 @@ type SystemEventRuleBindingSpec struct {
 	Standard  string
 	System    string
 	Overrides SystemEventRuleOverrides
+	// VariableRead is the caller's variable read scope (#3255): criteria
+	// reading a variable need it over every owner they evaluate on
+	// (ErrCriteriaVariableForbidden). It grants nothing else.
+	VariableRead scope.Set
 }
 
 // SystemEventRuleBindingPatch carries an override update.
@@ -66,6 +70,10 @@ type SystemEventRuleBindingPatch struct {
 	ClearCriteria PatchField[string]
 	FireSustain   PatchField[time.Duration]
 	ClearSustain  PatchField[time.Duration]
+	// VariableRead is the caller's variable read scope (#3255): criteria
+	// reading a variable need it over every owner they evaluate on
+	// (ErrCriteriaVariableForbidden). It grants nothing else.
+	VariableRead scope.Set
 }
 
 // The points a system event rule is bound at.
@@ -683,8 +691,12 @@ func (p *PG) CreateSystemEventRuleBinding(ctx context.Context, actorID, rule str
 }
 
 func (p *PG) createSystemBindingTx(ctx context.Context, tx pgx.Tx, actorID, rule string, spec SystemEventRuleBindingSpec, read, action, compRead scope.Set) (*SystemEventRuleBinding, error) {
-	// The point's rows, then the rule (its evaluating lock, then its row),
-	// the lock order evaluateSystemRules documents; bindings are read after.
+	// The names its override reads (rule_variables.go), then the point's
+	// rows, then the rule (its evaluating lock, then its row), the lock order
+	// evaluateSystemRules documents; bindings are read after.
+	if err := lockVariableNames(ctx, tx, overrideValue("", spec.Overrides.FireCriteria), overrideValue("", spec.Overrides.ClearCriteria)); err != nil {
+		return nil, err
+	}
 	pt, err := lockSystemPoint(ctx, tx, spec.Standard, spec.System, read, action)
 	if err != nil {
 		return nil, err
@@ -702,6 +714,9 @@ func (p *PG) createSystemBindingTx(ctx context.Context, tx pgx.Tx, actorID, rule
 	}
 	j, err := fitBinding(ctx, tx, *r, pt, "", ov)
 	if err != nil {
+		return nil, err
+	}
+	if err := systemBindingVariables(ctx, tx, *r, pt, ov, ov, spec.VariableRead); err != nil {
 		return nil, err
 	}
 	systems, err := systemsReached(ctx, tx, pt)
@@ -816,6 +831,10 @@ func (p *PG) UpdateSystemEventRuleBinding(ctx context.Context, actorID, rule, bi
 		return nil, fmt.Errorf("storage: begin update system event rule binding: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// The names the patch's criteria read, locked first (rule_variables.go).
+	if err := lockVariableNames(ctx, tx, overrideValue("", patch.FireCriteria.Value), overrideValue("", patch.ClearCriteria.Value)); err != nil {
+		return nil, err
+	}
 	r, old, pt, err := lockSystemBindingForWrite(ctx, tx, rule, binding, read, action)
 	if err != nil {
 		return nil, err
@@ -851,6 +870,9 @@ func (p *PG) UpdateSystemEventRuleBinding(ctx context.Context, actorID, rule, bi
 			return nil, err
 		}
 		if j, err = fitBinding(ctx, tx, *r, pt, old.ID, ov); err != nil {
+			return nil, err
+		}
+		if err := systemBindingVariables(ctx, tx, *r, pt, set, ov, patch.VariableRead); err != nil {
 			return nil, err
 		}
 	}

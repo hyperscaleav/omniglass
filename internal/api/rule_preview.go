@@ -66,7 +66,7 @@ func registerEventRulePreviewRoute(api huma.API, a *authenticator, gw storage.Ga
 		if err != nil {
 			return nil, err
 		}
-		spec := storage.RulePreviewSpec{SampleKey: b.SampleKey, Fire: fire}
+		spec := storage.RulePreviewSpec{SampleKey: b.SampleKey, Fire: fire, VariableRead: a.scopeFor(ctx, "variable", "read")}
 		if b.Selector != nil {
 			spec.Selector = storage.EventRuleSelector{ComponentTypes: b.Selector.ComponentTypes, Components: b.Selector.Components}
 		}

@@ -59,11 +59,14 @@ func TestAJudgeNamesTheVariablesItReads(t *testing.T) {
 	if got, want := j.Variables(), []string{"hysteresis", "max-temperature"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Variables() = %v, want %v", got, want)
 	}
+	if !j.ReadsVariables() || !j.ReadsVariable("hysteresis") || j.ReadsVariable("max") {
+		t.Error("ReadsVariable disagrees with Variables")
+	}
 	plain, err := rules.Compile(rules.LaneMetric, "", rules.Criteria{Expr: `value > 80.0`}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := plain.Variables(); len(got) != 0 {
+	if got := plain.Variables(); len(got) != 0 || plain.ReadsVariables() {
 		t.Errorf("a rule reading no variable names %v", got)
 	}
 }

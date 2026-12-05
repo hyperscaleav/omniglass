@@ -198,6 +198,16 @@ func compileOne(c Criteria, lane Lane, dataType string, env expression.Env, fiel
 // Variables are the variables the criteria read, sorted, each once (#3255).
 func (j *Judge) Variables() []string { return slices.Clone(j.vars) }
 
+// ReadsVariables reports whether the criteria read any variable, so a store
+// resolves an owner's variables only for a rule that asks for them.
+func (j *Judge) ReadsVariables() bool { return len(j.vars) > 0 }
+
+// ReadsVariable reports whether the criteria read the variable name.
+func (j *Judge) ReadsVariable(name string) bool {
+	_, ok := slices.BinarySearch(j.vars, name)
+	return ok
+}
+
 // FieldDiagnostic is a diagnostic on one of a rule's expressions, naming
 // which (fire_criteria, clear_criteria, reduce.expr).
 type FieldDiagnostic struct {
