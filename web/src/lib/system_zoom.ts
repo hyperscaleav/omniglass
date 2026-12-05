@@ -18,7 +18,7 @@ import type { AlarmRoot } from "./consequence";
 import type { EffectiveSlotBody, FleetHealthOutputBody, HealthSlotBody } from "../api/api.gen";
 import type { FleetView } from "./fleet";
 import { entityLabel } from "./entities";
-import { sortAlarms } from "./alarms";
+import { slotWords, sortAlarms } from "./alarms";
 import type { SeverityLevel } from "./severity";
 
 export type FleetHealth = FleetHealthOutputBody;
@@ -221,6 +221,15 @@ export type AlarmRow = {
   // it, and the root as far as the reader may open it (null otherwise).
   consequential: boolean;
   root: AlarmRoot | null;
+  // Who owns it (#3200): a member, or the system itself for a standard
+  // rule's judgment over its slots together (componentId is then null).
+  owner: "component" | "system";
+  // The raising rule by name ("" for a hand-raised alarm), and for a system's
+  // alarm the slots it is about, each with the member judged there.
+  rule: string;
+  slots: string;
+  // Drawn under its root: a consequence whose root is on the strip.
+  nested: boolean;
 };
 
 export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null): AlarmRow[] {
@@ -249,6 +258,10 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
         snoozedBy: a.snoozed_by ?? "",
         consequential: a.consequential ?? false,
         root: a.root_alarm ?? null,
+        owner: "component",
+        rule: "",
+        slots: "",
+        nested: false,
       });
     }
   }
@@ -280,15 +293,65 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
         snoozedBy: a.snoozed_by ?? "",
         consequential: a.consequential ?? false,
         root: a.root_alarm ?? null,
+        owner: "component",
+        rule: "",
+        slots: "",
+        nested: false,
       });
     }
+  }
+  // The system's own open alarms (#3200), a standard rule's judgment over its
+  // slots together: on the system, about the slots it names.
+  for (const a of health.alarms ?? []) {
+    rows.push({
+      id: a.id,
+      severity: a.severity,
+      message: a.message,
+      instance: a.instance ?? "",
+      component: "",
+      componentId: null,
+      slotLabel: "",
+      where: "on the system",
+      outsideSlot: false,
+      raisedAt: a.raised_at,
+      acknowledged: a.acknowledged ?? false,
+      acknowledgedAt: a.acknowledged_at ?? null,
+      acknowledgedBy: a.acknowledged_by ?? "",
+      snoozedUntil: a.snoozed_until ?? null,
+      snoozedBy: a.snoozed_by ?? "",
+      consequential: a.consequential ?? false,
+      root: a.root_alarm ?? null,
+      owner: "system",
+      rule: a.raised_by_rule ?? "",
+      slots: slotWords(a.slots),
+      nested: false,
+    });
   }
   // The wire repeats an alarm under every slot its down component staffs;
   // the strip is a list of alarms, not of slot pairings, so the first
   // occurrence after the worst-first sort wins.
   const sorted = sortAlarms(rows.map((r) => ({ ...r, raised_at: r.raisedAt })), levels).map(({ raised_at: _, ...r }) => r as AlarmRow);
   const seen = new Set<string>();
-  return sorted.filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true)));
+  return nestUnderRoots(sorted.filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true))));
+}
+
+// nestUnderRoots draws a consequence directly under its root when the root
+// is on the strip (#3102, #3209), marked nested; one whose root is not keeps
+// its place in the worst-first order. Roots keep that order too.
+export function nestUnderRoots(rows: AlarmRow[]): AlarmRow[] {
+  const here = new Set(rows.map((r) => r.id));
+  const under = new Map<string, AlarmRow[]>();
+  for (const r of rows) {
+    const rid = r.consequential ? r.root?.id : undefined;
+    if (rid && rid !== r.id && here.has(rid)) under.set(rid, [...(under.get(rid) ?? []), { ...r, nested: true }]);
+  }
+  const placed = new Set([...under.values()].flat().map((r) => r.id));
+  const out: AlarmRow[] = [];
+  for (const r of rows) {
+    if (placed.has(r.id)) continue;
+    out.push(r, ...(under.get(r.id) ?? []));
+  }
+  return out;
 }
 
 // The header's since-when (#785): the last recorded edge and its age. Null
