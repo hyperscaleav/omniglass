@@ -128,6 +128,19 @@ func provedByCreate(ctx context.Context, gw *storage.PG) map[string]func(key str
 			_, err := gw.SetSystemSlot(ctx, "", "system", "sysslot-host", storage.SystemSlotSpec{Name: s, Quorum: 1})
 			return err
 		},
+		// A standard rule's name arrives in a create body and as the {rule}
+		// path param (#3205).
+		"standard_rule": func(s string) error {
+			if err := gw.UpsertStandard(ctx, storage.Standard{Name: "rule-name-proof"}); err != nil {
+				return err
+			}
+			if _, err := gw.SetSystemSlot(ctx, "", "standard", "rule-name-proof", storage.SystemSlotSpec{Name: "display"}); err != nil {
+				return err
+			}
+			fire, sev := `slot.display["power-state"] == "off"`, "warning"
+			_, err := gw.CreateStandardRule(ctx, "", "rule-name-proof", storage.StandardRuleSpec{Name: s, FireCriteria: &fire, Severity: &sev})
+			return err
+		},
 		// A group name was validated only by the Huma pattern, on a looser rule that
 		// admitted . and _, and the gateway accepted anything at all. Both are now the
 		// entity rule, so the refusal is proved here like every other table's.

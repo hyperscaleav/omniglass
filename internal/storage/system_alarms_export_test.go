@@ -1,6 +1,9 @@
 package storage
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // ExportRaiseSystemAlarm raises a system's own alarm through the raise seam a
 // standard rule uses (#3204), so a test of the owner arc, its health and its
@@ -31,4 +34,13 @@ func (p *PG) ExportClearSystemAlarm(ctx context.Context, systemID, alarmID, reas
 		return false, err
 	}
 	return ok, tx.Commit(ctx)
+}
+
+// ExportDropStandardMarks makes this process lose its in-memory standard
+// rule marks, as a crash between a commit and the mark would.
+func (p *PG) ExportDropStandardMarks(drop bool) { p.dropStandardMarks.Store(drop) }
+
+// ExportJudgeSystem judges one system's standard rules now.
+func (p *PG) ExportJudgeSystem(ctx context.Context, systemID string) error {
+	return p.judgeSystemRules(ctx, systemID, time.Now())
 }

@@ -40,6 +40,21 @@ refs: [3200, 3204, 3205, 3206, 3207, 3208, 3209, 3210, 3211, 3212, 3213, 3175, 2
   6. **Preview is no oracle.** A preview binding holding a member outside the caller's component read is
      not judged for that caller (no verdict, one fixed reason), since a draft over the member's keys
      would otherwise read its values back.
+  8. **Judging** (#3207). A standard rule is judged on a member's change of a key it reads and on a
+     membership, declaration or rule change, never by a fleet sweep, each due system once per sweep
+     tick however many samples landed. The landed batch writes nothing for it: a batch with no key any
+     rule reads costs no statement (the process holds the key set, refreshed on its own rule writes and
+     every tick, a key gained elsewhere re-marking the systems that read it), and one with such a key
+     costs one read, the dispatch index from (component, key) to the systems whose rules read it, the
+     systems held in memory until the batch commits. Raise and clear are conditional writes (one open
+     alarm per identity; a clear only of an open alarm), so two overlapping judges never double-raise or
+     lose a clear; a mark lost to a crash is caught by the tick's reconcile, which re-judges the systems
+     whose members' read keys changed since its watermark. Judging is owned per system behind
+     `JudgeOwner` (today this process owns every system, its epoch fixed at start); #2617 is where
+     ownership becomes partitioned. A cache may only save work: correctness is the persisted state
+     (open alarms, streaks) plus ownership. Per ADR-3216 the coalesced marks and ownership belong on
+     JetStream; the cold-path marks still sit in a Postgres table (`standard_rule_due`) on this branch,
+     and the move is open (see the PR).
 - **Accepted, for now:** an author holding `standard:update` can save a rule over a member they cannot
   read and watch the system's alarm from their system read: the rule is itself a judgment over that
   member. The architect accepted it as an author's privilege (2026-12-05); once #3180's owned variants

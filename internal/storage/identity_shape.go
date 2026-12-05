@@ -245,6 +245,8 @@ var IdentityShapes = map[string]TableIdentity{
 	"system_slot_product":       {Shape: ShapeIDOnly}, "system_slot_type": {Shape: ShapeIDOnly},
 	"alarm_slot":           {Shape: ShapeIDOnly, Reason: "a slot a system's alarm names (#3204), keyed by the alarm and the slot's name; read through its alarm, never addressed on its own"},
 	"system_slot_override": {Shape: ShapeIDOnly, Reason: "a system's override of a slot's declaration (#3206), keyed by the system and the slot; addressed through the slot"},
+	"standard_rule_due":    {Shape: ShapeIDOnly, Reason: "a system whose standard rules a write moved (#3207); the sweep's work list, never named"},
+	"standard_rule_state":  {Shape: ShapeIDOnly, Reason: "a standard rule's pending streak, keyed by rule, system and binding; nothing addresses it by name"},
 	"standard_rule_read":   {Shape: ShapeIDOnly, Reason: "a key a standard rule reads on a slot (#3207), derived from its criteria at save; the dispatch index, never named"},
 	"tag_binding":          {Shape: ShapeIDOnly},
 	// catalog_shadow holds an operator's version of a shipped catalog row

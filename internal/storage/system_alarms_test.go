@@ -15,6 +15,7 @@ import (
 // (outage impact) staffed by a projector, the system conforming to it.
 type sysAlarmFixture struct {
 	gw         *storage.PG
+	dsn        string
 	ctx        context.Context
 	all        scope.Set
 	sysID      string
@@ -25,7 +26,8 @@ type sysAlarmFixture struct {
 func newSysAlarmFixture(t *testing.T) *sysAlarmFixture {
 	t.Helper()
 	ctx := context.Background()
-	gw, err := storage.NewPG(ctx, storagetest.NewDSN(t))
+	dsn := storagetest.NewDSN(t)
+	gw, err := storage.NewPG(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +35,7 @@ func newSysAlarmFixture(t *testing.T) *sysAlarmFixture {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatal(err)
 	}
-	f := &sysAlarmFixture{gw: gw, ctx: ctx, all: scope.Set{All: true}, projectorN: "proj-1"}
+	f := &sysAlarmFixture{gw: gw, dsn: dsn, ctx: ctx, all: scope.Set{All: true}, projectorN: "proj-1"}
 	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq", LocationType: "campus"}, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}

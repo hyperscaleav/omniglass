@@ -1,0 +1,298 @@
+package storage_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
+)
+
+func (f *sysAlarmFixture) sweep(t *testing.T) {
+	t.Helper()
+	if err := f.gw.SweepStandardRules(f.ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// open is the system's open alarms raised by its standard rules.
+func (f *sysAlarmFixture) open(t *testing.T) []storage.Alarm {
+	t.Helper()
+	got, err := f.gw.ListSystemAlarms(f.ctx, f.sysID, storage.AlarmRange{Window: time.Hour}, 50, f.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []storage.Alarm
+	for _, a := range got {
+		if a.OwnerKind == "system" && a.ClearedAt == nil {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+func (f *sysAlarmFixture) rule(t *testing.T, name, fire, clear string) {
+	t.Helper()
+	if _, err := f.gw.CreateStandardRule(f.ctx, "", "classroom-std", storage.StandardRuleSpec{Name: name, Label: sp(name),
+		FireCriteria: sp(fire), ClearCriteria: sp(clear), Severity: sp("high")}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// clearReason reads the reason an alarm's clear audited.
+func clearReason(t *testing.T, ctx context.Context, dsn, alarmID string) string {
+	t.Helper()
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	var reason string
+	if err := conn.QueryRow(ctx, `select coalesce(new->>'reason', '') from audit_log where resource = 'alarm' and resource_id = $1
+		and old ? 'cleared_at' order by ts desc limit 1`, alarmID).Scan(&reason); err != nil {
+		t.Fatal(err)
+	}
+	return reason
+}
+
+// No picture on the expected input raises one alarm on the system naming
+// the projection slot and the projector; it holds when the projector powers
+// off with the signal still absent, and clears only when the signal returns
+// (#3207, clear means resolved).
+func TestNoPictureRaisesOnTheSystemAndClearsOnlyWhenResolved(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	f.rule(t, "no-picture", noPictureFire, noPictureClear)
+	f.report(t, f.projectorN, "power-state", "on", "video-input", "hdmi1", "signal-state", "absent")
+	f.sweep(t)
+	open := f.open(t)
+	if len(open) != 1 || len(open[0].Slots) != 1 || open[0].Slots[0].Slot != "projection" || open[0].Slots[0].ComponentName != f.projectorN {
+		t.Fatalf("open system alarms = %+v, want one naming projection and %s", open, f.projectorN)
+	}
+	if open[0].RaisedByRule == nil || *open[0].RaisedByRule != "no-picture" || open[0].RaisedByRuleKind != "standard" {
+		t.Fatalf("raised by %v (%s), want the standard rule no-picture", open[0].RaisedByRule, open[0].RaisedByRuleKind)
+	}
+	if v := f.verdict(t, f.all).Verdict; v != "outage" {
+		t.Fatalf("the room reads %s, want outage under a high system alarm", v)
+	}
+	f.report(t, f.projectorN, "power-state", "standby")
+	f.sweep(t)
+	if len(f.open(t)) != 1 {
+		t.Fatal("the alarm cleared when the projector powered off; it must hold until the signal returns")
+	}
+	f.report(t, f.projectorN, "power-state", "on", "signal-state", "present")
+	f.sweep(t)
+	if len(f.open(t)) != 0 {
+		t.Fatal("the alarm held after the signal returned")
+	}
+	if r := clearReason(t, f.ctx, f.dsn, open[0].ID); r != storage.ClearReasonResolved {
+		t.Fatalf("clear reason = %q, want resolved", r)
+	}
+}
+
+// Routing mismatch reads the processor's selection for the projector's
+// output against the projector's input, and raises on the system.
+func TestRoutingMismatchRaisesOnTheSystem(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	f.rule(t, "routing", routingFire, routingClear)
+	f.report(t, f.projectorN, "video-input", "hdmi3")
+	f.report(t, "core-1", "selected-source#out1", "hdmi1")
+	f.sweep(t)
+	open := f.open(t)
+	if len(open) != 1 || len(open[0].Slots) != 2 {
+		t.Fatalf("open = %+v, want one alarm naming both slots", open)
+	}
+	f.report(t, "core-1", "selected-source#out1", "hdmi3")
+	f.sweep(t)
+	if len(f.open(t)) != 0 {
+		t.Fatal("routes agree and the alarm held")
+	}
+}
+
+// Reassigning a member re-judges at once: the old member's alarm clears as
+// replaced, not resolved.
+func TestAReassignedMembersAlarmClearsAsReplaced(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	f.rule(t, "no-picture", noPictureFire, noPictureClear)
+	f.report(t, f.projectorN, "power-state", "on", "video-input", "hdmi1", "signal-state", "absent")
+	f.sweep(t)
+	open := f.open(t)
+	if len(open) != 1 {
+		t.Fatalf("open = %d, want 1", len(open))
+	}
+	if err := f.gw.UnassignSlot(f.ctx, "", "room-101", "projection", f.projectorN, f.all, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.open(t)) != 0 {
+		t.Fatal("the alarm on the member that left its slot stayed open")
+	}
+	if r := clearReason(t, f.ctx, f.dsn, open[0].ID); r != storage.ClearReasonReplaced {
+		t.Fatalf("clear reason = %q, want replaced", r)
+	}
+}
+
+// A slot with two members is judged once per member: one dark display, one
+// alarm naming it; fixing it clears that alarm only.
+func TestAMultiMemberSlotIsJudgedPerMember(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{Name: "projection", Quorum: 2, Capacity: intp(2)}); err != nil {
+		t.Fatal(err)
+	}
+	prod := storagetest.MintProduct(t, f.ctx, f.gw, "projector").Name
+	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "proj-2", ProductName: &prod}, f.all, f.all, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.AssignSlot(f.ctx, "", "room-101", "projection", "proj-2", f.all, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	f.rule(t, "no-picture", noPictureFire, noPictureClear)
+	f.report(t, f.projectorN, "power-state", "on", "video-input", "hdmi1", "signal-state", "absent")
+	f.report(t, "proj-2", "power-state", "on", "video-input", "hdmi1", "signal-state", "present")
+	f.sweep(t)
+	open := f.open(t)
+	if len(open) != 1 || open[0].Slots[0].ComponentName != f.projectorN {
+		t.Fatalf("open = %+v, want one alarm naming %s", open, f.projectorN)
+	}
+	f.report(t, "proj-2", "signal-state", "absent")
+	f.sweep(t)
+	if n := len(f.open(t)); n != 2 {
+		t.Fatalf("two dark projectors = %d alarms, want 2", n)
+	}
+	f.report(t, f.projectorN, "signal-state", "present")
+	f.sweep(t)
+	if open := f.open(t); len(open) != 1 || open[0].Slots[0].ComponentName != "proj-2" {
+		t.Fatalf("after fixing %s, open = %+v, want proj-2's alone", f.projectorN, open)
+	}
+}
+
+// A rule reading an empty slot neither fires nor clears.
+func TestARuleOverAnEmptySlotDoesNotApply(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{Name: "room-mic"}); err != nil {
+		t.Fatal(err)
+	}
+	f.rule(t, "mic-off", `slot["room-mic"]["power-state"] == "off" || slot.projection["power-state"] == "on"`, `false`)
+	f.report(t, f.projectorN, "power-state", "on")
+	f.sweep(t)
+	if n := len(f.open(t)); n != 0 {
+		t.Fatalf("a rule over an empty slot raised %d alarms", n)
+	}
+}
+
+// A sample of a key no standard rule reads, or on a component in no
+// conforming system, does no standard-rule work (a counter, as CompileCount
+// is for event rules).
+func TestASampleNoRuleReadsDoesNoStandardRuleWork(t *testing.T) {
+	// Serial: the mark and judge counters are the process's, so a parallel test's marks would count.
+	f := newRuleFixture(t)
+	f.rule(t, "no-picture", noPictureFire, noPictureClear)
+	if _, err := f.gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "loose-1"}, f.all, f.all, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	f.sweep(t) // drain what the setup marked
+	marks, judged := storage.StandardRuleMarkCount(), storage.StandardRuleJudgeCount()
+	f.report(t, "loose-1", "signal-state", "absent")
+	f.report(t, f.projectorN, "lamp-state", "ok")
+	f.sweep(t)
+	if storage.StandardRuleMarkCount() != marks || storage.StandardRuleJudgeCount() != judged {
+		t.Fatalf("unread samples marked %d and judged %d systems, want none",
+			storage.StandardRuleMarkCount()-marks, storage.StandardRuleJudgeCount()-judged)
+	}
+}
+
+// A metric a rule reads is judged too, however many samples land before the
+// sweep: the system is marked once (Fred's ruling: coalesced per tick).
+func TestAMetricRuleIsJudgedOncePerTick(t *testing.T) {
+	// Serial: the mark and judge counters are the process's, so a parallel test's marks would count.
+	f := newRuleFixture(t)
+	f.rule(t, "lamp-hours", `slot.projection["light-source-hours"] > 20000`, `slot.projection["light-source-hours"] < 19000`)
+	f.sweep(t)
+	judged := storage.StandardRuleJudgeCount()
+	for i := range 3 {
+		if err := insertMetrics(f.ctx, f.gw, []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: f.projectorN,
+			Key: "light-source-hours", Value: float64(21000 + i), TS: time.Now().UTC().Add(time.Duration(i) * time.Millisecond)}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.sweep(t)
+	if n := storage.StandardRuleJudgeCount() - judged; n < 1 || n > 1 {
+		t.Fatalf("three metric samples judged the system %d times in one tick, want once", n)
+	}
+	if len(f.open(t)) != 1 {
+		t.Fatal("the lamp-hours rule did not raise on the metric")
+	}
+}
+
+func intp(n int) *int { return &n }
+
+// A mark lost between the sample's commit and the process noting it (a
+// crash) costs a tick, never an alarm: the sweep's reconcile re-judges the
+// systems whose members' read keys changed since its watermark.
+func TestALostMarkIsCaughtByTheReconcile(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	f.rule(t, "no-picture", noPictureFire, noPictureClear)
+	f.sweep(t)
+	f.gw.ExportDropStandardMarks(true)
+	f.report(t, f.projectorN, "power-state", "on", "video-input", "hdmi1", "signal-state", "absent")
+	f.gw.ExportDropStandardMarks(false)
+	f.sweep(t)
+	if len(f.open(t)) != 1 {
+		t.Fatal("a sample whose mark was lost raised nothing after the sweep")
+	}
+}
+
+// Two judges sharing one database (two server processes) never leave a stale
+// alarm, whichever judges which sample, and a raise both make lands once.
+func TestTwoJudgesNeverLeaveAStaleAlarm(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	other, err := storage.NewPG(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(other.Close)
+	f.rule(t, "no-picture", noPictureFire, noPictureClear)
+	sweepOn := func(gw *storage.PG) {
+		t.Helper()
+		if err := gw.SweepStandardRules(f.ctx, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// H1 judged on A, H2 on B, H1 again on A.
+	f.report(t, f.projectorN, "power-state", "on", "video-input", "hdmi1", "signal-state", "present")
+	sweepOn(f.gw)
+	if err := insertProperties(f.ctx, other, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: f.projectorN,
+		Key: "signal-state", Value: "absent", TS: time.Now().UTC()}}); err != nil {
+		t.Fatal(err)
+	}
+	sweepOn(other)
+	if len(f.open(t)) != 1 {
+		t.Fatal("B judged H2 and raised nothing")
+	}
+	f.report(t, f.projectorN, "signal-state", "present")
+	sweepOn(f.gw)
+	if len(f.open(t)) != 0 {
+		t.Fatal("A judged H1 again and left B's alarm open")
+	}
+	// Both judge the same failing state: one alarm.
+	f.report(t, f.projectorN, "signal-state", "absent")
+	sweepOn(other)
+	sweepOn(f.gw)
+	if err := f.gw.ExportJudgeSystem(f.ctx, f.sysID); err != nil {
+		t.Fatal(err)
+	}
+	if err := other.ExportJudgeSystem(f.ctx, f.sysID); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(f.open(t)); n != 1 {
+		t.Fatalf("two judges of one failing state = %d alarms, want 1", n)
+	}
+}

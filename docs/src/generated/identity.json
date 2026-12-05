@@ -484,9 +484,21 @@
       "labelled": true
     },
     {
+      "table": "standard_rule_due",
+      "shape": "id only",
+      "reason": "a system whose standard rules a write moved (#3207); the sweep's work list, never named",
+      "labelled": false
+    },
+    {
       "table": "standard_rule_read",
       "shape": "id only",
       "reason": "a key a standard rule reads on a slot (#3207), derived from its criteria at save; the dispatch index, never named",
+      "labelled": false
+    },
+    {
+      "table": "standard_rule_state",
+      "shape": "id only",
+      "reason": "a standard rule's pending streak, keyed by rule, system and binding; nothing addresses it by name",
       "labelled": false
     },
     {

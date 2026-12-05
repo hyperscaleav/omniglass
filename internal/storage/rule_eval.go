@@ -1053,7 +1053,12 @@ func (p *PG) SweepEventRules(ctx context.Context, now time.Time) error {
 	if err := p.promoteDue(ctx, now); err != nil {
 		return err
 	}
-	return p.recomputeHealthDue(ctx)
+	if err := p.recomputeHealthDue(ctx); err != nil {
+		return err
+	}
+	// The same tick judges the systems whose standard rules a write moved
+	// (#3207), and those whose streak's sustain has run.
+	return p.SweepStandardRules(ctx, now)
 }
 
 // dueStreak is a streak the sweep found held past its sustain.

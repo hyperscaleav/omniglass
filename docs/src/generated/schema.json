@@ -7479,6 +7479,24 @@
      }
     ]
    },
+   "standard_rule_due": {
+    "columns": [
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "marked_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ]
+   },
    "standard_rule_read": {
     "columns": [
      {
@@ -7507,6 +7525,48 @@
       "type": "text",
       "nullable": false,
       "pk": true
+     }
+    ]
+   },
+   "standard_rule_state": {
+    "columns": [
+     {
+      "name": "rule_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "standard_rule.id"
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "identity",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "pending",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "since",
+      "type": "timestamp with time zone",
+      "nullable": false
+     }
+    ],
+    "checks": [
+     {
+      "name": "standard_rule_state_pending_check",
+      "expr": "CHECK ((pending = ANY (ARRAY['fire'::text, 'clear'::text])))"
      }
     ]
    },

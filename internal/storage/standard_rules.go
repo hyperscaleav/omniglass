@@ -248,7 +248,7 @@ func (p *PG) CreateStandardRule(ctx context.Context, actorID, stdRef string, spe
 	}
 	r := StandardRule{StandardID: stdID, Name: spec.Name, FireCriteria: *spec.FireCriteria, Severity: *spec.Severity, Enabled: true}
 	applyStandardRuleSpec(&r, spec)
-	id, err := p.writeStandardRuleTx(ctx, tx, &r, true, true)
+	ruleID, err := p.writeStandardRuleTx(ctx, tx, &r, true, true)
 	if err != nil {
 		return nil, err
 	}
@@ -256,7 +256,7 @@ func (p *PG) CreateStandardRule(ctx context.Context, actorID, stdRef string, spe
 	if err != nil {
 		return nil, err
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "create", "standard_rule", id, nil, out); err != nil {
+	if err := writeAuditRes(ctx, tx, actorID, "create", "standard_rule", ruleID, nil, out); err != nil {
 		return nil, err
 	}
 	if err := p.markStandardSystemsDue(ctx, tx, stdID); err != nil {
@@ -264,6 +264,10 @@ func (p *PG) CreateStandardRule(ctx context.Context, actorID, stdRef string, spe
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit create standard rule: %w", err)
+	}
+	// This process's key set follows its own rule writes at once (#3207).
+	if _, err := p.refreshStandardKeys(ctx, p.pool); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -320,6 +324,10 @@ func (p *PG) UpdateStandardRule(ctx context.Context, actorID, stdRef, name strin
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit update standard rule: %w", err)
 	}
+	// This process's key set follows its own rule writes at once (#3207).
+	if _, err := p.refreshStandardKeys(ctx, p.pool); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -356,6 +364,10 @@ func (p *PG) DeleteStandardRule(ctx context.Context, actorID, stdRef, name strin
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("storage: commit delete standard rule: %w", err)
+	}
+	// This process's key set follows its own rule writes at once (#3207).
+	if _, err := p.refreshStandardKeys(ctx, p.pool); err != nil {
+		return err
 	}
 	return nil
 }

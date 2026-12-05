@@ -772,6 +772,10 @@ func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, s
 		return err
 	}
 	// The system's members moved: its calc rules recompute on the next tick.
+	// Its standard rules read its members and slots (#3207).
+	if err := p.markStandardRulesDue(ctx, tx, sys.ID); err != nil {
+		return err
+	}
 	if err := markSystemCalcRules(ctx, tx, sys.ID); err != nil {
 		return err
 	}
@@ -855,7 +859,16 @@ func (p *PG) UnassignSlot(ctx context.Context, actorID, systemName, slotName, co
 	if err := writeAuditRes(ctx, tx, actorID, "delete", "system_slot_assignment", assignmentID, before, nil); err != nil {
 		return err
 	}
+	// The member's open system alarms close at once, as replaced (#3207):
+	// whoever fills the slot next is judged afresh.
+	if err := p.clearReplacedTx(ctx, tx, actorID, sys.ID, component.ID); err != nil {
+		return err
+	}
 	// The system's members moved: its calc rules recompute on the next tick.
+	// Its standard rules read its members and slots (#3207).
+	if err := p.markStandardRulesDue(ctx, tx, sys.ID); err != nil {
+		return err
+	}
 	if err := markSystemCalcRules(ctx, tx, sys.ID); err != nil {
 		return err
 	}

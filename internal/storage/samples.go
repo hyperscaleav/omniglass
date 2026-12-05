@@ -478,8 +478,12 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) e
 	if err := insert(once); err != nil {
 		return err
 	}
+	var sampledComps, sampledKeys []string
 	for i, ev := range evs {
 		ts := stamps[i]
+		if ev.OwnerKind == "component" && ev.judgedBare() {
+			sampledComps, sampledKeys = append(sampledComps, arcs[i]), append(sampledKeys, ev.Key)
+		}
 		if carried[metricSeriesKey(ev, arcs[i])] > 1 {
 			if err := insert([]int{i}); err != nil {
 				return err
@@ -493,6 +497,11 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) e
 			}
 		}
 		landedRows(ctx, tail.Row{Lane: tail.LaneMetric, OwnerKind: ev.OwnerKind, OwnerID: arcs[i], Key: ev.Key, Instance: ev.Instance, TS: ts, Number: ev.Value})
+	}
+	// A member's sample of a key a standard rule reads marks its system due
+	// (#3207), once however many land before the sweep.
+	if err := p.noteSampledDue(ctx, tx, sampledComps, sampledKeys); err != nil {
+		return err
 	}
 	if len(late.series) > 0 {
 		days, err := laneDays()

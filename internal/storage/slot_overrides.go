@@ -58,12 +58,6 @@ func (p *PG) SetSlotOverride(ctx context.Context, actorID, systemName, slotName 
 	return nil
 }
 
-// markStandardRulesDue marks systems' standard rules due to be judged again
-// (#3207): a declaration or membership change moves what they read. Until
-// standard rules exist it marks nothing.
-func (p *PG) markStandardRulesDue(ctx context.Context, q txQuerier, systemIDs ...string) error {
-	return nil
-}
 
 // SetAssignmentRoute sets (or, with "", clears) the route instance of an
 // existing assignment (#3206): the control processor output feeding the

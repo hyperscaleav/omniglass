@@ -502,6 +502,10 @@ func (p *PG) SetSystemSlot(ctx context.Context, actorID, ownerKind, ownerID stri
 		return nil, err
 	}
 	// The systems' slot sets moved, and with them their members.
+	// Its standard rules read its members and slots (#3207).
+	if err := p.markStandardRulesDue(ctx, tx, ownerRefIDs(affected)...); err != nil {
+		return nil, err
+	}
 	if err := markSystemCalcRules(ctx, tx, ownerRefIDs(affected)...); err != nil {
 		return nil, err
 	}
@@ -564,6 +568,10 @@ func (p *PG) DeleteSystemSlot(ctx context.Context, actorID, ownerKind, ownerID, 
 		return err
 	}
 	// The systems' slot sets moved, and with them their members.
+	// Its standard rules read its members and slots (#3207).
+	if err := p.markStandardRulesDue(ctx, tx, ownerRefIDs(affected)...); err != nil {
+		return err
+	}
 	if err := markSystemCalcRules(ctx, tx, ownerRefIDs(affected)...); err != nil {
 		return err
 	}

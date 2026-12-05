@@ -19,6 +19,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/egress"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -1472,6 +1473,17 @@ type PG struct {
 	// changes publishes the change lane's notices on tail when the
 	// transaction that noted them commits (#2731).
 	changes *changeTracer
+	// The standard rule judge's process state (#3207): the systems this
+	// process marked due, the keys any rule reads, who owns a system's
+	// judgment (nil: this process, soleOwner).
+	standardDue  dueSet
+	standardKeys keySet
+	owner        JudgeOwner
+	// standardWatermark is how far the reconcile has read the property lane
+	// (#3207): a mark lost to a crash is caught on the next tick.
+	standardWatermark atomic.Int64
+	// dropStandardMarks is a test's injected loss of in-memory marks.
+	dropStandardMarks atomic.Bool
 }
 
 // Option configures a PG at construction. The secret provider is optional so

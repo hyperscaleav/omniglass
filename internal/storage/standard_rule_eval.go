@@ -1,0 +1,580 @@
+package storage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/hyperscaleav/omniglass/internal/rules"
+)
+
+// Judging a standard rule (#3207, ADR-3200). A write that could move a
+// system's standard rules marks the system due (standard_rule_due, one row
+// per system): a member's sample of a key a rule reads, found through the
+// dispatch index from (component, key) to the systems whose rules read it,
+// and a membership or declaration change. The rule sweep, on its tick, judges
+// each due system once in a transaction of its own, however many samples
+// marked it, and judges again a system whose streak's sustain has run. A
+// component in no conforming system, or a key no rule reads, marks nothing,
+// and a fleet is never swept.
+
+var standardRuleMarks, standardRuleJudgments atomic.Int64
+
+// StandardRuleMarkCount is how many systems a write has marked due, so a test
+// can prove a sample no rule reads does no standard-rule work.
+func StandardRuleMarkCount() int64 { return standardRuleMarks.Load() }
+
+// StandardRuleJudgeCount is how many system judgments the sweep has made.
+func StandardRuleJudgeCount() int64 { return standardRuleJudgments.Load() }
+
+// markStandardRulesDue marks systems that conform to a standard with rules
+// due to have them judged.
+func (p *PG) markStandardRulesDue(ctx context.Context, q txQuerier, systemIDs ...string) error {
+	if len(systemIDs) == 0 {
+		return nil
+	}
+	tag, err := q.Exec(ctx, `insert into standard_rule_due (system_id)
+		select s.id from system s where s.id = any($1::uuid[]) and s.standard_id is not null
+		  and exists (select 1 from standard_rule r where r.standard_id = s.standard_id)
+		on conflict (system_id) do nothing`, systemIDs)
+	if err != nil {
+		return fmt.Errorf("storage: mark standard rules due: %w", err)
+	}
+	standardRuleMarks.Add(tag.RowsAffected())
+	return nil
+}
+
+// noteSampledDue marks, once the batch commits, the systems whose standard
+// rules read a key a member just reported. The hot path writes nothing: a
+// batch with no key any standard rule reads (the process's key set,
+// standardKeys) costs no statement at all, and one with such a key costs one
+// read, the dispatch index probed per (component, key), the systems it
+// finds held in memory until the commit and judged on the next sweep tick,
+// once however many samples land. A system another process owns (#2617) is
+// marked durably for its owner instead.
+func (p *PG) noteSampledDue(ctx context.Context, q txQuerier, componentIDs, keys []string) error {
+	if len(componentIDs) == 0 {
+		return nil
+	}
+	read := p.standardKeys.reads()
+	if read == nil {
+		// Not loaded yet (a fresh process): load it once rather than skip,
+		// on the batch's own connection (a second pool connection taken
+		// inside an open transaction can exhaust the pool).
+		if _, err := p.refreshStandardKeys(ctx, q); err != nil {
+			return err
+		}
+		read = p.standardKeys.reads()
+	}
+	var comps, ks []string
+	for i, k := range keys {
+		if read[k] {
+			comps, ks = append(comps, componentIDs[i]), append(ks, k)
+		}
+	}
+	if len(comps) == 0 {
+		return nil
+	}
+	rows, err := q.Query(ctx, `select distinct a.system_id::text
+		from unnest($1::uuid[], $2::text[]) as t(component_id, key)
+		join system_slot_assignment a on a.component_id = t.component_id
+		join system s on s.id = a.system_id
+		join system_slot sl on sl.id = a.slot_id and sl.owner_kind = 'standard' and sl.standard_id = s.standard_id
+		join standard_rule_read rr on rr.standard_id = s.standard_id and rr.slot_name = sl.name and rr.key = t.key`, comps, ks)
+	if err != nil {
+		return fmt.Errorf("storage: standard rule dispatch: %w", err)
+	}
+	systems, err := scanNames(rows, "standard rule dispatch")
+	if err != nil || len(systems) == 0 {
+		return err
+	}
+	var owned, elsewhere []string
+	for _, id := range systems {
+		if _, ok := p.judgeOwner().Owns(id); ok {
+			owned = append(owned, id)
+		} else {
+			elsewhere = append(elsewhere, id)
+		}
+	}
+	if len(elsewhere) > 0 {
+		if err := p.markStandardRulesDue(ctx, q, elsewhere...); err != nil {
+			return err
+		}
+	}
+	mark := func() {
+		if p.dropStandardMarks.Load() {
+			return
+		}
+		standardRuleMarks.Add(int64(len(owned)))
+		p.standardDue.add(owned...)
+	}
+	if c, ok := q.(interface{ Conn() *pgx.Conn }); ok && p.changes != nil {
+		p.changes.afterCommit(c.Conn(), mark)
+		return nil
+	}
+	mark()
+	return nil
+}
+
+// dueSet is the systems this process marked due in memory, drained by its
+// sweep.
+type dueSet struct {
+	mu  sync.Mutex
+	ids map[string]bool
+}
+
+func (d *dueSet) add(ids ...string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.ids == nil {
+		d.ids = map[string]bool{}
+	}
+	for _, id := range ids {
+		d.ids[id] = true
+	}
+}
+
+func (d *dueSet) drain() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := make([]string, 0, len(d.ids))
+	for id := range d.ids {
+		out = append(out, id)
+	}
+	d.ids = nil
+	return out
+}
+
+// keySet is the keys any standard rule reads, held by the process so a
+// batch no rule reads costs nothing. It is refreshed after a rule write in
+// this process and on every sweep tick; a key it gained since the last
+// refresh (a rule another process wrote) marks every system whose rules read
+// it, so a sample landed while the set was stale is judged anyway.
+type keySet struct {
+	mu     sync.RWMutex
+	keys   map[string]bool
+	loaded bool
+}
+
+func (k *keySet) reads() map[string]bool {
+	k.mu.RLock()
+	defer k.mu.RUnlock()
+	if !k.loaded {
+		return nil
+	}
+	return k.keys
+}
+
+// refreshStandardKeys reloads the key set, returning the keys it gained.
+func (p *PG) refreshStandardKeys(ctx context.Context, q querier) ([]string, error) {
+	var keys []string
+	if err := q.QueryRow(ctx, `select coalesce(array_agg(distinct key), '{}') from standard_rule_read`).Scan(&keys); err != nil {
+		return nil, fmt.Errorf("storage: standard rule keys: %w", err)
+	}
+	next := make(map[string]bool, len(keys))
+	for _, k := range keys {
+		next[k] = true
+	}
+	p.standardKeys.mu.Lock()
+	var gained []string
+	if p.standardKeys.loaded {
+		for k := range next {
+			if !p.standardKeys.keys[k] {
+				gained = append(gained, k)
+			}
+		}
+	}
+	p.standardKeys.keys, p.standardKeys.loaded = next, true
+	p.standardKeys.mu.Unlock()
+	return gained, nil
+}
+
+// JudgeOwner decides which process judges a system's standard rules (#3207).
+// Owns reports whether this process does, and the epoch of that ownership:
+// a cache entry is good only within the epoch it was made in, so an
+// ownership change makes every entry a miss. Partitioned ownership across
+// replicas is #2617; today one server owns every system for its lifetime.
+type JudgeOwner interface {
+	Owns(systemID string) (epoch uint64, ok bool)
+}
+
+// soleOwner is today's ownership: this process owns every system, its epoch
+// fixed when the process started.
+type soleOwner struct{ epoch uint64 }
+
+func (o soleOwner) Owns(string) (uint64, bool) { return o.epoch, true }
+
+var processEpoch = uint64(time.Now().UnixNano())
+
+func (p *PG) judgeOwner() JudgeOwner {
+	if p.owner != nil {
+		return p.owner
+	}
+	return soleOwner{epoch: processEpoch}
+}
+
+// clearReplacedTx clears, with reason replaced, the open system alarms of a
+// system that name a member leaving one of its slots: the old member's alarm
+// is not the new one's (the architect's ruling of 2026-12-05).
+func (p *PG) clearReplacedTx(ctx context.Context, tx pgx.Tx, actorID, systemID, componentID string) error {
+	rows, err := tx.Query(ctx, `select distinct a.id::text from alarm a join alarm_slot s on s.alarm_id = a.id
+		where a.system_id = $1::uuid and a.cleared_at is null and s.component_id = $2::uuid order by 1`, systemID, componentID)
+	if err != nil {
+		return fmt.Errorf("storage: alarms naming a leaving member: %w", err)
+	}
+	ids, err := scanNames(rows, "alarms naming a leaving member")
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, err := p.clearSystemAlarmTx(ctx, tx, actorID, ownerRef{ID: systemID}, id, ClearReasonReplaced, "its member left the slot"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// SweepStandardRules judges every system marked due, and every system whose
+// pending streak's sustain has run by now, each in a transaction of its own.
+// A system that fails to judge is logged and judged again when next marked.
+func (p *PG) SweepStandardRules(ctx context.Context, now time.Time) error {
+	// The key set first: a key a rule gained elsewhere marks the systems
+	// whose rules read it.
+	gained, err := p.refreshStandardKeys(ctx, p.pool)
+	if err != nil {
+		return err
+	}
+	if len(gained) > 0 {
+		if _, err := p.pool.Exec(ctx, `insert into standard_rule_due (system_id)
+			select distinct s.id from standard_rule_read rr join system s on s.standard_id = rr.standard_id
+			where rr.key = any($1::text[]) on conflict (system_id) do nothing`, gained); err != nil {
+			return fmt.Errorf("storage: mark systems for gained keys: %w", err)
+		}
+	}
+	// The reconcile: a mark lost between a sample's commit and this process
+	// noting it (a crash, a dropped hook) costs a tick, never an alarm. The
+	// systems whose members' read keys changed since the watermark are judged
+	// again; one read over the property rows landed since the last tick.
+	if err := p.reconcileStandardMarks(ctx); err != nil {
+		return err
+	}
+	rows, err := p.pool.Query(ctx, `
+		with taken as (delete from standard_rule_due returning system_id)
+		select system_id::text from taken
+		union
+		select distinct st.system_id::text from standard_rule_state st join standard_rule r on r.id = st.rule_id
+		where r.enabled and st.since + make_interval(secs => case when st.pending = 'fire' then r.fire_sustain_seconds else r.clear_sustain_seconds end) <= $1`, now)
+	if err != nil {
+		return fmt.Errorf("storage: standard rule sweep: %w", err)
+	}
+	ids, err := scanNames(rows, "standard rule sweep")
+	if err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, id := range ids {
+		seen[id] = true
+	}
+	for _, id := range p.standardDue.drain() {
+		if !seen[id] {
+			ids = append(ids, id)
+		}
+	}
+	for _, id := range ids {
+		if _, ok := p.judgeOwner().Owns(id); !ok {
+			continue
+		}
+		if err := p.judgeSystemRules(ctx, id, now); err != nil {
+			slog.Warn("standard rule judgment failed; judged again when next marked", "facility", "rules", "system", id, "error", err.Error())
+		}
+	}
+	return nil
+}
+
+// standardJudges caches a rule's compiled judge by its id and version.
+var standardJudges sync.Map // rule id @ updated_at -> *rules.StandardJudge
+
+type judgedRule struct {
+	StandardRule
+	judge *rules.StandardJudge
+}
+
+// standardRuleDedup is a binding's alarm identity: the rule and each read
+// slot's member.
+func standardRuleDedup(ruleID, identity string) string {
+	return "standard-rule:" + ruleID + ":" + identity
+}
+
+// judgeSystemRules judges one system's standard rules in a transaction of
+// its own: each enabled rule's bindings (one per member of a multi-member
+// slot), each binding's streak stepped by its decision, alarms raised and
+// cleared as streaks take effect. Open alarms whose binding is gone (a
+// member left its slot) clear as replaced; those whose rule no longer judges
+// the system (disabled, deleted, the system's standard changed) as rule.
+// Lock order: the system's standard-rule lock, then alarm rows, then the
+// health locks a raise or clear takes.
+func (p *PG) judgeSystemRules(ctx context.Context, systemID string, now time.Time) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("storage: begin standard rule judgment: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := lockAdvisory(ctx, tx, "standard-rules:"+systemID); err != nil {
+		return err
+	}
+	standardRuleJudgments.Add(1)
+	sys := ownerRef{ID: systemID}
+	var stdID *string
+	if err := tx.QueryRow(ctx, `select standard_id::text from system where id = $1::uuid`, systemID).Scan(&stdID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		return fmt.Errorf("storage: standard of %s: %w", systemID, err)
+	}
+	var judged []judgedRule
+	if stdID != nil {
+		if judged, err = p.enabledJudges(ctx, tx, *stdID); err != nil {
+			return err
+		}
+	}
+	type openAlarm struct{ id, ruleID string }
+	opens := map[string]openAlarm{}
+	rows, err := tx.Query(ctx, `select id::text, coalesce(standard_rule_id::text, ''), dedup_key from alarm
+		where system_id = $1::uuid and cleared_at is null and dedup_key like 'standard-rule:%'`, systemID)
+	if err != nil {
+		return fmt.Errorf("storage: open standard rule alarms of %s: %w", systemID, err)
+	}
+	for rows.Next() {
+		var a openAlarm
+		var key string
+		if err := rows.Scan(&a.id, &a.ruleID, &key); err != nil {
+			rows.Close()
+			return err
+		}
+		opens[key] = a
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	judging := map[string]bool{}
+	if len(judged) > 0 {
+		slots, err := p.systemRuleSlots(ctx, tx, systemID)
+		if err != nil {
+			return err
+		}
+		for _, r := range judged {
+			judging[r.ID] = true
+			values, err := p.memberValues(ctx, tx, componentIDsOf(r.judge, slots), r.judge)
+			if err != nil {
+				return err
+			}
+			for _, b := range bindingsOf(r.judge, slots, values) {
+				if len(b.members) < len(r.judge.SlotsRead()) {
+					continue // a read slot with no member: no binding, nothing to judge
+				}
+				identity := b.identity(r.judge.SlotsRead())
+				key := standardRuleDedup(r.ID, identity)
+				seen[key] = true
+				action := rules.Hold
+				if b.missing == "" {
+					a, _, err := r.judge.Decide(b.values)
+					if err != nil {
+						slog.Warn("standard rule could not judge a binding", "facility", "rules", "rule", r.Name, "system", systemID, "error", err.Error())
+					} else {
+						action = a
+					}
+				}
+				if err := p.stepStandardRule(ctx, tx, sys, r, b, identity, opens[key].id, action, now); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	for key, a := range opens {
+		switch {
+		case seen[key]:
+		case judging[a.ruleID]:
+			if _, err := p.clearSystemAlarmTx(ctx, tx, "", sys, a.id, ClearReasonReplaced, "its member left the slot"); err != nil {
+				return err
+			}
+		default:
+			if _, err := p.clearSystemAlarmTx(ctx, tx, "", sys, a.id, ClearReasonRule, "its rule no longer judges this system"); err != nil {
+				return err
+			}
+		}
+	}
+	if _, err := tx.Exec(ctx, `delete from standard_rule_state where system_id = $1::uuid
+		and not ('standard-rule:' || rule_id::text || ':' || identity = any($2::text[]))`, systemID, keysOfSet(seen)); err != nil {
+		return fmt.Errorf("storage: drop stale standard rule streaks: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("storage: commit standard rule judgment: %w", err)
+	}
+	return nil
+}
+
+func keysOfSet(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}
+
+// enabledJudges loads a standard's enabled rules with their judges, compiled
+// once per rule version; a rule that no longer compiles judges nothing.
+func (p *PG) enabledJudges(ctx context.Context, tx pgx.Tx, standardID string) ([]judgedRule, error) {
+	rows, err := tx.Query(ctx, `select `+standardRuleCols+` from standard_rule r join standard s on s.id = r.standard_id
+		where r.standard_id = $1::uuid and r.enabled order by r.name`, standardID)
+	if err != nil {
+		return nil, fmt.Errorf("storage: enabled standard rules: %w", err)
+	}
+	var rs []StandardRule
+	for rows.Next() {
+		r, err := scanStandardRule(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		rs = append(rs, *r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var spec *rules.StandardEnvSpec
+	var out []judgedRule
+	for _, r := range rs {
+		cacheKey := r.ID + "@" + r.UpdatedAt.String()
+		if j, ok := standardJudges.Load(cacheKey); ok {
+			out = append(out, judgedRule{r, j.(*rules.StandardJudge)})
+			continue
+		}
+		if spec == nil {
+			s, err := standardEnvSpec(ctx, tx, standardID)
+			if err != nil {
+				return nil, err
+			}
+			spec = &s
+		}
+		j, err := rules.CompileStandard(*spec, r.FireCriteria, r.ClearCriteria)
+		if err != nil {
+			slog.Warn("standard rule does not compile; it judges nothing", "facility", "rules", "rule", r.Name, "error", err.Error())
+			continue
+		}
+		standardJudges.Store(cacheKey, j)
+		out = append(out, judgedRule{r, j})
+	}
+	return out, nil
+}
+
+// stepStandardRule advances one binding's streak by a decision and applies
+// whatever takes effect: an action already in force (fire while open, clear
+// while not) breaks any contrary streak and does nothing.
+func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r judgedRule, b ruleBinding, identity, openID string, action rules.Action, now time.Time) error {
+	var prev rules.Streak
+	var pending string
+	var since time.Time
+	err := tx.QueryRow(ctx, `select pending, since from standard_rule_state where rule_id = $1::uuid and system_id = $2::uuid and identity = $3`,
+		r.ID, sys.ID, identity).Scan(&pending, &since)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return fmt.Errorf("storage: read standard rule streak: %w", err)
+	default:
+		prev = rules.Streak{Pending: rules.Clear, Since: since}
+		if pending == "fire" {
+			prev.Pending = rules.Fire
+		}
+	}
+	inForce := openID != ""
+	if (action == rules.Fire && inForce) || (action == rules.Clear && !inForce) {
+		action = rules.Hold
+	}
+	next, effect := rules.Step(prev, action, now, r.FireSustain, r.ClearSustain)
+	if next.Pending != prev.Pending || !next.Since.Equal(prev.Since) {
+		if next.Pending == rules.Hold {
+			if _, err := tx.Exec(ctx, `delete from standard_rule_state where rule_id = $1::uuid and system_id = $2::uuid and identity = $3`,
+				r.ID, sys.ID, identity); err != nil {
+				return fmt.Errorf("storage: end standard rule streak: %w", err)
+			}
+		} else if _, err := tx.Exec(ctx, `insert into standard_rule_state (rule_id, system_id, identity, pending, since)
+			values ($1::uuid, $2::uuid, $3, $4, $5)
+			on conflict (rule_id, system_id, identity) do update set pending = excluded.pending, since = excluded.since`,
+			r.ID, sys.ID, identity, pendingWord(next.Pending), next.Since); err != nil {
+			return fmt.Errorf("storage: save standard rule streak: %w", err)
+		}
+	}
+	switch effect {
+	case rules.Fire:
+		slots := make([]AlarmSlot, 0, len(b.members))
+		for _, s := range r.judge.SlotsRead() {
+			slots = append(slots, AlarmSlot{Slot: s, ComponentID: b.members[s].componentID})
+		}
+		id := r.ID
+		_, _, err := p.raiseSystemAlarmTx(ctx, tx, "", sys, SystemAlarmSpec{Severity: r.Severity, Message: standardRuleMessage(r.StandardRule),
+			DedupKey: standardRuleDedup(r.ID, identity), Slots: slots, StandardRuleID: &id})
+		return err
+	case rules.Clear:
+		_, err := p.clearSystemAlarmTx(ctx, tx, "", sys, openID, ClearReasonResolved, "its rule's clear held")
+		return err
+	}
+	return nil
+}
+
+// standardRuleMessage is a rule's alarm message: its message, else its label,
+// else its name.
+func standardRuleMessage(r StandardRule) string {
+	for _, m := range []string{r.Message, r.Label, r.Name} {
+		if strings.TrimSpace(m) != "" {
+			return m
+		}
+	}
+	return r.Name
+}
+
+// reconcileStandardMarks marks every system whose standard rules read a
+// property a member reported since the watermark, and moves the watermark.
+// A fresh process starts from the newest row less a margin, so a mark the
+// process before it lost is caught too.
+func (p *PG) reconcileStandardMarks(ctx context.Context) error {
+	wm := p.standardWatermark.Load()
+	if wm == 0 {
+		// A fresh process: start from the newest row less a margin, which
+		// a mark the process before it lost falls inside.
+		if err := p.pool.QueryRow(ctx, `select coalesce(max(id), 0) - 100000 from property`).Scan(&wm); err != nil {
+			return fmt.Errorf("storage: reconcile watermark: %w", err)
+		}
+		if wm < 0 {
+			wm = 0
+		}
+	}
+	var next int64
+	var systems []string
+	if err := p.pool.QueryRow(ctx, `
+		with fresh as (
+			select p.id, p.component_id, t.name as key from property p join property_type t on t.id = p.property_type_id
+			where p.id > $1 and p.component_id is not null and p.provenance = 'observed'
+		)
+		select coalesce((select max(id) from fresh), $1),
+			coalesce((select array_agg(distinct a.system_id::text) from fresh f
+				join system_slot_assignment a on a.component_id = f.component_id
+				join system s on s.id = a.system_id
+				join system_slot sl on sl.id = a.slot_id and sl.owner_kind = 'standard' and sl.standard_id = s.standard_id
+				join standard_rule_read rr on rr.standard_id = s.standard_id and rr.slot_name = sl.name and rr.key = f.key), '{}')`,
+		wm).Scan(&next, &systems); err != nil {
+		return fmt.Errorf("storage: standard rule reconcile: %w", err)
+	}
+	p.standardWatermark.Store(next)
+	p.standardDue.add(systems...)
+	return nil
+}

@@ -680,12 +680,22 @@ unclustered: {
     severity: text {constraint: foreign_key}
     standard_id: uuid {constraint: foreign_key}
   }
+  standard_rule_due: {
+    shape: sql_table
+    system_id: uuid {constraint: primary_key}
+  }
   standard_rule_read: {
     shape: sql_table
     key: text {constraint: primary_key}
     rule_id: uuid {constraint: primary_key}
     slot_name: text {constraint: primary_key}
     standard_id: uuid {constraint: foreign_key}
+  }
+  standard_rule_state: {
+    shape: sql_table
+    identity: text {constraint: primary_key}
+    rule_id: uuid {constraint: primary_key}
+    system_id: uuid {constraint: primary_key}
   }
   system_slot_override: {
     shape: sql_table
@@ -895,8 +905,11 @@ unclustered.alarm_slot.alarm_id -> telemetry.alarm.id
 unclustered.alarm_slot.component_id -> fleet.component.id
 unclustered.standard_rule.severity -> telemetry.severity_level.name
 unclustered.standard_rule.standard_id -> catalog.standard.id
+unclustered.standard_rule_due.system_id -> fleet.system.id
 unclustered.standard_rule_read.rule_id -> unclustered.standard_rule.id
 unclustered.standard_rule_read.standard_id -> catalog.standard.id
+unclustered.standard_rule_state.rule_id -> unclustered.standard_rule.id
+unclustered.standard_rule_state.system_id -> fleet.system.id
 unclustered.system_slot_override.slot_id -> identity.system_slot.id
 unclustered.system_slot_override.system_id -> fleet.system.id
 ```

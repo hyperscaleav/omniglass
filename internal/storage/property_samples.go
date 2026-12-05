@@ -317,6 +317,7 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 			}
 		}
 	}
+	var sampledComps, sampledKeys []string
 	for i, ev := range evs {
 		if carried[propertySeriesLockKey(ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ev.Source)] > 1 {
 			if err := insert(ev.OwnerKind, []int{i}); err != nil {
@@ -326,6 +327,9 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 		if !landed[i] {
 			coalesced++
 			continue // an unchanged value: the series is transition-only
+		}
+		if ev.OwnerKind == "component" && ev.judgedBare() {
+			sampledComps, sampledKeys = append(sampledComps, arcs[i]), append(sampledKeys, ev.Key)
 		}
 		if settles[i] {
 			if err := p.settleOnObservation(ctx, tx, ev.OwnerKind, arcs[i], ev.Key, ev.Instance, now); err != nil {
@@ -340,6 +344,11 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 			}
 		}
 		landedRows(ctx, tail.Row{Lane: tail.LaneProperty, OwnerKind: ev.OwnerKind, OwnerID: arcs[i], Key: ev.Key, Instance: ev.Instance, TS: stamps[i], Text: ev.Value})
+	}
+	// A member's changed value of a key a standard rule reads marks its
+	// system due (#3207); an unchanged one moves no rule.
+	if err := p.noteSampledDue(ctx, tx, sampledComps, sampledKeys); err != nil {
+		return 0, err
 	}
 	// Every series the batch observed, its value changed or not, is stamped
 	// observed (#3091), under the locks the guard took above: the guard keeps
