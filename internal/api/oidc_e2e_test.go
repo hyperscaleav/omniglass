@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -669,4 +670,148 @@ func TestBindingTheSSOClientSecretTakesSecretBind(t *testing.T) {
 	p.c.do(p.toks["bea"], http.MethodPatch, "/settings/sso", map[string]any{"client_secret": "sso-client"}, http.StatusOK)
 	p.c.do(p.toks["bea"], http.MethodPatch, "/settings/sso", map[string]any{"issuer": "https://login.example.com"}, http.StatusOK)
 	p.c.do(p.toks["bea"], http.MethodPost, "/secrets/sso-client:reveal", nil, http.StatusForbidden)
+}
+
+// Two servers re-check the same links (#3265): each pass claims a link and
+// reads its refresh token in that claim, so a pass never redeems a token the
+// other server has already rotated. A provider that refuses a reused refresh
+// token (as rotating providers do) would otherwise revoke the person.
+func TestSSORecheckOnTwoServersNeverRedeemsOneTokenTwice(t *testing.T) {
+	t.Parallel()
+	s := newSSOStack(t)
+	alice := s.person(t, "alice")
+	s.link(t, alice, "alice-sub")
+	b := s.browser(t)
+	b.signIn()
+	sess := b.session()
+
+	// A second server: its own gateway on the same database.
+	gw2, err := storage.NewPG(s.ctx, s.dsn, storage.WithSecretProvider(secret.NewStaticProvider(bytes.Repeat([]byte{0x7}, 32))))
+	if err != nil {
+		t.Fatalf("open the second gateway: %v", err)
+	}
+	t.Cleanup(gw2.Close)
+	opts := egress.Options{RootCAs: s.idp.Roots()}
+	sweepers := []*sso.Sweeper{sso.NewSweeper(s.gw, opts, nil), sso.NewSweeper(gw2, opts, nil)}
+
+	var accepted int
+	for round := range 10 {
+		passes := make([]sso.Pass, len(sweepers))
+		errs := make([]error, len(sweepers))
+		start := make(chan struct{})
+		done := make(chan int)
+		for i, sw := range sweepers {
+			go func() {
+				<-start
+				passes[i], _, errs[i] = sw.RunOnce(s.ctx)
+				done <- i
+			}()
+		}
+		close(start)
+		for range sweepers {
+			<-done
+		}
+		for i := range sweepers {
+			if errs[i] != nil {
+				t.Fatalf("round %d, server %d: %v", round, i, errs[i])
+			}
+			if passes[i].Revoked != 0 || passes[i].Failed != 0 {
+				t.Fatalf("round %d, server %d: pass = %+v; a concurrent re-check must not refuse or fail the link", round, i, passes[i])
+			}
+			accepted += passes[i].Accepted
+		}
+	}
+	if accepted < 10 {
+		t.Fatalf("accepted %d refreshes over 10 rounds; want at least one a round", accepted)
+	}
+	if code, _ := s.username(t, sess); code != http.StatusOK {
+		t.Fatalf("session after concurrent re-checks: %d, want 200", code)
+	}
+}
+
+// A link's re-check claim (#3265) is held by one pass until it is released or
+// lapses: a second claim while it holds is refused, a lapsed claim is taken
+// again, and a release frees it at once.
+func TestSSORecheckClaimHoldsUntilReleasedOrLapsed(t *testing.T) {
+	t.Parallel()
+	s := newSSOStack(t)
+	alice := s.person(t, "alice")
+	s.link(t, alice, "alice-sub")
+	b := s.browser(t)
+	b.signIn()
+	links, err := s.gw.LinksToRecheck(s.ctx, s.idp.Issuer())
+	if err != nil || len(links) != 1 {
+		t.Fatalf("links to re-check = %v, %v; want one", links, err)
+	}
+	id := links[0].LinkID
+
+	first, ok, err := s.gw.ClaimLinkRecheck(s.ctx, id, time.Hour)
+	if err != nil || !ok || first.RefreshToken == "" {
+		t.Fatalf("first claim = %+v, %v, %v; want the link with its token", first, ok, err)
+	}
+	if _, ok, err := s.gw.ClaimLinkRecheck(s.ctx, id, time.Hour); err != nil || ok {
+		t.Fatalf("second claim while held = %v, %v; want refused", ok, err)
+	}
+	if again, err := s.gw.LinksToRecheck(s.ctx, s.idp.Issuer()); err != nil || len(again) != 0 {
+		t.Fatalf("a claimed link is listed: %v, %v", again, err)
+	}
+
+	s.exec(t, `update credential set recheck_claimed_until = now() - interval '1 second' where id = $1`, id)
+	lapsed, ok, err := s.gw.ClaimLinkRecheck(s.ctx, id, time.Hour)
+	if err != nil || !ok {
+		t.Fatalf("claim after the lapse = %v, %v; want taken", ok, err)
+	}
+	// The first pass's claim is gone: its release must not free the new one.
+	if err := s.gw.ReleaseLinkRecheck(s.ctx, id, first.Claim); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := s.gw.ClaimLinkRecheck(s.ctx, id, time.Hour); err != nil || ok {
+		t.Fatalf("claim after a stale release = %v, %v; want still held", ok, err)
+	}
+	if err := s.gw.ReleaseLinkRecheck(s.ctx, id, lapsed.Claim); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := s.gw.ClaimLinkRecheck(s.ctx, id, time.Hour); err != nil || !ok {
+		t.Fatalf("claim after the release = %v, %v; want taken", ok, err)
+	}
+}
+
+// A sign-in that brings a new refresh token during a re-check (#3265) ends
+// the pass's claim: the pass neither keeps the rotation of the token it read
+// nor revokes when the provider refuses that token, and the sign-in's session
+// stands.
+func TestSSOSignInDuringARecheckSupersedesItsClaim(t *testing.T) {
+	t.Parallel()
+	s := newSSOStack(t)
+	alice := s.person(t, "alice")
+	s.link(t, alice, "alice-sub")
+	b := s.browser(t)
+	b.signIn()
+	links, err := s.gw.LinksToRecheck(s.ctx, s.idp.Issuer())
+	if err != nil || len(links) != 1 {
+		t.Fatalf("links to re-check = %v, %v; want one", links, err)
+	}
+	l, ok, err := s.gw.ClaimLinkRecheck(s.ctx, links[0].LinkID, time.Hour)
+	if err != nil || !ok {
+		t.Fatalf("claim = %v, %v", ok, err)
+	}
+	// The person signs in again (on any server) while the pass holds the claim.
+	b2 := s.browser(t)
+	b2.signIn()
+	sess := b2.session()
+
+	if _, err := s.gw.RevokeLink(s.ctx, l.LinkID, l.Claim, "the identity provider refused the refresh"); !errors.Is(err, storage.ErrRecheckClaimLost) {
+		t.Fatalf("revoke on a superseded claim = %v, want ErrRecheckClaimLost", err)
+	}
+	if err := s.gw.AcceptLinkRefresh(s.ctx, l.LinkID, l.Claim, "rotated-from-the-old-token", time.Hour, nil); !errors.Is(err, storage.ErrRecheckClaimLost) {
+		t.Fatalf("accept on a superseded claim = %v, want ErrRecheckClaimLost", err)
+	}
+	if code, _ := s.username(t, sess); code != http.StatusOK {
+		t.Fatalf("the new session after the superseded re-check: %d, want 200", code)
+	}
+	// The link still holds the sign-in's token: the next pass accepts it.
+	sw := sso.NewSweeper(s.gw, egress.Options{RootCAs: s.idp.Roots()}, nil)
+	if p, _, err := sw.RunOnce(s.ctx); err != nil || p.Accepted != 1 {
+		t.Fatalf("next pass = %+v, %v; want one accepted", p, err)
+	}
 }
