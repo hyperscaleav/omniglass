@@ -844,7 +844,7 @@ func runLabSeed(ctx context.Context, out io.Writer, outpost, user, password, out
 		if err := seedPublicGuest(ctx, gw); err != nil {
 			return err
 		}
-		summary += ", public: the guest login alone"
+		summary += ", public: guest sign-in alone"
 	}
 	fmt.Fprintln(out, lab.FormatSeedResult(lab.SeedResult{Outpost: present, Summary: summary}))
 	return nil
@@ -1302,7 +1302,7 @@ func runLabScaleSeed(ctx context.Context, out io.Writer, scenario string, system
 		if err := seedPublicGuest(ctx, gw); err != nil {
 			return err
 		}
-		summary += ", public: the guest login alone"
+		summary += ", public: guest sign-in alone"
 	}
 	fmt.Fprintln(out, lab.FormatSeedResult(lab.SeedResult{Outpost: !f.noOutpost, Summary: summary}))
 	return nil
