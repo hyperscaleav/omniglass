@@ -647,6 +647,11 @@ type StandardRuleBinding struct {
 	Error   string
 }
 
+// PreviewMemberHidden is why a preview binding is not judged for a caller
+// who may not read one of its members: the same words whatever the member
+// reports.
+const PreviewMemberHidden = "a member of this binding is outside your component read"
+
 // StandardRuleSlotReading is one slot of a binding as a preview shows it.
 type StandardRuleSlotReading struct {
 	Slot          string
@@ -748,6 +753,20 @@ func (p *PG) PreviewStandardRules(ctx context.Context, stdRef, systemName string
 		}
 		for _, b := range bindingsOf(j, slots, values) {
 			pb := StandardRuleBinding{Applies: b.missing == "", Missing: b.missing, Would: "hold"}
+			// A binding naming a member outside compRead is never judged
+			// for this caller: its verdict, its reason and its error are
+			// all functions of what that member reports, so any of them
+			// would read the hidden values back (a draft criteria over
+			// them is an oracle). It reads the same whatever they are.
+			hidden := false
+			for _, m := range b.members {
+				if !readable[m.componentID] {
+					hidden = true
+				}
+			}
+			if hidden {
+				pb.Applies, pb.Missing = false, PreviewMemberHidden
+			}
 			for _, s := range j.SlotsRead() {
 				m, ok := b.members[s]
 				if !ok {
@@ -766,7 +785,7 @@ func (p *PG) PreviewStandardRules(ctx context.Context, stdRef, systemName string
 				}
 				pb.Slots = append(pb.Slots, rd)
 			}
-			if pb.Applies {
+			if pb.Applies && !hidden {
 				action, _, err := j.Decide(b.values)
 				switch {
 				case err != nil:
