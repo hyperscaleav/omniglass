@@ -788,6 +788,7 @@ drivers:
       # HDMI it passes through), whether it is frozen, its magnification and the
       # resolution it sends.
       transport: http
+      stars: [power-state, lamp-state, camera-source]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "80" }
@@ -1362,6 +1363,7 @@ drivers:
       # status, what the recorder is doing and how full its disk is, and how
       # many recordings its schedule holds (the week ahead).
       transport: https
+      stars: [recording-state, storage-utilization, scheduled-recording-count]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "443" }
@@ -1403,6 +1405,7 @@ drivers:
       # ago it beat; the computer's identity, uptime and load (processor,
       # memory and disk); and whether someone is signed in at its console.
       transport: http
+      stars: [service-state, login-state, cpu-utilization]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "8085" }
@@ -1446,6 +1449,7 @@ drivers:
       # on, the channel its listeners' receivers are tuned to, and the level
       # of the program audio it carries.
       transport: http
+      stars: [power-state, transmit-channel, audio-level]
       inputs:
         - { name: host, kind: string, required: true }
         - { name: port, kind: number, default: "80" }

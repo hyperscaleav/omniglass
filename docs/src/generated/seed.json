@@ -4873,7 +4873,12 @@
    "label": "Kestrel Folio API",
    "version": "1.0.0",
    "transport": "http",
-   "polls": 2
+   "polls": 2,
+   "stars": [
+    "power-state",
+    "lamp-state",
+    "camera-source"
+   ]
   },
   {
    "id": "kestrel-ws",
@@ -5025,21 +5030,36 @@
    "label": "Shinra Capture API",
    "version": "1.0.0",
    "transport": "https",
-   "polls": 3
+   "polls": 3,
+   "stars": [
+    "recording-state",
+    "storage-utilization",
+    "scheduled-recording-count"
+   ]
   },
   {
    "id": "basalt-agent-api",
    "label": "Basalt Agent API",
    "version": "1.0.0",
    "transport": "http",
-   "polls": 3
+   "polls": 3,
+   "stars": [
+    "service-state",
+    "login-state",
+    "cpu-utilization"
+   ]
   },
   {
    "id": "lyra-assist-api",
    "label": "Lyra Assist API",
    "version": "1.0.0",
    "transport": "http",
-   "polls": 2
+   "polls": 2,
+   "stars": [
+    "power-state",
+    "transmit-channel",
+    "audio-level"
+   ]
   },
   {
    "id": "newtron-panel-web",
