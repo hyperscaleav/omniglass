@@ -210,7 +210,8 @@ func checkAccepts(ctx context.Context, gw storage.Gateway, r Slot, prod *storage
 }
 
 // checkLocation holds each location's type to the shipped location types: the
-// type must exist, and a nested location's type must allow its parent's. The
+// type must exist, and a nested location's type must allow its parent's; a
+// system's type, when named, must exist too. The
 // root's placement is the caller's to choose, so it is checked when the
 // template is created from.
 func checkLocation(ctx context.Context, gw storage.Gateway, p *Location, parentType string) []error {
@@ -223,6 +224,14 @@ func checkLocation(ctx context.Context, gw storage.Gateway, p *Location, parentT
 		errs = append(errs, fmt.Errorf("names location type %q: %w", p.Type, err))
 	case parentType != "" && !slices.Contains(lt.AllowedParentTypes, parentType):
 		errs = append(errs, fmt.Errorf("places a %s under a %s, which %s does not allow", p.Type, parentType, p.Type))
+	}
+	for _, s := range p.Systems {
+		if s.SystemType == "" {
+			continue
+		}
+		if _, err := gw.GetSystemType(ctx, s.SystemType); err != nil {
+			errs = append(errs, fmt.Errorf("a system names system type %q: %w", s.SystemType, err))
+		}
 	}
 	for i := range p.Locations {
 		errs = append(errs, checkLocation(ctx, gw, &p.Locations[i], p.Type)...)

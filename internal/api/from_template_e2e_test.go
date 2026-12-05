@@ -285,8 +285,10 @@ func TestCreateLocationsFromTemplateAPI(t *testing.T) {
 			Parent   string `json:"parent"`
 		} `json:"locations"`
 		Systems []struct {
-			System   string `json:"system"`
-			Location string `json:"location"`
+			System     string   `json:"system"`
+			Location   string   `json:"location"`
+			Standard   string   `json:"standard"`
+			EmptySlots []string `json:"empty_slots"`
 		} `json:"systems"`
 		ToAttach []string `json:"to_attach"`
 	}
@@ -298,8 +300,17 @@ func TestCreateLocationsFromTemplateAPI(t *testing.T) {
 	if len(got.Locations) != 3 || got.Locations[0].Location != "f3" || got.Locations[0].Parent != "hq" || got.Locations[1].Parent != "f3" {
 		t.Fatalf("places = %+v, want f3 under hq with two rooms under it", got.Locations)
 	}
-	if len(got.Systems) != 3 || len(got.ToAttach) != 10 {
-		t.Fatalf("systems = %+v to_attach %d, want three systems, every component to attach", got.Systems, len(got.ToAttach))
+	// Each system is built to the standard the template names, with a
+	// component for each slot pinning one product (#3290): the sign's panel
+	// and each room's main display, every one to attach; the rest land empty.
+	if len(got.Systems) != 3 || len(got.ToAttach) != 3 {
+		t.Fatalf("systems = %+v to_attach %d, want three systems, a pinned component each to attach", got.Systems, len(got.ToAttach))
+	}
+	if s := got.Systems[0]; s.Standard != "ds55" || strings.Join(s.EmptySlots, ",") != "player" {
+		t.Fatalf("lobby sign = %+v, want ds55 with its player slot empty", s)
+	}
+	if s := got.Systems[1]; s.Standard != "mr55" || len(s.EmptySlots) != 3 {
+		t.Fatalf("meeting room = %+v, want mr55 with its three unpinned slots empty", s)
 	}
 
 	// The root's type must allow the parent's: a floor under a room is refused, naming the pair.

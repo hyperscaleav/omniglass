@@ -235,9 +235,10 @@ type SystemFromStandardRequest struct {
 
 // PlanSystemFromStandard turns a standard and a request into a plan of one
 // system built to it and a component for every slot that pins exactly one
-// product, filled to its quorum with that product (#3289, ADR-3287). A slot
-// with no pin, or several, lands empty and understaffed, listed in the
-// plan's EmptySlots. The standard is the fleet's own of that name, else
+// product of a type it accepts, filled to its quorum with that product
+// (#3289, ADR-3287). Of each choice it staffs one alternate, the first by name
+// whose slots all fill. Every other slot (no pin, several, or an alternate
+// not taken) lands empty and understaffed, listed in the plan's EmptySlots. The standard is the fleet's own of that name, else
 // created from the catalog's standard template of that name (with any
 // parent the fleet lacks) in the same write.
 func PlanSystemFromStandard(ctx context.Context, gw storage.Gateway, c *Catalog, req SystemFromStandardRequest) (SystemPlan, error) {
@@ -269,17 +270,24 @@ func plannedStandardSystem(ctx context.Context, gw storage.Gateway, c *Catalog, 
 	if err != nil {
 		return storage.PlannedSystem{}, out, err
 	}
+	// Every slot the plan does not staff lands empty: one with no single pin
+	// of a type it accepts, and every slot of a choice's alternate the
+	// planner did not take (it takes one per choice, the first by name whose
+	// slots all fill).
 	staffed := map[string]bool{}
 	for _, f := range plan.Slots {
-		if f.Count == 0 {
-			out.EmptySlots = append(out.EmptySlots, f.Slot)
-			continue
+		if f.Count > 0 {
+			staffed[f.Slot] = true
 		}
-		staffed[f.Slot] = true
+	}
+	for _, r := range slots {
+		if !staffed[r.Name] {
+			out.EmptySlots = append(out.EmptySlots, r.Name)
+		}
 	}
 	for _, slot := range sortedKeys(attach) {
 		if !staffed[slot] && len(attach[slot]) > 0 {
-			return storage.PlannedSystem{}, out, invalid("the request attaches slot %s, which standard %s leaves empty: only a slot pinning exactly one product gets a component", slot, out.Standard)
+			return storage.PlannedSystem{}, out, invalid("the request attaches slot %s, which this create leaves empty: standard %s gives it no single pinned product, or it belongs to an alternate not taken", slot, out.Standard)
 		}
 	}
 	ps, err := staffedSystem(ctx, gw, c, plan, fills, systemType, attach, outpost, &out)
@@ -439,10 +447,15 @@ type LocationRequest struct {
 
 // LocationPlan is a location template's plan: what CreatePlan lands, and a piece
 // per component of the systems it carries (none attached: a location template
-// attaches nothing, so every component is listed as still to attach).
+// attaches nothing, so every component is listed as still to attach). Each
+// system is built to the standard the template names, with a component for
+// every slot pinning exactly one product (ADR-3287).
 type LocationPlan struct {
 	Plan   storage.Plan
 	Pieces []PlannedPiece
+	// EmptySlots are each planned system's empty slots, in the plan's
+	// system order.
+	EmptySlots [][]string
 }
 
 // PlanLocations turns a location template and a request into a plan of a subtree
@@ -488,11 +501,7 @@ func PlanLocations(ctx context.Context, gw storage.Gateway, c *Catalog, req Loca
 		}
 		out.Plan.Locations = append(out.Plan.Locations, storage.PlannedLocation{Key: key, ParentKey: parentKey, Location: spec})
 		for _, s := range p.Systems {
-			st, err := c.GetKind(s.Template, KindSystem)
-			if err != nil {
-				return err
-			}
-			ps, sp, err := plannedSystem(ctx, gw, c, st, "", nil, "")
+			ps, sp, err := plannedStandardSystem(ctx, gw, c, s.Standard, s.SystemType, nil, "")
 			if err != nil {
 				return err
 			}
@@ -505,6 +514,7 @@ func PlanLocations(ctx context.Context, gw storage.Gateway, c *Catalog, req Loca
 			}
 			out.Plan.Systems = append(out.Plan.Systems, ps)
 			out.Pieces = append(out.Pieces, sp.Pieces...)
+			out.EmptySlots = append(out.EmptySlots, append([]string{}, sp.EmptySlots...))
 		}
 		for i := range p.Locations {
 			if err := walk(&p.Locations[i], fmt.Sprintf("%s.%d", key, i), key, p.Type, false); err != nil {

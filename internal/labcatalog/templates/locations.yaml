@@ -1,6 +1,7 @@
-# The lab's location templates: a subtree whose systems are the lab's own
-# system templates, offered only on a lab (ADR-3250). Everything the shipped
-# locations.yaml says holds here.
+# The lab's location templates: a subtree whose systems are named by the lab
+# standards they are built to, each created with a component for every slot
+# that pins exactly one product (ADR-3287), offered only on a lab (ADR-3250).
+# Everything the shipped locations.yaml says holds here.
 templates:
   - kind: location_template
     name: meeting-floor
@@ -12,15 +13,15 @@ templates:
       type: floor
       label: Meeting floor
       systems:
-        - { template: ds55-system, label: Lift lobby sign }
+        - { standard: ds55, system_type: sign, label: Lift lobby sign }
       locations:
         - type: room
           name: mr-1
           label: Meeting room 1
           systems:
-            - { template: mr55-system }
+            - { standard: mr55, system_type: meeting }
         - type: room
           name: mr-2
           label: Meeting room 2
           systems:
-            - { template: mr55-system }
+            - { standard: mr55, system_type: meeting }

@@ -40,7 +40,7 @@ const catalog: Template[] = [
   },
   {
     kind: "location_template", name: "meeting-floor", label: "A floor of meeting rooms",
-    location: { type: "floor", label: "Meeting floor", locations: [{ type: "room", name: "mr-1", label: "Meeting room 1", systems: [{ template: "mr55-system" }] }] },
+    location: { type: "floor", label: "Meeting floor", locations: [{ type: "room", name: "mr-1", label: "Meeting room 1", systems: [{ standard: "mr55", system_type: "meeting" }] }] },
   },
   { kind: "component_template", name: "boreal-edge-55", label: "Boreal Edge 55 display", component: { product: "boreal-edge-55", inputs: { port: "161" } } },
   { kind: "component_template", name: "kestrel-vroom", label: "Kestrel VRoom video bar", component: { product: "kestrel-vroom", inputs: { port: "443", "tls-mode": "pin" } } },
@@ -156,7 +156,8 @@ describe("Templates page", () => {
     const b = await blade("A floor of meeting rooms");
     const items = within(b).getAllByRole("treeitem");
     expect(items.map((i) => i.getAttribute("data-depth"))).toEqual(["0", "1", "2"]);
-    expect(items[2]).toHaveTextContent("Meeting Room 55, staffed");
+    expect(items[2]).toHaveTextContent("Meeting Room 55");
+    expect(items[2]).toHaveTextContent("mr55");
   });
 
   it("renders a component's product and preset inputs", async () => {

@@ -22,7 +22,7 @@ filtered to its own:
 - **Systems: Templates** opens the **standard templates** and the **system templates** together, since
   a system template is built to a standard and a standard is the contract every system of it is built to.
 - **Locations: Templates** opens the **location templates**: a subtree of locations, each naming a location
-  type, with the system templates that land in them.
+  type, with the systems that land in them, each named by the standard it is built to.
 
 The filter is the `kind` facet in the filter bar, and it lives in the address (`?kind=`), so a link
 carries it. Each row names its **kind** and, under **Creates**, what it writes.
@@ -39,7 +39,7 @@ Pick a row to open its panel, which renders what the template creates **from the
   the system is built to: **yours** of that name when you hold one (your edits to it count), else the
   template's, created from it in the same write;
 - a **location** template shows its subtree as an **indented tree**, each location with its location type and
-  the systems that land in it;
+  the systems that land in it, each with the standard it is built to;
 - a **component** template shows its **product**, its **preset inputs** and its declared values.
 
 ::screenshot{#templates-system}
@@ -76,7 +76,9 @@ address) needs more.
   each slot filled to its quorum and their assignments land together, or not at all.
 - **A location template** asks for the **parent location** the subtree sits under (or none, for a new top) and
   the root's **name** and **label**. Each location's type must be allowed under its parent's, as your
-  fleet has the location types; a placement your types refuse is refused, naming the pair.
+  fleet has the location types; a placement your types refuse is refused, naming the pair. Each system
+  in the subtree is created from its standard with a component for every slot that pins exactly one
+  product; its other slots land empty, to staff afterwards.
 
 An address with no outpost is caught before you submit. On success the console lands on what you
 created, the new standard's panel or the new component, system or root location, with a note that

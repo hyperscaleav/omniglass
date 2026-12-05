@@ -54,10 +54,10 @@ const location: Template = {
   location: {
     type: "floor",
     label: "Meeting floor",
-    systems: [{ template: "ds55-system", label: "Lift lobby sign" }],
+    systems: [{ standard: "ds55", system_type: "sign", label: "Lift lobby sign" }],
     locations: [
-      { type: "room", name: "mr-1", label: "Meeting room 1", systems: [{ template: "mr55-system" }] },
-      { type: "room", name: "mr-2", systems: [{ template: "mr55-system" }] },
+      { type: "room", name: "mr-1", label: "Meeting room 1", systems: [{ standard: "mr55", system_type: "meeting" }] },
+      { type: "room", name: "mr-2", systems: [{ standard: "mr55", system_type: "meeting" }] },
     ],
   },
 };
@@ -102,13 +102,13 @@ describe("what a template creates", () => {
   });
 
   it("flattens a location subtree in pre-order: a location, its systems, then the locations beneath", () => {
-    expect(locationTreeRows(location.location!).map((r) => [r.kind, r.depth, r.kind === "location" ? r.type : r.template])).toEqual([
+    expect(locationTreeRows(location.location!).map((r) => [r.kind, r.depth, r.kind === "location" ? r.type : r.standard])).toEqual([
       ["location", 0, "floor"],
-      ["system", 1, "ds55-system"],
+      ["system", 1, "ds55"],
       ["location", 1, "room"],
-      ["system", 2, "mr55-system"],
+      ["system", 2, "mr55"],
       ["location", 1, "room"],
-      ["system", 2, "mr55-system"],
+      ["system", 2, "mr55"],
     ]);
   });
 
@@ -157,7 +157,7 @@ describe("what a start needs, mirroring the routes", () => {
   });
 
   it("asks places for location:create, and the system set when the subtree carries systems", () => {
-    // meeting-floor's systems are ds55-system (not in this catalog) and mr55-system (built to mr55, held).
+    // meeting-floor builds its systems to ds55 and mr55, both held here.
     expect(startNeeds(location, ctx)).toEqual([["location", "create"], ...sysSet]);
     expect(startNeeds(location, { ...ctx, held: holds() })).toEqual([["location", "create"], ...sysSet, ["standard", "create"]]);
     const bare: Template = { kind: "location_template", name: "f", label: "F", location: { type: "floor" } };

@@ -161,13 +161,9 @@ export type StartContext = {
 const SYSTEM_NEEDS: Perm[] = [["system", "create"], ["system", "read"], ["system", "update"], ["component", "create"], ["component", "update"]];
 
 // The standards a location template's systems are built to.
-function locationStandards(p: TemplateLocation, all: Template[]): string[] {
+function locationStandards(p: TemplateLocation): string[] {
   const out: string[] = [];
-  for (const r of locationTreeRows(p)) {
-    if (r.kind !== "system") continue;
-    const st = all.find((x) => x.kind === "system_template" && x.name === r.template)?.system?.standard;
-    if (st) out.push(st);
-  }
+  for (const r of locationTreeRows(p)) if (r.kind === "system") out.push(r.standard);
   return out;
 }
 
@@ -192,7 +188,7 @@ export function startNeeds(t: Template, ctx: StartContext): Perm[] {
     }
     case "location_template": {
       add(["location", "create"]);
-      const stds = t.location ? locationStandards(t.location, ctx.all) : [];
+      const stds = t.location ? locationStandards(t.location) : [];
       const carries = t.location ? locationTreeRows(t.location).some((r) => r.kind === "system") : false;
       if (carries) SYSTEM_NEEDS.forEach(add);
       if (stds.some((s) => !ctx.held(s))) add(["standard", "create"]);
@@ -236,11 +232,11 @@ export function templateSummary(t: Template): string {
 // location row, then the systems that land in it, then the locations beneath it.
 export type LocationTreeRow =
   | { kind: "location"; depth: number; type: string; name?: string; label?: string }
-  | { kind: "system"; depth: number; template: string; label?: string };
+  | { kind: "system"; depth: number; standard: string; systemType?: string; label?: string };
 
 export function locationTreeRows(p: TemplateLocation, depth = 0): LocationTreeRow[] {
   const out: LocationTreeRow[] = [{ kind: "location", depth, type: p.type, name: p.name, label: p.label }];
-  for (const s of p.systems ?? []) out.push({ kind: "system", depth: depth + 1, template: s.template, label: s.label });
+  for (const s of p.systems ?? []) out.push({ kind: "system", depth: depth + 1, standard: s.standard, systemType: s.system_type, label: s.label });
   for (const c of p.locations ?? []) out.push(...locationTreeRows(c, depth + 1));
   return out;
 }

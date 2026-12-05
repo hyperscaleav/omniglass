@@ -108,9 +108,9 @@ func TestLoadAcceptsAWellFormedCatalog(t *testing.T) {
     label: Floor
     location:
       type: floor
-      systems: [{ template: base-system }]
+      systems: [{ standard: base, system_type: meeting }]
       locations:
-        - { type: room, name: a, systems: [{ template: base-system }] }
+        - { type: room, name: a, systems: [{ standard: base }] }
         - { type: room, name: b }
 `)})
 	if err != nil {
@@ -232,11 +232,15 @@ func TestLoadRefuses(t *testing.T) {
     name: s
     label: S
     system: { standard: base, slots: { display: { product: p } } }`, "with no alternate"},
-		{"place names a standard as a system", stdOK + `
+		{"place builds a system to a component template", stdOK + `
+  - kind: component_template
+    name: c
+    label: C
+    component: { product: p }
   - kind: location_template
     name: p
     label: P
-    location: { type: floor, systems: [{ template: base }] }`, "is a standard_template, not a system_template"},
+    location: { type: floor, systems: [{ standard: c }] }`, "is a component_template, not a standard_template"},
 		{"map places one position twice", `
   - kind: standard_template
     name: x

@@ -155,6 +155,33 @@ func TestPlanSystemFromStandardStaffsOnlySinglePins(t *testing.T) {
 	if !errors.Is(err, template.ErrInvalid) || !strings.Contains(err.Error(), "slot right") {
 		t.Fatalf("attach to an empty slot: %v, want an ErrInvalid naming the slot", err)
 	}
+	// Of a choice one alternate is staffed, the first whose slots all fill;
+	// the other's slots, a single pin among them, land empty and are listed.
+	choice, err := template.Load(map[string][]byte{"c.yaml": []byte(`templates:
+  - kind: standard_template
+    name: lobby
+    label: Lobby
+    standard:
+      choices:
+        - name: signage
+          label: Signage
+          alternates:
+            - { name: panel, label: Panel }
+            - { name: wall, label: Wall }
+      slots:
+        - { name: screen, label: Screen, accepted_types: [display], pinned_products: [boreal-edge-55], choice: signage, alternate: panel }
+        - { name: tiles, label: Tiles, accepted_types: [display], pinned_products: [boreal-edge-65], choice: signage, alternate: wall }
+`)})
+	if err != nil {
+		t.Fatalf("load lobby: %v", err)
+	}
+	sp, err = template.PlanSystemFromStandard(ctx, gw, choice, template.SystemFromStandardRequest{Standard: "lobby"})
+	if err != nil {
+		t.Fatalf("plan lobby: %v", err)
+	}
+	if len(sp.Pieces) != 1 || sp.Pieces[0].Slot != "screen" || strings.Join(sp.EmptySlots, ",") != "tiles" {
+		t.Fatalf("lobby pieces = %+v empty %v, want the panel alternate's screen and tiles empty", sp.Pieces, sp.EmptySlots)
+	}
 	if _, err := template.PlanSystemFromStandard(ctx, gw, multi, template.SystemFromStandardRequest{Standard: "nope"}); !errors.Is(err, template.ErrNotFound) {
 		t.Fatalf("unknown standard: %v, want ErrNotFound", err)
 	}

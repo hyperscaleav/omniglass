@@ -48,7 +48,8 @@ migration.
 - **System template**: a standard (a standard template by name, or an existing standard), a component
   template or product per slot, and declared system property values.
 - **Location template**: a nested tree of locations, each naming a location type, an optional label,
-  and optional nested locations and system templates.
+  optional nested locations, and the systems that land in it, each named by the **standard** it is built
+  to (with its system type and label) and created from that standard with its pinned components.
 
 A location type is not a template kind: it is an official row an operator reshapes through the catalog
 fork ([ADR-0106](/developer/architecture/decisions/adr-0106/)).
@@ -115,13 +116,16 @@ row, in **one transaction**. A refused piece is answered as its own route answer
   subtree carries systems): a subtree of locations under a parent, or as a new top. Each location's type
   must be one the fleet holds and must allow its parent's, read from the fleet's own effective
   `allowed_parent_types`, a fork of a shipped type included. A missing type or a refused pairing is a 422
-  naming it.
+  naming it. Each system the subtree carries is created from the standard it names, exactly as
+  `:createFromStandard` creates one, below: its pinned components, the rest of its slots empty and
+  listed per system in `empty_slots`.
 
 **A system is created from a standard, with its pinned components.** `POST
 /systems:createFromStandard` (`system:create`, plus the component permissions it uses) creates a system
 built to a standard at a location and, for every slot that pins exactly one product, a component of that
-product filled to the slot's quorum and assigned. A slot with no pinned product, or several, lands empty
-and understaffed, listed in `empty_slots`. The standard is the caller's own of that name, else created
+product filled to the slot's quorum and assigned. Of each choice it staffs one alternate, the first by
+name whose slots all fill. Every other slot (no pinned product, several, or an alternate not taken)
+lands empty and understaffed, listed in `empty_slots`. The standard is the caller's own of that name, else created
 from the standard template of that name in the same write, ancestors first. It is the same plan and the
 same planned create a system template uses, its candidates the standard's single pins
 ([ADR-3287](/developer/architecture/decisions/adr-3287/)).

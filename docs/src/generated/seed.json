@@ -5790,7 +5790,8 @@
     "label": "Meeting floor",
     "systems": [
      {
-      "template": "ds55-system",
+      "standard": "ds55",
+      "system_type": "sign",
       "label": "Lift lobby sign"
      }
     ],
@@ -5801,7 +5802,8 @@
       "label": "Meeting room 1",
       "systems": [
        {
-        "template": "mr55-system"
+        "standard": "mr55",
+        "system_type": "meeting"
        }
       ]
      },
@@ -5811,7 +5813,8 @@
       "label": "Meeting room 2",
       "systems": [
        {
-        "template": "mr55-system"
+        "standard": "mr55",
+        "system_type": "meeting"
        }
       ]
      }

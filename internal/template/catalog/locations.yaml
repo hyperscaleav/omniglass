@@ -1,5 +1,7 @@
 # The location templates (kind location_template): a subtree of locations, each naming
-# a location type, and the system templates that land in it. Creating from
+# a location type, and the systems that land in it, each named by the standard
+# it is built to and created with a component for every slot pinning exactly
+# one product (ADR-3287). Creating from
 # one (POST /locations:createFromTemplate) creates the whole subtree under a parent
 # location, each location's type checked against its parent type's
 # allowed_parent_types (the operator's effective row, a fork included), in

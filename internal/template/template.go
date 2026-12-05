@@ -232,10 +232,14 @@ type Location struct {
 	Locations []Location       `yaml:"locations,omitempty" json:"locations,omitempty"`
 }
 
-// LocationSystem is a system template landing in a location.
+// LocationSystem is a system landing in a location, named by the standard it
+// is built to (a standard template's name, or the fleet's own standard of
+// that name): created from the standard with its pinned components (#3290,
+// ADR-3287). SystemType classifies it, and mints its name.
 type LocationSystem struct {
-	Template string `yaml:"template" json:"template"`
-	Label    string `yaml:"label,omitempty" json:"label,omitempty"`
+	Standard   string `yaml:"standard" json:"standard"`
+	SystemType string `yaml:"system_type,omitempty" json:"system_type,omitempty"`
+	Label      string `yaml:"label,omitempty" json:"label,omitempty"`
 }
 
 // Values are declared property values by name, each held as the JSON value
@@ -664,8 +668,13 @@ func (p *Location) validate(root bool) error {
 		}
 	}
 	for _, s := range p.Systems {
-		if err := checkName("a system template", s.Template); err != nil {
+		if err := checkName("a system's standard", s.Standard); err != nil {
 			return err
+		}
+		if s.SystemType != "" {
+			if err := checkName("a system's system type", s.SystemType); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -775,8 +784,8 @@ func sysStandardName(s *System) string { return s.Standard }
 
 func (c *Catalog) validateLocationRefs(p *Location) error {
 	for _, s := range p.Systems {
-		if _, err := c.GetKind(s.Template, KindSystem); err != nil {
-			return err
+		if _, err := c.GetKind(s.Standard, KindStandard); err != nil {
+			return fmt.Errorf("a system builds to %w", err)
 		}
 	}
 	for i := range p.Locations {

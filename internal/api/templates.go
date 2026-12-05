@@ -87,8 +87,9 @@ type templateSystemBody struct {
 }
 
 type templateLocationSystemBody struct {
-	Template string `json:"template" doc:"The system template that lands in the location"`
-	Label    string `json:"label,omitempty" doc:"The system's label"`
+	Standard   string `json:"standard" doc:"The standard the system is built to: created with a component for every slot pinning exactly one product"`
+	SystemType string `json:"system_type,omitempty" doc:"The system_type it is classified as"`
+	Label      string `json:"label,omitempty" doc:"The system's label"`
 }
 
 type templateLocationBody struct {
@@ -170,7 +171,7 @@ func toTemplateStandardBody(s *template.Standard) *templateStandardBody {
 func toTemplateLocationBody(p *template.Location) templateLocationBody {
 	out := templateLocationBody{Type: p.Type, Name: p.Name, Label: p.Label}
 	for _, s := range p.Systems {
-		out.Systems = append(out.Systems, templateLocationSystemBody{Template: s.Template, Label: s.Label})
+		out.Systems = append(out.Systems, templateLocationSystemBody{Standard: s.Standard, SystemType: s.SystemType, Label: s.Label})
 	}
 	for i := range p.Locations {
 		out.Locations = append(out.Locations, toTemplateLocationBody(&p.Locations[i]))

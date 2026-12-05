@@ -181,7 +181,7 @@ type createSystemFromStandardOutput struct {
 		StandardsCreated []string               `json:"standards_created" doc:"The standards this write created from their templates (parents first); empty when you held them"`
 		Components       []createdComponentBody `json:"components" doc:"A component for each slot pinning exactly one product, filled to its quorum and assigned"`
 		ToAttach         []string               `json:"to_attach" doc:"The components that landed with no endpoint, still to attach"`
-		EmptySlots       []string               `json:"empty_slots" doc:"The slots left empty and understaffed: no pinned product, or several to choose among"`
+		EmptySlots       []string               `json:"empty_slots" doc:"The slots left empty and understaffed: no single pinned product of a type the slot accepts (none pinned, or several to choose among), or a slot of a choice's alternate not taken"`
 	}
 }
 
@@ -202,10 +202,11 @@ type createdLocationBody struct {
 }
 
 type createdSystemBody struct {
-	System   string `json:"system" doc:"The system's name"`
-	SystemID string `json:"system_id" doc:"The system's id, the stable address a link to it uses"`
-	Location string `json:"location" doc:"The location it sits in"`
-	Standard string `json:"standard" doc:"The standard it is built to"`
+	System     string   `json:"system" doc:"The system's name"`
+	SystemID   string   `json:"system_id" doc:"The system's id, the stable address a link to it uses"`
+	Location   string   `json:"location" doc:"The location it sits in"`
+	Standard   string   `json:"standard" doc:"The standard it is built to"`
+	EmptySlots []string `json:"empty_slots" doc:"The slots left empty and understaffed: no single pinned product of a type the slot accepts (none pinned, or several to choose among), or a slot of a choice's alternate not taken"`
 }
 
 type createLocationsFromTemplateOutput struct {
@@ -335,7 +336,7 @@ func registerCreateFromTemplateRoutes(api huma.API, a *authenticator, gw storage
 		Path:          "/systems:createFromStandard",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create a system from a standard, with its pinned components",
-		Description: "Creates a system built to a standard at a location, with a component for every slot that pins exactly one product, filled to the slot's quorum with that product and assigned. A slot with no pinned product, or several, lands empty and understaffed, listed in empty_slots. The standard is yours of that name, else created from the standard template of that name, with any parent it hangs off, in the same write. A component whose slot you give an address in attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row. " +
+		Description: "Creates a system built to a standard at a location, with a component for every slot that pins exactly one product, filled to the slot's quorum with that product and assigned. Of each choice it staffs one alternate, the first by name whose slots all fill. Every other slot (no pinned product, several, or an alternate not taken) lands empty and understaffed, listed in empty_slots. The standard is yours of that name, else created from the standard template of that name, with any parent it hangs off, in the same write. A component whose slot you give an address in attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row. " +
 			"Gated by system:create, and also needs system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template. A location outside your location scope is a 404, an unknown standard a 404, an attach on a slot left empty a 422 naming it.",
 	}, "system", "create"), "secret", "bind"), func(ctx context.Context, in *createSystemFromStandardInput) (*createSystemFromStandardOutput, error) {
 		return createSystemFromStandard(ctx, a, gw, cat, systemFromStandardCall{
@@ -351,7 +352,7 @@ func registerCreateFromTemplateRoutes(api huma.API, a *authenticator, gw storage
 		Path:          "/locations:createFromTemplate",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Start a subtree of locations from a template",
-		Description: "Creates a subtree of locations from a location template under a parent location (or as a new top), each location's type checked against its parent type's allowed parents as this fleet has them (your fork of a shipped type included), each named by the template, the request (the root) or its type's name rule, and the systems the template puts in them, staffed as a system template is, unattached. One transaction: all of it or none, every piece in your own scope with its own audit row carrying from_template. " +
+		Description: "Creates a subtree of locations from a location template under a parent location (or as a new top), each location's type checked against its parent type's allowed parents as this fleet has them (your fork of a shipped type included), each named by the template, the request (the root) or its type's name rule, and the systems the template puts in them, each built to the standard it names with a component for every slot pinning exactly one product, unattached (the rest of its slots land empty and are listed per system in empty_slots). One transaction: all of it or none, every piece in your own scope with its own audit row carrying from_template. " +
 			"Gated by location:create; when the subtree carries systems it also needs system:create, system:read, system:update, component:create and component:update, and standard:create when a standard is created from its template. A type this fleet does not hold, or a placement its types refuse, is a 422 naming the type or the pair.",
 	}, "location", "create"), func(ctx context.Context, in *createLocationsFromTemplateInput) (*createLocationsFromTemplateOutput, error) {
 		t, err := cat.GetKind(in.Body.Template, template.KindLocation)
@@ -413,7 +414,11 @@ func registerCreateFromTemplateRoutes(api huma.API, a *authenticator, gw storage
 			if l := locationOfSystem(pp.Plan, made, si); l != nil {
 				loc = l.Name
 			}
-			out.Body.Systems = append(out.Body.Systems, createdSystemBody{System: s.System.Name, SystemID: s.System.ID, Location: loc, Standard: std})
+			empty := []string{}
+			if si < len(pp.EmptySlots) {
+				empty = append(empty, pp.EmptySlots[si]...)
+			}
+			out.Body.Systems = append(out.Body.Systems, createdSystemBody{System: s.System.Name, SystemID: s.System.ID, Location: loc, Standard: std, EmptySlots: empty})
 			for _, c := range s.Components {
 				if i < len(pp.Pieces) && !pp.Pieces[i].Attached {
 					out.Body.ToAttach = append(out.Body.ToAttach, c.Name)

@@ -171,13 +171,13 @@ function SystemPreview(props: { template: Template; all: Template[]; heldSlots?:
 
 function LocationPreview(props: { template: Template; all: Template[]; location: NonNullable<Template["location"]> }): JSX.Element {
   const rows = () => locationTreeRows(props.location);
-  const systemLabel = (name: string) => {
-    const t = props.all.find((x) => x.kind === "system_template" && x.name === name);
+  const standardLabel = (name: string) => {
+    const t = props.all.find((x) => x.kind === "standard_template" && x.name === name);
     return t ? entityLabel(t) : name;
   };
   return (
     <section class="flex flex-col gap-1.5" data-testid="preview-location">
-      <Eyebrow label="Locations" hint="The subtree it creates, each location of a type this fleet holds, under a parent you choose, with the systems each template puts in it. Each location's type has to be allowed under its parent's." />
+      <Eyebrow label="Locations" hint="The subtree it creates, each location of a type this fleet holds, under a parent you choose, with the systems in it, each built to its standard with a component for every slot that pins one product. Each location's type has to be allowed under its parent's." />
       <ul class="flex flex-col rounded-box border border-base-300 py-1 text-sm" role="tree" aria-label="Places it creates">
         <For each={rows()}>
           {(r) => (
@@ -187,8 +187,9 @@ function LocationPreview(props: { template: Template; all: Template[]; location:
                 fallback={
                   <>
                     <span class="flex-none text-faint"><Box size={14} /></span>
-                    <span>{entityLabel({ name: systemLabel((r as { template: string }).template), label: (r as { label?: string }).label })}</span>
+                    <span>{(r as { label?: string }).label || standardLabel((r as { standard: string }).standard)}</span>
                     <span class="badge badge-ghost badge-sm">system</span>
+                    <span class="ml-auto font-data text-xs text-muted">{(r as { standard: string }).standard}</span>
                   </>
                 }
               >
