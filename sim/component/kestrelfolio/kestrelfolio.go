@@ -119,6 +119,14 @@ func Spec() spec.Spec {
 		HTTP:    routes(),
 		Elapsed: []spec.Elapsed{{Path: pathUptime, Since: pathBootEpoch}},
 		Ticks:   []spec.Tick{roomClass()},
+		// The fault an AV team chases inside a document camera (#3220): its
+		// stage lamp burnt out, so the page under it is dark. The camera
+		// reports the lamp failed, which a shipped rule raises wherever the
+		// camera sits: a dead lamp is the camera's own truth.
+		Faults: []spec.Fault{{
+			Name: "lamp-out", Summary: "The stage lamp has burnt out, so the page under the camera shows dark until the lamp is replaced",
+			Pins: []spec.FaultPin{{Path: pathLamp, Value: "failed"}},
+		}},
 	}
 }
 

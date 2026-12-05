@@ -79,3 +79,21 @@ func TestACatalogRefusesAFaultItCannotHold(t *testing.T) {
 		t.Errorf("the family's faults = %+v, want no-sync", got)
 	}
 }
+
+// A fault may hold an element of a list its state keeps (#3220, a DSP's strip
+// by its index), and is refused past the list's end.
+func TestAFaultHoldsAListElementByItsIndex(t *testing.T) {
+	strips := func(faults ...spec.Fault) spec.Spec {
+		s := withFaults(faults...)
+		s.State["status"].(map[string]any)["strips"] = []any{map[string]any{"peak_db": -42}, map[string]any{"peak_db": -38}}
+		return s
+	}
+	if _, err := spec.NewCatalog(strips(spec.Fault{Name: "clip", Pins: []spec.FaultPin{{Path: "status.strips.1.peak_db", Value: "0"}}})); err != nil {
+		t.Errorf("a fault on the second strip refused: %v", err)
+	}
+	for _, path := range []string{"status.strips.2.peak_db", "status.strips.x.peak_db", "status.strips.0.gain"} {
+		if _, err := spec.NewCatalog(strips(spec.Fault{Name: "clip", Pins: []spec.FaultPin{{Path: path, Value: "0"}}})); err == nil {
+			t.Errorf("a fault on %s built", path)
+		}
+	}
+}

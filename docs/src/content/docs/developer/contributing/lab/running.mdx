@@ -115,7 +115,9 @@ fourth fails inside while it answers, so the readiness line waits on it like any
 room's display (`hq-mr86-1-main-display-1`) has no picture on its selected input, a
 [device fault](/concepts/collection/simulation/#faults-inside-a-component) its page shows as Signal
 State `absent`, a reading and no alarm (no picture on the input a room expects is a system-level
-rule's, ADR-3175). A rule raised each of the other three's alarms, the
+rule's, ADR-3175). A fifth fails inside too: the training room's presenter mic
+(`hq-training-room-1-presenter-mic-1`) has its battery nearly flat (`battery-low`), the pack's own
+truth, so the shipped **Battery low** rule raises it. A rule raised each of those four's alarms, the
 device's own page agrees with it, and repairing the device on the Simulation page clears it
 ([three faults the lab starts with](/user-guide/platform/simulation/#three-faults-the-lab-starts-with)). You and
 `operator` are subscribed to the fleet's alarms in the console inbox, so the bell in the top bar

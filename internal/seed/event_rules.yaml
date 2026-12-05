@@ -70,6 +70,70 @@ rules:
     severity: warning
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
+  # The faults inside the rest of a teaching space's gear (#3220), each one
+  # box's own truth wherever it sits (ADR-3175). A wireless pack's battery
+  # nearly flat: it dies mid lecture unless it is swapped or docked. It clears
+  # once the pack is past a fifth again, so one hovering at the line does not
+  # flap. (A microphone muted, or a DSP input clipping, is no rule here: a
+  # mute can be meant and a level is judged against what the room feeds it,
+  # so each is a standard rule's, #3200.)
+  - name: battery-low
+    label: Battery low
+    description: A component's battery has less than a tenth of its charge left, so it dies in use unless it is charged or swapped.
+    sample_key: battery-charge
+    fire: 'value < 0.1'
+    clear: 'value >= 0.2'
+    severity: warning
+    fire_event_type: rule-fired
+    clear_event_type: rule-cleared
+  # A component's own storage nearly full: a capture appliance's next
+  # recording, a media player's next sync or a computer's next update has
+  # nowhere to go. It clears once it is back under nine tenths.
+  - name: storage-full
+    label: Storage full
+    description: A component's own storage is more than 95 percent full, so what it writes next has nowhere to go.
+    sample_key: storage-utilization
+    fire: 'value > 0.95'
+    clear: 'value <= 0.9'
+    severity: average
+    fire_event_type: rule-fired
+    clear_event_type: rule-cleared
+  # A capture appliance's recorder failed: the class it was scheduled to
+  # record is not being captured. It clears once the recorder reports anything
+  # else (recording, processing, idle). Named for the recorder, beside the
+  # recording service's own recording-failed event.
+  - name: recorder-failed
+    label: Recorder failed
+    description: A capture appliance reports its recorder failed, so the class it was scheduled to record is not being captured.
+    sample_key: recording-state
+    fire: 'value == "failed"'
+    clear: 'value != "failed"'
+    severity: high
+    fire_event_type: rule-fired
+    clear_event_type: rule-cleared
+  # A component's own lamp burnt out (a document camera's stage lamp), so
+  # what it shows is dark. It clears once the lamp reads anything else.
+  - name: lamp-out
+    label: Lamp out
+    description: A component reports its own lamp failed, so what it shows is dark until the lamp is replaced.
+    sample_key: lamp-state
+    fire: 'value == "failed"'
+    clear: 'value != "failed"'
+    severity: average
+    fire_event_type: rule-fired
+    clear_event_type: rule-cleared
+  # A computer's management agent no longer beating: it still answers, but
+  # what it reports is stale. Past 300 s is five of a 60 s heartbeat missed;
+  # the age is itself the sustain.
+  - name: agent-stale
+    label: Agent stale
+    description: A component's management agent has not completed its heartbeat for more than five minutes, so what it reports is stale.
+    sample_key: heartbeat-age
+    fire: 'value > 300'
+    clear: 'value <= 300'
+    severity: warning
+    fire_event_type: rule-fired
+    clear_event_type: rule-cleared
   # The server falling behind its fleet (#1094, #1628): the oldest sample
   # landed in a report window is past the threshold for a sustained stretch,
   # so one slow window (a burst, a restart's catch-up) does not page. Raised

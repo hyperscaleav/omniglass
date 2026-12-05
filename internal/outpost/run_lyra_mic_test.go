@@ -71,4 +71,15 @@ func TestOutpostLyraMicsReadMuteLevelAndBattery(t *testing.T) {
 	}
 	s.runOutpost("edge-lyra") // a restarted outpost polls at once, rather than in 30s
 	s.waitFor("mic-wireless", hxEP, "mute", is("true"), "muted on the microphone")
+
+	// The faults inside a microphone (#3220), planted as an operator plants
+	// them: the ceiling array left muted, the pack's battery nearly flat. The
+	// shipped drivers read each off the SNMP face, and lifting them reads the
+	// array unmuted and the pack's charge back.
+	s.plant("edge-lyra", map[*sim.Component][]string{s.devices[arc]: {"muted"}, s.devices[hx]: {"battery-low"}})
+	s.waitFor("mic-ceiling", arcEP, "mute", is("true"), "muted by the fault")
+	metric("mic-wireless", hxEP, "battery-charge", func(v float64) bool { return v < 0.1 })
+	s.lift("edge-lyra")
+	s.waitFor("mic-ceiling", arcEP, "mute", is("false"), "unmuted, the fault lifted")
+	metric("mic-wireless", hxEP, "battery-charge", func(v float64) bool { return v >= 0.1 })
 }

@@ -543,6 +543,13 @@ metric_types:
     unit: dBFS
     label: Audio Level
     description: The audio level a component reports, in decibels relative to digital full scale (0 is the loudest it can carry).
+  # A channel's peak (#3220): one instance per channel a component reports, a
+  # DSP's strips by their number. At 0 the channel is clipping.
+  - name: peak-level
+    data_type: float
+    unit: dBFS
+    label: Peak Level
+    description: The peak audio level a component reports on one of its channels, in decibels relative to digital full scale (at 0 the channel clips).
   # Dimensionless, so stored as a ratio (0..1) and shown as a percentage.
   - name: battery-charge
     data_type: float
