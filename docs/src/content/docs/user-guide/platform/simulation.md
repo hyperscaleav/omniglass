@@ -212,6 +212,15 @@ breaks:
   so its page shows the reading (its signal, its light-source life, its filter). The lamp and the
   filter raise their shipped rules (`light-source-worn`, `filter-due`); `no-sync` shows as a reading
   only, since no picture is judged by the room's standard, not by one box (#3200).
+  Two faults break the routing between boxes (#3208). A control processor holds the display input it
+  has routed to each of its four outputs (`out1` to `out4`, `hdmi1` until a macro says otherwise, and
+  the start-meeting macro routes every output back to `hdmi1`), and reports them as the
+  `selected-source` property, one instance per output. `routing-stuck` (on the processor, naming the
+  output) holds that output's selection at `hdmi2`: the processor believes it routed `hdmi2` and the
+  display never followed. `input-ignored` (on a projector or display, naming the input) keeps the
+  device on that input and ignores set-input: the pin undoes a changed input within ten seconds. Each
+  shows as a reading only: the processor's `selected-source` and the display's `video-input` now
+  disagree, which is for the room's standard to judge (#3200).
 
 **Save impairment** sets the whole impairment at once (a field left empty is zero), and **Repair**
 clears it.
@@ -228,6 +237,7 @@ omniglass component impairment set panel-1 --unplugged       # dark on every pro
 omniglass component impairment set panel-1 --latency-ms 300  # slow (and plugged back in)
 omniglass component impairment set panel-1                   # repaired
 omniglass component impairment set projector-1 --faults '[{"name":"lamp-near-end"},{"name":"no-sync","input":"hdmi2"}]'
+omniglass component impairment set processor-1 --faults '[{"name":"routing-stuck","input":"out1"}]'
 ```
 
 A fault inside needs no `NET_ADMIN`: the simulator holds the device's state, not its network.

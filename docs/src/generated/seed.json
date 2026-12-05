@@ -412,6 +412,12 @@
    "description": "The selected video input on a display or switcher. A settable state: the set-input command tells the device which input to select (opening an intended value), and the device reports the observed input, so the two reconcile."
   },
   {
+   "name": "selected-source",
+   "data_type": "string",
+   "label": "Selected Source",
+   "description": "The display input (hdmi1, hdmi2, ...) a control processor has routed to one of its outputs, as the processor reports it. One instance per output, named as the processor names it (out1)."
+  },
+  {
    "name": "power-state",
    "data_type": "string",
    "label": "Power State",
@@ -4830,7 +4836,7 @@
    "label": "Newtron Core NVP",
    "version": "1.0.0",
    "transport": "tcp",
-   "polls": 4,
+   "polls": 5,
    "listeners": 3,
    "commands": 1
   },

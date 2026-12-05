@@ -165,6 +165,17 @@
           "holds": [
             "status.projector.sync.{input} = absent"
           ]
+        },
+        {
+          "name": "input-ignored",
+          "summary": "The projector ignores set-input and stays on the input named, whatever the room asks it to show",
+          "inputs": [
+            "hdmi1",
+            "hdmi2"
+          ],
+          "holds": [
+            "status.projector.input = {input}"
+          ]
         }
       ]
     },
@@ -318,6 +329,20 @@
           ],
           "holds": [
             "status.display.sync.{input} = absent"
+          ]
+        },
+        {
+          "name": "input-ignored",
+          "summary": "The display ignores set-input and stays on the input named, whatever the room asks it to show",
+          "inputs": [
+            "hdmi1",
+            "hdmi2",
+            "hdmi3",
+            "dp1",
+            "usbc"
+          ],
+          "holds": [
+            "status.display.input = {input}"
           ]
         }
       ]
@@ -1136,7 +1161,11 @@
           "writes": [
             "status.control.macro",
             "status.control.macro_at",
-            "status.control.room_power"
+            "status.control.room_power",
+            "status.control.routes.out1",
+            "status.control.routes.out2",
+            "status.control.routes.out3",
+            "status.control.routes.out4"
           ]
         },
         {
@@ -1148,7 +1177,22 @@
           ]
         }
       ],
-      "bootDelay": "25s"
+      "bootDelay": "25s",
+      "faults": [
+        {
+          "name": "routing-stuck",
+          "summary": "An output's route is stuck: the processor reports hdmi2 selected on it, but the display never followed",
+          "inputs": [
+            "out1",
+            "out2",
+            "out3",
+            "out4"
+          ],
+          "holds": [
+            "status.control.routes.{input} = hdmi2"
+          ]
+        }
+      ]
     },
     {
       "package": "newtronpanel",
