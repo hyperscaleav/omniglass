@@ -13,6 +13,7 @@ import (
 // against the caller's own /auth/me state is a write even when its gate is a
 // read (marking the inbox read writes the read marks and an audit row).
 func TestGuestAdmitsReadsOnly(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, method, path, perm string
 		want                     bool

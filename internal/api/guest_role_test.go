@@ -19,6 +19,7 @@ import (
 // role cannot drift from its definition as routes and roles grow, because the
 // catalog is generated from the routes, not listed by hand.
 func TestGuestHoldsEveryReadAViewerHoldsAndNoWrite(t *testing.T) {
+	t.Parallel()
 	var rr []rbac.Role
 	found := false
 	for _, r := range seed.SeededRoles() {

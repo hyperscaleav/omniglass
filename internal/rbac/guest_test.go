@@ -12,6 +12,7 @@ import (
 // and the permission check already refuses it), and one grant of any other
 // role is enough to make it an ordinary user again.
 func TestGuestOnly(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		roles []string
