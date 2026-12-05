@@ -79,3 +79,52 @@ func TestACatalogRefusesAFaultItCannotHold(t *testing.T) {
 		t.Errorf("the family's faults = %+v, want no-sync", got)
 	}
 }
+
+// A fault may hold a path at the input it is planted on (#3208: a display that
+// ignores set-input stays on the input named), so "{input}" stands in a pin's
+// value as well as its path.
+func TestAFaultCanHoldAPathAtItsInput(t *testing.T) {
+	stuck := spec.Fault{Name: "input-ignored", Input: "status.video.input", Inputs: []string{"hdmi1", "hdmi2"},
+		Pins: []spec.FaultPin{{Path: "status.video.input", Value: "{input}"}}}
+	got, err := stuck.Resolve("hdmi2", func(string) any { return "hdmi1" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []spec.FaultPin{{Path: "status.video.input", Value: "hdmi2"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("input-ignored on hdmi2 = %+v, want %+v", got, want)
+	}
+	if _, err := spec.NewCatalog(withFaults(stuck)); err != nil {
+		t.Errorf("a fault holding its input path at its input was refused: %v", err)
+	}
+}
+
+// A fault whose input names something with no selection of its own (an output of
+// a router) declares no input path and needs one named.
+func TestAFaultWithNoSelectedInputNeedsOneNamed(t *testing.T) {
+	stuck := spec.Fault{Name: "routing-stuck", Inputs: []string{"a", "b"},
+		Pins: []spec.FaultPin{{Path: "status.video.sync.{input}", Value: "x"}}}
+	if _, err := stuck.Resolve("", func(string) any { return nil }); err == nil || !strings.Contains(err.Error(), "needs an input") {
+		t.Errorf("no input named resolved: %v", err)
+	}
+	if _, err := stuck.Resolve("c", func(string) any { return nil }); err == nil {
+		t.Error("an input the fault does not offer resolved")
+	}
+	if err := spec.CheckFault(defOf(t, stuck), "routing-stuck", "a"); err != nil {
+		t.Errorf("an offered input was refused: %v", err)
+	}
+	if err := spec.CheckFault(defOf(t, stuck), "routing-stuck", "c"); err == nil {
+		t.Error("an input it does not offer passed")
+	}
+}
+
+func defOf(t *testing.T, f spec.Fault) spec.Definition {
+	t.Helper()
+	s := withFaults(f)
+	s.State["status"].(map[string]any)["video"].(map[string]any)["sync"] = map[string]any{"a": "present", "b": "present", "hdmi1": "present", "hdmi2": "present"}
+	cat, err := spec.NewCatalog(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, _ := cat.ForProduct(spectest.Rows[0].Product)
+	return r.Definition
+}
