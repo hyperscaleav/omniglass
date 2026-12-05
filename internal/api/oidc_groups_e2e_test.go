@@ -190,7 +190,7 @@ func TestSSORecheckRefreshDropsAGroupTheProviderRemoved(t *testing.T) {
 
 	// A link unlinked between the sweep's listing and its accept is nothing
 	// to keep, not an error that would stop the pass over the other links.
-	if err := s.gw.AcceptLinkRefresh(s.ctx, "01a20000-0000-7000-8000-000000000000", "", time.Hour,
+	if err := s.gw.AcceptLinkRefresh(s.ctx, "01a20000-0000-7000-8000-000000000000", time.Time{}, "", time.Hour,
 		&storage.IdPGroups{Issuer: s.idp.Issuer()}); err != nil {
 		t.Fatalf("accept for a vanished link = %v, want nil", err)
 	}

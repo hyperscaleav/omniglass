@@ -383,3 +383,19 @@ func TestDefaultsHaveNoExtraEnvOrEnvFrom(t *testing.T) {
 		}
 	}
 }
+
+// More than one server replica would put two embedded buses on one JetStream
+// store directory, so the chart refuses until the bus is shared (#3218).
+func TestMultipleServerReplicasRefuseToRender(t *testing.T) {
+	_, err := render(t, map[string]any{"server": map[string]any{"replicas": 2}})
+	if err == nil {
+		t.Fatal("rendered with server.replicas=2, want a refusal")
+	}
+	for _, want := range []string{"server.replicas", "#3218"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error = %v, want it to contain %q", err, want)
+		}
+	}
+	mustRender(t, nil)
+	mustRender(t, map[string]any{"server": map[string]any{"replicas": 1}})
+}
