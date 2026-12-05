@@ -355,10 +355,16 @@ func nvpProfile(t *testing.T, store *fleetShape) string {
 			ID       string `json:"id"`
 			DriverID string `json:"driver_id"`
 		} `json:"products"`
+		LabProducts []struct {
+			ID       string `json:"id"`
+			DriverID string `json:"driver_id"`
+		} `json:"lab_products"`
 	}
 	if err := json.Unmarshal(raw, &facts); err != nil {
 		t.Fatal(err)
 	}
+	// A lab's products are the lab catalog's (ADR-3250).
+	facts.Products = append(facts.Products, facts.LabProducts...)
 	var names []string
 	for _, p := range facts.Products {
 		if p.DriverID != "newtron-panel-nvp" {
