@@ -147,8 +147,9 @@ type SystemPlan struct {
 }
 
 // PlanSystem turns a system template and a request into a plan of one
-// system, its standard (created from its template when absent) and a component per slot, each
-// slot filled to its quorum with the product the template names for it.
+// system, its standard (created from its template when absent) and a component per slot the
+// template fills, each filled to its quorum with the product the template names for it. A slot
+// the template leaves empty gets no component (#3284).
 func PlanSystem(ctx context.Context, gw storage.Gateway, c *Catalog, req SystemRequest) (SystemPlan, error) {
 	t, err := c.GetKind(req.Template, KindSystem)
 	if err != nil {
@@ -226,6 +227,9 @@ func plannedSystem(ctx context.Context, gw storage.Gateway, c *Catalog, t *Templ
 			return storage.PlannedSystem{}, out, invalid("%s fills slot %s, which standard %s does not declare", t.Name, slot, out.Standard)
 		}
 		f := t.System.Slots[slot]
+		if f.Empty() {
+			continue
+		}
 		if f.Component != "" {
 			ct, err := c.GetKind(f.Component, KindComponent)
 			if err != nil {
@@ -240,10 +244,22 @@ func plannedSystem(ctx context.Context, gw storage.Gateway, c *Catalog, t *Templ
 	if err != nil {
 		return storage.PlannedSystem{}, out, err
 	}
-	var short []string
+	// A slot the template leaves empty has no candidate, so the planner
+	// leaves it unstaffed; only a slot the template fills and the plan does
+	// not is a refusal. The empty one lands short, as any system missing
+	// gear does.
+	planned := map[string]systemplan.SlotFill{}
 	for _, f := range plan.Slots {
-		if f.Count == 0 {
-			short = append(short, fmt.Sprintf("%s (%s)", f.Slot, f.Reason))
+		planned[f.Slot] = f
+	}
+	var short []string
+	for _, slot := range sortedKeys(fills) {
+		f, ok := planned[slot]
+		switch {
+		case !ok:
+			short = append(short, fmt.Sprintf("%s (the plan takes another alternate of its choice)", slot))
+		case f.Count == 0:
+			short = append(short, fmt.Sprintf("%s (%s)", slot, f.Reason))
 		}
 	}
 	if len(short) > 0 {
@@ -282,7 +298,7 @@ func plannedSystem(ctx context.Context, gw storage.Gateway, c *Catalog, t *Templ
 }
 
 // planFills runs the shared planner with each slot's one candidate, the
-// product the template names for it.
+// product the template names for it; a slot absent from fills has none.
 func planFills(ctx context.Context, gw storage.Gateway, slots []systemplan.Slot, fills map[string]string) (systemplan.SystemPlan, error) {
 	products, err := gw.ListProducts(ctx)
 	if err != nil {

@@ -22,7 +22,7 @@ function Host() {
 
 function mount(path: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...TEMPLATES_KEY], [{ kind: "system_template", name: "mr55-system", label: "Meeting Room 55" }]);
+  qc.setQueryData([...TEMPLATES_KEY], [{ kind: "system_template", name: "staffed-room-system", label: "Meeting Room 55" }]);
   window.history.pushState({}, "", path);
   return render(() => (
     <QueryClientProvider client={qc}>
@@ -35,7 +35,7 @@ function mount(path: string) {
 
 describe("TemplateNotice", () => {
   it("names the template in plain words and does not lecture", () => {
-    mount("/systems/abc?from=mr55-system&tab=overview");
+    mount("/systems/abc?from=staffed-room-system&tab=overview");
     const n = screen.getByTestId("template-notice");
     expect(n).toHaveTextContent("Started from template Meeting Room 55.");
     expect(n).not.toHaveTextContent("yours now");
@@ -44,7 +44,7 @@ describe("TemplateNotice", () => {
   });
 
   it("says one component needs attaching", () => {
-    mount("/systems/abc?from=mr55-system&unattached=1");
+    mount("/systems/abc?from=staffed-room-system&unattached=1");
     expect(screen.getByTestId("template-notice")).toHaveTextContent("1 component needs attaching.");
   });
 
@@ -66,7 +66,7 @@ describe("TemplateNotice", () => {
   });
 
   it("says which standards the start created and what is still to attach", () => {
-    mount("/systems/abc?from=mr55-system&created_standards=meeting-room,mr55&unattached=3");
+    mount("/systems/abc?from=staffed-room-system&created_standards=meeting-room,mr55&unattached=3");
     const n = screen.getByTestId("template-notice");
     expect(n).toHaveTextContent("3 components need attaching.");
     expect(n).toHaveTextContent("Also created the standards meeting-room, mr55.");
@@ -75,7 +75,7 @@ describe("TemplateNotice", () => {
   });
 
   it("dismisses by dropping the param, keeping the rest of the address", async () => {
-    mount("/systems/abc?from=mr55-system&tab=overview");
+    mount("/systems/abc?from=staffed-room-system&tab=overview");
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     await waitFor(() => expect(screen.queryByTestId("template-notice")).toBeNull());
     expect(search).toBe("?tab=overview");

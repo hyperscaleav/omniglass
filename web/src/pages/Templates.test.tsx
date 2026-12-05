@@ -35,12 +35,16 @@ const catalog: Template[] = [
     },
   },
   {
-    kind: "system_template", name: "mr55-system", label: "Meeting Room 55, staffed",
+    kind: "system_template", name: "staffed-room-system", label: "Meeting Room 55, staffed",
     system: { standard: "mr55", system_type: "meeting", slots: { "video-bar": { component: "kestrel-vroom" }, "main-display": { component: "boreal-edge-55" } } },
   },
   {
+    kind: "system_template", name: "meeting-room-system", label: "Meeting Room",
+    system: { standard: "mr55", system_type: "meeting", slots: { "video-bar": {}, "main-display": {} } },
+  },
+  {
     kind: "location_template", name: "meeting-floor", label: "A floor of meeting rooms",
-    location: { type: "floor", label: "Meeting floor", locations: [{ type: "room", name: "mr-1", label: "Meeting room 1", systems: [{ template: "mr55-system" }] }] },
+    location: { type: "floor", label: "Meeting floor", locations: [{ type: "room", name: "mr-1", label: "Meeting room 1", systems: [{ template: "staffed-room-system" }] }] },
   },
   { kind: "component_template", name: "boreal-edge-55", label: "Boreal Edge 55 display", component: { product: "boreal-edge-55", inputs: { port: "161" } } },
   { kind: "component_template", name: "kestrel-vroom", label: "Kestrel VRoom video bar", component: { product: "kestrel-vroom", inputs: { port: "443", "tls-mode": "pin" } } },
@@ -151,6 +155,38 @@ describe("Templates page", () => {
     expect(within(preview).getByText("Main display")).toBeInTheDocument();
   });
 
+  it("says a slot the template leaves empty is empty, with no component counted", async () => {
+    mount("/templates?kind=system_template");
+    const b = await blade("Meeting Room");
+    const preview = within(b).getByTestId("preview-system");
+    const rows = [...preview.querySelectorAll("li[data-slot]")];
+    expect(rows.map((r) => [r.getAttribute("data-slot"), r.textContent])).toEqual([
+      ["video-bar", "Video barEmpty"],
+      ["main-display", "Main displayEmpty"],
+    ]);
+  });
+
+  it("starts a system whose slots are all empty with no address to give, and lands on it", async () => {
+    let sent: unknown;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input as Request;
+      if (req.method === "POST" && req.url.endsWith("/systems:createFromTemplate")) {
+        sent = JSON.parse(await req.clone().text());
+        return json({ template: "meeting-room-system", system: "meeting-2", system_id: SYS_ID, standard: "mr55", standards_created: [], components: [], to_attach: [] }, 201);
+      }
+      return json({});
+    });
+    mount(`/templates?kind=system_template&location=${west.id}`);
+    const b = await blade("Meeting Room");
+    fireEvent.click(within(b).getByRole("button", { name: /start from this template/i }));
+    const form = await screen.findByTestId("start-form-system");
+    expect(within(form).queryByPlaceholderText("unattached")).toBeNull();
+    expect(within(form).queryByLabelText("Outpost")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /start system/i }));
+    await waitFor(() => expect(landed).toBe(`/systems/${SYS_ID}?from=meeting-room-system`));
+    expect(sent).toEqual({ template: "meeting-room-system", location: "hq.west" });
+  });
+
   it("renders a location template as an indented tree with the systems that land in it", async () => {
     mount("/templates?kind=location_template");
     const b = await blade("A floor of meeting rooms");
@@ -179,7 +215,7 @@ describe("Templates page", () => {
       const req = input as Request;
       if (req.method === "POST" && req.url.endsWith("/systems:createFromTemplate")) {
         sent = JSON.parse(await req.clone().text());
-        return json({ template: "mr55-system", system: "meeting-1", system_id: SYS_ID, standard: "mr55", standards_created: ["meeting-room", "mr55"], components: [], to_attach: ["display-1"] }, 201);
+        return json({ template: "staffed-room-system", system: "meeting-1", system_id: SYS_ID, standard: "mr55", standards_created: ["meeting-room", "mr55"], components: [], to_attach: ["display-1"] }, 201);
       }
       return json({});
     });
@@ -194,8 +230,8 @@ describe("Templates page", () => {
     fireEvent.change(within(form).getByLabelText("Outpost"), { target: { value: "lab-outpost" } });
     fireEvent.click(screen.getByRole("button", { name: /start system/i }));
     // Lands on the id the answer carries, with the standards it created and what it left to attach.
-    await waitFor(() => expect(landed).toBe(`/systems/${SYS_ID}?created_standards=meeting-room%2Cmr55&unattached=1&from=mr55-system`));
-    expect(sent).toEqual({ template: "mr55-system", location: "hq.west", outpost: "lab-outpost", attach: { "video-bar": [{ host: "10.0.0.5" }] } });
+    await waitFor(() => expect(landed).toBe(`/systems/${SYS_ID}?created_standards=meeting-room%2Cmr55&unattached=1&from=staffed-room-system`));
+    expect(sent).toEqual({ template: "staffed-room-system", location: "hq.west", outpost: "lab-outpost", attach: { "video-bar": [{ host: "10.0.0.5" }] } });
   });
 
   it("shows the API's refusal and lands nowhere", async () => {

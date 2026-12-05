@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/labcatalog"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/template"
 )
@@ -177,7 +179,7 @@ func TestCreateStandardFromTemplateAPI(t *testing.T) {
 	if variant.Parent != "hq-meeting" {
 		t.Fatalf("variant parent = %q, want the one named", variant.Parent)
 	}
-	c.do(owner, http.MethodPost, "/standards:createFromTemplate", map[string]any{"template": "mr55-system"}, http.StatusNotFound)
+	c.do(owner, http.MethodPost, "/standards:createFromTemplate", map[string]any{"template": "meeting-room-system"}, http.StatusNotFound)
 	c.do(owner, http.MethodPost, "/standards:createFromTemplate", map[string]any{"template": "boardroom"}, http.StatusNotFound)
 	if n := count(); n != 3 {
 		t.Fatalf("after the forks: %d standards, want 3", n)
@@ -223,11 +225,85 @@ func TestANonLabServerOffersNoLabTemplate(t *testing.T) {
 		}
 	}
 	c.do(owner, http.MethodGet, "/templates/mr55", nil, http.StatusNotFound)
-	c.do(owner, http.MethodGet, "/templates/mr55-system", nil, http.StatusNotFound)
+	c.do(owner, http.MethodGet, "/templates/meeting-floor", nil, http.StatusNotFound)
 	c.do(owner, http.MethodPost, "/standards:createFromTemplate", map[string]any{"template": "ds55"}, http.StatusNotFound)
 
 	labSrv := httptest.NewServer(api.NewHandler(gw, api.WithLab(true)))
 	defer labSrv.Close()
 	lc := &apiClient{t: t, ctx: ctx, base: labSrv.URL}
-	lc.do(owner, http.MethodGet, "/templates/mr55-system", nil, http.StatusOK)
+	lc.do(owner, http.MethodGet, "/templates/meeting-floor", nil, http.StatusOK)
+	lc.do(owner, http.MethodGet, "/templates/meeting-room-system", nil, http.StatusOK)
+}
+
+// Every install offers the Meeting Room system template (#3284): a server that
+// is not a lab lists it, and creating from it on the boot seed alone lands a
+// system built to Simple Meeting Room, created from its template in the same
+// write, with its display and video bar slots empty. Each reads understaffed
+// by its quorum, as any system missing gear does, and nothing is left to attach.
+func TestANonLabServerStartsTheMeetingRoomOnTheBootSeedAlone(t *testing.T) {
+	t.Parallel()
+	dsn := seededDSN(t)
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatalf("open gateway: %v", err)
+	}
+	defer gw.Close()
+	owner := bootstrapOwnerTok(t, ctx, gw)
+	srv := httptest.NewServer(api.NewHandler(gw))
+	defer srv.Close()
+	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
+
+	var list struct {
+		Templates []template.Template `json:"templates"`
+	}
+	if err := json.Unmarshal(c.do(owner, http.MethodGet, "/templates?kind=system_template", nil, http.StatusOK), &list); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, tm := range list.Templates {
+		names = append(names, tm.Name)
+	}
+	if !slices.Contains(names, "meeting-room-system") {
+		t.Fatalf("a non-lab server lists system templates %v, without meeting-room-system", names)
+	}
+
+	if _, err := gw.CreateLocation(ctx, "", storage.LocationSpec{Name: "hq", LocationType: "building"}, scope.Set{All: true}, scope.Set{All: true}); err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		System           string   `json:"system"`
+		SystemID         string   `json:"system_id"`
+		Standard         string   `json:"standard"`
+		StandardsCreated []string `json:"standards_created"`
+		Components       []any    `json:"components"`
+		ToAttach         []string `json:"to_attach"`
+	}
+	if err := json.Unmarshal(c.do(owner, http.MethodPost, "/systems:createFromTemplate",
+		map[string]any{"template": "meeting-room-system", "location": "hq"}, http.StatusCreated), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Standard != "simple-meeting-room" || strings.Join(got.StandardsCreated, ",") != "simple-meeting-room" || len(got.Components) != 0 || len(got.ToAttach) != 0 {
+		t.Fatalf("created = %+v, want simple-meeting-room created, no component, nothing to attach", got)
+	}
+	var slots struct {
+		Slots []struct {
+			Name         string `json:"name"`
+			Quorum       int    `json:"quorum"`
+			Understaffed int    `json:"understaffed"`
+		} `json:"slots"`
+	}
+	if err := json.Unmarshal(c.do(owner, http.MethodGet, "/systems/"+got.SystemID+"/slots", nil, http.StatusOK), &slots); err != nil {
+		t.Fatal(err)
+	}
+	short := map[string]int{}
+	for _, r := range slots.Slots {
+		short[r.Name] = r.Understaffed
+		if r.Understaffed != r.Quorum || r.Quorum < 1 {
+			t.Errorf("slot %s understaffed %d of quorum %d, want it short its whole quorum", r.Name, r.Understaffed, r.Quorum)
+		}
+	}
+	if len(short) != 2 || short["display"] == 0 || short["video-bar"] == 0 {
+		t.Fatalf("slots = %v, want display and video-bar, both empty", short)
+	}
 }

@@ -91,6 +91,10 @@ type options struct {
 	// lab marks a server `omniglass lab` started (#1195); /auth/status
 	// reports it so the console shows the lab banner.
 	lab bool
+	// templates replaces the template catalog the server offers: a test's
+	// own (WithTemplates, declared in a _test.go file). Nil offers the
+	// shipped catalog, or the lab's on a lab.
+	templates *template.Catalog
 	// guestRate, guestBurst and guestSessions bound guest sign-in (#3226).
 	guestRate                 float64
 	guestBurst, guestSessions int
@@ -487,6 +491,9 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 	templates := template.Shipped()
 	if o.lab {
 		templates = labcatalog.Templates()
+	}
+	if o.templates != nil {
+		templates = o.templates
 	}
 	registerTemplateRoutes(api, a, templates)
 	registerStandardFromTemplate(api, a, gw, templates)

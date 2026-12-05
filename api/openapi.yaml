@@ -15760,7 +15760,7 @@ components:
         slots:
           additionalProperties:
             $ref: "#/components/schemas/TemplateSlotFillBody"
-          description: What fills each slot, by slot name
+          description: What fills each slot, by slot name; a slot naming neither a component template nor a product is left empty
           type: object
         standard:
           description: The standard the system conforms to, a standard template's name
@@ -29260,7 +29260,7 @@ paths:
       x-omniglass-permission: system:update
   /systems:createFromTemplate:
     post:
-      description: "Creates a system from a system template at a location, built to the standard you name or the template's own (yours of that name when you hold one, else created from its standard template, with any parent it hangs off, in the same write), with a component for each slot filled to its quorum and assigned, and the declared values. A component whose slot you give an address in attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row carrying from_template. Gated by system:create, and also needs system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template. A location outside your location scope is a 404, an unknown template or standard a 404, a standard the template cannot staff a 422 naming the slots."
+      description: "Creates a system from a system template at a location, built to the standard you name or the template's own (yours of that name when you hold one, else created from its standard template, with any parent it hangs off, in the same write), with a component for each slot the template fills, filled to its quorum and assigned, and the declared values. A slot the template leaves empty lands with no component, short its quorum until you fill it. A component whose slot you give an address in attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row carrying from_template. Gated by system:create, and also needs system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template. A location outside your location scope is a 404, an unknown template or standard a 404, a slot the template fills and the standard cannot take a 422 naming the slots."
       operationId: create-system-from-template
       requestBody:
         content:

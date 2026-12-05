@@ -160,6 +160,9 @@ func checkSystem(ctx context.Context, c *Catalog, gw storage.Gateway, s *System)
 		}
 	}
 	for _, slot := range sortedKeys(s.Slots) {
+		if s.Slots[slot].Empty() {
+			continue
+		}
 		product := s.Slots[slot].Product
 		if comp := s.Slots[slot].Component; comp != "" {
 			ct, err := c.GetKind(comp, KindComponent)

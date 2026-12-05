@@ -1,9 +1,10 @@
 # Start a whole system from a template (#1329): from a location, create a system
 # the way any is created, choose From a template in the create page, read what
 # the template creates, and land on the system, which is the operator's own
-# from that moment.
+# from that moment. The Meeting Room template ships on every install and leaves
+# its slots empty (#3284).
 title: Start a system from a template
-description: From a location, create a new system from a template instead of from scratch, read what the template creates, and land on a system that is yours, with nothing pointing back at the template.
+description: From a location, create a new system from the Meeting Room template, read what it creates, and land on a system that is yours, its slots empty to fill.
 steps:
   - goto: /locations/hq-tower-2
     caption: Floor 2 of the headquarters tower, a floor of rooms. New systems start from the location they sit in.
@@ -12,14 +13,14 @@ steps:
   - click: { role: button, name: System, exact: true }
     caption: A system, sitting on this floor.
   - click: { role: radio, name: From a template }
-    caption: Rather than from scratch, start from one of the examples this lab offers.
-  - select: { target: 'role=combobox[name="Template"]', value: mr55-system }
-    caption: Choose the Meeting Room 55 system template.
+    caption: Start from one of the templates instead of from scratch.
+  - select: { target: 'role=combobox[name="Template"]', value: meeting-room-system }
+    caption: Choose the Meeting Room template.
   - wait: { selector: '[data-testid="template-create-preview"]' }
-    caption: What it creates, read from the template, a component for each slot of the standard it is built to.
+    caption: It is built to the Simple Meeting Room standard, with a display slot and a video bar slot, both empty.
   - click: { role: button, name: Start system }
-    caption: Start it. The system, a component per slot and their assignments land together, or not at all.
+    caption: Start it.
   - wait: { selector: '[data-testid="template-notice"]' }
-    caption: The new system, with its components filled.
+    caption: The new system. Its display and video bar slots are empty, for you to fill.
     hold: 1500
     poster: true

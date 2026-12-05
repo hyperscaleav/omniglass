@@ -218,8 +218,13 @@ export function templateSummary(t: Template): string {
     return t.standard.parent ? `${head}, a variant of ${t.standard.parent}` : head;
   }
   if (t.system) {
-    const slots = Object.keys(t.system.slots ?? {}).length;
-    return `built to ${t.system.standard}, ${slots} ${slots === 1 ? "component" : "components"}`;
+    const fills = Object.values(t.system.slots ?? {});
+    const empty = fills.filter(isEmptyFill).length;
+    const filled = fills.length - empty;
+    const parts = [`built to ${t.system.standard}`];
+    if (filled) parts.push(`${filled} ${filled === 1 ? "component" : "components"}`);
+    if (empty) parts.push(`${empty} ${empty === 1 ? "slot" : "slots"} to fill`);
+    return parts.join(", ");
   }
   if (t.location) {
     const rows = locationTreeRows(t.location);
@@ -249,8 +254,11 @@ export function locationTreeRows(p: TemplateLocation, depth = 0): LocationTreeRo
 // fills it. The count is the quorum of the standard the plan builds to: the
 // fleet's own standard of that name when it holds one (its slots passed as
 // `held`, which is what the route reads), else the standard template it creates the standard from
-// (one when the catalog does not hold that either).
-export type SlotFill = { slot: string; label: string; count: number; fill: string };
+// (one when the catalog does not hold that either). A slot the template leaves
+// empty (#3284) gets no component: its count is zero, to fill later.
+export type SlotFill = { slot: string; label: string; count: number; fill: string; empty: boolean };
+
+const isEmptyFill = (f: { component?: string; product?: string }): boolean => !f.component && !f.product;
 type DeclaredLike = { name: string; label?: string; quorum: number };
 
 export function systemSlotFills(t: Template, all: Template[], held?: DeclaredLike[]): SlotFill[] {
@@ -262,11 +270,13 @@ export function systemSlotFills(t: Template, all: Template[], held?: DeclaredLik
     .map(([slot, f]) => {
       const r = declared.get(slot);
       const comp = f.component ? all.find((x) => x.kind === "component_template" && x.name === f.component) : undefined;
+      const empty = isEmptyFill(f);
       return {
         slot,
         label: r ? entityLabel(r) : slot,
-        count: Math.max(1, r?.quorum ?? 1),
+        count: empty ? 0 : Math.max(1, r?.quorum ?? 1),
         fill: comp ? entityLabel(comp) : (f.component ?? f.product ?? ""),
+        empty,
       };
     })
     .sort((a, b) => declaredOrder(slots, a.slot) - declaredOrder(slots, b.slot) || a.slot.localeCompare(b.slot));

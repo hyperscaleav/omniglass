@@ -35,9 +35,9 @@ Pick a row to open its panel, which renders what the template creates **from the
   any products it is pinned to, then its **choices** (the first alternate is the template's default)
   and the property and metric lines it declares;
 - a **system** template shows the **standard** it is built to, its **system type**, and a component
-  for each slot with the component template that fills it. The counts are the quorums of the standard
-  the system is built to: **yours** of that name when you hold one (your edits to it count), else the
-  template's, created from it in the same write;
+  for each slot with the component template that fills it, or **Empty** for a slot it leaves for you
+  to fill. The counts are the quorums of the standard the system is built to: **yours** of that name
+  when you hold one (your edits to it count), else the template's, created from it in the same write;
 - a **location** template shows its subtree as an **indented tree**, each location with its location type and
   the systems that land in it;
 - a **component** template shows its **product**, its **preset inputs** and its declared values.
@@ -73,7 +73,10 @@ address) needs more.
 - **A system template** asks for its **location**, a **name** and **label**, the **standard** to build to
   (the template's by default: yours of that name when you hold one, else created from its template in
   the same write), an **outpost**, and an **address per component** by slot. The system, a component for
-  each slot filled to its quorum and their assignments land together, or not at all.
+  each slot the template fills, filled to its quorum, and their assignments land together, or not at
+  all. A slot the template leaves empty lands with no component, and the system reads understaffed on
+  it until you fill it, as any system missing gear does. A template that leaves every slot empty asks
+  for no outpost and no address.
 - **A location template** asks for the **parent location** the subtree sits under (or none, for a new top) and
   the root's **name** and **label**. Each location's type must be allowed under its parent's, as your
   fleet has the location types; a placement your types refuse is refused, naming the pair.
@@ -108,16 +111,19 @@ Each form posts the `:createFromTemplate` custom method on its own collection (`
 
 Every install offers the standard templates, listed on
 [Standards](/admin-guide/catalog/standards/#start-from-a-template), each accepting its slots by
-component type. A system, location or component template names a product, and no device vendor's
-product ships, so none of those kinds ships: you write your own from the products you add.
+component type, and the **Meeting Room** system template. Meeting Room is built to **Simple Meeting
+Room** and leaves its display and video bar slots empty: no device vendor's product ships, so you fill
+them with the gear you add. Start one and the system lands short on both slots until you do.
+
+<SeededSet kind="templates" of="system_template" />
+
+No component or location template ships yet: you write your own from the products you add.
 
 A lab offers more. Its fictional brand universe is its own catalog
 ([ADR-3250](/developer/architecture/decisions/adr-3250/)), and so are the templates that name it:
-the sized standard variants that pin a display, the components of its products, and the systems
-and floors built from them. A server in lab mode lists them beside the shipped ones; any other
-server neither lists nor creates from them. What a lab adds, rendered from the lab catalog:
-
-<SeededSet kind="lab_templates" of="system_template" />
+the sized standard variants that pin a display, the components of its products, and a floor of
+meeting rooms. A server in lab mode lists them beside the shipped ones; any other server neither
+lists nor creates from them. What a lab adds, rendered from the lab catalog:
 
 <SeededSet kind="lab_templates" of="location_template" />
 

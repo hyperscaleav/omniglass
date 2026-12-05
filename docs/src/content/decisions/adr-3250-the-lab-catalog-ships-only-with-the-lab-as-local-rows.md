@@ -43,6 +43,10 @@ refs: [3250, 1431, 1432, 658]
      (`mr55` off `meeting-room`). Any other server serves the shipped catalog alone. The lab's seed
      and scenarios resolve standards against the same catalog. A test refuses a lab name in
      `internal/template/catalog`, and the shipped catalog dry-runs clean on the boot seed alone.
+- **Amended (#3284):** Every install offers a system template again: **Meeting Room**, built to the
+  shipped **Simple Meeting Room** standard with its slots empty, which names no product
+  ([ADR-3284](/developer/architecture/decisions/adr-3284/)). The lab's `mr55-system` and `ds55-system`
+  retired for it, and the lab's `meeting-floor` puts a Meeting Room in each room.
 - **Context:** The demo fleet's brands are fictional so the platform implies no affiliation
   (#658), but the boot seed upserted them into every production install as official rows: an
   operator's catalog opened on 33 products from companies that do not exist, read-only and

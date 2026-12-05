@@ -151,14 +151,16 @@ function SystemPreview(props: { template: Template; all: Template[]; heldSlots?:
         <KVStacked label="System type" mono value={sys().system_type || "none"} />
       </div>
       <section class="flex flex-col gap-1.5">
-        <Eyebrow label="Slot fills" hint="A component for each slot, as many as the quorum of the standard it is built to (yours of that name when you hold one), each assigned to its slot. They land unattached unless you give an address." />
+        <Eyebrow label="Slot fills" hint="A component for each slot the template fills, as many as the quorum of the standard it is built to (yours of that name when you hold one), each assigned to its slot. They land unattached unless you give an address. A slot marked Empty lands with no component, for you to fill." />
         <ul class="flex flex-col divide-y divide-base-300 rounded-box border border-base-300 text-sm">
           <For each={slots()}>
             {(s) => (
               <li data-slot={s.slot} class="flex items-center gap-3 px-3 py-2">
                 <span class="flex-1">{s.label}</span>
-                <span class="text-base-content/70">{s.fill}</span>
-                <span class="font-data tabular-nums text-xs text-faint">x{s.count}</span>
+                <Show when={!s.empty} fallback={<span class="text-faint">Empty</span>}>
+                  <span class="text-base-content/70">{s.fill}</span>
+                  <span class="font-data tabular-nums text-xs text-faint">x{s.count}</span>
+                </Show>
               </li>
             )}
           </For>

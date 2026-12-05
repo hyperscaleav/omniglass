@@ -10,6 +10,19 @@
 # template's alternate: a system template staffs one way of answering each
 # choice, and leaves the others unbuilt without impairing the system.
 #
-# None ships: every one named a lab product, so they are the lab's
-# (internal/labcatalog/templates, ADR-3250). An operator writes their own.
-templates: []
+# A slot filled with `{}` is left empty (#3284): the system lands without a
+# component there and reads short on it until the operator fills it, as any
+# system missing gear does. A shipped system template names no product, since
+# no device vendor's product ships, so its slots are empty; the ones that name
+# a lab product are the lab's (internal/labcatalog/templates, ADR-3250).
+templates:
+  - kind: system_template
+    name: meeting-room-system
+    label: Meeting Room
+    description: A meeting room with its display and video bar slots empty, to fill with your own gear.
+    system:
+      standard: simple-meeting-room
+      system_type: meeting
+      slots:
+        display: {}
+        video-bar: {}

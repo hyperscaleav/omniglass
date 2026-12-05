@@ -7,12 +7,14 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/template"
 )
 
 // instRoles are the custom roles these tests grant, inserted before the
@@ -43,7 +45,51 @@ type instFixture struct {
 	conn  *pgx.Conn
 }
 
-func newInstFixture(t *testing.T) *instFixture {
+// staffedTemplates is a test-local catalog beside the shipped one: system
+// templates that fill every slot with a lab product, so the attach, scope and
+// audit paths of a system create have components to work on, without any
+// shipped or lab template pinning a product for a test's sake (#3284).
+func staffedTemplates(t *testing.T) *template.Catalog {
+	t.Helper()
+	cat, err := template.ShippedWith(fstest.MapFS{"t/staffed.yaml": {Data: []byte(`templates:
+  - kind: standard_template
+    name: meeting-room-55
+    label: Meeting Room 55
+    standard:
+      parent: meeting-room
+      slots:
+        - { name: video-bar, label: Video Bar, accepted_types: [video-bar] }
+        - { name: main-display, label: Main Display, accepted_types: [display], pinned_products: [boreal-edge-55] }
+        - { name: touch-control, label: Touch Control, accepted_types: [touch-panel] }
+        - { name: scheduling-panel, label: Scheduling Panel, accepted_types: [scheduling-panel] }
+  - kind: system_template
+    name: staffed-meeting-room
+    label: Meeting Room 55, staffed
+    system:
+      standard: meeting-room-55
+      system_type: meeting
+      slots:
+        video-bar: { product: kestrel-vroom }
+        main-display: { product: boreal-edge-55 }
+        touch-control: { product: newtron-panel-7 }
+        scheduling-panel: { product: newtron-slate-5 }
+  - kind: system_template
+    name: staffed-sign
+    label: Digital Sign, staffed
+    system:
+      standard: digital-sign
+      system_type: sign
+      slots:
+        panel: { product: boreal-edge-55 }
+        player: { product: boreal-cast-m1 }
+`)}}, "t")
+	if err != nil {
+		t.Fatalf("load the test's templates: %v", err)
+	}
+	return cat
+}
+
+func newInstFixture(t *testing.T, opts ...api.Option) *instFixture {
 	t.Helper()
 	dsn := labSeededDSN(t)
 	ctx := context.Background()
@@ -64,7 +110,7 @@ func newInstFixture(t *testing.T) *instFixture {
 		}
 	}
 	// The templates named here are the lab's (ADR-3250), offered on a lab.
-	srv := httptest.NewServer(api.NewHandler(gw, api.WithLab(true)))
+	srv := httptest.NewServer(api.NewHandler(gw, append([]api.Option{api.WithLab(true)}, opts...)...))
 	t.Cleanup(srv.Close)
 	f := &instFixture{t: t, ctx: ctx, dsn: dsn, gw: gw, c: &apiClient{t: t, ctx: ctx, base: srv.URL}, owner: owner, conn: conn}
 	all := scope.Set{All: true}
@@ -170,7 +216,7 @@ func TestCreateComponentFromTemplateAPI(t *testing.T) {
 	// Inputs with no address, and an attach with no outpost, are 422s.
 	f.c.do(f.owner, http.MethodPost, "/components:createFromTemplate", map[string]any{"template": "newtron-panel-7", "location": "hq", "inputs": map[string]string{"port": "1"}}, http.StatusUnprocessableEntity)
 	f.c.do(f.owner, http.MethodPost, "/components:createFromTemplate", map[string]any{"template": "newtron-panel-7", "location": "hq", "inputs": map[string]string{"host": "10.20.0.9"}}, http.StatusUnprocessableEntity)
-	f.c.do(f.owner, http.MethodPost, "/components:createFromTemplate", map[string]any{"template": "mr55-system", "location": "hq"}, http.StatusNotFound)
+	f.c.do(f.owner, http.MethodPost, "/components:createFromTemplate", map[string]any{"template": "meeting-room-system", "location": "hq"}, http.StatusNotFound)
 	if n := f.count(`select count(*) from component`); n != before {
 		t.Fatalf("refused instantiates left %d components", n-before)
 	}
@@ -190,7 +236,7 @@ func TestCreateComponentFromTemplateAPI(t *testing.T) {
 
 func TestCreateSystemFromTemplateAPI(t *testing.T) {
 	t.Parallel()
-	f := newInstFixture(t)
+	f := newInstFixture(t, api.WithTemplates(staffedTemplates(t)))
 	type comp struct {
 		Component string `json:"component"`
 		Slot      string `json:"slot"`
@@ -206,11 +252,11 @@ func TestCreateSystemFromTemplateAPI(t *testing.T) {
 
 	// A caller lacking component:create is refused, and no system, standard or component lands.
 	noComp := f.user("sys-only", grant{scopeKind: "all"})
-	f.c.do(noComp, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "mr55-system", "location": "hq"}, http.StatusForbidden)
+	f.c.do(noComp, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "staffed-meeting-room", "location": "hq"}, http.StatusForbidden)
 	// One whose component:create reaches only annex gets past the fork and the
 	// system, is refused at the first component, and still nothing lands.
 	annexComp := f.split("annex-comp", "annex")
-	f.c.do(annexComp, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "mr55-system", "location": "hq"}, http.StatusForbidden)
+	f.c.do(annexComp, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "staffed-meeting-room", "location": "hq"}, http.StatusForbidden)
 	// A fresh fleet holds the boot seed's platform system and edge-1's platform
 	// component (#1625), and nothing else.
 	if n := f.count(`select count(*) from system where name <> 'platform'`) + f.count(`select count(*) from standard`) +
@@ -222,13 +268,13 @@ func TestCreateSystemFromTemplateAPI(t *testing.T) {
 	// parent forked, a component per slot, one attached.
 	var got out
 	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/systems:createFromTemplate", map[string]any{
-		"template": "mr55-system", "location": "hq", "outpost": "edge-1",
+		"template": "staffed-meeting-room", "location": "hq", "outpost": "edge-1",
 		"attach": map[string][]map[string]string{"touch-control": {{"host": "10.30.0.5"}}},
 	}, http.StatusCreated), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Standard != "mr55" || strings.Join(got.StandardsCreated, ",") != "meeting-room,mr55" {
-		t.Fatalf("standard = %s forked %v, want mr55 forked with its parent", got.Standard, got.StandardsCreated)
+	if got.Standard != "meeting-room-55" || strings.Join(got.StandardsCreated, ",") != "meeting-room,meeting-room-55" {
+		t.Fatalf("standard = %s forked %v, want meeting-room-55 forked with its parent", got.Standard, got.StandardsCreated)
 	}
 	if len(got.Components) != 4 || len(got.ToAttach) != 3 {
 		t.Fatalf("components = %+v to_attach %v, want 4 with 3 to attach", got.Components, got.ToAttach)
@@ -247,12 +293,12 @@ func TestCreateSystemFromTemplateAPI(t *testing.T) {
 			t.Errorf("slot %s understaffed %d, want the system staffed complete", r.Name, r.Understaffed)
 		}
 	}
-	if n := f.count(`select count(*) from audit_log where new->>'from_template' = 'mr55-system'`); n < 10 {
+	if n := f.count(`select count(*) from audit_log where new->>'from_template' = 'staffed-meeting-room'`); n < 10 {
 		t.Fatalf("audit rows naming the template = %d, want every piece", n)
 	}
 
 	// A second instantiate builds to the held standard: no fork.
-	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "mr55-system", "location": "annex"}, http.StatusCreated), &got); err != nil {
+	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "staffed-meeting-room", "location": "annex"}, http.StatusCreated), &got); err != nil {
 		t.Fatal(err)
 	}
 	if len(got.StandardsCreated) != 0 {
@@ -262,17 +308,17 @@ func TestCreateSystemFromTemplateAPI(t *testing.T) {
 	// A caller who cannot fork, on a template whose standard is absent, is refused and nothing lands.
 	noFork := f.user("no-fork", grant{scopeKind: "all"})
 	before := f.count(`select count(*) from system`)
-	f.c.do(noFork, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "ds55-system", "location": "hq"}, http.StatusForbidden)
+	f.c.do(noFork, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "staffed-sign", "location": "hq"}, http.StatusForbidden)
 	if n := f.count(`select count(*) from system`); n != before {
 		t.Fatal("a refused fork left a system")
 	}
 	// A location the caller cannot read is a 404; an unknown template or standard a 404.
 	hqOnly := f.split("annex-reader", "annex")
-	f.c.do(hqOnly, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "mr55-system", "location": "hq"}, http.StatusNotFound)
+	f.c.do(hqOnly, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "staffed-meeting-room", "location": "hq"}, http.StatusNotFound)
 	f.c.do(f.owner, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "nope", "location": "hq"}, http.StatusNotFound)
-	f.c.do(f.owner, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "mr55-system", "location": "hq", "standard": "nope"}, http.StatusNotFound)
+	f.c.do(f.owner, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "staffed-meeting-room", "location": "hq", "standard": "nope"}, http.StatusNotFound)
 	viewer := userWithGrants(t, f.ctx, f.dsn, "sys-viewer", []grant{{role: "viewer", scopeKind: "all"}})
-	f.c.do(viewer, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "mr55-system", "location": "hq"}, http.StatusForbidden)
+	f.c.do(viewer, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "staffed-meeting-room", "location": "hq"}, http.StatusForbidden)
 }
 
 func TestCreateLocationsFromTemplateAPI(t *testing.T) {
@@ -298,8 +344,8 @@ func TestCreateLocationsFromTemplateAPI(t *testing.T) {
 	if len(got.Locations) != 3 || got.Locations[0].Location != "f3" || got.Locations[0].Parent != "hq" || got.Locations[1].Parent != "f3" {
 		t.Fatalf("places = %+v, want f3 under hq with two rooms under it", got.Locations)
 	}
-	if len(got.Systems) != 3 || len(got.ToAttach) != 10 {
-		t.Fatalf("systems = %+v to_attach %d, want three systems, every component to attach", got.Systems, len(got.ToAttach))
+	if len(got.Systems) != 2 || len(got.ToAttach) != 0 {
+		t.Fatalf("systems = %+v to_attach %d, want two systems with their slots empty, nothing to attach", got.Systems, len(got.ToAttach))
 	}
 
 	// The root's type must allow the parent's: a floor under a room is refused, naming the pair.

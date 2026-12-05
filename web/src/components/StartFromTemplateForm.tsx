@@ -321,6 +321,9 @@ function SystemForm(props: StartFormProps): JSX.Element {
   const heldSlots = useHeldSlots(byName, planStandard);
   const slots = createMemo(() => systemSlotFills(props.template, props.all, heldSlots()));
   const mayAttach = () => can(me.data, "endpoint", "create");
+  // A template that leaves every slot empty (#3284) lands no component, so
+  // there is nothing to attach and no address to ask for.
+  const anyComponent = () => slots().some((s) => s.count > 0);
   const anyAddress = () => Object.values(d().addresses).some((l) => l.some((a) => !!a.trim()));
   const missing = useMissing(props, held, () => ({ standard: d().standard, address: anyAddress() }));
   const set = <K extends keyof Omit<SystemDraft, "location">>(k: K, v: SystemDraft[K]) => setD({ ...d(), [k]: v });
@@ -364,6 +367,7 @@ function SystemForm(props: StartFormProps): JSX.Element {
           <For each={options()}>{(s) => <option value={s.name}>{entityLabel(s)}</option>}</For>
         </select>
       </FieldRow>
+      <Show when={anyComponent()}>
       <Show when={mayAttach()} fallback={<NoAttach />}>
       <OutpostSelect value={d().outpost} onChange={(v) => set("outpost", v)} needed={noOutpost()} />
       <section class="flex flex-col gap-2">
@@ -386,6 +390,7 @@ function SystemForm(props: StartFormProps): JSX.Element {
           )}
         </For>
       </section>
+      </Show>
       </Show>
     </form>
   );

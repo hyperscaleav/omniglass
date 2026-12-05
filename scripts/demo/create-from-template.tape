@@ -12,10 +12,10 @@ Type `omniglass location createFromTemplate --template meeting-floor --parent hq
 Enter
 Wait
 
-Type "# One more system, at a room, with its touch panel attached on the outpost"
+Type "# One more system, at a room, from the Meeting Room template"
 Enter
 Wait
-Type `omniglass system createFromTemplate --template mr55-system --location hq.hq-tower.hq-tower-35.mr-1 --name mr-1-b --outpost edge-hq --attach '{"touch-control":[{"host":"127.0.0.9"}]}' | jq -c '{system, standard, standards_created, components: [.components[] | "\(.slot) \(.attached)"]}'`
+Type `omniglass system createFromTemplate --template meeting-room-system --location hq.hq-tower.hq-tower-35.mr-1 --name mr-1-b | jq -c '{system, standard, components: (.components | length)}'`
 Enter
 Wait
 
@@ -24,7 +24,7 @@ Type "clear"
 Enter
 Wait
 Show
-Type "# Its staffing reads complete: every slot filled to quorum"
+Type "# Its slots are empty, each short of its quorum until it is filled"
 Enter
 Wait
 Type `omniglass system slot list mr-1-b | jq -r '.slots[] | "\(.name): quorum \(.quorum), understaffed \(.understaffed)"'`

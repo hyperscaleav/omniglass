@@ -12,10 +12,13 @@ import (
 func TestShippedCatalogLoads(t *testing.T) {
 	cat := template.Shipped()
 	// The shipped catalog is the standards an install builds to by component
-	// type; every component, system and location template named a lab
-	// product, so they are the lab's (ADR-3250), and a lab offers every kind.
-	if len(cat.List(template.KindStandard)) == 0 {
-		t.Error("the shipped catalog holds no standard_template")
+	// type and the system templates built to them with their slots empty
+	// (#3284); the templates that name a lab product are the lab's
+	// (ADR-3250), and a lab offers every kind.
+	for _, k := range []template.Kind{template.KindStandard, template.KindSystem} {
+		if len(cat.List(k)) == 0 {
+			t.Errorf("the shipped catalog holds no %s", k)
+		}
 	}
 	for _, k := range template.Kinds {
 		if len(labcatalog.Templates().List(k)) == 0 {
@@ -126,6 +129,30 @@ func TestLoadAcceptsAWellFormedCatalog(t *testing.T) {
 	}
 	if got := comp.Component.Properties.Names(); strings.Join(got, ",") != "power,video-input" {
 		t.Errorf("Names() = %v, want sorted", got)
+	}
+}
+
+// A system template may leave a slot empty (#3284): a fill naming neither a
+// component template nor a product is a slot the system lands without, to
+// fill later. Leaving the slot out altogether is still refused, so an empty
+// slot is always declared, never forgotten.
+func TestLoadAcceptsADeclaredEmptySlot(t *testing.T) {
+	cat, err := template.Load(map[string][]byte{"t.yaml": []byte("templates:\n" + stdOK + `
+  - kind: system_template
+    name: base-empty
+    label: Base, empty
+    system:
+      standard: base
+      slots:
+        display: {}
+        bar: {}
+`)})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	sys, _ := cat.GetKind("base-empty", template.KindSystem)
+	if f, ok := sys.System.Slots["display"]; !ok || !f.Empty() {
+		t.Fatalf("display fill = %+v (declared %v), want a declared empty fill", f, ok)
 	}
 }
 

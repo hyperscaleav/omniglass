@@ -82,7 +82,7 @@ type templateSlotFillBody struct {
 type templateSystemBody struct {
 	Standard   string                          `json:"standard" doc:"The standard the system conforms to, a standard template's name"`
 	SystemType string                          `json:"system_type,omitempty" doc:"The system type the system is classified as"`
-	Slots      map[string]templateSlotFillBody `json:"slots" doc:"What fills each slot, by slot name"`
+	Slots      map[string]templateSlotFillBody `json:"slots" doc:"What fills each slot, by slot name; a slot naming neither a component template nor a product is left empty"`
 	Properties map[string]json.RawMessage      `json:"properties,omitempty" doc:"Declared system property values, by property name"`
 }
 

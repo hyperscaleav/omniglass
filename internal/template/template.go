@@ -217,11 +217,17 @@ type System struct {
 }
 
 // SlotFill names what fills a slot: a component template or a bare product,
-// exactly one.
+// at most one. A fill naming neither (`{}`) is a declared empty slot (#3284):
+// the system lands without a component there, short on the slot until the
+// operator fills it, as any system missing gear is.
 type SlotFill struct {
 	Component string `yaml:"component,omitempty" json:"component,omitempty"`
 	Product   string `yaml:"product,omitempty" json:"product,omitempty"`
 }
+
+// Empty reports a declared empty slot: a fill naming neither a component
+// template nor a product.
+func (f SlotFill) Empty() bool { return f.Component == "" && f.Product == "" }
 
 // Location is a location_template's body, and each location within it.
 type Location struct {
@@ -622,8 +628,8 @@ func (s *System) validate() error {
 		return errors.New("a system template fills no slots")
 	}
 	for slot, fill := range s.Slots {
-		if (fill.Component == "") == (fill.Product == "") {
-			return fmt.Errorf("slot %q names %s, want exactly one of a component template or a product", slot, fillWords(fill))
+		if fill.Component != "" && fill.Product != "" {
+			return fmt.Errorf("slot %q names both, want one of a component template or a product, or neither to leave it empty", slot)
 		}
 	}
 	for _, name := range s.Properties.Names() {
@@ -632,13 +638,6 @@ func (s *System) validate() error {
 		}
 	}
 	return nil
-}
-
-func fillWords(f SlotFill) string {
-	if f.Component == "" && f.Product == "" {
-		return "neither"
-	}
-	return "both"
 }
 
 func (p *Location) validate(root bool) error {

@@ -41,9 +41,16 @@ func TestTheLabOffersItsTemplatesBesideTheShippedOnes(t *testing.T) {
 	for _, tm := range own {
 		names = append(names, tm.Name)
 	}
-	for _, want := range []string{"mr55", "mr98", "ds55", "ds75", "training-room", "mr55-system", "meeting-floor"} {
+	for _, want := range []string{"mr55", "mr98", "ds55", "ds75", "training-room", "meeting-floor"} {
 		if !slices.Contains(names, want) {
 			t.Errorf("the lab's own templates %v lack %s", names, want)
+		}
+	}
+	// Meeting Room 55 and Digital Sign 55 retired for the shipped Meeting
+	// Room, whose slots the operator fills (#3284).
+	for _, gone := range []string{"mr55-system", "ds55-system"} {
+		if _, err := lab.Get(gone); err == nil {
+			t.Errorf("the lab still offers the retired system template %s", gone)
 		}
 	}
 	if len(lab.List(template.KindComponent)) == 0 {

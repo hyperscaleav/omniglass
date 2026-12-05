@@ -30,7 +30,7 @@ import { treeValue } from "../components/TreeSelect.testkit";
 
 const catalog: Template[] = [
   { kind: "standard_template", name: "mr55", label: "Meeting Room 55", standard: { slots: [{ name: "main-display", label: "Main display", quorum: 1 }] } },
-  { kind: "system_template", name: "mr55-system", label: "Meeting Room 55, staffed", system: { standard: "mr55", slots: { "main-display": { component: "boreal-edge-55" } } } },
+  { kind: "system_template", name: "staffed-room-system", label: "Meeting Room 55, staffed", system: { standard: "mr55", slots: { "main-display": { component: "boreal-edge-55" } } } },
   { kind: "location_template", name: "meeting-floor", label: "A floor of meeting rooms", location: { type: "floor", label: "Meeting floor" } },
   { kind: "component_template", name: "boreal-edge-55", label: "Boreal Edge 55 display", component: { product: "boreal-edge-55", inputs: { port: "161" } } },
 ];
@@ -150,20 +150,20 @@ describe("CreatePage's From a template", () => {
   });
 
   it("creates a system from a template at the carried location and lands on its id", async () => {
-    const posts = api({ "/systems:createFromTemplate": { template: "mr55-system", system: "meeting-1", system_id: uuidFor("sys-1"), standard: "mr55", standards_created: [], components: [], to_attach: [] } });
+    const posts = api({ "/systems:createFromTemplate": { template: "staffed-room-system", system: "meeting-1", system_id: uuidFor("sys-1"), standard: "mr55", standards_created: [], components: [], to_attach: [] } });
     mount(`/systems/create?under=${west.id}`, admin, [mr55]);
     const picker = await fromTemplate();
-    expect(offered(picker)).toEqual(["mr55-system"]);
+    expect(offered(picker)).toEqual(["staffed-room-system"]);
     expect(screen.queryByTestId("entity-create-form")).toBeNull();
-    fireEvent.change(picker, { target: { value: "mr55-system" } });
+    fireEvent.change(picker, { target: { value: "staffed-room-system" } });
     const form = await screen.findByTestId("start-form-system");
     expect(treeValue(within(form).getByLabelText("Location"))).toBe("West");
     fireEvent.click(screen.getByRole("button", { name: "Start system" }));
-    await waitFor(() => expect(landed).toBe(`/systems/${uuidFor("sys-1")}?from=mr55-system`));
+    await waitFor(() => expect(landed).toBe(`/systems/${uuidFor("sys-1")}?from=staffed-room-system`));
     // The unclassified scratch form asks no name preview (#1548) and the template face mounts
     // none, so the one write is the create.
     expect(posts.filter((p) => p.url.includes(":renderLabel"))).toEqual([]);
-    expect(posts.filter((p) => p.url.includes("FromTemplate"))).toEqual([{ url: expect.stringMatching(/\/systems:createFromTemplate$/), body: { template: "mr55-system", location: "hq.west" } }]);
+    expect(posts.filter((p) => p.url.includes("FromTemplate"))).toEqual([{ url: expect.stringMatching(/\/systems:createFromTemplate$/), body: { template: "staffed-room-system", location: "hq.west" } }]);
   });
 
   it("creates locations from a location template under the carried parent", async () => {
@@ -185,7 +185,7 @@ describe("CreatePage's From a template", () => {
     await fromTemplate();
     expect(screen.getByTestId("template-scope")).toHaveTextContent(/1 of the 2 standards/);
     expect(screen.getByTestId("template-scope")).toHaveTextContent(/has no system template/i);
-    fireEvent.change(screen.getByLabelText("Template"), { target: { value: "mr55-system" } });
+    fireEvent.change(screen.getByLabelText("Template"), { target: { value: "staffed-room-system" } });
     const cancel = await screen.findByRole("button", { name: "Cancel" });
     fireEvent.click(cancel);
     await waitFor(() => expect(landed).toBe(`/locations/${west.id}`));
@@ -209,7 +209,7 @@ describe("CreatePage's From a template", () => {
     api({});
     // mr55 is not held: the start would create it from its template, which deploy may not.
     mount("/systems/create", deploy);
-    fireEvent.change(await fromTemplate(), { target: { value: "mr55-system" } });
+    fireEvent.change(await fromTemplate(), { target: { value: "staffed-room-system" } });
     expect(await screen.findByTestId("start-missing")).toHaveTextContent("standard:create");
     expect(screen.getByRole("button", { name: "Start system" })).toBeDisabled();
   });

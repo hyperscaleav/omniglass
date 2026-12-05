@@ -46,7 +46,8 @@ migration.
 - **Component template**: a product, a driver attach preset (every driver input except the address,
   secret inputs as references) and declared property values.
 - **System template**: a standard (a standard template by name, or an existing standard), a component
-  template or product per slot, and declared system property values.
+  template or product per slot (or `{}`, which leaves the slot empty), and declared system property
+  values.
 - **Location template**: a nested tree of locations, each naming a location type, an optional label,
   and optional nested locations and system templates.
 
@@ -60,8 +61,9 @@ particular type.
 Templates are authored as kind-tagged YAML in the repo and embedded into the binary (`internal/template`),
 like the seed files; the difference is the loader. A **seed** inserts rows unasked; a **template** inserts
 nothing. The loader exposes a read-only catalog, validated at load: an unknown field, a slot naming half a
-choice, a system template leaving a slot unfilled or answering a choice two ways, or a component preset
-setting the address is refused, naming the template.
+choice, a system template leaving a slot out or answering a choice two ways, or a component preset
+setting the address is refused, naming the template. A slot a system template means to leave empty is
+declared empty (`{}`), never left out, so a forgotten slot is still caught.
 
 A build test dry-runs every shipped template against the boot seed alone, and every lab template
 against the boot seed and the lab catalog: each product, type, driver input,
@@ -70,7 +72,9 @@ allow its parent's. A template naming a row a release withdrew fails the build, 
 
 There is no template versioning: a template is addressed by its name and replaced by the next release.
 The standards boot seed is retired (#1324): a fresh install starts with no standards, and the catalog
-offers them. What this release ships, rendered from the catalog itself:
+offers them. Every install also offers the **Meeting Room** system template, built to **Simple Meeting
+Room** with its display and video bar slots empty, since no device vendor's product ships to fill them
+(#3284). What this release ships, rendered from the catalog itself:
 
 <SeededSet kind="templates" />
 
@@ -108,9 +112,12 @@ row, in **one transaction**. A refused piece is answered as its own route answer
 - **`POST /systems:createFromTemplate`** (`system:create`, plus the component permissions it uses): a
   whole system at a location, built to the standard the caller names, else the template's own (theirs
   when they hold it, otherwise created from its standard template in the same write, ancestors first). A
-  component is created for each slot, filled to its quorum and assigned, so the system's staffing reads
-  complete. Slots given an address in `attach` land attached; the rest land unattached and are listed in
-  `to_attach`. A standard the template cannot staff is a 422 naming the slots.
+  component is created for each slot the template fills, filled to its quorum and assigned. A slot the
+  template leaves empty lands with no component, and the system reads understaffed on it until the
+  operator fills it, exactly as any system missing gear does
+  ([ADR-3284](/developer/architecture/decisions/adr-3284/)). Slots given an address in `attach` land
+  attached; the rest land unattached and are listed in `to_attach`. A slot the template fills that the
+  standard cannot take is a 422 naming the slots.
 - **`POST /locations:createFromTemplate`** (`location:create`, plus the system permissions when the
   subtree carries systems): a subtree of locations under a parent, or as a new top. Each location's type
   must be one the fleet holds and must allow its parent's, read from the fleet's own effective
@@ -131,7 +138,8 @@ leaves every row created from it reading identically.
 The simulator's "add a simulated system" and every create from a template share one primitive in two
 halves (#1325). The pure planner, `internal/systemplan`, staffs a standard's slots from each slot's
 candidate products (the products the simulator serves, or the one a template names), filling each to its
-quorum, capped by its capacity, and taking one alternate per choice. The planned create,
+quorum, capped by its capacity, and taking one alternate per choice. A slot with no candidate is left
+unstaffed: the simulator reports it short, and a template refuses it unless it declared the slot empty. The planned create,
 `storage.CreatePlan`, lands the standards to create, the locations parents first, each system with its
 components, endpoints, declared values and slot assignments, in one transaction, with one health
 recompute before commit ([health](/concepts/health-and-alarms/health/)).

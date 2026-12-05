@@ -437,7 +437,7 @@
     {
       "id": "start-from-template",
       "title": "Start a system from a template",
-      "description": "From a location, create a new system from a template instead of from scratch, read what the template creates, and land on a system that is yours, with nothing pointing back at the template.",
+      "description": "From a location, create a new system from the Meeting Room template, read what it creates, and land on a system that is yours, its slots empty to fill.",
       "lab": [],
       "setup": []
     },

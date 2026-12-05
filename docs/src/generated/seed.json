@@ -4102,6 +4102,30 @@
   },
   {
    "kind": "standard_template",
+   "name": "simple-meeting-room",
+   "label": "Simple Meeting Room",
+   "description": "A meeting space with a display and a video bar.",
+   "standard": {
+    "slots": [
+     {
+      "name": "display",
+      "label": "Display",
+      "accepted_types": [
+       "display"
+      ]
+     },
+     {
+      "name": "video-bar",
+      "label": "Video Bar",
+      "accepted_types": [
+       "video-bar"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "kind": "standard_template",
    "name": "small-classroom",
    "label": "Small Classroom",
    "description": "The classroom's flat-panel tier, up to about thirty seats: a large flat panel and touch control, the panel's own audio, no voice lift, and a lectern PC and document camera at the lectern. Create Classroom from its template first.",
@@ -4186,6 +4210,20 @@
       "severity": "high"
      }
     ]
+   }
+  },
+  {
+   "kind": "system_template",
+   "name": "meeting-room-system",
+   "label": "Meeting Room",
+   "description": "A meeting room with its display and video bar slots empty, to fill with your own gear.",
+   "system": {
+    "standard": "simple-meeting-room",
+    "system_type": "meeting",
+    "slots": {
+     "display": {},
+     "video-bar": {}
+    }
    }
   }
  ],
@@ -5715,61 +5753,13 @@
    }
   },
   {
-   "kind": "system_template",
-   "name": "ds55-system",
-   "label": "Digital Sign 55",
-   "description": "A Digital Sign 55 system with its pinned 55-inch panel and a media player.",
-   "system": {
-    "standard": "ds55",
-    "system_type": "sign",
-    "slots": {
-     "panel": {
-      "component": "boreal-edge-55"
-     },
-     "player": {
-      "component": "boreal-cast-m1"
-     }
-    }
-   }
-  },
-  {
-   "kind": "system_template",
-   "name": "mr55-system",
-   "label": "Meeting Room 55",
-   "description": "A Meeting Room 55 system with a video bar, its pinned 55-inch display, touch control and a scheduling panel.",
-   "system": {
-    "standard": "mr55",
-    "system_type": "meeting",
-    "slots": {
-     "main-display": {
-      "component": "boreal-edge-55"
-     },
-     "scheduling-panel": {
-      "component": "newtron-slate-5"
-     },
-     "touch-control": {
-      "component": "newtron-panel-7"
-     },
-     "video-bar": {
-      "component": "kestrel-vroom"
-     }
-    }
-   }
-  },
-  {
    "kind": "location_template",
    "name": "meeting-floor",
    "label": "A floor of meeting rooms",
-   "description": "A floor with two Meeting Room 55 spaces and a Digital Sign 55 by the lifts.",
+   "description": "A floor with two meeting rooms, their display and video bar slots empty.",
    "location": {
     "type": "floor",
     "label": "Meeting floor",
-    "systems": [
-     {
-      "template": "ds55-system",
-      "label": "Lift lobby sign"
-     }
-    ],
     "locations": [
      {
       "type": "room",
@@ -5777,7 +5767,7 @@
       "label": "Meeting room 1",
       "systems": [
        {
-        "template": "mr55-system"
+        "template": "meeting-room-system"
        }
       ]
      },
@@ -5787,7 +5777,7 @@
       "label": "Meeting room 2",
       "systems": [
        {
-        "template": "mr55-system"
+        "template": "meeting-room-system"
        }
       ]
      }

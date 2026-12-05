@@ -43,7 +43,7 @@ const std: Template = {
 const comp: Template = { kind: "component_template", name: "boreal-edge-55", label: "Boreal Edge 55 display", component: { product: "boreal-edge-55", inputs: { port: "161" } } };
 const sys: Template = {
   kind: "system_template",
-  name: "mr55-system",
+  name: "staffed-room-system",
   label: "Meeting Room 55, staffed",
   system: { standard: "mr55", slots: { "main-display": { component: "boreal-edge-55" }, "video-bar": { product: "kestrel-vroom" } } },
 };
@@ -54,12 +54,20 @@ const location: Template = {
   location: {
     type: "floor",
     label: "Meeting floor",
-    systems: [{ template: "ds55-system", label: "Lift lobby sign" }],
+    systems: [{ template: "sign-system", label: "Lift lobby sign" }],
     locations: [
-      { type: "room", name: "mr-1", label: "Meeting room 1", systems: [{ template: "mr55-system" }] },
-      { type: "room", name: "mr-2", systems: [{ template: "mr55-system" }] },
+      { type: "room", name: "mr-1", label: "Meeting room 1", systems: [{ template: "staffed-room-system" }] },
+      { type: "room", name: "mr-2", systems: [{ template: "staffed-room-system" }] },
     ],
   },
+};
+// A system template leaving its slots empty (#3284): each lands with no
+// component, short until the operator fills it.
+const emptySys: Template = {
+  kind: "system_template",
+  name: "meeting-room-system",
+  label: "Meeting Room",
+  system: { standard: "mr55", slots: { "main-display": {}, "video-bar": {} } },
 };
 const all = [std, sys, location, comp];
 
@@ -97,6 +105,8 @@ describe("what a template creates", () => {
   it("summarizes each kind from its own body", () => {
     expect(templateSummary(std)).toBe("2 slots, a variant of meeting-room");
     expect(templateSummary(sys)).toBe("built to mr55, 2 components");
+    expect(templateSummary(emptySys)).toBe("built to mr55, 2 slots to fill");
+    expect(templateSummary({ ...emptySys, system: { standard: "mr55", slots: { "main-display": {}, "video-bar": { product: "kestrel-vroom" } } } })).toBe("built to mr55, 1 component, 1 slot to fill");
     expect(templateSummary(location)).toBe("3 locations, 3 systems");
     expect(templateSummary(comp)).toBe("boreal-edge-55");
   });
@@ -104,18 +114,18 @@ describe("what a template creates", () => {
   it("flattens a location subtree in pre-order: a location, its systems, then the locations beneath", () => {
     expect(locationTreeRows(location.location!).map((r) => [r.kind, r.depth, r.kind === "location" ? r.type : r.template])).toEqual([
       ["location", 0, "floor"],
-      ["system", 1, "ds55-system"],
+      ["system", 1, "sign-system"],
       ["location", 1, "room"],
-      ["system", 2, "mr55-system"],
+      ["system", 2, "staffed-room-system"],
       ["location", 1, "room"],
-      ["system", 2, "mr55-system"],
+      ["system", 2, "staffed-room-system"],
     ]);
   });
 
   it("staffs a system template's slots to the quorum its standard template declares, in declared order", () => {
     expect(systemSlotFills(sys, all)).toEqual([
-      { slot: "video-bar", label: "Video bar", count: 1, fill: "kestrel-vroom" },
-      { slot: "main-display", label: "Main display", count: 2, fill: "Boreal Edge 55 display" },
+      { slot: "video-bar", label: "Video bar", count: 1, fill: "kestrel-vroom", empty: false },
+      { slot: "main-display", label: "Main display", count: 2, fill: "Boreal Edge 55 display", empty: false },
     ]);
     // The fleet's own standard of that name sets the counts when it holds one.
     expect(systemSlotFills(sys, all, [{ name: "main-display", label: "Displays", quorum: 3 }, { name: "video-bar", label: "Bar", quorum: 1 }]).map((s) => [s.slot, s.label, s.count])).toEqual([
@@ -124,6 +134,13 @@ describe("what a template creates", () => {
     ]);
     // A standard the catalog does not hold staffs one per slot, by its name.
     expect(systemSlotFills({ ...sys, system: { ...sys.system!, standard: "absent" } }, all).map((s) => s.count)).toEqual([1, 1]);
+  });
+
+  it("creates no component for a slot the template leaves empty", () => {
+    expect(systemSlotFills(emptySys, all)).toEqual([
+      { slot: "video-bar", label: "Video bar", count: 0, fill: "", empty: true },
+      { slot: "main-display", label: "Main display", count: 0, fill: "", empty: true },
+    ]);
   });
 
   it("reads a slot's quorum as exact, a range, or a floor", () => {
@@ -157,7 +174,7 @@ describe("what a start needs, mirroring the routes", () => {
   });
 
   it("asks places for location:create, and the system set when the subtree carries systems", () => {
-    // meeting-floor's systems are ds55-system (not in this catalog) and mr55-system (built to mr55, held).
+    // meeting-floor's systems are sign-system (not in this catalog) and staffed-room-system (built to mr55, held).
     expect(startNeeds(location, ctx)).toEqual([["location", "create"], ...sysSet]);
     expect(startNeeds(location, { ...ctx, held: holds() })).toEqual([["location", "create"], ...sysSet, ["standard", "create"]]);
     const bare: Template = { kind: "location_template", name: "f", label: "F", location: { type: "floor" } };
@@ -187,7 +204,7 @@ describe("what each start form posts", () => {
   });
 
   it("attaches a system's slots in slot order up to the last address given", () => {
-    const body = systemBody("mr55-system", {
+    const body = systemBody("staffed-room-system", {
       location: "p1", name: "", label: "", standard: "", outpost: "n1",
       addresses: { "main-display": ["", "10.0.0.2"], "video-bar": [""] },
     });
@@ -231,7 +248,7 @@ describe("which place", () => {
 
 describe("where a success lands", () => {
   it("carries the template's name as ?from= beside any other param", () => {
-    expect(landingHref("/systems/abc", "mr55-system")).toBe("/systems/abc?from=mr55-system");
+    expect(landingHref("/systems/abc", "staffed-room-system")).toBe("/systems/abc?from=staffed-room-system");
     expect(landingHref("/standards", "mr55", { open: "mr55-2" })).toBe("/standards?open=mr55-2&from=mr55");
   });
 });

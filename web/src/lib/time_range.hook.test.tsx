@@ -34,9 +34,9 @@ describe("useTimeRange", () => {
   // ?from= also names the template a row was created from (#1329): moving
   // between presets leaves it alone; only an absolute range owns from and to.
   it("moving between presets keeps a template's ?from=", async () => {
-    mount("/web/p?from=mr55-system");
+    mount("/web/p?from=staffed-room-system");
     fireEvent.click(screen.getByText("7d"));
-    await screen.findByText("?from=mr55-system&range=7d");
+    await screen.findByText("?from=staffed-room-system&range=7d");
   });
 
   it("reads the range the address carries", () => {
