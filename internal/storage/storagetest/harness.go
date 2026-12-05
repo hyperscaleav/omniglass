@@ -20,8 +20,10 @@
 // testcontainers reaper (ryuk) is disabled (TESTCONTAINERS_RYUK_DISABLED=true);
 // it is only a hard-kill backstop on boxes where the network overhead of
 // starting it reliably (or at all) is too high, notably shared CI runners.
-// The in-process teardown in Main and make clean-testcontainers are the
-// primary and secondary leak backstops; ryuk is not relied on.
+// A hard kill skips Main, so the container carries owner labels and every
+// start first sweeps this host's containers whose owner has died
+// (internal/containerowner, #3232). make clean-testcontainers is the manual
+// last resort; ryuk is not relied on.
 // That requirement is enforced rather than documented: [NewDSN] refuses to hand
 // out a database to a test binary that is not running under Main.
 //
@@ -48,6 +50,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/config"
+	"github.com/hyperscaleav/omniglass/internal/containerowner"
 	"github.com/hyperscaleav/omniglass/internal/migrate"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest/querycount"
@@ -150,6 +153,9 @@ func runPostgresContainer(ctx context.Context) (*tcpostgres.PostgresContainer, e
 		// a package's parallel tests share this one container, each with a pool
 		// of its own, and the stock 100 is a ceiling a wide -parallel can hit.
 		testcontainers.WithCmd("postgres", "-c", "fsync=off", "-c", "max_connections=400"),
+		// Owner labels let the next start reclaim this container if this
+		// binary is killed before Main can (#3232).
+		containerowner.WithOwner(),
 		tcpostgres.WithDatabase("postgres"),
 		tcpostgres.WithUsername("omniglass"),
 		tcpostgres.WithPassword("omniglass"),
@@ -194,6 +200,9 @@ func RunWithPortRetry(ctx context.Context, run func(context.Context) (*tcpostgre
 // On any error it returns a nil container, having reclaimed whatever it was
 // handed. That is a contract its callers depend on, not a detail.
 func startContainer(ctx context.Context) (*tcpostgres.PostgresContainer, string, error) {
+	// Main never runs for a binary that was SIGKILLed, so its container
+	// outlives it. Reclaim any such leftovers on this host before adding one.
+	containerowner.SweepLogged(ctx)
 	c, err := RunWithPortRetry(ctx, runPostgres)
 	if err != nil {
 		// testcontainers returns the container alongside the error when the

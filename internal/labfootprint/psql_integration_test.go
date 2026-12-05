@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/containerowner"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 	"github.com/jackc/pgx/v5"
 	"github.com/moby/moby/client"
@@ -21,8 +22,10 @@ import (
 func psqlHarness(t *testing.T) (*harness, *pgx.Conn) {
 	t.Helper()
 	ctx := context.Background()
+	containerowner.SweepLogged(ctx)
 	c, err := storagetest.RunWithPortRetry(ctx, func(ctx context.Context) (*tcpostgres.PostgresContainer, error) {
 		return tcpostgres.Run(ctx, "postgres:18",
+			containerowner.WithOwner(),
 			tcpostgres.WithDatabase("omniglass"),
 			tcpostgres.WithUsername("omniglass"),
 			tcpostgres.WithPassword("omniglass"),

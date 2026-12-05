@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/config"
+	"github.com/hyperscaleav/omniglass/internal/containerowner"
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 )
@@ -34,8 +35,16 @@ func TestStartContainerTerminate(t *testing.T) {
 	if dsn == "" {
 		t.Fatal("startContainer returned an empty admin DSN")
 	}
-	if _, err := c.Inspect(ctx); err != nil {
+	info, err := c.Inspect(ctx)
+	if err != nil {
 		t.Fatalf("container should be inspectable before terminate: %v", err)
+	}
+	// A binary killed before Main leaves this container behind; only its owner
+	// labels let the next start's sweep reclaim it (#3232).
+	for k, want := range containerowner.Labels() {
+		if got := info.Config.Labels[k]; got != want {
+			t.Errorf("container label %s = %q, want %q", k, got, want)
+		}
 	}
 
 	if err := testcontainers.TerminateContainer(c); err != nil {
