@@ -47,7 +47,7 @@ function stub(o: Opts = {}) {
         return json({
           component: "disp",
           health: "healthy",
-          alarms: [{ id: "a2", component: "disp", component_id: "disp", severity: "high", message: "Loss high", raised_by_rule: "loss-high", raised_by_rule_id: ruleMetric, raised_at: ago(40), cleared_at: ago(26), acknowledged: false, active: false, dedup_key: "k" }],
+          alarms: [{ id: "a2", owner_kind: "component", component: "disp", component_id: "disp", severity: "high", message: "Loss high", raised_by_rule: "loss-high", raised_by_rule_id: ruleMetric, raised_at: ago(40), cleared_at: ago(26), acknowledged: false, active: false, dedup_key: "k" }],
         });
       if (path.endsWith("/alarms")) return json({ alarms: [] });
       if (path.endsWith("/commands")) return json({ commands: o.commands ?? [] });
