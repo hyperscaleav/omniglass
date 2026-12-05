@@ -192,7 +192,15 @@ row through the [Storage Gateway](/developer/architecture/storage/).
 | Work marks to coalesce | a stream with `MaxMsgsPerSubject: 1`, one subject per item | many changes to one item collapse into one pending mark |
 
 Every use says how its loss is recovered from Postgres (a miss recomputes, a lost mark is caught by a
-reconcile pass over written data) and has a test that drops it. A mark that must be atomic with a
+reconcile pass that reads only what changed since its watermark, by index) and has a test that drops
+it. Every use also: keys a cached value by a version Postgres owns, or invalidates it after the commit
+that changes it, and trusts Postgres when they disagree; takes ownership by create or compare-and-swap
+on the revision, never from a direct-get read a follower may serve stale; flushes or re-epochs when the
+database's restore generation changes; sets a maximum size and a TTL and reports size, hit rate and
+evictions on platform health; and stays on server-side subjects the outpost and push grants cannot
+reach. Anything that guards an external effect (a notification's, command's or webhook's dedup or
+already-sent marker) is not this kind of state: losing it sends twice, so it stays in Postgres with the
+outbox. A mark that must be atomic with a
 Postgres write stays in Postgres beside it, as the calc pending set does
 ([ADR-0148](/developer/architecture/decisions/adr-0148/)).
 

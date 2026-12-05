@@ -2,7 +2,7 @@
 title: "Non-durable hot-path state lives in JetStream, and durable state in Postgres through the Storage Gateway"
 date: 2026-12-05
 status: Accepted
-summary: "State that must survive goes to Postgres through the Storage Gateway. Hot-path state that need not survive (caches, input fingerprints, coalesced work marks, ownership and epochs, dedup windows) goes to NATS JetStream, in a key-value bucket or a stream with per-subject limits, replicated for availability; losing it may only cost repeated or delayed work, never an outcome."
+summary: "State that must survive goes to Postgres through the Storage Gateway. Hot-path state that need not survive (caches, input fingerprints, coalesced work marks, ownership and epochs) goes to NATS JetStream, in a key-value bucket or a stream with per-subject limits; losing it may only cost repeated or delayed work, never an outcome, so anything guarding an external effect stays in Postgres. Each use is versioned by Postgres, coordinates by compare-and-swap, re-epochs on restore, is bounded and visible, and is server-only."
 refs: [3216, 3200, 3156, 529]
 ---
 
@@ -26,7 +26,28 @@ refs: [3216, 3200, 3156, 529]
      and a test drops it to prove the outcome still lands.
   4. **What stays in Postgres anyway.** A mark that must be atomic with a Postgres write stays in
      Postgres with it (the calc pending set, [ADR-0148](/developer/architecture/decisions/adr-0148/)),
-     because a publish after commit can be lost between the two.
+     because a publish after commit can be lost between the two. So does anything that guards an
+     external effect: a dedup window, an already-sent marker or an idempotency key for a notification,
+     a command or a webhook. Losing one would send twice, which is an outcome, not repeated work, so it
+     stays with the outbox in Postgres.
+  5. **Every use meets five requirements.**
+     - *Postgres wins.* A cached value is keyed by a version Postgres owns (a rule's revision, an
+       assignment's version, an ownership epoch), or the write that changes it publishes an
+       invalidation after commit; when the two disagree, Postgres is right.
+     - *Coordination is linearizable.* Ownership and epochs are taken by create or compare-and-swap on
+       the key's revision through the bucket's leader; a direct-get read, which a follower may serve
+       stale, is for caches only.
+     - *A restore re-epochs.* The server records the database's restore generation in each bucket it
+       uses; on boot, a different generation flushes or re-epochs the bucket, so state from a world the
+       restored database never saw is not trusted.
+     - *Bounded and visible.* Each bucket and stream sets a maximum size and, where entries age, a TTL;
+       its size, hit rate and evictions are reported on platform health.
+     - *Reachable only by the server.* The buckets and streams are server-side subjects; the bus grants
+       keep outpost and push credentials away from them.
+     And a use whose loss is caught by a reconcile pass names what that pass reads, an indexed read
+     bounded by what changed since its watermark, never a scan.
+  6. **Available as NATS is.** A NATS cluster replicates the buckets; a single-node install (a lab, an
+     appliance) holds one replica, which is fine because the state is rebuildable.
 - **Context:** the architect, 2026-12-05, while #3200 designed standard-rule judging: an input
   fingerprint cache, due marks coalesced per system, and judge ownership across server replicas all
   sit on the hot path, and a Postgres table for them would add a write per evaluation (the cost
