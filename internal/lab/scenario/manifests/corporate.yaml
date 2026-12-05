@@ -10,6 +10,15 @@
 # profile serves.
 name: corporate
 label: Corporate
+# The clock the calendar below is read on (#3219). Corporate stays on UTC: the
+# perf gate pins the lab's simulated clock to 10:05 UTC (#2874) inside the
+# 08:00 to 18:00 office hours, and the committed baselines (internal/labfootprint/
+# baseline) measured rooms awake at that instant. On America/New_York 10:05 UTC
+# is before dawn and every room would be asleep, so the baselines would mean
+# something else. Moving corporate to its place's clock takes a re-measure of
+# the baselines and a pin on that clock; until then the demo's corporate day is
+# the UTC one.
+time_zone: UTC
 description: >-
   A corporate headquarters with regional and branch offices: huddle rooms,
   meeting rooms sized by display, divisible conference rooms and lobby

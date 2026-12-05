@@ -33,6 +33,7 @@ archetypes:
     typical_systems: 250        # how many systems a site of this kind typically has
     room_names: [scientists]    # the naming theme a site's rooms take, one theme a site (#2757)
     one_each: [auditorium]      # optional: one room of each, first, from the largest share (#2932)
+    time_zone: America/Los_Angeles   # optional: this kind of site keeps another zone than the scenario's (#3219)
     buildings:
       - { name: tower, floors: 30 }
     systems:                    # standard -> ratio, in tie-break order
@@ -68,6 +69,7 @@ lifecycle:                      # optional: the refresh wave every room sits in 
     kestrel-vroom: { warranty_years: 2, end_of_support: "2028-03-31", end_of_life: "2029-03-31" }   # dates optional, set on the product
   pinned:                       # optional: a named room placed in a band on purpose
     - { system: hq-mr65-1, band: past }
+time_zone: America/Denver         # optional: the IANA zone every calendar time below is read in; UTC when omitted (#3219)
 calendar:                       # what every room acts out on the simulator's clock (#2757)
   timetables:                   # optional: class timetables a standard books by, by name (#3052)
     semester:
@@ -87,7 +89,7 @@ calendar:                       # what every room acts out on the simulator's cl
       ended_late_rate: 0.10
       attendance: { min: 3, max: 8 }
       walk_in_rate: 0.08        # the chance a free 15-minute cell holds a walk-in
-      hours: { start: 8, end: 18 }   # UTC hours meetings fall in; omit for the whole day
+      hours: { start: 8, end: 18 }   # hours of the scenario's clock meetings fall in; omit for the whole day
       recording_rate: 0.15      # the share of meetings that took place that are recorded
       # How the room around its meetings behaves, read by every device in it through the room
       # phase. All optional; omitted, they read the values shown.
@@ -104,7 +106,7 @@ calendar:                       # what every room acts out on the simulator's cl
     - name: tuesday-display-dark
       cadence: weekly           # daily; weekly (with weekday); monthly (with day, or nth and weekday)
       weekday: tuesday
-      at: "14:00"               # UTC time of day it starts
+      at: "14:00"               # time of day it starts, on the scenario's clock
       for: 2h                   # how long it lasts, up to a day
       spread: 30m               # optional: each room starts a seeded whole number of minutes later, up to this
       scope: { standard: mr86, role: main-display }   # standard, site (or its archetype) and rooms (system names); role is a slot
@@ -165,7 +167,18 @@ refusal names the field, as `calendar.meetings.mr65.booking_rate`. A standard's 
 declared under `timetables`, never written inline, and replaces `slot_mix` (giving both is refused);
 each block's weekdays (spelled as a problem's `weekday`) belong to it alone, its periods must fall
 inside the standard's `hours`, and every date is a month and day the same each year, a term running
-within one year, so a lab teaches whatever year it runs in. What the knobs produce is the
+within one year, so a lab teaches whatever year it runs in. Every calendar time the manifest declares is read on the clock of where it is. The scenario's top-level
+`time_zone` is an IANA name (`America/Denver`); the `calendar`'s `hours`, a timetable's periods, `terms`
+and `breaks`, and each problem's `at` and its weekday and day cadence are read on that zone's wall clock,
+daylight saving included, through Go's `time.LoadLocation`: an 08:00 period in `America/Denver` books at
+15:00 UTC in January and 14:00 UTC in July. An archetype may set its own `time_zone`, which its sites keep
+instead (a satellite campus in another zone); the world each site's simulator loads carries the zone its
+rooms are read in. A name the zone database does not know is refused at load naming the field, as
+`time_zone` or `archetypes.satellite.time_zone`. Omitted, the zone is UTC, the clock a lab ran on before.
+`university` declares `America/Denver`, so a visitor's afternoon sees classes in session. `corporate`
+declares `UTC` on purpose: the perf gate pins the lab's clock to 10:05 UTC inside its office hours, and
+its committed baselines measured the rooms awake at that instant, so a zone west of UTC would move the
+baselines' meaning until they are re-measured on a pin of that clock. What the knobs produce is the
 [lab calendar](/concepts/collection/simulation/#the-lab-calendar). The `lifecycle` block is optional too: its
 wave's shares add to 100, every standard of the scenario has a refresh cycle of two years or more (so
 mid-life is a span) and none it does not declare, every product its standards name has a warranty term
@@ -173,7 +186,7 @@ of a year or more and none they do not name, each date is a calendar date with t
 than the end of life, and a pinned room is a band and a system name the plan can give; a scenario
 without it seeds no lifecycle dates. The products' terms and dates live in the manifest rather than the
 shipped catalog: they are the lab world's made-up manufacturer facts, which no install should carry. Each of its `problems` is a name, a
-cadence (`daily`; `weekly` on a `weekday`; `monthly` on a `day` of 1 to 28 or on the `nth` weekday), a UTC `at`
+cadence (`daily`; `weekly` on a `weekday`; `monthly` on a `day` of 1 to 28 or on the `nth` weekday), an `at` (a time of day on the scenario's clock)
 and a `for` of up to a day, and a scope: any of a `standard`, a `site` (a site's name or its archetype's) and
 `rooms` (system names), which must all match, plus the `role`, the slot of the room the problem lands on
 (never a product). A problem sets exactly one impairment: `unplugged` (dark on every protocol), `loss_pct`

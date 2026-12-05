@@ -8,6 +8,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/systemplan"
 	"github.com/hyperscaleav/omniglass/internal/template"
+	"github.com/hyperscaleav/omniglass/sim/calendar"
 )
 
 // Problem is one thing wrong with a manifest, at the line to fix.
@@ -98,6 +99,7 @@ func compile(m *Manifest, cat Catalog) (*compiled, error) {
 		}
 	}
 
+	probs = append(probs, checkZones(m)...)
 	archetypes := map[string]int{}
 	for _, a := range m.Archetypes {
 		probs = append(probs, checkArchetype(a, declared, archetypes)...)
@@ -581,6 +583,25 @@ func checkRoomNames(m *Manifest) []Problem {
 				probs = append(probs, Problem{Line: lineOr(t.Line, a.Line), Message: fmt.Sprintf("archetype %q names the room theme %q, which is not one of %s", a.Name.Name, t.Name, strings.Join(RoomThemes(), ", "))})
 			}
 		}
+	}
+	return probs
+}
+
+// checkZones holds the scenario's zone and each archetype's to the zone
+// database, naming the field that is wrong (#3219).
+func checkZones(m *Manifest) []Problem {
+	var probs []Problem
+	check := func(field string, z Ref) {
+		if z.Name == "" {
+			return
+		}
+		if _, err := calendar.LoadZone(z.Name); err != nil {
+			probs = append(probs, Problem{Line: z.Line, Message: fmt.Sprintf("%s: %v", field, err)})
+		}
+	}
+	check("time_zone", m.TimeZone)
+	for _, a := range m.Archetypes {
+		check("archetypes."+a.Name.Name+".time_zone", a.TimeZone)
 	}
 	return probs
 }
