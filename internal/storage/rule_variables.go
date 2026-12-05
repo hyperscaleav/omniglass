@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -34,14 +35,22 @@ import (
 //     holds, and a row of a type a rule cannot read, are refused naming the
 //     rules (ErrVariableInUse).
 //
+//   - A write that moves what an owner resolves (a component or system
+//     moving location, parent or primary system, a location reparented, an
+//     owner deleted with its variables) evaluates the owners it moved again
+//     the same way, by every rule reading any variable (ownersMoved).
+//
 // Locks. A variable name has a lock of its own (variableNameLockKey), the
 // outermost of every path here: a variable write takes it first, then its
-// row, then the event rule rows reading it FOR UPDATE in id order, then the
-// series and health locks a prime takes, then the system due marks last (the
-// order a sample write takes them in, newRuleEvaluator and
-// evaluateSystemRules). A rule or binding write whose criteria read a name
-// takes its lock before any row or rule lock of its own, so the catalog check
-// and the read rows it writes are never raced by a write of that variable.
+// owner's row FOR KEY SHARE, then its own row, then the event rule rows
+// reading it FOR UPDATE in id order (enabled or not), then the series and
+// health locks a prime takes, then the system due marks last (the order a
+// sample write takes them in, newRuleEvaluator and evaluateSystemRules). An
+// owner's delete takes the names of its variables first, then its row, then
+// (by the cascade) the variables: the same order. A rule or binding write
+// whose criteria read a name takes its lock before any row or rule lock of
+// its own, so the check and the read rows it writes are never raced by a
+// write of that variable. A move holds its moved row before the rule rows.
 
 // Variable read sentinels.
 var (
@@ -95,10 +104,17 @@ func criteriaSources(cs ...*rules.Criteria) []string {
 	return out
 }
 
-// checkCriteriaVariables refuses the first read of a variable the catalog
-// does not hold, or holds as anything but a number, at its line and column:
-// a *rules.CriteriaError the caller wraps in its sentinel.
-func checkCriteriaVariables(ctx context.Context, q querier, reads []rules.VariableRead) error {
+// checkCriteriaVariables refuses the first read of a variable that does not
+// resolve to a number where the criteria evaluate, at its line and column: a
+// *rules.CriteriaError the caller wraps in its sentinel. Where is one owner
+// (tbl and ownerID: a component or a system), whose cascade is what it
+// resolves down; or, for ownerID "", every owner (a catalog rule, or a binding
+// on a product, transport or standard), whose catalog is every variable row,
+// each of a name a number. One rule either way: the caller's variable read
+// covers the place (requireVariableRead ran first), and a name is checked
+// only against that place, so a name outside it answers as one that exists
+// nowhere.
+func checkCriteriaVariables(ctx context.Context, q querier, reads []rules.VariableRead, tbl scopeTable, ownerID string) error {
 	if len(reads) == 0 {
 		return nil
 	}
@@ -106,8 +122,18 @@ func checkCriteriaVariables(ctx context.Context, q querier, reads []rules.Variab
 	for _, r := range reads {
 		names = append(names, r.Name)
 	}
-	rows, err := q.Query(ctx, `select name, string_agg(distinct value_type, ', ' order by value_type) filter (where value_type <> all($2::text[]))
-		from variable where name = any($1::text[]) group by name`, names, numberValueTypes)
+	var rows pgx.Rows
+	var err error
+	if ownerID == "" {
+		rows, err = q.Query(ctx, `select name, string_agg(distinct value_type, ', ' order by value_type) filter (where value_type <> all($2::text[]))
+			from variable where name = any($1::text[]) group by name`, names, numberValueTypes)
+	} else {
+		comp, sys := ownerID, ""
+		if tbl == systemTable {
+			comp, sys = "", ownerID
+		}
+		rows, err = q.Query(ctx, ownerVariableTypesSQL, nullIfEmpty(comp), nullIfEmpty(sys), names, numberValueTypes)
+	}
 	if err != nil {
 		return fmt.Errorf("storage: check criteria variables: %w", err)
 	}
@@ -129,13 +155,28 @@ func checkCriteriaVariables(ctx context.Context, q querier, reads []rules.Variab
 		types, ok := other[r.Name]
 		switch {
 		case !ok:
-			return rules.VariableFault(r, "variable %q does not exist: create it (at the platform, or where it applies) before a rule reads it", r.Name)
+			return rules.VariableFault(r, "variable %q does not resolve here: create it (at the platform, or where it applies) before a rule reads it", r.Name)
 		case types != nil:
-			return rules.VariableFault(r, "variable %q holds a %s value; criteria read number variables (int or float)", r.Name, *types)
+			return rules.VariableFault(r, "variable %q holds a %s value here; criteria read number variables (int or float)", r.Name, *types)
 		}
 	}
 	return nil
 }
+
+// ownerVariableTypesSQL is, for each name of $3 that resolves on an owner (a
+// component $1 or a system $2, down variableCascadeCTE), the winner's type
+// when it is no number of $4 (null when it is one).
+const ownerVariableTypesSQL = variableCascadeCTE + `,
+ranked as (
+    select v.name, v.value_type,
+           row_number() over (partition by v.name order by o.band desc, o.depth asc) as rnk
+    from variable v
+    join owners o
+      on o.owner_kind = v.owner_kind
+     and o.owner_id is not distinct from coalesce(v.component_id, v.system_id, v.location_id)
+    where v.name = any($3::text[])
+)
+select name, case when value_type = any($4::text[]) then null else value_type end from ranked where rnk = 1`
 
 // requireVariableRead refuses criteria reading variables (reads) unless
 // varRead covers the owner they evaluate on: tbl and ownerID name one
@@ -250,19 +291,58 @@ func (o *ruleOwner) variables(ctx context.Context, q querier) (map[string]float6
 	return o.vars, nil
 }
 
-// variableReaders names every rule reading a variable, its own criteria or a
-// binding's, sorted: what a refusal names.
-func variableReaders(ctx context.Context, q querier, name string) ([]string, error) {
-	rows, err := q.Query(ctx, `select 'component event rule ' || r.name from component_event_rule r
-		where r.id in (select rule_id from component_event_rule_variable_read where variable_name = $1)
+// VariableReader is one rule reading a variable: the rule ("component event
+// rule <name>" or "system event rule <name>"), and, for a read only a
+// binding's override makes, the component or system that binding is on
+// (OwnerKind and OwnerID; both "" for a rule's own criteria or a binding on
+// a product, transport or standard). A refusal shown to a caller names only
+// the readers it may read (the API redacts the rest).
+type VariableReader struct {
+	Rule      string
+	OwnerKind string
+	OwnerID   string
+}
+
+// VariableInUseError is a variable write refused because rules read the name
+// (ErrVariableInUse): the name, why, and every reader, unredacted.
+type VariableInUseError struct {
+	Name    string
+	Why     string
+	Readers []VariableReader
+}
+
+func (e *VariableInUseError) Error() string {
+	names := make([]string, 0, len(e.Readers))
+	for _, r := range e.Readers {
+		names = append(names, r.Rule)
+	}
+	return fmt.Sprintf("%s: %s read variable %q, so %s; change the rules first", ErrVariableInUse, strings.Join(slices.Compact(names), ", "), e.Name, e.Why)
+}
+
+func (e *VariableInUseError) Unwrap() error { return ErrVariableInUse }
+
+// variableReaders is every rule reading a variable, its own criteria or a
+// binding's, sorted by rule.
+func variableReaders(ctx context.Context, q querier, name string) ([]VariableReader, error) {
+	rows, err := q.Query(ctx, `select distinct 'component event rule ' || r.name,
+			case when b.component_id is not null then 'component' else '' end, coalesce(b.component_id::text, '')
+		from component_event_rule_variable_read x join component_event_rule r on r.id = x.rule_id
+		left join component_event_rule_binding b on b.id = x.binding_id
+		where x.variable_name = $1
 		union
-		select 'system event rule ' || r.name from system_event_rule r
-		where r.id in (select rule_id from system_event_rule_variable_read where variable_name = $1)
-		order by 1`, name)
+		select distinct 'system event rule ' || r.name,
+			case when b.system_id is not null then 'system' else '' end, coalesce(b.system_id::text, '')
+		from system_event_rule_variable_read x join system_event_rule r on r.id = x.rule_id
+		left join system_event_rule_binding b on b.id = x.binding_id
+		where x.variable_name = $1
+		order by 1, 2, 3`, name)
 	if err != nil {
 		return nil, fmt.Errorf("storage: rules reading variable %s: %w", name, err)
 	}
-	return scanNames(rows, "rules reading a variable")
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (VariableReader, error) {
+		var v VariableReader
+		return v, row.Scan(&v.Rule, &v.OwnerKind, &v.OwnerID)
+	})
 }
 
 // variableWrite is one written variable row, as variableWritten acts on it.
@@ -275,17 +355,16 @@ type variableWrite struct {
 // variableWritten brings the rules reading a variable in line with a write of
 // one of its rows, in the write's transaction, which holds the name's lock
 // and the row: a row no rule could read under a name one reads, and the
-// delete of the name's last row, are refused (ErrVariableInUse naming the
-// rules); otherwise the owners under the row's level are evaluated again by
-// each rule reading it (component rules primed there, systems marked due).
+// delete of the name's last row, are refused (a *VariableInUseError naming
+// the rules); otherwise the owners under the row's level are evaluated again
+// by each rule reading it (component rules primed there, systems marked due).
 func (p *PG) variableWritten(ctx context.Context, tx pgx.Tx, w variableWrite) error {
 	readers, err := variableReaders(ctx, tx, w.name)
 	if err != nil || len(readers) == 0 {
 		return err
 	}
 	if !w.deleted && !slices.Contains(numberValueTypes, w.valueType) {
-		return fmt.Errorf("%w: %s read variable %q as a number, so it holds no %s value; change the rules first",
-			ErrVariableInUse, strings.Join(readers, ", "), w.name, w.valueType)
+		return &VariableInUseError{Name: w.name, Readers: readers, Why: fmt.Sprintf("as a number, it holds no %s value", w.valueType)}
 	}
 	if w.deleted {
 		var left bool
@@ -293,19 +372,32 @@ func (p *PG) variableWritten(ctx context.Context, tx pgx.Tx, w variableWrite) er
 			return fmt.Errorf("storage: rows left of variable %s: %w", w.name, err)
 		}
 		if !left {
-			return fmt.Errorf("%w: %s read variable %q, so its last row cannot be deleted; change the rules first",
-				ErrVariableInUse, strings.Join(readers, ", "), w.name)
+			return &VariableInUseError{Name: w.name, Readers: readers, Why: "its last row cannot be deleted"}
 		}
 	}
 	owner := ""
 	if w.ownerID != nil {
 		owner = *w.ownerID
 	}
-	if err := p.reprimeVariableRules(ctx, tx, w.name, w.ownerKind, owner); err != nil {
+	under := func(ruleID string) ([]string, error) {
+		rows, err := tx.Query(ctx, `select c.id::text from component c where `+componentsUnderSQL(w.ownerKind)+` and `+boundToRuleSQL+`
+			order by c.id`, ruleID, nullIfEmpty(owner))
+		if err != nil {
+			return nil, fmt.Errorf("storage: components under variable %s: %w", w.name, err)
+		}
+		return scanNames(rows, "components under a variable")
+	}
+	if err := p.reprimeReaders(ctx, tx, w.name, under); err != nil {
 		return err
 	}
 	return p.markVariableSystemsDue(ctx, tx, w.name, w.ownerKind, owner)
 }
+
+// boundToRuleSQL is whether component c is bound to rule $1: through its own
+// binding, its product's, or a transport one of its endpoints is on.
+const boundToRuleSQL = `exists (select 1 from component_event_rule_binding b where b.rule_id = $1::uuid
+	and (b.component_id = c.id or b.product_id = c.product_id
+	  or (b.transport is not null and exists (select 1 from endpoint e where e.component = c.id and e.transport = b.transport))))`
 
 // subtreeSQL is the ids of a tree's row $2 and every row beneath it.
 func subtreeSQL(table string) string {
@@ -342,17 +434,18 @@ func systemsUnderSQL(kind string) string {
 	return `$2::uuid is null`
 }
 
-// reprimeVariableRules evaluates again, by each enabled event rule reading
-// name (its own criteria or a binding's), the components under the written
-// row's level that the rule is bound to: each instance's newest samples are
-// judged as primeRule judges them, where the rule as its bindings make it
-// there reads the name. The rules are taken FOR UPDATE in id order, as a
-// rule write takes its row, so a batch judging by one finishes first (and is
-// primed after) or waits and judges by the new value; the bindings and the
-// components are read after the locks.
-func (p *PG) reprimeVariableRules(ctx context.Context, tx pgx.Tx, name, kind, ownerID string) error {
+// reprimeReaders evaluates again, by each enabled event rule reading name
+// ("" any variable; its own criteria or a binding's), the components comps
+// gives for it: each instance's newest samples are judged as primeRule judges
+// them, where the rule as its bindings make it there reads the name. Every
+// rule reading it is taken FOR UPDATE in id order, enabled or not (a rule
+// whose enable is in flight is waited for and judged once it lands), as a
+// rule write takes its row: a batch judging by one finishes first (and is
+// primed after) or waits and judges by the new value. The components are read
+// after the locks.
+func (p *PG) reprimeReaders(ctx context.Context, tx pgx.Tx, name string, comps func(ruleID string) ([]string, error)) error {
 	rows, err := tx.Query(ctx, `select `+eventRuleCols+` from component_event_rule
-		where enabled and id in (select rule_id from component_event_rule_variable_read where variable_name = $1)
+		where id in (select rule_id from component_event_rule_variable_read where $1 = '' or variable_name = $1)
 		order by id for update`, name)
 	if err != nil {
 		return fmt.Errorf("storage: rules reading variable %s: %w", name, err)
@@ -361,29 +454,22 @@ func (p *PG) reprimeVariableRules(ctx context.Context, tx pgx.Tx, name, kind, ow
 	if err != nil {
 		return fmt.Errorf("storage: rules reading variable %s: %w", name, err)
 	}
-	if len(rs) == 0 {
-		return nil
-	}
-	now, err := dbNow(ctx, tx)
-	if err != nil {
-		return err
-	}
+	var now time.Time
 	m := newRuleMatcher(p, nil)
 	for _, r := range rs {
-		crows, err := tx.Query(ctx, `select c.id::text from component c
-			where `+componentsUnderSQL(kind)+`
-			  and exists (select 1 from component_event_rule_binding b where b.rule_id = $1::uuid
-				and (b.component_id = c.id or b.product_id = c.product_id
-				  or (b.transport is not null and exists (select 1 from endpoint e where e.component = c.id and e.transport = b.transport))))
-			order by c.id`, r.ID, nullIfEmpty(ownerID))
-		if err != nil {
-			return fmt.Errorf("storage: components rule %s reads variable %s on: %w", r.Name, name, err)
+		if !r.Enabled {
+			continue
 		}
-		comps, err := scanNames(crows, "components under a variable")
+		cs, err := comps(r.ID)
 		if err != nil {
 			return err
 		}
-		for _, c := range comps {
+		if len(cs) > 0 && now.IsZero() {
+			if now, err = dbNow(ctx, tx); err != nil {
+				return err
+			}
+		}
+		for _, c := range cs {
 			o, err := m.ownerFacts(ctx, tx, c)
 			if err != nil {
 				return err
@@ -397,7 +483,8 @@ func (p *PG) reprimeVariableRules(ctx context.Context, tx pgx.Tx, name, kind, ow
 				if !on {
 					continue
 				}
-				if j, err := p.judges.judge(er); err != nil || !j.ReadsVariable(name) {
+				j, err := p.judges.judge(er)
+				if err != nil || (name == "" && !j.ReadsVariables()) || (name != "" && !j.ReadsVariable(name)) {
 					continue
 				}
 				if err := p.primeSeries(ctx, tx, er, o, inst, now); err != nil {
@@ -433,9 +520,9 @@ func (p *PG) markVariableSystemsDue(ctx context.Context, tx pgx.Tx, name, kind, 
 
 // criteriaVariables holds the variables a write's criteria read to the
 // caller and the catalog: the caller's variable read (varRead) must cover the
-// owner the criteria evaluate on (requireVariableRead, before the catalog is
-// consulted, so a caller without it learns nothing of the catalog), then each
-// read must name a number variable the catalog holds (a refusal is sentinel
+// owner the criteria evaluate on (requireVariableRead, before any variable is
+// consulted, so a caller without it learns nothing), then each read must
+// resolve to a number there (checkCriteriaVariables; a refusal is sentinel
 // wrapping the *rules.CriteriaError at its line and column). reads are the
 // written criteria's own; evaluated, when they differ, the criteria in force
 // where they evaluate (a binding's override over its rule's), which the read
@@ -444,7 +531,7 @@ func criteriaVariables(ctx context.Context, q querier, reads, evaluated []rules.
 	if err := requireVariableRead(ctx, q, len(reads)+len(evaluated) > 0, varRead, tbl, ownerID); err != nil {
 		return nil, err
 	}
-	if err := checkCriteriaVariables(ctx, q, reads); err != nil {
+	if err := checkCriteriaVariables(ctx, q, reads, tbl, ownerID); err != nil {
 		return nil, fmt.Errorf("%w: %w", sentinel, err)
 	}
 	return readNames(reads), nil
@@ -526,4 +613,205 @@ func systemBindingVariables(ctx context.Context, q querier, r SystemEventRule, p
 	}
 	_, err := criteriaVariables(ctx, q, own, evaluated, varRead, systemTable, owner, ErrSystemEventRuleBindingInvalid)
 	return err
+}
+
+// ownersMoved evaluates again, as a variable write does, the owners a write
+// moved in the cascade (a new location, parent or primary system, or a
+// variable owner gone with its rows): comps, each with every component beneath
+// it, and systems, each with every system beneath it and the components whose
+// primary system is among them, by every rule reading any variable (#3255).
+// What they resolve changed, whichever names it changed, so there is no second
+// rule for a move: the same prime, the same due mark, in the moving write's
+// transaction, which holds the moved rows before any rule row (the order
+// newRuleEvaluator documents).
+func (p *PG) ownersMoved(ctx context.Context, tx pgx.Tx, comps, systems []string) error {
+	if len(comps)+len(systems) == 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `with recursive
+		sys(id) as (
+			select unnest($2::uuid[])
+			union all
+			select s.id from system s join sys on s.parent_id = sys.id
+		) cycle id set sys_cyc using sys_path,
+		seed(id) as (
+			select unnest($1::uuid[])
+			union
+			select m.component_id from system_member m join sys on sys.id = m.system_id where m.is_primary
+		),
+		comp(id) as (
+			select id from seed
+			union all
+			select c.id from component c join comp on c.parent_id = comp.id
+		) cycle id set comp_cyc using comp_path
+		select distinct 'component', id::text from comp
+		union
+		select distinct 'system', id::text from sys`, comps, systems)
+	if err != nil {
+		return fmt.Errorf("storage: owners a move reaches: %w", err)
+	}
+	var movedComps, movedSystems []string
+	for rows.Next() {
+		var kind, id string
+		if err := rows.Scan(&kind, &id); err != nil {
+			rows.Close()
+			return err
+		}
+		if kind == "component" {
+			movedComps = append(movedComps, id)
+		} else {
+			movedSystems = append(movedSystems, id)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(movedComps) > 0 {
+		if err := p.reprimeReaders(ctx, tx, "", func(ruleID string) ([]string, error) {
+			rows, err := tx.Query(ctx, `select c.id::text from component c where c.id = any($2::uuid[]) and `+boundToRuleSQL+` order by c.id`,
+				ruleID, movedComps)
+			if err != nil {
+				return nil, fmt.Errorf("storage: moved components a rule is bound on: %w", err)
+			}
+			return scanNames(rows, "moved components")
+		}); err != nil {
+			return err
+		}
+	}
+	if len(movedSystems) == 0 {
+		return nil
+	}
+	srows, err := tx.Query(ctx, `select distinct s.id::text from system s
+		join system_event_rule_binding b on b.system_id = s.id or b.standard_id = s.standard_id
+		where s.id = any($1::uuid[]) and b.rule_id in (select rule_id from system_event_rule_variable_read)
+		order by 1`, movedSystems)
+	if err != nil {
+		return fmt.Errorf("storage: moved systems reading variables: %w", err)
+	}
+	ids, err := scanNames(srows, "moved systems reading variables")
+	if err != nil {
+		return err
+	}
+	return p.markStandardRulesDue(ctx, tx, ids...)
+}
+
+// ownOverrideVariables is the variables a system binding's own overriding
+// criteria read, sorted: its rows in the read index, as a component binding's
+// are its override's alone (the rule's own criteria hold theirs).
+func ownOverrideVariables(ov SystemEventRuleOverrides) []string {
+	return readNames(stringReads(overrideValue("", ov.FireCriteria), overrideValue("", ov.ClearCriteria)))
+}
+
+// ownerGone is what deleting a variable owner takes with it: the names its
+// variable rows hold, and the owners those rows reached beside it (a system's
+// primary members, a location's components and systems), captured before the
+// delete.
+type ownerGone struct {
+	names         []string
+	comps, system []string
+}
+
+// lockOwnerVariables locks, in name order, the names of the variables an
+// owner about to be deleted holds (table is the scoped table, an owner kind
+// or none), and captures the owners whose cascade runs through it (a system's
+// primary members lose it and its ancestors, a location's components and
+// systems lose it); nil when there is neither.
+func (p *PG) lockOwnerVariables(ctx context.Context, tx pgx.Tx, table, id string) (*ownerGone, error) {
+	var col string
+	switch table {
+	case "component":
+		col = "component_id"
+	case "system":
+		col = "system_id"
+	case "location":
+		col = "location_id"
+	default:
+		return nil, nil
+	}
+	var names []string
+	if err := tx.QueryRow(ctx, `select coalesce(array_agg(distinct name order by name), '{}') from variable where `+col+` = $1::uuid`, id).
+		Scan(&names); err != nil {
+		return nil, fmt.Errorf("storage: variables of %s %s: %w", table, id, err)
+	}
+	for _, n := range names {
+		if err := lockAdvisory(ctx, tx, variableNameLockKey(n)); err != nil {
+			return nil, err
+		}
+	}
+	g := &ownerGone{names: names}
+	var err error
+	switch table {
+	case "system":
+		g.comps, err = queryIDs(ctx, tx, `select component_id::text from system_member where system_id = $1::uuid and is_primary`, id)
+	case "location":
+		if g.comps, err = queryIDs(ctx, tx, `select id::text from component where location_id = $1::uuid`, id); err == nil {
+			g.system, err = queryIDs(ctx, tx, `select id::text from system where location_id = $1::uuid`, id)
+		}
+	}
+	if err != nil || (len(g.names) == 0 && len(g.comps) == 0 && len(g.system) == 0) {
+		return nil, err
+	}
+	return g, nil
+}
+
+func queryIDs(ctx context.Context, tx pgx.Tx, sql string, args ...any) ([]string, error) {
+	rows, err := tx.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, fmt.Errorf("storage: read ids: %w", err)
+	}
+	return scanNames(rows, "ids")
+}
+
+// ownerVariablesGone is a variable delete for every row an owner's delete
+// took with it, once it has (the cascade ran): a name a rule reads whose last
+// row it was is refused (a *VariableInUseError), and the owners the rows
+// reached are evaluated again (ownersMoved). A deleted component reached
+// nothing beside itself, its children having refused its delete.
+func (p *PG) ownerVariablesGone(ctx context.Context, tx pgx.Tx, g *ownerGone) error {
+	if g == nil {
+		return nil
+	}
+	for _, n := range g.names {
+		readers, err := variableReaders(ctx, tx, n)
+		if err != nil {
+			return err
+		}
+		if len(readers) == 0 {
+			continue
+		}
+		var left bool
+		if err := tx.QueryRow(ctx, `select exists (select 1 from variable where name = $1)`, n).Scan(&left); err != nil {
+			return fmt.Errorf("storage: rows left of variable %s: %w", n, err)
+		}
+		if !left {
+			return &VariableInUseError{Name: n, Readers: readers, Why: "its last row cannot be deleted with its owner"}
+		}
+	}
+	return p.ownersMoved(ctx, tx, g.comps, g.system)
+}
+
+// lockVariableOwner takes a variable owner's row FOR KEY SHARE (nothing for
+// the platform), before the variable's own row: the order deleting the owner
+// takes them in (its row, then the variables its delete cascades to), so a
+// variable write and that delete queue, never deadlock.
+func lockVariableOwner(ctx context.Context, tx pgx.Tx, kind string, id *string) error {
+	if id == nil {
+		return nil
+	}
+	var sql string
+	switch kind {
+	case "component":
+		sql = `select 1 from component where id = $1::uuid for key share`
+	case "system":
+		sql = `select 1 from system where id = $1::uuid for key share`
+	case "location":
+		sql = `select 1 from location where id = $1::uuid for key share`
+	default:
+		return nil
+	}
+	if _, err := tx.Exec(ctx, sql, *id); err != nil {
+		return fmt.Errorf("storage: lock variable owner: %w", err)
+	}
+	return nil
 }

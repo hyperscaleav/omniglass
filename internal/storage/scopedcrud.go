@@ -913,6 +913,14 @@ func scopedDelete[T any](ctx context.Context, p *PG, cfg scopedConfig[T], actorI
 	if childCount > 0 {
 		return cfg.occupied
 	}
+	// A variable owner's rows go with it (#3255): their names are locked
+	// before any other row, the head of the order rule_variables.go
+	// documents, and the owners its variables reached are captured while
+	// they still reach them.
+	gone, err := p.lockOwnerVariables(ctx, tx, string(cfg.table), beforeID)
+	if err != nil {
+		return err
+	}
 	if cfg.beforeDelete != nil {
 		if err := cfg.beforeDelete(ctx, p, tx, before); err != nil {
 			return err
@@ -929,6 +937,9 @@ func scopedDelete[T any](ctx context.Context, p *PG, cfg scopedConfig[T], actorI
 			return ErrReferenced
 		}
 		return fmt.Errorf("storage: delete %s: %w", cfg.table, err)
+	}
+	if err := p.ownerVariablesGone(ctx, tx, gone); err != nil {
+		return err
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "delete", cfg.resource, beforeID, before, nil); err != nil {
 		return err

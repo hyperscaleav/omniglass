@@ -102,10 +102,13 @@ type ruleOwner struct {
 // key share on a component passes a no-key-update lock.
 //
 // Above everything sits a variable's name lock (#3255, rule_variables.go): a
-// variable write takes it, then its row, then the rules reading the name FOR
-// UPDATE in id order, then the series and health locks its prime takes, and
-// marks systems due last; a rule or binding write whose criteria read a
-// variable takes the name's lock before any point or rule row. No sample
+// variable write takes it, then its owner's row FOR KEY SHARE, then its own
+// row, then the rules reading the name FOR UPDATE in id order, then the
+// series and health locks its prime takes, and marks systems due last; an
+// owner's delete takes its variables' names, then its row; a rule or binding
+// write whose criteria read a variable takes the name's lock before any
+// point or rule row; and a move (a component, system or location, or a
+// membership) holds its moved rows before the rules it re-evaluates. No sample
 // write takes a name lock or a variable row, so a variable write never holds
 // one while waiting on a rule a batch holds that waits on it.
 //

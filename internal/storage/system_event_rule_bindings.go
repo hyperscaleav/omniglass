@@ -741,7 +741,7 @@ func (p *PG) createSystemBindingTx(ctx context.Context, tx pgx.Tx, actorID, rule
 		return nil, mapSystemBindingWriteErr(err)
 	}
 	if j != nil {
-		if err := writeSystemRuleReads(ctx, tx, r.ID, id, j); err != nil {
+		if err := writeSystemRuleReads(ctx, tx, r.ID, id, j, ownOverrideVariables(ov)); err != nil {
 			return nil, err
 		}
 	}
@@ -890,7 +890,7 @@ func (p *PG) UpdateSystemEventRuleBinding(ctx context.Context, actorID, rule, bi
 		return nil, mapSystemBindingWriteErr(err)
 	}
 	if criteria {
-		if err := writeSystemRuleReads(ctx, tx, r.ID, old.ID, j); err != nil {
+		if err := writeSystemRuleReads(ctx, tx, r.ID, old.ID, j, ownOverrideVariables(ov)); err != nil {
 			return nil, err
 		}
 	}

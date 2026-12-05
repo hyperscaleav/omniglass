@@ -141,6 +141,10 @@ func (p *PG) createVariableOnce(ctx context.Context, actorID string, spec Variab
 		return nil, err
 	}
 
+	// The owner's row before the variable's (lockVariableOwner).
+	if err := lockVariableOwner(ctx, tx, spec.OwnerKind, ownerID); err != nil {
+		return nil, err
+	}
 	compID, sysID, locID := arcColumns(spec.OwnerKind, ownerID)
 	v, err := scanVariableRow(tx.QueryRow(ctx, `
 		insert into variable (name, label, value_type, owner_kind, component_id, system_id, location_id, value)
@@ -248,6 +252,10 @@ func (p *PG) updateVariableOnce(ctx context.Context, actorID, ref string, patch 
 	if err := lockAdvisory(ctx, tx, variableNameLockKey(row.name)); err != nil {
 		return nil, err
 	}
+	// The owner's row before the variable's (lockVariableOwner).
+	if err := lockVariableOwner(ctx, tx, row.ownerKind, row.ownerID); err != nil {
+		return nil, err
+	}
 	// The before-image, read under the row lock the update then takes (ADR-1442).
 	before, err := scanVariableRow(tx.QueryRow(ctx, `select `+variableCols+` from variable where id = $1 for update`, row.id))
 	if err != nil {
@@ -314,6 +322,9 @@ func (p *PG) deleteVariableOnce(ctx context.Context, actorID, ref string, read, 
 	variableID := row.id
 	// The name's lock before the row's (rule_variables.go).
 	if err := lockAdvisory(ctx, tx, variableNameLockKey(row.name)); err != nil {
+		return err
+	}
+	if err := lockVariableOwner(ctx, tx, row.ownerKind, row.ownerID); err != nil {
 		return err
 	}
 	// `delete ... returning` is the whole subject (label included), read under the

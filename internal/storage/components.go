@@ -325,7 +325,12 @@ func (p *PG) GetComponent(ctx context.Context, name string, read scope.Set) (*Co
 }
 
 func (p *PG) DeleteComponent(ctx context.Context, actorID, name string, read, action scope.Set) error {
-	return scopedDelete(ctx, p, componentConfig, actorID, name, read, action)
+	// Its variables go with it, re-evaluating what they reached, which can
+	// cross a batch's locks: retried whole on a deadlock abort.
+	_, err := retryDeadlock(ctx, func() (struct{}, error) {
+		return struct{}{}, scopedDelete(ctx, p, componentConfig, actorID, name, read, action)
+	})
+	return err
 }
 
 // ComponentNameTaken reports whether name is already used within the placement
@@ -877,7 +882,19 @@ func (p *PG) updateComponentOnce(ctx context.Context, actorID, name string, patc
 // here now requires action.All too, closing that gap. Health is unaffected: a
 // component's own verdict is purely its active alarms (#626), so neither a
 // relocate nor a reparent has ever moved it, and this move continues that.
+//
+// A move changes what the component (and, by a reparent, its subtree)
+// resolves its variables to, so it evaluates them again by the rules that
+// read any, as a variable write does (ownersMoved, #3255); that can cross a
+// batch's locks, so the move is retried whole on a deadlock abort.
 func (p *PG) MoveComponent(ctx context.Context, actorID, name string, move ComponentMove, read, action, locationRead scope.Set) (*Component, error) {
+	return retryDeadlock(ctx, func() (*Component, error) {
+		return p.moveComponentOnce(ctx, actorID, name, move, read, action, locationRead)
+	})
+}
+
+// moveComponentOnce is one attempt at MoveComponent's transaction.
+func (p *PG) moveComponentOnce(ctx context.Context, actorID, name string, move ComponentMove, read, action, locationRead scope.Set) (*Component, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin move component: %w", err)
@@ -1064,6 +1081,11 @@ func (p *PG) MoveComponent(ctx context.Context, actorID, name string, move Compo
 	}
 	if namePatch != nil {
 		if err := announceOutpostsOf(ctx, tx, pathDependentOutpostsSQL, after.ID); err != nil {
+			return nil, err
+		}
+	}
+	if !sameOptional(before.ParentID, after.ParentID) || !sameOptional(before.LocationID, after.LocationID) {
+		if err := p.ownersMoved(ctx, tx, []string{after.ID}, nil); err != nil {
 			return nil, err
 		}
 	}

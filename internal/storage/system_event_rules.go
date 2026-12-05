@@ -644,19 +644,20 @@ func writeSystemEventRuleTx(ctx context.Context, tx pgx.Tx, r *SystemEventRule, 
 	if j == nil {
 		return id, nil
 	}
-	return id, writeSystemRuleReads(ctx, tx, id, "", j)
+	return id, writeSystemRuleReads(ctx, tx, id, "", j, j.Variables())
 }
 
 // writeSystemRuleReads replaces the read index rows of a rule's own criteria
 // (bindingID "") or of one binding's overriding criteria: the slots and keys
-// they read, and the variables (#3255).
-func writeSystemRuleReads(ctx context.Context, tx pgx.Tx, ruleID, bindingID string, j *rules.StandardEvaluator) error {
+// j reads, and vars, the variables the criteria themselves read (#3255; a
+// binding's own override's, never the rule's it inherits).
+func writeSystemRuleReads(ctx context.Context, tx pgx.Tx, ruleID, bindingID string, j *rules.StandardEvaluator, vars []string) error {
 	if _, err := tx.Exec(ctx, `delete from system_event_rule_read where rule_id = $1::uuid and binding_id is not distinct from nullif($2, '')::uuid`,
 		ruleID, bindingID); err != nil {
 		return fmt.Errorf("storage: clear system event rule reads: %w", err)
 	}
 	if j == nil {
-		return writeVariableReads(ctx, tx, systemVariableReads, ruleID, bindingID, nil)
+		return writeVariableReads(ctx, tx, systemVariableReads, ruleID, bindingID, vars)
 	}
 	reads := j.Reads()
 	slots, keys := make([]string, len(reads)), make([]string, len(reads))
@@ -668,7 +669,7 @@ func writeSystemRuleReads(ctx context.Context, tx pgx.Tx, ruleID, bindingID stri
 		ruleID, bindingID, slots, keys); err != nil {
 		return fmt.Errorf("storage: write system event rule reads: %w", err)
 	}
-	return writeVariableReads(ctx, tx, systemVariableReads, ruleID, bindingID, j.Variables())
+	return writeVariableReads(ctx, tx, systemVariableReads, ruleID, bindingID, vars)
 }
 
 // endSystemRuleFirings ends what a rule holds, on the systems given (nil for

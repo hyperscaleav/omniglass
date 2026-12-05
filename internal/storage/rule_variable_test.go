@@ -423,3 +423,334 @@ func TestAVariableWriteAndABatchJudgingByItsRuleNeverDeadlock(t *testing.T) {
 		})
 	}
 }
+
+// A caller whose variable read covers one component checks a criteria's
+// variables against what resolves there, and only there: a name that exists
+// outside their read answers exactly as a name that exists nowhere (#3255
+// review: the catalog check was an existence and type oracle).
+func TestAScopedCallerLearnsNothingOfVariablesOutsideItsRead(t *testing.T) {
+	t.Parallel()
+	r := newVarRig(t)
+	if _, err := r.variable("location", "west", "secret-limit", "string", `"x"`); err != nil {
+		t.Fatal(err)
+	}
+	e1, err := r.f.gw.GetComponent(r.ctx, "e-1", r.f.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := scope.Set{IDs: []string{e1.ID}}
+	probe := func(name string) string {
+		fire := rules.Criteria{Expr: `value > var["` + name + `"]`}
+		_, err := r.f.gw.CreateEventRuleBinding(r.ctx, "", "rtt-high", storage.EventRuleBindingSpec{Component: "e-1",
+			Overrides: storage.EventRuleOverrides{Fire: &fire}, VariableRead: read}, r.f.all, r.f.all)
+		if err == nil {
+			t.Fatalf("%s: the override was bound", name)
+		}
+		return strings.ReplaceAll(err.Error(), name, "NAME")
+	}
+	if outside, nowhere := probe("secret-limit"), probe("never-made"); outside != nowhere {
+		t.Errorf("a name outside the read answers %q, one nowhere %q", outside, nowhere)
+	}
+	// A name resolving on e-1 binds.
+	fire := rules.Criteria{Expr: `value > var["max-rtt"] * 2.0`}
+	if _, err := r.f.gw.CreateEventRuleBinding(r.ctx, "", "rtt-high", storage.EventRuleBindingSpec{Component: "e-1",
+		Overrides: storage.EventRuleOverrides{Fire: &fire}, VariableRead: read}, r.f.all, r.f.all); err != nil {
+		t.Fatalf("a name resolving on e-1: %v", err)
+	}
+}
+
+// A variable write takes every rule reading the name, enabled or not, so a
+// rule enabled while the write is in flight is primed by the new value once
+// the enable commits, not missed (#3255 review). The enable's prime is held
+// at its series lock after reading the old value; the write must queue on
+// the rule, then prime it.
+func TestARuleEnabledDuringAVariableWriteIsPrimedByTheNewValue(t *testing.T) {
+	t.Parallel()
+	r := newVarRig(t)
+	off, on := false, true
+	if _, err := r.f.gw.UpdateEventRule(r.ctx, "", "rtt-high", storage.EventRulePatch{Enabled: &off}, r.f.all); err != nil {
+		t.Fatal(err)
+	}
+	r.rtt("w-1", 80)
+	rule, err := r.f.gw.GetEventRule(r.ctx, "rtt-high", r.f.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w1, err := r.f.gw.GetComponent(r.ctx, "w-1", r.f.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := pgx.Connect(r.ctx, r.f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(r.ctx)
+	blocker, err := conn.Begin(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = blocker.Rollback(r.ctx) }()
+	if _, err := blocker.Exec(r.ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`,
+		storage.ExportRuleSeriesLockKey(rule.ID, w1.ID, "tcp")); err != nil {
+		t.Fatal(err)
+	}
+	waitFor := lockWaiters(t, r.ctx, r.f.dsn)
+	enabled := make(chan error, 1)
+	go func() {
+		_, err := r.f.gw.UpdateEventRule(r.ctx, "", "rtt-high", storage.EventRulePatch{Enabled: &on}, r.f.all)
+		enabled <- err
+	}()
+	waitFor(1, "the enable")
+	written := make(chan error, 1)
+	go func() {
+		_, err := r.variable("location", "west", "max-rtt", "float", "50")
+		written <- err
+	}()
+	waitFor(2, "the variable write")
+	if err := blocker.Rollback(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	for what, ch := range map[string]chan error{"the enable": enabled, "the variable write": written} {
+		select {
+		case err := <-ch:
+			if err != nil {
+				t.Fatalf("%s failed: %v", what, err)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatalf("%s never finished", what)
+		}
+	}
+	r.expectOpen("w-1", 1)
+}
+
+// lockWaiters is a wait for at least n sessions of the test database to be
+// waiting on a lock, read on a connection of its own.
+func lockWaiters(t *testing.T, ctx context.Context, dsn string) func(n int, what string) {
+	t.Helper()
+	probe, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { probe.Close(ctx) })
+	return func(n int, what string) {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			var got int
+			if err := probe.QueryRow(ctx, `select count(*) from pg_stat_activity where datname = current_database()
+				and wait_event_type = 'Lock'`).Scan(&got); err != nil {
+				t.Fatal(err)
+			}
+			if got >= n {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s never waited on a lock", what)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+}
+
+// A binding records only the variables its own overriding criteria read, at
+// both tiers, so a rule edit that stops reading a variable frees it: no stale
+// binding row keeps refusing its delete (#3255 review).
+func TestABindingRecordsOnlyItsOwnOverridesVariables(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	if _, err := f.gw.CreateVariable(f.ctx, "", storage.VariableSpec{Name: "lamp-hours", ValueType: "int", OwnerKind: "platform",
+		Value: json.RawMessage("1000"), OwnerRead: f.all}, f.all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{Name: "lamp-old",
+		FireCriteria: sp(`slot.projection["light-source-hours"] > var["lamp-hours"]`), VariableRead: f.all}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "lamp-old", storage.SystemEventRuleBindingSpec{System: "room-101",
+		Overrides: storage.SystemEventRuleOverrides{ClearCriteria: sp(`slot.projection["light-source-hours"] < 1`)}, VariableRead: f.all},
+		f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.gw.UpdateSystemEventRule(f.ctx, "", "lamp-old", storage.SystemEventRuleSpec{
+		FireCriteria: sp(`slot.projection["light-source-hours"] > 20000`), VariableRead: f.all}, f.all); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.DeleteVariable(f.ctx, "", "lamp-hours", f.all, f.all, true); err != nil {
+		t.Fatalf("no rule reads lamp-hours any more, yet its delete: %v", err)
+	}
+}
+
+// A variable write takes its owner's row before its own, the order deleting
+// the owner takes them (the owner, then the variables its delete cascades
+// to), so the two never deadlock: the write held at w-1's health lock while
+// a delete of w-1 queues behind it (the write held at w-1's series lock,
+// its variable row taken, its firing's insert still to come), then both
+// finish, and the database counted no deadlock (#3255 review).
+func TestAVariableWriteAndDeletingItsOwnerNeverDeadlock(t *testing.T) {
+	t.Parallel()
+	r := newVarRig(t)
+	v, err := r.variable("component", "w-1", "max-rtt", "float", "100")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.rtt("w-1", 80)
+	w1, err := r.f.gw.GetComponent(r.ctx, "w-1", r.f.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := pgx.Connect(r.ctx, r.f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(r.ctx)
+	deadlocks := func() int64 {
+		var n int64
+		if err := conn.QueryRow(r.ctx, `select deadlocks from pg_stat_database where datname = current_database()`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	rule, err := r.f.gw.GetEventRule(r.ctx, "rtt-high", r.f.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := deadlocks()
+	blocker, err := conn.Begin(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = blocker.Rollback(r.ctx) }()
+	if _, err := blocker.Exec(r.ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, storage.ExportRuleSeriesLockKey(rule.ID, w1.ID, "tcp")); err != nil {
+		t.Fatal(err)
+	}
+	waitFor := lockWaiters(t, r.ctx, r.f.dsn)
+	written := make(chan error, 1)
+	go func() {
+		_, err := r.f.gw.UpdateVariable(r.ctx, "", v.ID, storage.VariablePatch{Value: json.RawMessage("50")}, r.f.all, r.f.all, true)
+		written <- err
+	}()
+	waitFor(1, "the variable write")
+	deleted := make(chan error, 1)
+	go func() { deleted <- r.f.gw.DeleteComponent(r.ctx, "", "w-1", r.f.all, r.f.all) }()
+	waitFor(2, "the delete")
+	if _, err := blocker.Exec(r.ctx, `select 1`); err != nil {
+		t.Fatal(err)
+	}
+	if err := blocker.Rollback(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	for what, ch := range map[string]chan error{"the variable write": written, "the delete": deleted} {
+		select {
+		case err := <-ch:
+			if err != nil {
+				t.Fatalf("%s failed: %v", what, err)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatalf("%s never finished", what)
+		}
+	}
+	if n := deadlocks() - before; n != 0 {
+		t.Fatalf("the database counted %d deadlocks", n)
+	}
+}
+
+// A component moved to a location whose variable lowers its threshold is
+// judged at once by it, as a write of the variable there would judge it: a
+// move is the same re-evaluation (#3255 review).
+func TestAComponentMovedUnderALowerThresholdFiresAtOnce(t *testing.T) {
+	t.Parallel()
+	r := newVarRig(t)
+	if _, err := r.variable("location", "west", "max-rtt", "float", "50"); err != nil {
+		t.Fatal(err)
+	}
+	r.rtt("e-1", 80)
+	r.expectOpen("e-1", 0)
+	west := "west"
+	if _, err := r.f.gw.MoveComponent(r.ctx, "", "e-1", storage.ComponentMove{LocationName: &west}, r.f.all, r.f.all, r.f.all); err != nil {
+		t.Fatal(err)
+	}
+	r.expectOpen("e-1", 1)
+}
+
+// A system moved to a location whose variable changes what its rule reads is
+// marked due at once, and its next evaluation fires.
+func TestASystemMovedUnderALowerThresholdIsMarkedDue(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	all := f.all
+	for _, v := range []struct{ kind, owner, value string }{{"platform", "", "100"}, {"location", "cold", "50"}} {
+		if v.owner != "" {
+			if _, err := f.gw.CreateLocation(f.ctx, "", storage.LocationSpec{Name: v.owner, LocationType: "campus"}, all, all); err != nil {
+				t.Fatal(err)
+			}
+		}
+		spec := storage.VariableSpec{Name: "max-hours", ValueType: "float", OwnerKind: v.kind, Value: json.RawMessage(v.value), OwnerRead: all}
+		if v.owner != "" {
+			o := v.owner
+			spec.OwnerName = &o
+		}
+		if _, err := f.gw.CreateVariable(f.ctx, "", spec, all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{Name: "old-lamp",
+		FireCriteria: sp(`slot.projection["light-source-hours"] > var["max-hours"]`), Severity: sp("high"), VariableRead: all}); err != nil {
+		t.Fatal(err)
+	}
+	if err := insertMetrics(f.ctx, f.gw, []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: f.projectorN,
+		Key: "light-source-hours", Value: 80, TS: time.Now()}}); err != nil {
+		t.Fatal(err)
+	}
+	f.sweep(t)
+	if n := len(f.open(t)); n != 0 {
+		t.Fatalf("%d open alarms under 100, want none", n)
+	}
+	cold := "cold"
+	if _, err := f.gw.MoveSystem(f.ctx, "", "room-101", storage.SystemMove{LocationName: &cold}, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(f.ctx)
+	var due int
+	if err := conn.QueryRow(f.ctx, `select count(*) from system_event_rule_due where system_id = $1::uuid`, f.sysID).Scan(&due); err != nil {
+		t.Fatal(err)
+	}
+	if due != 1 {
+		t.Fatal("the moved system was not marked due")
+	}
+	f.sweep(t)
+	if n := len(f.open(t)); n != 1 {
+		t.Fatalf("%d open alarms under cold's 50, want one", n)
+	}
+}
+
+// Deleting an owner deletes its variables the way a variable delete does: the
+// last row of a name a rule reads cannot go with it (#3255 review).
+func TestDeletingTheOwnerOfAVariablesLastRowIsRefused(t *testing.T) {
+	t.Parallel()
+	r := newVarRig(t)
+	if _, err := r.variable("component", "w-1", "w-limit", "float", "10"); err != nil {
+		t.Fatal(err)
+	}
+	fire := rules.Criteria{Expr: `value > var["w-limit"]`}
+	if _, err := r.f.gw.CreateEventRuleBinding(r.ctx, "", "rtt-high", storage.EventRuleBindingSpec{Component: "w-1",
+		Overrides: storage.EventRuleOverrides{Fire: &fire}, VariableRead: r.f.all}, r.f.all, r.f.all); err != nil {
+		t.Fatal(err)
+	}
+	// The binding goes with w-1, so only another reader keeps the name in use.
+	if _, err := r.f.gw.CreateEventRuleBinding(r.ctx, "", "rtt-high", storage.EventRuleBindingSpec{Component: "e-1",
+		Overrides: storage.EventRuleOverrides{Fire: &fire}, VariableRead: r.f.all}, r.f.all, r.f.all); err == nil {
+		t.Fatal("e-1 bound a name that does not resolve on it")
+	}
+	if _, err := r.f.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "w-limit-reader", SampleKey: "icmp-rtt-avg",
+		Fire: rules.Criteria{Expr: `value > var["w-limit"]`}, FireEventType: "rule-fired", VariableRead: r.f.all}, r.f.all); err != nil {
+		t.Fatal(err)
+	}
+	err := r.f.gw.DeleteComponent(r.ctx, "", "w-1", r.f.all, r.f.all)
+	if !errors.Is(err, storage.ErrVariableInUse) {
+		t.Fatalf("deleting the owner of w-limit's last row: err = %v, want ErrVariableInUse", err)
+	}
+}

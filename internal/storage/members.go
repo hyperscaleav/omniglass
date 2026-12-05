@@ -112,6 +112,11 @@ func (p *PG) AddMember(ctx context.Context, actorID, systemName, componentName s
 	if err != nil {
 		return err
 	}
+	// The component's primary system may have moved, and with it what it
+	// resolves its variables to (#3255).
+	if err := p.ownersMoved(ctx, tx, []string{componentID}, nil); err != nil {
+		return err
+	}
 	if err := writeAuditRes(ctx, tx, actorID, "update", "system_member", systemID, before, after); err != nil {
 		return err
 	}
@@ -229,6 +234,11 @@ func (p *PG) RemoveMember(ctx context.Context, actorID, systemName, componentNam
 	// removed, and (via the promotion above) possibly onto the sole survivor.
 	// Either way what .SystemTypeLabel reads has changed (#685).
 	if err := p.cascadeComponentLabel(ctx, tx, componentID); err != nil {
+		return err
+	}
+	// The component's primary system may have moved, and with it what it
+	// resolves its variables to (#3255).
+	if err := p.ownersMoved(ctx, tx, []string{componentID}, nil); err != nil {
 		return err
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "delete", "system_member", systemID, before, nil); err != nil {
@@ -429,6 +439,11 @@ func (p *PG) SetPrimaryMember(ctx context.Context, actorID, systemName, componen
 	}
 	after, err := memberImage(ctx, tx, systemID, componentID, systemName, componentName)
 	if err != nil {
+		return err
+	}
+	// The component's primary system may have moved, and with it what it
+	// resolves its variables to (#3255).
+	if err := p.ownersMoved(ctx, tx, []string{componentID}, nil); err != nil {
 		return err
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "update", "system_member", systemID, before, after); err != nil {
