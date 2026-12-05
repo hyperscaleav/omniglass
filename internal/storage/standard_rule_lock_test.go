@@ -122,3 +122,88 @@ func TestEvaluatingAndAnEditThatClearsItsAlarmsNeverDeadlock(t *testing.T) {
 		})
 	}
 }
+
+// A rule edit and an unassign that clear alarms naming the same member never
+// deadlock (#3200 review, round 2): the unassign clears its member's alarms
+// in id order, taking the health lock after the first, while an edit locks
+// its rule's alarms up front and takes the health lock after them. Without a
+// lock both share, the unassign holds the health lock and waits on the
+// edit's alarm row while the edit waits on the health lock.
+func TestAnEditAndAnUnassignThatClearTheSameMembersAlarmsNeverDeadlock(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	// p-raise raises first (judged by name), so its alarm holds the lower id.
+	f.rule(t, "p-raise", `slot.projection["signal-state"] == "absent"`, `slot.projection["signal-state"] == "present"`)
+	f.rule(t, "q-raise", `slot.projection["signal-state"] == "absent"`, `slot.projection["signal-state"] == "present"`)
+	f.report(t, f.projectorN, "signal-state", "absent")
+	f.sweep(t)
+	if open := f.open(t); len(open) != 2 {
+		t.Fatalf("open = %d, want p-raise's and q-raise's", len(open))
+	}
+
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(f.ctx)
+	blocker, err := conn.Begin(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = blocker.Rollback(f.ctx) }()
+	if _, err := blocker.Exec(f.ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, storage.ExportHealthLockKey("system", f.sysID)); err != nil {
+		t.Fatal(err)
+	}
+	probe, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer probe.Close(f.ctx)
+	waitFor := func(n int, what string) {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			var got int
+			if err := probe.QueryRow(f.ctx, `select count(*) from pg_stat_activity where datname = current_database()
+				and wait_event_type = 'Lock'`).Scan(&got); err != nil {
+				t.Fatal(err)
+			}
+			if got >= n {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s never waited on a lock", what)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+
+	unassigned := make(chan error, 1)
+	go func() {
+		unassigned <- f.gw.UnassignSlot(f.ctx, "", "room-101", "projection", f.projectorN, f.all, f.all, f.all, f.all)
+	}()
+	waitFor(1, "the unassign")
+	off := false
+	edited := make(chan error, 1)
+	go func() {
+		_, err := f.gw.UpdateStandardRule(f.ctx, "", "classroom-std", "q-raise", storage.StandardRuleSpec{Enabled: &off})
+		edited <- err
+	}()
+	waitFor(2, "the edit")
+	if err := blocker.Rollback(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	for what, ch := range map[string]chan error{"the unassign": unassigned, "the edit": edited} {
+		select {
+		case err := <-ch:
+			if err != nil {
+				t.Fatalf("%s failed: %v", what, err)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatalf("%s never finished", what)
+		}
+	}
+	if open := f.open(t); len(open) != 0 {
+		t.Fatalf("open = %d after the unassign and the disable, want none", len(open))
+	}
+}

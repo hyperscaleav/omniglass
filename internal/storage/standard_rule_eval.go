@@ -231,6 +231,9 @@ func (p *PG) clearReplacedTx(ctx context.Context, tx pgx.Tx, actorID, systemID, 
 	if err := lockAdvisory(ctx, tx, standardRulesSystemLockKey(systemID)); err != nil {
 		return err
 	}
+	if err := lockSystemStandardsShared(ctx, tx, systemID); err != nil {
+		return err
+	}
 	rows, err := tx.Query(ctx, `select distinct a.id::text from alarm a join alarm_slot s on s.alarm_id = a.id
 		where a.system_id = $1::uuid and a.cleared_at is null and s.component_id = $2::uuid order by 1`, systemID, componentID)
 	if err != nil {
@@ -332,6 +335,35 @@ func lockStandardRulesShared(ctx context.Context, tx pgx.Tx, standardID string) 
 	return nil
 }
 
+// lockSystemStandardsShared takes, shared and in id order, the evaluation
+// lock of every standard whose rules can have an alarm open on a system: its
+// current standard, and the standard of any open alarm's rule (an alarm left
+// by a standard the system no longer conforms to). A writer that clears a
+// system's standard-rule alarms takes it right after the system's lock, so it
+// serializes with a rule edit or delete (which holds one standard's lock
+// exclusive before any alarm row) instead of taking alarm rows and the health
+// lock in the edit's opposite order.
+func lockSystemStandardsShared(ctx context.Context, tx pgx.Tx, systemID string) error {
+	rows, err := tx.Query(ctx, `select standard_id::text from system where id = $1::uuid and standard_id is not null
+		union
+		select r.standard_id::text from alarm a join standard_rule r on r.id = a.standard_rule_id
+		where a.system_id = $1::uuid and a.cleared_at is null
+		order by 1`, systemID)
+	if err != nil {
+		return fmt.Errorf("storage: standards of system %s: %w", systemID, err)
+	}
+	ids, err := scanNames(rows, "standards of a system")
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err := lockStandardRulesShared(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // standardRuleDedup is a binding's alarm identity: the rule and each read
 // slot's member.
 func standardRuleDedup(ruleID, identity string) string {
@@ -359,6 +391,9 @@ func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.
 	if err := lockAdvisory(ctx, tx, standardRulesSystemLockKey(systemID)); err != nil {
 		return err
 	}
+	if err := lockSystemStandardsShared(ctx, tx, systemID); err != nil {
+		return err
+	}
 	standardRuleEvaluations.Add(1)
 	sys := ownerRef{ID: systemID}
 	var stdID *string
@@ -370,9 +405,6 @@ func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.
 	}
 	var evaluated []evaluatedRule
 	if stdID != nil {
-		if err := lockStandardRulesShared(ctx, tx, *stdID); err != nil {
-			return err
-		}
 		if evaluated, err = p.enabledEvaluators(ctx, tx, *stdID); err != nil {
 			return err
 		}

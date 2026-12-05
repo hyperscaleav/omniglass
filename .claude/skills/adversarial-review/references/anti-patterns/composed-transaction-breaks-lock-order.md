@@ -28,3 +28,9 @@
   row: a evaluation holds the system's and, shared, its standard's; a rule edit or delete takes the
   standard's exclusive, an unassign the system's
   (`TestEvaluatingAndAnEditThatClearsItsAlarmsNeverDeadlock`).
+- **Instance (#3200, round 2):** the first fix left a rule edit and an unassign each holding a lock
+  the other never took: the unassign held the health lock and waited on the edit's alarm row, the
+  edit waited on the health lock. Fixed by every clearing writer taking, after the system's lock, a
+  shared lock on every standard whose rules have an alarm open on it (`lockSystemStandardsShared`),
+  which covers an alarm a former standard left too
+  (`TestAnEditAndAnUnassignThatClearTheSameMembersAlarmsNeverDeadlock`).
