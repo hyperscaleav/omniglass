@@ -141,7 +141,7 @@ func TestCommandLifecycleIsTheCommandsAlone(t *testing.T) {
 		Fire: rules.Criteria{Expr: `value == "hdmi1"`}, FireEventType: "rule-fired"}, all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.conn.Exec(f.ctx, `update event_rule set fire_event_type_id = (select id from event_type where name = 'command-issued')
+	if _, err := f.conn.Exec(f.ctx, `update component_event_rule set fire_event_type_id = (select id from event_type where name = 'command-issued')
 		where name = 'legacy-forge'`); err != nil {
 		t.Fatal(err)
 	}
@@ -586,12 +586,12 @@ func TestARuleWhoseEventBecameReservedCanStillLetGo(t *testing.T) {
 		t.Fatal(err)
 	}
 	firings := func() int {
-		return f.count(t, `select count(*) from event_rule_firing c join event_rule r on r.id = c.rule_id where r.name = 'legacy-clear'`)
+		return f.count(t, `select count(*) from component_event_rule_firing c join component_event_rule r on r.id = c.rule_id where r.name = 'legacy-clear'`)
 	}
 	if n := firings(); n != 1 {
 		t.Fatalf("the rule holds %d firings, want 1 in force", n)
 	}
-	if _, err := f.conn.Exec(f.ctx, `update event_rule set clear_event_type_id = (select id from event_type where name = 'command-issued')
+	if _, err := f.conn.Exec(f.ctx, `update component_event_rule set clear_event_type_id = (select id from event_type where name = 'command-issued')
 		where name = 'legacy-clear'`); err != nil {
 		t.Fatal(err)
 	}

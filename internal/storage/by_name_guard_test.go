@@ -19,7 +19,7 @@ import (
 var namespacedTables = []string{
 	"metric_type", "property_type", "event_type", "command_type",
 	"component_type", "system_type", "location_type", "secret_type",
-	"notification_type", "event_rule", "action_rule", "calc_rule",
+	"notification_type", "component_event_rule", "action_rule", "calc_rule",
 	"vendor", "product", "driver", "standard", "role",
 }
 

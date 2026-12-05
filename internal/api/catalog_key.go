@@ -17,7 +17,7 @@ var catalogCollections = map[string]string{
 	"metric-types": "metric_type", "property-types": "property_type", "event-types": "event_type",
 	"command-types": "command_type", "component-types": "component_type", "system-types": "system_type",
 	"location-types": "location_type", "secret-types": "secret_type", "severity-levels": "severity_level",
-	"notification-types": "notification_type", "event-rules": "event_rule", "action-rules": "action_rule",
+	"notification-types": "notification_type", "event-rules": "component_event_rule", "action-rules": "action_rule",
 	"calc-rules": "calc_rule", "vendors": "vendor", "products": "product", "drivers": "driver",
 	"standards": "standard", "roles": "role",
 	"metrics": "metric_type", "properties": "property_type",

@@ -239,7 +239,7 @@ var checkAll = ruleChecks{key: true, criteria: true, selector: true}
 // prepareEventRule validates a rule against the catalogs and resolves its
 // selector's components to ids, setting the lane its key reads.
 func prepareEventRule(ctx context.Context, q querier, r *EventRule, check ruleChecks) error {
-	if err := ValidateName("event_rule", r.Name); err != nil {
+	if err := ValidateName("component_event_rule", r.Name); err != nil {
 		return fmt.Errorf("%w: %w", ErrEventRuleInvalid, err)
 	}
 	for _, d := range []time.Duration{r.FireSustain, r.ClearSustain} {
@@ -507,7 +507,7 @@ func ruleArgs(r EventRule) ([]byte, []byte, any, error) {
 // since the alarm opened, its instance parsed from its key under either rule
 // segment (ruleKeyInstance: the uuid, or an older replica's name). Columns:
 // rule_id, component_id, instance, since. The live state reads it, so open alarms never outnumber firings.
-var ruleInForceSQL = `(select rule_id, component_id, instance, since from event_rule_firing
+var ruleInForceSQL = `(select rule_id, component_id, instance, since from component_event_rule_firing
 	union all
 	select o.rule_id, o.component_id, o.instance, o.since from (
 		select a.raised_by_rule_id as rule_id, a.component_id, a.raised_at as since,
@@ -515,7 +515,7 @@ var ruleInForceSQL = `(select rule_id, component_id, instance, since from event_
 		from alarm a
 		where a.cleared_at is null and a.raised_by_rule_id is not null and a.dedup_key like 'rule:%'
 	) o
-	where not exists (select 1 from event_rule_firing c where c.rule_id = o.rule_id and c.component_id = o.component_id
+	where not exists (select 1 from component_event_rule_firing c where c.rule_id = o.rule_id and c.component_id = o.component_id
 		and c.instance = o.instance))`
 
 // ruleCountsJoin aggregates every rule's live state once, joined to the rule
@@ -524,7 +524,7 @@ func ruleCountsJoin(f readFilter) string {
 	return ` left join (select raised_by_rule_id as rule_id, count(*) as n from alarm
 		where cleared_at is null and raised_by_rule_id is not null and ` + f.Pred("component_id") + `
 		group by raised_by_rule_id) oa on oa.rule_id = r.id
-	left join (select rule_id, count(*) as n from event_rule_state where ` + f.Pred("component_id") + `
+	left join (select rule_id, count(*) as n from component_event_rule_state where ` + f.Pred("component_id") + `
 		group by rule_id) ps on ps.rule_id = r.id
 	left join (select k.rule_id, count(*) as n from ` + ruleInForceSQL + ` k where ` + f.Pred("k.component_id") + `
 		group by k.rule_id) ci on ci.rule_id = r.id`
@@ -538,7 +538,7 @@ func ruleCountsJoin(f readFilter) string {
 func (p *PG) ListEventRules(ctx context.Context, visible scope.Set) ([]EventRule, error) {
 	f := newReadFilter(componentTable, visible, 1)
 	rows, err := p.pool.Query(ctx, f.With+`select `+ruleCols("r.")+`, coalesce(oa.n, 0), coalesce(ps.n, 0), coalesce(ci.n, 0), lj.last_judged_at
-		from event_rule r`+ruleCountsJoin(f)+` left join event_rule_live lj on lj.rule_id = r.id order by r.name`, f.Args...)
+		from component_event_rule r`+ruleCountsJoin(f)+` left join component_event_rule_live lj on lj.rule_id = r.id order by r.name`, f.Args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: list event rules: %w", err)
 	}
@@ -565,7 +565,7 @@ func countRuleState(ctx context.Context, q querier, r *EventRule, visible scope.
 	args := append([]any{r.ID}, f.Args...)
 	if err := q.QueryRow(ctx, f.With+`select (select count(*) from alarm where raised_by_rule_id = $1 and cleared_at is null
 			and `+f.Pred("component_id")+`),
-		(select count(*) from event_rule_state where rule_id = $1 and `+f.Pred("component_id")+`),
+		(select count(*) from component_event_rule_state where rule_id = $1 and `+f.Pred("component_id")+`),
 		(select count(*) from `+ruleInForceSQL+` k where k.rule_id = $1 and `+f.Pred("k.component_id")+`)`,
 		args...).Scan(&r.OpenAlarms, &r.PendingStreaks, &r.Firing); err != nil {
 		return fmt.Errorf("storage: count event rule %q state: %w", r.Name, err)
@@ -577,8 +577,8 @@ func countRuleState(ctx context.Context, q querier, r *EventRule, visible scope.
 // live state as counts over the components the visible scope admits.
 func (p *PG) GetEventRule(ctx context.Context, name string, visible scope.Set) (*EventRule, error) {
 	var judged *time.Time
-	r, err := scanEventRuleTrailing(p.pool.QueryRow(ctx, `select `+ruleCols("r.")+`, lj.last_judged_at from `+refRows("event_rule", name)+` r
-		left join event_rule_live lj on lj.rule_id = r.id where r.`+catalogRefCol(name)+` = $1`, name), &judged)
+	r, err := scanEventRuleTrailing(p.pool.QueryRow(ctx, `select `+ruleCols("r.")+`, lj.last_judged_at from `+refRows("component_event_rule", name)+` r
+		left join component_event_rule_live lj on lj.rule_id = r.id where r.`+catalogRefCol(name)+` = $1`, name), &judged)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrEventRuleNotFound
 	}
@@ -619,7 +619,7 @@ func (p *PG) CreateEventRule(ctx context.Context, actorID string, spec EventRule
 	if err != nil {
 		return nil, err
 	}
-	created, err := scanEventRule(tx.QueryRow(ctx, `insert into event_rule (name, label, description, selector,
+	created, err := scanEventRule(tx.QueryRow(ctx, `insert into component_event_rule (name, label, description, selector,
 		sample_key, sample_lane, fire_criteria, clear_criteria, fire_sustain, clear_sustain, severity, message, enabled, official,
 		fire_event_type_id, clear_event_type_id, sample_window)
 		values ($1, $2, $3, $4, $5, $6, $7, $8, make_interval(secs => $9::float8 / 1000000), make_interval(secs => $10::float8 / 1000000), $11, $12, $13, false,
@@ -648,7 +648,7 @@ func (p *PG) CreateEventRule(ctx context.Context, actorID string, spec EventRule
 }
 
 func lockMutableEventRule(ctx context.Context, tx pgx.Tx, name string) (EventRule, error) {
-	r, err := scanEventRule(tx.QueryRow(ctx, `select `+eventRuleCols+` from event_rule where id = (select r.id from `+refRows("event_rule", name)+` r where r.`+catalogRefCol(name)+` = $1) for update`, name))
+	r, err := scanEventRule(tx.QueryRow(ctx, `select `+eventRuleCols+` from component_event_rule where id = (select r.id from `+refRows("component_event_rule", name)+` r where r.`+catalogRefCol(name)+` = $1) for update`, name))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, ErrEventRuleNotFound
 	}
@@ -751,7 +751,7 @@ func (p *PG) UpdateEventRule(ctx context.Context, actorID, name string, patch Ev
 	if err != nil {
 		return nil, err
 	}
-	updated, err := scanEventRule(tx.QueryRow(ctx, `update event_rule set label = $2, description = $3, selector = $4,
+	updated, err := scanEventRule(tx.QueryRow(ctx, `update component_event_rule set label = $2, description = $3, selector = $4,
 		sample_key = $5, sample_lane = $6, fire_criteria = $7, clear_criteria = $8,
 		fire_sustain = make_interval(secs => $9::float8 / 1000000), clear_sustain = make_interval(secs => $10::float8 / 1000000),
 		severity = $11, message = $12, enabled = $13, fire_event_type_id = $14::uuid, clear_event_type_id = $15::uuid,
@@ -794,7 +794,7 @@ func (p *PG) RenameEventRule(ctx context.Context, actorID, name, newName string,
 	if !action.All {
 		return nil, ErrEventRuleForbidden
 	}
-	if err := ValidateName("event_rule", newName); err != nil {
+	if err := ValidateName("component_event_rule", newName); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrEventRuleInvalid, err)
 	}
 	tx, err := p.pool.Begin(ctx)
@@ -806,7 +806,7 @@ func (p *PG) RenameEventRule(ctx context.Context, actorID, name, newName string,
 	if err != nil {
 		return nil, err
 	}
-	renamed, err := scanEventRule(tx.QueryRow(ctx, `update event_rule set name = $2, updated_at = now()
+	renamed, err := scanEventRule(tx.QueryRow(ctx, `update component_event_rule set name = $2, updated_at = now()
 		where id = $1 returning `+eventRuleCols, old.ID, newName))
 	if err != nil {
 		return nil, mapRuleWriteErr(err, name)
@@ -845,7 +845,7 @@ func (p *PG) DeleteEventRule(ctx context.Context, actorID, name string, action s
 	if err := p.endRuleFirings(ctx, tx, actorID, old, nil); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `delete from event_rule where id = $1`, old.ID); err != nil {
+	if _, err := tx.Exec(ctx, `delete from component_event_rule where id = $1`, old.ID); err != nil {
 		return fmt.Errorf("storage: delete event rule %q: %w", name, err)
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "delete", "event_rule", old.ID, old, nil); err != nil {
@@ -911,7 +911,7 @@ func (p *PG) settleRuleWrite(ctx context.Context, tx pgx.Tx, actorID string, old
 }
 
 func resetRuleStreaks(ctx context.Context, tx pgx.Tx, ruleID string) error {
-	if _, err := tx.Exec(ctx, `delete from event_rule_state where rule_id = $1`, ruleID); err != nil {
+	if _, err := tx.Exec(ctx, `delete from component_event_rule_state where rule_id = $1`, ruleID); err != nil {
 		return fmt.Errorf("storage: reset rule streaks: %w", err)
 	}
 	return nil
@@ -989,7 +989,7 @@ func (p *PG) UpsertEventRule(ctx context.Context, spec EventRuleSpec) error {
 	}
 	// The shipped rule's own builtin row; an operator's rule of the same name is a
 	// different row and is never read or written here (#1432).
-	existing, err := scanEventRule(tx.QueryRow(ctx, `select `+eventRuleCols+` from event_rule where namespace = 'builtin' and name = $1 for update`, r.Name))
+	existing, err := scanEventRule(tx.QueryRow(ctx, `select `+eventRuleCols+` from component_event_rule where namespace = 'builtin' and name = $1 for update`, r.Name))
 	var old *EventRule
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -1005,7 +1005,7 @@ func (p *PG) UpsertEventRule(ctx context.Context, spec EventRuleSpec) error {
 	if err != nil {
 		return err
 	}
-	upserted, err := scanEventRule(tx.QueryRow(ctx, `insert into event_rule (namespace, name, label, description, selector, sample_key, sample_lane,
+	upserted, err := scanEventRule(tx.QueryRow(ctx, `insert into component_event_rule (namespace, name, label, description, selector, sample_key, sample_lane,
 		fire_criteria, clear_criteria, fire_sustain, clear_sustain, severity, message, enabled, official,
 		fire_event_type_id, clear_event_type_id, sample_window)
 		values ('builtin', $1, $2, $3, $4, $5, $6, $7, $8, make_interval(secs => $9::float8 / 1000000), make_interval(secs => $10::float8 / 1000000), $11, $12, $16, true,
@@ -1015,7 +1015,7 @@ func (p *PG) UpsertEventRule(ctx context.Context, spec EventRuleSpec) error {
 			clear_criteria = excluded.clear_criteria, fire_sustain = excluded.fire_sustain, clear_sustain = excluded.clear_sustain,
 			severity = excluded.severity, message = excluded.message, fire_event_type_id = excluded.fire_event_type_id,
 			clear_event_type_id = excluded.clear_event_type_id, sample_window = excluded.sample_window, enabled = excluded.enabled,
-			version = event_rule.version + 1, updated_at = now()
+			version = component_event_rule.version + 1, updated_at = now()
 		returning `+eventRuleCols,
 		r.Name, labelOrNull(r.Label), r.Description, sel, r.SampleKey, string(r.SampleLane), fire, clear,
 		r.FireSustain.Microseconds(), r.ClearSustain.Microseconds(), nullIfEmpty(r.Severity), r.Message,

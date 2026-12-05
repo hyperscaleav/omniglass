@@ -36,7 +36,7 @@ func TestRuleSustains(t *testing.T) {
 	}
 	elapse := func(d time.Duration) {
 		t.Helper()
-		if _, err := f.conn.Exec(ctx, `update event_rule_state set since = since - make_interval(secs => $1)`, d.Seconds()); err != nil {
+		if _, err := f.conn.Exec(ctx, `update component_event_rule_state set since = since - make_interval(secs => $1)`, d.Seconds()); err != nil {
 			t.Fatal(err)
 		}
 	}

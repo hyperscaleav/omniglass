@@ -207,7 +207,7 @@ var retiredIdentifiers = []BannedTerm{
 	},
 
 	// The naming rules of ADR-0072. Scoped tightly: a bare \bEvent\b would collide
-	// with the live event table, event_type, event_rule, and EventWrite, which are
+	// with the live event table, event_type, component_event_rule, and EventWrite, which are
 	// all current vocabulary. Only the retired identifiers are named.
 	{
 		Pattern:     regexp.MustCompile(`\b(MetricSampleEvent|StateSampleEvent|EventOccurrence)\b`),

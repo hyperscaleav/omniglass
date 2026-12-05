@@ -285,7 +285,7 @@ telemetry: {
     raised_by_rule_id: uuid {constraint: foreign_key}
     root_alarm_id: uuid {constraint: foreign_key}
     severity: text {constraint: foreign_key}
-    standard_rule_id: uuid {constraint: foreign_key}
+    system_event_rule_id: uuid {constraint: foreign_key}
     system_id: uuid {constraint: foreign_key}
   }
   alarm_slot: {
@@ -358,6 +358,37 @@ telemetry: {
     target_metric_type_id: uuid {constraint: foreign_key}
     target_property_type_id: uuid {constraint: foreign_key}
   }
+  component_event_rule: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    clear_event_type_id: uuid {constraint: foreign_key}
+    fire_event_type_id: uuid {constraint: foreign_key}
+    severity: text {constraint: foreign_key}
+  }
+  component_event_rule_binding: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    component_id: uuid {constraint: foreign_key}
+    product_id: uuid {constraint: foreign_key}
+    rule_id: uuid {constraint: foreign_key}
+    severity: text {constraint: foreign_key}
+  }
+  component_event_rule_firing: {
+    shape: sql_table
+    component_id: uuid {constraint: primary_key}
+    instance: text {constraint: primary_key}
+    rule_id: uuid {constraint: primary_key}
+  }
+  component_event_rule_live: {
+    shape: sql_table
+    rule_id: uuid {constraint: primary_key}
+  }
+  component_event_rule_state: {
+    shape: sql_table
+    component_id: uuid {constraint: primary_key}
+    instance: text {constraint: primary_key}
+    rule_id: uuid {constraint: primary_key}
+  }
   event: {
     shape: sql_table
     id: bigint {constraint: primary_key}
@@ -370,29 +401,6 @@ telemetry: {
     source_event_id: bigint {constraint: foreign_key}
     source_log_line_id: bigint {constraint: foreign_key}
     system_id: uuid {constraint: foreign_key}
-  }
-  event_rule: {
-    shape: sql_table
-    id: uuid {constraint: primary_key}
-    clear_event_type_id: uuid {constraint: foreign_key}
-    fire_event_type_id: uuid {constraint: foreign_key}
-    severity: text {constraint: foreign_key}
-  }
-  event_rule_firing: {
-    shape: sql_table
-    component_id: uuid {constraint: primary_key}
-    instance: text {constraint: primary_key}
-    rule_id: uuid {constraint: primary_key}
-  }
-  event_rule_live: {
-    shape: sql_table
-    rule_id: uuid {constraint: primary_key}
-  }
-  event_rule_state: {
-    shape: sql_table
-    component_id: uuid {constraint: primary_key}
-    instance: text {constraint: primary_key}
-    rule_id: uuid {constraint: primary_key}
   }
   event_type: {
     shape: sql_table
@@ -527,24 +535,32 @@ telemetry: {
     shape: sql_table
     id: uuid {constraint: primary_key}
   }
-  standard_rule: {
+  system_event_rule: {
     shape: sql_table
     id: uuid {constraint: primary_key}
     severity: text {constraint: foreign_key}
     standard_id: uuid {constraint: foreign_key}
   }
-  standard_rule_due: {
+  system_event_rule_binding: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    rule_id: uuid {constraint: foreign_key}
+    severity: text {constraint: foreign_key}
+    standard_id: uuid {constraint: foreign_key}
+    system_id: uuid {constraint: foreign_key}
+  }
+  system_event_rule_due: {
     shape: sql_table
     system_id: uuid {constraint: primary_key}
   }
-  standard_rule_read: {
+  system_event_rule_read: {
     shape: sql_table
     key: text {constraint: primary_key}
     rule_id: uuid {constraint: primary_key}
     slot_name: text {constraint: primary_key}
     standard_id: uuid {constraint: foreign_key}
   }
-  standard_rule_state: {
+  system_event_rule_state: {
     shape: sql_table
     identity: text {constraint: primary_key}
     rule_id: uuid {constraint: primary_key}
@@ -871,10 +887,10 @@ telemetry.action_rule_target.rule_id -> telemetry.action_rule.id
 telemetry.action_rule_target.target_id -> telemetry.notification_target.id
 telemetry.alarm.acknowledged_by -> identity.users.id
 telemetry.alarm.component_id -> fleet.component.id
-telemetry.alarm.raised_by_rule_id -> telemetry.event_rule.id
+telemetry.alarm.raised_by_rule_id -> telemetry.component_event_rule.id
 telemetry.alarm.root_alarm_id -> telemetry.alarm.id
 telemetry.alarm.severity -> telemetry.severity_level.name
-telemetry.alarm.standard_rule_id -> telemetry.standard_rule.id
+telemetry.alarm.system_event_rule_id -> telemetry.system_event_rule.id
 telemetry.alarm.system_id -> fleet.system.id
 telemetry.alarm_slot.alarm_id -> telemetry.alarm.id
 telemetry.alarm_slot.component_id -> fleet.component.id
@@ -906,23 +922,27 @@ telemetry.command.settled_event_id -> telemetry.event.id
 telemetry.command.system_id -> fleet.system.id
 telemetry.command_type.target_metric_type_id -> telemetry.metric_type.id
 telemetry.command_type.target_property_type_id -> telemetry.property_type.id
+telemetry.component_event_rule.clear_event_type_id -> telemetry.event_type.id
+telemetry.component_event_rule.fire_event_type_id -> telemetry.event_type.id
+telemetry.component_event_rule.severity -> telemetry.severity_level.name
+telemetry.component_event_rule_binding.component_id -> fleet.component.id
+telemetry.component_event_rule_binding.product_id -> catalog.product.id
+telemetry.component_event_rule_binding.rule_id -> telemetry.component_event_rule.id
+telemetry.component_event_rule_binding.severity -> telemetry.severity_level.name
+telemetry.component_event_rule_firing.component_id -> fleet.component.id
+telemetry.component_event_rule_firing.rule_id -> telemetry.component_event_rule.id
+telemetry.component_event_rule_live.rule_id -> telemetry.component_event_rule.id
+telemetry.component_event_rule_state.component_id -> fleet.component.id
+telemetry.component_event_rule_state.rule_id -> telemetry.component_event_rule.id
 telemetry.event.alarm_id -> telemetry.alarm.id
 telemetry.event.component_id -> fleet.component.id
-telemetry.event.derived_by_rule_id -> telemetry.event_rule.id
+telemetry.event.derived_by_rule_id -> telemetry.component_event_rule.id
 telemetry.event.event_type_id -> telemetry.event_type.id
 telemetry.event.location_id -> fleet.location.id
 telemetry.event.outpost_id -> collection.outpost.user_id
 telemetry.event.source_event_id -> telemetry.event.id
 telemetry.event.source_log_line_id -> telemetry.log_line.id
 telemetry.event.system_id -> fleet.system.id
-telemetry.event_rule.clear_event_type_id -> telemetry.event_type.id
-telemetry.event_rule.fire_event_type_id -> telemetry.event_type.id
-telemetry.event_rule.severity -> telemetry.severity_level.name
-telemetry.event_rule_firing.component_id -> fleet.component.id
-telemetry.event_rule_firing.rule_id -> telemetry.event_rule.id
-telemetry.event_rule_live.rule_id -> telemetry.event_rule.id
-telemetry.event_rule_state.component_id -> fleet.component.id
-telemetry.event_rule_state.rule_id -> telemetry.event_rule.id
 telemetry.log_line.component_id -> fleet.component.id
 telemetry.metric_block.series_id -> telemetry.metric_series.id
 telemetry.metric_declared.command_id -> telemetry.command.id
@@ -957,13 +977,17 @@ telemetry.property_state_trend.location_id -> fleet.location.id
 telemetry.property_state_trend.outpost_id -> collection.outpost.user_id
 telemetry.property_state_trend.property_type_id -> telemetry.property_type.id
 telemetry.property_state_trend.system_id -> fleet.system.id
-telemetry.standard_rule.severity -> telemetry.severity_level.name
-telemetry.standard_rule.standard_id -> catalog.standard.id
-telemetry.standard_rule_due.system_id -> fleet.system.id
-telemetry.standard_rule_read.rule_id -> telemetry.standard_rule.id
-telemetry.standard_rule_read.standard_id -> catalog.standard.id
-telemetry.standard_rule_state.rule_id -> telemetry.standard_rule.id
-telemetry.standard_rule_state.system_id -> fleet.system.id
+telemetry.system_event_rule.severity -> telemetry.severity_level.name
+telemetry.system_event_rule.standard_id -> catalog.standard.id
+telemetry.system_event_rule_binding.rule_id -> telemetry.system_event_rule.id
+telemetry.system_event_rule_binding.severity -> telemetry.severity_level.name
+telemetry.system_event_rule_binding.standard_id -> catalog.standard.id
+telemetry.system_event_rule_binding.system_id -> fleet.system.id
+telemetry.system_event_rule_due.system_id -> fleet.system.id
+telemetry.system_event_rule_read.rule_id -> telemetry.system_event_rule.id
+telemetry.system_event_rule_read.standard_id -> catalog.standard.id
+telemetry.system_event_rule_state.rule_id -> telemetry.system_event_rule.id
+telemetry.system_event_rule_state.system_id -> fleet.system.id
 ```
 
 <!-- erd:end -->

@@ -585,7 +585,7 @@ func TestRetiredRowsReleaseTheFiringsTheyRaised(t *testing.T) {
 			r.openAlarm("tcp"), r.openAlarm("ghost"), r.openAlarm("http"), r.firings())
 	}
 	// The legacy rule's fire event is one the ruling now reserves.
-	if _, err := r.f.conn.Exec(r.ctx, `update event_rule set fire_event_type_id = (select id from event_type where name = 'collection-failed')
+	if _, err := r.f.conn.Exec(r.ctx, `update component_event_rule set fire_event_type_id = (select id from event_type where name = 'collection-failed')
 		where name = 'legacy'`); err != nil {
 		t.Fatal(err)
 	}

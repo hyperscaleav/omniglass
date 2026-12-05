@@ -16,7 +16,7 @@ its own event, and the alarm clears. A rule with no severity is **informational*
 events and pages nobody. The alarm it opens is an ordinary alarm: its severity level
 declares what it does to the component's health (none, degraded or outage), a system slot the component
 fills stops counting it only while the level declares outage, and it can be acknowledged like any other ([alarms on a component](/user-guide/daily-work/alarms/#alarms-on-a-component)).
-How the evaluator works is on [alarms and actions](/concepts/health-and-alarms/alarms-actions/#the-event_rule).
+How the evaluator works is on [alarms and actions](/concepts/health-and-alarms/alarms-actions/#the-component_event_rule).
 
 Beside it, **Catalog, under Actions: Severity** (with `severity_level:read`) lists the levels a rule
 raises at, and is where you add your own (with `severity_level:create` on an all-scope grant).
@@ -426,7 +426,7 @@ Every console action is the same API call, with the same checks
 
 The worked example from a terminal, with criteria as JSON and sustains as durations. A criterion is
 an expression, `{"expr": "..."}`, over the sample: `value`, `key`, `instance`, and `component` with
-its `name` and `type` ([alarms and actions](/concepts/health-and-alarms/alarms-actions/#the-event_rule) names each). The
+its `name` and `type` ([alarms and actions](/concepts/health-and-alarms/alarms-actions/#the-component_event_rule) names each). The
 short form `{op, value}`, the comparisons the API reference lists for `op`, still works and is stored
 as the expression it means; a rule always reads back as its expression.
 

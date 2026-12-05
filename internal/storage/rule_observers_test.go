@@ -85,7 +85,7 @@ func TestARuleJudgesEachObserverOfAnInstance(t *testing.T) {
 	}
 	pending := func(r *storage.EventRule) string {
 		t.Helper()
-		got := snapshotRows(t, conn, `select pending from event_rule_state where rule_id = '`+r.ID+`'`, true)
+		got := snapshotRows(t, conn, `select pending from component_event_rule_state where rule_id = '`+r.ID+`'`, true)
 		if len(got) == 0 {
 			return ""
 		}

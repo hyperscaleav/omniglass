@@ -38,7 +38,7 @@ func TestTheShippedPortRuleRootsWhatIsPluggedIntoTheDownPort(t *testing.T) {
 	}
 	elapse := func() {
 		t.Helper()
-		if _, err := conn.Exec(f.ctx, `update event_rule_state set since = since - interval '20 seconds'`); err != nil {
+		if _, err := conn.Exec(f.ctx, `update component_event_rule_state set since = since - interval '20 seconds'`); err != nil {
 			t.Fatal(err)
 		}
 		if err := f.gw.SweepEventRules(f.ctx, time.Now()); err != nil {
@@ -127,7 +127,7 @@ func TestAPortRuleIsJudgedAgainWhenAnEdgeOnItsPortIsWritten(t *testing.T) {
 	if _, err := f.gw.CreateComponentDependency(f.ctx, "", "speaker-1", storage.ComponentDependencySpec{Upstream: "switch-1", Kind: "path", Port: "ge2"}, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.Exec(f.ctx, `update event_rule_state set since = since - interval '20 seconds'`); err != nil {
+	if _, err := conn.Exec(f.ctx, `update component_event_rule_state set since = since - interval '20 seconds'`); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.gw.SweepEventRules(f.ctx, time.Now()); err != nil {

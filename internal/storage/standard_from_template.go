@@ -166,7 +166,7 @@ func (p *PG) createStandardFromTemplateTx(ctx context.Context, tx pgx.Tx, actorI
 	ordered := append([]StandardRuleSpec(nil), f.Rules...)
 	sort.SliceStable(ordered, func(i, j int) bool { return len(ordered[i].Explains) == 0 && len(ordered[j].Explains) > 0 })
 	for _, spec := range ordered {
-		if err := ValidateName("standard_rule", spec.Name); err != nil {
+		if err := ValidateName("system_event_rule", spec.Name); err != nil {
 			return nil, err
 		}
 		r := StandardRule{StandardID: created.ID, Name: spec.Name, Enabled: true}

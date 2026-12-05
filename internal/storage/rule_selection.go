@@ -105,7 +105,7 @@ func reselectCandidates(ctx context.Context, tx pgx.Tx, names []string) ([]Event
 	if len(names) == 0 {
 		return nil, nil
 	}
-	rows, err := tx.Query(ctx, `select `+eventRuleCols+` from event_rule
+	rows, err := tx.Query(ctx, `select `+eventRuleCols+` from component_event_rule
 		where enabled and coalesce(selector->'component_types', '[]'::jsonb) ?| $1::text[]
 		order by id for update`, names)
 	if err != nil {
@@ -267,7 +267,7 @@ func (p *PG) releaseComponent(ctx context.Context, tx pgx.Tx, actorID string, r 
 	if err := p.endFiringsOn(ctx, tx, actorID, r, componentID, nil); err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, `select instance from event_rule_state where rule_id = $1::uuid and component_id = $2::uuid
+	rows, err := tx.Query(ctx, `select instance from component_event_rule_state where rule_id = $1::uuid and component_id = $2::uuid
 		order by instance`, r.ID, componentID)
 	if err != nil {
 		return fmt.Errorf("storage: rule %s streaks: %w", r.Name, err)
@@ -280,7 +280,7 @@ func (p *PG) releaseComponent(ctx context.Context, tx pgx.Tx, actorID string, r 
 		if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(r.ID, componentID, instance)); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `delete from event_rule_state where rule_id = $1::uuid and component_id = $2::uuid and instance = $3`,
+		if _, err := tx.Exec(ctx, `delete from component_event_rule_state where rule_id = $1::uuid and component_id = $2::uuid and instance = $3`,
 			r.ID, componentID, instance); err != nil {
 			return fmt.Errorf("storage: rule %s drop streak: %w", r.Name, err)
 		}

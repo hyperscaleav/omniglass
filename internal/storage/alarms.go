@@ -239,8 +239,8 @@ var (
 // way, derived from the instance's rows rather than stored, so it lifts the
 // moment the row returns.
 var alarmCols = `a.id, coalesce(a.component_id::text, ''), coalesce((select c.name from component c where c.id = a.component_id), ''),
-	a.severity, a.message, a.dedup_key, a.raised_at, a.cleared_at, coalesce(a.raised_by_rule_id, a.standard_rule_id)::text,
-	coalesce((select r.name from event_rule r where r.id = a.raised_by_rule_id), (select r.name from standard_rule r where r.id = a.standard_rule_id)),
+	a.severity, a.message, a.dedup_key, a.raised_at, a.cleared_at, coalesce(a.raised_by_rule_id, a.system_event_rule_id)::text,
+	coalesce((select r.name from component_event_rule r where r.id = a.raised_by_rule_id), (select r.name from system_event_rule r where r.id = a.system_event_rule_id)),
 	a.acknowledged_at, ` + userIdentCols("a.acknowledged_by") + `,
 	` + snoozeOf("snoozed_until") + `, ` + userIdentCols(snoozeOf("snoozed_by")) + `,
 	` + alarmHeldSinceSQL() + `,
@@ -248,7 +248,7 @@ var alarmCols = `a.id, coalesce(a.component_id::text, ''), coalesce((select c.na
 	` + rootCol("(select c.name from component c where c.id = r.component_id)") + `, ` + rootCol("r.message") + `,
 	(select r.raised_at from alarm r where r.id = a.root_alarm_id), (select r.cleared_at from alarm r where r.id = a.root_alarm_id),
 	a.promoted_at, a.owner_kind, coalesce(a.system_id::text, ''), coalesce((select s.name from system s where s.id = a.system_id), ''),
-	case when a.standard_rule_id is not null then 'standard' when a.raised_by_rule_id is not null then 'event' else '' end`
+	case when a.system_event_rule_id is not null then 'standard' when a.raised_by_rule_id is not null then 'event' else '' end`
 
 // rootCol reads one text column of the alarm's root (#3100) as a scalar
 // subquery, ” with no root, so it rides UPDATE ... RETURNING as the snooze

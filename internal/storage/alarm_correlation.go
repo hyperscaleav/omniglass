@@ -51,7 +51,7 @@ const correlationAlarmsSQL = `
 		case when er.sample_key = '` + PortLinkKey + `' then a.dedup_key else '' end, a.raised_at, l.health_effect = 'outage',
 		coalesce((select r.id::text from alarm r where r.id = a.root_alarm_id and r.cleared_at is null and a.promoted_at is null), '')
 	from alarm a join severity_level l on l.name = a.severity
-	left join event_rule er on er.id = a.raised_by_rule_id
+	left join component_event_rule er on er.id = a.raised_by_rule_id
 	where a.component_id = any($1::uuid[]) and a.cleared_at is null`
 
 // correlationInputs loads what correlate.Root reads for one component: the
@@ -196,7 +196,7 @@ func explainsOthers(ctx context.Context, q querier, alarmID string) (bool, strin
 	var outage, link bool
 	var key string
 	if err := q.QueryRow(ctx, `select l.health_effect = 'outage', coalesce(er.sample_key = '`+PortLinkKey+`', false), a.dedup_key
-		from alarm a join severity_level l on l.name = a.severity left join event_rule er on er.id = a.raised_by_rule_id
+		from alarm a join severity_level l on l.name = a.severity left join component_event_rule er on er.id = a.raised_by_rule_id
 		where a.id = $1::uuid`, alarmID).Scan(&outage, &link, &key); err != nil {
 		return false, "", fmt.Errorf("storage: alarm %s explains others: %w", alarmID, err)
 	}
@@ -261,10 +261,10 @@ const consequenceRootSQL = `case when promoted_at is null then coalesce(root_ala
 // on its series. promoteDue lists them; promoteOne rechecks one.
 var dueConsequenceSQL = `select a.id::text from alarm a
 		join alarm r on r.id = a.root_alarm_id and r.cleared_at is not null
-		left join event_rule er on er.id = a.raised_by_rule_id
+		left join component_event_rule er on er.id = a.raised_by_rule_id
 		where a.cleared_at is null and a.promoted_at is null and a.component_id is not null
 		  and r.cleared_at + coalesce(er.fire_sustain, interval '0') <= $1
-		  and not exists (select 1 from event_rule_state s where s.rule_id = a.raised_by_rule_id
+		  and not exists (select 1 from component_event_rule_state s where s.rule_id = a.raised_by_rule_id
 			and s.component_id = a.component_id and s.instance = ` + ruleKeyInstanceSQL("a.dedup_key") + ` and s.pending = 'clear')`
 
 // promoteDue promotes, as of now, every open consequence whose root has

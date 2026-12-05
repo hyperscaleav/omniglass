@@ -138,7 +138,7 @@ func (r *disruptionRig) sweep(t *testing.T, after time.Duration) {
 func (r *disruptionRig) alarmed(t *testing.T, endpoint string) bool {
 	t.Helper()
 	var n int
-	if err := r.conn.QueryRow(r.ctx, `select count(*) from alarm a join event_rule er on er.id = a.raised_by_rule_id
+	if err := r.conn.QueryRow(r.ctx, `select count(*) from alarm a join component_event_rule er on er.id = a.raised_by_rule_id
 		where a.component_id = $1::uuid and er.name = 'reachability-lost' and a.dedup_key like '%:' || $2`, r.comp, endpoint).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +256,7 @@ func TestAPlannedRebootHoldsThePortAlarmOfTheSwitchItIsPluggedInto(t *testing.T)
 	portAlarmed := func() bool {
 		t.Helper()
 		var n int
-		if err := r.conn.QueryRow(r.ctx, `select count(*) from alarm a join event_rule er on er.id = a.raised_by_rule_id
+		if err := r.conn.QueryRow(r.ctx, `select count(*) from alarm a join component_event_rule er on er.id = a.raised_by_rule_id
 			where a.component_id = $1::uuid and er.name = $2`, sw, storage.PortLinkRule).Scan(&n); err != nil {
 			t.Fatal(err)
 		}

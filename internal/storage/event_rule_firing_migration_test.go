@@ -64,19 +64,19 @@ func TestEventRuleFiringRenameCarriesEveryRow(t *testing.T) {
 		t.Errorf("after the rename the schema still spells event_rule_condition: %v", left)
 	}
 	var n int
-	if err := conn.QueryRow(ctx, `select count(*) from event_rule_firing f
-		join event_rule r on r.id = f.rule_id join component c on c.id = f.component_id
+	if err := conn.QueryRow(ctx, `select count(*) from component_event_rule_firing f
+		join component_event_rule r on r.id = f.rule_id join component c on c.id = f.component_id
 		where r.name = 'firing-rule' and c.name = 'firing-c' and f.instance = 'tcp'
 		  and f.since = '2026-11-18T00:00:00Z'`).Scan(&n); err != nil || n != 1 {
 		t.Errorf("the planted firing: %d (%v), want 1", n, err)
 	}
-	if _, err := conn.Exec(ctx, `insert into event_rule_firing (rule_id, component_id, instance, since)
-		select rule_id, component_id, instance, now() from event_rule_firing`); err == nil {
+	if _, err := conn.Exec(ctx, `insert into component_event_rule_firing (rule_id, component_id, instance, since)
+		select rule_id, component_id, instance, now() from component_event_rule_firing`); err == nil {
 		t.Error("a second firing for one rule, component and endpoint was accepted")
 	}
 	var keyed int
 	if err := conn.QueryRow(ctx, `select count(*) from pg_constraint where conname in
-		('event_rule_firing_pkey', 'event_rule_firing_rule_id_fkey', 'event_rule_firing_component_id_fkey')`).Scan(&keyed); err != nil || keyed != 3 {
+		('component_event_rule_firing_pkey', 'component_event_rule_firing_rule_id_fkey', 'component_event_rule_firing_component_id_fkey')`).Scan(&keyed); err != nil || keyed != 3 {
 		t.Errorf("renamed constraints: %d (%v), want 3", keyed, err)
 	}
 	if err := conn.QueryRow(ctx, `select count(*) from pg_class where relname = 'alarm_open_identity_key'`).Scan(&n); err != nil || n != 1 {

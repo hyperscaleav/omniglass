@@ -26,7 +26,7 @@ const builtinNamespaceVersion = "20261203213103"
 var namespaceColumnTables = []string{
 	"metric_type", "property_type", "event_type", "command_type",
 	"component_type", "system_type", "location_type", "secret_type",
-	"severity_level", "notification_type", "event_rule", "action_rule", "calc_rule",
+	"severity_level", "notification_type", "component_event_rule", "action_rule", "calc_rule",
 	"vendor", "product", "driver", "standard", "role", "notification_target",
 }
 
@@ -56,6 +56,12 @@ func countIn(t *testing.T, conn *pgx.Conn, namespace string) int {
 	t.Helper()
 	total := 0
 	for _, table := range namespaceColumnTables {
+		// The component event rule sits under its pre-split name below the tier split (#3251).
+		if table == "component_event_rule" {
+			if err := conn.QueryRow(context.Background(), `select coalesce(to_regclass('component_event_rule'), to_regclass('event_rule'))::text`).Scan(&table); err != nil {
+				t.Fatalf("resolve the event rule table: %v", err)
+			}
+		}
 		var n int
 		if err := conn.QueryRow(context.Background(), `select count(*) from `+table+` where namespace = $1`, namespace).Scan(&n); err != nil {
 			t.Fatalf("count %s in %s: %v", namespace, table, err)

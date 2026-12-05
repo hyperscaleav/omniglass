@@ -4727,7 +4727,7 @@
       "type": "uuid",
       "nullable": true,
       "fk": true,
-      "fk_target": "event_rule.id"
+      "fk_target": "component_event_rule.id"
      },
      {
       "name": "source",
@@ -4761,11 +4761,11 @@
       "fk_target": "system.id"
      },
      {
-      "name": "standard_rule_id",
+      "name": "system_event_rule_id",
       "type": "uuid",
       "nullable": true,
       "fk": true,
-      "fk_target": "standard_rule.id"
+      "fk_target": "system_event_rule.id"
      }
     ],
     "checks": [
@@ -5797,164 +5797,7 @@
      }
     ]
    },
-   "event": {
-    "columns": [
-     {
-      "name": "id",
-      "type": "bigint",
-      "nullable": false,
-      "pk": true
-     },
-     {
-      "name": "ts",
-      "type": "timestamp with time zone",
-      "nullable": false,
-      "default": "now()"
-     },
-     {
-      "name": "owner_kind",
-      "type": "text",
-      "nullable": false
-     },
-     {
-      "name": "instance",
-      "type": "text",
-      "nullable": false,
-      "default": "''::text"
-     },
-     {
-      "name": "message",
-      "type": "text",
-      "nullable": false,
-      "default": "''::text"
-     },
-     {
-      "name": "attributes",
-      "type": "jsonb",
-      "nullable": true
-     },
-     {
-      "name": "provenance",
-      "type": "text",
-      "nullable": false,
-      "default": "'observed'::text"
-     },
-     {
-      "name": "source",
-      "type": "text",
-      "nullable": false,
-      "default": "''::text"
-     },
-     {
-      "name": "source_rule",
-      "type": "text",
-      "nullable": true
-     },
-     {
-      "name": "source_rule_version",
-      "type": "bigint",
-      "nullable": true
-     },
-     {
-      "name": "component_id",
-      "type": "uuid",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "component.id"
-     },
-     {
-      "name": "system_id",
-      "type": "uuid",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "system.id"
-     },
-     {
-      "name": "location_id",
-      "type": "uuid",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "location.id"
-     },
-     {
-      "name": "outpost_id",
-      "type": "uuid",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "outpost.user_id"
-     },
-     {
-      "name": "event_type_id",
-      "type": "uuid",
-      "nullable": false,
-      "fk": true,
-      "fk_target": "event_type.id"
-     },
-     {
-      "name": "origin",
-      "type": "text",
-      "nullable": false,
-      "default": "'caught'::text"
-     },
-     {
-      "name": "source_event_id",
-      "type": "bigint",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "event.id"
-     },
-     {
-      "name": "correlation_id",
-      "type": "text",
-      "nullable": true
-     },
-     {
-      "name": "source_log_line_id",
-      "type": "bigint",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "log_line.id"
-     },
-     {
-      "name": "derived_by_rule_id",
-      "type": "uuid",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "event_rule.id"
-     },
-     {
-      "name": "alarm_id",
-      "type": "uuid",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "alarm.id"
-     },
-     {
-      "name": "source_conduit_id",
-      "type": "uuid",
-      "nullable": true
-     }
-    ],
-    "checks": [
-     {
-      "name": "event_origin_check",
-      "expr": "CHECK ((origin = ANY (ARRAY['caught'::text, 'caused'::text, 'derived'::text, 'scheduled'::text])))"
-     },
-     {
-      "name": "event_owner_arc_check",
-      "expr": "CHECK ((((owner_kind = 'component'::text) AND (component_id IS NOT NULL) AND (system_id IS NULL) AND (location_id IS NULL) AND (outpost_id IS NULL)) OR ((owner_kind = 'system'::text) AND (system_id IS NOT NULL) AND (component_id IS NULL) AND (location_id IS NULL) AND (outpost_id IS NULL)) OR ((owner_kind = 'location'::text) AND (location_id IS NOT NULL) AND (component_id IS NULL) AND (system_id IS NULL) AND (outpost_id IS NULL)) OR ((owner_kind = 'outpost'::text) AND (outpost_id IS NOT NULL) AND (component_id IS NULL) AND (system_id IS NULL) AND (location_id IS NULL))))"
-     },
-     {
-      "name": "event_owner_kind_check",
-      "expr": "CHECK ((owner_kind = ANY (ARRAY['component'::text, 'system'::text, 'location'::text, 'outpost'::text])))"
-     },
-     {
-      "name": "event_provenance_check",
-      "expr": "CHECK ((provenance = ANY (ARRAY['observed'::text, 'calculated'::text, 'intended'::text, 'declared'::text])))"
-     }
-    ]
-   },
-   "event_rule": {
+   "component_event_rule": {
     "columns": [
      {
       "name": "id",
@@ -6089,38 +5932,135 @@
     ],
     "checks": [
      {
-      "name": "event_rule_builtin_official_check",
+      "name": "component_event_rule_builtin_official_check",
       "expr": "CHECK (((namespace \u003c\u003e 'builtin'::text) OR official))"
      },
      {
-      "name": "event_rule_clear_sustain_check",
+      "name": "component_event_rule_clear_sustain_check",
       "expr": "CHECK ((clear_sustain \u003e= '00:00:00'::interval))"
      },
      {
-      "name": "event_rule_fire_sustain_check",
+      "name": "component_event_rule_fire_sustain_check",
       "expr": "CHECK ((fire_sustain \u003e= '00:00:00'::interval))"
      },
      {
-      "name": "event_rule_namespace_check",
+      "name": "component_event_rule_namespace_check",
       "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
      },
      {
-      "name": "event_rule_sample_lane_check",
+      "name": "component_event_rule_sample_lane_check",
       "expr": "CHECK ((sample_lane = ANY (ARRAY['property'::text, 'metric'::text])))"
      },
      {
-      "name": "event_rule_sample_window_check",
+      "name": "component_event_rule_sample_window_check",
       "expr": "CHECK (((sample_window \u003e= '00:00:00'::interval) AND (sample_window \u003c= '7 days'::interval)))"
      }
     ],
     "uniques": [
      {
-      "name": "event_rule_namespace_name_key",
-      "definition": "CREATE UNIQUE INDEX event_rule_namespace_name_key ON public.event_rule USING btree (namespace, name)"
+      "name": "component_event_rule_namespace_name_key",
+      "definition": "CREATE UNIQUE INDEX component_event_rule_namespace_name_key ON public.component_event_rule USING btree (namespace, name)"
      }
     ]
    },
-   "event_rule_firing": {
+   "component_event_rule_binding": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "default": "uuidv7()",
+      "pk": true
+     },
+     {
+      "name": "rule_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "component_event_rule.id"
+     },
+     {
+      "name": "product_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "product.id"
+     },
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "rule_revision_id",
+      "type": "uuid",
+      "nullable": true
+     },
+     {
+      "name": "enabled",
+      "type": "boolean",
+      "nullable": true
+     },
+     {
+      "name": "severity",
+      "type": "text",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "severity_level.name"
+     },
+     {
+      "name": "fire_criteria",
+      "type": "jsonb",
+      "nullable": true
+     },
+     {
+      "name": "clear_criteria",
+      "type": "jsonb",
+      "nullable": true
+     },
+     {
+      "name": "fire_sustain",
+      "type": "interval",
+      "nullable": true
+     },
+     {
+      "name": "clear_sustain",
+      "type": "interval",
+      "nullable": true
+     },
+     {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ],
+    "checks": [
+     {
+      "name": "component_event_rule_binding_point_check",
+      "expr": "CHECK ((num_nonnulls(product_id, component_id) = 1))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "component_event_rule_binding_component_key",
+      "definition": "CREATE UNIQUE INDEX component_event_rule_binding_component_key ON public.component_event_rule_binding USING btree (rule_id, component_id) WHERE (component_id IS NOT NULL)"
+     },
+     {
+      "name": "component_event_rule_binding_product_key",
+      "definition": "CREATE UNIQUE INDEX component_event_rule_binding_product_key ON public.component_event_rule_binding USING btree (rule_id, product_id) WHERE (product_id IS NOT NULL)"
+     }
+    ]
+   },
+   "component_event_rule_firing": {
     "columns": [
      {
       "name": "rule_id",
@@ -6128,7 +6068,7 @@
       "nullable": false,
       "pk": true,
       "fk": true,
-      "fk_target": "event_rule.id"
+      "fk_target": "component_event_rule.id"
      },
      {
       "name": "component_id",
@@ -6152,7 +6092,7 @@
      }
     ]
    },
-   "event_rule_live": {
+   "component_event_rule_live": {
     "columns": [
      {
       "name": "rule_id",
@@ -6160,7 +6100,7 @@
       "nullable": false,
       "pk": true,
       "fk": true,
-      "fk_target": "event_rule.id"
+      "fk_target": "component_event_rule.id"
      },
      {
       "name": "last_judged_at",
@@ -6169,7 +6109,7 @@
      }
     ]
    },
-   "event_rule_state": {
+   "component_event_rule_state": {
     "columns": [
      {
       "name": "rule_id",
@@ -6177,7 +6117,7 @@
       "nullable": false,
       "pk": true,
       "fk": true,
-      "fk_target": "event_rule.id"
+      "fk_target": "component_event_rule.id"
      },
      {
       "name": "component_id",
@@ -6207,8 +6147,165 @@
     ],
     "checks": [
      {
-      "name": "event_rule_state_pending_check",
+      "name": "component_event_rule_state_pending_check",
       "expr": "CHECK ((pending = ANY (ARRAY['fire'::text, 'clear'::text])))"
+     }
+    ]
+   },
+   "event": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "bigint",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "ts",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "owner_kind",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "instance",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
+     },
+     {
+      "name": "message",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
+     },
+     {
+      "name": "attributes",
+      "type": "jsonb",
+      "nullable": true
+     },
+     {
+      "name": "provenance",
+      "type": "text",
+      "nullable": false,
+      "default": "'observed'::text"
+     },
+     {
+      "name": "source",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
+     },
+     {
+      "name": "source_rule",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "source_rule_version",
+      "type": "bigint",
+      "nullable": true
+     },
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "location_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "location.id"
+     },
+     {
+      "name": "outpost_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "outpost.user_id"
+     },
+     {
+      "name": "event_type_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "event_type.id"
+     },
+     {
+      "name": "origin",
+      "type": "text",
+      "nullable": false,
+      "default": "'caught'::text"
+     },
+     {
+      "name": "source_event_id",
+      "type": "bigint",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "event.id"
+     },
+     {
+      "name": "correlation_id",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "source_log_line_id",
+      "type": "bigint",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "log_line.id"
+     },
+     {
+      "name": "derived_by_rule_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component_event_rule.id"
+     },
+     {
+      "name": "alarm_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "alarm.id"
+     },
+     {
+      "name": "source_conduit_id",
+      "type": "uuid",
+      "nullable": true
+     }
+    ],
+    "checks": [
+     {
+      "name": "event_origin_check",
+      "expr": "CHECK ((origin = ANY (ARRAY['caught'::text, 'caused'::text, 'derived'::text, 'scheduled'::text])))"
+     },
+     {
+      "name": "event_owner_arc_check",
+      "expr": "CHECK ((((owner_kind = 'component'::text) AND (component_id IS NOT NULL) AND (system_id IS NULL) AND (location_id IS NULL) AND (outpost_id IS NULL)) OR ((owner_kind = 'system'::text) AND (system_id IS NOT NULL) AND (component_id IS NULL) AND (location_id IS NULL) AND (outpost_id IS NULL)) OR ((owner_kind = 'location'::text) AND (location_id IS NOT NULL) AND (component_id IS NULL) AND (system_id IS NULL) AND (outpost_id IS NULL)) OR ((owner_kind = 'outpost'::text) AND (outpost_id IS NOT NULL) AND (component_id IS NULL) AND (system_id IS NULL) AND (location_id IS NULL))))"
+     },
+     {
+      "name": "event_owner_kind_check",
+      "expr": "CHECK ((owner_kind = ANY (ARRAY['component'::text, 'system'::text, 'location'::text, 'outpost'::text])))"
+     },
+     {
+      "name": "event_provenance_check",
+      "expr": "CHECK ((provenance = ANY (ARRAY['observed'::text, 'calculated'::text, 'intended'::text, 'declared'::text])))"
      }
     ]
    },
@@ -7782,7 +7879,7 @@
      }
     ]
    },
-   "standard_rule": {
+   "system_event_rule": {
     "columns": [
      {
       "name": "id",
@@ -7876,22 +7973,127 @@
     ],
     "checks": [
      {
-      "name": "standard_rule_clear_sustain_seconds_check",
+      "name": "system_event_rule_clear_sustain_seconds_check",
       "expr": "CHECK ((clear_sustain_seconds \u003e= 0))"
      },
      {
-      "name": "standard_rule_fire_sustain_seconds_check",
+      "name": "system_event_rule_fire_sustain_seconds_check",
       "expr": "CHECK ((fire_sustain_seconds \u003e= 0))"
      }
     ],
     "uniques": [
      {
-      "name": "standard_rule_name_key",
-      "definition": "CREATE UNIQUE INDEX standard_rule_name_key ON public.standard_rule USING btree (standard_id, name)"
+      "name": "system_event_rule_name_key",
+      "definition": "CREATE UNIQUE INDEX system_event_rule_name_key ON public.system_event_rule USING btree (standard_id, name)"
      }
     ]
    },
-   "standard_rule_due": {
+   "system_event_rule_binding": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "default": "uuidv7()",
+      "pk": true
+     },
+     {
+      "name": "rule_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "system_event_rule.id"
+     },
+     {
+      "name": "standard_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "standard.id"
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "rule_revision_id",
+      "type": "uuid",
+      "nullable": true
+     },
+     {
+      "name": "enabled",
+      "type": "boolean",
+      "nullable": true
+     },
+     {
+      "name": "severity",
+      "type": "text",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "severity_level.name"
+     },
+     {
+      "name": "fire_criteria",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "clear_criteria",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "fire_sustain_seconds",
+      "type": "integer",
+      "nullable": true
+     },
+     {
+      "name": "clear_sustain_seconds",
+      "type": "integer",
+      "nullable": true
+     },
+     {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ],
+    "checks": [
+     {
+      "name": "system_event_rule_binding_clear_sustain_seconds_check",
+      "expr": "CHECK ((clear_sustain_seconds \u003e= 0))"
+     },
+     {
+      "name": "system_event_rule_binding_fire_sustain_seconds_check",
+      "expr": "CHECK ((fire_sustain_seconds \u003e= 0))"
+     },
+     {
+      "name": "system_event_rule_binding_point_check",
+      "expr": "CHECK ((num_nonnulls(standard_id, system_id) = 1))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "system_event_rule_binding_standard_key",
+      "definition": "CREATE UNIQUE INDEX system_event_rule_binding_standard_key ON public.system_event_rule_binding USING btree (rule_id, standard_id) WHERE (standard_id IS NOT NULL)"
+     },
+     {
+      "name": "system_event_rule_binding_system_key",
+      "definition": "CREATE UNIQUE INDEX system_event_rule_binding_system_key ON public.system_event_rule_binding USING btree (rule_id, system_id) WHERE (system_id IS NOT NULL)"
+     }
+    ]
+   },
+   "system_event_rule_due": {
     "columns": [
      {
       "name": "system_id",
@@ -7909,7 +8111,7 @@
      }
     ]
    },
-   "standard_rule_read": {
+   "system_event_rule_read": {
     "columns": [
      {
       "name": "rule_id",
@@ -7917,7 +8119,7 @@
       "nullable": false,
       "pk": true,
       "fk": true,
-      "fk_target": "standard_rule.id"
+      "fk_target": "system_event_rule.id"
      },
      {
       "name": "standard_id",
@@ -7940,7 +8142,7 @@
      }
     ]
    },
-   "standard_rule_state": {
+   "system_event_rule_state": {
     "columns": [
      {
       "name": "rule_id",
@@ -7948,7 +8150,7 @@
       "nullable": false,
       "pk": true,
       "fk": true,
-      "fk_target": "standard_rule.id"
+      "fk_target": "system_event_rule.id"
      },
      {
       "name": "system_id",
@@ -7977,7 +8179,7 @@
     ],
     "checks": [
      {
-      "name": "standard_rule_state_pending_check",
+      "name": "system_event_rule_state_pending_check",
       "expr": "CHECK ((pending = ANY (ARRAY['fire'::text, 'clear'::text])))"
      }
     ]

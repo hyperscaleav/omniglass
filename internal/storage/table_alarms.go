@@ -66,7 +66,7 @@ func tableEmitsKeySQL(e, ti, key string) string {
 // other alarm (a cleared one, a hand-raised one, a rule's alarm on its
 // component's own value).
 // alarmRuleKeySQL is the key of the rule that raised the alarm aliased a.
-const alarmRuleKeySQL = `(select k.sample_key from event_rule k where k.id = a.raised_by_rule_id)`
+const alarmRuleKeySQL = `(select k.sample_key from component_event_rule k where k.id = a.raised_by_rule_id)`
 
 func alarmHeldSinceSQL() string {
 	inst := ruleKeyInstanceSQL("a.dedup_key")
@@ -177,7 +177,7 @@ type ruleHeld struct {
 // or an open alarm at, as the relation held(rule_id, component_id,
 // instance).
 func heldRulesSQL() string {
-	return `(select f.rule_id, f.component_id, f.instance from event_rule_firing f
+	return `(select f.rule_id, f.component_id, f.instance from component_event_rule_firing f
 		union
 		select a.raised_by_rule_id, a.component_id, ` + ruleKeyInstanceSQL("a.dedup_key") + ` from alarm a
 		where a.cleared_at is null and a.raised_by_rule_id is not null and a.dedup_key like 'rule:%')`
@@ -216,7 +216,7 @@ func (p *PG) releaseEndedInstances(ctx context.Context, actorID, component, inst
 	rows, err := p.pool.Query(ctx, `select distinct on (h.rule_id, h.component_id, h.instance)
 			h.rule_id::text, h.component_id::text, h.instance, ti.end_reason
 		from `+heldRulesSQL()+` h(rule_id, component_id, instance)
-		join event_rule r on r.id = h.rule_id
+		join component_event_rule r on r.id = h.rule_id
 		join endpoint e on e.component = h.component_id
 		join table_instance ti on ti.endpoint_id = e.id and ti.instance = h.instance and ti.ended_at is not null
 		where h.instance <> '' and ($1::uuid is null or (h.component_id = $1::uuid and h.instance = $2))
@@ -259,7 +259,7 @@ func (p *PG) releaseSeries(ctx context.Context, actorID string, h ruleHeld, caus
 	if _, err := tx.Exec(ctx, `set local lock_timeout = '2s'`); err != nil {
 		return false, err
 	}
-	r, err := scanEventRule(tx.QueryRow(ctx, `select `+eventRuleCols+` from event_rule where id = $1 for share`, h.ruleID))
+	r, err := scanEventRule(tx.QueryRow(ctx, `select `+eventRuleCols+` from component_event_rule where id = $1 for share`, h.ruleID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -315,7 +315,7 @@ func (p *PG) heldOn(ctx context.Context, tx pgx.Tx, componentID string) ([]Event
 	for _, h := range held {
 		ids = append(ids, h.ruleID)
 	}
-	rrows, err := tx.Query(ctx, `select `+eventRuleCols+` from event_rule where id = any($1::uuid[]) and enabled order by id for update`, slices.Compact(ids))
+	rrows, err := tx.Query(ctx, `select `+eventRuleCols+` from component_event_rule where id = any($1::uuid[]) and enabled order by id for update`, slices.Compact(ids))
 	if err != nil {
 		return nil, nil, fmt.Errorf("storage: lock the rules held on %s: %w", componentID, err)
 	}

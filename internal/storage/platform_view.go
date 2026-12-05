@@ -803,7 +803,7 @@ func (p *PG) serverAlarms(ctx context.Context, ids []string) (map[string][]Platf
 	}
 	rows, err := p.pool.Query(ctx, `
 		select a.component_id::text, coalesce(r.name, ''), r.sample_key, a.severity, a.message, a.raised_at
-		from alarm a left join event_rule r on r.id = a.raised_by_rule_id
+		from alarm a left join component_event_rule r on r.id = a.raised_by_rule_id
 		where a.component_id = any($1::uuid[]) and a.cleared_at is null
 		order by a.raised_at desc, a.id desc`, ids)
 	if err != nil {

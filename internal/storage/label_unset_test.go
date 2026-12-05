@@ -111,7 +111,7 @@ func TestEveryWritePathStoresNullForAnUnsetLabel(t *testing.T) {
 			}
 			return "name", "lbl-sec"
 		},
-		"standard_rule": func(t *testing.T) (string, string) {
+		"system_event_rule": func(t *testing.T) (string, string) {
 			if err := gw.UpsertStandard(ctx, storage.Standard{Name: "lbl-rule-std"}); err != nil {
 				t.Fatalf("upsert standard: %v", err)
 			}
@@ -200,11 +200,11 @@ func TestEveryWritePathStoresNullForAnUnsetLabel(t *testing.T) {
 			}
 			return "name", "lbl-metric"
 		},
-		"event_rule": func(t *testing.T) (string, string) {
+		"component_event_rule": func(t *testing.T) (string, string) {
 			v, _ := json.Marshal("down")
 			if _, err := gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "lbl-rule", Label: blank, SampleKey: "endpoint-reachable",
 				Fire: rules.Criteria{Op: "eq", Value: v}, Severity: "high"}, scope.Set{All: true}); err != nil {
-				t.Fatalf("create event_rule: %v", err)
+				t.Fatalf("create component_event_rule: %v", err)
 			}
 			return "name", "lbl-rule"
 		},

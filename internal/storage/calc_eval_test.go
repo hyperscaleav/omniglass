@@ -201,7 +201,7 @@ func TestCalcPropertyOutputAndEventRule(t *testing.T) {
 	if got := scalar(t, r.conn, `select value #>> '{}' from property where component_id = '`+r.comp+`' and source_rule = 'busy' order by id desc limit 1`); got != "true" {
 		t.Fatalf("busy-flag reads %q, want true", got)
 	}
-	if n := count(t, r.conn, `select count(*) from alarm a join event_rule e on e.id = a.raised_by_rule_id
+	if n := count(t, r.conn, `select count(*) from alarm a join component_event_rule e on e.id = a.raised_by_rule_id
 		where a.cleared_at is null and a.component_id = '`+r.comp+`' and e.name = 'busy-now'`); n != 1 {
 		t.Fatalf("%d open busy-now alarms on the derived sample, want 1", n)
 	}

@@ -38,7 +38,7 @@ import (
 func provedByCreate(ctx context.Context, gw *storage.PG) map[string]func(key string) error {
 	severityRank := 0
 	return map[string]func(key string) error{
-		"event_rule": func(s string) error {
+		"component_event_rule": func(s string) error {
 			v, _ := json.Marshal("down")
 			_, err := gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: s, SampleKey: "endpoint-reachable",
 				Fire: rules.Criteria{Op: "eq", Value: v}, Severity: "high"}, scope.Set{All: true})
@@ -130,7 +130,7 @@ func provedByCreate(ctx context.Context, gw *storage.PG) map[string]func(key str
 		},
 		// A standard rule's name arrives in a create body and as the {rule}
 		// path param (#3205).
-		"standard_rule": func(s string) error {
+		"system_event_rule": func(s string) error {
 			if err := gw.UpsertStandard(ctx, storage.Standard{Name: "rule-name-proof"}); err != nil {
 				return err
 			}

@@ -284,7 +284,7 @@ func (p *PG) UpdateSeverityLevel(ctx context.Context, actorID, name string, patc
 		return nil, fmt.Errorf("storage: begin update severity level: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, `select id from event_rule where severity = $1 order by id for update`, name); err != nil {
+	if _, err := tx.Exec(ctx, `select id from component_event_rule where severity = $1 order by id for update`, name); err != nil {
 		return nil, fmt.Errorf("storage: lock rules at severity level %q: %w", name, err)
 	}
 	old, err := lockMutableSeverityLevel(ctx, tx, name)

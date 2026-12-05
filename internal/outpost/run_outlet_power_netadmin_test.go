@@ -137,7 +137,7 @@ func noReachabilityAlarmThroughAReboot(t *testing.T, outpost string, boot, minDa
 			t.Fatal(err)
 		}
 		defer conn.Close(s.ctx)
-		if _, err := conn.Exec(s.ctx, `update event_rule set fire_sustain = interval '1 second' where name = 'reachability-lost'`); err != nil {
+		if _, err := conn.Exec(s.ctx, `update component_event_rule set fire_sustain = interval '1 second' where name = 'reachability-lost'`); err != nil {
 			t.Fatal(err)
 		}
 		stop, done := make(chan struct{}), make(chan struct{})
@@ -176,7 +176,7 @@ func noReachabilityAlarmThroughAReboot(t *testing.T, outpost string, boot, minDa
 	if downs == 0 {
 		t.Fatal("the sensor never read down through its reboot: the test proves nothing about the alarm")
 	}
-	if err := conn.QueryRow(stack.ctx, `select count(*) from alarm a join event_rule er on er.id = a.raised_by_rule_id
+	if err := conn.QueryRow(stack.ctx, `select count(*) from alarm a join component_event_rule er on er.id = a.raised_by_rule_id
 		join component c on c.id = a.component_id where c.name = 'sensor-1' and er.name = 'reachability-lost'`).Scan(&alarms); err != nil {
 		t.Fatal(err)
 	}

@@ -237,7 +237,7 @@ func TestRuleSweepRejudgesNewestSample(t *testing.T) {
 		t.Fatalf("the newest sample reads up, yet the sweep fired %d alarms", n)
 	}
 	var left int
-	if err := r.f.conn.QueryRow(ctx, `select count(*) from event_rule_state s join event_rule r on r.id = s.rule_id
+	if err := r.f.conn.QueryRow(ctx, `select count(*) from component_event_rule_state s join component_event_rule r on r.id = s.rule_id
 		where r.name = 'rejudge'`).Scan(&left); err != nil {
 		t.Fatal(err)
 	}
@@ -340,7 +340,7 @@ func TestRuleDisableSerializesWithIngest(t *testing.T) {
 	r := newStreakRig(t, "gone", 0)
 	ctx, all := context.Background(), scope.Set{All: true}
 	var seriesKey string
-	if err := r.f.conn.QueryRow(ctx, `select 'event_rule/' || r.id || '/' || c.id || '/tcp' from event_rule r, component c
+	if err := r.f.conn.QueryRow(ctx, `select 'event_rule/' || r.id || '/' || c.id || '/tcp' from component_event_rule r, component c
 		where r.name = 'gone' and c.name = 'bar-1'`).Scan(&seriesKey); err != nil {
 		t.Fatal(err)
 	}

@@ -12,7 +12,7 @@ import (
 )
 
 // The coalesced live stamp's own contract (#943), on a scratch owner and live
-// table so it is proven apart from either caller: event_rule_live and
+// table so it is proven apart from either caller: component_event_rule_live and
 // endpoint_live keep their behavior tests (rule_judged_test.go,
 // endpoint_seen_test.go). Internal for the same reason as path_batch_test.go:
 // liveStamp is unexported, and HarnessDSN is how an internal test reaches
@@ -21,7 +21,7 @@ import (
 var probeLive = liveStamp{table: "probe_live", key: "probe_id", at: "seen_at", owner: "probe"}
 
 // liveStampPool opens a fresh migrated database with a probe owner table and
-// its live table, shaped the way event_rule_live and endpoint_live are, and
+// its live table, shaped the way component_event_rule_live and endpoint_live are, and
 // returns n probe ids.
 func liveStampPool(t *testing.T, n int) (*pgxpool.Pool, []string) {
 	t.Helper()

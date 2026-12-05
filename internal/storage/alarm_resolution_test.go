@@ -61,7 +61,7 @@ func (r *resolutionRig) probe(t *testing.T, comp, v string) {
 // switch's clear if it has one, moves back by d.
 func (r *resolutionRig) elapse(t *testing.T, d time.Duration) {
 	t.Helper()
-	if _, err := r.conn.Exec(r.ctx, `update event_rule_state set since = since - make_interval(secs => $1)`, d.Seconds()); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `update component_event_rule_state set since = since - make_interval(secs => $1)`, d.Seconds()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.conn.Exec(r.ctx, `update alarm set cleared_at = cleared_at - make_interval(secs => $1) where cleared_at is not null`, d.Seconds()); err != nil {

@@ -84,7 +84,7 @@ var (
 
 const standardRuleCols = `r.id::text, r.standard_id::text, s.name, r.name, coalesce(r.label, ''), r.description, r.fire_criteria,
 	coalesce(r.clear_criteria, ''), r.fire_sustain_seconds, r.clear_sustain_seconds, r.severity, r.message, r.enabled,
-	coalesce((select array_agg(x.slot_name || '/' || x.key order by x.slot_name, x.key) from standard_rule_read x where x.rule_id = r.id), '{}'),
+	coalesce((select array_agg(x.slot_name || '/' || x.key order by x.slot_name, x.key) from system_event_rule_read x where x.rule_id = r.id), '{}'),
 	r.created_at, r.updated_at, r.explains`
 
 func scanStandardRule(row pgx.Row) (*StandardRule, error) {
@@ -160,7 +160,7 @@ func (p *PG) ListStandardRules(ctx context.Context, stdRef string) ([]StandardRu
 	if err != nil {
 		return nil, err
 	}
-	rows, err := p.pool.Query(ctx, `select `+standardRuleCols+` from standard_rule r join standard s on s.id = r.standard_id
+	rows, err := p.pool.Query(ctx, `select `+standardRuleCols+` from system_event_rule r join standard s on s.id = r.standard_id
 		where r.standard_id = $1::uuid order by r.name`, stdID)
 	if err != nil {
 		return nil, fmt.Errorf("storage: list standard rules: %w", err)
@@ -214,7 +214,7 @@ func getStandardRule(ctx context.Context, q querier, standardID, name string, fo
 	if forUpdate {
 		lock = " for update of r"
 	}
-	r, err := scanStandardRule(q.QueryRow(ctx, `select `+standardRuleCols+` from standard_rule r join standard s on s.id = r.standard_id
+	r, err := scanStandardRule(q.QueryRow(ctx, `select `+standardRuleCols+` from system_event_rule r join standard s on s.id = r.standard_id
 		where r.standard_id = $1::uuid and r.name = $2`+lock, standardID, name))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrStandardRuleNotFound
@@ -234,7 +234,7 @@ func getStandardRule(ctx context.Context, q querier, standardID, name string, fo
 // the *rules.CriteriaError that names the field, line and column. Audited;
 // every conforming system's rules are due to be evaluated.
 func (p *PG) CreateStandardRule(ctx context.Context, actorID, stdRef string, spec StandardRuleSpec) (*StandardRule, error) {
-	if err := ValidateName("standard_rule", spec.Name); err != nil {
+	if err := ValidateName("system_event_rule", spec.Name); err != nil {
 		return nil, err
 	}
 	if spec.FireCriteria == nil || strings.TrimSpace(*spec.FireCriteria) == "" {
@@ -303,7 +303,7 @@ func (p *PG) UpdateStandardRule(ctx context.Context, actorID, stdRef, name strin
 	}
 	r := *before
 	if spec.Name != "" && spec.Name != name {
-		if err := ValidateName("standard_rule", spec.Name); err != nil {
+		if err := ValidateName("system_event_rule", spec.Name); err != nil {
 			return nil, err
 		}
 		r.Name = spec.Name
@@ -374,7 +374,7 @@ func (p *PG) DeleteStandardRule(ctx context.Context, actorID, stdRef, name strin
 	if err := p.clearStandardRuleAlarms(ctx, tx, actorID, before.ID, "the rule was deleted"); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `delete from standard_rule where id = $1::uuid`, before.ID); err != nil {
+	if _, err := tx.Exec(ctx, `delete from system_event_rule where id = $1::uuid`, before.ID); err != nil {
 		return fmt.Errorf("storage: delete standard rule %s: %w", name, err)
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "delete", "standard_rule", before.ID, before, nil); err != nil {
@@ -440,7 +440,7 @@ func (p *PG) writeStandardRuleTx(ctx context.Context, tx pgx.Tx, r *StandardRule
 	if len(r.Explains) > 0 {
 		var missing []string
 		if err := tx.QueryRow(ctx, `select coalesce(array_agg(e), '{}') from unnest($2::text[]) e
-			where e = $3 or not exists (select 1 from standard_rule x where x.standard_id = $1::uuid and x.name = e)`,
+			where e = $3 or not exists (select 1 from system_event_rule x where x.standard_id = $1::uuid and x.name = e)`,
 			r.StandardID, r.Explains, r.Name).Scan(&missing); err != nil {
 			return "", fmt.Errorf("storage: check explained rules: %w", err)
 		}
@@ -458,14 +458,14 @@ func (p *PG) writeStandardRuleTx(ctx context.Context, tx pgx.Tx, r *StandardRule
 	var id string
 	var err error
 	if create {
-		err = tx.QueryRow(ctx, `insert into standard_rule (standard_id, name, label, description, fire_criteria, clear_criteria,
+		err = tx.QueryRow(ctx, `insert into system_event_rule (standard_id, name, label, description, fire_criteria, clear_criteria,
 				fire_sustain_seconds, clear_sustain_seconds, severity, message, enabled, explains)
 			values ($1::uuid, $2, $3, $4, $5, nullif($6, ''), $7, $8, $9, $10, $11, $12) returning id::text`,
 			r.StandardID, r.Name, labelOrNull(r.Label), r.Description, r.FireCriteria, r.ClearCriteria,
 			int(r.FireSustain/time.Second), int(r.ClearSustain/time.Second), r.Severity, r.Message, r.Enabled, r.Explains).Scan(&id)
 	} else {
 		id = r.ID
-		_, err = tx.Exec(ctx, `update standard_rule set name = $2, label = $3, description = $4, fire_criteria = $5,
+		_, err = tx.Exec(ctx, `update system_event_rule set name = $2, label = $3, description = $4, fire_criteria = $5,
 				clear_criteria = nullif($6, ''), fire_sustain_seconds = $7, clear_sustain_seconds = $8, severity = $9,
 				message = $10, enabled = $11, explains = $12, updated_at = now()
 			where id = $1::uuid`, r.ID, r.Name, labelOrNull(r.Label), r.Description, r.FireCriteria, r.ClearCriteria,
@@ -480,7 +480,7 @@ func (p *PG) writeStandardRuleTx(ctx context.Context, tx pgx.Tx, r *StandardRule
 	if j == nil {
 		return id, nil
 	}
-	if _, err := tx.Exec(ctx, `delete from standard_rule_read where rule_id = $1::uuid`, id); err != nil {
+	if _, err := tx.Exec(ctx, `delete from system_event_rule_read where rule_id = $1::uuid`, id); err != nil {
 		return "", fmt.Errorf("storage: clear standard rule reads: %w", err)
 	}
 	reads := j.Reads()
@@ -488,7 +488,7 @@ func (p *PG) writeStandardRuleTx(ctx context.Context, tx pgx.Tx, r *StandardRule
 	for i, x := range reads {
 		slots[i], keys[i] = x.Slot, x.Key
 	}
-	if _, err := tx.Exec(ctx, `insert into standard_rule_read (rule_id, standard_id, slot_name, key)
+	if _, err := tx.Exec(ctx, `insert into system_event_rule_read (rule_id, standard_id, slot_name, key)
 		select $1::uuid, $2::uuid, s, k from unnest($3::text[], $4::text[]) as t(s, k) on conflict do nothing`,
 		id, r.StandardID, slots, keys); err != nil {
 		return "", fmt.Errorf("storage: write standard rule reads: %w", err)
@@ -938,7 +938,7 @@ func (p *PG) PreviewStandardRules(ctx context.Context, stdRef, systemName string
 // clearStandardRuleAlarms clears every open alarm a standard rule raised,
 // with reason rule, each in the caller's transaction.
 func (p *PG) clearStandardRuleAlarms(ctx context.Context, tx pgx.Tx, actorID, ruleID, message string) error {
-	rows, err := tx.Query(ctx, `select id::text, system_id::text from alarm where standard_rule_id = $1::uuid and cleared_at is null
+	rows, err := tx.Query(ctx, `select id::text, system_id::text from alarm where system_event_rule_id = $1::uuid and cleared_at is null
 		order by system_id, id for update`, ruleID)
 	if err != nil {
 		return fmt.Errorf("storage: open alarms of standard rule %s: %w", ruleID, err)

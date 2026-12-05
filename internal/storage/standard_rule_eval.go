@@ -17,7 +17,7 @@ import (
 )
 
 // Evaluating a standard rule (#3207, ADR-3200). A write that could move a
-// system's standard rules marks the system due (standard_rule_due, one row
+// system's standard rules marks the system due (system_event_rule_due, one row
 // per system): a member's sample of a key a rule reads, found through the
 // dispatch index from (component, key) to the systems whose rules read it,
 // and a membership or declaration change. The rule sweep, on its tick, evaluates
@@ -41,9 +41,9 @@ func (p *PG) markStandardRulesDue(ctx context.Context, q txQuerier, systemIDs ..
 	if len(systemIDs) == 0 {
 		return nil
 	}
-	tag, err := q.Exec(ctx, `insert into standard_rule_due (system_id)
+	tag, err := q.Exec(ctx, `insert into system_event_rule_due (system_id)
 		select s.id from system s where s.id = any($1::uuid[]) and s.standard_id is not null
-		  and exists (select 1 from standard_rule r where r.standard_id = s.standard_id)
+		  and exists (select 1 from system_event_rule r where r.standard_id = s.standard_id)
 		on conflict (system_id) do nothing`, systemIDs)
 	if err != nil {
 		return fmt.Errorf("storage: mark standard rules due: %w", err)
@@ -88,7 +88,7 @@ func (p *PG) noteSampledDue(ctx context.Context, q txQuerier, componentIDs, keys
 		join system_slot_assignment a on a.component_id = t.component_id
 		join system s on s.id = a.system_id
 		join system_slot sl on sl.id = a.slot_id and sl.owner_kind = 'standard' and sl.standard_id = s.standard_id
-		join standard_rule_read rr on rr.standard_id = s.standard_id and rr.slot_name = sl.name and rr.key = t.key`, comps, ks)
+		join system_event_rule_read rr on rr.standard_id = s.standard_id and rr.slot_name = sl.name and rr.key = t.key`, comps, ks)
 	if err != nil {
 		return fmt.Errorf("storage: standard rule dispatch: %w", err)
 	}
@@ -176,7 +176,7 @@ func (k *keySet) reads() map[string]bool {
 // refreshStandardKeys reloads the key set, returning the keys it gained.
 func (p *PG) refreshStandardKeys(ctx context.Context, q querier) ([]string, error) {
 	var keys []string
-	if err := q.QueryRow(ctx, `select coalesce(array_agg(distinct key), '{}') from standard_rule_read`).Scan(&keys); err != nil {
+	if err := q.QueryRow(ctx, `select coalesce(array_agg(distinct key), '{}') from system_event_rule_read`).Scan(&keys); err != nil {
 		return nil, fmt.Errorf("storage: standard rule keys: %w", err)
 	}
 	next := make(map[string]bool, len(keys))
@@ -262,8 +262,8 @@ func (p *PG) SweepStandardRules(ctx context.Context, now time.Time) error {
 		return err
 	}
 	if len(gained) > 0 {
-		if _, err := p.pool.Exec(ctx, `insert into standard_rule_due (system_id)
-			select distinct s.id from standard_rule_read rr join system s on s.standard_id = rr.standard_id
+		if _, err := p.pool.Exec(ctx, `insert into system_event_rule_due (system_id)
+			select distinct s.id from system_event_rule_read rr join system s on s.standard_id = rr.standard_id
 			where rr.key = any($1::text[]) on conflict (system_id) do nothing`, gained); err != nil {
 			return fmt.Errorf("storage: mark systems for gained keys: %w", err)
 		}
@@ -279,9 +279,9 @@ func (p *PG) SweepStandardRules(ctx context.Context, now time.Time) error {
 	// commits (evaluateSystemRules deletes its own), so a failed evaluation,
 	// or a system another process owns, keeps its mark for a later tick.
 	rows, err := p.pool.Query(ctx, `
-		select system_id::text from standard_rule_due
+		select system_id::text from system_event_rule_due
 		union
-		select distinct st.system_id::text from standard_rule_state st join standard_rule r on r.id = st.rule_id
+		select distinct st.system_id::text from system_event_rule_state st join system_event_rule r on r.id = st.rule_id
 		where r.enabled and st.since + make_interval(secs => case when st.pending = 'fire' then r.fire_sustain_seconds else r.clear_sustain_seconds end) <= $1`, now)
 	if err != nil {
 		return fmt.Errorf("storage: standard rule sweep: %w", err)
@@ -351,7 +351,7 @@ func lockStandardRulesShared(ctx context.Context, tx pgx.Tx, standardID string) 
 func lockSystemStandardsShared(ctx context.Context, tx pgx.Tx, systemID string) error {
 	rows, err := tx.Query(ctx, `select standard_id::text from system where id = $1::uuid and standard_id is not null
 		union
-		select r.standard_id::text from alarm a join standard_rule r on r.id = a.standard_rule_id
+		select r.standard_id::text from alarm a join system_event_rule r on r.id = a.system_event_rule_id
 		where a.system_id = $1::uuid and a.cleared_at is null
 		order by 1`, systemID)
 	if err != nil {
@@ -406,7 +406,7 @@ func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.
 	}
 	// This evaluation spends the system's durable mark; it commits with it,
 	// so a failure leaves the mark for the next tick.
-	if _, err := tx.Exec(ctx, `delete from standard_rule_due where system_id = $1::uuid`, systemID); err != nil {
+	if _, err := tx.Exec(ctx, `delete from system_event_rule_due where system_id = $1::uuid`, systemID); err != nil {
 		return fmt.Errorf("storage: spend the standard rule mark of %s: %w", systemID, err)
 	}
 	standardRuleEvaluations.Add(1)
@@ -426,7 +426,7 @@ func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.
 	}
 	type openAlarm struct{ id, ruleID string }
 	opens := map[string]openAlarm{}
-	rows, err := tx.Query(ctx, `select id::text, coalesce(standard_rule_id::text, ''), dedup_key from alarm
+	rows, err := tx.Query(ctx, `select id::text, coalesce(system_event_rule_id::text, ''), dedup_key from alarm
 		where system_id = $1::uuid and cleared_at is null and dedup_key like 'standard-rule:%'`, systemID)
 	if err != nil {
 		return fmt.Errorf("storage: open standard rule alarms of %s: %w", systemID, err)
@@ -498,7 +498,7 @@ func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.
 	if err := p.correlateSystemAlarms(ctx, tx, sys); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `delete from standard_rule_state where system_id = $1::uuid
+	if _, err := tx.Exec(ctx, `delete from system_event_rule_state where system_id = $1::uuid
 		and not ('standard-rule:' || rule_id::text || ':' || identity = any($2::text[]))`, systemID, keysOfSet(seen)); err != nil {
 		return fmt.Errorf("storage: drop stale standard rule streaks: %w", err)
 	}
@@ -519,7 +519,7 @@ func keysOfSet(m map[string]bool) []string {
 // enabledEvaluators loads a standard's enabled rules with their evaluates, compiled
 // once per rule version; a rule that no longer compiles evaluates nothing.
 func (p *PG) enabledEvaluators(ctx context.Context, tx pgx.Tx, standardID string) ([]evaluatedRule, error) {
-	rows, err := tx.Query(ctx, `select `+standardRuleCols+` from standard_rule r join standard s on s.id = r.standard_id
+	rows, err := tx.Query(ctx, `select `+standardRuleCols+` from system_event_rule r join standard s on s.id = r.standard_id
 		where r.standard_id = $1::uuid and r.enabled order by r.name`, standardID)
 	if err != nil {
 		return nil, fmt.Errorf("storage: enabled standard rules: %w", err)
@@ -570,7 +570,7 @@ func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r ev
 	var prev rules.Streak
 	var pending string
 	var since time.Time
-	err := tx.QueryRow(ctx, `select pending, since from standard_rule_state where rule_id = $1::uuid and system_id = $2::uuid and identity = $3`,
+	err := tx.QueryRow(ctx, `select pending, since from system_event_rule_state where rule_id = $1::uuid and system_id = $2::uuid and identity = $3`,
 		r.ID, sys.ID, identity).Scan(&pending, &since)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -589,11 +589,11 @@ func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r ev
 	next, effect := rules.Step(prev, action, now, r.FireSustain, r.ClearSustain)
 	if next.Pending != prev.Pending || !next.Since.Equal(prev.Since) {
 		if next.Pending == rules.Hold {
-			if _, err := tx.Exec(ctx, `delete from standard_rule_state where rule_id = $1::uuid and system_id = $2::uuid and identity = $3`,
+			if _, err := tx.Exec(ctx, `delete from system_event_rule_state where rule_id = $1::uuid and system_id = $2::uuid and identity = $3`,
 				r.ID, sys.ID, identity); err != nil {
 				return fmt.Errorf("storage: end standard rule streak: %w", err)
 			}
-		} else if _, err := tx.Exec(ctx, `insert into standard_rule_state (rule_id, system_id, identity, pending, since)
+		} else if _, err := tx.Exec(ctx, `insert into system_event_rule_state (rule_id, system_id, identity, pending, since)
 			values ($1::uuid, $2::uuid, $3, $4, $5)
 			on conflict (rule_id, system_id, identity) do update set pending = excluded.pending, since = excluded.since`,
 			r.ID, sys.ID, identity, pendingWord(next.Pending), next.Since); err != nil {
@@ -663,7 +663,7 @@ func (p *PG) reconcileStandardMarks(ctx context.Context) error {
 				join system_slot_assignment a on a.component_id = f.component_id
 				join system s on s.id = a.system_id
 				join system_slot sl on sl.id = a.slot_id and sl.owner_kind = 'standard' and sl.standard_id = s.standard_id
-				join standard_rule_read rr on rr.standard_id = s.standard_id and rr.slot_name = sl.name and rr.key = f.key), '{}')`,
+				join system_event_rule_read rr on rr.standard_id = s.standard_id and rr.slot_name = sl.name and rr.key = f.key), '{}')`,
 		wm).Scan(&next, &systems); err != nil {
 		return fmt.Errorf("storage: standard rule reconcile: %w", err)
 	}
@@ -687,7 +687,7 @@ func explainingRoot(ctx context.Context, q querier, systemID, rule string, slots
 	err := q.QueryRow(ctx, `select (case when a.promoted_at is null and ra.cleared_at is null and ra.id is not null then ra.id else a.id end)::text
 		from alarm a
 		left join alarm ra on ra.id = a.root_alarm_id
-		join standard_rule sr on sr.id = a.standard_rule_id
+		join system_event_rule sr on sr.id = a.system_event_rule_id
 		join alarm_slot x on x.alarm_id = a.id
 		join unnest($3::text[], $4::uuid[]) as t(slot, comp) on t.slot = x.slot_name and t.comp = x.component_id
 		where a.system_id = $1::uuid and a.cleared_at is null and $2 = any(sr.explains)
@@ -711,7 +711,7 @@ func (p *PG) correlateSystemAlarms(ctx context.Context, tx pgx.Tx, sys ownerRef)
 	rows, err := tx.Query(ctx, `select a.id::text, sr.name, coalesce(r.cleared_at is not null, false), a.root_alarm_id is not null,
 			coalesce(array_agg(x.slot_name) filter (where x.slot_name is not null), '{}'),
 			coalesce(array_agg(coalesce(x.component_id::text, '')) filter (where x.slot_name is not null), '{}')
-		from alarm a join standard_rule sr on sr.id = a.standard_rule_id
+		from alarm a join system_event_rule sr on sr.id = a.system_event_rule_id
 		left join alarm r on r.id = a.root_alarm_id
 		left join alarm_slot x on x.alarm_id = a.id
 		where a.system_id = $1::uuid and a.cleared_at is null and a.promoted_at is null

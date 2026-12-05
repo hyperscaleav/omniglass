@@ -49,7 +49,7 @@ func TestWindowedRuleFiresOnATrend(t *testing.T) {
 	flat := func(i int) float64 { return 30 * (1 + 0.1*float64((i*37)%21-10)/10) }
 	open := func(rule, instance string) int {
 		t.Helper()
-		return count(t, f.conn, fmt.Sprintf(`select count(*) from alarm a join event_rule r on r.id = a.raised_by_rule_id
+		return count(t, f.conn, fmt.Sprintf(`select count(*) from alarm a join component_event_rule r on r.id = a.raised_by_rule_id
 			where r.name = '%s' and a.cleared_at is null and a.dedup_key like '%%:%s'`, rule, instance))
 	}
 	spec := func(name string) storage.EventRuleSpec {
@@ -192,7 +192,7 @@ func TestARuleReadsItsSeriesAge(t *testing.T) {
 	}
 	open := func(rule, component string) int {
 		t.Helper()
-		return count(t, f.conn, fmt.Sprintf(`select count(*) from alarm a join event_rule r on r.id = a.raised_by_rule_id
+		return count(t, f.conn, fmt.Sprintf(`select count(*) from alarm a join component_event_rule r on r.id = a.raised_by_rule_id
 			where r.name = '%s' and a.cleared_at is null and a.component_id = (select id from component where id::text = '%s' or name = '%s')`,
 			rule, component, component))
 	}

@@ -138,7 +138,7 @@ func TestCalcRuleEndToEnd(t *testing.T) {
 			and m.source_rule_version = 1 and m.value > 0 and m.instance = ''`) > 0
 	})
 	waitFor(t, "the event rule on the calc output to raise its alarm", func() bool {
-		return scalarInt(`select count(*) from alarm a join event_rule e on e.id = a.raised_by_rule_id
+		return scalarInt(`select count(*) from alarm a join component_event_rule e on e.id = a.raised_by_rule_id
 			where e.name = 'port-up' and a.cleared_at is null
 			and a.component_id = (select id from component where name = 'calc-dev')`) == 1
 	})

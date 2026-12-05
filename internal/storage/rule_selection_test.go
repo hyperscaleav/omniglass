@@ -65,11 +65,11 @@ func ruleEpisode(t *testing.T, f *healthFixture, rule string) (fires, firings in
 func ruleEpisodeOn(t *testing.T, f *healthFixture, component, rule string) (fires, firings int, since string) {
 	t.Helper()
 	if err := f.conn.QueryRow(context.Background(), `select
-			(select count(*) from event e join event_rule r on r.id = e.derived_by_rule_id
+			(select count(*) from event e join component_event_rule r on r.id = e.derived_by_rule_id
 				join event_type et on et.id = e.event_type_id
 				where r.name = $1 and et.name = 'rule-fired' and e.component_id = c.id),
-			(select count(*) from event_rule_firing x join event_rule r on r.id = x.rule_id where r.name = $1 and x.component_id = c.id),
-			coalesce((select x.since::text from event_rule_firing x join event_rule r on r.id = x.rule_id
+			(select count(*) from component_event_rule_firing x join component_event_rule r on r.id = x.rule_id where r.name = $1 and x.component_id = c.id),
+			coalesce((select x.since::text from component_event_rule_firing x join component_event_rule r on r.id = x.rule_id
 				where r.name = $1 and x.component_id = c.id), '')
 		from component c where c.name = $2`, rule, component).Scan(&fires, &firings, &since); err != nil {
 		t.Fatal(err)
@@ -137,7 +137,7 @@ func TestReselectComponentRulesBack(t *testing.T) {
 		t.Errorf("bar-1 left on-displays: %d firings, want 0", firings)
 	}
 	var streaks int
-	if err := f.conn.QueryRow(context.Background(), `select count(*) from event_rule_state s join event_rule r on r.id = s.rule_id
+	if err := f.conn.QueryRow(context.Background(), `select count(*) from component_event_rule_state s join component_event_rule r on r.id = s.rule_id
 		where r.name = 'on-displays'`).Scan(&streaks); err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestReselectWaitsForAnIngestHoldingTheRule(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = batch.Rollback(ctx) }()
-	if _, err := batch.Exec(ctx, `select 1 from event_rule where name = 'on-bars' for share`); err != nil {
+	if _, err := batch.Exec(ctx, `select 1 from component_event_rule where name = 'on-bars' for share`); err != nil {
 		t.Fatal(err)
 	}
 	p := storagetest.MintProduct(t, ctx, f.gw, "interactive-display")
@@ -306,7 +306,7 @@ func TestUpdateComponentRetypeWaitsForAnIngest(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = batch.Rollback(ctx) }()
-	if _, err := batch.Exec(ctx, `select 1 from event_rule where name = 'on-bars' for share`); err != nil {
+	if _, err := batch.Exec(ctx, `select 1 from component_event_rule where name = 'on-bars' for share`); err != nil {
 		t.Fatal(err)
 	}
 	p := storagetest.MintProduct(t, ctx, f.gw, "interactive-display")

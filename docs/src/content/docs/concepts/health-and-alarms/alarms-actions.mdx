@@ -27,7 +27,7 @@ The `alarm` row holds its state directly rather than being rebuilt from a log: a
 explicit miss, not a silent success.
 
 An alarm is raised by a caller (an operator or an API client, on a component) or by an
-[event rule](#the-event_rule). Its identity is `(component, dedup_key)`:
+[event rule](#the-component_event_rule). Its identity is `(component, dedup_key)`:
 at most one alarm per identity is open at a time, enforced by a partial unique index, and a re-raise of
 an open alarm returns the one already open. A hand-raised alarm's key defaults to its message; a key
 beginning `rule:` is reserved for rules and refused (a 422).
@@ -116,7 +116,7 @@ transaction that queues its announcement, so two replicas never announce one ala
 A snooze governs notifications and nothing else: it does not acknowledge, does not move health, is not
 ended by a clear, and notifies nothing itself except at its end.
 
-## The `event_rule`
+## The `component_event_rule`
 
 An **event rule** watches one sample key on the components it selects, and **fires** when its criteria
 hold and **clears** when they stop (#819, #918;
@@ -144,7 +144,7 @@ and components listed by id; empty, every component. Writing one, field by field
 
 ### Firings, alarms and events
 
-A rule is **firing** on a component and instance while it holds a row in `event_rule_firing`, whether
+A rule is **firing** on a component and instance while it holds a row in `component_event_rule_firing`, whether
 or not it raises an alarm; each such stretch is one **firing**. When a rule fires it writes the firing,
 opens its alarm when it has a severity, and writes its **fire event**; when it clears it deletes the
 firing, resolves the alarm, and writes its **clear event** if it names one.
@@ -226,7 +226,7 @@ sample changes nothing.
 
 **Sustains** hold an edge until it has lasted: `fire_sustain` before firing, `clear_sustain` before
 clearing, both defaulting to `0s` and set independently. A sample pointing at an action starts or continues a
-**streak**, stored per rule, component and instance in `event_rule_state` so it survives a restart; a
+**streak**, stored per rule, component and instance in `component_event_rule_state` so it survives a restart; a
 sample pointing nowhere, at an action already taken, or that the rule cannot evaluate breaks it. Once a
 streak has held for its sustain, the action takes effect on a later sample or on the server's **sweep**
 (every 5 s), which is what lets a sustain work on an input that reports only on change. The sweep
@@ -309,7 +309,7 @@ on an all-scope grant, since a selector reaches every component. A version bumps
 A rule's **live state** is a read, not a column: `GET /event-rules/{namespace}/{name}/state` returns its
 firings, its open alarms and its streaks waiting out a sustain, and the list carries the same as counts
 (`firing`, `open_alarms`, `pending_streaks`), aggregated in one query, with `last_judged_at` (#929). An
-ingest batch stamps that at most once every 5 s, in its own `event_rule_live` row, never on the rule
+ingest batch stamps that at most once every 5 s, in its own `component_event_rule_live` row, never on the rule
 row. The state names components, so it covers only those the caller's component read scope admits.
 How the console reads these is on [rules](/admin-guide/automation/rules/#read-the-list).
 
@@ -689,7 +689,7 @@ not mutually exclusive.
     owner_kind: 'component or system: which of component_id and system_id the alarm is about (ADR-3200)',
     component_id: 'The component the alarm is about; NULL on a system\'s own alarm',
     system_id: 'The system a standard rule raised the alarm on, about its slots together (ADR-3200); NULL on a component\'s alarm',
-    standard_rule_id: 'The standard rule that raised a system\'s alarm; NULL otherwise',
+    system_event_rule_id: 'The system event rule (a standard rule) that raised a system\'s alarm; NULL otherwise',
     acknowledged_at: 'When a person first recorded seeing it; NULL while nobody has. Orthogonal to cleared_at',
     acknowledged_by: 'Who recorded it; ON DELETE SET NULL, so purging a user keeps the time, and audit_log keeps the name',
     source: 'Empty for every alarm the platform raises; devseed for an alarm a throwaway lab seeded in the past (ADR-2726)',
@@ -709,12 +709,12 @@ A snooze is a row of its own, one per snoozed alarm identity:
   }}
 />
 
-The event rule is the authored `event_rule`, the streak each rule holds per component and instance while
-it waits out a sustain (`event_rule_state`), and the firing it holds (`event_rule_firing`). The severity
+The event rule is the authored `component_event_rule`, the streak each rule holds per component and instance while
+it waits out a sustain (`component_event_rule_state`), and the firing it holds (`component_event_rule_firing`). The severity
 catalog is `severity_level`.
 
 <SchemaTable
-  table="event_rule"
+  table="component_event_rule"
   notes={{
     sample_key: 'The property or metric it reads, by name; sample_lane records which catalog',
     fire_criteria: 'The expression the rule fires on, {"expr": "..."} (#957); the short form {op, value} is lowered to it on input',
@@ -728,7 +728,7 @@ catalog is `severity_level`.
 />
 
 <SchemaTable
-  table="event_rule_state"
+  table="component_event_rule_state"
   notes={{
     pending: 'fire or clear: the action the samples point at',
     since: 'The server receipt time the streak began; the sustain is measured from here',
@@ -736,7 +736,7 @@ catalog is `severity_level`.
 />
 
 <SchemaTable
-  table="event_rule_firing"
+  table="component_event_rule_firing"
   notes={{
     since: 'When the rule fired; one row while it is firing, for every rule',
   }}

@@ -463,7 +463,7 @@ func TestALeafStaysUnderAnOpenRootWhenTheChainsRootClears(t *testing.T) {
 
 // A system whose evaluation fails is evaluated again on the next tick (#3248
 // review): its mark, a sample's in memory or a rule write's in
-// standard_rule_due, is spent only by an evaluation that commits.
+// system_event_rule_due, is spent only by an evaluation that commits.
 func TestAFailedEvaluationIsEvaluatedAgainOnTheNextTick(t *testing.T) {
 	t.Parallel()
 	failOnce := func(f *sysAlarmFixture) {

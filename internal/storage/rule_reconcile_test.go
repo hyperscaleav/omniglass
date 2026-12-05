@@ -38,7 +38,7 @@ func seriesLockKey(t *testing.T, f *healthFixture, rule, instance string) string
 	t.Helper()
 	var key string
 	if err := f.conn.QueryRow(context.Background(), `select 'event_rule/' || r.id || '/' || c.id || '/' || $2::text
-		from event_rule r, component c where r.name = $1 and c.name = 'bar-1'`, rule, instance).Scan(&key); err != nil {
+		from component_event_rule r, component c where r.name = $1 and c.name = 'bar-1'`, rule, instance).Scan(&key); err != nil {
 		t.Fatal(err)
 	}
 	return key
@@ -186,7 +186,7 @@ func TestReconcileLeavesAgreementAlone(t *testing.T) {
 	since := func() time.Time {
 		t.Helper()
 		var s time.Time
-		if err := r.f.conn.QueryRow(ctx, `select s.since from event_rule_state s join event_rule e on e.id = s.rule_id
+		if err := r.f.conn.QueryRow(ctx, `select s.since from component_event_rule_state s join component_event_rule e on e.id = s.rule_id
 			where e.name = 'steady' and s.instance = 'tcp'`).Scan(&s); err != nil {
 			t.Fatal(err)
 		}
@@ -202,12 +202,12 @@ func TestReconcileLeavesAgreementAlone(t *testing.T) {
 	}
 
 	// Drift left behind the mark: a streak deleted around the evaluator.
-	if _, err := r.f.conn.Exec(ctx, `delete from event_rule_state s using event_rule e where e.id = s.rule_id and e.name = 'steady'`); err != nil {
+	if _, err := r.f.conn.Exec(ctx, `delete from component_event_rule_state s using component_event_rule e where e.id = s.rule_id and e.name = 'steady'`); err != nil {
 		t.Fatal(err)
 	}
 	reconcile(t, r.f, st)
 	var left int
-	if err := r.f.conn.QueryRow(ctx, `select count(*) from event_rule_state s join event_rule e on e.id = s.rule_id
+	if err := r.f.conn.QueryRow(ctx, `select count(*) from component_event_rule_state s join component_event_rule e on e.id = s.rule_id
 		where e.name = 'steady'`).Scan(&left); err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestReconcileFirstPassIsBounded(t *testing.T) {
 	r.observe(t, "tcp", "down", time.Now().UTC())
 	drop := func(instance string) {
 		t.Helper()
-		if _, err := r.f.conn.Exec(ctx, `delete from event_rule_state s using event_rule e where e.id = s.rule_id
+		if _, err := r.f.conn.Exec(ctx, `delete from component_event_rule_state s using component_event_rule e where e.id = s.rule_id
 			and e.name = 'bounded' and s.instance = $1`, instance); err != nil {
 			t.Fatal(err)
 		}
@@ -243,7 +243,7 @@ func TestReconcileFirstPassIsBounded(t *testing.T) {
 	held := func(instance string) bool {
 		t.Helper()
 		var n int
-		if err := r.f.conn.QueryRow(ctx, `select count(*) from event_rule_state s join event_rule e on e.id = s.rule_id
+		if err := r.f.conn.QueryRow(ctx, `select count(*) from component_event_rule_state s join component_event_rule e on e.id = s.rule_id
 			where e.name = 'bounded' and s.instance = $1`, instance).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
@@ -296,7 +296,7 @@ func TestReconcileRetriesAFailedSeriesWithoutPinningTheMark(t *testing.T) {
 	open := func(instance string) bool {
 		t.Helper()
 		var n int
-		if err := f.conn.QueryRow(ctx, `select count(*) from alarm a join event_rule r on r.id = a.raised_by_rule_id
+		if err := f.conn.QueryRow(ctx, `select count(*) from alarm a join component_event_rule r on r.id = a.raised_by_rule_id
 			where r.name = 'pin' and a.dedup_key = 'rule:' || r.id::text || ':' || $1 and a.cleared_at is null`, instance).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
@@ -352,7 +352,7 @@ func TestReconcileMetricLaneAndSelector(t *testing.T) {
 	streaks := func() int {
 		t.Helper()
 		var n int
-		if err := f.conn.QueryRow(ctx, `select count(*) from event_rule_state s join event_rule r on r.id = s.rule_id
+		if err := f.conn.QueryRow(ctx, `select count(*) from component_event_rule_state s join component_event_rule r on r.id = s.rule_id
 			where r.name = 'slow'`).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
@@ -361,7 +361,7 @@ func TestReconcileMetricLaneAndSelector(t *testing.T) {
 	if n := streaks(); n != 1 {
 		t.Fatalf("setup: %d streaks, want bar-1's alone", n)
 	}
-	if _, err := f.conn.Exec(ctx, `delete from event_rule_state s using event_rule r where r.id = s.rule_id and r.name = 'slow'`); err != nil {
+	if _, err := f.conn.Exec(ctx, `delete from component_event_rule_state s using component_event_rule r where r.id = s.rule_id and r.name = 'slow'`); err != nil {
 		t.Fatal(err)
 	}
 	st := &storage.RuleReconcileState{}

@@ -112,7 +112,7 @@ func TestEvaluatingAndAnEditThatClearsItsAlarmsNeverDeadlock(t *testing.T) {
 			// is the proof it landed: a-raise's alarm was raised by it, and
 			// only the unassign may have cleared it since (as replaced).
 			var raised int
-			if err := conn.QueryRow(f.ctx, `select count(*) from alarm a join standard_rule r on r.id = a.standard_rule_id
+			if err := conn.QueryRow(f.ctx, `select count(*) from alarm a join system_event_rule r on r.id = a.system_event_rule_id
 				where a.system_id = $1::uuid and r.name = 'a-raise'`, f.sysID).Scan(&raised); err != nil {
 				t.Fatal(err)
 			}

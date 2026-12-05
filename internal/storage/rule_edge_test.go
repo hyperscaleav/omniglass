@@ -34,7 +34,7 @@ func newEdgeRig(t *testing.T) *edgeRig {
 	f := newHealthFixture(t)
 	r := &edgeRig{f: f, ctx: context.Background(), t: t}
 	off := false
-	if _, err := f.conn.Exec(r.ctx, `update event_rule set enabled = $1 where name = 'reachability-lost'`, off); err != nil {
+	if _, err := f.conn.Exec(r.ctx, `update component_event_rule set enabled = $1 where name = 'reachability-lost'`, off); err != nil {
 		t.Fatal(err)
 	}
 	return r
@@ -101,7 +101,7 @@ func (r *edgeRig) events() []ruleEvent {
 func (r *edgeRig) openAlarm(instance string) string {
 	r.t.Helper()
 	var id string
-	err := r.f.conn.QueryRow(r.ctx, `select coalesce((select a.id::text from alarm a join event_rule er on er.id = a.raised_by_rule_id
+	err := r.f.conn.QueryRow(r.ctx, `select coalesce((select a.id::text from alarm a join component_event_rule er on er.id = a.raised_by_rule_id
 		where er.name = $1 and a.dedup_key = 'rule:' || er.id::text || ':' || $2 and a.cleared_at is null), '')`, r.name, instance).Scan(&id)
 	if err != nil {
 		r.t.Fatal(err)
@@ -111,7 +111,7 @@ func (r *edgeRig) openAlarm(instance string) string {
 
 func (r *edgeRig) firings() int {
 	r.t.Helper()
-	return count(r.t, r.f.conn, `select count(*) from event_rule_firing c join event_rule e on e.id = c.rule_id where e.name = '`+r.name+`'`)
+	return count(r.t, r.f.conn, `select count(*) from component_event_rule_firing c join component_event_rule e on e.id = c.rule_id where e.name = '`+r.name+`'`)
 }
 
 // editor bootstraps a named user (root) to act as a rule's editor.
@@ -130,7 +130,7 @@ func (r *edgeRig) editor() string {
 
 func (r *edgeRig) ruleID() string {
 	r.t.Helper()
-	return scalar(r.t, r.f.conn, `select id::text from event_rule where name = '`+r.name+`'`)
+	return scalar(r.t, r.f.conn, `select id::text from component_event_rule where name = '`+r.name+`'`)
 }
 
 func edgeStr(p *string) string {
@@ -248,7 +248,7 @@ func TestRuleEdgeSweepPrimeReconcile(t *testing.T) {
 	if n := len(r.events()); n != 1 {
 		t.Fatalf("the reconcile pass wrote %d events, want still 1", n)
 	}
-	if n := count(t, r.f.conn, `select count(*) from event_rule_state s join event_rule e on e.id = s.rule_id where e.name = 'slow'`); n != 0 {
+	if n := count(t, r.f.conn, `select count(*) from component_event_rule_state s join component_event_rule e on e.id = s.rule_id where e.name = 'slow'`); n != 0 {
 		t.Fatalf("a firing in force left %d streaks after reconcile, want 0 (nothing to wait for)", n)
 	}
 
@@ -311,7 +311,7 @@ func TestRuleEdgeMaterialEditPrimesBeforeSeverity(t *testing.T) {
 	r.observe("tcp", "down")
 	fire := criteria("eq", "gone")
 	r.patch(storage.EventRulePatch{Fire: &fire, ClearNegates: true, Severity: ptrString("high")})
-	if n := count(t, r.f.conn, `select count(*) from alarm a join event_rule e on e.id = a.raised_by_rule_id where e.name = 'reword'`); n != 0 {
+	if n := count(t, r.f.conn, `select count(*) from alarm a join component_event_rule e on e.id = a.raised_by_rule_id where e.name = 'reword'`); n != 0 {
 		t.Fatalf("the edit raised %d alarms for a firing it ended, want 0", n)
 	}
 	if evs := r.events(); len(evs) != 2 || evs[1].key != "rule-cleared" || r.firings() != 0 {
@@ -357,8 +357,8 @@ func TestRuleEdgeOrphanAlarmIsInForce(t *testing.T) {
 	r := newEdgeRig(t)
 	r.rule(storage.EventRuleSpec{Name: "orphan", Severity: "high", ClearEventType: "rule-cleared"})
 	mustExec(t, r.f.conn, `insert into alarm (component_id, severity, message, dedup_key, raised_by_rule_id)
-		values ((select id from component where name = 'bar-1'), 'high', 'old', 'rule:' || (select id::text from event_rule where name = 'orphan') || ':tcp',
-			(select id from event_rule where name = 'orphan'))`)
+		values ((select id from component where name = 'bar-1'), 'high', 'old', 'rule:' || (select id::text from component_event_rule where name = 'orphan') || ':tcp',
+			(select id from component_event_rule where name = 'orphan'))`)
 	alarm := r.openAlarm("tcp")
 	r.observe("tcp", "down")
 	if r.openAlarm("tcp") != alarm || len(r.events()) != 0 || r.firings() != 0 {
@@ -463,12 +463,12 @@ func TestRuleFiringBackfill(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := scalar(t, conn, `select string_agg(instance || '@' || to_char(since at time zone 'UTC', 'YYYY-MM-DD'), ',' order by instance)
-		from event_rule_firing`)
+		from component_event_rule_firing`)
 	if got != "@2026-10-01,tcp@2026-10-01" {
 		t.Fatalf("backfilled firings = %q, want the two open rule alarms (no instance, and tcp), since they opened", got)
 	}
 	if n := count(t, conn, `select count(*) from pg_constraint where conname = 'event_derived_by_rule_id_fkey' and contype = 'f'`); n != 1 {
-		t.Fatal("event.derived_by_rule_id does not reference event_rule")
+		t.Fatal("event.derived_by_rule_id does not reference component_event_rule")
 	}
 }
 

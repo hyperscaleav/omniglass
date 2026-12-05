@@ -301,7 +301,7 @@ func TestWriterMismatchRefused(t *testing.T) {
 		t.Fatalf("plant a legacy command type: %v", err)
 	}
 	var ruleID string
-	if err := f.conn.QueryRow(f.ctx, `select id::text from event_rule where name = 'reachability-lost'`).Scan(&ruleID); err != nil {
+	if err := f.conn.QueryRow(f.ctx, `select id::text from component_event_rule where name = 'reachability-lost'`).Scan(&ruleID); err != nil {
 		t.Fatalf("the seeded event rule: %v", err)
 	}
 	metric := func(key, instance string) []storage.MetricSampleWrite {
@@ -791,7 +791,7 @@ func TestLegacyRuleFiringAReservedEventLetsTheSampleLand(t *testing.T) {
 		Fire: rules.Criteria{Expr: `value == "down"`}, FireEventType: "rule-fired"}, all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.conn.Exec(f.ctx, `update event_rule set fire_event_type_id = (select id from event_type where name = 'collection-failed')
+	if _, err := f.conn.Exec(f.ctx, `update component_event_rule set fire_event_type_id = (select id from event_type where name = 'collection-failed')
 		where name = 'legacy-forge'`); err != nil {
 		t.Fatal(err)
 	}

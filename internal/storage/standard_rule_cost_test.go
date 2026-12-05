@@ -59,7 +59,7 @@ func TestABatchCarryingARuleReadKeyCostsOneRead(t *testing.T) {
 		t.Fatalf("a batch carrying a rule-read key costs %d statements, want %d (one dispatch read)", len(with), len(without)+1)
 	}
 	for _, s := range with {
-		for _, table := range []string{"standard_rule_due", "standard_rule_state", "insert into alarm"} {
+		for _, table := range []string{"system_event_rule_due", "system_event_rule_state", "insert into alarm"} {
 			if strings.Contains(s, "insert into "+table) || (table == "insert into alarm" && strings.Contains(s, table)) {
 				t.Fatalf("the batch wrote %s on the hot path: %.120s", table, s)
 			}

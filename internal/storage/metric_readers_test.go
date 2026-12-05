@@ -224,7 +224,7 @@ func TestTheRuleReadsReadTheSameOnceFolded(t *testing.T) {
 // ruleInForce is how many series event rule name holds in force.
 func (r *blockRig) ruleInForce(name string) int {
 	r.t.Helper()
-	return r.count(`select count(*) from event_rule_firing c join event_rule e on e.id = c.rule_id where e.name = $1`, name)
+	return r.count(`select count(*) from component_event_rule_firing c join component_event_rule e on e.id = c.rule_id where e.name = $1`, name)
 }
 
 // lowRule creates an event rule that fires on a prune-rtt below 10 (and the

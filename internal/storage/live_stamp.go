@@ -17,7 +17,7 @@ const liveStampEvery = 5 * time.Second
 
 // liveStamp names one coalesced last-seen table (#943): a row per key, kept
 // off the key's own row so ingest never contends with an edit to it.
-// event_rule_live (#929) and endpoint_live (#933) are two; a third live
+// component_event_rule_live (#929) and endpoint_live (#933) are two; a third live
 // stamp is a liveStamp value and a call, not a copy of the statement.
 type liveStamp struct {
 	// table is the live table, key its uuid primary key column, and at the

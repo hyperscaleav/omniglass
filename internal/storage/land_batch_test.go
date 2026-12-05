@@ -406,7 +406,7 @@ func TestLandBatchTakesItsRuleRowsBeforeAnyHealthLock(t *testing.T) {
 		t.Fatalf("begin the edit: %v", err)
 	}
 	defer func() { _ = edit.Rollback(ctx) }()
-	if _, err := edit.Exec(ctx, `select id from event_rule where name = 'room-hot' for update`); err != nil {
+	if _, err := edit.Exec(ctx, `select id from component_event_rule where name = 'room-hot' for update`); err != nil {
 		t.Fatalf("lock the metric rule: %v", err)
 	}
 

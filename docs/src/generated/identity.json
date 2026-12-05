@@ -131,6 +131,36 @@
       "labelled": false
     },
     {
+      "table": "component_event_rule",
+      "shape": "key-bearing",
+      "reason": "reach-lost, a rule an alarm names as what raised it",
+      "labelled": true
+    },
+    {
+      "table": "component_event_rule_binding",
+      "shape": "id only",
+      "reason": "where a component event rule applies, a product or a component, with its overrides (#3224); keyed by rule and point",
+      "labelled": false
+    },
+    {
+      "table": "component_event_rule_firing",
+      "shape": "id only",
+      "reason": "one place a rule is firing, keyed by rule, component and instance; nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "component_event_rule_live",
+      "shape": "id only",
+      "reason": "when a rule last judged a sample, keyed by the rule's uuid; nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "component_event_rule_state",
+      "shape": "id only",
+      "reason": "a rule's pending streak, keyed by rule, component and instance; nothing addresses it by name",
+      "labelled": false
+    },
+    {
       "table": "component_type",
       "shape": "key-bearing",
       "labelled": true
@@ -172,30 +202,6 @@
     {
       "table": "event",
       "shape": "id only",
-      "labelled": false
-    },
-    {
-      "table": "event_rule",
-      "shape": "key-bearing",
-      "reason": "reach-lost, a rule an alarm names as what raised it",
-      "labelled": true
-    },
-    {
-      "table": "event_rule_firing",
-      "shape": "id only",
-      "reason": "one place a rule is firing, keyed by rule, component and instance; nothing addresses it by name",
-      "labelled": false
-    },
-    {
-      "table": "event_rule_live",
-      "shape": "id only",
-      "reason": "when a rule last judged a sample, keyed by the rule's uuid; nothing addresses it by name",
-      "labelled": false
-    },
-    {
-      "table": "event_rule_state",
-      "shape": "id only",
-      "reason": "a rule's pending streak, keyed by rule, component and instance; nothing addresses it by name",
       "labelled": false
     },
     {
@@ -515,32 +521,38 @@
       "labelled": false
     },
     {
-      "table": "standard_rule",
+      "table": "system",
       "shape": "key-bearing",
       "labelled": true
     },
     {
-      "table": "standard_rule_due",
+      "table": "system_event_rule",
+      "shape": "key-bearing",
+      "labelled": true
+    },
+    {
+      "table": "system_event_rule_binding",
+      "shape": "id only",
+      "reason": "where a system event rule applies, a standard or a system, with its overrides (#3224); keyed by rule and point",
+      "labelled": false
+    },
+    {
+      "table": "system_event_rule_due",
       "shape": "id only",
       "reason": "a system whose standard rules a write moved (#3207); the sweep's work list, never named",
       "labelled": false
     },
     {
-      "table": "standard_rule_read",
+      "table": "system_event_rule_read",
       "shape": "id only",
       "reason": "a key a standard rule reads on a slot (#3207), derived from its criteria at save; the dispatch index, never named",
       "labelled": false
     },
     {
-      "table": "standard_rule_state",
+      "table": "system_event_rule_state",
       "shape": "id only",
       "reason": "a standard rule's pending streak, keyed by rule, system and binding; nothing addresses it by name",
       "labelled": false
-    },
-    {
-      "table": "system",
-      "shape": "key-bearing",
-      "labelled": true
     },
     {
       "table": "system_member",

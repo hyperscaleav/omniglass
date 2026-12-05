@@ -17,7 +17,7 @@ import (
 
 // sampleTable is a sample table (metric and its declared tier, property) or
 // event, as SQL may name it: optionally schema-qualified, optionally quoted,
-// read whole so metric_type, metric_series, property_type and event_rule
+// read whole so metric_type, metric_series, property_type and component_event_rule
 // never match.
 const sampleTable = `(?:"?public"?\s*\.\s*)?"?(?:metric|metric_declared|property|event)"?`
 
@@ -294,7 +294,7 @@ func TestSampleWriteSQLReadsEveryForm(t *testing.T) {
 		`insert into property_type (name) values ($1)`,
 		`insert into metric_type (name) values ($1)`,
 		`insert into event_type (name) values ($1)`,
-		`insert into event_rule_firing (rule_id) values ($1)`,
+		`insert into component_event_rule_firing (rule_id) values ($1)`,
 		`update metric_type set unit = $1`,
 		`update property_type p set label = $1`,
 		`storage: update property %q: %w`,
