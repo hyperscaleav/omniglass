@@ -99,6 +99,12 @@ spec is a stub and cannot be attached. A spec declares:
 
 <SeededSet kind="drivers" />
 
+The shipped set is the generic driver an unclassified device reads through. A lab adds the drivers
+of its fictional brand universe as its own rows
+([ADR-3250](/developer/architecture/decisions/adr-3250/)), each a full spec on one of the transports:
+
+<SeededSet kind="lab_drivers" />
+
 An emit's transform is a fixed declared chain (`cast`, `scale`, enum `map`). A spec has no expression transform on an extract, no guard that skips a function, and no functions shared across drivers; the expression engine is not a dependency of the interpreter.
 
 ### Attach and re-derive

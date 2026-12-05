@@ -1,0 +1,41 @@
+---
+title: "The lab catalog ships only with the lab, as local rows"
+date: 2026-12-05
+status: Accepted
+summary: "The fictional omniglass-lab vendors, products and drivers leave the boot seed for internal/labcatalog, which a lab writes as local rows through the audited operator path (create when absent, update when it differs, nothing when it matches) before its fleet. The boot seed ships only what every install needs. A one-time backfill takes an upgraded install's builtin copies out: deleted when nothing of the operator's names them, moved to local in place when something does, repointed to an existing local row of the same name. A test refuses a lab brand in internal/seed."
+refs: [3250, 1431, 1432, 658]
+---
+
+- **Date:** 2026-12-05 | **Status:** Accepted | **Pages:** [products and vendors](/admin-guide/catalog/products/), [drivers](/admin-guide/catalog/drivers/), [simulation](/concepts/collection/simulation/), [collection](/concepts/collection/#drivers-the-declarative-menu)
+- **Decision:** (#3250) The lab is a user of the catalog, not its author.
+  1. **The boot seed ships what every install needs.** `internal/seed` keeps the Omniglass vendor,
+     its own products, the generic product floor and the generic SNMP driver, and the shared
+     vocabulary (metric, property, event and command types, component and system types, rules):
+     none of those is tied to a fictional product. The 11 vendors, 33 products and 35 drivers of the
+     omniglass-lab brand universe move to `internal/labcatalog`.
+  2. **A lab writes them as local rows, the way an operator would.** `labcatalog.Seed` runs first in
+     `devseed.SeedPlan` (both shipped scenarios, the dev fleet and `omniglass lab run`) and reads each
+     row through the Storage Gateway: absent is a `Create*`, differing is an `Update*`, matching is
+     nothing, every write audited. A kept lab is brought to this release's catalog on its next seed,
+     and a re-seed of an up-to-date lab writes and audits nothing. It refuses to run over a builtin
+     row of a lab name (a database the backfill has not migrated).
+  3. **An upgraded install keeps nothing builtin of the lab's, and nothing dangles.** A one-time
+     dbmate backfill, with the release's lab names frozen in it, takes each builtin lab row out: a
+     product a component is of, a standard's slot accepts, or an operator product is built on; a
+     driver an endpoint is attached through or a staying product names; a vendor a staying product
+     names, moves to `local` in place (`official` false), keeping its uuid. Everything else is
+     deleted. A kept row whose name a `local` row already holds (one created before the platform
+     shipped the name) is not moved: the operator's data is repointed at the local row, which the
+     name already resolved to along the search path, and the builtin row is deleted.
+  4. **The guard reads the lab catalog.** A test fails when any non-test file in `internal/seed`
+     names a lab vendor, its label's brand, a lab product or a lab driver, the names taken from
+     `internal/labcatalog` itself. The shipped command type that settles on a table read
+     (`set-outlet`'s reboot) is checked by a test against every driver the binary carries, the
+     shipped and the lab's, where the boot seed used to check it against its own drivers at boot.
+- **Context:** The demo fleet's brands are fictional so the platform implies no affiliation
+  (#658), but the boot seed upserted them into every production install as official rows: an
+  operator's catalog opened on 33 products from companies that do not exist, read-only and
+  undeletable. Namespace tiering (#1431, #1432) already gives an operator's own rows a home, so the
+  lab, which is an operator of its own fleet, takes it. The shipped template catalog still names
+  lab products in some component and standard templates; a template naming a product the install
+  lacks is refused when it is used, as any reference to a missing product is.

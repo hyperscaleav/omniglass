@@ -9,6 +9,7 @@ import CollectionMethods from '../../../../components/CollectionMethods.astro';
 import SimFamilies from '../../../../components/SimFamilies.astro';
 import SimFaults from '../../../../components/SimFaults.astro';
 import SimCoverage from '../../../../components/SimCoverage.astro';
+import SeededSet from '../../../../components/SeededSet.astro';
 
 Omniglass ships a component simulator in the same binary (the top-level `sim/` tree, see its README). It serves a fleet of
 fictional AV and IT components, each on its own loopback address, speaking the protocols real gear
@@ -109,7 +110,8 @@ one JSON route, one control, SNMP uptime and one tick.
    ```
 
 2. **The spec.** Identity, the rows as models, the face, the state and what answers on it. The product
-   must be one the boot seed ships: the alignment test fails a family naming one it does not.
+   must be one a lab seeds, the lab catalog's (`internal/labcatalog`) or the boot seed's: the
+   alignment test fails a family naming one it does not.
 
    ```go
    func Spec() spec.Spec {
@@ -165,7 +167,18 @@ and fan, and the driver reads them, while its HTTP API is its control face.
 The catalog holds components and nothing above them: no room archetype and no fleet layout, since a
 simulated system is built to the platform's own standards ([fleets](#fleets),
 [ADR-0914](/developer/architecture/decisions/adr-0914/)).
-It names only fictional vendors, as the boot seed does, and a test refuses a real company's name.
+It names only fictional vendors, as the lab catalog does, and a test refuses a real company's name.
+
+The products a family simulates, their vendors and the drivers that collect from them are the
+**lab catalog** (`internal/labcatalog`), never the boot seed: a production install ships the
+generic catalog only, and a lab writes its brand universe as **local** rows before its fleet,
+through the same audited create and update an operator's own vendor takes
+([ADR-3250](/developer/architecture/decisions/adr-3250/)). A row that already reads as the lab
+declares is left alone, so re-seeding a kept lab writes nothing, and a row an older release left
+behind is brought to this release's on the next seed. A test refuses a lab brand anywhere in the
+boot seed. What the lab catalog holds:
+
+<SeededSet kind="lab_products" />
 
 ### How the catalog came to be Go
 

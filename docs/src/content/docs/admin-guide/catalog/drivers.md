@@ -27,7 +27,7 @@ property and command type its spec names: see [Follow the catalog](/admin-guide/
 
 A driver is consumed by the [product](/admin-guide/catalog/products/) catalog: a product references its driver
 through an optional `driver_id`, chosen from the driver picker on the product's create and edit forms,
-and three of the shipped official products bind a driver this way. See
+and the shipped generic device product binds the generic SNMP driver this way. See
 [core entities](/concepts/fleet/core-entities/) for where it sits in the fleet model.
 
 - **New driver** (with `driver:create`, an admin permission) opens a create drawer: give it a
@@ -42,11 +42,13 @@ and three of the shipped official products bind a driver this way. See
   button, its hover reason naming the permission (`Requires driver:update`, `Requires driver:delete`);
   the pair never disappears.
 - An **official** row is always read-only: the blade footer shows one note, "Official, read-only", with the reason on hover: "Official: ships with Omniglass and updates with it."
-  Omniglass ships a starter set of official drivers, each with a real spec (the set the binary
-  seeds is rendered under [the declarative menu](/concepts/collection/#drivers-the-declarative-menu)),
-  upserted idempotently at boot so the
-  shared set cannot drift install to install; add a custom driver for anything else. Every shipped
-  driver **stars** the values worth seeing at a glance (a display's power and input, a codec's call
+  Omniglass ships one official driver, the generic SNMP driver every unclassified device reads
+  through (rendered under [the declarative menu](/concepts/collection/#drivers-the-declarative-menu)),
+  upserted idempotently at boot so it cannot drift install to install; add a custom driver for
+  anything else. A lab adds the drivers of its fictional brand universe as custom rows, each with
+  a real spec, the way you would add your own
+  ([ADR-3250](/developer/architecture/decisions/adr-3250/)); the examples below name them. Every
+  shipped and lab driver **stars** the values worth seeing at a glance (a display's power and input, a codec's call
   state), listed in that table's Stars column; a page opens on the values its drivers read and
   star, a meeting platform's on the rooms it reports for. A custom driver stars its own in its spec ([stars](/developer/integration/driver-spec/#stars)).
 - **Delete** refuses while an **endpoint is attached** through the driver (422): an attach
@@ -222,14 +224,14 @@ polls:
       - { name: link-state, extract: { oid: "1.3.6.1.2.1.2.2.1.8" }, transform: { map: { "1": up, "2": down } } }
 ```
 
-That lands `link-state` at `Gi1/0/1`, `Gi1/0/2` and so on, the endpoint in `source`. The shipped
+That lands `link-state` at `Gi1/0/1`, `Gi1/0/2` and so on, the endpoint in `source`. The lab's
 `gantry-poe-snmp` reads a PoE switch's ports this way (#2892): its `ports` poll walks ifName,
 ifOperStatus and ifHighSpeed beside the vendor's per-port PoE draw and error columns, joined by the
 port's index, so every port lands as `link-state`, `link-speed`, `port-poe-power` and
 `port-error-count` at its ifName (`ge1` to `ge48`), and the 8-, 24- and 48-port models share the one
 driver. ifName is the name column because it is the one an agent keeps unique: ifDescr repeats across
 vendors' ports and ifAlias is operator text. With no
-`instance`, a row is named by its OID index (`10101`). The shipped `ferrite-pdu-snmp` reads a PDU's
+`instance`, a row is named by its OID index (`10101`). The lab's `ferrite-pdu-snmp` reads a PDU's
 outlets this way with no `instance`: its `outlets` poll walks the state column
 (`1.3.6.1.4.1.55560.2.1.2`), so each outlet lands as `outlet-state` at its outlet number, which is
 physical, where the outlet's name is operator text and would rename the row. A walk stops at the end of each column, at its
@@ -243,10 +245,10 @@ scalars as a second read in the same poll. The full field list is in
 first column by it, counts its rows in it (*24 ports live, 2 missing*) and uses it in the remove
 confirm and the alarm rule's field. A poll that reads a table (a walk, or records with no identity)
 must declare it, or the save is refused naming the poll; other polls may omit it, and then read as
-**Instance**. It is one lowercase word of at most 20 letters (`port`, `outlet`, `channel`). For example, the shipped
+**Instance**. It is one lowercase word of at most 20 letters (`port`, `outlet`, `channel`). For example, the lab's
 `gantry-poe-snmp` declares `row: port` on its `ports` poll.
 
-A table with no name column is named by its index, and that index can carry meaning. The shipped
+A table with no name column is named by its index, and that index can carry meaning. The lab's
 `gantry-poe-snmp` also reads what is plugged into the switch (#2875): its `neighbors` poll walks
 LLDP-MIB's `lldpRemTable` (`row: neighbor`; `lldp-neighbor-name`, `lldp-neighbor-chassis-id` and
 `lldp-neighbor-port-id` at rows like `0.3.1`, the neighbor on local port 3), and its `forwarding` poll
