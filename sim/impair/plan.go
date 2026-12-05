@@ -11,6 +11,7 @@ import (
 	"math"
 	"net/netip"
 	"slices"
+	"strings"
 )
 
 // Impairment is what is wrong with one simulated component. The zero value is a
@@ -21,6 +22,48 @@ type Impairment struct {
 	JitterMs  int     `json:"jitter_ms"`
 	LossPct   float64 `json:"loss_pct"`
 	RateKbit  int     `json:"rate_kbit"`
+	// Faults are what is wrong inside the component, not on its link (#3175):
+	// named faults its family declares, which the simulator holds as pins.
+	// The network's plan never reads them.
+	Faults []ComponentFault `json:"faults,omitempty"`
+}
+
+// ComponentFault is one named fault planted inside a component (#3175): its name
+// as the component's family declares it (lamp-near-end, no-sync), and for a
+// fault that takes one, the input it is on (empty: the selected one).
+type ComponentFault struct {
+	Name  string `json:"name"`
+	Input string `json:"input,omitempty"`
+}
+
+// MaxComponentFaults bounds the faults planted on one component, past any a
+// family declares.
+const MaxComponentFaults = 8
+
+// maxFaultText bounds a fault's name and its input.
+const maxFaultText = 64
+
+// IsZero reports a healthy component: nothing on its link, nothing inside it.
+func (i Impairment) IsZero() bool { return i.Link() == (Link{}) && len(i.Faults) == 0 }
+
+// Link is the network's part of an impairment, comparable, which is all the
+// network's plan reads.
+type Link struct {
+	Unplugged bool
+	LatencyMs int
+	JitterMs  int
+	LossPct   float64
+	RateKbit  int
+}
+
+// Link is the impairment's network part.
+func (i Impairment) Link() Link {
+	return Link{Unplugged: i.Unplugged, LatencyMs: i.LatencyMs, JitterMs: i.JitterMs, LossPct: i.LossPct, RateKbit: i.RateKbit}
+}
+
+// Equal reports whether two impairments are the same, faults in order.
+func (i Impairment) Equal(o Impairment) bool {
+	return i.Link() == o.Link() && slices.Equal(i.Faults, o.Faults)
 }
 
 // maxLatencyMs bounds a requested delay: ten seconds is already far past
@@ -42,6 +85,20 @@ func (i Impairment) Validate() error {
 		return fmt.Errorf("loss_pct %g is outside 0 to 100", i.LossPct)
 	case i.RateKbit < 0 || i.RateKbit > maxRateKbit:
 		return fmt.Errorf("rate_kbit %d is outside 0 to %d", i.RateKbit, maxRateKbit)
+	case len(i.Faults) > MaxComponentFaults:
+		return fmt.Errorf("%d faults is more than %d", len(i.Faults), MaxComponentFaults)
+	}
+	seen := map[string]bool{}
+	for _, f := range i.Faults {
+		switch {
+		case f.Name == "" || len(f.Name) > maxFaultText:
+			return fmt.Errorf("a fault's name must be 1 to %d characters", maxFaultText)
+		case len(f.Input) > maxFaultText:
+			return fmt.Errorf("fault %s: an input is at most %d characters", f.Name, maxFaultText)
+		case seen[f.Name]:
+			return fmt.Errorf("fault %s is planted twice", f.Name)
+		}
+		seen[f.Name] = true
 	}
 	return nil
 }
@@ -50,6 +107,12 @@ func (i Impairment) Validate() error {
 // stored at, so what is set is what reads back.
 func (i Impairment) Normalized() Impairment {
 	i.LossPct = math.Round(i.LossPct*100) / 100
+	if len(i.Faults) == 0 {
+		i.Faults = nil
+	} else {
+		i.Faults = slices.Clone(i.Faults)
+		slices.SortFunc(i.Faults, func(a, b ComponentFault) int { return strings.Compare(a.Name, b.Name) })
+	}
 	return i
 }
 
@@ -68,7 +131,7 @@ type Component struct {
 // Shape is one component whose link is degraded.
 type Shape struct {
 	Addr netip.Addr
-	Impairment
+	Link
 }
 
 // Plan is the network state that realizes a fleet's impairments: the
@@ -90,7 +153,7 @@ func PlanFor(devs []Component) Plan {
 		case d.Impairment.Unplugged:
 			p.Unplugged = append(p.Unplugged, d.Addr)
 		case d.Impairment.Shaped():
-			p.Shaped = append(p.Shaped, Shape{Addr: d.Addr, Impairment: d.Impairment})
+			p.Shaped = append(p.Shaped, Shape{Addr: d.Addr, Link: d.Impairment.Link()})
 		}
 	}
 	slices.SortFunc(p.Components, func(a, b netip.Addr) int { return a.Compare(b) })

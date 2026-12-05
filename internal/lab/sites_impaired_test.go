@@ -81,3 +81,29 @@ func TestReadSitesStillHoldsOnAComponentDownForAnotherReason(t *testing.T) {
 		t.Fatalf("timeout names %q, want dsp-1 as not up and the two impaired counted apart", out)
 	}
 }
+
+// A component with only faults inside it (#3175) answers on every protocol,
+// so readiness reads its reachability like any other's and never counts it
+// down by an injected fault.
+func TestReadSitesReadsAComponentWithFaultsInsideAsAnyOther(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/v1/outposts/edge-hq/simulation":
+			_, _ = w.Write([]byte(`{"connected":true,"devices":[
+{"component_id":"p1","component":"projector-1","address":"127.60.0.1","status":"running","impairment":{"unplugged":false,"latency_ms":0,"faults":[{"name":"lamp-near-end"}]}}]}`))
+		case r.URL.Path == "/api/v1/components/p1/reachability":
+			_, _ = w.Write([]byte(`{"endpoints":[{"label":"snmp","reachability":{"value":"up"}}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	states, err := readSites(context.Background(), srv.Client(), srv.URL, []SiteOutpost{{Name: "edge-hq", Components: 1}},
+		map[string]bool{}, map[string]bool{}, map[string]bool{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := states[0]; s.Impaired != 0 || s.Up != 1 || !s.Ready() {
+		t.Fatalf("site %+v, want the projector up and nothing down by an injected fault", s)
+	}
+}

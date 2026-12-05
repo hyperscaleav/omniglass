@@ -592,7 +592,11 @@ func (s *Server) subscribeSim() error {
 		for _, d := range devices {
 			sd := collection.SimComponent{ComponentID: d.ComponentID, Name: d.Name, Product: d.Product, Address: d.Address}
 			if d.Impairment != nil {
-				imp := collection.SimImpairment(*d.Impairment)
+				i := *d.Impairment
+				imp := collection.SimImpairment{Unplugged: i.Unplugged, LatencyMs: i.LatencyMs, JitterMs: i.JitterMs, LossPct: i.LossPct, RateKbit: i.RateKbit}
+				for _, f := range i.Faults {
+					imp.Faults = append(imp.Faults, collection.SimComponentFault{Name: f.Name, Input: f.Input})
+				}
 				sd.Impairment = &imp
 			}
 			if h, ok := hooks[d.ComponentID]; ok {

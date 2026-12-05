@@ -89,3 +89,37 @@ func TestNormalizedRoundsLossToHundredths(t *testing.T) {
 		t.Fatalf("0.004%% loss normalized to %+v, want healthy", got)
 	}
 }
+
+// A component fault (#3175) rides the impairment as a named intent: validated for
+// shape (a name, at most MaxComponentFaults, each once), normalized sorted, and
+// left out of the network's plan, which only the link's impairment moves.
+func TestComponentFaultsRideTheImpairment(t *testing.T) {
+	ok := Impairment{Faults: []ComponentFault{{Name: "no-sync", Input: "hdmi1"}, {Name: "lamp-near-end"}}}
+	if err := ok.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if got := ok.Normalized().Faults; got[0].Name != "lamp-near-end" || got[1].Name != "no-sync" {
+		t.Errorf("normalized faults = %+v, want sorted by name", got)
+	}
+	for name, imp := range map[string]Impairment{
+		"no name":    {Faults: []ComponentFault{{Input: "hdmi1"}}},
+		"twice":      {Faults: []ComponentFault{{Name: "filter-due"}, {Name: "filter-due"}}},
+		"too many":   {Faults: make([]ComponentFault, MaxComponentFaults+1)},
+		"long input": {Faults: []ComponentFault{{Name: "no-sync", Input: strings.Repeat("x", 65)}}},
+	} {
+		if err := imp.Validate(); err == nil {
+			t.Errorf("%s: validated", name)
+		}
+	}
+	if !(Impairment{}).IsZero() || ok.IsZero() || (Impairment{LatencyMs: 5}).IsZero() {
+		t.Error("IsZero reads a fault or a link wrong")
+	}
+	a := netip.MustParseAddr("127.60.0.3")
+	p := PlanFor([]Component{{Addr: a, Impairment: ok}})
+	if len(p.Shaped) != 0 || len(p.Unplugged) != 0 {
+		t.Errorf("a component fault planned network state: %+v", p)
+	}
+	if !p.Equal(PlanFor([]Component{{Addr: a}})) {
+		t.Error("a component fault changed the network's plan")
+	}
+}

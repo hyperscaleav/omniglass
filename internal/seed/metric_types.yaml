@@ -570,6 +570,26 @@ metric_types:
     unit: h
     label: Light Source Hours
     description: The hours a component reports its light source (a projector's lamp or laser) has been lit.
+  # What a light source is rated for and how much of it is left (#3175): the
+  # life a lamp's replacement is planned against, as the device reports it.
+  - name: light-source-rated-hours
+    data_type: float
+    unit: h
+    label: Light Source Rated Hours
+    description: The hours a component reports its light source is rated to run before it is due a replacement.
+  - name: light-source-life
+    data_type: float
+    unit: ratio
+    precision: 2
+    label: Light Source Life
+    description: The share of its rated life a component reports its light source has left, as a fraction (0 to 1).
+  # A projector's air filter clogs by the hour it runs (#3175): the hours since
+  # its last clean, which its clean interval is counted against.
+  - name: filter-hours
+    data_type: float
+    unit: h
+    label: Filter Hours
+    description: The hours a component reports its air filter has run since it was last cleaned.
   # A component's own thermal state, read off its API (#898): one name per
   # measurement whatever the component, the heatsink of an amplifier or the
   # chassis of a DSP alike.
@@ -722,6 +742,16 @@ metric_types:
     data_type: int
     label: Queue Depth
     description: The items a component reports waiting in its work queue, not yet picked up.
+  # A capture appliance's schedule and a management agent's heartbeat (#3176).
+  - name: scheduled-recording-count
+    data_type: int
+    label: Scheduled Recording Count
+    description: The recordings a component reports on its schedule, the one in progress included (a capture appliance's week ahead).
+  - name: heartbeat-age
+    data_type: float
+    unit: s
+    label: Heartbeat Age
+    description: Seconds since a component's management agent last completed its heartbeat, as the agent reports it.
   - name: http-response-time
     data_type: float
     unit: ms

@@ -7,6 +7,7 @@ sidebar:
 
 import CollectionMethods from '../../../../components/CollectionMethods.astro';
 import SimFamilies from '../../../../components/SimFamilies.astro';
+import SimFaults from '../../../../components/SimFaults.astro';
 import SimCoverage from '../../../../components/SimCoverage.astro';
 
 Omniglass ships a component simulator in the same binary (the top-level `sim/` tree, see its README). It serves a fleet of
@@ -438,13 +439,15 @@ issued to a panel changes the simulated panel.
 ## Breaking a component on purpose
 
 An **impairment** is what an operator has broken on a simulated component, recorded on the component and
-applied by the simulator beside its outpost:
+applied by the simulator beside its outpost. On its link it is
 
 - **unplugged**: dark on every protocol; a connect times out rather than being refused, and ping goes
   unanswered;
 - **latency** and **jitter**: a delay, with variation, on traffic toward the component;
 - **loss**: a share of packets toward the component dropped;
-- **rate**: a bandwidth limit on the component's link, both ways.
+- **rate**: a bandwidth limit on the component's link, both ways;
+
+and inside it, the named [device faults](#faults-inside-a-component) its family declares.
 
 `PUT /components/{name}/impairment` sets the whole impairment (a field left out reads as zero, so an
 empty set repairs the component) and `GET` reads it, gated by `simulation:update` and `simulation:read`
@@ -460,8 +463,38 @@ defaults, which the component's row in the fleet read carries. An unplugged comp
 `down`, and the official `reachability-lost` [event rule](/concepts/health-and-alarms/alarms-actions/#the-event_rule)
 opens an alarm on it after its sustain.
 
-A simulated component cannot refuse one protocol while the others answer, or hold a value so a
-collector reads plausible but wrong data.
+### Faults inside a component
+
+An impairment also carries **device faults** (#3175, [ADR-3175](/developer/architecture/decisions/adr-3175/)):
+what goes wrong inside a component that still answers on every protocol, the problems an AV team
+chases that no reachability check sees. A component's family declares its faults as data, each a name,
+a one-line summary and the state paths it holds at the values that produce it; an operator (the
+drawer, or `component impairment set --faults`) and a scene plant one by its name, and clearing the
+impairment puts the paths back. The simulator turns each planted fault into pins on the component's
+state through the impairment arbiter, under the operator's source, so a family's behaviors skip a
+held path and the component's own faces report the fault the way a real one would: the shipped driver
+reads it and a shipped rule raises it. The route checks each name against the component's family, and
+the component's simulation read offers its family's faults (`fault_choices`).
+
+<SimFaults />
+
+The driver reads each the way it reads the real one: `lamp-near-end` as `light-source-life` under a
+tenth, which the official `light-source-worn` rule raises; `filter-due` as `filter-state` `due`, which
+`filter-due` raises; and `no-sync` as `signal-state` `absent`, a reading and no alarm. A component's
+alarm states a truth of that one box, and no picture on the input a room expects is a condition across
+the room's components (the source, the switcher, the display), which is a system-level standard
+rule's, a separate epic ([ADR-3175](/developer/architecture/decisions/adr-3175/)).
+
+A fault that takes an input (`no-sync`) is planted on the input named, or with none on the input the
+component has selected, followed as it changes: the cable came out of whatever the room is showing.
+The projector's `hdmi1` carries the room's own source and `hdmi2` is the lectern's laptop input,
+empty until one is plugged in, so a projector switched to `hdmi2` with nothing there reads no signal
+too, its `signal-state` `absent`, and raises nothing: whether no signal is a fault depends on the
+room, which is the standard's judgement over its slots (#3200), not one box's. Device faults need no `NET_ADMIN`:
+they are state, not network.
+
+A simulated component cannot refuse one protocol while the others answer, and an operator cannot pin
+an arbitrary state path outside the faults its family declares.
 
 ### An outlet powers what it feeds
 
@@ -774,12 +807,24 @@ Components that read the calendar:
   room (nobody in a no-show), frames the group when a meeting starts (tracking on, a tighter shot for
   fewer people) and returns to its home preset when it ends, holding still while the room is empty. The
   recording service (#2757) is one account-wide cloud component, placed once through the manifest's
-  `services:` block and covering every room, with no recorder slot in any standard. It carries a
+  `services:` block and covering every room, filling no standard's slot. It carries a
   recording in progress for each recorded meeting in the rooms it covers (else its own room) and queues
   it for ten minutes after it ends, and lists the rooms as a token-paged recordings list, one record
   per room, which its driver walks and fans out to each room's system by the room id the lab's
   installer bound, as the scheduling platform's rooms do. A service with no calendar keeps the old drift and lists
   no room. The recording failure feed stays route-driven.
+- **Teaching-space gear** (#3176): the university's lecture halls also hold a lecture-capture
+  appliance in the room, beside the recording service, which ingests what it records. The appliance
+  records while its room's recorded meeting runs, processes the recording for the same ten-minute tail
+  after it, and lists the room's recorded meetings in the week ahead as its schedule, the one
+  recording included; both read the calendar's one recorded flag, so the appliance and the service's
+  record for its room agree. The lectern PC's management agent has the instructor signed in while a
+  meeting someone attends runs and nobody between, and beats every minute since the PC booted (its
+  heartbeat age is read off the clock). The document camera wakes for the room's meetings as a display
+  does, its lamp lit and its own lens selected on the wake, and goes to standby with its lamp out once
+  the cooldown has run. The assistive listening transmitter's input level rides the program audio while
+  someone attends and rests at its noise floor otherwise, and in standby whatever the room does. With no
+  calendar the transmitter's level walks on its own and the others keep their state.
 - **Room control and switching** (#2776): the room is started and ended for its meetings. The Newtron
   control processor holds the room's system power (`status.control.room_power`, read as `GET ROOMPOWER`) on
   from (by default) two minutes before a booked meeting someone attends (at the start of a walk-in) to five minutes after
@@ -835,6 +880,8 @@ calendar is read only by the few readers that say so.
 | `Climate` | the room's temperature moves toward the setpoint plus a load per attendee while in use | the control processor's `room_climate` |
 | `Battery`, `SpansBetween` | a pack's charge over the 48 hours before now, from the room's meetings alone | the transmitter's `battery_drain` |
 | `Recordings`, `PerRoom` | recordings in progress and the queue, over the rooms a service covers or its own | the recording service's `room_recordings` |
+| `CaptureState`, `CaptureSchedule` | a capture appliance records while its room's recorded meeting runs and processes it for the recording tail after; its schedule is the room's recorded meetings in the week ahead, the one recording included | none: new with the capture appliance's `room_capture` (#3176) |
+| `LoginFollowsRoom` | a lectern computer has its instructor signed in while a meeting someone attends runs and nobody between | none: new with the lectern PC's `room_session` (#3176) |
 | `BuildingDay`, `BuildingSpan`, `PlaylistAdvance` | a signage player plays inside the building's hours and stops outside, and steps its playlist while it plays | the signage player's `building_day` and `playlist_advance` |
 | `Drift`, `Wear` | a reading wanders inside a band from the component's own source; a worn part ages only while the component is lit | the displays', the projector's and the player's drifts and the lamp's `light_source_aging` |
 | `PanelFollowsRoom` | a touch panel wakes with the room's use and shows the call, sharing or idle page; a room with no calendar leaves it as it was | the touch panel's `room_meeting` |
@@ -980,4 +1027,4 @@ status, its impairment and its API surface ([simulation guide](/user-guide/platf
 
 - **Session and stream tally.** The outpost's tally covers http, snmp and tcp reachability requests only, so the outpost side of a held session or stream is not reconciled against the simulator. Tracked in [#1661](https://github.com/hyperscaleav/omniglass/issues/1661).
 - **No Helm sidecar.** The simulator does not run as a sidecar in a Kubernetes outpost pod, so a cluster deployment cannot give it the privilege and the real ports that ping needs. Tracked in [#892](https://github.com/hyperscaleav/omniglass/issues/892).
-- **Faults are whole-component.** A simulated component cannot refuse one protocol while the others answer, or hold a value so a collector reads plausible but wrong data. Tracked in [#909](https://github.com/hyperscaleav/omniglass/issues/909).
+- **No per-protocol refusal or free pin.** A simulated component cannot refuse one protocol while the others answer, and an operator can hold only the state its family's named faults declare, not any path. Tracked in [#909](https://github.com/hyperscaleav/omniglass/issues/909) and [#2528](https://github.com/hyperscaleav/omniglass/issues/2528).

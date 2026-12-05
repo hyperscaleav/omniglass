@@ -1,0 +1,81 @@
+package spec_test
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/hyperscaleav/omniglass/sim/spec"
+	"github.com/hyperscaleav/omniglass/sim/spec/spectest"
+)
+
+// noSync is a fault that takes an input: the selected one unless named.
+var noSync = spec.Fault{Name: "no-sync", Summary: "The input has no signal", Input: "status.video.input", Inputs: []string{"hdmi1", "hdmi2"},
+	Pins: []spec.FaultPin{{Path: "status.video.sync.{input}", Value: "absent"}}}
+
+func withFaults(faults ...spec.Fault) spec.Spec {
+	s := spectest.Spec()
+	s.State["status"].(map[string]any)["video"].(map[string]any)["sync"] = map[string]any{"hdmi1": "present", "hdmi2": "present"}
+	s.Faults = faults
+	return s
+}
+
+// A family declares its faults as data (#3175): a fault resolves to the state
+// paths it holds, its input the one named or else the one the component has
+// selected, and refuses an input it does not offer.
+func TestAFaultResolvesToItsPins(t *testing.T) {
+	read := func(path string) any {
+		if path == "status.video.input" {
+			return "hdmi2"
+		}
+		return nil
+	}
+	for _, tc := range []struct {
+		input string
+		want  []spec.FaultPin
+	}{
+		{"", []spec.FaultPin{{Path: "status.video.sync.hdmi2", Value: "absent"}}},
+		{"hdmi1", []spec.FaultPin{{Path: "status.video.sync.hdmi1", Value: "absent"}}},
+	} {
+		got, err := noSync.Resolve(tc.input, read)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("no-sync on %q = %+v, want %+v", tc.input, got, tc.want)
+		}
+	}
+	if _, err := noSync.Resolve("dp1", read); err == nil || !strings.Contains(err.Error(), "dp1") {
+		t.Errorf("an input the fault does not offer resolved: %v", err)
+	}
+	lamp := spec.Fault{Name: "lamp-near-end", Pins: []spec.FaultPin{{Path: "status.device.power", Value: "on"}}}
+	if _, err := lamp.Resolve("hdmi1", read); err == nil {
+		t.Error("a fault that takes no input resolved one")
+	}
+}
+
+// A family whose faults name a path its state does not hold, repeat a name, or
+// hold nothing is refused when the catalog is built.
+func TestACatalogRefusesAFaultItCannotHold(t *testing.T) {
+	if _, err := spec.NewCatalog(withFaults(noSync)); err != nil {
+		t.Fatalf("a faithful fault refused: %v", err)
+	}
+	for name, f := range map[string][]spec.Fault{
+		"an unknown path": {{Name: "x", Pins: []spec.FaultPin{{Path: "status.nothing", Value: "1"}}}},
+		"an unknown input path": {{Name: "x", Input: "status.video.inputs", Inputs: []string{"hdmi1"},
+			Pins: []spec.FaultPin{{Path: "status.video.sync.{input}", Value: "absent"}}}},
+		"no pins":                {{Name: "x"}},
+		"no name":                {{Pins: []spec.FaultPin{{Path: "status.device.power", Value: "off"}}}},
+		"a name twice":           {noSync, noSync},
+		"an input path no input": {{Name: "x", Pins: []spec.FaultPin{{Path: "status.video.sync.{input}", Value: "absent"}}}},
+	} {
+		if _, err := spec.NewCatalog(withFaults(f...)); err == nil {
+			t.Errorf("%s: the catalog built", name)
+		}
+	}
+	cat, _ := spec.NewCatalog(withFaults(noSync))
+	r, _ := cat.ForProduct(spectest.Rows[0].Product)
+	if got := spec.FaultsOf(r.Definition); len(got) != 1 || got[0].Name != "no-sync" {
+		t.Errorf("the family's faults = %+v, want no-sync", got)
+	}
+}

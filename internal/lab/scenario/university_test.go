@@ -3,6 +3,7 @@ package scenario
 import (
 	"bytes"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -34,7 +35,7 @@ func resolveUniversity(t *testing.T, size int) *Plan {
 // teaching is the standards a university teaches in (#3052): the small and
 // medium classrooms,
 // the lecture hall, the active-learning room and the hybrid seminar room.
-var teaching = map[string]bool{"small-classroom": true, "medium-classroom": true, "auditorium": true, "training-room": true, "mr75": true}
+var teaching = map[string]bool{"small-classroom": true, "medium-classroom": true, "lecture-hall": true, "training-room": true, "mr75": true}
 
 func TestUniversityValidates(t *testing.T) {
 	m, cat := university(t)
@@ -173,9 +174,9 @@ func TestUniversityMainCampusIsItsCollegesAndSharedFacilities(t *testing.T) {
 		if !reflect.DeepEqual(labels, want) {
 			t.Errorf("at %d the main campus's buildings are %v, want %v", size, labels, want)
 		}
-		hall, ok := p.Pick(Role{Archetype: "main", Standard: "auditorium", System: 1})
-		if !ok || hall.System != "main-auditorium-1" || !strings.HasPrefix(hall.Room, "main-engineering-1-") {
-			t.Errorf("at %d the first lecture hall is %+v, want main-auditorium-1 on the engineering building's first floor", size, hall)
+		hall, ok := p.Pick(Role{Archetype: "main", Standard: "lecture-hall", System: 1})
+		if !ok || hall.System != "main-lecture-hall-1" || !strings.HasPrefix(hall.Room, "main-engineering-1-") {
+			t.Errorf("at %d the first lecture hall is %+v, want main-lecture-hall-1 on the engineering building's first floor", size, hall)
 		}
 	}
 }
@@ -201,7 +202,7 @@ func TestUniversityCalendarBooksTeachingSpacesByTheTimetable(t *testing.T) {
 			t.Errorf("%s's periods run %v minutes, want 50 and 75", std, lengths)
 		}
 	}
-	if k, _ := m.MeetingKnobs("auditorium"); k.RecordingRate < 0.8 {
+	if k, _ := m.MeetingKnobs("lecture-hall"); k.RecordingRate < 0.8 {
 		t.Errorf("a lecture hall records %v of its sessions, want most", k.RecordingRate)
 	}
 	study, _ := m.MeetingKnobs("huddle-room")
@@ -313,7 +314,7 @@ func TestUniversityDeclaresEveryPlacedProductsLifecycle(t *testing.T) {
 			t.Errorf("product %s carries no manufacturer warranty term: %+v", c.Name, pl)
 		}
 	}
-	hall, placed := p.Pick(Role{Archetype: "main", Standard: "auditorium", System: 1, Slot: "projection", N: 1})
+	hall, placed := p.Pick(Role{Archetype: "main", Standard: "lecture-hall", System: 1, Slot: "projection", N: 1})
 	if !placed {
 		t.Fatal("the plan places no projector in the first lecture hall")
 	}
@@ -363,7 +364,7 @@ func TestValidateChecksTheLifecycleBlock(t *testing.T) {
 		return mm
 	}
 	// A room's warranty is no longer a standard's: the product's term is.
-	src := strings.Replace(shippedText(t, "university"), "auditorium: { refresh_years: 10 }", "auditorium: { refresh_years: 10, warranty_years: 5 }", 1)
+	src := strings.Replace(shippedText(t, "university"), "lecture-hall: { refresh_years: 10 }", "lecture-hall: { refresh_years: 10, warranty_years: 5 }", 1)
 	if _, err := Parse("university.yaml", []byte(src)); err == nil || !strings.Contains(err.Error(), "warranty_years") {
 		t.Errorf("a standard's warranty_years: %v, want it refused", err)
 	}
@@ -440,11 +441,11 @@ func TestUniversityClassroomsComeInSmallAndMediumTiers(t *testing.T) {
 		return nil
 	}
 	p := resolveUniversity(t, 20)
-	if got, want := staffs(p, "small-classroom"), map[string]int{"class-display": 1, "touch-control": 1}; !reflect.DeepEqual(got, want) {
+	if got, want := staffs(p, "small-classroom"), map[string]int{"class-display": 1, "touch-control": 1, "lectern-pc": 1, "document-camera": 1}; !reflect.DeepEqual(got, want) {
 		t.Errorf("a small classroom staffs %v, want %v", got, want)
 	}
 	want := map[string]int{"projection": 1, "podium-mic": 1, "instructor-mic": 1, "speakers": 2, "amplifier": 1,
-		"video-switcher": 1, "control-system": 1, "touch-control": 1}
+		"video-switcher": 1, "control-system": 1, "touch-control": 1, "lectern-pc": 1, "document-camera": 1}
 	if got := staffs(p, "medium-classroom"); !reflect.DeepEqual(got, want) {
 		t.Errorf("a medium classroom staffs %v, want %v", got, want)
 	}
@@ -462,5 +463,48 @@ func TestUniversityClassroomsComeInSmallAndMediumTiers(t *testing.T) {
 				t.Errorf("at %d systems %s (%d) is no rarer than the medium classroom (%d)", size, std, countOf(q.Totals.Standards, std), medium)
 			}
 		}
+	}
+}
+
+// The teaching gear goes where the tiers put it (#3176, the architect's
+// ruling): a lectern PC and a document camera in every classroom and lecture
+// hall, and the lecture-capture appliance and the assistive listening
+// transmitter in the lecture halls alone, one of each, every room of a slot
+// staffed with the one product the manifest names for it.
+func TestUniversityTeachingGearFollowsTheTiers(t *testing.T) {
+	p := resolveUniversity(t, 300)
+	want := map[string][]string{
+		"small-classroom":  {"document-camera", "lectern-pc"},
+		"medium-classroom": {"document-camera", "lectern-pc"},
+		"lecture-hall":     {"assistive-listening", "capture-appliance", "document-camera", "lectern-pc"},
+	}
+	gear := map[string]bool{"lectern-pc": true, "document-camera": true, "capture-appliance": true, "assistive-listening": true}
+	product := map[string]string{}
+	seen := map[string]bool{}
+	for _, sys := range p.allSystems() {
+		var got []string
+		for _, f := range sys.Slots {
+			if !gear[f.Slot] {
+				continue
+			}
+			got = append(got, f.Slot)
+			if was, ok := product[f.Slot]; (ok && was != f.Product) || f.Product == "" || f.Count != 1 {
+				t.Errorf("%s staffs %s with %d of %q, want one of %q", sys.Name, f.Slot, f.Count, f.Product, was)
+			}
+			product[f.Slot] = f.Product
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want[sys.Standard]) {
+			t.Errorf("%s (%s) carries %v of the teaching gear, want %v", sys.Name, sys.Standard, got, want[sys.Standard])
+		}
+		seen[sys.Standard] = true
+	}
+	for std := range want {
+		if !seen[std] {
+			t.Errorf("no %s at 300 systems", std)
+		}
+	}
+	if len(product) != len(gear) {
+		t.Errorf("the gear staffed is %v, want all four slots", product)
 	}
 }

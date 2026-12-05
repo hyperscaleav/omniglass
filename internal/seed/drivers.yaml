@@ -162,7 +162,11 @@ drivers:
       # The Boreal projector's state over v2c (#899), from the projector's
       # branch of the Boreal enterprise arc (1.3.6.1.4.1.55520.6): the
       # light-source hours a projector is serviced by, the shutter and the
-      # input, beside the device power every Boreal agent keeps at .1.1.1.0.
+      # input, beside the device power every Boreal agent keeps at .1.1.1.0;
+      # and what an AV team services it for (#3175): the light source's rated
+      # life and the share of it left (a whole percent, stored as the ratio),
+      # the filter's hours since its clean and whether a clean is due, and the
+      # signal on the selected input.
       # Its identity sits at .5, sysDescr and sysUpTime are MIB-II's. Power,
       # the shutter and the input are set over the projector's web admin, a
       # control face this driver does not speak.
@@ -182,13 +186,19 @@ drivers:
         - name: status
           schedule: { every: 30s }
           request:
-            get: ["1.3.6.1.2.1.1.3.0", "1.3.6.1.4.1.55520.1.1.1.0", "1.3.6.1.4.1.55520.6.1.0", "1.3.6.1.4.1.55520.6.2.0", "1.3.6.1.4.1.55520.6.3.0"]
+            get: ["1.3.6.1.2.1.1.3.0", "1.3.6.1.4.1.55520.1.1.1.0", "1.3.6.1.4.1.55520.6.1.0", "1.3.6.1.4.1.55520.6.2.0", "1.3.6.1.4.1.55520.6.3.0",
+              "1.3.6.1.4.1.55520.6.5.0", "1.3.6.1.4.1.55520.6.6.0", "1.3.6.1.4.1.55520.6.7.0", "1.3.6.1.4.1.55520.6.8.0", "1.3.6.1.4.1.55520.6.9.0"]
           emits:
             - { name: uptime, extract: { oid: "1.3.6.1.2.1.1.3.0" }, transform: { scale: 0.01 } }
             - { name: power-state, extract: { oid: "1.3.6.1.4.1.55520.1.1.1.0" } }
             - { name: light-source-hours, extract: { oid: "1.3.6.1.4.1.55520.6.1.0" } }
             - { name: shutter-state, extract: { oid: "1.3.6.1.4.1.55520.6.2.0" } }
             - { name: video-input, extract: { oid: "1.3.6.1.4.1.55520.6.3.0" } }
+            - { name: light-source-rated-hours, extract: { oid: "1.3.6.1.4.1.55520.6.5.0" } }
+            - { name: light-source-life, extract: { oid: "1.3.6.1.4.1.55520.6.6.0" }, transform: { scale: 0.01 } }
+            - { name: filter-hours, extract: { oid: "1.3.6.1.4.1.55520.6.7.0" } }
+            - { name: filter-state, extract: { oid: "1.3.6.1.4.1.55520.6.8.0" } }
+            - { name: signal-state, extract: { oid: "1.3.6.1.4.1.55520.6.9.0" } }
   - id: boreal-edge-snmp
     label: Boreal Edge SNMP
     version: "1.0.0"
@@ -216,11 +226,13 @@ drivers:
         - name: status
           schedule: { every: 30s }
           request:
-            get: ["1.3.6.1.2.1.1.3.0", "1.3.6.1.4.1.55520.1.1.1.0", "1.3.6.1.4.1.55520.2.2.0"]
+            get: ["1.3.6.1.2.1.1.3.0", "1.3.6.1.4.1.55520.1.1.1.0", "1.3.6.1.4.1.55520.2.2.0", "1.3.6.1.4.1.55520.2.5.0"]
           emits:
             - { name: uptime, extract: { oid: "1.3.6.1.2.1.1.3.0" }, transform: { scale: 0.01 } }
             - { name: power-state, extract: { oid: "1.3.6.1.4.1.55520.1.1.1.0" } }
             - { name: video-input, extract: { oid: "1.3.6.1.4.1.55520.2.2.0" } }
+            # The signal on the selected input (#3175), at .2.5.0.
+            - { name: signal-state, extract: { oid: "1.3.6.1.4.1.55520.2.5.0" } }
   - id: polaris-amp-snmp
     label: Polaris Amp SNMP
     version: "1.0.0"
@@ -749,6 +761,44 @@ drivers:
             - { name: zoom-level, extract: { jsonpath: magnification } }
             - { name: camera-preset, extract: { jsonpath: preset } }
             - { name: tracking-state, extract: { jsonpath: tracking } }
+  - id: kestrel-folio-api
+    label: Kestrel Folio API
+    version: "1.0.0"
+    spec:
+      version: 1
+      # The Kestrel Folio D4 document camera's JSON API over plain http on 80
+      # (#3176), behind the basic login Kestrel's cameras share: identity and
+      # uptime from its system route, and from its camera route whether it is
+      # on, whether its stage lamp is lit, what it shows (its own lens or the
+      # HDMI it passes through), whether it is frozen, its magnification and the
+      # resolution it sends.
+      transport: http
+      inputs:
+        - { name: host, kind: string, required: true }
+        - { name: port, kind: number, default: "80" }
+        - { name: login, kind: secret, secret_type: basic-auth, required: true }
+      session:
+        credential: login
+        scheme: basic
+      polls:
+        - name: system
+          schedule: { every: 5m }
+          request: { path: /api/system }
+          emits:
+            - { name: model-number, extract: { jsonpath: model } }
+            - { name: serial-number, extract: { jsonpath: serial } }
+            - { name: firmware-version, extract: { jsonpath: firmware } }
+            - { name: uptime, extract: { jsonpath: uptime } }
+        - name: camera
+          schedule: { every: 30s }
+          request: { path: /api/camera }
+          emits:
+            - { name: power-state, extract: { jsonpath: power } }
+            - { name: lamp-state, extract: { jsonpath: lamp } }
+            - { name: camera-source, extract: { jsonpath: input } }
+            - { name: freeze-state, extract: { jsonpath: freeze } }
+            - { name: zoom-level, extract: { jsonpath: magnification } }
+            - { name: video-resolution, extract: { jsonpath: resolution } }
   - id: kestrel-ws
     label: Kestrel Control Socket
     version: "1.0.0"
@@ -1274,6 +1324,124 @@ drivers:
           emits:
             - { name: active-recording-count, extract: { jsonpath: in_progress } }
             - { name: queue-depth, extract: { jsonpath: queue_depth } }
+  - id: shinra-capture-api
+    label: Shinra Capture API
+    version: "1.0.0"
+    spec:
+      version: 1
+      # The Shinra Capture C2 lecture-capture appliance's JSON API over https
+      # on 443 (#3176), its key pinned on first use, every request carrying its
+      # appliance key in the X-Capture-Key header: identity and uptime from its
+      # status, what the recorder is doing and how full its disk is, and how
+      # many recordings its schedule holds (the week ahead).
+      transport: https
+      inputs:
+        - { name: host, kind: string, required: true }
+        - { name: port, kind: number, default: "443" }
+        - { name: tls-mode, kind: string, default: pin }
+        - { name: key, kind: secret, secret_type: api-key, required: true }
+      session:
+        credential: key
+        scheme: api-key
+        api_key: { in: header, name: X-Capture-Key }
+      polls:
+        - name: status
+          schedule: { every: 5m }
+          request: { path: /api/status }
+          emits:
+            - { name: model-number, extract: { jsonpath: model } }
+            - { name: serial-number, extract: { jsonpath: serial } }
+            - { name: firmware-version, extract: { jsonpath: firmware } }
+            - { name: uptime, extract: { jsonpath: uptime } }
+        - name: recorder
+          schedule: { every: 30s }
+          request: { path: /api/recorder }
+          emits:
+            - { name: recording-state, extract: { jsonpath: state } }
+            # The appliance reports a percentage; the canon stores the ratio.
+            - { name: storage-utilization, extract: { jsonpath: storage.used_percent }, transform: { scale: 0.01 } }
+        - name: schedule
+          schedule: { every: 60s }
+          request: { path: /api/schedule }
+          emits:
+            - { name: scheduled-recording-count, extract: { jsonpath: count } }
+  - id: basalt-agent-api
+    label: Basalt Agent API
+    version: "1.0.0"
+    spec:
+      version: 1
+      # The management agent a Basalt lectern computer runs (#3176), its JSON
+      # API over plain http on 8085, every request carrying the agent key in
+      # the X-Agent-Key header: the agent's own health, version and how long
+      # ago it beat; the computer's identity, uptime and load (processor,
+      # memory and disk); and whether someone is signed in at its console.
+      transport: http
+      inputs:
+        - { name: host, kind: string, required: true }
+        - { name: port, kind: number, default: "8085" }
+        - { name: key, kind: secret, secret_type: api-key, required: true }
+      session:
+        credential: key
+        scheme: api-key
+        api_key: { in: header, name: X-Agent-Key }
+      polls:
+        - name: agent
+          schedule: { every: 30s }
+          request: { path: /api/v1/agent }
+          emits:
+            - { name: service-state, extract: { jsonpath: status } }
+            - { name: software-version, extract: { jsonpath: version } }
+            - { name: heartbeat-age, extract: { jsonpath: heartbeat.age_seconds } }
+        - name: system
+          schedule: { every: 60s }
+          request: { path: /api/v1/system }
+          emits:
+            - { name: model-number, extract: { jsonpath: model } }
+            - { name: serial-number, extract: { jsonpath: serial } }
+            - { name: uptime, extract: { jsonpath: uptime_seconds } }
+            # The agent reports percentages; the canon stores ratios.
+            - { name: cpu-utilization, extract: { jsonpath: cpu.used_percent }, transform: { scale: 0.01 } }
+            - { name: memory-utilization, extract: { jsonpath: memory.used_percent }, transform: { scale: 0.01 } }
+            - { name: storage-utilization, extract: { jsonpath: disk.used_percent }, transform: { scale: 0.01 } }
+        - name: session
+          schedule: { every: 30s }
+          request: { path: /api/v1/session }
+          emits:
+            - { name: login-state, extract: { jsonpath: state } }
+  - id: lyra-assist-api
+    label: Lyra Assist API
+    version: "1.0.0"
+    spec:
+      version: 1
+      # The Lyra Assist T1 assistive listening transmitter's JSON control API
+      # over plain http on 80 (#3176), behind its basic login: identity and
+      # uptime from its status, and from its transmitter route whether it is
+      # on, the channel its listeners' receivers are tuned to, and the level
+      # of the program audio it carries.
+      transport: http
+      inputs:
+        - { name: host, kind: string, required: true }
+        - { name: port, kind: number, default: "80" }
+        - { name: login, kind: secret, secret_type: basic-auth, required: true }
+      session:
+        credential: login
+        scheme: basic
+      polls:
+        - name: status
+          schedule: { every: 5m }
+          request: { path: /api/status }
+          emits:
+            - { name: model-number, extract: { jsonpath: model } }
+            - { name: serial-number, extract: { jsonpath: serial } }
+            - { name: firmware-version, extract: { jsonpath: firmware } }
+            - { name: uptime, extract: { jsonpath: uptime } }
+        - name: transmitter
+          schedule: { every: 30s }
+          request: { path: /api/transmitter }
+          emits:
+            - { name: power-state, extract: { jsonpath: power } }
+            - { name: transmit-channel, extract: { jsonpath: channel } }
+            - { name: audio-level, extract: { jsonpath: input_level_dbfs } }
   - id: newtron-panel-web
     label: Newtron Panel Web
     version: "1.0.0"
