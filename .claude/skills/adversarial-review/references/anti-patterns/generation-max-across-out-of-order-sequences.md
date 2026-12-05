@@ -10,8 +10,10 @@
   matches forever and the fold reads a value the data no longer holds. A test that never holds the
   first transaction open across the second never sees it.
 - **Fix:** keep each source's value apart and compare each for equality, never a maximum across
-  sources (`calc_fold_hour.hour_gen` and `series_gen`, `readKeptHours` in
-  internal/storage/calc_fold_cache.go); one row's value is safe, since its updates are ordered by the
-  row lock and every committed update changes it. Pin it with a test that holds the older value's
-  transaction open across the newer one and a read
+  sources. A kept fold period stores every hour's generation as a list (`calc_fold_hour.gens`, each
+  `gen * 32 +` the hour's offset, built by `foldGensSQL`) and the key's series-gone generation apart
+  (`series_gen`), written by `foldFillSQL` in the statement that reads the period's data and compared
+  as a whole by `readKeptHours` (internal/storage/calc_fold_cache.go); one row's value is safe, since
+  its updates are ordered by the row lock and every committed update changes it. Pin it with a test
+  that holds the older value's transaction open across the newer one and a read
   (`TestCalcFoldKeptHourSeesALateSampleCommittedAfterASeriesDelete`).

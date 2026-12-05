@@ -243,8 +243,8 @@ and a reduce of `avail * 100`.
 - **Combinable folds read the hourly trends.** An observed series reads its trend row
   ([ADR-1276](/developer/architecture/decisions/adr-1276/)) for each whole hour of the span the compaction has
   closed, and its samples (through the series read, so a folded day reads as its raw rows did) for the
-  partial hours at each edge and the hours not yet closed; an hour a late sample has dirtied, and every
-  hour after it, reads its samples until the recompute folds it again. Each hour is read once, from one
+  partial hours at each edge and the hours not yet closed; an hour a late sample has dirtied reads its
+  samples until the recompute folds it again, and the hours around it still read their trends. Each hour is read once, from one
   tier, so the fold **equals the same fold over the samples in the span read**, and a window outlives the
   samples' own retention: its older hours fold from the trends after their samples are pruned. The span
   read is the window's span, except at its old edge: when the span starts inside an hour (every rolling
@@ -263,8 +263,8 @@ and a reduce of `avail * 100`.
   partial edge hour and its open tail (the hour still running, and the minutes before the tick closes the
   hour that just ended), rather than every trend row and the last day of samples: a year's fold reads
   about 440 rows. A period it lacks (cold, or changed) is filled in one statement: one read of each run of
-  missing periods, its trend rows and one grouped read of its samples, never a read an hour, so a cold
-  fold costs about what the whole read of its span does. A partial is its period's alone, so a rolling
+  missing periods, its trend rows and one grouped read of its samples, never a read an hour: a cold
+  fold reads at most about twice what the whole read of its span does, and writes a row a period. A partial is its period's alone, so a rolling
   window sliding past an hour, a calendar window rolling over and a changed default window all reuse the
   periods they still cover. A kept period is exact: a sample that lands in any hour of it late (a spool
   replay, a backdated write) marks that hour, and the next computation folds the period again; so does a

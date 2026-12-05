@@ -306,7 +306,10 @@ const foldHourColumns = `n, sm, mn, mx, fv, first_at, lv, last_at, covered_from,
 // each period the merge of its hours, kept with its hours' generations and
 // the series-gone generation read in the same statement (one snapshot with
 // the data), and the hour rows inside a day now kept whole deleted. It
-// yields the periods' parts, merged. col is the owner's arc column.
+// yields the periods' parts, merged. col is the owner's arc column. Each
+// hour's row is tagged with its period's start (its day's, when the day is a
+// period, else its own), so the periods meet their hours on an equality, one
+// hash join, never a range test of every hour against every period.
 func foldFillSQL(lane, col string) string {
 	return `with r as (select * from unnest($5::timestamptz[], $6::timestamptz[]) as r(s, e)),
 			hp as (select f.* from r cross join lateral (` + combinableHoursSQLOver(lane, "r.s", "r.e", "$4") + `)
@@ -315,12 +318,14 @@ func foldFillSQL(lane, col string) string {
 			g as (select dd.hour, dd.gen from calc_fold_dirty dd where dd.owner_id = $1::uuid and dd.type_id = $2::uuid
 				and (dd.hour = '-infinity' or (dd.hour >= (select min(s) from r) and dd.hour < (select max(e) from r)))),
 			sg as (select coalesce((select g.gen from g where g.hour = '-infinity'), 0) as gen),
+			hq as (select hp.*, coalesce(dp.s, hp.hr) as ps from hp
+				left join pe dp on dp.span = 24 and dp.s = date_bin('1 day', hp.hr, ` + trendEpoch + `)),
 			x as (select pe.s, pe.span, coalesce(sum(hp.n), 0)::bigint as n, sum(hp.sm) as sm, min(hp.mn) as mn, max(hp.mx) as mx,
 					(array_agg(hp.fv order by hp.first_at) filter (where hp.n > 0))[1] as fv, min(hp.first_at) as first_at,
 					(array_agg(hp.lv order by hp.last_at desc) filter (where hp.n > 0))[1] as lv, max(hp.last_at) as last_at,
 					min(hp.covered_from) as covered_from, coalesce(sum(hp.rows_read), 0)::bigint as rows_read,
 					` + foldGensSQL + ` as gens
-				from pe left join hp on hp.hr >= pe.s and hp.hr < pe.s + pe.span * interval '1 hour'
+				from pe left join hq hp on hp.ps = pe.s
 				group by pe.s, pe.span),
 			inside as (
 				delete from calc_fold_hour k using pe where k.rule_id = $9::uuid and k.position = $10 and k.owner_id = $1::uuid

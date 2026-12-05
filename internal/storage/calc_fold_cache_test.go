@@ -2,7 +2,9 @@ package storage_test
 
 import (
 	"context"
+	"encoding/json"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -500,29 +502,99 @@ func TestCalcFoldMarkBacksOffAfterADrainTimeout(t *testing.T) {
 	}
 }
 
+// planNodes walks an EXPLAIN (FORMAT JSON) plan, calling visit on each node.
+func planNodes(t *testing.T, raw []byte, visit func(n map[string]any)) {
+	t.Helper()
+	var plans []struct{ Plan map[string]any }
+	if err := json.Unmarshal(raw, &plans); err != nil {
+		t.Fatal(err)
+	}
+	var walk func(n map[string]any)
+	walk = func(n map[string]any) {
+		visit(n)
+		kids, _ := n["Plans"].([]any)
+		for _, k := range kids {
+			if m, ok := k.(map[string]any); ok {
+				walk(m)
+			}
+		}
+	}
+	walk(plans[0].Plan)
+}
+
+// foldWriteBuffers bounds what keeping one period costs the fill statement
+// in buffers: its row, its key's and indexes' entries and its foreign key
+// checks.
+const foldWriteBuffers = 20
+
 // TestCalcFoldColdFillReadsEachRunOnce proves a cold fold fills its kept
 // periods with one read of each run of them (the run's trend rows and one
-// grouped read of its samples), so it costs about what the whole read of the
-// same hours does, never a read an hour.
+// grouped read of its samples): the fill's read is at most twice the whole
+// read of the same hours, and the whole fill statement adds no more than its
+// writes. Its plan reads the trends once a run and meets the periods to
+// their hours on an equality, never a range test of every hour against
+// every period. Read an hour at a time, the read is many times the whole.
 func TestCalcFoldColdFillReadsEachRunOnce(t *testing.T) {
 	t.Parallel()
 	r, rule, base, end := keptRig(t)
-	fill, whole, err := r.gw.ExplainColdFoldRead(r.ctx, rule, 0, "component", r.comp, base, end, false)
+	c, err := r.gw.ExplainColdFold(r.ctx, rule, 0, "component", r.comp, base, end, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if whole == 0 || fill > 2*whole+50 {
-		t.Errorf("a cold fill read %v buffers, the whole read %v: want at most twice", fill, whole)
+	t.Logf("cold: read %v buffers, fill %v, whole %v; %d periods in %d runs", c.Read, c.Fill, c.Whole, c.Written, c.Runs)
+	if c.Whole == 0 || c.Read > 2*c.Whole {
+		t.Errorf("a cold fill read %v buffers, the whole read %v: want at most twice", c.Read, c.Whole)
 	}
-	t.Logf("cold fill %v buffers, whole read %v", fill, whole)
-	perHour, _, err := r.gw.ExplainColdFoldRead(r.ctx, rule, 0, "component", r.comp, base, end, true)
+	if most := c.Read + float64(foldWriteBuffers*c.Written); c.Fill > most {
+		t.Errorf("the fill statement took %v buffers, want at most its read and %d a period kept (%v)", c.Fill, foldWriteBuffers, most)
+	}
+	planNodes(t, c.Plan, func(n map[string]any) {
+		if f, _ := n["Join Filter"].(string); strings.Contains(f, ".hr >=") {
+			t.Errorf("the fill meets its periods by a join filter: %s", f)
+		}
+		if n["Relation Name"] == "metric_trend" {
+			if loops, _ := n["Actual Loops"].(float64); int(loops) > c.Runs {
+				t.Errorf("the fill read the trends %v times, want once a run (%d)", loops, c.Runs)
+			}
+		}
+	})
+	h, err := r.gw.ExplainColdFold(r.ctx, rule, 0, "component", r.comp, base, end, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if perHour <= 2*whole+50 {
-		t.Errorf("an hour at a time read %v buffers, the whole read %v: the check no longer tells the shapes apart", perHour, whole)
+	t.Logf("an hour at a time: read %v buffers", h.Read)
+	if h.Read <= 2*c.Whole {
+		t.Errorf("an hour at a time read %v buffers, the whole read %v: the check no longer tells the shapes apart", h.Read, c.Whole)
 	}
-	t.Logf("an hour at a time %v buffers", perHour)
+}
+
+// TestCalcFoldDirtyHourReadsItsOwnSamples proves a dirty trend hour pending
+// its recompute sends that hour alone to the samples: a cold fill reads the
+// run's trend rows, the dirty hour's samples and the samples past the
+// compacted mark, not every sample after the dirty hour, and the kept rows
+// equal the whole read.
+func TestCalcFoldDirtyHourReadsItsOwnSamples(t *testing.T) {
+	t.Parallel()
+	r, rule, base, end := keptRig(t)
+	dirty := base.Add(2*24*time.Hour + 30*time.Minute)
+	r.rtt(foldSample{dirty, 5000})
+	_, mark, _, err := r.gw.MetricTrendMarks(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, r.conn, `delete from calc_fold_hour`)
+	got, _ := r.foldBoth("a dirty hour pending, cold", rule, "sum", base, end)
+	at := func(t time.Time) string { return "'" + t.Format(time.RFC3339) + "'" }
+	trendRows := count(t, r.conn, `select count(*) from metric_trend where hour >= `+at(base))
+	inDirty := count(t, r.conn, `select count(*) from metric where ts >= `+at(dirty.Truncate(time.Hour))+` and ts < `+at(dirty.Truncate(time.Hour).Add(time.Hour)))
+	pastMark := count(t, r.conn, `select count(*) from metric where ts >= `+at(mark))
+	if most := int64(trendRows + inDirty + pastMark + 10); got > most {
+		t.Errorf("a cold fill with a dirty hour pending read %d rows, want at most %d: the trend rows, the dirty hour's %d samples and the %d past the mark",
+			got, most, inDirty, pastMark)
+	}
+	for _, fold := range combinableFolds {
+		r.foldBoth("a dirty hour pending, warm", rule, fold, base, end)
+	}
 }
 
 // TestCalcDrainReportsItsFoldsWhenItEndsEarly proves a drain that ends on an

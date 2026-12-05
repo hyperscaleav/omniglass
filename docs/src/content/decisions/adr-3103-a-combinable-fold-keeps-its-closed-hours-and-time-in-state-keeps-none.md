@@ -25,8 +25,12 @@ refs: [3103, 3187]
      12 to 25 times a fold before, since each hour's read re-read its day's samples and blocks, and a
      year rule kept 56 million rows (8.1 s to delete). So the fill became one read of each run of
      missing periods (its trend rows and one grouped read of its samples, the whole read's own pieces
-     grouped by hour), held by a test to at most twice the buffers of the whole read of the same hours,
-     where a read an hour took 150 times; and a compacted day became one row. A covering index over
+     grouped by hour, each hour's row joined to its period on an equality), and a compacted day became
+     one row. A test holds the fill's read to at most twice the buffers of the whole read of the same
+     hours (a read an hour took 150 times), the whole fill statement to its read plus at most 20
+     buffers a period it keeps, and its plan to one trend read a run and no range join of hours to
+     periods. The whole read itself now sends only a dirty trend hour to the samples, not every hour
+     after it, so one pending recompute costs its own hour. A covering index over
      hour rows was the rejected alternative: it cuts the heap reads but keeps 24 times the rows.
   2. **Invalidation by generation, not by mark.** A late sample writes a new generation (a sequence)
      for its owner's key at its hour in `calc_fold_dirty`, in the insert statement; a series deleted

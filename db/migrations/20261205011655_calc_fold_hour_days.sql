@@ -20,6 +20,14 @@ DO $$ BEGIN
 END $$;
 
 -- migrate:down
+-- A day row is no hour row: it goes rather than reading as its first hour
+-- (the folds keep it again, an hour at a time). The kept rows are derived.
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'calc_fold_hour' AND column_name = 'span_hours') THEN
+    DELETE FROM public.calc_fold_hour WHERE span_hours <> 1;
+  END IF;
+END $$;
 ALTER TABLE public.calc_fold_hour DROP CONSTRAINT IF EXISTS calc_fold_hour_span_check;
 ALTER TABLE public.calc_fold_hour ADD COLUMN IF NOT EXISTS hour_gen bigint DEFAULT 0 NOT NULL;
 ALTER TABLE public.calc_fold_hour DROP COLUMN IF EXISTS gens;

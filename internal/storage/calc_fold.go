@@ -288,12 +288,14 @@ const metricFoldSeries = `s.owner_id = $1::uuid and s.metric_type_id = $2::uuid 
 //
 // A series with hourly trends (an observed one) reads its trends for the
 // span's whole hours from lo, the first whole hour in the span the trends
-// still hold, to hi, the soonest of the span's last whole hour, the
-// compacted mark and the first hour from lo a late sample has dirtied and
-// the recompute has not yet folded again (as the bucketed read, ADR-1566);
-// and the series read for [span start, lo) and [hi, span end): the partial
-// hours at each edge, the hours past the mark, and the hours past a dirty
-// one. Each hour is read once, from one of them, so the fold equals the
+// still hold, to hi, the sooner of the span's last whole hour and the
+// compacted mark, each hour but one a late sample has dirtied and the
+// recompute has not yet folded again (the series' dirty hours read once, by
+// one probe of their key, and held as a list); and the series read for
+// [span start, lo) and [hi, span end) (the partial hours at each edge and
+// the hours past the mark) and for each dirty hour alone (#3103: an hour's
+// trend is good whatever an earlier hour holds, so one pending dirty hour
+// costs its own samples, not every sample after it). Each hour is read once, from one of them, so the fold equals the
 // fold of the samples. A series without trends (a calculated one) reads the
 // series read for the whole span.
 //
@@ -360,8 +362,8 @@ func combinableFoldTemplate(lane string, hourly bool) string {
 			where ` + metricFoldSeries + `),
 		b as (
 			select e.id, e.read_from, x.lo, greatest(x.lo, least(date_bin('1 hour', $5::timestamptz, ` + trendEpoch + `),
-				coalesce((select tm.compacted_through from metric_trend_mark tm), '-infinity'),
-				coalesce((select min(td.hour) from metric_trend_dirty td where td.series_id = e.id and td.hour >= x.lo), 'infinity'))) as hi
+				coalesce((select tm.compacted_through from metric_trend_mark tm), '-infinity'))) as hi,
+				array(select td.hour from metric_trend_dirty td where td.series_id = e.id and td.hour >= x.lo) as dh
 			from e
 			cross join lateral (select case when ` + trendedSeries("e") + ` then least($5::timestamptz,
 				date_bin('1 hour', greatest(e.read_from, now() - make_interval(days => $6::int)) - interval '1 microsecond', ` + trendEpoch + `)
@@ -372,11 +374,16 @@ func combinableFoldTemplate(lane string, hourly bool) string {
 			union all
 			select ` + sample + ` from b cross join lateral (` + read("b.hi", "$5::timestamptz") + `) r
 			union all
+			select ` + sample + ` from b cross join lateral unnest(b.dh) as td(hour)
+				cross join lateral (` + read("td.hour", "td.hour + interval '1 hour'") + `) r
+			where td.hour < b.hi
+			union all
 			select coalesce(t.first_ts, t.hour), coalesce(t.last_ts, t.hour + interval '1 hour' - interval '1 microsecond'),
 				case when t.hour < $4::timestamptz then t.hour else coalesce(t.first_ts, t.hour) end,
 				t.count::bigint, t.sum, t.min, t.max, t.first, t.last,
 				b.id, null::text, null::bigint, null::uuid, null::bigint, t.hour
-			from b join metric_trend t on t.series_id = b.id and t.hour >= b.lo and t.hour < b.hi)
+			from b join metric_trend t on t.series_id = b.id and t.hour >= b.lo and t.hour < b.hi
+			where t.hour <> all(b.dh))
 		select ` + head + `coalesce(sum(p.n), 0)::bigint, sum(p.sm)::float8, min(p.mn)::float8, max(p.mx)::float8,
 			(array_agg(p.fv order by p.k0, p.sid, ` + metricLineageOrder("p", false) + `))[1]::float8, min(p.k0),
 			(array_agg(p.lv order by p.k1 desc, p.sid desc, ` + metricLineageOrder("p", true) + `))[1]::float8, max(p.k1), min(p.c0),

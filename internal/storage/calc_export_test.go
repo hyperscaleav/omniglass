@@ -135,35 +135,45 @@ func (p *PG) FoldInputOver(ctx context.Context, ruleID string, pos int, ownerKin
 	return m.value, m.ok, m.from, m.rows, nil
 }
 
-// ExplainColdFoldRead measures, in buffers, the read a cold fold of a stored
-// rule's input on an owner over [from, to) makes to fill its kept periods
-// (#3103), and the whole read of the same closed hours, each from an
-// EXPLAIN (ANALYZE, BUFFERS) in a transaction it rolls back after dropping
-// the input's kept rows. perHour reads each hour as a run of its own, the
-// shape a fill must not take.
-func (p *PG) ExplainColdFoldRead(ctx context.Context, ruleID string, pos int, ownerKind, ownerID string, from, to time.Time, perHour bool) (fill, whole float64, err error) {
+// ColdFold is what a cold fold's fill costs (#3103), each from an EXPLAIN
+// (ANALYZE, BUFFERS): Read is the fill's hourly read alone, Fill the whole
+// fill statement (its read, its merge into periods and its writes), Whole the
+// whole read of the same closed hours, in buffers; Written the periods it
+// kept; Runs the runs it read; Plan the fill's plan, JSON.
+type ColdFold struct {
+	Read, Fill, Whole float64
+	Written, Runs     int
+	Plan              []byte
+}
+
+// ExplainColdFold measures a cold fold of a stored rule's input on an owner
+// over [from, to) in a transaction it rolls back, after dropping the input's
+// kept rows. perHour reads each hour as a run of its own, the shape a fill
+// must not take.
+func (p *PG) ExplainColdFold(ctx context.Context, ruleID string, pos int, ownerKind, ownerID string, from, to time.Time, perHour bool) (ColdFold, error) {
+	var out ColdFold
 	tx, err := p.pool.BeginTx(ctx, trendTxOptions)
 	if err != nil {
-		return 0, 0, err
+		return out, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	r, err := readCalcRuleSQL(ctx, tx, calcRuleSelect+` where c.id::text = $1`, ruleID)
 	if err != nil {
-		return 0, 0, err
+		return out, err
 	}
 	plan, fault, err := p.calcPlan(ctx, tx, r)
 	if err != nil || fault != "" {
-		return 0, 0, fmt.Errorf("plan: %v %s", err, fault)
+		return out, fmt.Errorf("plan: %v %s", err, fault)
 	}
 	in := plan.typed[pos]
 	if _, err := tx.Exec(ctx, `delete from calc_fold_hour where rule_id = $1::uuid`, ruleID); err != nil {
-		return 0, 0, err
+		return out, err
 	}
 	owner := calcOwner{kind: ownerKind, id: ownerID}
 	a := ceilHour(from)
 	kept, err := readKeptHours(ctx, tx, foldCacheKey{rule: r.ID, pos: pos}, owner, in.KeyID, a, to.UTC().Truncate(time.Hour))
 	if err != nil {
-		return 0, 0, err
+		return out, err
 	}
 	runFrom, runTo := foldRuns(kept.starts, kept.spans)
 	if perHour {
@@ -174,28 +184,51 @@ func (p *PG) ExplainColdFoldRead(ctx context.Context, ruleID string, pos int, ow
 			}
 		}
 	}
-	buffers := func(sql string, args ...any) (float64, error) {
+	out.Written, out.Runs = len(kept.starts), len(runFrom)
+	explain := func(sql string, args ...any) (float64, []byte, error) {
 		var raw []byte
 		if err := tx.QueryRow(ctx, "explain (analyze, buffers, format json) "+sql, args...).Scan(&raw); err != nil {
-			return 0, err
+			return 0, nil, err
 		}
 		var plans []struct{ Plan map[string]any }
 		if err := json.Unmarshal(raw, &plans); err != nil {
-			return 0, err
+			return 0, nil, err
 		}
+		// The top node's buffers, and each write's: a data-modifying CTE no
+		// one reads runs after the top node, outside its count.
 		n := 0.0
-		for _, k := range []string{"Shared Hit Blocks", "Shared Read Blocks"} {
-			if v, ok := plans[0].Plan[k].(float64); ok {
-				n += v
+		count := func(m map[string]any) {
+			for _, k := range []string{"Shared Hit Blocks", "Shared Read Blocks"} {
+				if v, ok := m[k].(float64); ok {
+					n += v
+				}
 			}
 		}
-		return n, nil
+		count(plans[0].Plan)
+		var writes func(m map[string]any)
+		writes = func(m map[string]any) {
+			kids, _ := m["Plans"].([]any)
+			for _, k := range kids {
+				c, _ := k.(map[string]any)
+				if c["Node Type"] == "ModifyTable" {
+					count(c)
+					continue
+				}
+				writes(c)
+			}
+		}
+		writes(plans[0].Plan)
+		return n, raw, nil
 	}
-	if fill, err = buffers(`with r as (select * from unnest($5::timestamptz[], $6::timestamptz[]) as r(s, e))
+	if out.Read, _, err = explain(`with r as (select * from unnest($5::timestamptz[], $6::timestamptz[]) as r(s, e))
 		select count(*) from r cross join lateral (`+combinableHoursSQLOver(plan.days, "r.s", "r.e", "$4")+`) as f`,
 		owner.id, in.KeyID, in.Instance, plan.trendDays, runFrom, runTo); err != nil {
-		return 0, 0, err
+		return out, err
 	}
-	whole, err = buffers(combinableFoldSQL(plan.days), owner.id, in.KeyID, in.Instance, a, kept.closed, plan.trendDays)
-	return fill, whole, err
+	if out.Fill, out.Plan, err = explain(foldFillSQL(plan.days, owner.col()), owner.id, in.KeyID, in.Instance, plan.trendDays,
+		runFrom, runTo, kept.starts, kept.spans, r.ID, pos); err != nil {
+		return out, err
+	}
+	out.Whole, _, err = explain(combinableFoldSQL(plan.days), owner.id, in.KeyID, in.Instance, a, kept.closed, plan.trendDays)
+	return out, err
 }
