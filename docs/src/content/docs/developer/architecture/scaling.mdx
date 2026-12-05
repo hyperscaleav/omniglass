@@ -44,7 +44,7 @@ The ingest stream is consumed in **lanes**: each outpost's batches are filed und
 name, and each partition is a durable consumer with one batch in flight, so an outpost's batches land
 in the order it sent them while the partitions land side by side
 ([ADR-1896](/developer/architecture/decisions/adr-1896/)).
-There are four by default, `OMNIGLASS_INGEST_PARTITIONS` sets from 1 to 64, and each lane confines
+There are four by default, the `ingest.partitions` setting sets from 1 to 64, one value for every replica, and each lane confines
 and persists inline.
 
 ## Ingest: one batch per tick

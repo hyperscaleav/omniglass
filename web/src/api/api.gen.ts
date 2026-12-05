@@ -5571,6 +5571,15 @@ export type ImpersonateOutputBody = {
   token: string;
 };
 
+export type IngestSettings = {
+  /**
+     * How many ingest lanes land outpost telemetry side by side, each outpost's batches always on one lane and in the order it sent them. One value for the whole deployment, read by every server replica at boot; a change applies at the next restart of all servers, and should follow a drain of the telemetry backlog, or an outpost's batches held across the change may land out of order. 1 to 64, held under the database pool less one
+     * @minimum 1
+     * @maximum 64
+     */
+  partitions: number;
+};
+
 export type IssueCommandInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -9799,6 +9808,7 @@ export type Settings = {
   collection: CollectionSettings;
   database: DatabaseSettings;
   heartbeat: HeartbeatSettings;
+  ingest: IngestSettings;
   keybindings: Keybindings;
   label: LabelSettings;
   notification: NotificationSettings;

@@ -157,9 +157,9 @@
   },
   {
    "key": "OMNIGLASS_INGEST_PARTITIONS",
-   "default": "4",
    "scope": "server",
-   "doc": "how many ingest lanes land outpost telemetry side by side, each outpost's batches always on one lane and in the order it sent them; 1 to 64, held under the database pool less one, and a value outside that range fails the boot; change it with the telemetry backlog drained, or an outpost's batches held across the change may land out of order"
+   "doc": "the ingest lane count is now the ingest.partitions platform setting, one value stored in Postgres for the whole deployment; this variable only seeds it, read by the first server to boot against an empty setting and ignored once a value is stored, and warns on every boot it is set; 1 to 64, and a value outside that range fails the boot",
+   "deprecated": "OMNIGLASS_SETTING__INGEST__PARTITIONS"
   },
   {
    "key": "OMNIGLASS_SERVER",
@@ -500,6 +500,13 @@
    "default": "false",
    "scope": "server",
    "doc": "Guest sign-in: the sign-in page offers Sign in as guest, which starts a session for the platform guest, read-only on every route, with no password. Enabling it exposes everything a viewer can read to anyone who can reach the console, anonymously: every location, system, component, alarm, event and log, with no login. Off by default; turning it off ends every guest session at its next request",
+   "family": "OMNIGLASS_SETTING__"
+  },
+  {
+   "key": "OMNIGLASS_SETTING__INGEST__PARTITIONS",
+   "default": "4",
+   "scope": "server",
+   "doc": "How many ingest lanes land outpost telemetry side by side, each outpost's batches always on one lane and in the order it sent them. One value for the whole deployment, read by every server replica at boot; a change applies at the next restart of all servers, and should follow a drain of the telemetry backlog, or an outpost's batches held across the change may land out of order. 1 to 64, held under the database pool less one",
    "family": "OMNIGLASS_SETTING__"
   },
   {

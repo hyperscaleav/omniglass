@@ -129,8 +129,8 @@ var Registry = []Var{
 		Doc: "the reachability-probe interval the closed loop assumes for each outpost with a simulator; set it to the outposts' --probe-every"},
 	// The ingest lanes (#1896, ADR-1896): the telemetry stream files each
 	// outpost's batches under a partition of its name, one lane a partition.
-	{Key: "OMNIGLASS_INGEST_PARTITIONS", Default: "4", Scope: "server",
-		Doc: "how many ingest lanes land outpost telemetry side by side, each outpost's batches always on one lane and in the order it sent them; 1 to 64, held under the database pool less one, and a value outside that range fails the boot; change it with the telemetry backlog drained, or an outpost's batches held across the change may land out of order"},
+	{Key: "OMNIGLASS_INGEST_PARTITIONS", Scope: "server", Deprecated: "OMNIGLASS_SETTING__INGEST__PARTITIONS",
+		Doc: "the ingest lane count is now the ingest.partitions platform setting, one value stored in Postgres for the whole deployment; this variable only seeds it, read by the first server to boot against an empty setting and ignored once a value is stored, and warns on every boot it is set; 1 to 64, and a value outside that range fails the boot"},
 	{Key: "OMNIGLASS_SERVER", Scope: "cli",
 		Doc: "server base URL the CLI and the outpost use when --server is omitted, read when the command runs"},
 	{Key: "OMNIGLASS_TOKEN", Scope: "cli",

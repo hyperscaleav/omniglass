@@ -75,8 +75,12 @@ flight; `og-telemetry-worker` takes the push lane
 So one outpost's batches land in order, and different outposts' batches land side by side in no fixed
 order. Order matters for a property series, whose transition guard compares each value with the
 series' latest; a metric or an event lands by its own `ts`, stamped at the edge, in any order. The lane
-count is `OMNIGLASS_INGEST_PARTITIONS` ([configuration](/deployment/container-image/#configuration)),
-4 by default; change it with the backlog drained, since a change moves outposts between lanes (#1934).
+count is the `ingest.partitions` platform setting, 4 by default, 1 to 64: one value in Postgres for
+the whole deployment, which every server replica reads at boot, so two replicas never run different
+counts. The first server to boot seeds it from the deprecated `OMNIGLASS_INGEST_PARTITIONS`
+([configuration](/deployment/container-image/#configuration)) when that is set, and the stored value
+wins from then on. A change to the setting applies at the next restart of every server, and moves
+outposts between lanes, so it follows a drain of the telemetry backlog (#1934).
 
 The worklist and heartbeat are plain request-reply, so their server side is a subscription, not a
 durable: one server answers them. A second server attaching the telemetry durables joins them and

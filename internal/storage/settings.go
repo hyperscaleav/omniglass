@@ -224,6 +224,47 @@ func upsertBindingTx(ctx context.Context, tx pgx.Tx, actorID, scope, namespace s
 	return &o, nil
 }
 
+// SeedSettingKey stores value under key in the (scope, namespace) platform
+// binding only when the key is absent, and reports whether it stored. It is
+// atomic across servers: the first to run writes, the rest find the key and
+// store nothing, so every server of a deployment then reads the one value. The
+// write is audited with no actor, a boot's own.
+func (p *PG) SeedSettingKey(ctx context.Context, scope, namespace, key string, value any) (bool, error) {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return false, fmt.Errorf("storage: begin seed setting: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext($1), hashtext($2))`, scope, namespace); err != nil {
+		return false, fmt.Errorf("storage: lock setting binding: %w", err)
+	}
+	var docRaw, locksRaw []byte
+	doc, locks := map[string]any{}, []string{}
+	err = tx.QueryRow(ctx,
+		`select doc, locks from setting_binding where scope = $1 and user_id is null and namespace = $2 for update`,
+		scope, namespace).Scan(&docRaw, &locksRaw)
+	switch {
+	case err == nil:
+		if err := json.Unmarshal(docRaw, &doc); err != nil {
+			return false, fmt.Errorf("storage: unmarshal binding doc: %w", err)
+		}
+		if err := json.Unmarshal(locksRaw, &locks); err != nil {
+			return false, fmt.Errorf("storage: unmarshal binding locks: %w", err)
+		}
+	case errors.Is(err, pgx.ErrNoRows):
+	default:
+		return false, fmt.Errorf("storage: read setting binding: %w", err)
+	}
+	if _, present := doc[key]; present {
+		return false, nil
+	}
+	doc[key] = value
+	if _, err := upsertBindingTx(ctx, tx, "", scope, namespace, doc, locks); err != nil {
+		return false, err
+	}
+	return true, tx.Commit(ctx)
+}
+
 // DeleteSettingBinding drops one namespace's platform row (restore to defaults) and
 // audits it. A missing row is not an error: restore is idempotent.
 func (p *PG) DeleteSettingBinding(ctx context.Context, actorID, scope, namespace string) error {

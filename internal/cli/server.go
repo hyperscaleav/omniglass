@@ -202,7 +202,11 @@ func runServer(ctx context.Context, version string, lab bool, presentation strin
 	// The embedded NATS server carries the outpost-server protocol (worklist,
 	// heartbeat, and the checkpoint-3 telemetry stream). It is hosted in-process
 	// and shut down with the server.
-	busSrv, err := startBus(c, gw, serverComponentID, self.rec)
+	partitions, err := resolveIngestPartitions(ctx, gw, c, log)
+	if err != nil {
+		return err
+	}
+	busSrv, err := startBus(c, gw, partitions, serverComponentID, self.rec)
 	if err != nil {
 		return err
 	}
@@ -344,7 +348,7 @@ func serverComponent(ctx context.Context, gw serverComponenter, identity string,
 // nothing) and its pipeline figures recorded on rec. A "host:" or bare port
 // resolves through net.SplitHostPort; a parse failure is a config error
 // surfaced at boot.
-func startBus(c config.Config, gw *storage.PG, componentID string, rec *platformmetric.Recorder) (*bus.Server, error) {
+func startBus(c config.Config, gw *storage.PG, partitions int, componentID string, rec *platformmetric.Recorder) (*bus.Server, error) {
 	host, portStr, err := net.SplitHostPort(c.NatsAddr)
 	if err != nil {
 		return nil, err
@@ -352,10 +356,6 @@ func startBus(c config.Config, gw *storage.PG, componentID string, rec *platform
 	port, err := strconv.Atoi(portStr)
 	if err != nil {
 		return nil, err
-	}
-	partitions, err := bus.ParseIngestPartitions(c.IngestPartitions)
-	if err != nil {
-		return nil, fmt.Errorf("OMNIGLASS_INGEST_PARTITIONS: %w", err)
 	}
 	cluster, replicas, err := busClusterFromConfig(c)
 	if err != nil {
@@ -375,6 +375,52 @@ func startBus(c config.Config, gw *storage.PG, componentID string, rec *platform
 		DBPoolSize: gw.PoolSize(), PlatformComponentID: componentID, Metrics: rec,
 		NodeName: nodeName, Cluster: cluster, ClientAdvertise: c.BusClientAdvertise, Replicas: replicas,
 	}, gw)
+}
+
+// ingestPartitionSeeder is the gateway as resolveIngestPartitions uses it.
+type ingestPartitionSeeder interface {
+	SeedSettingKey(ctx context.Context, scope, namespace, key string, value any) (bool, error)
+	Settings() *settings.Service
+}
+
+// resolveIngestPartitions is the deployment's ingest lane count (#3267): the
+// stored ingest.partitions setting, one value every replica reads. The first
+// server to boot against a database stores it, from OMNIGLASS_INGEST_PARTITIONS
+// when set (deprecated, so it warns), else from the settings the process
+// resolves (default, file, environment); the stored value then wins on every
+// later boot, so replicas cannot disagree. A change is made to the setting and
+// applies at the next restart.
+func resolveIngestPartitions(ctx context.Context, gw ingestPartitionSeeder, c config.Config, log *slog.Logger) (int, error) {
+	seed, legacy := 0, strings.TrimSpace(c.IngestPartitions) != ""
+	if legacy {
+		n, err := bus.ParseIngestPartitions(c.IngestPartitions)
+		if err != nil {
+			return 0, fmt.Errorf("OMNIGLASS_INGEST_PARTITIONS: %w", err)
+		}
+		seed = n
+	} else {
+		s, err := gw.Settings().EffectiveTyped(ctx)
+		if err != nil {
+			return 0, fmt.Errorf("server: resolve ingest partitions: %w", err)
+		}
+		seed = s.Ingest.Partitions
+		if _, err := bus.ParseIngestPartitions(strconv.Itoa(seed)); err != nil {
+			return 0, fmt.Errorf("setting ingest.partitions: %w", err)
+		}
+	}
+	stored, err := gw.SeedSettingKey(ctx, "platform", "ingest", "partitions", seed)
+	if err != nil {
+		return 0, fmt.Errorf("server: seed ingest partitions: %w", err)
+	}
+	if legacy {
+		log.Warn("OMNIGLASS_INGEST_PARTITIONS is deprecated: the ingest lane count is now the ingest.partitions setting, one value for the deployment; this variable only seeds it on first boot",
+			"seeded", stored)
+	}
+	s, err := gw.Settings().EffectiveTyped(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("server: resolve ingest partitions: %w", err)
+	}
+	return s.Ingest.Partitions, nil
 }
 
 // busClusterFromConfig reads the bus cluster settings (#3267): the route

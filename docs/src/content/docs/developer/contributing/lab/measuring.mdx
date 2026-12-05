@@ -112,7 +112,7 @@ How to read each row:
   is worth a look.
 - **consumer lane busy**: how much of the window the busiest ingest lane spent inside its handler,
   landing batches. The telemetry stream is a work queue filed by a partition of each outpost's name, with
-  one durable and one message in flight a partition (`OMNIGLASS_INGEST_PARTITIONS`, 4 by default), so
+  one durable and one message in flight a partition (the `ingest.partitions` setting, 4 by default), so
   each partition is one lane and an outpost's batches always share one. The busiest lane bounds ingest, not
   the lanes' sum: at 100 % every batch on it waits for the one before it and its outposts' lag grows
   without bound; at 25 % it could carry four times the load before it saturates. The push lane and any
