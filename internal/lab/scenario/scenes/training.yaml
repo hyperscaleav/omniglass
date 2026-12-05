@@ -18,7 +18,7 @@ scenario: corporate
 label: Training
 description: >-
   The learner's lab: people with scoped grants, rules and subscriptions, device
-  faults (on the link and inside a display) and planted credential faults to find, every collection method healthy
+  faults (on the link and inside a display and a microphone) and planted credential faults to find, every collection method healthy
   in one room, and worked telemetry.
 
 # The lab's people: all share the password dev. A user limited to a site
@@ -134,6 +134,13 @@ faults:
     why: the meeting room's display shows no picture on its selected input, its source cable pulled out
     impairment: { faults: [{ name: no-sync }] }
     reading: { key: signal-state, value: absent, endpoint: snmp, source: boreal-edge-snmp }
+  # A fault inside a microphone (#3220): the training room's presenter mic has
+  # its battery nearly flat, the pack's own truth, so the shipped battery-low
+  # rule raises it.
+  - component: hq/training-room/presenter-mic
+    why: the training room's wireless presenter mic has its battery nearly flat, so it dies mid session unless it is swapped
+    impairment: { faults: [{ name: battery-low }] }
+    reading: { key: battery-charge, value: 0.06, endpoint: snmp, source: lyra-hx-snmp }
 
 event_rules:
   - name: response-slow

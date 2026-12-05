@@ -3,9 +3,12 @@
 # university runs: a central operator over every campus, an AV tech for one
 # college who is scoped to that college's building and cannot see the next
 # college's, and a fleet viewer; and the faults worth finding: a lecture hall's
-# projector that stopped answering before the first class of the day, and three
+# projector that stopped answering before the first class of the day, three
 # inside projectors that still answer (#3175): no picture in a classroom while
-# class is on, a lamp near the end of its life, a filter due a clean. Every
+# class is on, a lamp near the end of its life, a filter due a clean; and three
+# inside the rest of the teaching gear (#3220): the lecture hall's stage mic
+# with its battery nearly flat and its capture appliance's disk nearly full,
+# and a small classroom's document camera with its lamp out. Every
 # place it names is a ROLE (internal/lab/scenario/role.go), never a name
 # somebody typed: "main@engineering" is the main campus's engineering
 # building, "main/lecture-hall/projection" the projector of the main campus's
@@ -18,8 +21,10 @@ label: Campus
 description: >-
   A university's distributed AV support: a central operator, a college tech
   scoped to one college's building, a fleet viewer, a lecture hall's projector
-  unreachable before the first class, and three classroom projectors failing
-  inside: no picture during class, a lamp near its end, a filter due.
+  unreachable before the first class, three classroom projectors failing
+  inside (no picture during class, a lamp near its end, a filter due), and the
+  rest of the teaching gear failing inside: a stage mic's battery nearly flat,
+  a capture appliance's disk nearly full, a document camera's lamp out.
 
 # The campus's people: all share the password dev.
 users:
@@ -83,6 +88,26 @@ faults:
     why: the classroom's projector filter is past its clean interval, so the projector runs hot until it is cleaned
     impairment: { faults: [{ name: filter-due }] }
     reading: { key: filter-state, value: due, endpoint: snmp, source: boreal-beam-snmp }
+  # Faults inside the rest of the teaching gear (#3220), each one box's own
+  # truth, so each raises its shipped rule. The lecture hall's stage mic has
+  # its battery nearly flat (battery-low), its driver reading the charge off
+  # the receiver's SNMP face.
+  - component: main/lecture-hall/stage-mic
+    why: the lecture hall's wireless stage mic has its battery nearly flat, so it dies mid lecture unless it is swapped
+    impairment: { faults: [{ name: battery-low }] }
+    reading: { key: battery-charge, value: 0.06, endpoint: snmp, source: lyra-hx-snmp }
+  # The same hall's capture appliance has its disk nearly full (storage-full),
+  # so the next recorded class has nowhere to go.
+  - component: main/lecture-hall/capture-appliance
+    why: the lecture hall's capture appliance has its recording disk nearly full, so the next recorded class has nowhere to go
+    impairment: { faults: [{ name: storage-full }] }
+    reading: { key: storage-utilization, value: 0.986, endpoint: https, source: shinra-capture-api }
+  # A small classroom's document camera has its stage lamp burnt out
+  # (lamp-out), so the page under it shows dark.
+  - component: main/small-classroom/document-camera
+    why: the classroom's document camera lamp has burnt out, so the page under it shows dark
+    impairment: { faults: [{ name: lamp-out }] }
+    reading: { key: lamp-state, value: failed, endpoint: http, source: kestrel-folio-api }
 
 # A refresh conversation's rule (a light source past its rated life) is now an
 # official one, light-source-worn, which reads any projector's life left

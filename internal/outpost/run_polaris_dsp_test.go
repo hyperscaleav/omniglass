@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
+
+	"github.com/hyperscaleav/omniglass/sim"
 )
 
 // TestOutpostPolarisDSPReadsItsProgramOutput (#1493): the shipped
@@ -63,4 +66,24 @@ func TestOutpostPolarisDSPReadsItsProgramOutput(t *testing.T) {
 	}
 	s.runOutpost("edge-dsp") // a restarted outpost polls at once, rather than in 30s
 	s.waitFor("dsp-1", ep.Name, "mute", is("true"), "muted, set over HTTP")
+
+	// Each strip's peak (#3220): the driver walks the DSP's channel table and
+	// names each peak by its channel, so the first table mic's input reads
+	// below the ceiling at rest, at 0 dBFS with input-clipping planted, and
+	// below it again once the fault lifts. A matrix output, never gated, holds
+	// its declared peak throughout.
+	peak := func(channel string, ok func(float64) bool, what string) {
+		t.Helper()
+		waitFor(t, "peak-level["+channel+"] "+what, patience(20*time.Second), func() bool {
+			m, err := s.gw.LatestMetricInstance(s.ctx, "dsp-1", "peak-level", channel)
+			return err == nil && m != nil && ok(m.Value)
+		})
+	}
+	peak("1", func(v float64) bool { return v < -6 }, "below the ceiling at rest")
+	peak("16", func(v float64) bool { return v == -35 }, "Matrix Out D's declared peak")
+	s.plant("edge-dsp", map[*sim.Component][]string{dev: {"input-clipping"}})
+	peak("1", func(v float64) bool { return v == 0 }, "at 0 dBFS, clipping")
+	s.lift("edge-dsp")
+	peak("1", func(v float64) bool { return v < -6 }, "below the ceiling once lifted")
+	peak("16", func(v float64) bool { return v == -35 }, "untouched by the fault")
 }

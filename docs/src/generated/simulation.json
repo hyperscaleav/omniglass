@@ -57,6 +57,15 @@
             "status.system.disk_percent"
           ]
         }
+      ],
+      "faults": [
+        {
+          "name": "agent-stale",
+          "summary": "The management agent has stopped beating, so what it reports of the computer is half an hour stale",
+          "holds": [
+            "status.agent.missed_beats = 30"
+          ]
+        }
       ]
     },
     {
@@ -687,6 +696,15 @@
             "status.camera.lamp"
           ]
         }
+      ],
+      "faults": [
+        {
+          "name": "lamp-out",
+          "summary": "The stage lamp has burnt out, so the page under the camera shows dark until the lamp is replaced",
+          "holds": [
+            "status.camera.lamp = failed"
+          ]
+        }
       ]
     },
     {
@@ -937,6 +955,15 @@
             "status.mic.level_db"
           ]
         }
+      ],
+      "faults": [
+        {
+          "name": "muted",
+          "summary": "The microphone is muted, so the room does not hear its talker",
+          "holds": [
+            "status.mic.mute = true"
+          ]
+        }
       ]
     },
     {
@@ -1029,6 +1056,22 @@
           "interval": "60s",
           "writes": [
             "status.mic.battery_percent"
+          ]
+        }
+      ],
+      "faults": [
+        {
+          "name": "battery-low",
+          "summary": "The pack's battery is nearly flat, so it dies mid lecture unless it is swapped or docked",
+          "holds": [
+            "status.mic.battery_percent = 6"
+          ]
+        },
+        {
+          "name": "muted",
+          "summary": "The microphone is muted, so the room does not hear its talker",
+          "holds": [
+            "status.mic.mute = true"
           ]
         }
       ]
@@ -1467,7 +1510,16 @@
           ]
         }
       ],
-      "bootDelay": "15s"
+      "bootDelay": "15s",
+      "faults": [
+        {
+          "name": "input-clipping",
+          "summary": "Table Mic 1's input is clipping: its peak sits at 0 dBFS, so its talker distorts",
+          "holds": [
+            "status.channels.0.peak_db = 0"
+          ]
+        }
+      ]
     },
     {
       "package": "recordingservice",
@@ -1599,6 +1651,22 @@
           "interval": "300s",
           "writes": [
             "status.storage.used_percent"
+          ]
+        }
+      ],
+      "faults": [
+        {
+          "name": "storage-full",
+          "summary": "The recording disk is nearly full, so the next recording has nowhere to go",
+          "holds": [
+            "status.storage.used_percent = 98.6"
+          ]
+        },
+        {
+          "name": "recording-failed",
+          "summary": "The recorder failed in a scheduled recording, so the class is not being captured",
+          "holds": [
+            "status.recorder.state = failed"
           ]
         }
       ]

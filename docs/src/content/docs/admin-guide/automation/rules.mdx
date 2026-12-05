@@ -40,10 +40,17 @@ All of them are **official**: they update with Omniglass, so they are read-only,
 "Official, read-only" note in place of Edit and Delete. `reachability-lost` and `port-link-down` watch the fleet's
 reachability, and two watch a projector's own wear (#3175): `light-source-worn` opens a warning on a
 projector with less than a tenth of its rated light-source life left, and `filter-due` a warning on one
-whose air filter is past its clean interval. A component's alarm states a truth of that one box; a
+whose air filter is past its clean interval. Five more watch the rest of a teaching space's gear fail
+inside itself (#3220): `battery-low` a warning on a component whose battery has less than a tenth of its
+charge left (clearing past a fifth, so a pack at the line does not flap), `storage-full` an average one
+on a component whose own storage is past 95% full, `recorder-failed` a high one on a capture appliance
+whose recorder reports failed, `lamp-out` an average one on a component whose own lamp reports failed,
+and `agent-stale` a warning on a component whose management agent has not beaten for five minutes.
+A component's alarm states a truth of that one box; a
 condition across components (no picture on the input a room expects, a routing mismatch) is evaluated by
 a [standard rule](/admin-guide/catalog/standards/#standard-rules) over the system's slots, and its alarm is
-the system's, so a display reading no signal raises nothing on the display itself. The rest watch Omniglass itself. `ingest-lag-high` opens a warning alarm on
+the system's, so a display reading no signal raises nothing on the display itself. A muted microphone or a
+DSP input peaking at 0 dBFS raises nothing either, since the room may mean either. The rest watch Omniglass itself. `ingest-lag-high` opens a warning alarm on
 the server's own component when the server lands telemetry more than 30 s behind its samples for 2
 minutes ([messaging](/developer/architecture/messaging/#measuring-the-pipeline)). `outpost-silent` opens a high
 alarm on an outpost's own component once the outpost has gone 90 s, three heartbeats, without checking in,

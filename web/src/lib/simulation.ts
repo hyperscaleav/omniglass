@@ -94,9 +94,10 @@ export function sidebarPollMs(f: SimFleet | undefined): number {
 // simulatorConnected is the nav's "simulator" condition (#890): a user
 // who can read simulation, with a simulator connected to the server. The
 // sidebar's Simulation door and Platform health's simulation section (#1647)
-// both wait on it, so they appear and disappear together.
-export function simulatorConnected(me: Me | null | undefined, f: SimFleet | undefined): boolean {
-  return can(me, "simulation", "read") && f?.connected === true;
+// both wait on it, so they appear and disappear together. A showcase (#3225)
+// hides the lab's simulator surfaces whatever is connected.
+export function simulatorConnected(me: Me | null | undefined, f: SimFleet | undefined, showcase = false): boolean {
+  return !showcase && can(me, "simulation", "read") && f?.connected === true;
 }
 
 // planSimComponent previews a new simulated device of a product beside the

@@ -7,6 +7,7 @@ import SimComponentDrawer from "./SimComponentDrawer";
 import SimStatusBadge from "./SimStatusBadge";
 import { FlaskConical } from "./icons";
 import { can, useMe } from "../lib/auth";
+import { useShowcase } from "../lib/authStatus";
 import { fmtCount, rel } from "../lib/format";
 import { componentSimKey, getComponentSim, componentSimPollMs } from "../lib/simulation";
 
@@ -14,20 +15,23 @@ import { componentSimKey, getComponentSim, componentSimPollMs } from "../lib/sim
 // simulated component (#890), with where it is served, what has reached it and
 // what is broken, and opens the same drawer the Simulation page does. A
 // component that is not simulated, or a reader who cannot read simulation,
-// renders nothing at all.
+// or a showcase (#3225), renders nothing at all.
 export default function SimulationSection(props: { componentId: string }): JSX.Element {
   const me = useMe();
+  // A showcase (#3225) hides the whole card, its Open simulation action with
+  // it: the card is the simulator's own facts, which a real install has none of.
+  const showcase = useShowcase();
   const sim = useQuery(() => ({
     queryKey: componentSimKey(props.componentId),
     queryFn: () => getComponentSim(props.componentId),
-    enabled: can(me.data, "simulation", "read"),
+    enabled: can(me.data, "simulation", "read") && !showcase(),
     refetchInterval: (q) => componentSimPollMs(q.state.data),
     retry: false,
   }));
   const [open, setOpen] = createSignal(false);
   const navigate = useNavigate();
   return (
-    <Show when={sim.data?.simulated ? sim.data : undefined}>
+    <Show when={!showcase() && sim.data?.simulated ? sim.data : undefined}>
       {(s) => (
         <section data-testid="leaf-simulation" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
           <Eyebrow

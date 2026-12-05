@@ -48,6 +48,7 @@ import { COMPONENTS_KEY, createComponent, deleteComponent } from "../lib/compone
 import { ENDPOINTS_KEY, createEndpoint, deleteEndpoint } from "../lib/endpoints";
 import { assignSlot, systemSlots, systemSlotsKey } from "../lib/system_slots";
 import { FLEET_VIEW_KEY } from "../lib/fleet";
+import { useShowcase } from "../lib/authStatus";
 import { SIMULATION_KEY, getSimulation, planSimComponent, simComponentPlanKey } from "../lib/simulation";
 import { bindableSystemNodes } from "../lib/members";
 import { locationTreeNodes } from "../lib/location_tree";
@@ -108,7 +109,9 @@ export default function AddComponentFlow(): JSX.Element {
   const locations = useQuery(() => ({ queryKey: LOCATIONS_KEY, queryFn: listLocations }));
   const locationTypes = useQuery(() => ({ queryKey: LOCATION_TYPES_KEY, queryFn: listLocationTypes }));
   const outposts = useQuery(() => ({ queryKey: OUTPOSTS_KEY, queryFn: () => listOutposts() }));
-  const mayReadSim = () => can(me.data, "simulation", "read");
+  // A showcase (#3225) hides the lab's simulator: the flow offers no simulated device.
+  const showcase = useShowcase();
+  const mayReadSim = () => can(me.data, "simulation", "read") && !showcase();
   const mayAdd = () => can(me.data, "component", "create") && can(me.data, "endpoint", "create");
   // A new simulated device answers from the simulator's next pull, so the
   // test waits until the simulator reports serving it (simWait, below).

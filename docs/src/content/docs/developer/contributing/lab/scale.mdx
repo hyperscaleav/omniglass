@@ -147,6 +147,8 @@ and a research station 1, and each grows with `--systems`; more satellites and s
 size passes the main campus's typical 300 systems, up to nine sites. It runs the same booking pusher and the same
 scheduling, meeting and recording services as `corporate`.
 
+The university keeps its place's clock: the manifest's `time_zone` is `America/Denver`, so the class grid below, the term dates and the hours are read in Denver, daylight saving included (an 08:00 period books at 15:00 UTC in winter and 14:00 UTC in summer), and a visitor in a US afternoon finds classes in session. A site kind may set its own `time_zone` for a campus elsewhere ([the manifest format](/developer/contributing/lab/manifest/#the-manifest-format)). `corporate` stays on UTC because the perf baselines pin a UTC simulated instant; moving it needs a re-measure.
+
 The teaching spaces book by a **class timetable**, not by slot: 50-minute periods Monday, Wednesday and
 Friday on the hour from 08:00, 75-minute periods Tuesday and Thursday every hour and a half, a fall and
 a spring term from the first to the last day of classes, and a recess in each. A period on a day of
@@ -197,9 +199,17 @@ control processor carries a routing fault (`routing-stuck` on `out2`, #3213): it
 to the output feeding the confidence monitor, which stays on `hdmi1`, so the hall's standard raises
 **Routing mismatch on the Confidence Display** on the hall, naming its control-system and
 confidence-display slots. A display or projector member of a lab room is fed by a processor output,
-`out1` upward in slot order (the main picture first), so the standard's routing rule reads a route. The training scene
-carries one too: the Hubble room's display (`hq/mr86/main-display`) has no picture on its selected
-input, which the meeting room's standard raises on the room.
+`out1` upward in slot order (the main picture first), so the standard's routing rule reads a route.
+
+Three more fail inside the rest of the teaching gear (#3220), each its box's own truth, so each raises
+its shipped rule: the lecture hall's wireless stage mic has its battery nearly flat (`battery-low`,
+so **Battery low**), the same hall's capture appliance has its recording disk nearly full
+(`storage-full`, so **Storage full**), and the first small classroom's document camera has its stage
+lamp burnt out (`lamp-out`, so **Lamp out**). The lecture hall is the one at the learner's size, so
+it carries the unplugged projector and both of these. The training scene carries two: the Hubble
+room's display (`hq/mr86/main-display`) has no picture on its selected input, which the meeting room's standard raises on the room, and the
+training room's presenter mic (`hq/training-room/presenter-mic`) has its battery nearly flat, so
+**Battery low** raises.
 
 ```sh
 omniglass lab run --scenario university                     # the learner's university lab, with the campus scene

@@ -103,6 +103,10 @@ type componentRow struct {
 	// Label is the label the component is created with ("" lets the platform
 	// make it): a polled service's, from its manifest entry (#2757).
 	Label string
+	// SlotLabel is the label of the standard's slot the component fills (#3192),
+	// "" for a component filling no slot, a member, or a slot the standard does
+	// not label. A placed component reads by it, not by its type's label.
+	SlotLabel string
 	// Ordinal is the component's place among a slot of several (1-based), 0
 	// for a slot of one. A name the world gave carries no number the platform
 	// owns, so the seed puts the ordinal in the label itself (#2757).
@@ -116,18 +120,65 @@ type componentRow struct {
 }
 
 // label is the label the seed creates the component with, "" to let the
-// platform make it: the manifest's for a service, else the component type's
-// label and the slot ordinal when the slot holds several, as the platform's own
-// rule reads for a name it minted (#2757). typeLabels is the label of each
-// product's component type.
+// platform make it: the manifest's for a service, else the label of the slot it
+// fills (#3192, a component reads by what it is in its room), else the component
+// type's label; the slot ordinal follows when the slot holds several, as the
+// platform's own rule reads for a name it minted (#2757). typeLabels is the label
+// of each product's component type. A component filling no slot and holding no
+// ordinal returns "": the platform labels it by its type.
 func (c componentRow) label(typeLabels map[string]string) string {
 	if c.Label != "" {
 		return c.Label
 	}
-	if base := typeLabels[c.Product]; c.Ordinal > 0 && base != "" {
+	base := c.SlotLabel
+	if base == "" {
+		base = typeLabels[c.Product]
+	}
+	if c.Ordinal > 0 && base != "" {
 		return fmt.Sprintf("%s %d", base, c.Ordinal)
 	}
-	return ""
+	return c.SlotLabel
+}
+
+// relabel is the label a component a seed made before (#3192) takes on a
+// re-seed, and whether it takes one: the plan's, when the component still reads
+// as the seed once labelled it (the component type's label, numbered by the slot
+// ordinal), so an operator's own rename is never overwritten. have is its
+// current label.
+func (c componentRow) relabel(typeLabels map[string]string, have string) (string, bool) {
+	want := c.label(typeLabels)
+	if c.Label != "" || c.SlotLabel == "" || want == "" || have == want {
+		return "", false
+	}
+	before := typeLabels[c.Product]
+	if c.Ordinal > 0 && before != "" {
+		before = fmt.Sprintf("%s %d", before, c.Ordinal)
+	}
+	if have != before {
+		return "", false
+	}
+	return want, true
+}
+
+// slotLabelsOf is the label of each slot of the shipped standard name, by slot
+// name, a variant's own slots over those of the standards it hangs off (#3192).
+// Pure: the shipped template catalog is the only input.
+func slotLabelsOf(name string) map[string]string {
+	cat := template.Shipped()
+	out := map[string]string{}
+	for i := 0; name != "" && i < 32; i++ {
+		t, err := cat.GetKind(name, template.KindStandard)
+		if err != nil || t.Standard == nil {
+			break
+		}
+		for _, sl := range t.Standard.Slots {
+			if _, ok := out[sl.Name]; !ok && sl.Label != "" {
+				out[sl.Name] = sl.Label
+			}
+		}
+		name = t.Standard.Parent
+	}
+	return out
 }
 
 // componentTypeLabelsByProduct is the label of the component type each shipped
@@ -209,6 +260,7 @@ func rowsOf(p *scenario.Plan) planRows {
 			}
 		}
 		for _, s := range site.Systems {
+			slotLabels := slotLabelsOf(s.Standard)
 			first := map[string]int{} // the index of each slot's first component
 			// A room reads as its company names it (#2934): the label of the
 			// system it holds, the first the plan places there when it holds two.
@@ -227,6 +279,9 @@ func rowsOf(p *scenario.Plan) planRows {
 						Site: site.Name, Room: s.Room, System: s.Name, Slot: fill.Slot, Control: fill.Control, Platform: fill.Platform,
 						Member: fill.Member, Lifecycle: s.Lifecycle,
 					})
+					if !fill.Member {
+						r.Components[len(r.Components)-1].SlotLabel = slotLabels[fill.Slot]
+					}
 					if n == 1 {
 						first[fill.Slot] = len(r.Components) - 1
 					}
@@ -543,6 +598,11 @@ func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows plan
 	typeLabels := componentTypeLabelsByProduct()
 	for _, c := range rows.Components {
 		if have, err := gw.GetComponent(ctx, c.Name, all); err == nil {
+			if label, ok := c.relabel(typeLabels, have.Label); ok {
+				if _, err := gw.UpdateComponent(ctx, actorID, c.Name, storage.ComponentPatch{Label: &label}, all, all); err != nil {
+					return nil, nil, nil, nil, fmt.Errorf("devseed: relabel component %q: %w", c.Key, err)
+				}
+			}
 			compIDs = append(compIDs, have.ID)
 			created = append(created, false)
 			continue

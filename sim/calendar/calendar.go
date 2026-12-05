@@ -180,11 +180,14 @@ type Range struct {
 	Max int `yaml:"max" json:"max"`
 }
 
-// Hours bounds the day meetings fall in, whole UTC hours: [Start, End). The
-// zero value is the whole day.
+// Hours bounds the day meetings fall in, whole hours of the lab's clock (its
+// time zone, UTC when none is declared): [Start, End). The zero value is the
+// whole day.
 type Hours struct {
 	Start int `yaml:"start" json:"start"`
 	End   int `yaml:"end" json:"end"`
+	// zone is the zone the hours are read in, set by Calendar.Hours.
+	zone *time.Location
 }
 
 func (h Hours) bounds() (time.Duration, time.Duration) {
@@ -224,6 +227,11 @@ type Knobs struct {
 	CooldownTail  *int     `yaml:"cooldown_seconds,omitempty" json:"cooldown_seconds,omitempty"`
 	RecordingTail *int     `yaml:"recording_tail_seconds,omitempty" json:"recording_tail_seconds,omitempty"`
 	Sharing       *Sharing `yaml:"sharing,omitempty" json:"sharing,omitempty"`
+	// TimeZone is the IANA zone every wall-clock time of the room is read in
+	// (Hours, the timetable's periods and terms), UTC when empty (#3219). A
+	// scenario declares it, a site may override it, and the world carries the
+	// result here, so it is not read from a knob's own YAML.
+	TimeZone string `yaml:"-" json:"time_zone,omitempty"`
 	// Timetable, when set, books the room by period instead of by slot
 	// (timetable.go, #3052): each period of a day in session at BookingRate,
 	// and nothing on a day out of session. A manifest names one it declares
@@ -241,6 +249,9 @@ func (k Knobs) Validate() error {
 			return fmt.Errorf("%s %v is not between 0 and 1", name, v)
 		}
 		return nil
+	}
+	if _, err := LoadZone(k.TimeZone); err != nil {
+		return fmt.Errorf("time_zone %v", err)
 	}
 	for _, c := range []struct {
 		name string
@@ -306,7 +317,7 @@ func Generate(room Room, k Knobs, seed int64, from, to time.Time) []Entry {
 		return nil
 	}
 	var out []Entry
-	for day := from.UTC().Truncate(24 * time.Hour); day.Before(to); day = day.AddDate(0, 0, 1) {
+	for day := midnight(from, zoneOf(k.TimeZone)); day.Before(to); day = nextDay(day) {
 		for _, e := range generateDay(room, k, seed, day) {
 			if e.End.After(from) && e.Start.Before(to) {
 				out = append(out, e)
@@ -323,7 +334,7 @@ type slot struct {
 func generateDay(room Room, k Knobs, seed int64, day time.Time) []Entry {
 	rng := rand.New(rand.NewSource(daySeed(seed, room, day)))
 	hs, he := k.Hours.bounds()
-	open, closeT := day.Add(hs), day.Add(he)
+	open, closeT := wall(day, hs), wall(day, he)
 
 	var slots []slot
 	if k.Timetable != nil {
@@ -343,7 +354,7 @@ func generateDay(room Room, k Knobs, seed int64, day time.Time) []Entry {
 		var weight float64
 		for _, m := range slotSizes {
 			d := time.Duration(m) * time.Minute
-			if k.SlotMix[m] > 0 && cur.UnixNano()%int64(d) == 0 && !cur.Add(d).After(closeT) {
+			if mod, whole := minuteOfDay(cur); k.SlotMix[m] > 0 && whole && mod%m == 0 && !cur.Add(d).After(closeT) {
 				eligible = append(eligible, m)
 				weight += k.SlotMix[m]
 			}

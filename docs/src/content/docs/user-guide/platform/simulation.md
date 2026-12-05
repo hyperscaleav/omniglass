@@ -212,7 +212,13 @@ breaks:
   so its page shows the reading (its signal, its light-source life, its filter). The lamp and the
   filter raise their shipped rules (`light-source-worn`, `filter-due`); `no-sync` is evaluated by the
   room's standard, not by one box: on the input the slot expects, with the device on, the standard's
-  no-picture rule raises an alarm on the room (#3200).
+  no-picture rule raises an alarm on the room (#3200). The rest of a
+  teaching space's gear has its own (#3220): a wireless mic's battery nearly flat (`battery-low`), a
+  capture appliance's disk nearly full (`storage-full`) or its recorder failed (`recording-failed`), a
+  document camera's lamp out (`lamp-out`), and a lectern computer's agent no longer beating
+  (`agent-stale`), each raising its shipped rule; and a mic left muted (`muted`) or a DSP input
+  clipping (`input-clipping`), each a reading only, since a mute or a level is right or wrong only
+  for the room.
   Two faults break the routing between boxes (#3208). A control processor holds the display input it
   has routed to each of its four outputs (`out1` to `out4`, `hdmi1` until a macro says otherwise, and
   the start-meeting macro routes every output back to `hdmi1`), and reports them as the
@@ -250,9 +256,9 @@ out, as the slot's impact says). **Catalog > Actions > Event rules** shows the r
 lasts. Repair it and the next `up` reading clears the alarm and the health recovers. The
 [rules guide](/admin-guide/automation/rules/) walks the same loop with a rule of your own.
 
-### Three faults the lab starts with
+### The faults the lab starts with
 
-The learner's lab comes up with three of these already set, and a fourth inside a display (the training scene's faults), so its first alarms are true ones a presenter
+The learner's lab comes up with five faults already set (three network impairments, one inside a display and one inside a microphone: the training scene's faults), so its first alarms are true ones a presenter
 can lift live. The seed sets each impairment once, as it wires the device, and never again, so a
 fault you repair stays repaired across a lab restart (`omniglass lab run --fresh` puts them all back).
 
@@ -271,6 +277,10 @@ fault you repair stays repaired across a lab restart (`omniglass lab run --fresh
   input a room expects is the room's, so the meeting room's standard raises **No picture on the Main
   Display** on the room, its Why strip naming the slot and the display. Lift the fault in the drawer
   and the signal reads `present` again, and the room's alarm clears.
+- **The training room's presenter mic is nearly flat** (`hq-training-room-1-presenter-mic-1`, a
+  `battery-low` fault inside it). Its **Battery Charge** reads 6%, so the official `battery-low` rule
+  opens a **Warning**. Lift the fault and the charge reads back; the alarm clears once the pack is past
+  a fifth.
 
 The scene also carries a rule for a fault it does not start with: `display-powered-off` opens a
 **Warning** on a display whose own power report reads `off` (standby pages no one, and a projector is

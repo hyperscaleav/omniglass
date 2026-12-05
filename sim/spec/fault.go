@@ -3,6 +3,7 @@ package spec
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -70,17 +71,26 @@ func (f Fault) Resolve(input string, read func(path string) any) ([]FaultPin, er
 
 // validateFaults refuses a fault the component could not hold: no name, a
 // name twice, no pins, an input path or a pin path its state does not hold
-// (each input's, for one that takes an input), or "{input}" in a fault that
-// takes none.
+// (each input's, for one that takes an input; a list's element is named by its
+// index), or "{input}" in a fault that takes none.
 func validateFaults(family string, state map[string]any, faults []Fault) error {
 	has := func(path string) bool {
 		var cur any = state
 		for _, seg := range strings.Split(path, ".") {
-			m, ok := cur.(map[string]any)
-			if !ok {
-				return false
-			}
-			if cur, ok = m[seg]; !ok {
+			switch node := cur.(type) {
+			case map[string]any:
+				var ok bool
+				if cur, ok = node[seg]; !ok {
+					return false
+				}
+			case []any:
+				// An element of a list, by its index (#3220: a DSP's strip).
+				i, err := strconv.Atoi(seg)
+				if err != nil || i < 0 || i >= len(node) {
+					return false
+				}
+				cur = node[i]
+			default:
 				return false
 			}
 		}

@@ -59,6 +59,24 @@
           "at": "main-medium-classroom-3-projection-1"
         },
         {
+          "section": "faults",
+          "item": "the lecture hall's wireless stage mic has its battery nearly flat, so it dies mid lecture unless it is swapped",
+          "role": "main/lecture-hall/stage-mic",
+          "at": "main-lecture-hall-1-stage-mic-1"
+        },
+        {
+          "section": "faults",
+          "item": "the lecture hall's capture appliance has its recording disk nearly full, so the next recorded class has nowhere to go",
+          "role": "main/lecture-hall/capture-appliance",
+          "at": "main-lecture-hall-1-capture-appliance-1"
+        },
+        {
+          "section": "faults",
+          "item": "the classroom's document camera lamp has burnt out, so the page under it shows dark",
+          "role": "main/small-classroom/document-camera",
+          "at": "main-small-classroom-1-document-camera-1"
+        },
+        {
           "section": "telemetry",
           "item": "call events"
         },
@@ -210,6 +228,12 @@
           "item": "the meeting room's display shows no picture on its selected input, its source cable pulled out",
           "role": "hq/mr86/main-display",
           "at": "hq-mr86-1-main-display-1"
+        },
+        {
+          "section": "faults",
+          "item": "the training room's wireless presenter mic has its battery nearly flat, so it dies mid session unless it is swapped",
+          "role": "hq/training-room/presenter-mic",
+          "at": "hq-training-room-1-presenter-mic-1"
         },
         {
           "section": "secrets",

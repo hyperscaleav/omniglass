@@ -211,8 +211,20 @@ func Spec() spec.Spec {
 		Elapsed: []spec.Elapsed{{Path: pathUptime, Since: pathBootEpoch}},
 		Ticks:   ticks(),
 		Surface: surfaceOf,
+		Faults:  faults,
 	}
 }
+
+// faults are what goes wrong inside a DSP that an AV team chases (#3220): an
+// input whose gain is set so hot its peak sits at 0 dBFS, the loudest a
+// channel carries, so the talker on it distorts. The first table microphone's
+// strip holds it, and the DSP's channel table reports it. It is a reading and
+// no alarm: a peak at the ceiling is a level, and whether a level is wrong
+// depends on what the room feeds the channel, a standard rule's (#3200).
+var faults = []spec.Fault{{
+	Name: "input-clipping", Summary: "Table Mic 1's input is clipping: its peak sits at 0 dBFS, so its talker distorts",
+	Pins: []spec.FaultPin{{Path: channelPath(0, "peak_db"), Value: "0"}},
+}}
 
 // ---- the HTTP API ----
 
@@ -449,5 +461,39 @@ func surfaceOf(d spec.Component) spec.Surface {
 		Firmware:   func() string { return spec.String(d, pathFirmware) }, FirmwarePath: pathFirmware,
 		Serial: func() string { return spec.String(d, pathSerial) }, SerialPath: pathSerial,
 	}.OIDs()...)
-	return spec.Surface{OIDs: oids, Commanders: []surface.Commander{newShell(d)}}
+	return spec.Surface{OIDs: oids, Commanders: []surface.Commander{newShell(d)}, Subtrees: []surface.Subtree{channelTable(d)}}
+}
+
+// channelTable is the strips as a table at .3.1.<column>.<channel> (#3220):
+// column 1 the strip's name, 2 its peak in dBFS, each as text, one row per
+// strip the state holds, numbered from 1 (the API's index plus one), so a walk
+// of the peak column names each peak by its channel.
+func channelTable(d spec.Component) surface.Subtree {
+	strips := func() int {
+		list, _ := d.Read(listChannels).([]any)
+		return len(list)
+	}
+	cell := func(field string) func(index string) any {
+		return func(index string) any {
+			var n int
+			if _, err := fmt.Sscan(index, &n); err != nil || n < 1 || n > strips() {
+				return ""
+			}
+			return spec.String(d, channelPath(n-1, field))
+		}
+	}
+	column := func(n int, field string) snmp.Column {
+		return snmp.Column{OID: fmt.Sprintf("1.3.6.1.4.1.%d.3.1.%d", enterprise, n), Kind: surface.KindOctetString, Get: cell(field)}
+	}
+	return snmp.Table{
+		Path:    listChannels,
+		Columns: []snmp.Column{column(1, "name"), column(2, "peak_db")},
+		Rows: func() []string {
+			out := make([]string, strips())
+			for i := range out {
+				out[i] = fmt.Sprint(i + 1)
+			}
+			return out
+		},
+	}.Subtree()
 }

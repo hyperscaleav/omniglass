@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/solid-query";
 import { navItems, filterNav, filterWhen, type NavItem } from "../lib/nav";
 import { SIMULATION_KEY, getSimulation, sidebarPollMs, simulatorConnected } from "../lib/simulation";
 import { useMe, useLogout, can, fetchMyAvatar } from "../lib/auth";
+import { useShowcase } from "../lib/authStatus";
 import { userName } from "../lib/users";
 import { PanelLeft, LogOut } from "./icons";
 import { BrandMark, Wordmark } from "./Brand";
@@ -47,15 +48,17 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
   // rail asks every SIDEBAR_POLL_MS while one is, backing off to
   // SIDEBAR_IDLE_POLL_MS while none is, and the page, sharing the key, asks
   // faster while it is open. A user who cannot read simulation never asks.
+  // A showcase (#3225) hides the door, so it does not ask either.
+  const showcase = useShowcase();
   const sim = useQuery(() => ({
     queryKey: SIMULATION_KEY,
     queryFn: getSimulation,
-    enabled: can(me.data, "simulation", "read"),
+    enabled: can(me.data, "simulation", "read") && !showcase(),
     refetchInterval: (q) => sidebarPollMs(q.state.data),
     retry: false,
   }));
   const items = createMemo(() =>
-    filterWhen(filterNav(navItems, (tokens) => can(me.data, ...tokens)), (c) => c === "simulator" && simulatorConnected(me.data, sim.data)),
+    filterWhen(filterNav(navItems, (tokens) => can(me.data, ...tokens)), (c) => c === "simulator" && simulatorConnected(me.data, sim.data, showcase())),
   );
 
   return (

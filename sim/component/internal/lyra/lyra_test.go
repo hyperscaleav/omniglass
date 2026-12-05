@@ -2,6 +2,9 @@ package lyra_test
 
 import (
 	"encoding/json"
+	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -162,4 +165,63 @@ func TestTheCallFollowsTheRoomOnTheKindsOwnPath(t *testing.T) {
 			t.Errorf("%s: with three people in the room %s was not set", product, path)
 		}
 	}
+}
+
+// The faults a microphone suffers inside itself (#3220), declared as data: any
+// Lyra microphone can be left muted, and a wireless pack can run its battery
+// down. Each held, the microphone reads it on its own SNMP face, which is what
+// its shipped driver polls; a ceiling array has no battery to run down, so it
+// declares no battery-low and the route refuses one planted on it.
+func TestTheMicrophonesFaultsReadOnItsOwnFace(t *testing.T) {
+	const mute, battery = "1.3.6.1.4.1.55530.1.1.0", "1.3.6.1.4.1.55530.2.1.0"
+	oid := func(s spec.Spec, f *spectest.Fake, want string) any {
+		for _, o := range s.Surface(f).OIDs {
+			if o.OID == want {
+				return o.Get()
+			}
+		}
+		return nil
+	}
+	for product, faults := range map[string][]string{"lyra-arc-a2": {"muted"}, "lyra-hx-1": {"battery-low", "muted"}} {
+		s := families[product]
+		if got := spectest.FaultNames(s); !slices.Equal(got, faults) {
+			t.Errorf("%s declares %v, want %v", product, got, faults)
+		}
+		f := spectest.NewFake(s, product)
+		if got := oid(s, f, mute); got != "false" {
+			t.Errorf("%s at rest reads mute %v, want false", product, got)
+		}
+		if err := spectest.Plant(f, "muted", ""); err != nil {
+			t.Fatal(err)
+		}
+		if got := oid(s, f, mute); got != "true" {
+			t.Errorf("%s muted reads mute %v, want true", product, got)
+		}
+	}
+	s := families["lyra-hx-1"]
+	f := spectest.NewFake(s, "lyra-hx-1")
+	if err := spectest.Plant(f, "battery-low", ""); err != nil {
+		t.Fatal(err)
+	}
+	got, err := strconv.ParseFloat(fmt.Sprint(oid(s, f, battery)), 64)
+	if err != nil || got >= 10 {
+		t.Errorf("a pack with its battery low reads %v%% (%v), want under 10", got, err)
+	}
+	if err := spec.CheckFault(mustFamily(t, families["lyra-arc-a2"], "lyra-arc-a2"), "battery-low", ""); err == nil {
+		t.Error("a ceiling array accepted battery-low")
+	}
+}
+
+// mustFamily is the definition a product resolves to.
+func mustFamily(t *testing.T, s spec.Spec, product string) spec.Definition {
+	t.Helper()
+	cat, err := spec.NewCatalog(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, ok := cat.ForProduct(product)
+	if !ok {
+		t.Fatalf("%s resolves to no family", product)
+	}
+	return r.Definition
 }

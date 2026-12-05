@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import Button from "./Button";
 import { Plug, X } from "./icons";
 import { can, useMe } from "../lib/auth";
+import { useShowcase } from "../lib/authStatus";
 import { describeError } from "../lib/format";
 import { pushToast } from "../lib/toast";
 import { applyFaultSteps, activeFaults, age, restoreSteps, skippedRestores, type HeldFault } from "../lib/simfaults";
@@ -93,18 +94,19 @@ export default function SimFaultChip(props: {
 // on the component's own page (#2462), where the alarm the fault causes is.
 // It reads the component's simulation (polled, as the page's Simulation card
 // is), and renders nothing for a component that is not simulated, one the
-// caller cannot read simulation of, or one with nothing broken.
+// caller cannot read simulation of, a showcase (#3225), or one with nothing broken.
 export function SimFaultChipFor(props: { componentId: string; name?: string }): JSX.Element {
   const me = useMe();
+  const showcase = useShowcase();
   const sim = useQuery(() => ({
     queryKey: componentSimKey(props.componentId),
     queryFn: () => getComponentSim(props.componentId),
-    enabled: can(me.data, "simulation", "read"),
+    enabled: can(me.data, "simulation", "read") && !showcase(),
     refetchInterval: (q) => componentSimPollMs(q.state.data),
     retry: false,
   }));
   return (
-    <Show when={sim.data?.simulated ? sim.data.activity : undefined}>
+    <Show when={!showcase() && sim.data?.simulated ? sim.data.activity : undefined}>
       {(a) => <SimFaultChip componentId={props.componentId} sim={a()} name={props.name} />}
     </Show>
   );

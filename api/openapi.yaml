@@ -1096,6 +1096,12 @@ components:
         lab:
           description: "Whether this server is a lab started by omniglass lab run: disposable data and a well-known login, never a real deployment"
           type: boolean
+        presentation:
+          description: "How a lab's console renders: lab shows the lab banner and the simulator surfaces, showcase hides them. Present only on a lab, never on a real deployment"
+          enum:
+            - lab
+            - showcase
+          type: string
         sso_providers:
           description: The identity providers a person may sign in through, by the name /auth/oidc/start/{provider} takes; empty when single sign-on is not configured
           items:

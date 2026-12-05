@@ -62,7 +62,8 @@ func TestCampusSceneResolvesWholeAtTheLearnersSize(t *testing.T) {
 		faulted = append(faulted, f.Component)
 	}
 	if want := []string{"main-lecture-hall-1-projection-1", "main-medium-classroom-1-projection-1", "main-lecture-hall-1-control-system-1",
-		"main-medium-classroom-2-projection-1", "main-medium-classroom-3-projection-1"}; !slices.Equal(faulted, want) {
+		"main-medium-classroom-2-projection-1", "main-medium-classroom-3-projection-1", "main-lecture-hall-1-stage-mic-1",
+		"main-lecture-hall-1-capture-appliance-1", "main-small-classroom-1-document-camera-1"}; !slices.Equal(faulted, want) {
 		t.Fatalf("the scene's faults are on %v, want %v", faulted, want)
 	}
 }
@@ -380,6 +381,11 @@ func TestCampusComponentFaultsAreTheSimulatorsImpairments(t *testing.T) {
 		"main-medium-classroom-1-projection-1": "no-sync",
 		"main-medium-classroom-2-projection-1": "lamp-near-end",
 		"main-medium-classroom-3-projection-1": "filter-due",
+		// The rest of a teaching space's gear (#3220): the lecture hall's
+		// stage mic and capture appliance, a small classroom's document camera.
+		"main-lecture-hall-1-stage-mic-1":          "battery-low",
+		"main-lecture-hall-1-capture-appliance-1":  "storage-full",
+		"main-small-classroom-1-document-camera-1": "lamp-out",
 	} {
 		c, err := gw.GetComponent(ctx, name, scope.Set{All: true})
 		if err != nil {
@@ -428,6 +434,10 @@ func TestCampusComponentFaultReadingsRaiseTheShippedRules(t *testing.T) {
 		"main-medium-classroom-1-projection-1": nil,
 		"main-medium-classroom-2-projection-1": {"light-source-worn"},
 		"main-medium-classroom-3-projection-1": {"filter-due"},
+		// The rest of a teaching space's gear (#3220), each one box's truth.
+		"main-lecture-hall-1-stage-mic-1":          {"battery-low"},
+		"main-lecture-hall-1-capture-appliance-1":  {"storage-full"},
+		"main-small-classroom-1-document-camera-1": {"lamp-out"},
 	} {
 		if got := rulesOn(name); !slices.Equal(got, want) {
 			t.Errorf("%s's alarms are raised by %v, want %v", name, got, want)

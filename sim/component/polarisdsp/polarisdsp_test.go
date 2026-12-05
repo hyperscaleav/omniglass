@@ -243,3 +243,37 @@ func TestTheGatesOpenForEveryTwoAttendeesAndAMutedStripStaysShut(t *testing.T) {
 		t.Errorf("an empty room left %v gates open", f.Read(pathActive))
 	}
 }
+
+// The DSP serves each strip's peak over SNMP as a table (#3220), one row per
+// channel numbered from 1 (the API's index plus one), so a driver walks the
+// column and names each peak by its channel; an input clipping holds the first
+// table mic's peak at 0 dBFS, the loudest a channel can carry, and the other
+// strips read as they were.
+func TestAnInputClippingPeaksAtTheCeilingOnTheChannelTable(t *testing.T) {
+	if got := spectest.FaultNames(Spec()); len(got) != 1 || got[0] != "input-clipping" {
+		t.Fatalf("the DSP declares %v, want input-clipping", got)
+	}
+	f := spectest.NewFake(Spec(), "polaris-dsp-16")
+	peaks := func() map[string]any {
+		out := map[string]any{}
+		for _, sub := range surfaceOf(f).Subtrees {
+			for _, o := range sub.OIDs() {
+				if strings.HasPrefix(o.OID, "1.3.6.1.4.1.55540.3.1.2.") {
+					out[strings.TrimPrefix(o.OID, "1.3.6.1.4.1.55540.3.1.2.")] = o.Get()
+				}
+			}
+		}
+		return out
+	}
+	at := peaks()
+	if len(at) != 16 || at["1"] != "-42" || at["16"] != "-35" {
+		t.Fatalf("the peak column = %v, want sixteen channels, Table Mic 1 at -42 and Matrix Out D at -35", at)
+	}
+	if err := spectest.Plant(f, "input-clipping", ""); err != nil {
+		t.Fatal(err)
+	}
+	clipped := peaks()
+	if clipped["1"] != "0" || clipped["2"] != "-38" {
+		t.Errorf("clipping: channel 1 = %v and channel 2 = %v, want 0 and -38 as it was", clipped["1"], clipped["2"])
+	}
+}
