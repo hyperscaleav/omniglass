@@ -474,6 +474,21 @@ func busClusterFromConfig(c config.Config) (bus.ClusterConfig, int, error) {
 		}
 		cc.Host, cc.Port = host, port
 	}
+	if !cc.Clustered() {
+		var set []string
+		if len(cc.Routes) > 0 {
+			set = append(set, "OMNIGLASS_BUS_ROUTES")
+		}
+		if cc.Secret != "" {
+			set = append(set, "OMNIGLASS_BUS_CLUSTER_SECRET")
+		}
+		if cc.Advertise != "" {
+			set = append(set, "OMNIGLASS_BUS_CLUSTER_ADVERTISE")
+		}
+		if len(set) > 0 {
+			return bus.ClusterConfig{}, 0, fmt.Errorf("OMNIGLASS_BUS_CLUSTER_ADDR is empty but %s set: without it this server would boot as its own bus beside the others; set the route listen address (host:port) or unset them", strings.Join(set, ", "))
+		}
+	}
 	return cc, replicas, nil
 }
 

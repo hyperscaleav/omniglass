@@ -47,9 +47,12 @@ func TestBusClusterFromConfig(t *testing.T) {
 		cfg config.Config
 		env string
 	}{
-		"bad addr":     {config.Config{BusClusterAddr: "6222"}, "OMNIGLASS_BUS_CLUSTER_ADDR"},
-		"bad port":     {config.Config{BusClusterAddr: "h:x"}, "OMNIGLASS_BUS_CLUSTER_ADDR"},
-		"bad replicas": {config.Config{BusReplicas: "two"}, "OMNIGLASS_BUS_REPLICAS"},
+		"bad addr":                     {config.Config{BusClusterAddr: "6222"}, "OMNIGLASS_BUS_CLUSTER_ADDR"},
+		"bad port":                     {config.Config{BusClusterAddr: "h:x"}, "OMNIGLASS_BUS_CLUSTER_ADDR"},
+		"routes without an address":    {config.Config{BusRoutes: "a:6222"}, "OMNIGLASS_BUS_CLUSTER_ADDR"},
+		"secret without an address":    {config.Config{BusClusterSecret: "s"}, "OMNIGLASS_BUS_CLUSTER_SECRET"},
+		"advertise without an address": {config.Config{BusClusterAdvertise: "h:6222"}, "OMNIGLASS_BUS_CLUSTER_ADVERTISE"},
+		"bad replicas":                 {config.Config{BusReplicas: "two"}, "OMNIGLASS_BUS_REPLICAS"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, _, err := busClusterFromConfig(c.cfg)
