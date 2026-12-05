@@ -150,6 +150,19 @@ func TestAStandardRuleIsRefusedAtSaveNamingWhere(t *testing.T) {
 	}
 }
 
+// A refusal's example reads a hyphenated slot in brackets, the only way it
+// compiles: slot.room-mic would read slot.room minus mic.
+func TestARefusalsExampleWritesAHyphenatedSlotInBrackets(t *testing.T) {
+	t.Parallel()
+	e := refusal(t, `slot["room-mic"]["mutd"] == true`)
+	if !strings.Contains(e.Message, `slot["room-mic"]["signal-state"]`) || strings.Contains(e.Message, "slot.room-mic") {
+		t.Fatalf("refusal = %q, want its example as slot[\"room-mic\"][\"signal-state\"]", e.Message)
+	}
+	if e := refusal(t, `slot.projection["signal_state"] == "absent"`); !strings.Contains(e.Message, `slot.projection["signal-state"]`) {
+		t.Fatalf("refusal = %q, want a plain slot name to stay dotted", e.Message)
+	}
+}
+
 // A bool property reads as a truth value.
 func TestABoolKeyReadsAsABool(t *testing.T) {
 	t.Parallel()

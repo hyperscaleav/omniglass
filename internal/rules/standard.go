@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync/atomic"
+	"unicode"
 
 	"github.com/expr-lang/expr/ast"
 
@@ -142,7 +143,7 @@ func slotUses(raw string) ([]slotUse, string, *expression.Error) {
 					u.indexed, u.index = true, im.Property
 				}
 			} else {
-				bad = posError(source, fm.Property, "a key is named by its exact name in brackets: slot.%s[\"<key>\"]", name.Value)
+				bad = posError(source, fm.Property, "a key is named by its exact name in brackets: %s[\"<key>\"]", slotRef(name.Value))
 				continue
 			}
 		}
@@ -292,7 +293,7 @@ func CompileStandard(spec StandardEnvSpec, fire, clear string) (*StandardEvaluat
 			}
 			slotsRead[u.slot] = true
 			if u.field == "" {
-				return nil, &CriteriaError{Field: s.field, Err: posError(src, u.node, "read a slot's key or declaration: slot.%s[\"<key>\"] or slot.%s.expected_input", u.slot, u.slot)}
+				return nil, &CriteriaError{Field: s.field, Err: posError(src, u.node, "read a slot's key or declaration: %s[\"<key>\"] or %s.expected_input", slotRef(u.slot), slotRef(u.slot))}
 			}
 			if slices.Contains(standardDecls, u.field) {
 				if !slices.Contains(j.decls[u.slot], u.field) {
@@ -304,7 +305,7 @@ func CompileStandard(spec StandardEnvSpec, fire, clear string) (*StandardEvaluat
 			metric := false
 			if !ok {
 				if spec.Metric == nil || !spec.Metric(u.field) {
-					return nil, &CriteriaError{Field: s.field, Err: posError(src, u.fieldNode, "%q is not a property or a metric in the catalog: a key is written by its exact name, for example slot.%s[\"signal-state\"]", u.field, u.slot)}
+					return nil, &CriteriaError{Field: s.field, Err: posError(src, u.fieldNode, "%q is not a property or a metric in the catalog: a key is written by its exact name, for example %s[\"signal-state\"]", u.field, slotRef(u.slot))}
 				}
 				dt, metric = "number", true
 			}
@@ -313,7 +314,7 @@ func CompileStandard(spec StandardEnvSpec, fire, clear string) (*StandardEvaluat
 				instanced[k] = true
 				ref, ok := indexRefOf(u.index)
 				if !ok {
-					return nil, &CriteriaError{Field: s.field, Err: posError(src, u.index, "an instance is named by a constant or a slot's route, for example slot.%s[%q][\"out1\"] or [slot.projection.route_instance]", u.slot, u.field)}
+					return nil, &CriteriaError{Field: s.field, Err: posError(src, u.index, "an instance is named by a constant or a slot's route, for example %s[%q][\"out1\"] or [slot.projection.route_instance]", slotRef(u.slot), u.field)}
 				}
 				rd := SlotRead{Slot: u.slot, Key: u.field, Instanced: true, Metric: metric}
 				if !slices.Contains(j.indexes[rd], ref) {
@@ -323,7 +324,7 @@ func CompileStandard(spec StandardEnvSpec, fire, clear string) (*StandardEvaluat
 				scalar[k] = true
 			}
 			if instanced[k] && scalar[k] {
-				return nil, &CriteriaError{Field: s.field, Err: posError(src, u.fieldNode, "slot.%s[%q] is read both as one value and by instance; read it one way", u.slot, u.field)}
+				return nil, &CriteriaError{Field: s.field, Err: posError(src, u.fieldNode, "%s[%q] is read both as one value and by instance; read it one way", slotRef(u.slot), u.field)}
 			}
 			reads[SlotRead{Slot: u.slot, Key: u.field, Instanced: u.indexed, Metric: metric}] = true
 			j.types[u.field] = dt
@@ -557,4 +558,19 @@ func typed(dataType, v string) (reflect.Value, error) {
 		return reflect.ValueOf(false), nil
 	}
 	return reflect.Value{}, fmt.Errorf("value %q is not a bool (true or false)", v)
+}
+
+// slotRef is how a criteria reads a slot by name: slot.<name> where the name
+// is an identifier, slot["<name>"] where it is not (a hyphenated slot such as
+// main-display, which slot.main-display would read as a subtraction).
+func slotRef(name string) string {
+	for i, r := range name {
+		if !(r == '_' || unicode.IsLetter(r) || (i > 0 && unicode.IsDigit(r))) {
+			return fmt.Sprintf("slot[%q]", name)
+		}
+	}
+	if name == "" {
+		return `slot[""]`
+	}
+	return "slot." + name
 }
