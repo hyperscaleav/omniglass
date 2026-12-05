@@ -746,9 +746,30 @@ func (p *PG) updateComponentOnce(ctx context.Context, actorID, name string, patc
 	// A product patch moves the component out of its product's event rule
 	// bindings and into the new product's, so the rules either binds are
 	// re-judged below against the bindings before (#3252).
-	var bindingsBefore []bindingRow
+	//
+	// The move serializes with a binding write on either product, and on the
+	// component (newRuleEvaluator's lock order): the component's row first,
+	// then its old and new products' rows FOR SHARE, so no binding of either
+	// can land, move or go between this read and the rebind below.
+	var (
+		bindingsBefore []bindingRow
+		priorProduct   string
+	)
 	if patch.ProductName != nil {
-		if bindingsBefore, err = readComponentBindings(ctx, tx, before.ID); err != nil {
+		if err := tx.QueryRow(ctx, `select product_id::text from component where id = $1::uuid for no key update`, before.ID).
+			Scan(&priorProduct); err != nil {
+			return nil, fmt.Errorf("storage: lock component %s: %w", before.Name, err)
+		}
+		nextProduct := ""
+		if patchProductID != nil {
+			nextProduct = *patchProductID
+		} else if nextProduct, err = genericDeviceProductID(ctx, tx); err != nil {
+			return nil, err
+		}
+		if err := lockProductRows(ctx, tx, "share", priorProduct, nextProduct); err != nil {
+			return nil, err
+		}
+		if bindingsBefore, err = readBindingsOn(ctx, tx, before.ID, priorProduct); err != nil {
 			return nil, err
 		}
 	}
@@ -819,11 +840,7 @@ func (p *PG) updateComponentOnce(ctx context.Context, actorID, name string, patc
 	if before.ProductID == nil || after.ProductID == nil || *before.ProductID != *after.ProductID {
 		var rs ruleReselect
 		if patch.ProductName != nil {
-			bindingsAfter, err := readComponentBindings(ctx, tx, after.ID)
-			if err != nil {
-				return nil, err
-			}
-			if rs, err = lockReselect(ctx, tx, bindingsBefore, bindingsAfter); err != nil {
+			if rs, err = lockMoveReselect(ctx, tx, after.ID, priorProduct, bindingsBefore); err != nil {
 				return nil, err
 			}
 		}

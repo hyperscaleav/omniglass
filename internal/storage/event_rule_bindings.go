@@ -152,6 +152,35 @@ func scanBinding(row pgx.Row) (EventRuleBinding, error) {
 	return b, nil
 }
 
+// lockPoint takes the row a binding's point names before its rule's, the lock
+// order newRuleEvaluator documents: a product's row FOR UPDATE (a component
+// moving on or off it holds it FOR SHARE), a component's FOR NO KEY UPDATE
+// (its move holds the same, and an ingest's key share passes it). A point
+// that resolves to nothing locks nothing; resolvePoint refuses it after.
+func lockPoint(ctx context.Context, tx pgx.Tx, productRef, componentRef string) error {
+	switch {
+	case productRef != "":
+		var id string
+		err := tx.QueryRow(ctx, `select x.id::text from `+refRows("product", productRef)+` x where x.`+catalogRefCol(productRef)+` = $1`, productRef).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("storage: resolve product %q: %w", productRef, err)
+		}
+		return lockProductRows(ctx, tx, "update", id)
+	case componentRef != "":
+		c, err := scopedByName(ctx, tx, componentConfig, componentRef)
+		if err != nil {
+			return nil
+		}
+		if _, err := tx.Exec(ctx, `select 1 from component where id = $1::uuid for no key update`, c.ID); err != nil {
+			return fmt.Errorf("storage: lock component %s: %w", c.Name, err)
+		}
+	}
+	return nil
+}
+
 // lockBoundRule reads a rule by name FOR UPDATE, official or not: a binding
 // write takes the rule's row first, the lock order newRuleEvaluator
 // documents, so it serializes with every batch judging by the rule.
@@ -474,6 +503,9 @@ func (p *PG) createBinding(ctx context.Context, actorID, rule string, spec Event
 		return nil, fmt.Errorf("storage: begin bind event rule: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := lockPoint(ctx, tx, spec.Product, spec.Component); err != nil {
+		return nil, err
+	}
 	r, err := lockBoundRule(ctx, tx, rule)
 	if err != nil {
 		return nil, err
@@ -573,6 +605,26 @@ func resolveBinding(ctx context.Context, tx pgx.Tx, r EventRule, ref string, rea
 // on its component (ErrComponentForbidden when it is readable but not
 // writable).
 func lockBindingForWrite(ctx context.Context, tx pgx.Tx, rule, ref string, read, action scope.Set) (EventRule, EventRuleBinding, error) {
+	// The binding's point row before the rule's (lockPoint), read unlocked
+	// first to learn which.
+	var ruleID string
+	err := tx.QueryRow(ctx, `select r.id::text from `+refRows("component_event_rule", rule)+` r where r.`+catalogRefCol(rule)+` = $1`, rule).Scan(&ruleID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return EventRule{}, EventRuleBinding{}, fmt.Errorf("storage: read event rule %q: %w", rule, err)
+	}
+	if err == nil {
+		if pre, err := resolveBinding(ctx, tx, EventRule{ID: ruleID}, ref, scope.Set{All: true}); err == nil {
+			switch pre.Point {
+			case bindProduct:
+				err = lockProductRows(ctx, tx, "update", pre.ProductID)
+			case bindComponent:
+				_, err = tx.Exec(ctx, `select 1 from component where id = $1::uuid for no key update`, pre.ComponentID)
+			}
+			if err != nil {
+				return EventRule{}, EventRuleBinding{}, fmt.Errorf("storage: lock a binding's point: %w", err)
+			}
+		}
+	}
 	r, err := lockBoundRule(ctx, tx, rule)
 	if err != nil {
 		return r, EventRuleBinding{}, err
@@ -953,6 +1005,17 @@ func (p *PG) bindOfficialRule(ctx context.Context, rule, namespace string) error
 		return fmt.Errorf("storage: begin bind official rule: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// The products it will bind, FOR UPDATE, before the rule's row (lockPoint).
+	var key string
+	if err := tx.QueryRow(ctx, `select sample_key from component_event_rule where id = $1::uuid`, rule).Scan(&key); err != nil {
+		return fmt.Errorf("storage: read official rule %s: %w", rule, err)
+	}
+	if len(transport.Probing(key)) == 0 {
+		if _, err := tx.Exec(ctx, `select 1 from product p where p.namespace = $1 and `+reportedBySQL("$2")+` order by p.id for update`,
+			namespace, key); err != nil {
+			return fmt.Errorf("storage: lock the products %s binds: %w", rule, err)
+		}
+	}
 	r, err := lockBoundRule(ctx, tx, rule)
 	if err != nil {
 		return err

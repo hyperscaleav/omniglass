@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -460,5 +462,75 @@ func TestProbeRuleReachesAUdpEndpoint(t *testing.T) {
 	}
 	if got := r.alarms("a-1", "reachability-lost"); len(got) != 1 {
 		t.Errorf("a-1's udp endpoint is down: %v reachability alarms, want one", got)
+	}
+}
+
+// waits reports whether run is still blocked after a moment, then lets the
+// holder go and waits for run to finish.
+func waitsOn(t *testing.T, conn *pgx.Conn, holdSQL string, args []any, run func() error) bool {
+	t.Helper()
+	ctx := context.Background()
+	hold, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = hold.Rollback(ctx) }()
+	if _, err := hold.Exec(ctx, holdSQL, args...); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- run() }()
+	waited := false
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+		return false
+	case <-time.After(500 * time.Millisecond):
+		waited = true
+	}
+	if err := hold.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the write never finished once the row was let go")
+	}
+	return waited
+}
+
+// A component's product change and a product binding's write serialize on
+// the product row (#3252), so neither judges by bindings the other is
+// changing: a move takes its old and new products' rows FOR SHARE before it
+// reads their bindings, and a product binding's write takes its product's
+// row FOR UPDATE before its rule's. Without it, a component moving off a
+// product while a binding of it lands could be primed by the binding and
+// never released by the move, its firing stranded.
+func TestAProductMoveAndAProductBindingSerializeOnTheProduct(t *testing.T) {
+	t.Parallel()
+	r := newBindRig(t)
+	r.rule("raced", 0)
+	if !waitsOn(t, r.f.conn, `select 1 from product where name = $1 for update`, []any{r.b.Name}, func() error {
+		_, err := r.f.gw.UpdateComponent(r.ctx, "", "a-1", storage.ComponentPatch{ProductName: &r.b.Name}, r.f.all, r.f.all)
+		return err
+	}) {
+		t.Error("a component moving onto a product did not wait for a write holding the product")
+	}
+	if !waitsOn(t, r.f.conn, `select 1 from product where name = $1 for share`, []any{r.a.Name}, func() error {
+		_, err := r.f.gw.CreateEventRuleBinding(r.ctx, "", "raced", storage.EventRuleBindingSpec{Product: r.a.Name}, r.f.all, r.f.all)
+		return err
+	}) {
+		t.Error("a product binding did not wait for a component move holding its product")
+	}
+	if !waitsOn(t, r.f.conn, `select 1 from component where name = 'a-2' for no key update`, nil, func() error {
+		_, err := r.f.gw.CreateEventRuleBinding(r.ctx, "", "raced", storage.EventRuleBindingSpec{Component: "a-2"}, r.f.all, r.f.all)
+		return err
+	}) {
+		t.Error("a component binding did not wait for a write holding its component")
 	}
 }

@@ -86,6 +86,16 @@ type ruleOwner struct {
 // level write (UpdateSeverityLevel) enters the same order at its top: the
 // rules naming the level FOR UPDATE, then the level's row, then health.
 //
+// Above the rule rows sit the rows a binding's reach turns on (#3252): a
+// product binding's write takes its product's row FOR UPDATE, a component
+// binding's write its component's row FOR NO KEY UPDATE, and a component's
+// product change its own row (FOR NO KEY UPDATE) then its old and new
+// products' rows FOR SHARE, each before any rule row, so a move and a
+// binding write on the same product or component serialize and neither
+// rebinds by bindings the other is changing. Nothing takes a product row
+// after a rule row: an ingest and a rule write take none, and an ingest's
+// key share on a component passes a no-key-update lock.
+//
 // In a landing batch the rules were read and locked once, for every lane,
 // before any lane wrote (lockGroups), so a lane judges by those rows rather
 // than reading them again (#1928).

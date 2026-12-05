@@ -55,23 +55,23 @@ func bindingJSONSQL(comp string) string {
 		'official', b.official)`
 }
 
-// bindingsReachSQL is the predicate a binding (aliased b) reaches the
-// component comp by: its own binding, its product's, or the transport of an
-// endpoint it has.
-func bindingsReachSQL(comp string) string {
-	return `(b.component_id = ` + comp + ` or b.product_id = (select cc.product_id from component cc where cc.id = ` + comp + `)
-		or b.transport in (select ep.transport from endpoint ep where ep.component = ` + comp + `))`
-}
-
 // componentBindingsSQL is every binding reaching the component comp, of rule
 // when rule is set ("" for every rule), as one JSON array of bindingRow.
 func componentBindingsSQL(comp, rule string) string {
+	return componentBindingsOnSQL(comp, `(select cc.product_id from component cc where cc.id = `+comp+`)`, rule)
+}
+
+// componentBindingsOnSQL is componentBindingsSQL as the component would read
+// on the product product (an SQL expression): what reached it on a product it
+// has just left.
+func componentBindingsOnSQL(comp, product, rule string) string {
 	ofRule := ""
 	if rule != "" {
 		ofRule = `b.rule_id = ` + rule + ` and `
 	}
 	return `(select coalesce(jsonb_agg(` + bindingJSONSQL(comp) + ` order by b.id), '[]'::jsonb)
-		from component_event_rule_binding b where ` + ofRule + bindingsReachSQL(comp) + `)`
+		from component_event_rule_binding b where ` + ofRule + `(b.component_id = ` + comp + ` or b.product_id = ` + product + `
+		or b.transport in (select ep.transport from endpoint ep where ep.component = ` + comp + `)))`
 }
 
 // decodeBindings reads componentBindingsSQL's array.

@@ -34,6 +34,35 @@ func readBindings(ctx context.Context, tx pgx.Tx, componentID, ruleID string) ([
 	return decodeBindings(raw)
 }
 
+// readBindingsOn is readComponentBindings as the component reads on product,
+// the product it is leaving: a move's before picture.
+func readBindingsOn(ctx context.Context, tx pgx.Tx, componentID, productID string) ([]bindingRow, error) {
+	var raw []byte
+	if err := tx.QueryRow(ctx, `select `+componentBindingsOnSQL("$1::uuid", "$2::uuid", ""), componentID, productID).Scan(&raw); err != nil {
+		return nil, fmt.Errorf("storage: rule bindings of %s on %s: %w", componentID, productID, err)
+	}
+	return decodeBindings(raw)
+}
+
+// lockProductRows takes the product rows in id order, each once, in mode
+// (share or update): the row a product binding's write and a component's
+// move serialize on, above the rule rows (newRuleEvaluator's lock order).
+func lockProductRows(ctx context.Context, tx pgx.Tx, mode string, ids ...string) error {
+	var keep []string
+	for _, id := range ids {
+		if id != "" {
+			keep = append(keep, id)
+		}
+	}
+	if len(keep) == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `select 1 from product where id = any($1::uuid[]) order by id for `+mode, keep); err != nil {
+		return fmt.Errorf("storage: lock products: %w", err)
+	}
+	return nil
+}
+
 // reselectCandidates reads the enabled event rules whose bindings reaching a
 // component differ between before and after, FOR UPDATE in id order, as a
 // rule write does (the lock order newRuleEvaluator documents). An ingest
@@ -93,6 +122,44 @@ func lockReselect(ctx context.Context, tx pgx.Tx, before, after []bindingRow) (r
 	var err error
 	rs.candidates, err = reselectCandidates(ctx, tx, before, after)
 	return rs, err
+}
+
+// lockMoveReselect is lockReselect for a component's move off priorProduct,
+// in the move's transaction after the component row is written, its row and
+// both products' rows already held (the caller took them before reading
+// before). It locks the candidate rules, then reads both pictures again, so
+// the rebind judges by the bindings as they stand once every rule it waited
+// on is held: only a transport's binding can have moved while it waited, and
+// a rule that came in that way is locked too.
+func lockMoveReselect(ctx context.Context, tx pgx.Tx, componentID, priorProduct string, before []bindingRow) (ruleReselect, error) {
+	after, err := readComponentBindings(ctx, tx, componentID)
+	if err != nil {
+		return ruleReselect{}, err
+	}
+	rs, err := lockReselect(ctx, tx, before, after)
+	if err != nil || len(rs.candidates) == 0 {
+		return rs, err
+	}
+	if rs.before, err = readBindingsOn(ctx, tx, componentID, priorProduct); err != nil {
+		return rs, err
+	}
+	if rs.after, err = readComponentBindings(ctx, tx, componentID); err != nil {
+		return rs, err
+	}
+	held := map[string]bool{}
+	for _, r := range rs.candidates {
+		held[r.ID] = true
+	}
+	more, err := reselectCandidates(ctx, tx, rs.before, rs.after)
+	if err != nil {
+		return rs, err
+	}
+	for _, r := range more {
+		if !held[r.ID] {
+			rs.candidates = append(rs.candidates, r)
+		}
+	}
+	return rs, nil
 }
 
 // applyReselect is a reselect's second phase on the component, at one now:
