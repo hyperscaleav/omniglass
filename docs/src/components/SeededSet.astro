@@ -11,6 +11,8 @@
 // The transports key has a second view, `of="probes"`: the registry's probe
 // facts (params read, keys landed) for each transport a node dials, which
 // internal/node binds to the probes themselves (#1087).
+// The lab's catalog (ADR-3250) renders as the shipped rows of its kind do:
+// <SeededSet kind="lab_products" /> is the products table, of the lab's rows.
 import seed from '../generated/seed.json';
 
 interface Props {
@@ -18,10 +20,11 @@ interface Props {
   of?: string;
 }
 
-const { kind, of } = Astro.props;
-const all = seed[kind];
+const { kind: key, of } = Astro.props;
+const all = seed[key];
+const kind = key.replace(/^lab_/, '');
 if (!all) {
-  throw new Error(`SeededSet: unknown kind "${kind}" (not a key of docs/src/generated/seed.json)`);
+  throw new Error(`SeededSet: unknown kind "${key}" (not a key of docs/src/generated/seed.json)`);
 }
 const probes = kind === 'transports' && of === 'probes';
 const rows = kind === 'templates' && of ? all.filter((t) => t.kind === of) : probes ? all.filter((t) => t.probe_keys?.length) : all;
@@ -45,8 +48,8 @@ const nested = kind === 'component_types' || kind === 'system_types';
 const childrenOf = new Map();
 if (nested) {
   for (const r of rows) {
-    const key = r.parent_id ?? '';
-    childrenOf.set(key, [...(childrenOf.get(key) ?? []), r]);
+    const parent = r.parent_id ?? '';
+    childrenOf.set(parent, [...(childrenOf.get(parent) ?? []), r]);
   }
 }
 function walk(parent = '', depth = 0) {

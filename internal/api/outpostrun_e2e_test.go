@@ -90,7 +90,7 @@ func newOutpostRunStack(t *testing.T, opts ...api.Option) *outpostRunStack {
 		t.Skip("integration test needs Postgres")
 	}
 	ctx := context.Background()
-	dsn := seededDSN(t)
+	dsn := labSeededDSN(t)
 	gw, err := storage.NewPG(ctx, dsn, storage.WithSecretProvider(secret.NewStaticProvider(bytes.Repeat([]byte{0x7}, 32))))
 	if err != nil {
 		t.Fatal(err)
@@ -374,6 +374,7 @@ func TestOnDemandRunsWithoutABus(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatal(err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	srv := httptest.NewServer(api.NewHandler(gw))
 	t.Cleanup(srv.Close)
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}

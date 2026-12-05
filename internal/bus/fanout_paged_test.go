@@ -12,8 +12,8 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/driver"
+	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/internal/scope"
-	"github.com/hyperscaleav/omniglass/internal/seed"
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
 	"github.com/hyperscaleav/omniglass/sim"
 	"github.com/hyperscaleav/omniglass/sim/simtest/shipped"
@@ -51,7 +51,7 @@ func newPagedConduit(t *testing.T) *pagedConduit {
 // to a page, and returns the batch an outpost would publish for it.
 func (c *pagedConduit) poll(t *testing.T) (*ogv1.TelemetryBatch, []error) {
 	t.Helper()
-	sp, err := seed.ShippedDriverSpec("ucc-rooms")
+	sp, err := labcatalog.DriverSpec("ucc-rooms")
 	if err != nil {
 		t.Fatal(err)
 	}

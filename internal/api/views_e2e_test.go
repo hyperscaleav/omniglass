@@ -68,6 +68,7 @@ func TestFleetViewAPI(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	ownerTok := bootstrapOwnerTok(t, ctx, gw)
 
 	srv := httptest.NewServer(api.NewHandler(gw))
@@ -323,7 +324,7 @@ type platformViewRig struct {
 func newPlatformViewRig(t *testing.T) *platformViewRig {
 	t.Helper()
 	ctx := context.Background()
-	dsn := seededDSN(t)
+	dsn := labSeededDSN(t)
 	gw, err := storage.NewPG(ctx, dsn)
 	if err != nil {
 		t.Fatalf("open gateway: %v", err)
@@ -707,7 +708,7 @@ func TestPlatformSimulationViewAPI(t *testing.T) {
 		t.Skip("integration test needs Postgres")
 	}
 	ctx := context.Background()
-	dsn := seededDSN(t)
+	dsn := labSeededDSN(t)
 	gw, err := storage.NewPG(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)

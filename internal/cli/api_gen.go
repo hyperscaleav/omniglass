@@ -2400,7 +2400,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fLocation, "location", "", "The location the component sits in, by name or dotted path")
 				cmd.Flags().StringVar(&fName, "name", "", "The component's name; minted as an unnamed create mints it when empty")
 				cmd.Flags().StringVar(&fOutpost, "outpost", "", "The outpost the endpoint is placed on; needed when inputs carry an address")
-				cmd.Flags().StringVar(&fTemplate, "template", "", "The component template, by name")
+				cmd.Flags().StringVar(&fTemplate, "template", "", "The component template, by name (a lab offers its own, ADR-3250)")
 				_ = cmd.MarkFlagRequired("template")
 				return cmd
 			}()
@@ -5306,7 +5306,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fLabel, "label", "", "The subtree root's label")
 				cmd.Flags().StringVar(&fName, "name", "", "The subtree root's name; omitted takes the template's, else its type's name rule mints one")
 				cmd.Flags().StringVar(&fParent, "parent", "", "The location the subtree sits under, by name or dotted path; omitted makes it a new top")
-				cmd.Flags().StringVar(&fTemplate, "template", "", "The location template, by name")
+				cmd.Flags().StringVar(&fTemplate, "template", "", "The location template, by name (a lab offers its own, ADR-3250)")
 				_ = cmd.MarkFlagRequired("template")
 				return cmd
 			}()
@@ -9558,7 +9558,7 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fName, "name", "", "The system's name; minted from its type when empty")
 				cmd.Flags().StringVar(&fOutpost, "outpost", "", "The outpost the endpoints are placed on; needed when any component attaches")
 				cmd.Flags().StringVar(&fStandard, "standard", "", "A standard of your own to build to, by name; omitted takes the template's, created from its template in the same write when you hold none of that name")
-				cmd.Flags().StringVar(&fTemplate, "template", "", "The system template, by name")
+				cmd.Flags().StringVar(&fTemplate, "template", "", "The system template, by name (a lab offers its own, ADR-3250)")
 				_ = cmd.MarkFlagRequired("template")
 				return cmd
 			}()

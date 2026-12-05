@@ -187,7 +187,7 @@ Creates a system from a system template at a location, built to the standard you
 | `--name` | string | (none) | The system's name; minted from its type when empty |
 | `--outpost` | string | (none) | The outpost the endpoints are placed on; needed when any component attaches |
 | `--standard` | string | (none) | A standard of your own to build to, by name; omitted takes the template's, created from its template in the same write when you hold none of that name |
-| `--template` | string | (none) | The system template, by name |
+| `--template` | string | (none) | The system template, by name (a lab offers its own, ADR-3250) |
 
 Example:
 

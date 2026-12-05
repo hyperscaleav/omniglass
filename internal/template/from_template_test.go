@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/internal/template"
 )
 
@@ -65,7 +66,7 @@ func TestPlanLocationsRefusesWhatTheFleetCannotHold(t *testing.T) {
 func TestPlanSystemFillsToQuorumAndCreatesTheChain(t *testing.T) {
 	gw := seeded(t)
 	ctx := context.Background()
-	sp, err := template.PlanSystem(ctx, gw, template.Shipped(), template.SystemRequest{Template: "mr55-system"})
+	sp, err := template.PlanSystem(ctx, gw, labcatalog.Templates(), template.SystemRequest{Template: "mr55-system"})
 	if err != nil {
 		t.Fatalf("plan: %v", err)
 	}

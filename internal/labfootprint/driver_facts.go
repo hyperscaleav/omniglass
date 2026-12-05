@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 )
 
@@ -300,7 +301,11 @@ func DriverCostFactsJSON() ([]byte, error) {
 		return nil, err
 	}
 	targets, skips := ShippedDriverSweep()
-	f := driverCostFacts(targets, skips, seed.ShippedDriverTransports(), t)
+	transports := seed.ShippedDriverTransports()
+	for d, tr := range labcatalog.DriverTransports() {
+		transports[d] = tr
+	}
+	f := driverCostFacts(targets, skips, transports, t)
 	if k := kindlessDrivers(f); len(k) > 0 {
 		return nil, fmt.Errorf("drivers with no transport to roll up by: %s", strings.Join(k, ", "))
 	}

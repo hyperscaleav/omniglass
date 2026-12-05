@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 )
 
 // realBrand matches the manufacturers the boot seed used to ship (#658). The
@@ -63,6 +65,60 @@ func TestSeedNamesNoRealCompany(t *testing.T) {
 		for i, line := range strings.Split(string(raw), "\n") {
 			if m := realBrand.FindString(line); m != "" {
 				t.Errorf("%s:%d names the real company %q; the shipped seed uses the fictional catalog (#658)", f, i+1, m)
+			}
+		}
+	}
+}
+
+// labNames is every name the lab's catalog owns (ADR-3250): each vendor's
+// name and the first word of its label, each product's and driver's name. It
+// is read from the lab catalog itself, so a brand the lab adds is guarded the
+// day it lands.
+func labNames(t *testing.T) []string {
+	t.Helper()
+	seen := map[string]bool{}
+	var out []string
+	add := func(s string) {
+		s = strings.ToLower(s)
+		if s != "" && !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	for _, v := range labcatalog.Vendors() {
+		add(v.Name)
+		add(strings.Fields(v.Label)[0])
+	}
+	for _, p := range labcatalog.Products() {
+		add(p.Name)
+	}
+	for _, d := range labcatalog.Drivers() {
+		add(d.Name)
+	}
+	if len(out) == 0 {
+		t.Fatal("the lab catalog names nothing; the guard would pass vacuously")
+	}
+	return out
+}
+
+// TestSeedShipsNoLabBrand: the boot seed ships what every install needs and
+// nothing of the lab's fictional brand universe (ADR-3250). A lab writes its
+// vendors, products and drivers as local rows (internal/labcatalog); naming
+// one here would plant it in every production install again.
+func TestSeedShipsNoLabBrand(t *testing.T) {
+	var alts []string
+	for _, n := range labNames(t) {
+		alts = append(alts, regexp.QuoteMeta(n))
+	}
+	lab := regexp.MustCompile(`(?i)(^|[^a-z0-9-])(` + strings.Join(alts, "|") + `)($|[^a-z0-9-])`)
+	for _, f := range shippedSeedFiles(t) {
+		raw, err := os.ReadFile(filepath.Clean(f))
+		if err != nil {
+			t.Fatalf("read %s: %v", f, err)
+		}
+		for i, line := range strings.Split(string(raw), "\n") {
+			if m := lab.FindStringSubmatch(line); m != nil {
+				t.Errorf("%s:%d names the lab's %q; the lab's catalog is internal/labcatalog's, written as local rows (ADR-3250)", f, i+1, m[2])
 			}
 		}
 	}

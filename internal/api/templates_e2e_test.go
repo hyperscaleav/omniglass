@@ -9,16 +9,18 @@ import (
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/api"
+	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/template"
 )
 
-// TestTemplatesAPI drives the catalog reads over HTTP as a viewer: the list
-// is the binary's catalog by kind, one template reads whole, and an unknown
+// TestTemplatesAPI drives the catalog reads over HTTP as a viewer, on a lab:
+// the list is the lab's catalog (the shipped templates and the lab's own,
+// ADR-3250) by kind, one template reads whole, and an unknown
 // name is a 404. Nothing a template describes is a row.
 func TestTemplatesAPI(t *testing.T) {
 	t.Parallel()
-	dsn := seededDSN(t)
+	dsn := labSeededDSN(t)
 	ctx := context.Background()
 	gw, err := storage.NewPG(ctx, dsn)
 	if err != nil {
@@ -26,7 +28,7 @@ func TestTemplatesAPI(t *testing.T) {
 	}
 	defer gw.Close()
 	_ = bootstrapOwnerTok(t, ctx, gw)
-	srv := httptest.NewServer(api.NewHandler(gw))
+	srv := httptest.NewServer(api.NewHandler(gw, api.WithLab(true)))
 	defer srv.Close()
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 	viewer := userWithGrants(t, ctx, dsn, "tmpl-viewer", []grant{{role: "viewer", scopeKind: "all"}})
@@ -51,7 +53,7 @@ func TestTemplatesAPI(t *testing.T) {
 	if err := json.Unmarshal(c.do(viewer, http.MethodGet, "/templates", nil, http.StatusOK), &all); err != nil {
 		t.Fatalf("decode list: %v", err)
 	}
-	if got, want := len(all.Templates), len(template.Shipped().List("")); got != want {
+	if got, want := len(all.Templates), len(labcatalog.Templates().List("")); got != want {
 		t.Fatalf("listed %d templates, want the catalog's %d", got, want)
 	}
 
@@ -61,8 +63,8 @@ func TestTemplatesAPI(t *testing.T) {
 	if err := json.Unmarshal(c.do(viewer, http.MethodGet, "/templates?kind=standard_template", nil, http.StatusOK), &stds); err != nil {
 		t.Fatalf("decode filtered: %v", err)
 	}
-	if len(stds.Templates) != len(template.Shipped().List(template.KindStandard)) {
-		t.Fatalf("kind filter listed %d, want %d", len(stds.Templates), len(template.Shipped().List(template.KindStandard)))
+	if len(stds.Templates) != len(labcatalog.Templates().List(template.KindStandard)) {
+		t.Fatalf("kind filter listed %d, want %d", len(stds.Templates), len(labcatalog.Templates().List(template.KindStandard)))
 	}
 	for _, tm := range stds.Templates {
 		if tm.Kind != string(template.KindStandard) || tm.Standard == nil {
@@ -94,7 +96,7 @@ func TestTemplatesAPI(t *testing.T) {
 // a 404. A fresh install holds no standard until one is forked.
 func TestCreateStandardFromTemplateAPI(t *testing.T) {
 	t.Parallel()
-	dsn := seededDSN(t)
+	dsn := labSeededDSN(t)
 	ctx := context.Background()
 	gw, err := storage.NewPG(ctx, dsn)
 	if err != nil {
@@ -102,7 +104,7 @@ func TestCreateStandardFromTemplateAPI(t *testing.T) {
 	}
 	defer gw.Close()
 	owner := bootstrapOwnerTok(t, ctx, gw)
-	srv := httptest.NewServer(api.NewHandler(gw))
+	srv := httptest.NewServer(api.NewHandler(gw, api.WithLab(true)))
 	defer srv.Close()
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 	viewer := userWithGrants(t, ctx, dsn, "fork-viewer", []grant{{role: "viewer", scopeKind: "all"}})
@@ -180,4 +182,52 @@ func TestCreateStandardFromTemplateAPI(t *testing.T) {
 	if n := count(); n != 3 {
 		t.Fatalf("after the forks: %d standards, want 3", n)
 	}
+}
+
+// A server that is not a lab offers the shipped catalog alone (ADR-3250): no
+// template names a lab product, a lab template reads and creates as absent,
+// and every standard template it lists creates on the boot seed alone. A lab
+// server over the same database offers the lab's beside them.
+func TestANonLabServerOffersNoLabTemplate(t *testing.T) {
+	t.Parallel()
+	dsn := seededDSN(t)
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatalf("open gateway: %v", err)
+	}
+	defer gw.Close()
+	owner := bootstrapOwnerTok(t, ctx, gw)
+	srv := httptest.NewServer(api.NewHandler(gw))
+	defer srv.Close()
+	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
+
+	var all struct {
+		Templates []template.Template `json:"templates"`
+	}
+	if err := json.Unmarshal(c.do(owner, http.MethodGet, "/templates", nil, http.StatusOK), &all); err != nil {
+		t.Fatal(err)
+	}
+	if len(all.Templates) == 0 {
+		t.Fatal("a non-lab server offers no template at all")
+	}
+	for _, tm := range all.Templates {
+		raw, _ := json.Marshal(tm)
+		for _, p := range labcatalog.Products() {
+			if strings.Contains(string(raw), `"`+p.Name+`"`) {
+				t.Errorf("a non-lab server offers %s, which names the lab's %s", tm.Name, p.Name)
+			}
+		}
+		if tm.Kind == template.KindStandard {
+			c.do(owner, http.MethodPost, "/standards:createFromTemplate", map[string]any{"template": tm.Name}, http.StatusCreated)
+		}
+	}
+	c.do(owner, http.MethodGet, "/templates/mr55", nil, http.StatusNotFound)
+	c.do(owner, http.MethodGet, "/templates/mr55-system", nil, http.StatusNotFound)
+	c.do(owner, http.MethodPost, "/standards:createFromTemplate", map[string]any{"template": "ds55"}, http.StatusNotFound)
+
+	labSrv := httptest.NewServer(api.NewHandler(gw, api.WithLab(true)))
+	defer labSrv.Close()
+	lc := &apiClient{t: t, ctx: ctx, base: labSrv.URL}
+	lc.do(owner, http.MethodGet, "/templates/mr55-system", nil, http.StatusOK)
 }

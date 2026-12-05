@@ -9,26 +9,7 @@
 # name rule to mint one, and the caller names the root. Nothing here is
 # special to any type: the types are the fleet's own vocabulary, and a
 # template naming a type the fleet lacks is refused naming it.
-templates:
-  - kind: location_template
-    name: meeting-floor
-    label: A floor of meeting rooms
-    description: >-
-      A floor with two Meeting Room 55 spaces and a Digital Sign 55 by the
-      lifts.
-    location:
-      type: floor
-      label: Meeting floor
-      systems:
-        - { template: ds55-system, label: Lift lobby sign }
-      locations:
-        - type: room
-          name: mr-1
-          label: Meeting room 1
-          systems:
-            - { template: mr55-system }
-        - type: room
-          name: mr-2
-          label: Meeting room 2
-          systems:
-            - { template: mr55-system }
+#
+# None ships: every one named a lab product, so they are the lab's
+# (internal/labcatalog/templates, ADR-3250). An operator writes their own.
+templates: []

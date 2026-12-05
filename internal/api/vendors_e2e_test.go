@@ -19,7 +19,7 @@ import (
 // catalog, so the vendor:* permission is wired exactly like type:*.
 func TestVendorsAPI(t *testing.T) {
 	t.Parallel()
-	dsn := seededDSN(t)
+	dsn := labSeededDSN(t)
 	ctx := context.Background()
 	gw, err := storage.NewPG(ctx, dsn)
 	if err != nil {
@@ -95,10 +95,10 @@ func TestVendorsAPI(t *testing.T) {
 		map[string]any{"website": "https://acme.example"}, http.StatusOK)
 	c.do(ownerTok, http.MethodDelete, "/vendors/local/acme2", nil, http.StatusNoContent)
 
-	// The seeded official row (boreal) is read-only: 422 on patch and delete.
-	c.do(ownerTok, http.MethodPatch, "/vendors/builtin/boreal",
+	// The seeded official row (omniglass) is read-only: 422 on patch and delete.
+	c.do(ownerTok, http.MethodPatch, "/vendors/builtin/omniglass",
 		map[string]any{"label": "X"}, http.StatusUnprocessableEntity)
-	c.do(ownerTok, http.MethodDelete, "/vendors/builtin/boreal", nil, http.StatusUnprocessableEntity)
+	c.do(ownerTok, http.MethodDelete, "/vendors/builtin/omniglass", nil, http.StatusUnprocessableEntity)
 
 	// Admin deletes the custom row.
 	c.do(ownerTok, http.MethodDelete, "/vendors/local/acme", nil, http.StatusNoContent)

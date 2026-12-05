@@ -93,7 +93,7 @@ Creates a subtree of locations from a location template under a parent location 
 | `--label` | string | (none) | The subtree root's label |
 | `--name` | string | (none) | The subtree root's name; omitted takes the template's, else its type's name rule mints one |
 | `--parent` | string | (none) | The location the subtree sits under, by name or dotted path; omitted makes it a new top |
-| `--template` | string | (none) | The location template, by name |
+| `--template` | string | (none) | The location template, by name (a lab offers its own, ADR-3250) |
 
 Example:
 

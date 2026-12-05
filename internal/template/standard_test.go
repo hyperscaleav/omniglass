@@ -10,6 +10,7 @@ import (
 	"sort"
 	"testing"
 
+	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -231,6 +232,7 @@ func TestAStandardFromATemplateIgnoresTheNextRelease(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatalf("reboot seed: %v", err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	if forked, err := template.CreateAllStandards(ctx, gw, next, ""); err != nil || len(forked) != 0 {
 		t.Fatalf("the next release's fork pass forked %v (%v), want nothing", forked, err)
 	}
@@ -343,7 +345,8 @@ func jsonEqual(a, b []byte) bool {
 // shipped meeting-room standard takes the room down when its main display is
 // impaired; its other slots keep the default (degraded).
 func TestShippedMeetingRoomsGoDownWithTheirMainDisplay(t *testing.T) {
-	cat := template.Shipped()
+	// The sized variants are a lab's (ADR-3250), over the shipped parent.
+	cat := labcatalog.Templates()
 	for _, name := range []string{"meeting-room", "mr55", "mr65", "mr75", "mr86", "mr98"} {
 		tpl, err := cat.Get(name)
 		if err != nil {

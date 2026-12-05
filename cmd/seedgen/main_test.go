@@ -178,12 +178,18 @@ func TestSeedgenMapKeysSorted(t *testing.T) {
 		t.Fatal("no templates in the seed facts: the map check has nothing to walk")
 	}
 	checkMapsSorted(t, "templates", reflect.TypeOf([]template.Template{}), tpls)
+	// A lab's own templates (ADR-3250) are the same type, walked the same way.
+	labTpls, ok := root.kids["lab_templates"]
+	if !ok || len(labTpls.elems) == 0 {
+		t.Fatal("no lab templates in the seed facts: the map check has nothing to walk")
+	}
+	checkMapsSorted(t, "lab_templates", reflect.TypeOf([]template.Template{}), labTpls)
 
-	// Templates are the only section walked by type, so an object nested in
+	// The templates are the only sections walked by type, so an object nested in
 	// any other section (a map would be one) is unchecked: fail until the
 	// check learns its type.
 	for name, section := range root.kids {
-		if name == "templates" {
+		if name == "templates" || name == "lab_templates" {
 			continue
 		}
 		for _, e := range section.elems {

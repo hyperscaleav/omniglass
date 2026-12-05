@@ -106,12 +106,19 @@ Each form posts the `:createFromTemplate` custom method on its own collection (`
 
 ## What ships
 
-The system, location and component templates this release ships, rendered from the catalog:
+Every install offers the standard templates, listed on
+[Standards](/admin-guide/catalog/standards/#start-from-a-template), each accepting its slots by
+component type. A system, location or component template names a product, and no device vendor's
+product ships, so none of those kinds ships: you write your own from the products you add.
 
-<SeededSet kind="templates" of="system_template" />
+A lab offers more. Its fictional brand universe is its own catalog
+([ADR-3250](/developer/architecture/decisions/adr-3250/)), and so are the templates that name it:
+the sized standard variants that pin a display, the components of its products, and the systems
+and floors built from them. A server in lab mode lists them beside the shipped ones; any other
+server neither lists nor creates from them. What a lab adds, rendered from the lab catalog:
 
-<SeededSet kind="templates" of="location_template" />
+<SeededSet kind="lab_templates" of="system_template" />
 
-<SeededSet kind="templates" of="component_template" />
+<SeededSet kind="lab_templates" of="location_template" />
 
-The standard templates are listed on [Standards](/admin-guide/catalog/standards/#start-from-a-template).
+<SeededSet kind="lab_templates" of="component_template" />

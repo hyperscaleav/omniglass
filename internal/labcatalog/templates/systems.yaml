@@ -1,0 +1,28 @@
+# The lab's system templates: a whole system built to a lab variant, each slot
+# filled with a lab component template, offered only on a lab (ADR-3250).
+# Everything the shipped systems.yaml says holds here.
+templates:
+  - kind: system_template
+    name: mr55-system
+    label: Meeting Room 55, staffed
+    description: >-
+      A Meeting Room 55 system with a video bar, its pinned 55-inch display,
+      touch control and a scheduling panel.
+    system:
+      standard: mr55
+      system_type: meeting
+      slots:
+        video-bar: { component: kestrel-vroom }
+        main-display: { component: boreal-edge-55 }
+        touch-control: { component: newtron-panel-7 }
+        scheduling-panel: { component: newtron-slate-5 }
+  - kind: system_template
+    name: ds55-system
+    label: Digital Sign 55, staffed
+    description: A Digital Sign 55 system with its pinned 55-inch panel and a media player.
+    system:
+      standard: ds55
+      system_type: sign
+      slots:
+        panel: { component: boreal-edge-55 }
+        player: { component: boreal-cast-m1 }

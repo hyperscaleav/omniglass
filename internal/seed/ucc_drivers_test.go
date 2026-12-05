@@ -12,16 +12,20 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/driver"
+	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/sim"
 	"github.com/hyperscaleav/omniglass/sim/simtest/shipped"
 )
 
-// shippedSpec is a seeded driver's spec, parsed as the write path parses it.
+// shippedSpec is a driver's spec, parsed as the write path parses it: the
+// boot seed's, else the lab catalog's (ADR-3250), the drivers a lab runs.
 func shippedSpec(t *testing.T, id string) *driver.Spec {
 	t.Helper()
 	sp, err := ShippedDriverSpec(id)
 	if err != nil {
-		t.Fatal(err)
+		if sp, err = labcatalog.DriverSpec(id); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return sp
 }

@@ -20,6 +20,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/auth"
 	"github.com/hyperscaleav/omniglass/internal/collection"
+	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -43,10 +44,16 @@ func simulatedProductOn(t *testing.T, driverID string) string {
 			ID       string `json:"id"`
 			DriverID string `json:"driver_id"`
 		} `json:"products"`
+		LabProducts []struct {
+			ID       string `json:"id"`
+			DriverID string `json:"driver_id"`
+		} `json:"lab_products"`
 	}
 	if err := json.Unmarshal(raw, &facts); err != nil {
 		t.Fatal(err)
 	}
+	// A lab's products are the lab catalog's (ADR-3250).
+	facts.Products = append(facts.Products, facts.LabProducts...)
 	cat := shipped.Catalog(t)
 	var names []string
 	for _, p := range facts.Products {
@@ -102,6 +109,10 @@ func TestOperatorMonitorsAndConfiguresSimulatedDevices(t *testing.T) {
 	sum := sha256.Sum256([]byte(outpostTok))
 	if _, err := gw.SetEnrollmentToken(ctx, "", "edge-p", hex.EncodeToString(sum[:]), all); err != nil {
 		t.Fatal(err)
+	}
+	// The simulated products are a lab's (ADR-3250): write its catalog first.
+	if err := labcatalog.Seed(ctx, gw, ""); err != nil {
+		t.Fatalf("seed the lab catalog: %v", err)
 	}
 	snmpProduct, nvpProduct := simulatedProductOn(t, "snmp-generic"), simulatedProductOn(t, "newtron-panel-nvp")
 	conn, err := pgx.Connect(ctx, dsn)

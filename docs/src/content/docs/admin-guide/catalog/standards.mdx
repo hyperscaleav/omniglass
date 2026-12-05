@@ -56,9 +56,16 @@ The same operations are `omniglass standard list/get/create/update/delete` from 
 
 A fresh install holds **no standards**. Omniglass ships a catalog of **standard templates** instead,
 examples you create a standard of your own from
-([templates](/concepts/fleet/templates/)). The ones this release ships, rendered from the catalog:
+([templates](/concepts/fleet/templates/)). The ones this release ships, rendered from the catalog,
+each accepting its slots by component type:
 
 <SeededSet kind="templates" of="standard_template" />
+
+A lab adds the sized variants that pin one of its fictional displays, each hanging off a shipped
+parent, and a standalone training room that pins one; only a lab offers them
+([ADR-3250](/developer/architecture/decisions/adr-3250/)):
+
+<SeededSet kind="lab_templates" of="standard_template" />
 
 In the console, the **New standard** drawer offers **From scratch** (the form above) or **From a
 template**: pick one of the standard templates, read the slots and choices it would write, give the
@@ -75,8 +82,8 @@ omniglass standard createFromTemplate --template meeting-room --name hq-meeting 
 
 - **The name is the template's** unless you give one, and a taken name is refused (409), so the same
   template makes two standards only under two names. Each is independent of the other.
-- **A variant needs its parent first.** `mr55` hangs off `meeting-room`: create a standard from
-  `meeting-room` first (or name the standard it should hang off with `--parent`), or the create is
+- **A variant needs its parent first.** `small-classroom` hangs off `classroom`: create a standard from
+  `classroom` first (or name the standard it should hang off with `--parent`), or the create is
   refused (422) naming the template to create from first. Chains are not created in one call.
 - **Nothing points back at the template.** The standard is audited once as a create, its
   `from_template` naming the template it came from,
@@ -142,7 +149,7 @@ The standard's blade carries a **Slots** panel beside its contract. Each slot ha
   a filling component's product may be classified under (self or a descendant); empty accepts any
   type. Optionally **pinned products**, narrowing further to specific products within an accepted
   type; empty accepts any product of an accepted type. This is the **typed-slot guard**: a slot
-  wanting `video-bar` accepts the shipped Kestrel VRoom and any other product classified under it,
+  wanting `video-bar` accepts the lab's Kestrel VRoom and any other product classified under it,
   but not a display;
 - an **impact**, what the room loses when this slot is not being filled properly.
 

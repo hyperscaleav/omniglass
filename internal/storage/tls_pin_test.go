@@ -46,6 +46,7 @@ func newTLSFixture(t *testing.T) *tlsFixture {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatal(err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	f := &tlsFixture{ctx: ctx, gw: gw, dsn: dsn, all: scope.Set{All: true}, outpost: "edge-t", component: "panel-t"}
 	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: f.component}, f.all, f.all, f.all, f.all, f.all); err != nil {
 		t.Fatal(err)

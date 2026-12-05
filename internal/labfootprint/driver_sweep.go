@@ -6,6 +6,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/sim/component"
 	"github.com/hyperscaleav/omniglass/sim/simfleet"
@@ -166,6 +167,27 @@ func ShippedDriverSweep() ([]DriverTarget, []DriverSkip) {
 	return driverSweepOver(cat)
 }
 
+// FleetProducts is every product a lab fleet can name, in the order the
+// sweep plans them: the lab's own (internal/labcatalog, ADR-3250), then the
+// shipped ones.
+func FleetProducts() []seed.ShippedProduct {
+	var out []seed.ShippedProduct
+	for _, p := range labcatalog.Products() {
+		out = append(out, seed.ShippedProduct{Name: p.Name, ComponentType: p.ComponentType, Driver: p.Driver})
+	}
+	return append(out, seed.ShippedProducts()...)
+}
+
+// FleetDriverPolls is each driver's poll intervals, the shipped drivers' and
+// the lab's.
+func FleetDriverPolls() map[string][]time.Duration {
+	polls := seed.ShippedDriverPolls()
+	for d, every := range labcatalog.DriverPolls() {
+		polls[d] = every
+	}
+	return polls
+}
+
 // simulatedBy is whether the catalog simulates a product, by a YAML profile or
 // a Go family.
 func simulatedBy(cat *spec.Catalog) func(product string) bool {
@@ -175,7 +197,7 @@ func simulatedBy(cat *spec.Catalog) func(product string) bool {
 // driverSweepOver plans the sweep with the simulator's definitions read from
 // cat, YAML profiles and Go families alike (#2829).
 func driverSweepOver(cat *spec.Catalog) ([]DriverTarget, []DriverSkip) {
-	return PlanDriverSweep(seed.ShippedDriverPolls(), seed.ShippedProducts(), simulatedBy(cat),
+	return PlanDriverSweep(FleetDriverPolls(), FleetProducts(), simulatedBy(cat),
 		func(d string) bool { _, ok := simfleet.Attach[d]; return ok })
 }
 

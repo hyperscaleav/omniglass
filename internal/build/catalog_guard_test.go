@@ -23,8 +23,9 @@ import (
 // both rules held, a future catalog change touches the YAML and the pin files
 // and nothing else (#804).
 //
-// The SKU list is read from the seed's own render (seed.FactsJSON), so the
-// guard can never drift from the catalog it protects.
+// The SKU list is read from the seed's own render (seed.FactsJSON), the
+// shipped products and the lab catalog's (ADR-3250), so the guard can never
+// drift from the catalog it protects.
 func TestTestsDoNotBorrowTheSeedCatalog(t *testing.T) {
 	// The files allowed to name a SKU: the seed's own contract pins and the
 	// demo fleet, whose fixtures staff rooms with catalog products on purpose.
@@ -42,9 +43,14 @@ func TestTestsDoNotBorrowTheSeedCatalog(t *testing.T) {
 		// tests (#3175).
 		"internal/api/impairment_faults_e2e_test.go": true,
 		"internal/seed/seed_test.go":                 true,
-		"internal/seed/facts_test.go":                true,
-		"internal/devseed/devseed_test.go":           true,
-		"internal/devseed/identity_test.go":          true,
+		// Hold the lab catalog's own seeding and the upgrade that takes its
+		// rows out of builtin, so naming its products is what they test
+		// (ADR-3250).
+		"internal/labcatalog/seed_test.go":    true,
+		"internal/labcatalog/upgrade_test.go": true,
+		"internal/seed/facts_test.go":         true,
+		"internal/devseed/devseed_test.go":    true,
+		"internal/devseed/identity_test.go":   true,
 		// The template dry-run holds the catalog's templates to the seeded
 		// catalogs, so naming a seeded SKU is what it tests (#1323).
 		"internal/template/check_test.go": true,
@@ -112,10 +118,15 @@ func TestTestsDoNotBorrowTheSeedCatalog(t *testing.T) {
 		Products []struct {
 			ID string `json:"id"`
 		} `json:"products"`
+		LabProducts []struct {
+			ID string `json:"id"`
+		} `json:"lab_products"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatalf("parse seed facts: %v", err)
 	}
+	// A lab's products are the lab catalog's (ADR-3250).
+	doc.Products = append(doc.Products, doc.LabProducts...)
 	var skus []string
 	for _, p := range doc.Products {
 		// The three generics are the catalog's own fallback vocabulary

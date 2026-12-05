@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/auth"
+	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
@@ -256,8 +257,20 @@ func e2eSimulatedRoute(t *testing.T, product string) (string, string) {
 // attaches an snmp driver names snmp), with its plain-HTTP port. A caller
 // names every face it uses, so a new profile that sorts first cannot hand it
 // a product missing one.
+//
+// A simulated product is a lab's (ADR-3250), so the lab catalog is written
+// first, as a lab writes it, through a gateway on the same database.
 func e2eSimulatedProduct(t *testing.T, ctx context.Context, conn *pgx.Conn, also ...string) (string, int) {
 	t.Helper()
+	gw, err := storage.NewPG(ctx, conn.Config().ConnString())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := labcatalog.Seed(ctx, gw, ""); err != nil {
+		gw.Close()
+		t.Fatalf("seed the lab catalog: %v", err)
+	}
+	gw.Close()
 	cat := shipped.Catalog(t)
 	rows, err := conn.Query(ctx, `select name from product`)
 	if err != nil {

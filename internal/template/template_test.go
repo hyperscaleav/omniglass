@@ -5,14 +5,21 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/internal/template"
 )
 
 func TestShippedCatalogLoads(t *testing.T) {
 	cat := template.Shipped()
+	// The shipped catalog is the standards an install builds to by component
+	// type; every component, system and location template named a lab
+	// product, so they are the lab's (ADR-3250), and a lab offers every kind.
+	if len(cat.List(template.KindStandard)) == 0 {
+		t.Error("the shipped catalog holds no standard_template")
+	}
 	for _, k := range template.Kinds {
-		if len(cat.List(k)) == 0 {
-			t.Errorf("the shipped catalog holds no %s", k)
+		if len(labcatalog.Templates().List(k)) == 0 {
+			t.Errorf("a lab's catalog holds no %s", k)
 		}
 	}
 	if got, want := len(cat.List("")), 0; got == want {

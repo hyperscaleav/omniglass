@@ -23,7 +23,7 @@ import (
 // lists the line's other sizes as the variants it could change among.
 func TestComponentSimulationReportsItsProductsOwnIdentity(t *testing.T) {
 	t.Parallel()
-	dsn := seededDSN(t)
+	dsn := labSeededDSN(t)
 	ctx := context.Background()
 	gw, err := storage.NewPG(ctx, dsn)
 	if err != nil {

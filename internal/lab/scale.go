@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
+	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/settings"
 )
@@ -356,7 +357,13 @@ func ScenarioPollIntervals(name string, systems int) ([]time.Duration, error) {
 	for _, p := range seed.ShippedProducts() {
 		drivers[p.Name] = p.Driver
 	}
+	for _, p := range labcatalog.Products() {
+		drivers[p.Name] = p.Driver
+	}
 	polls := seed.ShippedDriverPolls()
+	for d, every := range labcatalog.DriverPolls() {
+		polls[d] = every
+	}
 	seen := map[time.Duration]bool{}
 	for _, c := range plan.Totals.Products {
 		for _, d := range polls[drivers[c.Name]] {

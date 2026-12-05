@@ -108,6 +108,7 @@ func TestAOutpostWhoseFirstPullsFailRetriesAndRuns(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	token := enrolledOutpost(t, ctx, gw, "edge-r")
 
 	var down atomic.Bool
@@ -173,6 +174,7 @@ func TestATransientStorageErrorLeavesTheOutpostsSessionsUntouched(t *testing.T) 
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	all := scope.Set{All: true}
 
 	panelIP := simtest.ClaimLoopback(t)
@@ -309,6 +311,7 @@ func TestAOutpostRunningAStaleWorklistReportsItsPullLoss(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	token := enrolledOutpost(t, ctx, gw, "edge-w")
 
 	var down atomic.Bool
@@ -382,6 +385,7 @@ func TestAOutpostRefusedItsFirstWorklistReportsItsPullLoss(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	token := enrolledOutpost(t, ctx, gw, "edge-f")
 
 	var down atomic.Bool

@@ -118,7 +118,7 @@ type createdComponentBody struct {
 
 type createComponentFromTemplateInput struct {
 	Body struct {
-		Template string            `json:"template" minLength:"1" doc:"The component template, by name" example:"kestrel-vroom"`
+		Template string            `json:"template" minLength:"1" doc:"The component template, by name (a lab offers its own, ADR-3250)"`
 		Location string            `json:"location,omitempty" doc:"The location the component sits in, by name or dotted path"`
 		Name     string            `json:"name,omitempty" doc:"The component's name; minted as an unnamed create mints it when empty"`
 		Label    string            `json:"label,omitempty" doc:"The component's label"`
@@ -139,7 +139,7 @@ type createComponentFromTemplateOutput struct {
 
 type createSystemFromTemplateInput struct {
 	Body struct {
-		Template string                         `json:"template" minLength:"1" doc:"The system template, by name" example:"mr55-system"`
+		Template string                         `json:"template" minLength:"1" doc:"The system template, by name (a lab offers its own, ADR-3250)"`
 		Location string                         `json:"location,omitempty" doc:"The location the system and its components sit in, by name or dotted path"`
 		Name     string                         `json:"name,omitempty" doc:"The system's name; minted from its type when empty"`
 		Label    string                         `json:"label,omitempty" doc:"The system's label"`
@@ -163,7 +163,7 @@ type createSystemFromTemplateOutput struct {
 
 type createLocationsFromTemplateInput struct {
 	Body struct {
-		Template string `json:"template" minLength:"1" doc:"The location template, by name" example:"meeting-floor"`
+		Template string `json:"template" minLength:"1" doc:"The location template, by name (a lab offers its own, ADR-3250)"`
 		Parent   string `json:"parent,omitempty" doc:"The location the subtree sits under, by name or dotted path; omitted makes it a new top"`
 		Name     string `json:"name,omitempty" doc:"The subtree root's name; omitted takes the template's, else its type's name rule mints one"`
 		Label    string `json:"label,omitempty" doc:"The subtree root's label"`

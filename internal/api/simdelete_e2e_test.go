@@ -21,7 +21,7 @@ import (
 // status.
 func TestDeletedOutpostLeavesTheSimulatorRegistry(t *testing.T) {
 	t.Parallel()
-	dsn := seededDSN(t)
+	dsn := labSeededDSN(t)
 	ctx := context.Background()
 	gw, err := storage.NewPG(ctx, dsn)
 	if err != nil {

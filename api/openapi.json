@@ -4054,10 +4054,7 @@
             "type": "string"
           },
           "template": {
-            "description": "The component template, by name",
-            "examples": [
-              "kestrel-vroom"
-            ],
+            "description": "The component template, by name (a lab offers its own, ADR-3250)",
             "minLength": 1,
             "type": "string"
           }
@@ -4803,10 +4800,7 @@
             "type": "string"
           },
           "template": {
-            "description": "The location template, by name",
-            "examples": [
-              "meeting-floor"
-            ],
+            "description": "The location template, by name (a lab offers its own, ADR-3250)",
             "minLength": 1,
             "type": "string"
           }
@@ -5739,10 +5733,7 @@
             "type": "string"
           },
           "template": {
-            "description": "The system template, by name",
-            "examples": [
-              "mr55-system"
-            ],
+            "description": "The system template, by name (a lab offers its own, ADR-3250)",
             "minLength": 1,
             "type": "string"
           }

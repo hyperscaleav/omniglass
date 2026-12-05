@@ -165,4 +165,4 @@ Creates a subtree of locations from a location template under a parent location 
 | `label` | string | no | The subtree root's label |
 | `name` | string | no | The subtree root's name; omitted takes the template's, else its type's name rule mints one |
 | `parent` | string | no | The location the subtree sits under, by name or dotted path; omitted makes it a new top |
-| `template` | string | yes | The location template, by name |
+| `template` | string | yes | The location template, by name (a lab offers its own, ADR-3250) |

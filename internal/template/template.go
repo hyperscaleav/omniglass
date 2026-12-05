@@ -6,7 +6,7 @@
 // and the create-from-template primitives read a template from it and write
 // ordinary rows the operator owns outright, with nothing pointing back.
 //
-// Four kinds ship: a standard_template (a standard's attributes, slots,
+// The catalog holds four kinds: a standard_template (a standard's attributes, slots,
 // choices and contract lines), a component_template (a product, its driver's
 // attach preset and declared values), a system_template (a standard and a
 // component per slot) and a location_template (a subtree of locations and the
@@ -14,6 +14,10 @@
 // the shape below; a template naming a catalog row a release withdrew is
 // caught by the dry-run test against the seeded catalogs, not here, since
 // this package knows no database.
+//
+// The shipped catalog names no vendor's product: every install offers it. A
+// lab offers its own templates beside it (ShippedWith, internal/labcatalog,
+// ADR-3250), the ones that name its fictional products.
 package template
 
 import (
@@ -338,6 +342,34 @@ func Shipped() *Catalog {
 // LoadFS loads every .yaml file in dir of fsys into one catalog and
 // validates it.
 func LoadFS(fsys fs.FS, dir string) (*Catalog, error) {
+	files, err := readDir(fsys, dir)
+	if err != nil {
+		return nil, err
+	}
+	return Load(files)
+}
+
+// ShippedWith is the shipped catalog with the templates of every .yaml file
+// in dir of fsys beside it, validated as one: a template there may hang off
+// or build on a shipped one, and its names may not repeat one. A lab offers
+// its own templates this way (internal/labcatalog, ADR-3250).
+func ShippedWith(fsys fs.FS, dir string) (*Catalog, error) {
+	files, err := readDir(shipped, "catalog")
+	if err != nil {
+		return nil, err
+	}
+	extra, err := readDir(fsys, dir)
+	if err != nil {
+		return nil, err
+	}
+	for name, b := range extra {
+		files[dir+"/"+name] = b
+	}
+	return Load(files)
+}
+
+// readDir is every regular file in dir of fsys, by name.
+func readDir(fsys fs.FS, dir string) (map[string][]byte, error) {
 	entries, err := fs.ReadDir(fsys, dir)
 	if err != nil {
 		return nil, err
@@ -353,7 +385,7 @@ func LoadFS(fsys fs.FS, dir string) (*Catalog, error) {
 		}
 		files[e.Name()] = b
 	}
-	return Load(files)
+	return files, nil
 }
 
 // Load parses the files (name to content) into one catalog and validates

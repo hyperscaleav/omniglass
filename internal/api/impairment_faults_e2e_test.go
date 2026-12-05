@@ -21,7 +21,7 @@ import (
 // it offers; and an empty body clears them.
 func TestComponentFaultsAPI(t *testing.T) {
 	t.Parallel()
-	dsn := seededDSN(t)
+	dsn := labSeededDSN(t)
 	ctx := context.Background()
 	gw, err := storage.NewPG(ctx, dsn)
 	if err != nil {
