@@ -255,17 +255,22 @@ and a reduce of `avail * 100`.
   hour's first and last samples, [ADR-3170](/developer/architecture/decisions/adr-3170/)), then by series, lineage
   and landing order, so two samples at one instant resolve as the series read orders them. `rate` with
   one instant in the span is missing.
-- **Closed hours are kept** ([ADR-3103](/developer/architecture/decisions/adr-3103/)). A combinable fold
-  keeps each closed hour's partial (its count, sum, least, greatest, first and last and when they fell)
-  per rule, input and owner, so each computation reads the kept hours, one small row each, plus the
-  samples of its partial edge hour and its open tail (the hour still running, and the minutes before the
-  tick closes the hour that just ended), rather than every trend row and the last day of samples. A
-  partial is its hour's alone, so a rolling window sliding past an hour, a calendar window rolling over
-  and a changed default window all reuse the hours they still cover. A kept hour is exact: a sample
-  that lands in it late (a spool replay, a backdated write) marks it, and the next computation folds it
-  again; so does a series deleted whole, and an hour the trend compaction takes back from its samples. A
-  sample of an hour's last minutes landing within five minutes of the hour's end is on time. The fold through the kept hours equals the fold over the whole
-  span read afresh, which the tests hold it to.
+- **Closed periods are kept** ([ADR-3103](/developer/architecture/decisions/adr-3103/)). A combinable
+  fold keeps its span's closed periods' partials (the count, sum, least, greatest, first and last and when
+  they fell) per rule, input and owner: a whole UTC day once the trend compaction has closed all of it,
+  an hour otherwise (the hours before the span's first midnight, and the day or two since the
+  compaction's mark). Each computation reads the kept rows, one small row a day, plus the samples of its
+  partial edge hour and its open tail (the hour still running, and the minutes before the tick closes the
+  hour that just ended), rather than every trend row and the last day of samples: a year's fold reads
+  about 440 rows. A period it lacks (cold, or changed) is filled in one statement: one read of each run of
+  missing periods, its trend rows and one grouped read of its samples, never a read an hour, so a cold
+  fold costs about what the whole read of its span does. A partial is its period's alone, so a rolling
+  window sliding past an hour, a calendar window rolling over and a changed default window all reuse the
+  periods they still cover. A kept period is exact: a sample that lands in any hour of it late (a spool
+  replay, a backdated write) marks that hour, and the next computation folds the period again; so does a
+  series deleted whole, and an hour the trend compaction takes back from its samples. A sample of an
+  hour's last minutes landing within five minutes of the hour's end is on time. The fold through the kept
+  periods equals the fold over the whole span read afresh, which the tests hold it to.
 - **`time_in_state` reads its changes.** The time-in-state rollup is sparse, a row only for an hour
   something happened in, so the fold reads the rollup's rows in its span and the transitions since the
   rollup's mark: its cost grows with how often the property changed, not with the window's hours, and
@@ -456,8 +461,10 @@ pins a rule version is a later additive widening.
   table="calc_fold_hour"
   notes={{
     position: 'The input whose fold kept the hour',
-    hour_gen: 'The hour\'s generation in calc_fold_dirty when its data was read (0 for none); the row is current while it is unchanged',
-    series_gen: 'The key\'s series-gone generation then, compared apart from the hour\'s',
+    hour: 'The period\'s start: a UTC day\'s, or an hour\'s',
+    span_hours: '24 for a day kept whole, 1 for an hour',
+    gens: 'The generations of the period\'s hours when its data was read, each gen * 32 + the hour\'s offset, ascending; the row is current while they are unchanged',
+    series_gen: 'The key\'s series-gone generation then, compared apart from the hours\'',
     rows_read: 'The samples and trend rows the hour\'s partial folded',
     n: 'How many samples the hour held; sm, mn, mx their sum, least and greatest',
     fv: 'The hour\'s first sample, which fell at first_at; lv its last, at last_at',
@@ -501,6 +508,6 @@ pins a rule version is a later additive widening.
 - **A system rule cannot alarm.** Event rules judge component samples only, so a system rule's calculated value cannot raise an alarm. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002).
 - **Few calc expressions.** A calc rule has no per-input filters and no `worst` fold. Tracked in [#1023](https://github.com/hyperscaleav/omniglass/issues/1023).
 - **Folds are partial.** There is no standard rung for the default window, and the state records the first fold input's span only. A `calc-window` written at a location, system or component marks every rule reading the default on every owner it selects, not only the owners under that binding. Tracked under [#3103](https://github.com/hyperscaleav/omniglass/issues/3103).
-- **A fold still reads one row an hour.** A combinable fold reads one kept row per closed hour of its window each minute (744 for a month, 8,784 for a year, on each owner), and folds the whole window again after its rule is written. Tracked under [#3103](https://github.com/hyperscaleav/omniglass/issues/3103).
+- **A fold still reads one row a day.** A combinable fold reads one kept row per closed day of its window each minute, and up to about 72 hour rows (about 100 for a month, 440 for a year, on each owner); a cold fold, after its rule is written or on a new owner, reads its whole window once. Tracked under [#3103](https://github.com/hyperscaleav/omniglass/issues/3103).
 - **Percentiles and `time_above` read every sample in the window, each minute.** Their cost on one owner is the window's samples per series: at most `retention.metric_days` of them, so at the default 14 days and a 30-second cadence, 40,320 samples per owner per minute, sorted for a percentile. Tracked in [#3166](https://github.com/hyperscaleav/omniglass/issues/3166).
 - **Percentiles and threshold time stop at raw retention.** `p50`, `p95`, `p99` and `time_above` read the samples alone, so their window cannot reach past `retention.metric_days` (or the metric type's own). Tracked in [#3166](https://github.com/hyperscaleav/omniglass/issues/3166).

@@ -844,13 +844,14 @@ func (s *Server) calcPass(ctx context.Context) {
 		s.metrics.max(writerclass.CalcPendingDepth, "", float64(d.Depth))
 		s.metrics.count(writerclass.CalcServedCount, "", float64(d.Served))
 		s.metrics.mean(writerclass.CalcPassDuration, "", float64(time.Since(start))/float64(time.Millisecond))
-		// What the pass's folds cost (#3103): rows over folds is one fold's
-		// read, the scale lab's per-owner figure.
-		if f := d.Folds; f.Folds > 0 {
-			s.metrics.count(writerclass.CalcFoldCount, "", float64(f.Folds))
-			s.metrics.count(writerclass.CalcFoldRows, "", float64(f.Rows))
-			s.metrics.mean(writerclass.CalcFoldDuration, "", float64(f.Time)/float64(f.Folds)/float64(time.Millisecond))
-		}
+	}
+	// What the pass's folds cost (#3103), even when it ended on its deadline,
+	// which is when the drain is saturated: rows over folds is one fold's
+	// read, the scale lab's per-owner figure.
+	if f := d.Folds; f.Folds > 0 {
+		s.metrics.count(writerclass.CalcFoldCount, "", float64(f.Folds))
+		s.metrics.count(writerclass.CalcFoldRows, "", float64(f.Rows))
+		s.metrics.mean(writerclass.CalcFoldDuration, "", float64(f.Time)/float64(f.Folds)/float64(time.Millisecond))
 	}
 	attrs := []any{"facility", "rules", "served", d.Served, "deferred", d.Deferred, "pending", d.Depth}
 	switch {

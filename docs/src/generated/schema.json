@@ -4819,11 +4819,6 @@
       "pk": true
      },
      {
-      "name": "hour_gen",
-      "type": "bigint",
-      "nullable": false
-     },
-     {
       "name": "rows_read",
       "type": "bigint",
       "nullable": false
@@ -4878,12 +4873,28 @@
       "type": "bigint",
       "nullable": false,
       "default": "0"
+     },
+     {
+      "name": "span_hours",
+      "type": "smallint",
+      "nullable": false,
+      "default": "1"
+     },
+     {
+      "name": "gens",
+      "type": "ARRAY",
+      "nullable": false,
+      "default": "'{}'::bigint[]"
      }
     ],
     "checks": [
      {
       "name": "calc_fold_hour_owner_arc_check",
       "expr": "CHECK ((num_nonnulls(component_id, system_id) = 1))"
+     },
+     {
+      "name": "calc_fold_hour_span_check",
+      "expr": "CHECK ((span_hours = ANY (ARRAY[1, 24])))"
      }
     ]
    },

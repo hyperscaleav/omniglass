@@ -322,16 +322,32 @@ func combinableFoldSQL(lane string) string {
 // hours read it per hour, #3103), with a last column: how many rows it folded
 // (samples and trend rows).
 func combinableFoldSQLOver(lane, from, to, trendDays string) string {
-	sql := combinableFoldTemplate(lane)
+	return combinableFoldOver(combinableFoldTemplate(lane, false), from, to, trendDays)
+}
+
+// combinableHoursSQLOver is combinableFoldSQLOver's parts per UTC hour of
+// [from, to) that holds a sample, each row led by its hour (#3103): one read
+// of the span's trends and one of its samples, grouped, never a read per
+// hour. An hour is read from the tier the whole span's read takes it from, so
+// each hour's parts are what the whole read folds of that hour.
+func combinableHoursSQLOver(lane, from, to, trendDays string) string {
+	return combinableFoldOver(combinableFoldTemplate(lane, true), from, to, trendDays)
+}
+
+func combinableFoldOver(sql, from, to, trendDays string) string {
 	sql = strings.ReplaceAll(sql, "$4::timestamptz", "("+from+")::timestamptz")
 	sql = strings.ReplaceAll(sql, "$5::timestamptz", "("+to+")::timestamptz")
 	return strings.ReplaceAll(sql, "$6::int", "("+trendDays+")::int")
 }
 
-func combinableFoldTemplate(lane string) string {
+func combinableFoldTemplate(lane string, hourly bool) string {
 	read := func(from, to string) string { return metricReadSQL("b.id", from, to, lane) }
 	const sample = `r.ts as k0, r.ts as k1, r.ts as c0, 1::bigint as n, r.value as sm, r.value as mn, r.value as mx, r.value as fv, r.value as lv,
-			b.id as sid, r.source_rule, r.source_rule_version, r.source_rule_id, r.ord`
+			b.id as sid, r.source_rule, r.source_rule_version, r.source_rule_id, r.ord, date_bin('1 hour', r.ts, ` + trendEpoch + `) as hr`
+	head, tail := "", ""
+	if hourly {
+		head, tail = "p.hr, ", " group by p.hr"
+	}
 	edge := `date_bin('1 hour', $4::timestamptz, ` + trendEpoch + `)`
 	return `with e as (
 			select s.id, s.provenance, case when ` + trendedSeries("s") + ` and $4::timestamptz > ` + edge + `
@@ -359,13 +375,13 @@ func combinableFoldTemplate(lane string) string {
 			select coalesce(t.first_ts, t.hour), coalesce(t.last_ts, t.hour + interval '1 hour' - interval '1 microsecond'),
 				case when t.hour < $4::timestamptz then t.hour else coalesce(t.first_ts, t.hour) end,
 				t.count::bigint, t.sum, t.min, t.max, t.first, t.last,
-				b.id, null::text, null::bigint, null::uuid, null::bigint
+				b.id, null::text, null::bigint, null::uuid, null::bigint, t.hour
 			from b join metric_trend t on t.series_id = b.id and t.hour >= b.lo and t.hour < b.hi)
-		select coalesce(sum(p.n), 0)::bigint, sum(p.sm)::float8, min(p.mn)::float8, max(p.mx)::float8,
+		select ` + head + `coalesce(sum(p.n), 0)::bigint, sum(p.sm)::float8, min(p.mn)::float8, max(p.mx)::float8,
 			(array_agg(p.fv order by p.k0, p.sid, ` + metricLineageOrder("p", false) + `))[1]::float8, min(p.k0),
 			(array_agg(p.lv order by p.k1 desc, p.sid desc, ` + metricLineageOrder("p", true) + `))[1]::float8, max(p.k1), min(p.c0),
 			count(*)::bigint
-		from p`
+		from p` + tail
 }
 
 // percentileFoldSQL is the percentile $4 (a fraction) of the owner's

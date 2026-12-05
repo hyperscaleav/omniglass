@@ -250,8 +250,10 @@ type CalcDrain struct {
 // the next drain. A mark whose rule a rule write holds is passed over for
 // this pass; a mark whose computation fails is recorded in the rule's state
 // and pushed back by calcRetryBackoff, and the pass goes on.
-func (p *PG) DrainCalcPending(ctx context.Context, limit int) (CalcDrain, error) {
-	var d CalcDrain
+//
+// Whatever ends the pass (its deadline included), it reports what its folds
+// cost so far: a pass cut short is when the figure matters most.
+func (p *PG) DrainCalcPending(ctx context.Context, limit int) (d CalcDrain, err error) {
 	// The folds' marks move first, so the pass keeps the hour that just
 	// closed (#3103). A drain that times out on a long insert is not the
 	// pass's failure: the hour stays unkept, read whole, until a later tick
@@ -264,6 +266,7 @@ func (p *PG) DrainCalcPending(ctx context.Context, limit int) (CalcDrain, error)
 			"retry_in", foldMarkBackoff.String(), "error", err.Error())
 	}
 	ctx, stats := withFoldStats(ctx)
+	defer func() { d.Folds = stats.cost() }()
 	if err := p.markCalcWindowsDue(ctx, limit); err != nil {
 		return d, err
 	}
@@ -288,7 +291,6 @@ pass:
 	if err := p.pool.QueryRow(ctx, `select count(*) from calc_pending`).Scan(&d.Depth); err != nil {
 		return d, fmt.Errorf("storage: calc pending depth: %w", err)
 	}
-	d.Folds = stats.cost()
 	return d, nil
 }
 

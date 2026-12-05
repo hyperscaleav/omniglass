@@ -195,11 +195,14 @@ The first pass starts at the oldest transition kept, or the longest property win
 later.
 
 **Kept fold hours.** A combinable calc fold (`avg`, `sum`, `count`, `min`, `max`, `first`, `last`,
-`rate`) keeps each closed UTC hour's partial in `calc_fold_hour`, one row per (rule, input, owner, hour),
-so a fold over a month or a year reads its kept rows and only the samples of its open tail and partial
-edge hour, not every trend row and a day of raw samples each minute
-([ADR-3103](/developer/architecture/decisions/adr-3103/)). A partial is the fold of its hour alone,
-whatever the window, so a window that slides or changes reuses the hours it still covers. Two marks on
+`rate`) keeps its span's closed periods' partials in `calc_fold_hour`: a row per whole UTC day the trend
+compaction has closed (`span_hours` 24) and per other closed hour (1), per (rule, input, owner), so a fold
+over a month or a year reads its kept rows and only the samples of its open tail and partial edge hour,
+not every trend row and a day of raw samples each minute
+([ADR-3103](/developer/architecture/decisions/adr-3103/)). A period it lacks is filled in one statement,
+one read of each run of missing periods (its trend rows and one grouped read of its samples), and the
+hour rows of a day now kept whole go in the same statement. A partial is the fold of its period alone,
+whatever the window, so a window that slides or changes reuses the periods it still covers. Two marks on
 `metric_trend_mark` guard it the way the trend's own do: a sample dated before
 `fold_announced_through` writes a new generation for its owner's key at its hour (`calc_fold_dirty`, in
 the insert statement), and a fold keeps only hours before `fold_closed_through`. The calc tick moves both
@@ -208,15 +211,18 @@ between; a failed drain is retried a minute later, not every tick. The insert re
 under the same lock and from the same row as the trend's, so a sample landing within five minutes of
 its hour's end reads one row as it always did and writes nothing; a sample later than that writes one
 generation row per owner, key and hour its statement carries, whether or not a fold reads the key. A
-fold reads the generations before any hour's data and keeps each partial with the two it read (the
-hour's, and the key's series-gone generation, compared apart), so a kept hour a late sample changed
-folds again on the next computation. A metric series deleted whole writes a series-gone generation, and
+fold keeps each partial with the generations it read in the statement that read its data (each hour's
+of the period, and the key's series-gone generation, compared apart), so a kept period a late sample
+changed folds again on the next computation. A metric series deleted whole writes a series-gone generation, and
 the trend compaction writes a generation for every dirty hour it takes, recomputed or dropped past raw
 retention, since the folds read that hour from its trend from then on. A computation drops its rows
-outside its span's whole hours, so a (rule, input, owner) keeps at most one row per hour of its window
-(744 a month, 8,784 a year); the rows go with the rule's inputs and the owner, and the retention pass
-drops hours past every window. A generation goes once no kept row of its owner, key and hour is left
-and it is an hour old, so the generations stay bounded by the kept hours.
+that are no period of its span, so a (rule, input, owner) keeps at most its span's whole days, the 23
+hours before its first midnight and the hours since the compacted mark's day (about 72): about 100 rows
+for a month and 440 for a year, so a year rule over 6,357 owners keeps about 2.8 million rows (about
+0.8 GB with its key), not the 56 million a row an hour came to. The rows go with the rule's inputs and
+the owner, and the retention pass drops periods past every window. A generation goes once no kept row
+covering its owner, key and hour is left and it is an hour old, so the generations stay bounded by the
+kept rows.
 
 **Lossless blocks.** Each closed day of a series also folds into `metric_block`: one row per span,
 the samples' millisecond offsets and values in two arrays, every sample exact, about 7 to 9 bytes a

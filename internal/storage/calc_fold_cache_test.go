@@ -1,6 +1,7 @@
 package storage_test
 
 import (
+	"context"
 	"math"
 	"testing"
 	"time"
@@ -115,14 +116,33 @@ func TestCalcFoldKeptHoursEqualTheWholeMetric(t *testing.T) {
 	if n := r.keptRows(rule); n == 0 {
 		t.Fatal("no hour kept after a cold read")
 	}
-	// Warm, a read is the kept rows (one an hour) and the open tail's samples
-	// (one every 7 minutes here): no trend row, no raw sample of a closed hour.
-	// (Each read drops the kept hours outside its own span, so the span is
-	// read once to keep its hours, then again.)
-	r.foldBoth("warming", rule, "avg", base, end)
+	// Warm, a read is the kept rows (a day each before the compacted mark's
+	// day, an hour each after it) and the open tail's samples (one every 7
+	// minutes here): no trend row, no raw sample of a closed hour. (Each read
+	// drops the kept rows outside its own span, so the span is read once to
+	// keep its periods, then again.)
+	cold, _ := r.foldBoth("warming", rule, "avg", base, end)
 	kr, wr := r.foldBoth("warm read", rule, "avg", base, end)
-	if hours := int64(now.Truncate(time.Hour).Sub(base) / time.Hour); kr >= wr || kr > hours+10 {
-		t.Errorf("a warm read of %d hours read %d rows, the whole %d: want the kept hours and the tail", hours, kr, wr)
+	var closed time.Time
+	if err := r.conn.QueryRow(r.ctx, `select fold_closed_through from metric_trend_mark`).Scan(&closed); err != nil {
+		t.Fatal(err)
+	}
+	ds, kd := base.Truncate(24*time.Hour).Add(24*time.Hour), mark.Truncate(24*time.Hour)
+	days := int64(kd.Sub(ds) / (24 * time.Hour))
+	hours := int64(ds.Sub(base)/time.Hour) + int64(closed.Sub(kd)/time.Hour)
+	if kr >= wr || kr > days+hours+10 {
+		t.Errorf("a warm read read %d rows, the whole %d: want the %d kept days, %d kept hours and the tail", kr, wr, days, hours)
+	}
+	if n := int64(r.keptRows(rule)); n != days+hours {
+		t.Errorf("%d kept rows, want %d days and %d hours", n, days, hours)
+	}
+	// Cold, a read is the trend rows and samples the whole read takes, and
+	// no more: each run read once, never an hour at a time.
+	trendRows := int64(count(t, r.conn, `select count(*) from metric_trend where hour >= '`+base.Format(time.RFC3339)+`'`))
+	rawRows := int64(count(t, r.conn, `select count(*) from metric where ts >= '`+mark.Format(time.RFC3339)+`'`))
+	t.Logf("10 days: warm %d rows (%d days, %d hours kept), cold %d, whole %d; %d trend rows, %d samples past the mark", kr, days, hours, cold, wr, trendRows, rawRows)
+	if cold > trendRows+rawRows+10 {
+		t.Errorf("a cold read read %d rows, want at most the %d trend rows and %d samples past the mark", cold, trendRows, rawRows)
 	}
 	check("warm")
 
@@ -133,10 +153,16 @@ func TestCalcFoldKeptHoursEqualTheWholeMetric(t *testing.T) {
 	if !recent.ts.After(mark) {
 		t.Fatalf("the recent late sample %v is not past the compacted mark %v", recent.ts, mark)
 	}
-	// Every closed hour kept first, so both late hours are kept ones.
+	// Every period kept first, so the early sample lands in a kept day and
+	// the recent one in a kept hour.
 	r.foldBoth("before the late samples", rule, "avg", base, end)
-	if n, hours := r.keptRows(rule), int(now.Truncate(time.Hour).Sub(base)/time.Hour); n != hours {
-		t.Fatalf("%d kept rows, want every one of the %d closed hours", n, hours)
+	if n := count(t, r.conn, `select count(*) from calc_fold_hour where rule_id = '`+rule+`' and span_hours = 24
+		and hour = '`+early.ts.Truncate(24*time.Hour).Format(time.RFC3339)+`'`); n != 1 {
+		t.Fatalf("the early sample's day is not kept whole (%d rows)", n)
+	}
+	if n := count(t, r.conn, `select count(*) from calc_fold_hour where rule_id = '`+rule+`' and span_hours = 1
+		and hour = '`+recent.ts.Truncate(time.Hour).Format(time.RFC3339)+`'`); n != 1 {
+		t.Fatalf("the recent sample's hour is not kept (%d rows)", n)
 	}
 	r.rtt(early, recent)
 	ss = append(ss, early, recent)
@@ -162,12 +188,12 @@ func TestCalcFoldKeptHoursEqualTheWholeMetric(t *testing.T) {
 	check("raw purged")
 
 	// A rolling window slides past hours: each start keeps no more rows than
-	// its span's whole closed hours, and equals the whole.
-	closed := now.Truncate(time.Hour)
+	// its span's whole days, the hours before its first midnight and the
+	// hours past the compacted mark's day, and equals the whole.
 	for k := 0; k < 6; k++ {
 		from := base.Add(time.Duration(k)*97*time.Minute + 13*time.Minute)
 		r.foldBoth("sliding", rule, "avg", from, end)
-		if n, most := r.keptRows(rule), int(closed.Sub(from.Truncate(time.Hour).Add(time.Hour))/time.Hour); n > most {
+		if n, most := r.keptRows(rule), int(kd.Sub(from)/(24*time.Hour))+23+int(closed.Sub(kd)/time.Hour); n > most {
 			t.Errorf("sliding from %v: %d kept rows, want at most %d", from, n, most)
 		}
 	}
@@ -471,5 +497,67 @@ func TestCalcFoldMarkBacksOffAfterADrainTimeout(t *testing.T) {
 	var moved bool
 	if err := r.conn.QueryRow(r.ctx, `select fold_closed_through > '-infinity' from metric_trend_mark`).Scan(&moved); err != nil || moved {
 		t.Fatalf("closed mark moved %v (%v), want it held while the drain could not finish", moved, err)
+	}
+}
+
+// TestCalcFoldColdFillReadsEachRunOnce proves a cold fold fills its kept
+// periods with one read of each run of them (the run's trend rows and one
+// grouped read of its samples), so it costs about what the whole read of the
+// same hours does, never a read an hour.
+func TestCalcFoldColdFillReadsEachRunOnce(t *testing.T) {
+	t.Parallel()
+	r, rule, base, end := keptRig(t)
+	fill, whole, err := r.gw.ExplainColdFoldRead(r.ctx, rule, 0, "component", r.comp, base, end, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if whole == 0 || fill > 2*whole+50 {
+		t.Errorf("a cold fill read %v buffers, the whole read %v: want at most twice", fill, whole)
+	}
+	t.Logf("cold fill %v buffers, whole read %v", fill, whole)
+	perHour, _, err := r.gw.ExplainColdFoldRead(r.ctx, rule, 0, "component", r.comp, base, end, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perHour <= 2*whole+50 {
+		t.Errorf("an hour at a time read %v buffers, the whole read %v: the check no longer tells the shapes apart", perHour, whole)
+	}
+	t.Logf("an hour at a time %v buffers", perHour)
+}
+
+// TestCalcDrainReportsItsFoldsWhenItEndsEarly proves a drain that ends on an
+// error (its pass's deadline, here a cancel after the first mark) reports
+// the folds it computed before it ended.
+func TestCalcDrainReportsItsFoldsWhenItEndsEarly(t *testing.T) {
+	t.Parallel()
+	r := newMetricFoldRig(t)
+	r.rtt(foldSample{time.Now().UTC().Add(-3 * time.Hour), 1})
+	second, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "second"}, r.all, r.all, r.all, r.all, r.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component",
+		OwnerID: second.ID, Key: "fold-rtt", Value: 2, Source: "test", TS: time.Now().Add(-time.Hour)}}); err != nil {
+		t.Fatal(err)
+	}
+	r.keptRule("rtt-two", "fold-rtt", rules.LaneMetric, "sum")
+	ctx, cancel := context.WithCancel(r.ctx)
+	defer cancel()
+	taken := 0
+	r.gw.SetCalcServeHook(func(stage string) error {
+		if stage == "taken" {
+			if taken++; taken == 2 {
+				cancel()
+			}
+		}
+		return nil
+	})
+	defer r.gw.SetCalcServeHook(nil)
+	d, err := r.gw.DrainCalcPending(ctx, 100)
+	if err == nil {
+		t.Fatal("the drain ended cleanly, want it cut short")
+	}
+	if d.Folds.Folds < 1 {
+		t.Fatalf("a drain cut short reported %+v, want the fold it computed", d.Folds)
 	}
 }

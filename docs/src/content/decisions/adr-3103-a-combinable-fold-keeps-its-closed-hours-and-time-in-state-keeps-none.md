@@ -1,28 +1,40 @@
 ---
-title: "A combinable fold keeps its closed hours, invalidated by generation, and time_in_state keeps none"
+title: "A combinable fold keeps its closed days and hours, invalidated by generation, and time_in_state keeps none"
 date: 2026-12-04
 status: Accepted
-summary: "A combinable metric fold keeps each closed hour's partial per (rule, input, owner) in an ordinary logged table, current while its hour's generation (written by any late sample's insert, read before the hour's data) is unchanged, so each computation reads one row per closed hour plus its edge and open tail. time_in_state keeps none: the rollup is sparse, and a row per hour would cost a steady series more. Percentiles and `time_above` stay raw, their cost stated"
+summary: "A combinable metric fold keeps its closed periods' partials per (rule, input, owner) in an ordinary logged table, a row a compacted UTC day and a row an hour otherwise, current while its hours' generations (written by any late sample's insert) are unchanged, so each computation reads about a row a day plus its edge and open tail, and a cold fold fills its periods with one read of each run of them. time_in_state keeps none: the rollup is sparse, and a row per hour would cost a steady series more. Percentiles and `time_above` stay raw, their cost stated"
 refs: [3103, 3187]
 ---
 
 - **Date:** 2026-12-04 | **Status:** Accepted | **Pages:** [calculations](/concepts/rules/calculations/), [storage](/developer/architecture/storage/), [workers](/developer/architecture/workers/)
 - **Decision:** (#3103, the architect's ruling of 2026-12-04 that incremental folds ship in #3187.)
-  1. **Kept hours, durable.** `calc_fold_hour` holds each closed UTC hour's combinable partial (count,
-     sum, least, greatest, first and last and when they fell, first instant covered) per rule, input
-     and owner: an ordinary logged table, no unlogged or in-memory state. A partial is its hour's
-     alone, so a sliding window, a calendar rollover and a changed default window reuse it. A
-     computation folds its partial edge hour and open tail as the whole read would, merges the kept
-     hours, folds and keeps the hours it lacks, and drops its rows outside its span's whole hours, so
-     a (rule, input, owner) keeps at most its window's hours. The rows cascade with the rule's inputs
-     and the owner, go on a rule's reset and an owner's deselection, and the retention pass drops
-     hours past every window.
+  1. **Kept days and hours, durable.** `calc_fold_hour` holds combinable partials (count, sum, least,
+     greatest, first and last and when they fell, first instant covered) per rule, input and owner: an
+     ordinary logged table, no unlogged or in-memory state. A whole UTC day the trend compaction has
+     closed is one row (`span_hours` 24); every other closed hour of the span is one row. A partial is
+     its period's alone, so a sliding window, a calendar rollover and a changed default window reuse it.
+     A computation folds its partial edge hour and open tail as the whole read would, merges the kept
+     rows, fills the periods it lacks, and drops its rows that are no period of its span, so a
+     (rule, input, owner) keeps at most its span's whole days plus about 72 hours: about 440 rows for a
+     year, 2.8 million over 6,357 owners. The rows cascade with the rule's inputs and the owner, go on a
+     rule's reset and an owner's deselection, and the retention pass drops periods past every window.
+     **Measured and revised (#3187).** The first build kept a row an hour and filled each missing hour
+     with its own read. On the 3,000-system corporate lab (6,357 owners of `uptime`) a warm owner's
+     fold fell from 112 ms (3,758 buffers) to 3.8 ms (40) over `last_30d`, and over a year read 24,439
+     buffers, about three a kept row; but a cold owner cost 2,794 ms (30 days) and 5,162 ms (a year),
+     12 to 25 times a fold before, since each hour's read re-read its day's samples and blocks, and a
+     year rule kept 56 million rows (8.1 s to delete). So the fill became one read of each run of
+     missing periods (its trend rows and one grouped read of its samples, the whole read's own pieces
+     grouped by hour), held by a test to at most twice the buffers of the whole read of the same hours,
+     where a read an hour took 150 times; and a compacted day became one row. A covering index over
+     hour rows was the rejected alternative: it cuts the heap reads but keeps 24 times the rows.
   2. **Invalidation by generation, not by mark.** A late sample writes a new generation (a sequence)
      for its owner's key at its hour in `calc_fold_dirty`, in the insert statement; a series deleted
      whole writes one at `-infinity`; the trend compaction writes one for every dirty hour it takes,
      recomputed or dropped past raw retention, since the folds read that hour from its trend from then
-     on. A fold reads the generations in a statement before any hour's data and keeps each partial
-     with the hour's and the series-gone generation, each compared for equality, so a change committed
+     on. A fold keeps each partial with the generations its fill read in the same statement as the
+     data (one snapshot: a change committed after it is absent from both), every hour's of the period
+     and the series-gone generation, each compared for equality, so a change committed
      after that read leaves a mismatch the next computation refolds. Taking the greater of the two was
      rejected: a sequence value is allocated when its statement runs, not when it commits, so a late
      sample's older value committed after a series delete's newer one would hide under it. Consumable dirty marks (the trend's shape) were rejected:

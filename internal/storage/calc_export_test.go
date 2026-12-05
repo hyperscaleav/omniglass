@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"time"
@@ -132,4 +133,69 @@ func (p *PG) FoldInputOver(ctx context.Context, ruleID string, pos int, ownerKin
 		}
 	}
 	return m.value, m.ok, m.from, m.rows, nil
+}
+
+// ExplainColdFoldRead measures, in buffers, the read a cold fold of a stored
+// rule's input on an owner over [from, to) makes to fill its kept periods
+// (#3103), and the whole read of the same closed hours, each from an
+// EXPLAIN (ANALYZE, BUFFERS) in a transaction it rolls back after dropping
+// the input's kept rows. perHour reads each hour as a run of its own, the
+// shape a fill must not take.
+func (p *PG) ExplainColdFoldRead(ctx context.Context, ruleID string, pos int, ownerKind, ownerID string, from, to time.Time, perHour bool) (fill, whole float64, err error) {
+	tx, err := p.pool.BeginTx(ctx, trendTxOptions)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	r, err := readCalcRuleSQL(ctx, tx, calcRuleSelect+` where c.id::text = $1`, ruleID)
+	if err != nil {
+		return 0, 0, err
+	}
+	plan, fault, err := p.calcPlan(ctx, tx, r)
+	if err != nil || fault != "" {
+		return 0, 0, fmt.Errorf("plan: %v %s", err, fault)
+	}
+	in := plan.typed[pos]
+	if _, err := tx.Exec(ctx, `delete from calc_fold_hour where rule_id = $1::uuid`, ruleID); err != nil {
+		return 0, 0, err
+	}
+	owner := calcOwner{kind: ownerKind, id: ownerID}
+	a := ceilHour(from)
+	kept, err := readKeptHours(ctx, tx, foldCacheKey{rule: r.ID, pos: pos}, owner, in.KeyID, a, to.UTC().Truncate(time.Hour))
+	if err != nil {
+		return 0, 0, err
+	}
+	runFrom, runTo := foldRuns(kept.starts, kept.spans)
+	if perHour {
+		runFrom, runTo = nil, nil
+		for i, s := range kept.starts {
+			for h := 0; h < int(kept.spans[i]); h++ {
+				runFrom, runTo = append(runFrom, s.Add(time.Duration(h)*time.Hour)), append(runTo, s.Add(time.Duration(h+1)*time.Hour))
+			}
+		}
+	}
+	buffers := func(sql string, args ...any) (float64, error) {
+		var raw []byte
+		if err := tx.QueryRow(ctx, "explain (analyze, buffers, format json) "+sql, args...).Scan(&raw); err != nil {
+			return 0, err
+		}
+		var plans []struct{ Plan map[string]any }
+		if err := json.Unmarshal(raw, &plans); err != nil {
+			return 0, err
+		}
+		n := 0.0
+		for _, k := range []string{"Shared Hit Blocks", "Shared Read Blocks"} {
+			if v, ok := plans[0].Plan[k].(float64); ok {
+				n += v
+			}
+		}
+		return n, nil
+	}
+	if fill, err = buffers(`with r as (select * from unnest($5::timestamptz[], $6::timestamptz[]) as r(s, e))
+		select count(*) from r cross join lateral (`+combinableHoursSQLOver(plan.days, "r.s", "r.e", "$4")+`) as f`,
+		owner.id, in.KeyID, in.Instance, plan.trendDays, runFrom, runTo); err != nil {
+		return 0, 0, err
+	}
+	whole, err = buffers(combinableFoldSQL(plan.days), owner.id, in.KeyID, in.Instance, a, kept.closed, plan.trendDays)
+	return fill, whole, err
 }

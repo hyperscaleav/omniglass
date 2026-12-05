@@ -13,34 +13,36 @@ import (
 )
 
 // Incremental folds (#3103). A combinable metric fold over a long window
-// keeps each closed hour's partial per (rule, input, owner) in
-// calc_fold_hour, an ordinary logged table, so a computation reads its
-// partial edge hour, the kept hours (one small row each), the hours not yet
-// kept, and the open tail, rather than every trend row and every raw sample
-// of the span. A partial is the
-// fold of its hour alone, whatever the window, so a window that slides or
-// changes reuses every hour it still covers.
+// keeps its span's closed periods' partials per (rule, input, owner) in
+// calc_fold_hour, an ordinary logged table: a row a whole UTC day the trend
+// compaction has closed, a row an hour otherwise (foldPeriodsSQL). A
+// computation reads its partial edge hour, the kept rows (one small row
+// each), the periods not yet kept, and the open tail, rather than every trend
+// row and every raw sample of the span. A partial is the fold of its period
+// alone, whatever the window, so a window that slides or changes reuses every
+// period it still covers. A period it lacks is filled with one read of each
+// run of them (foldFillSQL), never a read an hour.
 //
-// Exactness. A partial is current while its hour has not changed since it was
-// read. The trend's mark row carries two fold marks: a sample dated before
-// fold_announced_through dirties its owner's key at its hour
+// Exactness. A partial is current while no hour of it has changed since it
+// was read. The trend's mark row carries two fold marks: a sample dated
+// before fold_announced_through dirties its owner's key at its hour
 // (calc_fold_dirty, a new generation from a sequence, written by the metric
 // insert statement), and a fold keeps only hours before fold_closed_through.
 // Once an hour, foldCloseGrace after the hour ends, the calc tick moves the
 // announced mark to it, drains the inserts that may have read the old one
 // (the trend lock's protocol, drainTrendWrites), then moves the closed mark,
 // so every change to a kept hour from then on writes a generation; the trend
-// compaction writes one too for every dirty hour it takes. A computation reads
-// the generations before it reads any hour's data, in an earlier statement,
-// and keeps each partial with the generations it read: a change committed
-// after that read carries another generation, so the kept partial no longer
-// matches and the next computation folds the hour again. A partial keeps its
-// hour's generation and its key's series-gone generation apart, each compared
-// for equality, never their greater: a sequence value is taken when its
-// statement runs, not when it commits, so a late sample's older value
-// committed after a series delete's newer one would hide under the maximum. An hour's partial depends
+// compaction writes one too for every dirty hour it takes. A fill reads the
+// generations in the statement that reads the data, one snapshot, and keeps
+// the period with them: a change committed after that snapshot carries
+// another generation, so the kept partial no longer matches and the next
+// computation folds the period again. A partial keeps each hour's generation
+// and its key's series-gone generation apart, each compared for equality,
+// never their greater: a sequence value is taken when its statement runs, not
+// when it commits, so a late sample's older value committed after a series
+// delete's newer one would hide under the maximum. A period's partial depends
 // on its own samples alone, and on the key's series existing: a series
-// deleted whole writes a generation at -infinity, which every hour reads.
+// deleted whole writes a generation at -infinity, which every period reads.
 //
 // time_in_state keeps nothing: it reads the time-in-state rollup, which is
 // sparse (a row only for an hour something happened in), and the transitions
@@ -48,12 +50,13 @@ import (
 // than the window's hours; a row a closed hour would cost it more for a
 // steady series.
 //
-// Bounds. A computation deletes its kept hours outside the span's whole hours,
-// so a (rule, input, owner) keeps at most one row per whole hour of its
-// window's span (744 for a month, 8,784 for a year); the rows go with the
-// rule's inputs (a rule write rewrites them), its owner, and its owner's
-// deselection, and the retention pass removes hours past every fold's reach
-// and the generations no kept hour needs any more.
+// Bounds. A computation deletes its kept rows that are no period of its span,
+// so a (rule, input, owner) keeps at most its span's whole compacted days,
+// the 23 hours before its first midnight, and the hours since the compacted
+// mark's day (about 72): about 100 rows for a month, 440 for a year. The rows
+// go with the rule's inputs (a rule write rewrites them), its owner, and its
+// owner's deselection, and the retention pass removes periods past every
+// fold's reach and the generations no kept row needs any more.
 
 // foldCacheKey is where a fold keeps its hour partials: the rule and the
 // input's position (the owner is the computation's).
@@ -204,51 +207,70 @@ func foldCached(ctx context.Context, tx pgx.Tx, key foldCacheKey, owner calcOwne
 }
 
 // keptHours is what a fold keeps over the span's whole hours [a, e): closed,
-// the end of the hours it may keep (the sooner of e and the lane's closed
-// mark); the parts of the current kept hours, merged; and the hours to fold
-// now (missing or out of date), with the generation each was read at.
+// the end of what it may keep (the sooner of e and the closed mark); the
+// parts of the current kept periods, merged; and the periods to fold now
+// (missing or out of date), by start and length in hours, ascending.
 type keptHours struct {
 	closed time.Time
 	parts  foldParts
-	hours  []time.Time
-	gens   []int64
-	// series is the key's series-gone generation, read with the hours'.
-	series int64
+	starts []time.Time
+	spans  []int32
 }
 
-// readKeptHours reads, in one statement, the lane's closed mark, the
-// generations of the owner's key, and the kept partials over [a, e) that
-// still match them, and deletes the partials outside [a, e) (an hour the span
-// has left, or that a changed window no longer covers). It runs before any
-// statement that reads an hour's data, which is what makes a generation read
-// here older than whatever it was kept against.
+// foldPeriodsSQL is the periods a fold keeps over the whole hours [$3, $4)
+// of a span, as (s, span): each whole UTC day of it before the trend's
+// compacted mark (every hour of it closed and its trend written, so its
+// fill reads trend rows) is one period of 24 hours, and every other closed
+// hour is a period of one, up to the folds' closed mark. A year's span is so
+// about 365 days and a day or two of hours. m holds the closed mark (c) and
+// the compacted one (k).
+const foldPeriodsSQL = `m as (select coalesce((select greatest(least($4::timestamptz, fold_closed_through), $3::timestamptz) from metric_trend_mark), $3::timestamptz) as c,
+				coalesce((select compacted_through from metric_trend_mark), '-infinity'::timestamptz) as k),
+			d as (select case when date_bin('1 day', $3::timestamptz, ` + trendEpoch + `) = $3::timestamptz then $3::timestamptz
+					else date_bin('1 day', $3::timestamptz, ` + trendEpoch + `) + interval '1 day' end as ds,
+				date_bin('1 day', greatest(least(m.c, m.k), $3::timestamptz), ` + trendEpoch + `) as kd from m),
+			pe as (
+				select p.s, 24 as span from d, generate_series(d.ds, d.kd - interval '1 day', interval '1 day') as p(s) where d.kd > d.ds
+				union all
+				select h.h, 1 from m, d, generate_series($3::timestamptz, m.c - interval '1 hour', interval '1 hour') as h(h)
+				where m.c > $3::timestamptz and (d.kd <= d.ds or h.h < d.ds or h.h >= d.kd))`
+
+// foldGensSQL is a period's generations (pe.s, pe.span) from g (hour, gen),
+// encoded gen * 32 + the hour's offset in the period, ascending: two lists
+// are equal exactly when every hour's generation is.
+const foldGensSQL = `array(select g.gen * 32 + (extract(epoch from g.hour - pe.s) / 3600)::bigint from g
+				where g.hour >= pe.s and g.hour < pe.s + pe.span * interval '1 hour' order by 1)`
+
+// readKeptHours reads, in one statement, the closed mark, the periods of the
+// span, the generations of the owner's key, and the kept partials that still
+// match them (each hour's generation, and the key's series-gone generation),
+// and deletes the kept rows that are no period of the span (an hour the span
+// has left, a day it now starts inside, the hours of a day now kept whole,
+// or a changed window's).
 func readKeptHours(ctx context.Context, tx pgx.Tx, key foldCacheKey, owner calcOwner, typeID string, a, e time.Time) (keptHours, error) {
 	var out keptHours
 	var n, rows int64
 	var sum, lo, hi, first, last *float64
 	var firstAt, lastAt, covered *time.Time
-	err := tx.QueryRow(ctx, `with m as (select coalesce((select least($4::timestamptz, fold_closed_through) from metric_trend_mark), '-infinity'::timestamptz) as b),
+	err := tx.QueryRow(ctx, `with `+foldPeriodsSQL+`,
 			pruned as (
 				delete from calc_fold_hour x where x.rule_id = $5::uuid and x.position = $6 and x.owner_id = $1::uuid
-					and (x.hour < $3::timestamptz or x.hour >= $4::timestamptz)),
-			g as (select d.hour, d.gen from calc_fold_dirty d where d.owner_id = $1::uuid and d.type_id = $2::uuid
-				and (d.hour = '-infinity' or (d.hour >= $3::timestamptz and d.hour < (select b from m)))),
+					and not exists (select 1 from pe where pe.s = x.hour and pe.span = x.span_hours)),
+			g as (select dd.hour, dd.gen from calc_fold_dirty dd where dd.owner_id = $1::uuid and dd.type_id = $2::uuid
+				and (dd.hour = '-infinity' or (dd.hour >= $3::timestamptz and dd.hour < (select c from m)))),
 			sg as (select coalesce((select g.gen from g where g.hour = '-infinity'), 0) as gen),
-			h as (select h.h, coalesce((select g.gen from g where g.hour = h.h), 0) as gen
-				from m, generate_series($3::timestamptz, m.b - interval '1 hour', interval '1 hour') as h(h)
-				where m.b > $3::timestamptz),
-			k as (select h.h, h.gen, x.hour as kept, x.n, x.sm, x.mn, x.mx, x.fv, x.first_at, x.lv, x.last_at, x.covered_from
-				from h left join calc_fold_hour x on x.rule_id = $5::uuid and x.position = $6 and x.owner_id = $1::uuid
-					and x.hour = h.h and x.hour_gen = h.gen and x.series_gen = (select gen from sg))
-		select greatest((select b from m), $3::timestamptz), coalesce(sum(k.n), 0)::bigint, sum(k.sm), min(k.mn), max(k.mx),
+			pg as (select pe.s, pe.span, `+foldGensSQL+` as gens from pe),
+			k as (select pg.s, pg.span, x.hour as kept, x.n, x.sm, x.mn, x.mx, x.fv, x.first_at, x.lv, x.last_at, x.covered_from
+				from pg left join calc_fold_hour x on x.rule_id = $5::uuid and x.position = $6 and x.owner_id = $1::uuid
+					and x.hour = pg.s and x.span_hours = pg.span and x.gens = pg.gens and x.series_gen = (select gen from sg))
+		select (select c from m), coalesce(sum(k.n), 0)::bigint, sum(k.sm), min(k.mn), max(k.mx),
 			(array_agg(k.fv order by k.first_at) filter (where k.n > 0))[1], min(k.first_at),
 			(array_agg(k.lv order by k.last_at desc) filter (where k.n > 0))[1], max(k.last_at),
 			min(k.covered_from), count(k.kept)::bigint,
-			coalesce(array_agg(k.h order by k.h) filter (where k.kept is null), '{}'),
-			coalesce(array_agg(k.gen order by k.h) filter (where k.kept is null), '{}'),
-			(select gen from sg)
+			coalesce(array_agg(k.s order by k.s) filter (where k.kept is null), '{}'),
+			coalesce(array_agg(k.span::int order by k.s) filter (where k.kept is null), '{}')
 		from k`, owner.id, typeID, a, e, key.rule, key.pos).Scan(&out.closed, &n, &sum, &lo, &hi, &first, &firstAt, &last, &lastAt,
-		&covered, &rows, &out.hours, &out.gens, &out.series)
+		&covered, &rows, &out.starts, &out.spans)
 	if err != nil {
 		return out, err
 	}
@@ -259,9 +281,62 @@ func readKeptHours(ctx context.Context, tx pgx.Tx, key foldCacheKey, owner calcO
 	return out, nil
 }
 
+// foldRuns merges periods (start, length in hours, ascending) into the
+// contiguous runs a fill reads, each one read of its trends and samples.
+func foldRuns(starts []time.Time, spans []int32) (from, to []time.Time) {
+	for i, s := range starts {
+		e := s.Add(time.Duration(spans[i]) * time.Hour)
+		if n := len(to); n > 0 && to[n-1].Equal(s) {
+			to[n-1] = e
+			continue
+		}
+		from, to = append(from, s), append(to, e)
+	}
+	return from, to
+}
+
 // foldHourColumns is calc_fold_hour's partial columns, in the order the
-// per-hour folds yield them.
+// hourly folds yield them.
 const foldHourColumns = `n, sm, mn, mx, fv, first_at, lv, last_at, covered_from, rows_read`
+
+// foldFillSQL folds the periods $7 (starts), $8 (lengths in hours) of the
+// owner's key ($1 owner, $2 type, $3 instance, $4 the trend tier's days) and
+// keeps each: one hourly read per run ($5, $6: combinableHoursSQLOver, the
+// trend rows of its compacted hours and one grouped read of its samples),
+// each period the merge of its hours, kept with its hours' generations and
+// the series-gone generation read in the same statement (one snapshot with
+// the data), and the hour rows inside a day now kept whole deleted. It
+// yields the periods' parts, merged. col is the owner's arc column.
+func foldFillSQL(lane, col string) string {
+	return `with r as (select * from unnest($5::timestamptz[], $6::timestamptz[]) as r(s, e)),
+			hp as (select f.* from r cross join lateral (` + combinableHoursSQLOver(lane, "r.s", "r.e", "$4") + `)
+				as f(hr, ` + foldHourColumns + `)),
+			pe as (select * from unnest($7::timestamptz[], $8::int[]) as pe(s, span)),
+			g as (select dd.hour, dd.gen from calc_fold_dirty dd where dd.owner_id = $1::uuid and dd.type_id = $2::uuid
+				and (dd.hour = '-infinity' or (dd.hour >= (select min(s) from r) and dd.hour < (select max(e) from r)))),
+			sg as (select coalesce((select g.gen from g where g.hour = '-infinity'), 0) as gen),
+			x as (select pe.s, pe.span, coalesce(sum(hp.n), 0)::bigint as n, sum(hp.sm) as sm, min(hp.mn) as mn, max(hp.mx) as mx,
+					(array_agg(hp.fv order by hp.first_at) filter (where hp.n > 0))[1] as fv, min(hp.first_at) as first_at,
+					(array_agg(hp.lv order by hp.last_at desc) filter (where hp.n > 0))[1] as lv, max(hp.last_at) as last_at,
+					min(hp.covered_from) as covered_from, coalesce(sum(hp.rows_read), 0)::bigint as rows_read,
+					` + foldGensSQL + ` as gens
+				from pe left join hp on hp.hr >= pe.s and hp.hr < pe.s + pe.span * interval '1 hour'
+				group by pe.s, pe.span),
+			inside as (
+				delete from calc_fold_hour k using pe where k.rule_id = $9::uuid and k.position = $10 and k.owner_id = $1::uuid
+					and k.hour > pe.s and k.hour < pe.s + pe.span * interval '1 hour'),
+			ins as (insert into calc_fold_hour (rule_id, position, ` + col + `, hour, span_hours, gens, series_gen, ` + foldHourColumns + `)
+				select $9::uuid, $10, $1::uuid, x.s, x.span, x.gens, (select gen from sg), ` + foldHourColumns + ` from x order by x.s
+				on conflict (rule_id, position, owner_id, hour) do update set span_hours = excluded.span_hours, gens = excluded.gens,
+					series_gen = excluded.series_gen, n = excluded.n, sm = excluded.sm,
+					mn = excluded.mn, mx = excluded.mx, fv = excluded.fv, first_at = excluded.first_at, lv = excluded.lv,
+					last_at = excluded.last_at, covered_from = excluded.covered_from, rows_read = excluded.rows_read)
+		select coalesce(sum(x.n), 0)::bigint, sum(x.sm), min(x.mn), max(x.mx),
+			(array_agg(x.fv order by x.first_at) filter (where x.n > 0))[1], min(x.first_at),
+			(array_agg(x.lv order by x.last_at desc) filter (where x.n > 0))[1], max(x.last_at), min(x.covered_from),
+			coalesce(sum(x.rows_read), 0)::bigint
+		from x`
+}
 
 // metricCached is foldCached for a combinable metric fold.
 func metricCached(ctx context.Context, tx pgx.Tx, key foldCacheKey, owner calcOwner, in rules.TypedInput, f rules.Fold, start, end, a time.Time, kept keptHours, plan calcPlan) (metricFoldResult, error) {
@@ -276,23 +351,10 @@ func metricCached(ctx context.Context, tx pgx.Tx, key foldCacheKey, owner calcOw
 		}
 		parts.merge(edge)
 	}
-	if len(kept.hours) > 0 {
-		// Each hour folded as the whole span's read folds it (the same
-		// statement over the hour), kept with the generation read before.
-		now, err := combinableParts(ctx, tx, `with u as (select * from unnest($5::timestamptz[], $6::bigint[]) as u(h, gen)),
-				x as (select u.h, u.gen, f.* from u cross join lateral (`+
-			combinableFoldSQLOver(plan.days, "u.h", "u.h + interval '1 hour'", "$4")+`) as f(`+foldHourColumns+`)),
-				ins as (insert into calc_fold_hour (rule_id, position, `+owner.col()+`, hour, hour_gen, series_gen, `+foldHourColumns+`)
-					select $7::uuid, $8, $1::uuid, x.h, x.gen, $9, `+foldHourColumns+` from x order by x.h
-					on conflict (rule_id, position, owner_id, hour) do update set hour_gen = excluded.hour_gen,
-						series_gen = excluded.series_gen, n = excluded.n, sm = excluded.sm,
-						mn = excluded.mn, mx = excluded.mx, fv = excluded.fv, first_at = excluded.first_at, lv = excluded.lv,
-						last_at = excluded.last_at, covered_from = excluded.covered_from, rows_read = excluded.rows_read)
-			select coalesce(sum(x.n), 0)::bigint, sum(x.sm), min(x.mn), max(x.mx),
-				(array_agg(x.fv order by x.first_at) filter (where x.n > 0))[1], min(x.first_at),
-				(array_agg(x.lv order by x.last_at desc) filter (where x.n > 0))[1], max(x.last_at), min(x.covered_from),
-				coalesce(sum(x.rows_read), 0)::bigint
-			from x`, owner.id, in.KeyID, in.Instance, plan.trendDays, kept.hours, kept.gens, key.rule, key.pos, kept.series)
+	if len(kept.starts) > 0 {
+		from, to := foldRuns(kept.starts, kept.spans)
+		now, err := combinableParts(ctx, tx, foldFillSQL(plan.days, owner.col()), owner.id, in.KeyID, in.Instance, plan.trendDays,
+			from, to, kept.starts, kept.spans, key.rule, key.pos)
 		if err != nil {
 			return wrap(err)
 		}
@@ -341,7 +403,8 @@ func (p *PG) PruneCalcFoldHours(ctx context.Context, before time.Time, limit int
 			select d.ctid from calc_fold_dirty d
 			where d.dirtied_at < now() - make_interval(secs => $2)
 				and (select 1 from calc_fold_hour k join calc_rule_input i on i.rule_id = k.rule_id and i.position = k.position
-					where k.owner_id = d.owner_id and i.metric_type_id = d.type_id and (d.hour = '-infinity' or k.hour = d.hour)
+					where k.owner_id = d.owner_id and i.metric_type_id = d.type_id and (d.hour = '-infinity'
+						or (k.hour <= d.hour and k.hour > d.hour - interval '24 hours' and d.hour < k.hour + k.span_hours * interval '1 hour'))
 					limit 1) is null
 			limit $1))`, left, foldGenHold.Seconds())
 		if err != nil {
