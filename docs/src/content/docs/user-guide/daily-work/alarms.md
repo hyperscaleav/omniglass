@@ -202,10 +202,11 @@ a standard rule's lives on the system's standard. **Acknowledge** and **Snooze**
 alarm; there is no omnibot or command button on it, since it has no component, and its drawer shows the
 system and the slots in place of a component timeline.
 
-On the system's page the same alarm leads the **Why** strip, reading **on the system** with the rule's
-label (a link to the standard's rules) and its slots and members. A routing mismatch and the no-picture
-alarm it explains read as one root with its consequence: the consequence sits indented under its root,
-reading **explained by routing mismatch**, and in the queue it reads **consequence of routing mismatch**.
+On the system's page the same alarm leads the **Why** strip, reading **on the system** with its slots
+by name (hover them for the members) and the rule's label, a link to the standard's rules, where the
+label says more than the message. A routing mismatch and the no-picture alarm it explains read as one
+root with its consequence: the consequence sits indented directly under its root, and in the queue it
+reads **consequence of routing mismatch**.
 
 ### Cleared alarms and how long each lasted
 

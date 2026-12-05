@@ -275,9 +275,9 @@ evaluated for you, so a draft cannot read it back.
 **The Rules panel.** A standard's blade lists its rules under **Rules**, each with its label, its
 severity, whether it is **enabled**, the keys it reads slot by slot and its fire criteria; a rule that
 no longer compiles carries a warning saying why. Choose a conforming system in its **Preview** picker
-(only systems built to this standard are offered) and each rule shows one line per binding: the member
-in each slot it reads, the values read (an instanced key one value per instance), and **would fire**,
-**would clear**, **would hold**, or **not applicable** with the reason. The panel previews saved rules;
+(only systems built to this standard are offered) and each rule shows each binding's outcome first,
+**would fire**, **would clear**, **would hold**, or **not applicable** with the reason, then the member
+in each slot it reads and the values read (an instanced key one value per instance). The panel previews saved rules;
 a draft is previewed from the CLI. With `standard:update`, on a standard of your own, the blade's edit
 mode adds the authoring: **Add a rule** (name it, then its criteria, sustains, severity and message),
 an **Edit** pencil on each rule, **Enable** or **Disable**, and **Delete**, each written at once. An
