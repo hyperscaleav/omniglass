@@ -64,10 +64,9 @@ const PRIMED: [readonly string[], number][] = [
   [TAGS_KEY, 9],
 ];
 
-// The one template catalog list the three Templates slots share, each counting
-// its own kinds of it: 5 component, 4 standard, 1 location.
+// The one template catalog list the two Templates slots share, each counting
+// its own kinds of it: 4 standard, 1 location.
 const TEMPLATE_ROWS = [
-  ...Array.from({ length: 5 }, (_, i) => ({ name: `c-${i}`, kind: "component_template" })),
   ...Array.from({ length: 4 }, (_, i) => ({ name: `st-${i}`, kind: "standard_template" })),
   { name: "p-0", kind: "location_template" },
 ];
@@ -132,13 +131,13 @@ describe("CatalogShell", () => {
     const headers = [...nav().querySelectorAll(".menu-title")].map((h) => h.textContent);
     expect(headers).toEqual(CATALOG_GROUPS.map((g) => g.header));
 
-    // Every entry, in column order, as a LINK to its canonical route. The three
+    // Every entry, in column order, as a LINK to its canonical route. The two
     // Templates slots open the one Templates page filtered to their kinds (#1329).
     expect(hrefs()).toEqual([
       "/catalog",
       "/metrics", "/properties", "/event-types",
       "/command-types", "/event-rules", "/calc-rules", "/severity-levels", "/notifications", "/action-rules", "/notification-targets",
-      "/vendors", "/products", "/drivers", "/component-types", "/templates?kind=component_template",
+      "/vendors", "/products", "/drivers", "/component-types",
       "/standards", "/system-types", "/templates?kind=standard_template",
       "/location-types", "/templates?kind=location_template",
       "/tags",
@@ -180,7 +179,6 @@ describe("CatalogShell", () => {
     mount();
     expect([...nav().querySelectorAll("button[disabled]")]).toHaveLength(0);
     const slot = (q: string) => nav().querySelector(`a[href="/templates?kind=${q}"]`)!;
-    expect(slot("component_template").textContent).toBe("Templates5");
     expect(slot("standard_template").textContent).toBe("Templates4");
     expect(slot("location_template").textContent).toBe("Templates1");
     // Notifications went live (#618): a plain link with its count.
@@ -214,7 +212,7 @@ describe("CatalogShell", () => {
 
   it("keeps every entry for a *:read floor viewer but Targets, the one slot off the read floor (#1346)", () => {
     mount(viewer);
-    expect(hrefs()).toHaveLength(21);
+    expect(hrefs()).toHaveLength(20);
     expect(hrefs()).toContain("/action-rules");
     // notification_target is a sensitive resource: *:read does not reach it.
     expect(hrefs()).not.toContain("/notification-targets");

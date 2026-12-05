@@ -4034,7 +4034,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Driver inputs laid over the template's preset: the address (host) attaches the endpoint, a secret input names a secret you may bind (secret:bind)",
+            "description": "Driver inputs for the product's driver: the address (host) attaches the endpoint, a secret input names a secret you may bind (secret:bind)",
             "type": "object"
           },
           "label": {
@@ -4054,7 +4054,7 @@
             "type": "string"
           },
           "template": {
-            "description": "The component template, by name (a lab offers its own, ADR-3250)",
+            "description": "Read as the product to create a component of; component templates retired into products (ADR-3287)",
             "minLength": 1,
             "type": "string"
           }
@@ -4093,7 +4093,7 @@
             "type": "string"
           },
           "template": {
-            "description": "The template it came from; recorded in the audit detail only",
+            "description": "The template named in the request, echoed",
             "type": "string"
           }
         },
@@ -6336,7 +6336,7 @@
         "additionalProperties": false,
         "properties": {
           "empty_slots": {
-            "description": "The slots left empty and understaffed: no single pinned product of a type the slot accepts (none pinned, or several to choose among), or a slot of a choice's alternate not taken",
+            "description": "The slots left empty and understaffed: those pinning no single product to pre-select, and every slot of a choice's alternate not taken",
             "items": {
               "type": "string"
             },
@@ -20977,7 +20977,7 @@
       },
       "TemplateBody": {
         "additionalProperties": false,
-        "description": "An example you clone to start a standard, a component, a system or a set of locations, then own what you get.",
+        "description": "An example you clone to start a standard or a set of locations, then own what you get. A system is created from a standard instead, a component from its product.",
         "properties": {
           "$schema": {
             "description": "A URL to the JSON Schema for this object.",
@@ -20988,10 +20988,6 @@
             "readOnly": true,
             "type": "string"
           },
-          "component": {
-            "$ref": "#/components/schemas/TemplateComponentBody",
-            "description": "A component template's body"
-          },
           "description": {
             "description": "What the template is for",
             "type": "string"
@@ -21000,8 +20996,7 @@
             "description": "What the template creates",
             "enum": [
               "standard_template",
-              "location_template",
-              "component_template"
+              "location_template"
             ],
             "type": "string"
           },
@@ -21055,35 +21050,6 @@
           "name",
           "label",
           "alternates"
-        ],
-        "type": "object"
-      },
-      "TemplateComponentBody": {
-        "additionalProperties": false,
-        "properties": {
-          "driver": {
-            "description": "The driver the attach preset is for, when it is not the product's own",
-            "type": "string"
-          },
-          "inputs": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "The attach preset: every driver input but the address, a secret input as a secret's name",
-            "type": "object"
-          },
-          "product": {
-            "description": "The product the component is",
-            "type": "string"
-          },
-          "properties": {
-            "additionalProperties": {},
-            "description": "Declared property values, by property name",
-            "type": "object"
-          }
-        },
-        "required": [
-          "product"
         ],
         "type": "object"
       },
@@ -30335,7 +30301,8 @@
     },
     "/components:createFromTemplate": {
       "post": {
-        "description": "Creates one component from a component template at a location: its product and the template's declared values, and, when the inputs carry an address (host), its endpoint attached through the driver with the template's preset under your inputs. A secret input names a secret you may bind (secret:bind), resolved as an attach resolves it. One transaction, every piece in your own scope with its own audit row carrying from_template; nothing points back at the template. Gated by component:create; declared values also need component:update and an attach endpoint:create. A location outside your location scope is a 404, an unknown template a 404, inputs with no address or an attach with no outpost a 422.",
+        "deprecated": true,
+        "description": "Deprecated: component templates retired into products (ADR-3287); create a component with POST /components and attach it with POST /endpoints, its driver and defaults the product's. This alias stays for released clients: it creates one component of the product named as template was, at a location, and, when the inputs carry an address (host), its endpoint attached through the product's driver with your inputs. A secret input names a secret you may bind (secret:bind), resolved as an attach resolves it. One transaction, every piece in your own scope with its own audit row. A template naming no product (a retired component template) is a 404 naming the replacement. Gated by component:create; an attach also needs endpoint:create. A location outside your location scope is a 404, inputs with no address or an attach with no outpost a 422.",
         "operationId": "create-component-from-template",
         "requestBody": {
           "content": {
@@ -30369,10 +30336,11 @@
             "description": "Error"
           }
         },
-        "summary": "Start a component from a template",
+        "summary": "Start a component from a product (deprecated alias)",
         "x-omniglass-conditional-permission": "secret:bind",
         "x-omniglass-mcp": {},
-        "x-omniglass-permission": "component:create"
+        "x-omniglass-permission": "component:create",
+        "x-replaced-by": "POST /components"
       }
     },
     "/components:previewLabels": {
@@ -41573,7 +41541,7 @@
     "/systems:createFromTemplate": {
       "post": {
         "deprecated": true,
-        "description": "Deprecated: system templates retired into standards (ADR-3287); use POST /systems:createFromStandard. This alias stays for released clients and answers from that route: it builds to the standard you name, else to the standard (yours, or a standard template) named as template was, choosing for you each slot's product where the slot pins exactly one, as the console pre-selects; the rest of the slots land empty, listed in empty_slots, and an attach on one of those is a 422. A template naming no standard (a retired system template) is a 404 naming the replacement. Gated as POST /systems:createFromStandard is: system:create, and also system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template.",
+        "description": "Deprecated: system templates retired into standards (ADR-3287); use POST /systems:createFromStandard. This alias stays for released clients and answers from that route: it builds to the standard you name, else to the standard (yours, or a standard template) named as template was, choosing for you each slot's product where the slot pins exactly one, as the console pre-selects; the rest of the slots land empty, listed in empty_slots, and an attach on one of those is a 422. The two system templates this release retired (mr55-system, ds55-system) answer from the standard and system type they were built to; any other template naming no standard is a 404 naming the replacement. Gated as POST /systems:createFromStandard is: system:create, and also system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template.",
         "operationId": "create-system-from-template",
         "requestBody": {
           "content": {
@@ -42144,16 +42112,16 @@
     },
     "/templates": {
       "get": {
-        "description": "Lists the template catalog this binary ships, ordered by kind then name, optionally one kind. A template is an example an operator clones: creating from one (POST /standards:createFromTemplate, and the same method on components and locations) writes ordinary rows the operator owns, and nothing points back at the template. A system is created from a standard (POST /systems:createFromStandard). Gated by template:read.",
+        "description": "Lists the template catalog this binary ships, ordered by kind then name, optionally one kind. A template is an example an operator clones: creating from one (POST /standards:createFromTemplate, and the same method on locations) writes ordinary rows the operator owns, and nothing points back at the template. A system is created from a standard (POST /systems:createFromStandard), a component from a product. Gated by template:read.",
         "operationId": "list-templates",
         "parameters": [
           {
-            "description": "Only templates of this kind; omitted lists every kind. system_template retired into the standard (ADR-3287) and lists nothing; it is accepted for released clients",
+            "description": "Only templates of this kind; omitted lists every kind. system_template and component_template retired into the standard and the product (ADR-3287) and list nothing; they are accepted for released clients",
             "explode": false,
             "in": "query",
             "name": "kind",
             "schema": {
-              "description": "Only templates of this kind; omitted lists every kind. system_template retired into the standard (ADR-3287) and lists nothing; it is accepted for released clients",
+              "description": "Only templates of this kind; omitted lists every kind. system_template and component_template retired into the standard and the product (ADR-3287) and list nothing; they are accepted for released clients",
               "enum": [
                 "standard_template",
                 "system_template",

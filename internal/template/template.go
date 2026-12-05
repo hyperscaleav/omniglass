@@ -6,12 +6,12 @@
 // and the create-from-template primitives read a template from it and write
 // ordinary rows the operator owns outright, with nothing pointing back.
 //
-// The catalog holds three kinds: a standard_template (a standard's attributes, slots,
-// choices and contract lines), a component_template (a product, its driver's
-// attach preset and declared values) and a location_template (a subtree of
+// The catalog holds two kinds: a standard_template (a standard's attributes,
+// slots, choices and contract lines) and a location_template (a subtree of
 // locations and the systems that land in them, each named by its standard).
-// The system_template kind retired into the standard (ADR-3287): a system
-// created from a standard gets a component for each slot pinning one product. Every template is validated at load against
+// The system_template kind retired into the standard, a system created from a
+// standard a product per slot, and the component_template kind into the
+// product, which carries its driver and defaults (ADR-3287). Every template is validated at load against
 // the shape below; a template naming a catalog row a release withdrew is
 // caught by the dry-run test against the seeded catalogs, not here, since
 // this package knows no database.
@@ -41,17 +41,16 @@ import (
 // Kind is a template's kind, the tag every catalog entry carries.
 type Kind string
 
-// The three kinds the catalog holds.
+// The two kinds the catalog holds.
 const (
-	KindStandard  Kind = "standard_template"
-	KindComponent Kind = "component_template"
-	KindLocation  Kind = "location_template"
+	KindStandard Kind = "standard_template"
+	KindLocation Kind = "location_template"
 )
 
 // Kinds is every kind, in the order the catalog lists them.
-var Kinds = []Kind{KindStandard, KindLocation, KindComponent}
+var Kinds = []Kind{KindStandard, KindLocation}
 
-// Valid reports whether k is one of the three kinds.
+// Valid reports whether k is one of the two kinds.
 func (k Kind) Valid() bool {
 	for _, known := range Kinds {
 		if k == known {
@@ -61,7 +60,7 @@ func (k Kind) Valid() bool {
 	return false
 }
 
-// AddressInput is the driver input a component template never presets: the
+// AddressInput is the driver input an attach builds its target from: the
 // address of one install (the attach builds its target from it), supplied by
 // the caller per component.
 const AddressInput = "host"
@@ -74,9 +73,8 @@ type Template struct {
 	Label       string `yaml:"label" json:"label"`
 	Description string `yaml:"description" json:"description,omitempty"`
 
-	Standard  *Standard  `yaml:"standard,omitempty" json:"standard,omitempty"`
-	Component *Component `yaml:"component,omitempty" json:"component,omitempty"`
-	Location  *Location  `yaml:"location,omitempty" json:"location,omitempty"`
+	Standard *Standard `yaml:"standard,omitempty" json:"standard,omitempty"`
+	Location *Location `yaml:"location,omitempty" json:"location,omitempty"`
 }
 
 // Standard is a standard_template's body: what creating a standard from it writes.
@@ -189,21 +187,6 @@ type MapPosition struct {
 	Y        float64 `yaml:"y" json:"y"`
 }
 
-// Component is a component_template's body.
-type Component struct {
-	Product string `yaml:"product" json:"product"`
-	Attach  Attach `yaml:"attach,omitempty" json:"attach"`
-	// Properties are declared values, by property name, each a JSON value.
-	Properties Values `yaml:"properties,omitempty" json:"properties,omitempty"`
-}
-
-// Attach is the driver attach preset: every input except the address. The
-// driver is the product's unless named.
-type Attach struct {
-	Driver string            `yaml:"driver,omitempty" json:"driver,omitempty"`
-	Inputs map[string]string `yaml:"inputs,omitempty" json:"inputs,omitempty"`
-}
-
 // Location is a location_template's body, and each location within it.
 type Location struct {
 	Type      string           `yaml:"type" json:"type"`
@@ -215,45 +198,12 @@ type Location struct {
 
 // LocationSystem is a system landing in a location, named by the standard it
 // is built to (a standard template's name, or the fleet's own standard of
-// that name): created from the standard with its pinned components (#3290,
-// ADR-3287). SystemType classifies it, and mints its name.
+// that name): created from the standard, each slot pinning exactly one
+// product filled with it (#3290, ADR-3287). SystemType classifies it, and mints its name.
 type LocationSystem struct {
 	Standard   string `yaml:"standard" json:"standard"`
 	SystemType string `yaml:"system_type,omitempty" json:"system_type,omitempty"`
 	Label      string `yaml:"label,omitempty" json:"label,omitempty"`
-}
-
-// Values are declared property values by name, each held as the JSON value
-// storage writes.
-type Values map[string]json.RawMessage
-
-// UnmarshalYAML reads each value (any YAML value) as JSON.
-func (v *Values) UnmarshalYAML(n *yaml.Node) error {
-	var raw map[string]any
-	if err := n.Decode(&raw); err != nil {
-		return err
-	}
-	out := make(Values, len(raw))
-	for k, val := range raw {
-		b, err := json.Marshal(val)
-		if err != nil {
-			return fmt.Errorf("value of %s: %w", k, err)
-		}
-		out[k] = b
-	}
-	*v = out
-	return nil
-}
-
-// Names returns the value names, sorted, so a caller writes them in a
-// stable order.
-func (v Values) Names() []string {
-	out := make([]string, 0, len(v))
-	for k := range v {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 // Catalog is the loaded, validated template set.
@@ -464,8 +414,7 @@ func (t *Template) Validate() error {
 		return fmt.Errorf("%s: no label", t.Name)
 	}
 	bodies := map[Kind]bool{
-		KindStandard: t.Standard != nil, KindComponent: t.Component != nil,
-		KindLocation: t.Location != nil,
+		KindStandard: t.Standard != nil, KindLocation: t.Location != nil,
 	}
 	for k, set := range bodies {
 		if set != (k == t.Kind) {
@@ -479,8 +428,6 @@ func (t *Template) Validate() error {
 	switch t.Kind {
 	case KindStandard:
 		err = t.Standard.validate()
-	case KindComponent:
-		err = t.Component.validate()
 	case KindLocation:
 		err = t.Location.validate(true)
 	}
@@ -572,26 +519,6 @@ func (s *Standard) validate() error {
 		}
 		if err := storage.ValidateStandardMap(b); err != nil {
 			return fmt.Errorf("the map: %w", err)
-		}
-	}
-	return nil
-}
-
-func (c *Component) validate() error {
-	if err := checkName("the product", c.Product); err != nil {
-		return err
-	}
-	if c.Attach.Driver != "" {
-		if err := checkName("the driver", c.Attach.Driver); err != nil {
-			return err
-		}
-	}
-	if _, ok := c.Attach.Inputs[AddressInput]; ok {
-		return fmt.Errorf("the attach preset sets %q, an address the caller supplies per component", AddressInput)
-	}
-	for _, name := range c.Properties.Names() {
-		if err := checkName("a declared value", name); err != nil {
-			return err
 		}
 	}
 	return nil

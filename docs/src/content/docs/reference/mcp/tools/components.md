@@ -45,7 +45,7 @@ What a client may assume of each tool, and its agent class, are explained on the
 | [`remove-component-tag`](#remove-component-tag) | Remove a tag value from a component | `component:update` | destructive |
 | [`set-component-tag`](#set-component-tag) | Set a tag value on a component | `component:update` | adds |
 | [`batch-create-components`](#batch-create-components) | Create many components in one write | `component:create` | adds |
-| [`create-component-from-template`](#create-component-from-template) | Start a component from a template | `component:create` | adds |
+| [`create-component-from-template`](#create-component-from-template) | Start a component from a product (deprecated alias) | `component:create` | adds |
 
 ## `list-components`
 
@@ -604,9 +604,9 @@ Creates components in one transaction: each request is the body POST /components
 
 ## `create-component-from-template`
 
-Start a component from a template
+Start a component from a product (deprecated alias)
 
-Creates one component from a component template at a location: its product and the template's declared values, and, when the inputs carry an address (host), its endpoint attached through the driver with the template's preset under your inputs. A secret input names a secret you may bind (secret:bind), resolved as an attach resolves it. One transaction, every piece in your own scope with its own audit row carrying from_template; nothing points back at the template. Gated by component:create; declared values also need component:update and an attach endpoint:create. A location outside your location scope is a 404, an unknown template a 404, inputs with no address or an attach with no outpost a 422.
+Deprecated: component templates retired into products (ADR-3287); create a component with POST /components and attach it with POST /endpoints, its driver and defaults the product's. This alias stays for released clients: it creates one component of the product named as template was, at a location, and, when the inputs carry an address (host), its endpoint attached through the product's driver with your inputs. A secret input names a secret you may bind (secret:bind), resolved as an attach resolves it. One transaction, every piece in your own scope with its own audit row. A template naming no product (a retired component template) is a 404 naming the replacement. Gated by component:create; an attach also needs endpoint:create. A location outside your location scope is a 404, inputs with no address or an attach with no outpost a 422.
 
 - Route: `POST /api/v1/components:createFromTemplate`
 - Gate: `component:create`
@@ -615,9 +615,9 @@ Creates one component from a component template at a location: its product and t
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
-| `inputs` | object | no | Driver inputs laid over the template's preset: the address (host) attaches the endpoint, a secret input names a secret you may bind (secret:bind) |
+| `inputs` | object | no | Driver inputs for the product's driver: the address (host) attaches the endpoint, a secret input names a secret you may bind (secret:bind) |
 | `label` | string | no | The component's label |
 | `location` | string | no | The location the component sits in, by name or dotted path |
 | `name` | string | no | The component's name; minted as an unnamed create mints it when empty |
 | `outpost` | string | no | The outpost the endpoint is placed on; needed when inputs carry an address |
-| `template` | string | yes | The component template, by name (a lab offers its own, ADR-3250) |
+| `template` | string | yes | Read as the product to create a component of; component templates retired into products (ADR-3287) |

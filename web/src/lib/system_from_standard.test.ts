@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { createdNote, preselected, slotCount, slotProducts, standardSystemNeeds, systemFromStandardBody } from "./system_from_standard";
+import { createdNote, pick, preselect, slotCount, slotProducts, standardSystemNeeds, systemFromStandardBody } from "./system_from_standard";
 
 // Creating a system from a standard walks its slots (#3289, ruled 2026-12-05):
 // each slot offers the products it takes, a single pin comes pre-selected, and
 // the operator may leave any slot empty.
 
-const slot = (name: string, over: Partial<{ quorum: number; capacity: number; accepted_types: string[]; pinned_products: string[] }> = {}) => ({
-  name, label: name, quorum: over.quorum ?? 1, capacity: over.capacity, accepted_types: over.accepted_types ?? [], pinned_products: over.pinned_products ?? [],
+const slot = (name: string, over: Partial<{ quorum: number; capacity: number; accepted_types: string[]; pinned_products: string[]; alternate: string }> = {}) => ({
+  name, label: name, quorum: over.quorum ?? 1, capacity: over.capacity, accepted_types: over.accepted_types ?? [], pinned_products: over.pinned_products ?? [], alternate: over.alternate,
 });
 const products = [
   { name: "edge-55", component_type: "display" },
@@ -19,9 +19,25 @@ const types = [{ name: "display" }, { name: "video-wall", parent: "display" }, {
 describe("what a slot offers", () => {
   it("offers its pins when it pins any, pre-selecting a single one", () => {
     expect(slotProducts(slot("a", { pinned_products: ["edge-55"] }), products, types).map((p) => p.name)).toEqual(["edge-55"]);
-    expect(preselected(slot("a", { pinned_products: ["edge-55"] }))).toBe("edge-55");
     expect(slotProducts(slot("b", { pinned_products: ["edge-65", "edge-55"] }), products, types).map((p) => p.name)).toEqual(["edge-65", "edge-55"]);
-    expect(preselected(slot("b", { pinned_products: ["edge-65", "edge-55"] }))).toBe("");
+    expect(preselect([slot("a", { pinned_products: ["edge-55"] }), slot("b", { pinned_products: ["edge-65", "edge-55"] })])).toEqual({ a: "edge-55" });
+    // A pin is offered by name before the product list answers.
+    expect(slotProducts(slot("a", { pinned_products: ["edge-55"] }), [], types).map((p) => p.name)).toEqual(["edge-55"]);
+  });
+
+  it("pre-selects one alternate per choice, a complete one first, as the server does", () => {
+    const kiosk = [
+      slot("screen", { pinned_products: ["edge-55"], alternate: "face/panel" }),
+      slot("tile-a", { pinned_products: ["edge-65"], alternate: "face/wall" }),
+      slot("tile-b", { pinned_products: ["edge-65"], alternate: "face/wall" }),
+      slot("tile-c", { alternate: "face/wall" }),
+    ];
+    expect(preselect(kiosk)).toEqual({ screen: "edge-55" });
+    const lobby = [slot("screen", { pinned_products: ["edge-55"], alternate: "sign/panel" }), slot("tiles", { pinned_products: ["edge-65"], alternate: "sign/wall" })];
+    expect(preselect(lobby)).toEqual({ screen: "edge-55" });
+    // Choosing in the other alternate clears the first.
+    expect(pick(lobby, { screen: "edge-55", tiles: "" }, "tiles", "edge-65")).toEqual({ screen: "", tiles: "edge-65" });
+    expect(pick(lobby, { screen: "edge-55" }, "screen", "")).toEqual({ screen: "" });
   });
 
   it("offers every product of an accepted type or a subtype of one, and every product when it accepts any", () => {

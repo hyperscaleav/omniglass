@@ -35,7 +35,6 @@ import { treeValue } from "../components/TreeSelect.testkit";
 const catalog: Template[] = [
   { kind: "standard_template", name: "mr55", label: "Meeting Room 55", standard: { slots: [{ name: "main-display", label: "Main display", quorum: 1 }] } },
   { kind: "location_template", name: "meeting-floor", label: "A floor of meeting rooms", location: { type: "floor", label: "Meeting floor" } },
-  { kind: "component_template", name: "boreal-edge-55", label: "Boreal Edge 55 display", component: { product: "boreal-edge-55", inputs: { port: "161" } } },
 ];
 
 const hq: Location = { id: uuidFor("l-hq"), name: "hq", label: "HQ", location_type: "campus", path: "hq" };
@@ -176,32 +175,25 @@ describe("CreatePage's From a template", () => {
 
   it("has a Cancel that goes back (#2465)", async () => {
     api({});
-    mount(`/components/create?under=${west.id}`);
-    fireEvent.change(await fromTemplate(), { target: { value: "boreal-edge-55" } });
+    mount(`/locations/create?under=${west.id}`);
+    fireEvent.change(await fromTemplate(), { target: { value: "meeting-floor" } });
     const cancel = await screen.findByRole("button", { name: "Cancel" });
     fireEvent.click(cancel);
     await waitFor(() => expect(landed).toBe(`/locations/${west.id}`));
   });
 
-  it("creates a component from a template with its address", async () => {
-    const posts = api({ "/components:createFromTemplate": { template: "boreal-edge-55", component: "display-1", component_id: uuidFor("c-1"), product: "boreal-edge-55", attached: true } });
-    mount(`/components/create?under=${hq.id}`);
-    const picker = await fromTemplate();
-    expect(offered(picker)).toEqual(["boreal-edge-55"]);
-    fireEvent.change(picker, { target: { value: "boreal-edge-55" } });
-    const form = await screen.findByTestId("start-form-component");
-    fireEvent.change(within(form).getByLabelText("Outpost"), { target: { value: "lab-outpost" } });
-    fireEvent.input(within(form).getByLabelText("Address"), { target: { value: "10.0.0.20" } });
-    fireEvent.click(screen.getByRole("button", { name: "Start component" }));
-    await waitFor(() => expect(landed).toBe(`/components/${uuidFor("c-1")}?from=boreal-edge-55`));
-    expect(posts.find((p) => p.url.includes("FromTemplate"))?.body).toEqual({ template: "boreal-edge-55", location: "hq", outpost: "lab-outpost", inputs: { host: "10.0.0.20" } });
-  });
-
   it("hides the template choice from a caller who may not read templates", async () => {
     api({});
-    mount("/components/create", { ...admin, permissions: ["component:read", "component:create", "location:read"] });
+    mount("/locations/create", { ...admin, permissions: ["location:read", "location:create"] });
     await screen.findByTestId("entity-create-form");
     expect(screen.queryByRole("radio", { name: "From a template" })).toBeNull();
+  });
+
+  it("offers a component no second way in: it starts from its product", async () => {
+    api({});
+    mount("/components/create");
+    await screen.findByTestId("entity-create-form");
+    expect(screen.queryByTestId("create-mode")).toBeNull();
   });
 });
 

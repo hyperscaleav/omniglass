@@ -73,13 +73,15 @@ func TestTemplatesAPI(t *testing.T) {
 		}
 	}
 	c.do(viewer, http.MethodGet, "/templates?kind=room_template", nil, http.StatusUnprocessableEntity)
-	// The retired system_template kind is still accepted, for released
-	// clients, and lists nothing (ADR-3287).
+	// The retired system_template and component_template kinds are still
+	// accepted, for released clients, and list nothing (ADR-3287).
 	var retired struct {
 		Templates []body `json:"templates"`
 	}
-	if err := json.Unmarshal(c.do(viewer, http.MethodGet, "/templates?kind=system_template", nil, http.StatusOK), &retired); err != nil || len(retired.Templates) != 0 {
-		t.Fatalf("kind=system_template = %+v (%v), want an empty list", retired.Templates, err)
+	for _, kind := range []string{"system_template", "component_template"} {
+		if err := json.Unmarshal(c.do(viewer, http.MethodGet, "/templates?kind="+kind, nil, http.StatusOK), &retired); err != nil || len(retired.Templates) != 0 {
+			t.Fatalf("kind=%s = %+v (%v), want an empty list", kind, retired.Templates, err)
+		}
 	}
 
 	var one body

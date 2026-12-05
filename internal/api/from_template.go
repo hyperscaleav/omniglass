@@ -14,9 +14,10 @@ import (
 )
 
 // Creating from a template (#827, ADR-0827): POST
-// /components:createFromTemplate and /locations:createFromTemplate, and a
-// system from a standard, POST /systems:createFromStandard (ADR-3287), with
-// /systems:createFromTemplate its deprecated alias.
+// /locations:createFromTemplate, and a system from a standard, POST
+// /systems:createFromStandard (ADR-3287). /systems:createFromTemplate and
+// /components:createFromTemplate are deprecated aliases kept for released
+// clients, their kinds retired into the standard and the product.
 // Each is a custom method on the collection it creates in, gated by that
 // resource's create permission, and each turns the template into one plan
 // that storage.CreatePlan lands whole: every piece (a standard created from its template when
@@ -119,18 +120,18 @@ type createdComponentBody struct {
 
 type createComponentFromTemplateInput struct {
 	Body struct {
-		Template string            `json:"template" minLength:"1" doc:"The component template, by name (a lab offers its own, ADR-3250)"`
+		Template string            `json:"template" minLength:"1" doc:"Read as the product to create a component of; component templates retired into products (ADR-3287)"`
 		Location string            `json:"location,omitempty" doc:"The location the component sits in, by name or dotted path"`
 		Name     string            `json:"name,omitempty" doc:"The component's name; minted as an unnamed create mints it when empty"`
 		Label    string            `json:"label,omitempty" doc:"The component's label"`
 		Outpost  string            `json:"outpost,omitempty" doc:"The outpost the endpoint is placed on; needed when inputs carry an address"`
-		Inputs   map[string]string `json:"inputs,omitempty" doc:"Driver inputs laid over the template's preset: the address (host) attaches the endpoint, a secret input names a secret you may bind (secret:bind)"`
+		Inputs   map[string]string `json:"inputs,omitempty" doc:"Driver inputs for the product's driver: the address (host) attaches the endpoint, a secret input names a secret you may bind (secret:bind)"`
 	}
 }
 
 type createComponentFromTemplateOutput struct {
 	Body struct {
-		Template    string `json:"template" doc:"The template it came from; recorded in the audit detail only"`
+		Template    string `json:"template" doc:"The template named in the request, echoed"`
 		Component   string `json:"component" doc:"The component's name"`
 		ComponentID string `json:"component_id" doc:"The component's id, the stable address a link to it uses"`
 		Product     string `json:"product" doc:"Its product"`
@@ -213,7 +214,7 @@ type createdSystemBody struct {
 	SystemID   string   `json:"system_id" doc:"The system's id, the stable address a link to it uses"`
 	Location   string   `json:"location" doc:"The location it sits in"`
 	Standard   string   `json:"standard" doc:"The standard it is built to"`
-	EmptySlots []string `json:"empty_slots" doc:"The slots left empty and understaffed: no single pinned product of a type the slot accepts (none pinned, or several to choose among), or a slot of a choice's alternate not taken"`
+	EmptySlots []string `json:"empty_slots" doc:"The slots left empty and understaffed: those pinning no single product to pre-select, and every slot of a choice's alternate not taken"`
 }
 
 type createLocationsFromTemplateOutput struct {
@@ -235,36 +236,41 @@ func createdStandardNames(made *storage.Planned) []string {
 }
 
 func registerCreateFromTemplateRoutes(api huma.API, a *authenticator, gw storage.Gateway, cat *template.Catalog) {
-	huma.Register(api, a.conditionalGated(a.gated(huma.Operation{
+	// Released in v0.1.0, so it stays for a deprecation period (ADR-3287): the
+	// component template retired into the product, and this route creates a
+	// component of the product named as template was, its driver the product's.
+	retiredComponent := huma.Operation{
 		OperationID:   "create-component-from-template",
 		Extensions:    mcpExposed(),
 		Method:        http.MethodPost,
 		Path:          "/components:createFromTemplate",
 		DefaultStatus: http.StatusCreated,
-		Summary:       "Start a component from a template",
-		Description: "Creates one component from a component template at a location: its product and the template's declared values, and, when the inputs carry an address (host), its endpoint attached through the driver with the template's preset under your inputs. A secret input names a secret you may bind (secret:bind), resolved as an attach resolves it. One transaction, every piece in your own scope with its own audit row carrying from_template; nothing points back at the template. " +
-			"Gated by component:create; declared values also need component:update and an attach endpoint:create. A location outside your location scope is a 404, an unknown template a 404, inputs with no address or an attach with no outpost a 422.",
-	}, "component", "create"), "secret", "bind"), func(ctx context.Context, in *createComponentFromTemplateInput) (*createComponentFromTemplateOutput, error) {
-		t, err := cat.GetKind(in.Body.Template, template.KindComponent)
-		if err != nil {
-			return nil, mapFromTemplateErr(err)
+		Summary:       "Start a component from a product (deprecated alias)",
+		Description: "Deprecated: component templates retired into products (ADR-3287); create a component with POST /components and attach it with POST /endpoints, its driver and defaults the product's. This alias stays for released clients: it creates one component of the product named as template was, at a location, and, when the inputs carry an address (host), its endpoint attached through the product's driver with your inputs. A secret input names a secret you may bind (secret:bind), resolved as an attach resolves it. One transaction, every piece in your own scope with its own audit row. A template naming no product (a retired component template) is a 404 naming the replacement. " +
+			"Gated by component:create; an attach also needs endpoint:create. A location outside your location scope is a 404, inputs with no address or an attach with no outpost a 422.",
+	}
+	retiredComponent.Deprecated = true
+	retiredComponent.Extensions[replacedByExtension] = "POST /components"
+	huma.Register(api, a.conditionalGated(a.gated(retiredComponent, "component", "create"), "secret", "bind"), func(ctx context.Context, in *createComponentFromTemplateInput) (*createComponentFromTemplateOutput, error) {
+		if _, err := gw.GetProduct(ctx, in.Body.Template); err != nil {
+			if errors.Is(err, storage.ErrTypeNotFound) {
+				return nil, huma.Error404NotFound(fmt.Sprintf("%s is not a product: component templates retired into products (ADR-3287); create the component with POST /components and attach it with POST /endpoints", in.Body.Template))
+			}
+			return nil, huma.Error500InternalServerError("create component")
 		}
 		var needs [][2]string
-		if len(t.Component.Properties) > 0 {
-			needs = append(needs, [2]string{"component", "update"})
-		}
 		if in.Body.Inputs[template.AddressInput] != "" {
 			needs = append(needs, [2]string{"endpoint", "create"})
 		}
-		if err := requireAlso(ctx, a, "starting a component from "+t.Name, needs); err != nil {
+		if err := requireAlso(ctx, a, "creating a component of "+in.Body.Template, needs); err != nil {
 			return nil, err
 		}
 		loc := ptrOrNil(in.Body.Location)
 		if _, err := targetLocation(ctx, a, gw, loc); err != nil {
 			return nil, err
 		}
-		plan, piece, err := template.PlanComponent(ctx, gw, cat, template.ComponentRequest{
-			Template: t.Name, Name: in.Body.Name, Label: in.Body.Label, Location: loc, Outpost: in.Body.Outpost, Inputs: in.Body.Inputs,
+		plan, piece, err := template.PlanProductComponent(ctx, gw, template.ProductComponentRequest{
+			Product: in.Body.Template, Name: in.Body.Name, Label: in.Body.Label, Location: loc, Outpost: in.Body.Outpost, Inputs: in.Body.Inputs,
 		})
 		if err != nil {
 			return nil, mapFromTemplateErr(err)
@@ -274,7 +280,7 @@ func registerCreateFromTemplateRoutes(api huma.API, a *authenticator, gw storage
 			return nil, mapFromTemplateErr(err)
 		}
 		out := &createComponentFromTemplateOutput{}
-		out.Body.Template = t.Name
+		out.Body.Template = in.Body.Template
 		out.Body.Component, out.Body.ComponentID = made.Components[0].Name, made.Components[0].ID
 		out.Body.Product, out.Body.Attached = piece.Product, piece.Attached
 		return out, nil
@@ -291,13 +297,21 @@ func registerCreateFromTemplateRoutes(api huma.API, a *authenticator, gw storage
 		Path:          "/systems:createFromTemplate",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Start a system from a standard (deprecated alias)",
-		Description: "Deprecated: system templates retired into standards (ADR-3287); use POST /systems:createFromStandard. This alias stays for released clients and answers from that route: it builds to the standard you name, else to the standard (yours, or a standard template) named as template was, choosing for you each slot's product where the slot pins exactly one, as the console pre-selects; the rest of the slots land empty, listed in empty_slots, and an attach on one of those is a 422. A template naming no standard (a retired system template) is a 404 naming the replacement. " +
+		Description: "Deprecated: system templates retired into standards (ADR-3287); use POST /systems:createFromStandard. This alias stays for released clients and answers from that route: it builds to the standard you name, else to the standard (yours, or a standard template) named as template was, choosing for you each slot's product where the slot pins exactly one, as the console pre-selects; the rest of the slots land empty, listed in empty_slots, and an attach on one of those is a 422. The two system templates this release retired (mr55-system, ds55-system) answer from the standard and system type they were built to; any other template naming no standard is a 404 naming the replacement. " +
 			"Gated as POST /systems:createFromStandard is: system:create, and also system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template.",
 	}
 	retired.Deprecated = true
 	retired.Extensions[replacedByExtension] = "POST /systems:createFromStandard"
 	huma.Register(api, a.conditionalGated(a.gated(retired, "system", "create"), "secret", "bind"), func(ctx context.Context, in *createSystemFromTemplateInput) (*createSystemFromTemplateOutput, error) {
-		standard := in.Body.Standard
+		standard, systemType := in.Body.Standard, ""
+		// The two system templates v0.1.0 shipped (the lab's) answer from the
+		// standard and system type they were built to.
+		if r, ok := retiredSystemTemplates[in.Body.Template]; ok {
+			systemType = r[1]
+			if standard == "" {
+				standard = r[0]
+			}
+		}
 		if standard == "" {
 			standard = in.Body.Template
 			if _, err := gw.GetStandard(ctx, standard); err != nil {
@@ -308,7 +322,7 @@ func registerCreateFromTemplateRoutes(api huma.API, a *authenticator, gw storage
 		}
 		made, err := createSystemFromStandard(ctx, a, gw, cat, systemFromStandardCall{
 			Standard: standard, Location: in.Body.Location, Name: in.Body.Name, Label: in.Body.Label,
-			Outpost: in.Body.Outpost, Slots: aliasSlots(in.Body.Attach), Preselect: true,
+			SystemType: systemType, Outpost: in.Body.Outpost, Slots: aliasSlots(in.Body.Attach), Preselect: true,
 		})
 		if err != nil {
 			return nil, err
@@ -420,6 +434,14 @@ func registerCreateFromTemplateRoutes(api huma.API, a *authenticator, gw storage
 		}
 		return out, nil
 	})
+}
+
+// retiredSystemTemplates are the system templates v0.1.0 shipped, by name:
+// the standard each was built to and its system type, so a released client
+// naming one still lands the system it asked for (ADR-3287).
+var retiredSystemTemplates = map[string][2]string{
+	"mr55-system": {"mr55", "meeting"},
+	"ds55-system": {"ds55", "sign"},
 }
 
 // aliasSlots reads the deprecated alias's attach (inputs per slot, no

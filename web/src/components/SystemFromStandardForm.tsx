@@ -18,11 +18,13 @@ import { PRODUCTS_KEY, listProducts } from "../lib/products";
 import { COMPONENT_TYPES_KEY, listComponentTypes } from "../lib/component_types";
 import { locationValue, missingNeeds, needsOutpost } from "../lib/templates";
 import { pushToast } from "../lib/toast";
+import { bindSelectValue } from "../lib/selectvalue";
 import {
   type StandardSystemDraft,
   createSystemFromStandard,
   createdNote,
-  preselected,
+  pick,
+  preselect,
   slotCount,
   slotProducts,
   standardSystemNeeds,
@@ -59,13 +61,14 @@ export default function SystemFromStandardForm(props: { location?: string; onDon
   const [d, setD] = createSignal<Omit<StandardSystemDraft, "location">>({ standard: "", systemType: "", name: "", label: "", outpost: "", products: {}, addresses: {} });
   const set = <K extends keyof Omit<StandardSystemDraft, "location">>(k: K, v: StandardSystemDraft[K]) => setD({ ...d(), [k]: v });
   const slots = useHeldSlots(byName, () => d().standard);
-  // The product each slot holds: the operator's pick, else the pre-selected single pin.
-  const productOf = (slot: NonNullable<ReturnType<typeof slots>>[number]) => d().products[slot.name] ?? preselected(slot);
+  // The product each slot holds: the operator's pick, else the walk's pre-selection.
+  const preset = createMemo(() => preselect(slots() ?? []));
   const chosen = createMemo(() => {
     const out: Record<string, string> = {};
-    for (const r of slots() ?? []) out[r.name] = productOf(r);
+    for (const r of slots() ?? []) out[r.name] = d().products[r.name] ?? preset()[r.name] ?? "";
     return out;
   });
+  const choiceOf = (alt?: string) => (alt ? `One way of answering ${alt.split("/")[0]}: ${alt.split("/")[1]}. Fill one alternate's slots.` : undefined);
   const staffed = createMemo(() => (slots() ?? []).filter((r) => !!chosen()[r.name]));
   const mayAttach = () => can(me.data, "endpoint", "create");
   // Only a slot holding a product posts its addresses, so only those count.
@@ -112,12 +115,12 @@ export default function SystemFromStandardForm(props: { location?: string; onDon
           <Eyebrow label="Slots" hint="Choose the product for each slot: its pinned products when it pins any, else any product of a type it accepts. A slot pinned to one product comes chosen. Leave a slot with no component to fill it later; the system reads short on it until then." />
           <For each={slots() ?? []}>
             {(r) => (
-              <FieldRow label={entityLabel(r)} hint={slotCount(r) > 1 ? `${slotCount(r)} components` : undefined}>
+              <FieldRow label={entityLabel(r)} info={choiceOf(r.alternate)} hint={slotCount(r) > 1 ? `${slotCount(r)} components` : undefined}>
                 <select
+                  ref={bindSelectValue(() => chosen()[r.name], () => products.data, () => slots())}
                   class="select select-bordered select-sm w-full"
                   aria-label={`Product for ${entityLabel(r)}`}
-                  value={chosen()[r.name]}
-                  onChange={(e) => set("products", { ...d().products, [r.name]: e.currentTarget.value })}
+                  onChange={(e) => set("products", pick(slots() ?? [], chosen(), r.name, e.currentTarget.value))}
                 >
                   <option value="">No component</option>
                   <For each={slotProducts(r, products.data ?? [], types.data ?? [])}>{(p) => <option value={p.name}>{entityLabel(p)}</option>}</For>

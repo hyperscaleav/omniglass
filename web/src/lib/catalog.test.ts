@@ -14,8 +14,9 @@ describe("the catalog table", () => {
   });
 });
 
-// The Templates slots (#1329, closing #615, #616, #617): one page, three
-// filtered doors, one shared list each slot counts its own kinds of.
+// The Templates slots (#1329, closing #615, #616, #617): one page, two
+// filtered doors (component templates retired, ADR-3287), one shared list each
+// slot counts its own kinds of.
 describe("the catalog table's Templates slots", () => {
   const rows = [
     { kind: "component_template" }, { kind: "component_template" },
@@ -23,17 +24,16 @@ describe("the catalog table's Templates slots", () => {
   ];
 
   it("opens /templates filtered to each group's kinds, the Systems slot reaching standard templates", () => {
-    expect(entryHref(entry("Components", "Templates"))).toBe("/templates?kind=component_template");
     expect(entryHref(entry("Systems", "Templates"))).toBe("/templates?kind=standard_template");
     expect(entryHref(entry("Locations", "Templates"))).toBe("/templates?kind=location_template");
-    for (const g of ["Components", "Systems", "Locations"]) expect(entry(g, "Templates").path).toBe("/templates");
+    for (const g of ["Systems", "Locations"]) expect(entry(g, "Templates").path).toBe("/templates");
+    expect(CATALOG_GROUPS.find((g) => g.header === "Components")!.entries.find((e) => e.label === "Templates")).toBeUndefined();
   });
 
   it("counts each slot's own kinds of the one shared list", () => {
-    expect(entryCount(entry("Components", "Templates"), rows)).toBe(2);
     expect(entryCount(entry("Systems", "Templates"), rows)).toBe(2);
     expect(entryCount(entry("Locations", "Templates"), rows)).toBe(1);
-    expect(new Set(["Components", "Systems", "Locations"].map((g) => entry(g, "Templates").key!.join("/")))).toEqual(new Set(["templates"]));
+    expect(new Set(["Systems", "Locations"].map((g) => entry(g, "Templates").key!.join("/")))).toEqual(new Set(["templates"]));
   });
 
   it("lights a slot only on its own kinds, and an unfiltered entry on its route alone", () => {

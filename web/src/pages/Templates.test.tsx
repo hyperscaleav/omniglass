@@ -38,8 +38,6 @@ const catalog: Template[] = [
     kind: "location_template", name: "meeting-floor", label: "A floor of meeting rooms",
     location: { type: "floor", label: "Meeting floor", locations: [{ type: "room", name: "mr-1", label: "Meeting room 1", systems: [{ standard: "mr55", system_type: "meeting" }] }] },
   },
-  { kind: "component_template", name: "boreal-edge-55", label: "Boreal Edge 55 display", component: { product: "boreal-edge-55", inputs: { port: "161" } } },
-  { kind: "component_template", name: "kestrel-vroom", label: "Kestrel VRoom video bar", component: { product: "kestrel-vroom", inputs: { port: "443", "tls-mode": "pin" } } },
 ];
 
 // Locations are offered and posted by dotted path; the create flows carry a uuid.
@@ -48,7 +46,6 @@ const west: Location = { id: uuidFor("l-west"), name: "west", label: "West", loc
 const standards: Standard[] = [{ id: uuidFor("std-mr"), name: "meeting-room", label: "Meeting room", namespace: "local", official: false }];
 
 const LVL_ID = uuidFor("l-level-9");
-const COMP_ID = uuidFor("c-display-1");
 
 const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
 const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username: "viewer" }, permissions: ["*:read"], grants: [] };
@@ -115,17 +112,15 @@ describe("Templates page", () => {
     mount("/templates");
     expect(await screen.findByText("Meeting Room 55")).toBeInTheDocument();
     expect(screen.getByText("A floor of meeting rooms")).toBeInTheDocument();
-    expect(screen.getByText("Boreal Edge 55 display")).toBeInTheDocument();
     expect(screen.getByTestId("template-teach")).toHaveTextContent("An example you clone, then own");
     expect(screen.getByText("2 slots, a variant of meeting-room")).toBeInTheDocument();
   });
 
   it("filters to the kinds the URL asks for, the chip reading the kind's word", async () => {
-    mount("/templates?kind=component_template");
-    expect(await screen.findByText("Boreal Edge 55 display")).toBeInTheDocument();
+    mount("/templates?kind=location_template");
+    expect(await screen.findByText("A floor of meeting rooms")).toBeInTheDocument();
     expect(screen.queryByText("Meeting Room 55")).toBeNull();
-    expect(screen.queryByText("A floor of meeting rooms")).toBeNull();
-    expect(screen.getAllByText("component").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("location").length).toBeGreaterThan(0);
   });
 
   it("renders a standard template's slots and choices from its body", async () => {
@@ -145,12 +140,6 @@ describe("Templates page", () => {
     expect(items.map((i) => i.getAttribute("data-depth"))).toEqual(["0", "1", "2"]);
     expect(items[2]).toHaveTextContent("Meeting Room 55");
     expect(items[2]).toHaveTextContent("mr55");
-  });
-
-  it("renders a component's product and preset inputs", async () => {
-    mount("/templates?kind=component_template");
-    const b = await blade("Kestrel VRoom video bar");
-    expect(within(b).getByText("tls-mode = pin")).toBeInTheDocument();
   });
 
   it("offers Start only to a caller who may create what it makes", async () => {
@@ -211,27 +200,6 @@ describe("Templates page", () => {
     fireEvent.click(screen.getByRole("button", { name: /start locations/i }));
     await waitFor(() => expect(landed).toBe(`/locations/${LVL_ID}?from=meeting-floor`));
     expect(sent).toEqual({ template: "meeting-floor", parent: "hq.west", name: "level-9" });
-  });
-
-  it("starts a component with its address on the host input", async () => {
-    let sent: unknown;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "POST") {
-        sent = JSON.parse(await req.clone().text());
-        return json({ template: "boreal-edge-55", component: "display-1", component_id: COMP_ID, product: "boreal-edge-55", attached: true }, 201);
-      }
-      return json({});
-    });
-    mount(`/templates?kind=component_template&location=${hq.id}`);
-    const b = await blade("Boreal Edge 55 display");
-    fireEvent.click(within(b).getByRole("button", { name: /start from this template/i }));
-    const form = await screen.findByTestId("start-form-component");
-    fireEvent.change(within(form).getByLabelText("Outpost"), { target: { value: "lab-outpost" } });
-    fireEvent.input(within(form).getByLabelText("Address"), { target: { value: "10.0.0.20" } });
-    fireEvent.click(screen.getByRole("button", { name: /start component/i }));
-    await waitFor(() => expect(landed).toBe(`/components/${COMP_ID}?from=boreal-edge-55`));
-    expect(sent).toEqual({ template: "boreal-edge-55", location: "hq", outpost: "lab-outpost", inputs: { host: "10.0.0.20" } });
   });
 
   it("names everything a deploy-shaped caller lacks, and offers no Start", async () => {

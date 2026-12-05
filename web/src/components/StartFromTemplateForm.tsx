@@ -13,23 +13,16 @@ import { OUTPOSTS_KEY, listOutposts } from "../lib/outposts";
 import { STANDARDS_KEY, listStandards } from "../lib/standards";
 import { SYSTEMS_KEY } from "../lib/systems";
 import { COMPONENTS_KEY } from "../lib/components";
-import { PRODUCTS_KEY, listProducts } from "../lib/products";
-import { DRIVERS_KEY, listDrivers } from "../lib/drivers";
-import { SECRETS_KEY, listSecrets } from "../lib/secrets";
 import { FLEET_VIEW_KEY } from "../lib/fleet";
 import {
-  type ComponentDraft,
   type StandardDraft,
   type LocationsDraft,
   type Template,
-  componentBody,
-  createComponentFromTemplate,
   createLocationsFromTemplate,
   createStandardFromTemplate,
   standardBody,
   landingHref,
   missingNeeds,
-  needsOutpost,
   permText,
   locationRef,
   locationValue,
@@ -41,9 +34,9 @@ import { findCatalogRow } from "../lib/catalog_key";
 
 // StartFromTemplateForm (#1329): the "Start from this template" form a Drawer
 // hosts, one per kind, each posting to its own route: a standard template
-// posts POST /standards:createFromTemplate, the others the same custom method on
-// their own collection (/components, /locations). A system is created from a
-// standard instead (SystemFromStandardForm, ADR-3287). What
+// posts POST /standards:createFromTemplate, a location template the same custom
+// method on /locations. A system is created from a standard instead
+// (SystemFromStandardForm), a component from its product (ADR-3287). What
 // lands is ordinary rows the operator owns; a refusal shows the API's own
 // detail, and nothing lands. A success hands back the created row's address
 // with the template's name riding along as ?from=, so the row's page can say it
@@ -55,7 +48,6 @@ export default function StartFromTemplateForm(props: StartFormProps): JSX.Elemen
   return (
     <Switch>
       <Match when={props.template.kind === "standard_template"}><StandardForm {...props} /></Match>
-      <Match when={props.template.kind === "component_template"}><ComponentForm {...props} /></Match>
       <Match when={props.template.kind === "location_template"}><LocationsForm {...props} /></Match>
     </Switch>
   );
@@ -225,72 +217,6 @@ function StandardForm(props: StartFormProps): JSX.Element {
 }
 
 // --- component -------------------------------------------------------------------
-
-function ComponentForm(props: StartFormProps): JSX.Element {
-  const qc = useQueryClient();
-  const me = useMe();
-  const location = useCarriedLocation(props.location);
-  const products = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts, enabled: can(me.data, "product", "read") }));
-  const drivers = useQuery(() => ({ queryKey: DRIVERS_KEY, queryFn: listDrivers, enabled: can(me.data, "driver", "read") }));
-  const secrets = useQuery(() => ({ queryKey: SECRETS_KEY, queryFn: listSecrets, enabled: can(me.data, "secret", "read") }));
-  const [d, setD] = createSignal<Omit<ComponentDraft, "location">>({ name: "", label: "", outpost: "", address: "", secrets: {} });
-  const set = <K extends keyof Omit<ComponentDraft, "location">>(k: K, v: ComponentDraft[K]) => setD({ ...d(), [k]: v });
-  // The secret inputs the template's driver declares, for the secret names you give.
-  const secretInputs = createMemo(() => {
-    const c = props.template.component;
-    if (!c) return [];
-    const driverName = c.driver || (products.data ?? []).find((p) => p.name === c.product)?.driver;
-    const spec = (drivers.data ?? []).find((x) => x.name === driverName)?.spec;
-    return (spec?.inputs ?? []).filter((i) => i.kind === "secret" && !(c.inputs ?? {})[i.name]);
-  });
-  const { held } = useHeldStandards();
-  // Attaching writes an endpoint; without endpoint:create the component lands unattached.
-  const mayAttach = () => can(me.data, "endpoint", "create");
-  const missing = useMissing(props, held, () => ({ address: !!d().address.trim() }));
-  const noOutpost = () => needsOutpost(d());
-  const { busy, err, submit } = useSubmit(async () => {
-    const made = await createComponentFromTemplate(componentBody(props.template.name, { ...d(), location: location.value() }));
-    await Promise.all([qc.invalidateQueries({ queryKey: COMPONENTS_KEY }), qc.invalidateQueries({ queryKey: FLEET_VIEW_KEY })]);
-    return landingHref(`/components/${encodeURIComponent(made.component_id)}`, props.template.name, made.attached ? {} : { unattached: "1" });
-  }, props.onDone);
-  useFormActions().bind({
-    submitLabel: "Start component",
-    submitIcon: Plus,
-    cancel: props.onCancel,
-    submit: () => void submit(),
-    busy,
-    disabled: () => missing().length > 0 || noOutpost() || !!nameStemError(d().name.trim()),
-  });
-  return (
-    <form class="flex flex-col gap-4" data-testid="start-form-component" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-      <ErrorAlert err={err()} />
-      <MissingAlert missing={missing()} />
-      <FieldRow label="Location" info="Where the component sits. Optional.">
-        <LocationSelect value={location.value()} onChange={location.set} addressOf={locationValue} enabled={location.readable()} rootLabel="None" />
-      </FieldRow>
-      <NameField value={d().name} onInput={(v) => set("name", v)} placeholder="minted from its type" info="Optional. Empty mints one from its type, as any component's name is." />
-      <LabelField value={d().label} onInput={(v) => set("label", v)} placeholder={props.template.label} />
-      <Show when={mayAttach()} fallback={<NoAttach />}>
-      <OutpostSelect value={d().outpost} onChange={(v) => set("outpost", v)} needed={noOutpost()} />
-      <FieldRow label="Address" info="The host its driver reaches it at. Given, the endpoint attaches with the template's preset under it; empty, the component lands unattached and you attach it later.">
-        <input class="input input-bordered w-full font-data" autocomplete="off" placeholder="10.0.0.20" value={d().address} onInput={(e) => set("address", e.currentTarget.value)} />
-      </FieldRow>
-      <For each={secretInputs()}>
-        {(i) => (
-          <FieldRow label={`Secret: ${i.name}`} info={`A ${i.secret_type ?? ""} secret of yours the driver reads as ${i.name}. Optional.`}>
-            <select class="select select-bordered w-full" value={d().secrets[i.name] ?? ""} onChange={(e) => set("secrets", { ...d().secrets, [i.name]: e.currentTarget.value })}>
-              <option value="">None</option>
-              <For each={(secrets.data ?? []).filter((s) => !i.secret_type || s.secret_type === i.secret_type)}>
-                {(s) => <option value={s.name}>{entityLabel(s)}</option>}
-              </For>
-            </select>
-          </FieldRow>
-        )}
-      </For>
-      </Show>
-    </form>
-  );
-}
 
 // Without endpoint:create nothing attaches: the address fields are not offered,
 // and the field that would hold them says why.

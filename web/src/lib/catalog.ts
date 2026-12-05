@@ -144,7 +144,6 @@ export const CATALOG_GROUPS: CatalogGroup[] = [
       // Locations' own Types entry below). The device-class type catalog
       // (ADR-0085): a product is classified under one of its types.
       { label: "Types", path: "/component-types", gate: ["component_type", "read"], key: COMPONENT_TYPES_KEY, list: listComponentTypes },
-      templatesSlot(["component_template"]),
     ],
   },
   {

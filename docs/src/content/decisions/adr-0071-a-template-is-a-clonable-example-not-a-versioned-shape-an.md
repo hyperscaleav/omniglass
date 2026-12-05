@@ -33,4 +33,4 @@ summary: "A template is an example configuration an operator **clones**: creatin
   Rejected: keeping pinning for components while forking systems (two mental models for one word), and retiring the
   word *template* entirely (it is the right word for a clonable example, and the fork model is what an operator
   already expects from "start from a template").
-- **Amended (#3287):** the catalog's `system_template` kind retires into the standard: creating a system from a standard creates a component for each slot pinning exactly one product ([ADR-3287](/developer/architecture/decisions/adr-3287/)). A system's shape stays its standard, the only place its slots and their pins live.
+- **Amended (#3287):** the catalog's `system_template` kind retires into the standard, a system created from a standard with a product chosen per slot, and its `component_template` kind into the product ([ADR-3287](/developer/architecture/decisions/adr-3287/)). A system's shape stays its standard, a component's its product.

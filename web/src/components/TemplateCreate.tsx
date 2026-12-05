@@ -22,13 +22,15 @@ import { TEMPLATES_KEY, TEMPLATE_HINT, type TemplateKind, listTemplates, ofKinds
 
 export type CreateMode = "scratch" | "template" | "standard";
 
-// The second way in: a template for most kinds, a standard for a system
-// (ADR-3287). A template is offered to a caller who may read templates, a
-// standard to one who may read standards.
-export function useTemplateChoice(second: "template" | "standard" = "template") {
+// The second way in: a template for a location, a standard for a system, none
+// for a component, which starts from its product (ADR-3287). A template is
+// offered to a caller who may read templates, a standard to one who may read
+// standards.
+export function useTemplateChoice(second?: "template" | "standard") {
   const me = useMe();
   const [mode, setMode] = createSignal<CreateMode>("scratch");
-  const offered = () => can(me.data, second, "read");
+  // A kind with no second way in (a component, created from its product) offers none.
+  const offered = () => !!second && can(me.data, second, "read");
   return { mode: () => (offered() ? mode() : "scratch"), setMode, offered, second };
 }
 

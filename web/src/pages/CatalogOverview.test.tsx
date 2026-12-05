@@ -162,12 +162,12 @@ describe("CatalogOverview page", () => {
     expect(entry(act, "Notification targets").getAttribute("href")).toBe("/notification-targets");
     expect(entry(act, "Notification targets").textContent).toContain("3");
     // The Templates slots went live (#1329): filtered links, their own counts.
-    const templates = entry(card("Components")!, "Templates");
+    const templates = entry(card("Systems")!, "Templates");
     expect(templates.tagName).toBe("A");
-    expect(templates.getAttribute("href")).toBe("/templates?kind=component_template");
-    expect(templates.textContent).toContain("2");
+    expect(templates.getAttribute("href")).toBe("/templates?kind=standard_template");
+    expect(templates.textContent).toContain("1");
     expect(templates.textContent).not.toContain("soon");
-    expect(entry(card("Systems")!, "Templates").textContent).toContain("1");
+    expect(entry(card("Locations")!, "Templates").textContent).toContain("1");
   });
 
   it("keeps every card for a *:read floor viewer", () => {

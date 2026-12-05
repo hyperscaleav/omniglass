@@ -163,6 +163,32 @@ func TestPlanSystemFromStandardStaffsTheChosenProducts(t *testing.T) {
 	if err != nil || slotsOf(sp) != "screen=boreal-edge-55" {
 		t.Fatalf("lobby pre-selected = %+v (%v), want the panel alternate's screen", sp, err)
 	}
+	// A complete alternate wins the pre-selection over one with more pins
+	// that would land short.
+	uneven, err := template.Load(map[string][]byte{"u.yaml": []byte(`templates:
+  - kind: standard_template
+    name: kiosk
+    label: Kiosk
+    standard:
+      choices:
+        - name: face
+          label: Face
+          alternates:
+            - { name: panel, label: Panel }
+            - { name: wall, label: Wall }
+      slots:
+        - { name: screen, label: Screen, accepted_types: [display], pinned_products: [boreal-edge-55], choice: face, alternate: panel }
+        - { name: tile-a, label: Tile A, accepted_types: [display], pinned_products: [boreal-edge-65], choice: face, alternate: wall }
+        - { name: tile-b, label: Tile B, accepted_types: [display], pinned_products: [boreal-edge-65], choice: face, alternate: wall }
+        - { name: tile-c, label: Tile C, accepted_types: [display], choice: face, alternate: wall }
+`)})
+	if err != nil {
+		t.Fatalf("load kiosk: %v", err)
+	}
+	sp, err = template.PlanSystemFromStandardPreselected(ctx, gw, uneven, template.SystemFromStandardRequest{Standard: "kiosk"})
+	if err != nil || slotsOf(sp) != "screen=boreal-edge-55" {
+		t.Fatalf("kiosk pre-selected = %+v (%v), want the complete panel alternate", sp, err)
+	}
 	sp, err = template.PlanSystemFromStandardPreselected(ctx, gw, lab, template.SystemFromStandardRequest{Standard: "mr55"})
 	if err != nil || slotsOf(sp) != "main-display=boreal-edge-55" {
 		t.Fatalf("mr55 pre-selected = %+v (%v), want its pinned main display", sp, err)

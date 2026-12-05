@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
   type Template,
-  componentBody,
   kindChip,
   landingHref,
   needsOutpost,
@@ -38,7 +37,6 @@ const std: Template = {
     ],
   },
 };
-const comp: Template = { kind: "component_template", name: "boreal-edge-55", label: "Boreal Edge 55 display", component: { product: "boreal-edge-55", inputs: { port: "161" } } };
 const location: Template = {
   kind: "location_template",
   name: "meeting-floor",
@@ -53,12 +51,12 @@ const location: Template = {
     ],
   },
 };
-const all = [std, location, comp];
+const all = [std, location];
 
 describe("which kinds an address asks for", () => {
   it("reads a comma list in catalog order, dropping unknown words", () => {
-    // A retired kind (system_template, ADR-3287) reads as an unknown word.
-    expect(parseKinds("location_template,standard_template,system_template,room_template")).toEqual(["standard_template", "location_template"]);
+    // A retired kind (system_template, component_template, ADR-3287) reads as an unknown word.
+    expect(parseKinds("location_template,standard_template,system_template,component_template,room_template")).toEqual(["standard_template", "location_template"]);
     expect(parseKinds(undefined)).toEqual([]);
     expect(parseKinds(["location_template"])).toEqual(["location_template"]);
   });
@@ -74,15 +72,15 @@ describe("which kinds an address asks for", () => {
     expect(kindChip([])).toEqual([]);
     const name = { key: "name", op: "contains" as const, values: ["mr"] };
     const notKind = { key: "kind", op: "neq" as const, values: ["location_template"] };
-    expect(splitKindChip([{ key: "kind", op: "eq", values: ["component_template", "standard_template", "bogus"] }, name, notKind])).toEqual({
-      kinds: ["standard_template", "component_template"],
+    expect(splitKindChip([{ key: "kind", op: "eq", values: ["location_template", "standard_template", "component_template"] }, name, notKind])).toEqual({
+      kinds: ["standard_template", "location_template"],
       rest: [name, notKind],
     });
   });
 
   it("filters rows to the kinds asked, every row when none is", () => {
-    expect(ofKinds(all, ["component_template"]).map((t) => t.name)).toEqual(["boreal-edge-55"]);
-    expect(ofKinds(all, [])).toHaveLength(3);
+    expect(ofKinds(all, ["location_template"]).map((t) => t.name)).toEqual(["meeting-floor"]);
+    expect(ofKinds(all, [])).toHaveLength(2);
   });
 });
 
@@ -90,7 +88,6 @@ describe("what a template creates", () => {
   it("summarizes each kind from its own body", () => {
     expect(templateSummary(std)).toBe("2 slots, a variant of meeting-room");
     expect(templateSummary(location)).toBe("3 locations, 3 systems");
-    expect(templateSummary(comp)).toBe("boreal-edge-55");
   });
 
   it("flattens a location subtree in pre-order: a location, its systems, then the locations beneath", () => {
@@ -120,12 +117,6 @@ describe("what a start needs, mirroring the routes", () => {
     expect(startNeeds(std, ctx)).toEqual([["standard", "create"]]);
   });
 
-  it("asks a component for update when it declares values, and endpoint:create when it attaches", () => {
-    expect(startNeeds(comp, ctx)).toEqual([["component", "create"]]);
-    const valued = { ...comp, component: { ...comp.component!, properties: { mounting: "wall" } } };
-    expect(startNeeds(valued, { ...ctx, address: true })).toEqual([["component", "create"], ["component", "update"], ["endpoint", "create"]]);
-  });
-
   it("asks places for location:create, and the system set when the subtree carries systems", () => {
     // meeting-floor builds its systems to ds55 and mr55, both held here.
     expect(startNeeds(location, ctx)).toEqual([["location", "create"], ...sysSet]);
@@ -147,13 +138,6 @@ describe("what each start form posts", () => {
   it("creates a standard with only what the operator gave", () => {
     expect(standardBody("mr55", { name: " ", label: "", parent: "" })).toEqual({ template: "mr55", name: undefined, label: undefined, parent: undefined });
     expect(standardBody("mr55", { name: "mr55-east", label: "East rooms", parent: "meeting-room" })).toEqual({ template: "mr55", name: "mr55-east", label: "East rooms", parent: "meeting-room" });
-  });
-
-  it("puts the address on the host input and a secret by its input name", () => {
-    expect(componentBody("boreal-edge-55", { location: "p1", name: "", label: "Lobby", outpost: "n1", address: " 10.0.0.9 ", secrets: { community: "snmp-ro", other: "" } })).toEqual({
-      template: "boreal-edge-55", location: "p1", name: undefined, label: "Lobby", outpost: "n1", inputs: { host: "10.0.0.9", community: "snmp-ro" },
-    });
-    expect(componentBody("x", { location: "", name: "", label: "", outpost: "", address: "", secrets: {} }).inputs).toBeUndefined();
   });
 
   it("starts locations under a parent, or as a new top", () => {

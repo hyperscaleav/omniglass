@@ -93,7 +93,7 @@ for it: the strictest of the class, the caller's roles and an override on the to
 | [`remove-component-tag`](/reference/mcp/tools/components/#remove-component-tag) | Remove a tag value from a component | `component:update` | destructive |
 | [`set-component-tag`](/reference/mcp/tools/components/#set-component-tag) | Set a tag value on a component | `component:update` | adds |
 | [`batch-create-components`](/reference/mcp/tools/components/#batch-create-components) | Create many components in one write | `component:create` | adds |
-| [`create-component-from-template`](/reference/mcp/tools/components/#create-component-from-template) | Start a component from a template | `component:create` | adds |
+| [`create-component-from-template`](/reference/mcp/tools/components/#create-component-from-template) | Start a component from a product (deprecated alias) | `component:create` | adds |
 | [`list-dependency-proposals`](/reference/mcp/tools/dependency-proposals/#list-dependency-proposals) | List the dependency edges discovery proposes | `component:read` | read-only, idempotent |
 | [`accept-dependency-proposal`](/reference/mcp/tools/dependency-proposals/#accept-dependency-proposal) | Accept a proposed dependency, making it the declared edge | `component:update` | adds |
 | [`dismiss-dependency-proposal`](/reference/mcp/tools/dependency-proposals/#dismiss-dependency-proposal) | Dismiss a proposed dependency | `component:update` | adds |

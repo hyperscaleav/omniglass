@@ -36,17 +36,66 @@ function within(type: string, accepted: string, types: TypeLike[]): boolean {
   return false;
 }
 
-export function slotProducts<P extends ProductLike>(slot: SlotLike & { accepted_types?: string[] | null }, products: P[], types: TypeLike[]): P[] {
+export function slotProducts<P extends ProductLike>(slot: SlotLike & { accepted_types?: string[] | null }, products: P[], types: TypeLike[]): (P | { name: string; label?: string })[] {
   const pins = slot.pinned_products ?? [];
-  if (pins.length) return pins.map((n) => products.find((p) => p.name === n)).filter((p): p is P => !!p);
+  // A pin is offered by name even before (or without) the product list, so a
+  // pre-selected pin always has its option.
+  if (pins.length) return pins.map((n) => products.find((p) => p.name === n) ?? { name: n });
   const accepted = slot.accepted_types ?? [];
   if (!accepted.length) return products;
   return products.filter((p) => accepted.some((a) => within(p.component_type, a, types)));
 }
 
-export function preselected(slot: SlotLike): string {
-  const pins = slot.pinned_products ?? [];
-  return pins.length === 1 ? pins[0] : "";
+// preselect is the walk's starting choice, the server's own pre-selection
+// (preselectPins in internal/template/from_template.go): each slot pinning
+// exactly one product takes it, every unconditional slot and, of each choice,
+// the slots of one alternate only: the first by name whose slots all pin one
+// product, else the one with the most single pins (the first by name on a tie).
+export function preselect(slots: SlotLike[]): Record<string, string> {
+  const sizes = new Map<string, Map<string, number>>();
+  const pins = new Map<string, Map<string, number>>();
+  const single = (r: SlotLike) => (r.pinned_products ?? []).length === 1;
+  for (const r of slots) {
+    if (!r.alternate) continue;
+    const [choice, alt] = r.alternate.split("/");
+    if (!sizes.has(choice)) { sizes.set(choice, new Map()); pins.set(choice, new Map()); }
+    sizes.get(choice)!.set(alt, (sizes.get(choice)!.get(alt) ?? 0) + 1);
+    if (single(r)) pins.get(choice)!.set(alt, (pins.get(choice)!.get(alt) ?? 0) + 1);
+  }
+  const taken = new Map<string, string>();
+  for (const [choice, alts] of sizes) {
+    const names = [...alts.keys()].sort();
+    const p = (n: string) => pins.get(choice)!.get(n) ?? 0;
+    let best = names.find((n) => p(n) > 0 && p(n) === alts.get(n)) ?? "";
+    if (!best) {
+      let most = 0;
+      for (const n of names) if (p(n) > most) { best = n; most = p(n); }
+    }
+    if (best) taken.set(choice, best);
+  }
+  const out: Record<string, string> = {};
+  for (const r of slots) {
+    if (!single(r)) continue;
+    if (r.alternate) {
+      const [choice, alt] = r.alternate.split("/");
+      if (taken.get(choice) !== alt) continue;
+    }
+    out[r.name] = r.pinned_products![0];
+  }
+  return out;
+}
+
+// pick sets one slot's product. A product chosen in one alternate of a choice
+// clears the slots of its other alternates, since a choice is answered one way.
+export function pick(slots: SlotLike[], current: Record<string, string>, slot: string, product: string): Record<string, string> {
+  const next = { ...current, [slot]: product };
+  const alt = slots.find((r) => r.name === slot)?.alternate;
+  if (!product || !alt) return next;
+  const [choice] = alt.split("/");
+  for (const r of slots) {
+    if (r.alternate && r.alternate !== alt && r.alternate.split("/")[0] === choice) next[r.name] = "";
+  }
+  return next;
 }
 
 // How many components a slot given a product gets: its quorum, at least one,

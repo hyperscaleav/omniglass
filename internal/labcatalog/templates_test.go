@@ -46,9 +46,6 @@ func TestTheLabOffersItsTemplatesBesideTheShippedOnes(t *testing.T) {
 			t.Errorf("the lab's own templates %v lack %s", names, want)
 		}
 	}
-	if len(lab.List(template.KindComponent)) == 0 {
-		t.Error("the lab offers no component template")
-	}
 	mr55, err := lab.GetKind("mr55", template.KindStandard)
 	if err != nil {
 		t.Fatal(err)

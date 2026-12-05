@@ -7,7 +7,7 @@ sidebar:
 
 import SeededSet from '../../../../components/SeededSet.astro';
 
-A **template** is an example you clone to start a standard, a component or a set of locations,
+A **template** is an example you clone to start a standard or a set of locations,
 then own what you get. Templates ship inside the binary as a menu, never as data: nothing is inserted
 until somebody picks one, and what they pick lands as ordinary rows. **Nothing points back at the
 template**: creating from one is one-time, with no inheritance and no back-pointer, so a template can be
@@ -37,14 +37,12 @@ freezes the defaults; a pinned version means persuading every install to re-poin
 release updates and the thing the operator owns are never the same object, a template change needs no
 migration.
 
-## The three kinds
+## The two kinds
 
 - **Standard template**: a [standard](/concepts/fleet/core-entities/)'s attributes, its
   [system slots](/concepts/fleet/core-entities/#system-slots-what-a-system-needs-filled) (accepted types,
   pinned products, quorum, capacity, choices) and its property and metric contract lines. "Start from a
   meeting room" yields the slots the room needs filled, not only a name.
-- **Component template**: a product, a driver attach preset (every driver input except the address,
-  secret inputs as references) and declared property values.
 - **Location template**: a nested tree of locations, each naming a location type, an optional label,
   optional nested locations, and the systems that land in it, each named by the **standard** it is built
   to (with its system type and label) and created from that standard, each slot pinning exactly one
@@ -52,10 +50,12 @@ migration.
 
 A location type is not a template kind: it is an official row an operator reshapes through the catalog
 fork ([ADR-0106](/developer/architecture/decisions/adr-0106/)).
-Nor is a system: the system template retired into the standard
-([ADR-3287](/developer/architecture/decisions/adr-3287/)). A standard already names what each slot accepts
-and can pin the products that fill it, so a system is created **from a standard**, below, walking its
-slots and choosing a product for each.
+Nor is a system, nor a component ([ADR-3287](/developer/architecture/decisions/adr-3287/)). The system
+template retired into the standard: a standard already names what each slot accepts and can pin the
+products that fill it, so a system is created **from a standard**, below, walking its slots and
+choosing a product for each. The component template retired into the product: a product already carries
+its driver and its defaults, and settings shared across components come from variables and secrets, so
+a component is created from its product (`POST /components`) and attached through its driver.
 A location template only builds a subtree whose types its parents allow, with no logic keyed on any
 particular type.
 
@@ -94,8 +94,8 @@ is `omniglass template list` and `omniglass template get <template>`.
 
 ## Creating from a template
 
-One custom method, `:createFromTemplate`, creates from a template on each of the three collections it has
-a kind for (standards, components, locations), so the one verb means one thing everywhere. Each is gated by that resource's own create permission and turns the
+One custom method, `:createFromTemplate`, creates from a template on each collection it has a kind for
+(standards, locations), so the one verb means one thing everywhere. Each is gated by that resource's own create permission and turns the
 template into one **plan**, landed through the [plan primitive](#one-primitive-lands-a-plan): every piece
 is the ordinary create, checked as its own route checks it, in the caller's own scope, with its own audit
 row, in **one transaction**. A refused piece is answered as its own route answers it, and nothing lands.
@@ -104,11 +104,6 @@ row, in **one transaction**. A refused piece is answered as its own route answer
   template's slots, choices and contract lines, under a name the operator chooses (the template's by
   default; a taken name is a 409). A variant is created only once the operator holds the standard it
   hangs off; otherwise a 422 names the template to create first.
-- **`POST /components:createFromTemplate`** (`component:create`): one component at a location with its
-  product and declared values. When the request's `inputs` carry the address and an `outpost`, its
-  endpoint attaches through the driver with the template's preset (which also needs `endpoint:create`);
-  a secret input resolves exactly as an attach resolves it, so one the caller cannot use is refused
-  indistinguishably from one that does not exist.
 - **`POST /locations:createFromTemplate`** (`location:create`, plus the system permissions when the
   subtree carries systems): a subtree of locations under a parent, or as a new top. Each location's type
   must be one the fleet holds and must allow its parent's, read from the fleet's own effective
@@ -134,8 +129,11 @@ from `:createFromStandard`, reading the standard named, else its `template` as a
 each single pin chosen for it, and a retired system template's name is a 404 that names the replacement.
 
 A location outside the caller's read scope is a non-disclosing 404, as is an unknown template. The CLI is
-`omniglass standard createFromTemplate`, `omniglass component createFromTemplate`,
-`omniglass location createFromTemplate` and `omniglass system createFromStandard`.
+`omniglass standard createFromTemplate`, `omniglass location createFromTemplate` and
+`omniglass system createFromStandard`. `POST /components:createFromTemplate`, released before component
+templates retired, stays as a **deprecated alias** for a deprecation period: it creates a component of
+the product named as its `template` (attached through the product's driver when its inputs carry an
+address), and a name that is no product is a 404 naming `POST /components`.
 
 **Provenance lives in the audit trail only.** Every row created from a template is audited as a create
 whose detail names the template as `from_template`. There is no column and no back-pointer, which keeps
@@ -156,14 +154,15 @@ recompute before commit ([health](/concepts/health-and-alarms/health/)).
 ## In the console
 
 **Catalog > Templates** lists the catalog by kind. Each template's blade renders what it creates (a
-standard's slots and choices, a location subtree with its systems, a component's preset), and **Start
-from this template** opens the form that calls the matching route. The standard, location and component
-create flows each offer **From a template**, and a row a template created opens with a notice that it is
-the operator's own and nothing follows the template (#1329). The system create flow offers **From a
-standard** instead: choose a standard you hold, read which components its pinned slots bring, and create
-the system with them (ADR-3287).
+standard's slots and choices, a location subtree with its systems), and **Start
+from this template** opens the form that calls the matching route. The standard and location create
+flows each offer **From a template**, and a row a template created opens with a notice that it is the
+operator's own and nothing follows the template (#1329). The system create flow offers **From a
+standard** instead: choose a standard you hold, walk its slots choosing a product for each (a single pin
+comes chosen) or leaving it empty, and create the system with them. The component create flow starts
+from its product alone (ADR-3287).
 
 ## Limits today
 
-- **Shipped templates only.** An operator cannot author a template of their own or save an existing standard, system or location subtree as one. Tracked in [#1330](https://github.com/hyperscaleav/omniglass/issues/1330).
+- **Shipped templates only.** An operator cannot author a template of their own or save an existing standard or location subtree as one. Tracked in [#1330](https://github.com/hyperscaleav/omniglass/issues/1330).
 - **No template trust.** Templates come only from the release, so there is no author signature or capability manifest to show what a template will do before it is created from. Tracked in [#2610](https://github.com/hyperscaleav/omniglass/issues/2610).

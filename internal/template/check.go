@@ -2,14 +2,10 @@ package template
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 
-	"github.com/hyperscaleav/omniglass/internal/driver"
-	"github.com/hyperscaleav/omniglass/internal/key"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -33,8 +29,6 @@ func checkOne(ctx context.Context, c *Catalog, gw storage.Gateway, t *Template) 
 	switch t.Kind {
 	case KindStandard:
 		return checkStandard(ctx, gw, t.Standard)
-	case KindComponent:
-		return checkComponent(ctx, gw, t.Component)
 	case KindLocation:
 		return checkLocation(ctx, gw, t.Location, "")
 	}
@@ -70,82 +64,6 @@ func checkStandard(ctx context.Context, gw storage.Gateway, s *Standard) []error
 	for _, l := range s.Metrics {
 		if _, err := gw.GetMetricType(ctx, l.Name); err != nil {
 			errs = append(errs, fmt.Errorf("declares metric %q: %w", l.Name, err))
-		}
-	}
-	return errs
-}
-
-func checkComponent(ctx context.Context, gw storage.Gateway, comp *Component) []error {
-	var errs []error
-	prod, err := gw.GetProduct(ctx, comp.Product)
-	if err != nil {
-		return []error{fmt.Errorf("names product %q: %w", comp.Product, err)}
-	}
-	drv := comp.Attach.Driver
-	if drv == "" && prod.DriverName != nil {
-		drv = *prod.DriverName
-	}
-	switch {
-	case drv == "" && len(comp.Attach.Inputs) > 0:
-		errs = append(errs, fmt.Errorf("presets driver inputs, but product %q names no driver", comp.Product))
-	case drv != "":
-		errs = append(errs, checkPreset(ctx, gw, drv, comp.Attach.Inputs)...)
-	}
-	errs = append(errs, checkValues(ctx, gw, comp.Properties)...)
-	return errs
-}
-
-// checkPreset holds an attach preset to the driver's declared inputs: each
-// preset input must be one the driver declares, and the driver must carry a
-// spec (a stub cannot be attached).
-func checkPreset(ctx context.Context, gw storage.Gateway, drv string, inputs map[string]string) []error {
-	d, err := gw.GetDriver(ctx, drv)
-	if err != nil {
-		return []error{fmt.Errorf("attaches driver %q: %w", drv, err)}
-	}
-	if len(d.Spec) == 0 {
-		return []error{fmt.Errorf("attaches driver %q, a stub with no spec", drv)}
-	}
-	var sp driver.Spec
-	if err := json.Unmarshal(d.Spec, &sp); err != nil {
-		return []error{fmt.Errorf("attaches driver %q: read its spec: %w", drv, err)}
-	}
-	declared := map[string]driver.Input{}
-	for _, in := range sp.Inputs {
-		declared[in.Name] = in
-	}
-	var errs []error
-	for _, name := range sortedKeys(inputs) {
-		in, ok := declared[name]
-		if !ok {
-			errs = append(errs, fmt.Errorf("presets input %q, which driver %q does not declare", name, drv))
-			continue
-		}
-		// The value checks the attach applies (resolveInputs), so a preset
-		// the attach would refuse never ships.
-		v := inputs[name]
-		if err := sp.CheckInputValue(name, v); err != nil {
-			errs = append(errs, fmt.Errorf("presets %v", err))
-		}
-		if in.Kind == "number" {
-			if _, err := strconv.ParseFloat(v, 64); err != nil {
-				errs = append(errs, fmt.Errorf("presets input %q as %q, which is not a number", name, v))
-			}
-		}
-	}
-	return errs
-}
-
-func checkValues(ctx context.Context, gw storage.Gateway, v Values) []error {
-	var errs []error
-	for _, name := range v.Names() {
-		pt, err := gw.GetPropertyType(ctx, name)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("declares a value for property %q: %w", name, err))
-			continue
-		}
-		if err := key.ValidateValue(pt.DataType, v[name], pt.Validation); err != nil {
-			errs = append(errs, fmt.Errorf("declares %s for property %q: %w", v[name], name, err))
 		}
 	}
 	return errs

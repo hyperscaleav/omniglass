@@ -222,7 +222,7 @@ function StandardBladeBody(p: { id: string }): JSX.Element {
 // the page opens the new standard's blade with the notice (?open=, ?from=).
 function CreateStandardBody(p: { onCreated: (s: Standard) => void; close: () => void }): JSX.Element {
   const navigate = useNavigate();
-  const choice = useTemplateChoice();
+  const choice = useTemplateChoice("template");
   return (
     <div class="flex flex-col gap-4">
       <Show when={choice.offered()}>

@@ -10,9 +10,10 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/systemplan"
 )
 
-// Creating from a template (#827, ADR-0827): a component or a subtree of
-// locations written from a template, and a system written from a standard
-// (ADR-3287), as one storage.Plan the planned create lands whole. This file only reads (the catalog, and the fleet's own
+// Creating from a template (#827, ADR-0827): a subtree of locations written
+// from a template, a system written from a standard and a component from a
+// product (ADR-3287), each as one storage.Plan the planned create lands
+// whole. This file only reads (the catalog, and the fleet's own
 // standards, products, types and drivers) and turns a template plus the
 // caller's request into that plan; the write, the scope checks and the audit
 // rows are storage.CreatePlan's, each piece the ordinary create.
@@ -27,20 +28,8 @@ func invalid(format string, args ...any) error {
 }
 
 // Inputs is one component's attach in a request: the driver inputs the
-// caller supplies (the address, and any secret by name), laid over the
-// template's preset.
+// caller supplies (the address, and any secret by name).
 type Inputs map[string]string
-
-// ComponentRequest is POST /components:createFromTemplate's input.
-type ComponentRequest struct {
-	Template string
-	Name     string
-	Label    string
-	Location *string
-	// Outpost places the endpoint; required when Inputs carries an address.
-	Outpost string
-	Inputs  Inputs
-}
 
 // PlannedPiece reports one component a plan creates: the slot it fills (in
 // a system), its product, and whether it attaches, so an answer can list
@@ -51,24 +40,11 @@ type PlannedPiece struct {
 	Attached bool
 }
 
-// componentPiece is the plan of one component from a component template or
-// a bare product, attached when the supplied inputs carry an address.
-func componentPiece(ctx context.Context, gw storage.Gateway, c *Catalog, compTemplate, product string, inputs Inputs, outpost string) (storage.PlannedComponent, PlannedPiece, error) {
-	var preset map[string]string
-	var values Values
-	driver := ""
-	if compTemplate != "" {
-		t, err := c.GetKind(compTemplate, KindComponent)
-		if err != nil {
-			return storage.PlannedComponent{}, PlannedPiece{}, err
-		}
-		product, preset, values, driver = t.Component.Product, t.Component.Attach.Inputs, t.Component.Properties, t.Component.Attach.Driver
-	}
+// componentPiece is the plan of one component of a product, attached
+// through the product's driver when the supplied inputs carry an address.
+func componentPiece(ctx context.Context, gw storage.Gateway, product string, inputs Inputs, outpost string) (storage.PlannedComponent, PlannedPiece, error) {
 	p := product
 	pc := storage.PlannedComponent{Component: storage.ComponentSpec{ProductName: &p}}
-	for _, name := range values.Names() {
-		pc.Properties = append(pc.Properties, storage.PlannedValue{Name: name, Value: values[name]})
-	}
 	piece := PlannedPiece{Product: product}
 	if inputs[AddressInput] == "" {
 		if len(inputs) > 0 {
@@ -79,23 +55,18 @@ func componentPiece(ctx context.Context, gw storage.Gateway, c *Catalog, compTem
 	if outpost == "" {
 		return pc, piece, invalid("attaching a %s needs the outpost its endpoint is placed on", product)
 	}
-	if driver == "" {
-		prod, err := gw.GetProduct(ctx, product)
-		if errors.Is(err, storage.ErrTypeNotFound) {
-			return pc, piece, invalid("product %s is not in this fleet's catalog", product)
-		}
-		if err != nil {
-			return pc, piece, fmt.Errorf("template: read product %s: %w", product, err)
-		}
-		if prod.DriverName == nil {
-			return pc, piece, invalid("product %s names no driver to attach", product)
-		}
-		driver = *prod.DriverName
+	prod, err := gw.GetProduct(ctx, product)
+	if errors.Is(err, storage.ErrTypeNotFound) {
+		return pc, piece, invalid("product %s is not in this fleet's catalog", product)
 	}
+	if err != nil {
+		return pc, piece, fmt.Errorf("template: read product %s: %w", product, err)
+	}
+	if prod.DriverName == nil {
+		return pc, piece, invalid("product %s names no driver to attach", product)
+	}
+	driver := *prod.DriverName
 	merged := map[string]string{}
-	for k, v := range preset {
-		merged[k] = v
-	}
 	for k, v := range inputs {
 		merged[k] = v
 	}
@@ -105,19 +76,28 @@ func componentPiece(ctx context.Context, gw storage.Gateway, c *Catalog, compTem
 	return pc, piece, nil
 }
 
-// PlanComponent turns a component template and a request into a plan of
-// one standalone component.
-func PlanComponent(ctx context.Context, gw storage.Gateway, c *Catalog, req ComponentRequest) (storage.Plan, PlannedPiece, error) {
-	t, err := c.GetKind(req.Template, KindComponent)
-	if err != nil {
-		return storage.Plan{}, PlannedPiece{}, err
-	}
-	pc, piece, err := componentPiece(ctx, gw, c, t.Name, "", req.Inputs, req.Outpost)
+// ProductComponentRequest is one standalone component of a product: what the
+// deprecated POST /components:createFromTemplate answers with now that
+// component templates retired into products (ADR-3287).
+type ProductComponentRequest struct {
+	Product  string
+	Name     string
+	Label    string
+	Location *string
+	// Outpost places the endpoint; required when Inputs carries an address.
+	Outpost string
+	Inputs  Inputs
+}
+
+// PlanProductComponent plans one standalone component of a product, attached
+// through the product's driver when the inputs carry an address.
+func PlanProductComponent(ctx context.Context, gw storage.Gateway, req ProductComponentRequest) (storage.Plan, PlannedPiece, error) {
+	pc, piece, err := componentPiece(ctx, gw, req.Product, req.Inputs, req.Outpost)
 	if err != nil {
 		return storage.Plan{}, piece, err
 	}
 	pc.Component.Name, pc.Component.Label, pc.Component.LocationName = req.Name, req.Label, req.Location
-	return storage.Plan{Template: t.Name, Components: []storage.PlannedComponent{pc}}, piece, nil
+	return storage.Plan{Components: []storage.PlannedComponent{pc}}, piece, nil
 }
 
 // SystemPlan is a system's plan from a standard: what CreatePlan lands, the
@@ -128,8 +108,8 @@ type SystemPlan struct {
 	Standard         string
 	CreatesStandards bool
 	Pieces           []PlannedPiece
-	// EmptySlots are the slots the plan leaves empty, by name: a standard's
-	// slot with no single pinned product.
+	// EmptySlots are the slots the plan leaves empty, by name: one given no
+	// product, and every slot of a choice's alternate not taken.
 	EmptySlots []string
 }
 
@@ -275,9 +255,12 @@ func plannedStandardSystem(ctx context.Context, gw storage.Gateway, c *Catalog, 
 
 // preselectPins fills each slot pinning exactly one product, and given no
 // choice, with that product: every unconditional slot, and of each choice
-// the slots of one alternate only, the one the explicit choices answered,
-// else the one with the most single pins (the first by name on a tie), so
-// the pre-selection never answers a choice two ways.
+// the slots of one alternate only, so the pre-selection never answers a
+// choice two ways. The alternate is the one the explicit choices answered,
+// else the first by name whose slots all pin one product (it lands
+// complete), else the one with the most single pins (the first by name on a
+// tie). The console's walk pre-selects by the same rule
+// (web/src/lib/system_from_standard.ts).
 func preselectPins(slots []systemplan.Slot, choices map[string]SlotChoice, fills map[string]string) {
 	answered := map[string]string{}
 	for slot := range fills {
@@ -289,27 +272,41 @@ func preselectPins(slots []systemplan.Slot, choices map[string]SlotChoice, fills
 		}
 	}
 	pins := map[string]map[string]int{}
+	sizes := map[string]map[string]int{}
 	for _, r := range slots {
-		if _, chosen := choices[r.Name]; chosen || len(r.PinnedProducts) != 1 || r.Alternate == "" {
+		if r.Alternate == "" {
 			continue
 		}
 		choice, name, _ := strings.Cut(r.Alternate, "/")
-		if pins[choice] == nil {
-			pins[choice] = map[string]int{}
+		if sizes[choice] == nil {
+			sizes[choice], pins[choice] = map[string]int{}, map[string]int{}
 		}
-		pins[choice][name]++
+		sizes[choice][name]++
+		if len(r.PinnedProducts) == 1 {
+			pins[choice][name]++
+		}
 	}
-	for choice, alts := range pins {
+	for choice, alts := range sizes {
 		if _, ok := answered[choice]; ok {
 			continue
 		}
 		best, most := "", 0
 		for _, name := range sortedKeys(alts) {
-			if alts[name] > most {
-				best, most = name, alts[name]
+			if pins[choice][name] > 0 && pins[choice][name] == alts[name] {
+				best = name
+				break
 			}
 		}
-		answered[choice] = best
+		if best == "" {
+			for _, name := range sortedKeys(alts) {
+				if pins[choice][name] > most {
+					best, most = name, pins[choice][name]
+				}
+			}
+		}
+		if best != "" {
+			answered[choice] = best
+		}
 	}
 	for _, r := range slots {
 		if _, chosen := choices[r.Name]; chosen || len(r.PinnedProducts) != 1 {
@@ -393,7 +390,7 @@ func staffedSystem(ctx context.Context, gw storage.Gateway, plan systemplan.Syst
 			if i < len(attach[f.Slot]) {
 				in = attach[f.Slot][i]
 			}
-			pc, piece, err := componentPiece(ctx, gw, nil, "", f.Product, in, outpost)
+			pc, piece, err := componentPiece(ctx, gw, f.Product, in, outpost)
 			if err != nil {
 				return storage.PlannedSystem{}, err
 			}
@@ -430,7 +427,7 @@ func planFills(ctx context.Context, gw storage.Gateway, slots []systemplan.Slot,
 	}
 	for _, slot := range sortedKeys(fills) {
 		if !known[fills[slot]] {
-			return systemplan.SystemPlan{}, invalid("slot %s pins product %s, which this fleet's catalog does not hold", slot, fills[slot])
+			return systemplan.SystemPlan{}, invalid("slot %s: product %s is not in this fleet's catalog", slot, fills[slot])
 		}
 	}
 	return systemplan.PlanSystem(slots, ps, systemplan.Catalog{

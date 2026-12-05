@@ -121,7 +121,11 @@ func (f *instFixture) locationID(name string) string {
 	return id
 }
 
-func TestCreateComponentFromTemplateAPI(t *testing.T) {
+// TestCreateComponentFromTemplateIsADeprecatedAliasAPI (#3295): component
+// templates retired into products, and the released route stays for a
+// deprecation period, creating a component of the product named as the
+// template, attached through the product's driver when given an address.
+func TestCreateComponentFromTemplateIsADeprecatedAliasAPI(t *testing.T) {
 	t.Parallel()
 	f := newInstFixture(t)
 	type out struct {
@@ -131,19 +135,16 @@ func TestCreateComponentFromTemplateAPI(t *testing.T) {
 		Attached  bool   `json:"attached"`
 	}
 	var got out
-	// Without an address it lands unattached, and its audit row names the template.
+	// Without an address it lands unattached, a component of the product named.
 	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/components:createFromTemplate",
 		map[string]any{"template": "newtron-panel-7", "location": "hq"}, http.StatusCreated), &got); err != nil {
 		t.Fatal(err)
 	}
 	if got.Attached || got.Product != "newtron-panel-7" || got.Component == "" {
-		t.Fatalf("unattached instantiate = %+v", got)
-	}
-	if n := f.count(`select count(*) from audit_log where verb = 'create' and resource = 'component' and new->>'from_template' = 'newtron-panel-7'`); n != 1 {
-		t.Fatalf("component create audit rows naming the template = %d, want 1", n)
+		t.Fatalf("unattached create = %+v", got)
 	}
 
-	// With an address and an outpost it attaches through the driver, its preset under the inputs.
+	// With an address and an outpost it attaches through the product's driver.
 	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/components:createFromTemplate",
 		map[string]any{"template": "newtron-panel-7", "location": "hq", "outpost": "edge-1", "inputs": map[string]string{"host": "10.20.0.7"}}, http.StatusCreated), &got); err != nil {
 		t.Fatal(err)
@@ -156,8 +157,8 @@ func TestCreateComponentFromTemplateAPI(t *testing.T) {
 		got.Component, f.locationID("hq")).Scan(&inputs); err != nil {
 		t.Fatalf("read the attached endpoint: %v", err)
 	}
-	if !strings.Contains(string(inputs), `"host": "10.20.0.7"`) || !strings.Contains(string(inputs), `"port": "51325"`) {
-		t.Fatalf("endpoint inputs = %s, want the address over the preset", inputs)
+	if !strings.Contains(string(inputs), `"host": "10.20.0.7"`) {
+		t.Fatalf("endpoint inputs = %s, want the address given", inputs)
 	}
 
 	// A secret reference the caller cannot use is refused as attach refuses it, and nothing lands.
@@ -170,7 +171,9 @@ func TestCreateComponentFromTemplateAPI(t *testing.T) {
 	// Inputs with no address, and an attach with no outpost, are 422s.
 	f.c.do(f.owner, http.MethodPost, "/components:createFromTemplate", map[string]any{"template": "newtron-panel-7", "location": "hq", "inputs": map[string]string{"port": "1"}}, http.StatusUnprocessableEntity)
 	f.c.do(f.owner, http.MethodPost, "/components:createFromTemplate", map[string]any{"template": "newtron-panel-7", "location": "hq", "inputs": map[string]string{"host": "10.20.0.9"}}, http.StatusUnprocessableEntity)
-	f.c.do(f.owner, http.MethodPost, "/components:createFromTemplate", map[string]any{"template": "meeting-floor", "location": "hq"}, http.StatusNotFound)
+	if detail := string(f.c.do(f.owner, http.MethodPost, "/components:createFromTemplate", map[string]any{"template": "meeting-floor", "location": "hq"}, http.StatusNotFound)); !strings.Contains(detail, "POST /components") {
+		t.Fatalf("a name that is no product = %s, want the replacement named", detail)
+	}
 	if n := f.count(`select count(*) from component`); n != before {
 		t.Fatalf("refused instantiates left %d components", n-before)
 	}
@@ -186,6 +189,19 @@ func TestCreateComponentFromTemplateAPI(t *testing.T) {
 	}
 	viewer := userWithGrants(t, f.ctx, f.dsn, "inst-viewer", []grant{{role: "viewer", scopeKind: "all"}})
 	f.c.do(viewer, http.MethodPost, "/components:createFromTemplate", map[string]any{"template": "newtron-panel-7", "location": "hq"}, http.StatusForbidden)
+
+	var spec struct {
+		Paths map[string]map[string]struct {
+			Deprecated bool   `json:"deprecated"`
+			ReplacedBy string `json:"x-replaced-by"`
+		} `json:"paths"`
+	}
+	if err := json.Unmarshal(f.c.do("", http.MethodGet, "/openapi.json", nil, http.StatusOK), &spec); err != nil {
+		t.Fatal(err)
+	}
+	if op := spec.Paths["/components:createFromTemplate"]["post"]; !op.Deprecated || op.ReplacedBy != "POST /components" {
+		t.Fatalf("the alias's operation = %+v, want deprecated and replaced by POST /components", op)
+	}
 }
 
 // TestCreateSystemFromTemplateIsADeprecatedAliasAPI (#3291): system templates
@@ -219,9 +235,17 @@ func TestCreateSystemFromTemplateIsADeprecatedAliasAPI(t *testing.T) {
 	if got.Standard != "ds55" || len(got.Components) != 1 {
 		t.Fatalf("alias with a standard = %+v, want ds55 with its pinned panel", got)
 	}
-	detail := string(f.c.do(f.owner, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "mr55-system", "location": "hq", "name": "room-b"}, http.StatusNotFound))
+	// A system template v0.1.0 shipped answers from its standard and system
+	// type, the name minted as it was; any other name is a 404 naming the replacement.
+	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "mr55-system", "location": "hq"}, http.StatusCreated), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Standard != "mr55" || got.System == "" || len(got.Components) != 1 {
+		t.Fatalf("a retired system template's name = %+v, want mr55 with its pinned main display", got)
+	}
+	detail := string(f.c.do(f.owner, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "boardroom-system", "location": "hq", "name": "room-b"}, http.StatusNotFound))
 	if !strings.Contains(detail, "systems:createFromStandard") {
-		t.Fatalf("a retired system template = %s, want the replacement named", detail)
+		t.Fatalf("a name that is no standard = %s, want the replacement named", detail)
 	}
 	noComp := f.user("sys-only", grant{scopeKind: "all"})
 	f.c.do(noComp, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "mr55", "location": "hq", "name": "room-c"}, http.StatusForbidden)

@@ -22,10 +22,10 @@ const KIND_NOUN = { location: "Location", system: "System", component: "Componen
 // off to the new row's Overview with a "created" notice: the operator made it,
 // so the next thing they want is to see it, not to be dropped into its editor.
 //
-// The page offers two ways in (#1329): from scratch, the default, or from a
-// template of the kind (a location template for a location), carrying ?under= as
-// the template's default location. A system's second way in is from a standard,
-// with the components its slots pin (ADR-3287). The template face binds a form slot, so the page
+// The page offers two ways in (#1329): from scratch, the default, or, for a
+// location, from a location template, carrying ?under= as the template's
+// default location. A system's second way in is from a standard, a product per
+// slot; a component has only the one, from its product (ADR-3287). The template face binds a form slot, so the page
 // hosts one and draws its rail inline, as the scratch form draws its own.
 export default function CreatePage(props: { kind: "location" | "system" | "component" }) {
   const navigate = useNavigate();
@@ -40,7 +40,7 @@ export default function CreatePage(props: { kind: "location" | "system" | "compo
     return place ? { href: `/locations/${encodeURIComponent(place.id)}`, label: entityLabel(place) } : { href: "/explore", label: "Explore" };
   });
   const back = () => navigate(origin().href);
-  const choice = useTemplateChoice(props.kind === "system" ? "standard" : "template");
+  const choice = useTemplateChoice(props.kind === "system" ? "standard" : props.kind === "location" ? "template" : undefined);
   const actions = createFormActions();
   return (
     <section class="fade-in flex max-w-3xl flex-col gap-4">
@@ -78,7 +78,7 @@ export default function CreatePage(props: { kind: "location" | "system" | "compo
             <div class="flex flex-col gap-5" data-testid="create-from-template">
               <h2 class="text-lg font-semibold tracking-tight">New {props.kind} from a template</h2>
               <FormActionsContext.Provider value={actions}>
-                <TemplateCreate kind={CREATE_KIND[props.kind as "location" | "component"]} location={under()} onDone={(href) => navigate(href)} onCancel={back} />
+                <TemplateCreate kind={CREATE_KIND.location} location={under()} onDone={(href) => navigate(href)} onCancel={back} />
                 <FormActionBar actions={actions} inline />
               </FormActionsContext.Provider>
             </div>

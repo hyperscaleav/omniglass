@@ -88,13 +88,6 @@ func load(t *testing.T, body string) error {
 
 func TestLoadAcceptsAWellFormedCatalog(t *testing.T) {
 	cat, err := template.Load(map[string][]byte{"t.yaml": []byte("templates:\n" + stdOK + `
-  - kind: component_template
-    name: panel
-    label: Panel
-    component:
-      product: some-panel
-      attach: { inputs: { port: "161" } }
-      properties: { video-input: hdmi1, power: { on: true } }
   - kind: location_template
     name: floor
     label: Floor
@@ -111,13 +104,6 @@ func TestLoadAcceptsAWellFormedCatalog(t *testing.T) {
 	std, _ := cat.GetKind("base", template.KindStandard)
 	if got := string(std.Standard.Metrics[0].Default); got != "21.5" {
 		t.Errorf("metric default = %s, want 21.5", got)
-	}
-	comp, _ := cat.GetKind("panel", template.KindComponent)
-	if got := string(comp.Component.Properties["video-input"]); got != `"hdmi1"` {
-		t.Errorf("declared value = %s, want the JSON string", got)
-	}
-	if got := comp.Component.Properties.Names(); strings.Join(got, ",") != "power,video-input" {
-		t.Errorf("Names() = %v, want sorted", got)
 	}
 }
 
@@ -141,21 +127,21 @@ func TestLoadRefuses(t *testing.T) {
     name: x
     label: X
     standard: { slots: [{ name: a, label: A }] }
-    component: { product: p }`, "carries a component_template body"},
+    location: { type: floor }`, "carries a location_template body"},
 		{"no label", `
-  - kind: component_template
+  - kind: location_template
     name: x
-    component: { product: p }`, "no label"},
+    location: { type: floor }`, "no label"},
 		{"illegal name", `
-  - kind: component_template
+  - kind: location_template
     name: Big X
     label: X
-    component: { product: p }`, "not a legal name"},
+    location: { type: floor }`, "not a legal name"},
 		{"unknown field", `
-  - kind: component_template
+  - kind: location_template
     name: x
     label: X
-    component: { product: p, colour: red }`, "colour"},
+    location: { type: floor, colour: red }`, "colour"},
 		{"duplicate name", stdOK + stdOK, `"base" is named twice`},
 		{"slot half a choice", `
   - kind: standard_template
@@ -184,20 +170,19 @@ func TestLoadRefuses(t *testing.T) {
     name: x
     label: X
     standard: { parent: nobody, slots: [{ name: a, label: A }] }`, `"nobody"`},
-		{"preset sets the address", `
-  - kind: component_template
-    name: x
-    label: X
-    component: { product: p, attach: { inputs: { host: 10.0.0.1 } } }`, `sets "host"`},
-		{"place builds a system to a component template", stdOK + `
-  - kind: component_template
+		{"place builds a system to a location template", stdOK + `
+  - kind: location_template
     name: c
     label: C
-    component: { product: p }
+    location: { type: floor }
   - kind: location_template
     name: p
     label: P
-    location: { type: floor, systems: [{ standard: c }] }`, "is a component_template, not a standard_template"},
+    location: { type: floor, systems: [{ standard: c }] }`, "is a location_template, not a standard_template"},
+		{"component template retired", `
+  - kind: component_template
+    name: x
+    label: X`, `unknown kind "component_template"`},
 		{"map places one position twice", `
   - kind: standard_template
     name: x

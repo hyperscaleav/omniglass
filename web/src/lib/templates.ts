@@ -1,13 +1,14 @@
 import { api } from "../api/client";
-import type { CreateComponentFromTemplateInputBody, CreateComponentFromTemplateOutputBody, CreateLocationsFromTemplateInputBody, CreateLocationsFromTemplateOutputBody, CreateStandardFromTemplateInputBody, TemplateBody, TemplateLocationBody, TemplateSlotBody } from "../api/api.gen";
+import type { CreateLocationsFromTemplateInputBody, CreateLocationsFromTemplateOutputBody, CreateStandardFromTemplateInputBody, TemplateBody, TemplateLocationBody, TemplateSlotBody } from "../api/api.gen";
 import type { Chip } from "./predicate";
 
 // The template catalog's data layer (#827, #1329): the binary's shipped
-// templates, read-only, and the three routes that start something from one. A
-// template is an example an operator clones: creating a standard, a component
-// or a subtree of locations from a template writes ordinary rows the operator
-// owns, and nothing points back at the template (ADR-0071). A system is created
-// from a standard instead (lib/system_from_standard, ADR-3287). Shapes are
+// templates, read-only, and the two routes that start something from one. A
+// template is an example an operator clones: creating a standard or a subtree
+// of locations from a template writes ordinary rows the operator owns, and
+// nothing points back at the template (ADR-0071). A system is created from a
+// standard instead (lib/system_from_standard), a component from its product
+// (ADR-3287). Shapes are
 // the generated client's; everything below the fetches is pure, so the page's
 // rules (which kinds a URL asks for, what a form posts, where a success lands)
 // are unit-tested without a server.
@@ -18,8 +19,6 @@ export type TemplateLocation = TemplateLocationBody;
 export type TemplateSlot = TemplateSlotBody;
 
 export type StandardFromTemplateBody = CreateStandardFromTemplateInputBody;
-export type ComponentFromTemplateBody = CreateComponentFromTemplateInputBody;
-export type ComponentFromTemplateResult = CreateComponentFromTemplateOutputBody;
 export type LocationsFromTemplateBody = CreateLocationsFromTemplateInputBody;
 export type LocationsFromTemplateResult = CreateLocationsFromTemplateOutputBody;
 
@@ -29,11 +28,10 @@ export const TEMPLATE_HINT =
   "A template is an example you clone. Starting from one writes ordinary rows that are yours from that moment: nothing points back at the template, so a later release can change it without touching your fleet.";
 
 // The kinds in catalog order, and the one word an operator reads for each.
-export const TEMPLATE_KINDS: TemplateKind[] = ["standard_template", "location_template", "component_template"];
+export const TEMPLATE_KINDS: TemplateKind[] = ["standard_template", "location_template"];
 export const KIND_WORD: Record<TemplateKind, string> = {
   standard_template: "standard",
   location_template: "location",
-  component_template: "component",
 };
 
 // One cache entry for the whole catalog: the page and the Catalog's three
@@ -50,12 +48,6 @@ export async function createStandardFromTemplate(body: StandardFromTemplateBody)
   const { data, error } = await api.POST("/standards:createFromTemplate", { body });
   if (error) throw error;
   return data as { name: string };
-}
-
-export async function createComponentFromTemplate(body: ComponentFromTemplateBody): Promise<ComponentFromTemplateResult> {
-  const { data, error } = await api.POST("/components:createFromTemplate", { body });
-  if (error) throw error;
-  return data as ComponentFromTemplateResult;
 }
 
 export async function createLocationsFromTemplate(body: LocationsFromTemplateBody): Promise<LocationsFromTemplateResult> {
@@ -87,11 +79,10 @@ export function templatesHref(kinds: TemplateKind[], location?: string): string 
 }
 
 // The kind a fleet create flow starts from: a location's create starts from a
-// location template, a component's from a component template. A system starts
-// from a standard instead (ADR-3287).
-export const CREATE_KIND: Record<"location" | "component", TemplateKind> = {
+// location template. A system starts from a standard instead, and a component
+// from its product (ADR-3287).
+export const CREATE_KIND: Record<"location", TemplateKind> = {
   location: "location_template",
-  component: "component_template",
 };
 
 // The kind facet is the URL's: an equals chip on `kind` is the `?kind=` list,
@@ -124,10 +115,9 @@ export function ofKinds(rows: Template[], kinds: TemplateKind[]): Template[] {
 
 // The permission a kind's start route is gated by: each :createFromTemplate
 // writes the collection it is a custom method on.
-export const START_RESOURCE: Record<TemplateKind, "standard" | "location" | "component"> = {
+export const START_RESOURCE: Record<TemplateKind, "standard" | "location"> = {
   standard_template: "standard",
   location_template: "location",
-  component_template: "component",
 };
 
 // The full set a start needs, mirroring the routes (internal/api/from_template.go):
@@ -160,11 +150,6 @@ export function startNeeds(t: Template, ctx: StartContext): Perm[] {
   switch (t.kind) {
     case "standard_template":
       add(["standard", "create"]);
-      break;
-    case "component_template":
-      add(["component", "create"]);
-      if (Object.keys(t.component?.properties ?? {}).length) add(["component", "update"]);
-      if (ctx.address) add(["endpoint", "create"]);
       break;
     case "location_template": {
       add(["location", "create"]);
@@ -200,7 +185,6 @@ export function templateSummary(t: Template): string {
     const p = `${locations} ${locations === 1 ? "location" : "locations"}`;
     return systems ? `${p}, ${systems} ${systems === 1 ? "system" : "systems"}` : p;
   }
-  if (t.component) return t.component.product;
   return "";
 }
 
@@ -237,33 +221,6 @@ export type StandardDraft = { name: string; label: string; parent: string };
 
 export function standardBody(template: string, d: StandardDraft): StandardFromTemplateBody {
   return { template, name: opt(d.name), label: opt(d.label), parent: opt(d.parent) };
-}
-
-export type ComponentDraft = {
-  location: string;
-  name: string;
-  label: string;
-  outpost: string;
-  address: string;
-  // A driver secret input's name -> the name of a secret of yours; empty omits it.
-  secrets: Record<string, string>;
-};
-
-// The driver input an address rides on (template.AddressInput in Go).
-export const ADDRESS_INPUT = "host";
-
-export function componentBody(template: string, d: ComponentDraft): ComponentFromTemplateBody {
-  const inputs: Record<string, string> = {};
-  if (opt(d.address)) inputs[ADDRESS_INPUT] = d.address.trim();
-  for (const [k, v] of Object.entries(d.secrets)) if (opt(v)) inputs[k] = v.trim();
-  return {
-    template,
-    location: opt(d.location),
-    name: opt(d.name),
-    label: opt(d.label),
-    outpost: opt(d.outpost),
-    inputs: Object.keys(inputs).length ? inputs : undefined,
-  };
 }
 
 export type LocationsDraft = { parent: string; name: string; label: string };

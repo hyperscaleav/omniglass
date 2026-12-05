@@ -1,6 +1,5 @@
 import { For, Match, Show, Switch, type JSX } from "solid-js";
 import Eyebrow from "./Eyebrow";
-import KVStacked from "./KVStacked";
 import { Box, MapPin } from "./icons";
 import { entityLabel } from "../lib/entities";
 import {
@@ -15,7 +14,7 @@ import {
 // body itself, never a description of it. Each kind reads its own body: a
 // standard its slots (quorum, accepted types, pins) and choices, a place its
 // subtree as an indented tree with the systems that land in it (each by its
-// standard), a component its product, preset inputs and declared values.
+// standard).
 // `all` is the catalog, so a system reads as its standard template's label.
 
 const CHIP = "badge badge-ghost badge-sm whitespace-nowrap font-data";
@@ -25,7 +24,6 @@ export default function TemplatePreview(props: { template: Template; all: Templa
     <Switch>
       <Match when={props.template.standard}>{(s) => <StandardPreview standard={s()} />}</Match>
       <Match when={props.template.location}>{(p) => <LocationPreview template={props.template} all={props.all} location={p()} />}</Match>
-      <Match when={props.template.component}>{(c) => <ComponentPreview component={c()} />}</Match>
     </Switch>
   );
 }
@@ -152,7 +150,7 @@ function LocationPreview(props: { template: Template; all: Template[]; location:
                 fallback={
                   <>
                     <span class="flex-none text-faint"><Box size={14} /></span>
-                    <span>{(r as { label?: string }).label || standardLabel((r as { standard: string }).standard)}</span>
+                    <span>{entityLabel({ name: standardLabel((r as { standard: string }).standard), label: (r as { label?: string }).label })}</span>
                     <span class="badge badge-ghost badge-sm">system</span>
                     <span class="ml-auto font-data text-xs text-muted">{(r as { standard: string }).standard}</span>
                   </>
@@ -172,40 +170,5 @@ function LocationPreview(props: { template: Template; all: Template[]; location:
         </For>
       </ul>
     </section>
-  );
-}
-
-function ComponentPreview(props: { component: NonNullable<Template["component"]> }): JSX.Element {
-  const inputs = () => Object.entries(props.component.inputs ?? {}).sort(([a], [b]) => a.localeCompare(b));
-  return (
-    <div class="flex flex-col gap-4" data-testid="preview-component">
-      <div class="grid grid-cols-2 gap-3">
-        <KVStacked label="Product" mono value={props.component.product} />
-        <KVStacked label="Driver" mono={!!props.component.driver} hint="The driver the preset is for; the product's own when the template names none." value={props.component.driver || "the product's own"} />
-      </div>
-      <section class="flex flex-col gap-1.5">
-        <Eyebrow label="Preset inputs" hint="Every driver input but the address, which is a fact about one install and so is yours to give. A secret input names a secret; the template carries none." />
-        <Show when={inputs().length > 0} fallback={<span class="text-sm text-faint">none</span>}>
-          <ul class="flex flex-wrap gap-1.5">
-            <For each={inputs()}>{([k, v]) => <li class={CHIP}>{k} = {v}</li>}</For>
-          </ul>
-        </Show>
-      </section>
-      <Values label="Declared values" values={props.component.properties} />
-    </div>
-  );
-}
-
-function Values(props: { label: string; values?: Record<string, unknown> }): JSX.Element {
-  const entries = () => Object.entries(props.values ?? {}).sort(([a], [b]) => a.localeCompare(b));
-  return (
-    <Show when={entries().length > 0}>
-      <section class="flex flex-col gap-1.5">
-        <Eyebrow label={props.label} hint="Property values written on the created row, yours to change afterwards like any other." />
-        <ul class="flex flex-wrap gap-1.5">
-          <For each={entries()}>{([k, v]) => <li class={CHIP}>{k} = {valueText(v)}</li>}</For>
-        </ul>
-      </section>
-    </Show>
   );
 }

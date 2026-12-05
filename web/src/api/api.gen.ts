@@ -3002,14 +3002,14 @@ export type CreateComponentDependencyInputBody = {
 };
 
 /**
- * Driver inputs laid over the template's preset: the address (host) attaches the endpoint, a secret input names a secret you may bind (secret:bind)
+ * Driver inputs for the product's driver: the address (host) attaches the endpoint, a secret input names a secret you may bind (secret:bind)
  */
 export type CreateComponentFromTemplateInputBodyInputs = {[key: string]: string};
 
 export type CreateComponentFromTemplateInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** Driver inputs laid over the template's preset: the address (host) attaches the endpoint, a secret input names a secret you may bind (secret:bind) */
+  /** Driver inputs for the product's driver: the address (host) attaches the endpoint, a secret input names a secret you may bind (secret:bind) */
   inputs?: CreateComponentFromTemplateInputBodyInputs;
   /** The component's label */
   label?: string;
@@ -3020,7 +3020,7 @@ export type CreateComponentFromTemplateInputBody = {
   /** The outpost the endpoint is placed on; needed when inputs carry an address */
   outpost?: string;
   /**
-     * The component template, by name (a lab offers its own, ADR-3250)
+     * Read as the product to create a component of; component templates retired into products (ADR-3287)
      * @minLength 1
      */
   template: string;
@@ -3037,7 +3037,7 @@ export type CreateComponentFromTemplateOutputBody = {
   component_id: string;
   /** Its product */
   product: string;
-  /** The template it came from; recorded in the audit detail only */
+  /** The template named in the request, echoed */
   template: string;
 };
 
@@ -3468,7 +3468,7 @@ export type CreatedLocationBody = {
 
 export type CreatedSystemBody = {
   /**
-     * The slots left empty and understaffed: no single pinned product of a type the slot accepts (none pinned, or several to choose among), or a slot of a choice's alternate not taken
+     * The slots left empty and understaffed: those pinning no single product to pre-select, and every slot of a choice's alternate not taken
      * @nullable
      */
   empty_slots: string[] | null;
@@ -7055,27 +7055,6 @@ export type ListTasksOutputBody = {
 };
 
 /**
- * The attach preset: every driver input but the address, a secret input as a secret's name
- */
-export type TemplateComponentBodyInputs = {[key: string]: string};
-
-/**
- * Declared property values, by property name
- */
-export type TemplateComponentBodyProperties = {[key: string]: unknown};
-
-export type TemplateComponentBody = {
-  /** The driver the attach preset is for, when it is not the product's own */
-  driver?: string;
-  /** The attach preset: every driver input but the address, a secret input as a secret's name */
-  inputs?: TemplateComponentBodyInputs;
-  /** The product the component is */
-  product: string;
-  /** Declared property values, by property name */
-  properties?: TemplateComponentBodyProperties;
-};
-
-/**
  * What the template creates
  */
 export type TemplateBodyKind = typeof TemplateBodyKind[keyof typeof TemplateBodyKind];
@@ -7084,7 +7063,6 @@ export type TemplateBodyKind = typeof TemplateBodyKind[keyof typeof TemplateBody
 export const TemplateBodyKind = {
   standard_template: 'standard_template',
   location_template: 'location_template',
-  component_template: 'component_template',
 } as const;
 
 export type TemplateLocationSystemBody = {
@@ -7219,13 +7197,11 @@ export type TemplateStandardBody = {
 };
 
 /**
- * An example you clone to start a standard, a component, a system or a set of locations, then own what you get.
+ * An example you clone to start a standard or a set of locations, then own what you get. A system is created from a standard instead, a component from its product.
  */
 export type TemplateBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** A component template's body */
-  component?: TemplateComponentBody;
   /** What the template is for */
   description?: string;
   /** What the template creates */
@@ -11730,7 +11706,7 @@ export type ListSystemPropertySeriesParams = {
 };
 
 export type ListTemplatesParams = {
-  /** Only templates of this kind; omitted lists every kind. system_template retired into the standard (ADR-3287) and lists nothing; it is accepted for released clients */
+  /** Only templates of this kind; omitted lists every kind. system_template and component_template retired into the standard and the product (ADR-3287) and list nothing; they are accepted for released clients */
   kind?: ListTemplatesKind;
 };
 
@@ -17307,8 +17283,9 @@ export const getCreateComponentFromTemplateUrl = () => {
 }
 
 /**
- * Creates one component from a component template at a location: its product and the template's declared values, and, when the inputs carry an address (host), its endpoint attached through the driver with the template's preset under your inputs. A secret input names a secret you may bind (secret:bind), resolved as an attach resolves it. One transaction, every piece in your own scope with its own audit row carrying from_template; nothing points back at the template. Gated by component:create; declared values also need component:update and an attach endpoint:create. A location outside your location scope is a 404, an unknown template a 404, inputs with no address or an attach with no outpost a 422.
- * @summary Start a component from a template
+ * Deprecated: component templates retired into products (ADR-3287); create a component with POST /components and attach it with POST /endpoints, its driver and defaults the product's. This alias stays for released clients: it creates one component of the product named as template was, at a location, and, when the inputs carry an address (host), its endpoint attached through the product's driver with your inputs. A secret input names a secret you may bind (secret:bind), resolved as an attach resolves it. One transaction, every piece in your own scope with its own audit row. A template naming no product (a retired component template) is a 404 naming the replacement. Gated by component:create; an attach also needs endpoint:create. A location outside your location scope is a 404, inputs with no address or an attach with no outpost a 422.
+ * @deprecated
+ * @summary Start a component from a product (deprecated alias)
  */
 export const createComponentFromTemplate = async (createComponentFromTemplateInputBody: NonReadonly<CreateComponentFromTemplateInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createComponentFromTemplateResponse> => {
 
@@ -27574,7 +27551,7 @@ export const getCreateSystemFromTemplateUrl = () => {
 }
 
 /**
- * Deprecated: system templates retired into standards (ADR-3287); use POST /systems:createFromStandard. This alias stays for released clients and answers from that route: it builds to the standard you name, else to the standard (yours, or a standard template) named as template was, choosing for you each slot's product where the slot pins exactly one, as the console pre-selects; the rest of the slots land empty, listed in empty_slots, and an attach on one of those is a 422. A template naming no standard (a retired system template) is a 404 naming the replacement. Gated as POST /systems:createFromStandard is: system:create, and also system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template.
+ * Deprecated: system templates retired into standards (ADR-3287); use POST /systems:createFromStandard. This alias stays for released clients and answers from that route: it builds to the standard you name, else to the standard (yours, or a standard template) named as template was, choosing for you each slot's product where the slot pins exactly one, as the console pre-selects; the rest of the slots land empty, listed in empty_slots, and an attach on one of those is a 422. The two system templates this release retired (mr55-system, ds55-system) answer from the standard and system type they were built to; any other template naming no standard is a 404 naming the replacement. Gated as POST /systems:createFromStandard is: system:create, and also system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template.
  * @deprecated
  * @summary Start a system from a standard (deprecated alias)
  */
@@ -28244,7 +28221,7 @@ export const getListTemplatesUrl = (params?: ListTemplatesParams,) => {
 }
 
 /**
- * Lists the template catalog this binary ships, ordered by kind then name, optionally one kind. A template is an example an operator clones: creating from one (POST /standards:createFromTemplate, and the same method on components and locations) writes ordinary rows the operator owns, and nothing points back at the template. A system is created from a standard (POST /systems:createFromStandard). Gated by template:read.
+ * Lists the template catalog this binary ships, ordered by kind then name, optionally one kind. A template is an example an operator clones: creating from one (POST /standards:createFromTemplate, and the same method on locations) writes ordinary rows the operator owns, and nothing points back at the template. A system is created from a standard (POST /systems:createFromStandard), a component from a product. Gated by template:read.
  * @summary List templates
  */
 export const listTemplates = async (params?: ListTemplatesParams, options?: Parameters<typeof ogFetch>[1]): Promise<listTemplatesResponse> => {
