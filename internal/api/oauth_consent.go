@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"sort"
@@ -184,7 +185,9 @@ func (a *authenticator) authorizeOAuthClientHandler(ctx context.Context, in *aut
 		Hash: hash, ClientID: c.ID, UserID: pr.ID, RedirectURI: b.RedirectURI,
 		CodeChallenge: b.CodeChallenge, Resource: b.Resource, Roles: b.Roles,
 		ExpiresAt: time.Now().Add(oauthCodeLifetime),
-	}); err != nil {
+	}); errors.Is(err, storage.ErrOAuthClientGone) {
+		return nil, huma.Error404NotFound("no such OAuth client; start the sign-in again from the client")
+	} else if err != nil {
 		return nil, huma.Error500InternalServerError("authorize oauth client")
 	}
 	back.Set("code", code)

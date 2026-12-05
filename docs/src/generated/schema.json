@@ -2056,6 +2056,11 @@
       "name": "fetched_at",
       "type": "timestamp with time zone",
       "nullable": true
+     },
+     {
+      "name": "consented_at",
+      "type": "timestamp with time zone",
+      "nullable": true
      }
     ],
     "uniques": [

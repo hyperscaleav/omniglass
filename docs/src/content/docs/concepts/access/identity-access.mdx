@@ -132,6 +132,18 @@ Omniglass is both the resource server and the authorization server:
   https or loopback redirect URIs. A client may instead name itself by an https URL serving its
   metadata, fetched through the egress contract and never from a private address
   ([ADR-2074](/developer/architecture/decisions/adr-2074/)).
+- **Bounds on anonymous registration.** Registration stays open, since a client registers before
+  its person has signed in anywhere, so it is bounded instead
+  ([ADR-3235](/developer/architecture/decisions/adr-3235/)). Each client address (an IPv6 caller by
+  its /64) registers ten clients at once and then one a minute, and every address together is held
+  to sixty at once and then one a second, per server; past either, `POST /oauth/register` answers
+  429 with `Retry-After`. Authorize charges the same limits before it reads a metadata document it
+  would store as a new client, answering 429 with `Retry-After` and no redirect. These limits
+  live in each server's memory, so a restart resets them. What is stored is bounded in Postgres: a
+  client nobody has consented to expires a day after it registered (a metadata-document client, a
+  day after its document was last read), and at most 1000 such clients are kept, the oldest removed
+  as new ones arrive. A client its person approved is never removed by either bound; approving a
+  client the bounds already removed answers 404, and the sign-in starts again from the client.
 - **Consent.** `GET /oauth/authorize` (code flow, S256 PKCE, the `/mcp` resource) leads to a console
   consent page where the signed-in person approves roles they cover. An agent token cannot consent.
 - **Exchange and refresh.** `POST /oauth/token` spends the five-minute code and mints an agent token

@@ -1,8 +1,6 @@
 package api
 
 import (
-	"time"
-
 	"github.com/hyperscaleav/omniglass/internal/ingress"
 )
 
@@ -24,13 +22,11 @@ const (
 	guestSessions = 1000
 )
 
-// guestLimits holds guest sign-in's buckets. They live in this server's
-// memory and nowhere else: a limit is a rate, not a record, so losing it on a
-// restart loses nothing worth keeping (#3216), and on more than one server
-// each bounds its own share.
+// guestLimits holds guest sign-in's admission (the shared per-address and
+// all-address buckets, in memory, #3216) and the cap on live sessions.
 type guestLimits struct {
-	sources, all *ingress.Buckets
-	sessions     int
+	*ingress.Admission
+	sessions int
 }
 
 // newGuestLimits builds the bounds; zero keeps each default.
@@ -45,17 +41,7 @@ func newGuestLimits(rate float64, burst, sessions int) *guestLimits {
 		sessions = guestSessions
 	}
 	return &guestLimits{
-		sources:  ingress.NewBuckets(rate, float64(burst), guestBucketKeys),
-		all:      ingress.NewBuckets(guestAllRate, guestAllBurst, 1),
-		sessions: sessions,
+		Admission: ingress.NewAdmission(rate, float64(burst), guestAllRate, guestAllBurst, guestBucketKeys),
+		sessions:  sessions,
 	}
-}
-
-// admit takes a sign-in from addr: its own bucket first, so one address's
-// refused flood never spends what every other address shares.
-func (g *guestLimits) admit(addr string, now time.Time) (bool, time.Duration) {
-	if ok, wait := g.sources.Allow(addr, now); !ok {
-		return false, wait
-	}
-	return g.all.Allow("", now)
 }

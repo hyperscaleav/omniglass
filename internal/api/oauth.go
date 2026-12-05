@@ -19,6 +19,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/auth"
 	"github.com/hyperscaleav/omniglass/internal/clientaddr"
 	"github.com/hyperscaleav/omniglass/internal/egress"
+	"github.com/hyperscaleav/omniglass/internal/ingress"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -176,12 +177,15 @@ type oauthEndpoints struct {
 	// mp is the allow list metadata document fetches run under, never the
 	// install's: see options.metadataPolicy.
 	mp egress.Policy
+	// limits bound what stores an unconsented client: registration and a
+	// metadata document's read (#3235).
+	limits *ingress.Admission
 }
 
 // mountOAuth puts the metadata, registration, authorization and token
 // endpoints on the root router.
 func mountOAuth(r chi.Router, gw storage.Gateway, trust clientaddr.Trust, eo egress.Options, mp egress.Policy) {
-	e := &oauthEndpoints{gw: gw, trust: trust, eo: eo, mp: mp}
+	e := &oauthEndpoints{gw: gw, trust: trust, eo: eo, mp: mp, limits: newRegisterAdmission()}
 	r.Get("/.well-known/oauth-protected-resource", cors(e.resourceMetadata))
 	r.Get("/.well-known/oauth-protected-resource/mcp", cors(e.resourceMetadata))
 	r.Get("/.well-known/oauth-authorization-server", cors(e.serverMetadata))
@@ -283,8 +287,15 @@ func (m clientMetadata) check() (string, string) {
 }
 
 // register is dynamic client registration (RFC 7591). Every client is public
-// (no secret): it proves itself at the exchange with its PKCE verifier.
+// (no secret): it proves itself at the exchange with its PKCE verifier. It is
+// open, so it is rate limited per client address and in total (#3235): past
+// either, a 429 with Retry-After, before the body is read.
 func (e *oauthEndpoints) register(w http.ResponseWriter, r *http.Request) {
+	if ok, wait := e.limits.Admit(clientIP(r, e.trust), time.Now()); !ok {
+		w.Header().Set("Retry-After", retryAfter(wait))
+		oauthError(w, http.StatusTooManyRequests, "temporarily_unavailable", "too many registrations; retry after the Retry-After seconds")
+		return
+	}
 	var in clientMetadata
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil {
 		oauthError(w, http.StatusBadRequest, "invalid_client_metadata", "the body is not a JSON client registration")
@@ -358,7 +369,13 @@ func (e *oauthEndpoints) authorize(w http.ResponseWriter, r *http.Request) {
 		err   error
 	)
 	if isMetadataClientID(q.Get("client_id")) {
-		c, found, err = e.metadataClient(r.Context(), q.Get("client_id"))
+		var wait time.Duration
+		c, found, wait, err = e.metadataClient(r.Context(), q.Get("client_id"), clientIP(r, e.trust))
+		if wait > 0 {
+			w.Header().Set("Retry-After", retryAfter(wait))
+			http.Error(w, "too many new clients; retry after the Retry-After seconds", http.StatusTooManyRequests)
+			return
+		}
 	} else {
 		c, found, err = e.gw.GetOAuthClient(r.Context(), q.Get("client_id"))
 		// A document client is named by its URL alone, so its document is
@@ -422,21 +439,30 @@ const oauthMetadataLimit = 5 << 10
 // through the egress contract with no allow list, checked against its URL, and stored. A
 // document that cannot be read or does not hold is no client (false), even
 // when an older read is stored: what the URL serves now is what it says.
-func (e *oauthEndpoints) metadataClient(ctx context.Context, clientID string) (storage.OAuthClient, bool, error) {
+// A read that would store a new client is charged to addr's admission first,
+// as a registration is (#3235); refused, it reads nothing and returns the
+// wait. Re-reading a stored client updates its row and adds none, so it is
+// not charged: a flood never stops a known client signing in.
+func (e *oauthEndpoints) metadataClient(ctx context.Context, clientID, addr string) (storage.OAuthClient, bool, time.Duration, error) {
 	c, found, err := e.gw.GetOAuthClientByURL(ctx, clientID)
 	if err != nil {
-		return storage.OAuthClient{}, false, err
+		return storage.OAuthClient{}, false, 0, err
 	}
 	if found && time.Since(c.FetchedAt) < oauthMetadataFresh {
-		return c, true, nil
+		return c, true, 0, nil
+	}
+	if !found {
+		if ok, wait := e.limits.Admit(addr, time.Now()); !ok {
+			return storage.OAuthClient{}, false, max(wait, time.Nanosecond), nil
+		}
 	}
 	body, err := egress.New(e.mp, e.eo).Fetch(ctx, clientID, oauthMetadataLimit)
 	if err != nil {
-		return storage.OAuthClient{}, false, nil
+		return storage.OAuthClient{}, false, 0, nil
 	}
 	m, err := parseClientMetadata(clientID, body)
 	if err != nil {
-		return storage.OAuthClient{}, false, nil
+		return storage.OAuthClient{}, false, 0, nil
 	}
 	name := m.ClientName
 	if name == "" {
@@ -445,9 +471,9 @@ func (e *oauthEndpoints) metadataClient(ctx context.Context, clientID string) (s
 	}
 	c, err = e.gw.UpsertOAuthMetadataClient(ctx, clientID, clientAgentName(name), m.RedirectURIs)
 	if err != nil {
-		return storage.OAuthClient{}, false, err
+		return storage.OAuthClient{}, false, 0, err
 	}
-	return c, true, nil
+	return c, true, 0, nil
 }
 
 // tokenClientID is the client_id a token request presents: the form's, or
