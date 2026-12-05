@@ -1150,3 +1150,53 @@ func TestPlannedComponentsReadBySlotLabel(t *testing.T) {
 		}
 	}
 }
+
+// A kept lab seeded before the slot labels (#3192) holds the labels the seed
+// used to write, and a re-seed brings them to the plan's: a component still
+// reading as the seed once labelled it is relabelled, one an operator renamed
+// keeps its name.
+func TestSeedPlanRelabelsOnlyWhatTheSeedLabelledBefore(t *testing.T) {
+	t.Parallel()
+	ctx, gw, conn := openSeededGateway(t)
+	p := corporatePlan(t, 20)
+	if _, err := devseed.SeedPlan(ctx, gw, "", p, devseed.PlanOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	all := scope.Set{All: true}
+	old, renamed := "", ""
+	for _, site := range p.Sites {
+		for _, s := range site.Systems {
+			if s.Standard != "mr65" {
+				continue
+			}
+			old = scenario.ComponentName(s.Name, "touch-control", 1)
+			renamed = scenario.ComponentName(s.Name, "scheduling-panel", 1)
+		}
+	}
+	if old == "" {
+		t.Fatal("the corporate plan has no mr65 room to judge on")
+	}
+	set := func(name, label string) {
+		if _, err := gw.UpdateComponent(ctx, "", name, storage.ComponentPatch{Label: &label}, all, all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(old, "Touch Panel")
+	set(renamed, "Front Desk Panel")
+	if _, err := devseed.SeedPlan(ctx, gw, "", p, devseed.PlanOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	read := func(name string) string {
+		var l string
+		if err := conn.QueryRow(ctx, `select coalesce(label, '') from component where name = $1`, name).Scan(&l); err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	if got := read(old); got != "Touch Control" {
+		t.Errorf("%s reads %q after the re-seed, want the plan's %q", old, got, "Touch Control")
+	}
+	if got := read(renamed); got != "Front Desk Panel" {
+		t.Errorf("%s reads %q after the re-seed, want the operator's rename kept", renamed, got)
+	}
+}

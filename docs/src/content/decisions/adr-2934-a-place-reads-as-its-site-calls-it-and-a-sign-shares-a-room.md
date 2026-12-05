@@ -34,3 +34,6 @@ refs: [2934, 2863, 2757]
   the type's label (or the manifest's). Labels stay generated at seed time in one place
   (`componentRow.label`); no read-time derivation is added, and the platform's own label for a component
   an operator places is unchanged.
+  A re-seed of a kept lab relabels an existing seeded component only when it still reads as the seed
+  once labelled it (its type's label, numbered by the slot ordinal), so an operator's own rename is
+  never overwritten.

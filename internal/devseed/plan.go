@@ -138,6 +138,26 @@ func (c componentRow) label(typeLabels map[string]string) string {
 	return c.SlotLabel
 }
 
+// relabel is the label a component a seed made before (#3192) takes on a
+// re-seed, and whether it takes one: the plan's, when the component still reads
+// as the seed once labelled it (the component type's label, numbered by the slot
+// ordinal), so an operator's own rename is never overwritten. have is its
+// current label.
+func (c componentRow) relabel(typeLabels map[string]string, have string) (string, bool) {
+	want := c.label(typeLabels)
+	if c.Label != "" || c.SlotLabel == "" || want == "" || have == want {
+		return "", false
+	}
+	before := typeLabels[c.Product]
+	if c.Ordinal > 0 && before != "" {
+		before = fmt.Sprintf("%s %d", before, c.Ordinal)
+	}
+	if have != before {
+		return "", false
+	}
+	return want, true
+}
+
 // slotLabelsOf is the label of each slot of the shipped standard name, by slot
 // name, a variant's own slots over those of the standards it hangs off (#3192).
 // Pure: the shipped template catalog is the only input.
@@ -576,6 +596,11 @@ func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows plan
 	typeLabels := componentTypeLabelsByProduct()
 	for _, c := range rows.Components {
 		if have, err := gw.GetComponent(ctx, c.Name, all); err == nil {
+			if label, ok := c.relabel(typeLabels, have.Label); ok {
+				if _, err := gw.UpdateComponent(ctx, actorID, c.Name, storage.ComponentPatch{Label: &label}, all, all); err != nil {
+					return nil, nil, nil, nil, fmt.Errorf("devseed: relabel component %q: %w", c.Key, err)
+				}
+			}
 			compIDs = append(compIDs, have.ID)
 			created = append(created, false)
 			continue
