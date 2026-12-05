@@ -97,3 +97,33 @@ func TestTheShippedStandardsCarryTheRoomRules(t *testing.T) {
 		t.Errorf("no-picture-main-display is bound to %v, want every standard whose template ships it", bound)
 	}
 }
+
+// A template's rule whose name, and whose <standard>-<rule> name, are both
+// held by different rules takes the first free suffix rather than failing
+// the standard's creation (#3253 review).
+func TestATemplateRuleNameClashTakesAFreeSuffix(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, storagetest.NewDSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gw.Close)
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	all := scope.Set{All: true}
+	fire, fired := `slot.x["signal-state"] == "absent"`, "rule-fired"
+	for _, name := range []string{"no-picture-main-display", "meeting-room-no-picture-main-display"} {
+		if _, err := gw.CreateSystemEventRule(ctx, "", storage.SystemEventRuleSpec{Name: name, FireCriteria: &fire, FireEventType: &fired}, all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := template.CreateStandardFromTemplate(ctx, gw, template.Shipped(), "", "meeting-room", template.StandardOptions{}); err != nil {
+		t.Fatalf("creating meeting-room with both names held = %v, want it created", err)
+	}
+	rs, err := gw.EffectiveSystemEventRulesForStandard(ctx, "meeting-room")
+	if err != nil || len(rs) != 1 || rs[0].Rule.Name != "meeting-room-no-picture-main-display-2" {
+		t.Fatalf("meeting-room's rules = %+v (%v), want meeting-room-no-picture-main-display-2", rs, err)
+	}
+}

@@ -173,6 +173,7 @@ func (p *PG) createStandardFromTemplateTx(ctx context.Context, tx pgx.Tx, actorI
 	ordered := append([]SystemEventRuleSpec(nil), f.Rules...)
 	sort.SliceStable(ordered, func(i, j int) bool { return len(ordered[i].Explains) == 0 && len(ordered[j].Explains) > 0 })
 	names := map[string]string{}
+	var ruleIDs []string
 	for _, spec := range ordered {
 		// A copy: the spec's list is the caller's (a template catalog shared
 		// by every creation in the process), never rewritten in place.
@@ -186,12 +187,28 @@ func (p *PG) createStandardFromTemplateTx(ctx context.Context, tx pgx.Tx, actorI
 		if spec.Explains != nil {
 			spec.Explains = explains
 		}
-		name, err := p.bindTemplateRuleTx(ctx, tx, actorID, created, spec)
+		id, name, err := p.templateRuleTx(ctx, tx, actorID, created, spec)
 		if err != nil {
 			return nil, fmt.Errorf("standard rule %s: %w", spec.Name, err)
 		}
 		names[spec.Name] = name
+		ruleIDs = append(ruleIDs, id)
 		audit.Rules = append(audit.Rules, name)
+	}
+	// Every rule's evaluating lock exclusive, in id order, before any is
+	// bound (evaluateSystemRules' lock order): a reused rule may be held
+	// shared by an evaluation elsewhere. The standard's own row, which a
+	// binding takes first, is this transaction's alone until it commits.
+	sort.Strings(ruleIDs)
+	for _, id := range slices.Compact(ruleIDs) {
+		if err := lockAdvisory(ctx, tx, systemRuleLockKey(id)); err != nil {
+			return nil, err
+		}
+	}
+	for _, id := range slices.Compact(ruleIDs) {
+		if _, err := p.createSystemBindingTx(ctx, tx, actorID, id, SystemEventRuleBindingSpec{Standard: created.ID}, scope.Set{All: true}, scope.Set{All: true}); err != nil {
+			return nil, err
+		}
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "create", "standard", created.ID, nil, audit); err != nil {
 		return nil, err
@@ -266,18 +283,20 @@ func templateSlot(ctx context.Context, tx pgx.Tx, standardID string, r TemplateS
 	return insertSeededGuard(ctx, tx, id, r.AcceptedTypes, r.PinnedProducts)
 }
 
-// bindTemplateRuleTx binds one of a template's rules to the standard it
-// creates, audited, returning the catalog rule's name: a local rule of the
-// same definition, named as the template names it or as another standard's
-// copy of it (<standard>-<rule>), is bound as it is; else the rule is created,
-// under <standard>-<rule> when the template's name is held by another.
-func (p *PG) bindTemplateRuleTx(ctx context.Context, tx pgx.Tx, actorID string, std *Standard, spec SystemEventRuleSpec) (string, error) {
+// templateRuleTx resolves one of a template's rules to the catalog rule the
+// standard it creates is bound to, returning its id and name: a local rule of
+// the same definition, named as the template names it or as another
+// standard's copy of it (<standard>-<rule>), as it is; else the rule is
+// created, under the template's name when it is free, else under the first
+// of <standard>-<rule>, <standard>-<rule>-2, ... that is.
+func (p *PG) templateRuleTx(ctx context.Context, tx pgx.Tx, actorID string, std *Standard, spec SystemEventRuleSpec) (string, string, error) {
 	want := SystemEventRule{Namespace: NamespaceLocal, Name: spec.Name, Enabled: true}
 	applySystemEventRuleSpec(&want, spec)
 	rows, err := tx.Query(ctx, `select `+systemEventRuleCols+` from system_event_rule r
-		where r.namespace = 'local' and (r.name = $1 or r.name like '%-' || $1) order by r.name = $1 desc, r.created_at, r.id`, spec.Name)
+		where r.namespace = 'local' and (r.name = $1 or r.name like '%-' || $1 or r.name like '%-' || $1 || '-%')
+		order by r.name = $1 desc, r.created_at, r.id`, spec.Name)
 	if err != nil {
-		return "", fmt.Errorf("storage: template rule %s: %w", spec.Name, err)
+		return "", "", fmt.Errorf("storage: template rule %s: %w", spec.Name, err)
 	}
 	held, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (SystemEventRule, error) {
 		r, err := scanSystemEventRule(row)
@@ -287,32 +306,44 @@ func (p *PG) bindTemplateRuleTx(ctx context.Context, tx pgx.Tx, actorID string, 
 		return *r, nil
 	})
 	if err != nil {
-		return "", fmt.Errorf("storage: template rule %s: %w", spec.Name, err)
+		return "", "", fmt.Errorf("storage: template rule %s: %w", spec.Name, err)
 	}
-	ruleID, name, taken := "", spec.Name, false
 	for _, h := range held {
-		if h.Name == spec.Name {
-			taken = true
-		}
 		if sameSystemRuleDefinition(h, want) {
-			ruleID, name = h.ID, h.Name
-			break
+			return h.ID, h.Name, nil
 		}
 	}
-	if ruleID == "" {
-		if taken {
-			spec.Name = std.Name + "-" + spec.Name
-		}
-		r, err := p.createSystemEventRuleTx(ctx, tx, actorID, spec)
-		if err != nil {
-			return "", err
-		}
-		ruleID, name = r.ID, r.Name
+	name, err := freeRuleName(ctx, tx, spec.Name, std.Name+"-"+spec.Name)
+	if err != nil {
+		return "", "", err
 	}
-	if _, err := p.createSystemBindingTx(ctx, tx, actorID, ruleID, SystemEventRuleBindingSpec{Standard: std.ID}, scope.Set{All: true}, scope.Set{All: true}); err != nil {
-		return "", err
+	spec.Name = name
+	r, err := p.createSystemEventRuleTx(ctx, tx, actorID, spec)
+	if err != nil {
+		return "", "", err
 	}
-	return name, nil
+	return r.ID, r.Name, nil
+}
+
+// freeRuleName is the first name of want, then fallback, fallback-2,
+// fallback-3, ... that no rule of the local namespace holds.
+func freeRuleName(ctx context.Context, q querier, want, fallback string) (string, error) {
+	for i := 0; ; i++ {
+		name := want
+		switch {
+		case i == 1:
+			name = fallback
+		case i > 1:
+			name = fmt.Sprintf("%s-%d", fallback, i)
+		}
+		var taken bool
+		if err := q.QueryRow(ctx, `select exists (select 1 from system_event_rule where namespace = 'local' and name = $1)`, name).Scan(&taken); err != nil {
+			return "", fmt.Errorf("storage: rule name %s: %w", name, err)
+		}
+		if !taken {
+			return name, nil
+		}
+	}
 }
 
 // sameSystemRuleDefinition reports whether two rules evaluate and write the
