@@ -234,6 +234,18 @@ func New(cfg Config, store Store) (*Server, error) {
 	return s, nil
 }
 
+// controlPlaneQueue is the queue group the control-plane subscriptions share
+// (#3266). On a shared bus every server holds each subscription, and a plain
+// one delivers every request to every server. The rule for each subject:
+//
+//   - a handler that writes to Postgres or replies is a queue subscription, so
+//     one server takes each request (the worklist, heartbeat and command pulls,
+//     the command status, the sim list's reply);
+//   - a handler that only fills this server's in-memory state, which the API on
+//     every server reads, is a plain subscription, so every server hears it
+//     (the sim list's registry record, the sim hits).
+const controlPlaneQueue = "omniglass-server"
+
 // subscribe opens the internal client and wires the two server-side handlers.
 func (s *Server) subscribe() error {
 	nc, err := nats.Connect(s.ns.ClientURL(), nats.Token(s.internalToken), nats.Name("omniglass-server"))
@@ -245,7 +257,7 @@ func (s *Server) subscribe() error {
 	// The worklist pull (#1577): the subscription stamps each pull's
 	// deadline on arrival and queues it; a bounded pool builds and answers.
 	s.startWorklistPool(s.worklistWorkers)
-	wl, err := nc.Subscribe(collection.WorklistWildcard, func(msg *nats.Msg) {
+	wl, err := nc.QueueSubscribe(collection.WorklistWildcard, controlPlaneQueue, func(msg *nats.Msg) {
 		outpost := collection.OutpostFromSubject(msg.Subject)
 		// Confused-deputy guard: the responder answers with the FULL-PERMISSION
 		// internal client, and msg.Reply is attacker-controlled, so honor it only
@@ -264,7 +276,7 @@ func (s *Server) subscribe() error {
 		return fmt.Errorf("bus: subscribe worklist: %w", err)
 	}
 
-	hb, err := nc.Subscribe(collection.HeartbeatWildcard, func(msg *nats.Msg) {
+	hb, err := nc.QueueSubscribe(collection.HeartbeatWildcard, controlPlaneQueue, func(msg *nats.Msg) {
 		outpost := collection.OutpostFromSubject(msg.Subject)
 		// The subject grant guarantees this outpost published only its own subject,
 		// so the extracted name is trusted.
@@ -277,7 +289,7 @@ func (s *Server) subscribe() error {
 	// The command queue pull (#815): request-reply like the worklist, same
 	// reply-inbox confinement, the reply the outpost's rendered pending commands
 	// (the pull itself marks them dispatched).
-	cq, err := nc.Subscribe(collection.CommandWildcard, func(msg *nats.Msg) {
+	cq, err := nc.QueueSubscribe(collection.CommandWildcard, controlPlaneQueue, func(msg *nats.Msg) {
 		outpost := collection.OutpostFromSubject(msg.Subject)
 		if msg.Reply == "" || !strings.HasPrefix(msg.Reply, collection.InboxPrefix(outpost)+".") {
 			return
@@ -290,7 +302,7 @@ func (s *Server) subscribe() error {
 
 	// The execution report sink: the subject grant trusts the outpost name, and
 	// the store re-checks the placement before stamping.
-	cs, err := nc.Subscribe(collection.CommandStatusWildcard, func(msg *nats.Msg) {
+	cs, err := nc.QueueSubscribe(collection.CommandStatusWildcard, controlPlaneQueue, func(msg *nats.Msg) {
 		outpost := collection.OutpostFromSubject(msg.Subject)
 		s.recordCommandStatus(context.Background(), outpost, msg.Data)
 	})
@@ -651,15 +663,36 @@ func (s *Server) FireSimOperation(ctx context.Context, outpost string, op collec
 // Both ride the outpost's subject grant, so the outpost name taken from the
 // subject is the simulator's own.
 func (s *Server) subscribeSim() error {
-	list, err := s.nc.Subscribe(collection.SimlistWildcard, func(msg *nats.Msg) {
+	// The sim list is two subscriptions (#3266). Its handler both fills this
+	// server's registry (s.sims, which the API on every server reads) and
+	// replies, so one subscription cannot serve both on a shared bus: the
+	// plain one runs on every server and records, the queue one runs on one
+	// server per request and replies (recording again before it does, so the
+	// answering server's registry is set by the time the simulator has its list).
+	record, err := s.nc.Subscribe(collection.SimlistWildcard, func(msg *nats.Msg) {
+		outpost := collection.OutpostFromSubject(msg.Subject)
+		var req collection.SimlistRequest
+		_ = json.Unmarshal(msg.Data, &req) // an empty request states no capabilities
+		devices, err := s.store.OutpostSimDevices(context.Background(), outpost, scope.Set{All: true})
+		if err != nil {
+			return // read failed; the simulator re-pulls
+		}
+		ids := make([]string, 0, len(devices))
+		for _, d := range devices {
+			ids = append(ids, d.ComponentID)
+		}
+		s.sims.Pulled(outpost, req.Capabilities, ids)
+	})
+	if err != nil {
+		return fmt.Errorf("bus: subscribe simlist record: %w", err)
+	}
+	list, err := s.nc.QueueSubscribe(collection.SimlistWildcard, controlPlaneQueue, func(msg *nats.Msg) {
 		outpost := collection.OutpostFromSubject(msg.Subject)
 		// The same confused-deputy guard as the worklist: reply only into
 		// the requesting outpost's own inbox.
 		if msg.Reply == "" || !strings.HasPrefix(msg.Reply, collection.InboxPrefix(outpost)+".") {
 			return
 		}
-		var req collection.SimlistRequest
-		_ = json.Unmarshal(msg.Data, &req) // an empty request states no capabilities
 		// The outpost's own simulator sees everything placed on its outpost.
 		devices, err := s.store.OutpostSimDevices(context.Background(), outpost, scope.Set{All: true})
 		if err != nil {
@@ -693,6 +726,11 @@ func (s *Server) subscribeSim() error {
 			reply.Components = append(reply.Components, sd)
 			ids = append(ids, d.ComponentID)
 		}
+		// Recorded before the reply, as on a single server, so a hit the
+		// simulator sends on getting it is accepted; the recording
+		// subscription records the same list, which is idempotent.
+		var req collection.SimlistRequest
+		_ = json.Unmarshal(msg.Data, &req)
 		s.sims.Pulled(outpost, req.Capabilities, ids)
 		b, err := json.Marshal(reply)
 		if err != nil {
@@ -703,6 +741,10 @@ func (s *Server) subscribeSim() error {
 	if err != nil {
 		return fmt.Errorf("bus: subscribe simlist: %w", err)
 	}
+	// A sim hit writes nothing and replies to nothing: it only fills the
+	// registry the API on every server reads. So it is a plain subscription
+	// (every server must hear it); a queue group would leave all but one
+	// server's registry without the hits (#3266).
 	hits, err := s.nc.Subscribe(collection.SimHitWildcard, func(msg *nats.Msg) {
 		var b collection.SimHitBatch
 		if err := json.Unmarshal(msg.Data, &b); err != nil {
@@ -713,7 +755,7 @@ func (s *Server) subscribeSim() error {
 	if err != nil {
 		return fmt.Errorf("bus: subscribe simhit: %w", err)
 	}
-	s.subs = append(s.subs, list, hits)
+	s.subs = append(s.subs, record, list, hits)
 	return nil
 }
 
