@@ -165,14 +165,19 @@ type createSystemFromTemplateOutput struct {
 
 type createSystemFromStandardInput struct {
 	Body struct {
-		Standard   string                         `json:"standard" minLength:"1" doc:"The standard to build to, by name: yours when you hold one, else created from the standard template of that name (with any parent it hangs off) in the same write"`
-		Location   string                         `json:"location,omitempty" doc:"The location the system and its components sit in, by name or dotted path"`
-		Name       string                         `json:"name,omitempty" doc:"The system's name; minted from its system_type when empty"`
-		Label      string                         `json:"label,omitempty" doc:"The system's label"`
-		SystemType string                         `json:"system_type,omitempty" doc:"The system_type it is classified as (what it is for), by name; needed when the name is minted"`
-		Outpost    string                         `json:"outpost,omitempty" doc:"The outpost the endpoints are placed on; needed when any component attaches"`
-		Attach     map[string][]map[string]string `json:"attach,omitempty" doc:"Driver inputs per slot, one object per component of the slot in order; an object with an address (host) attaches that component, the rest land unattached. Only a slot pinning exactly one product gets components"`
+		Standard   string                    `json:"standard" minLength:"1" doc:"The standard to build to, by name: yours when you hold one, else created from the standard template of that name (with any parent it hangs off) in the same write"`
+		Location   string                    `json:"location,omitempty" doc:"The location the system and its components sit in, by name or dotted path"`
+		Name       string                    `json:"name,omitempty" doc:"The system's name; minted from its system_type when empty"`
+		Label      string                    `json:"label,omitempty" doc:"The system's label"`
+		SystemType string                    `json:"system_type,omitempty" doc:"The system_type it is classified as (what it is for), by name; needed when the name is minted"`
+		Outpost    string                    `json:"outpost,omitempty" doc:"The outpost the endpoints are placed on; needed when any component attaches"`
+		Slots      map[string]slotChoiceBody `json:"slots,omitempty" doc:"Your product per slot, by slot name: a slot you name gets a component of that product filled to its quorum and assigned; a slot you leave out lands empty, the system reading short on it until it is filled"`
 	}
+}
+
+type slotChoiceBody struct {
+	Product string              `json:"product" minLength:"1" doc:"The product that fills the slot: one of its pinned products when it pins any, else a product of a type it accepts"`
+	Attach  []map[string]string `json:"attach,omitempty" doc:"Driver inputs per component of the slot, in order; an object with an address (host) attaches that component, the rest land unattached"`
 }
 
 type createSystemFromStandardOutput struct {
@@ -181,9 +186,9 @@ type createSystemFromStandardOutput struct {
 		SystemID         string                 `json:"system_id" doc:"The system's id, the stable address a link to it uses"`
 		Standard         string                 `json:"standard" doc:"The standard it is built to"`
 		StandardsCreated []string               `json:"standards_created" doc:"The standards this write created from their templates (parents first); empty when you held them"`
-		Components       []createdComponentBody `json:"components" doc:"A component for each slot pinning exactly one product, filled to its quorum and assigned"`
+		Components       []createdComponentBody `json:"components" doc:"A component for each slot given a product, filled to its quorum and assigned"`
 		ToAttach         []string               `json:"to_attach" doc:"The components that landed with no endpoint, still to attach"`
-		EmptySlots       []string               `json:"empty_slots" doc:"The slots left empty and understaffed: no single pinned product of a type the slot accepts (none pinned, or several to choose among), or a slot of a choice's alternate not taken"`
+		EmptySlots       []string               `json:"empty_slots" doc:"The slots left empty and understaffed: those you chose no product for, and every slot of a choice's alternate not chosen"`
 	}
 }
 
@@ -286,7 +291,7 @@ func registerCreateFromTemplateRoutes(api huma.API, a *authenticator, gw storage
 		Path:          "/systems:createFromTemplate",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Start a system from a standard (deprecated alias)",
-		Description: "Deprecated: system templates retired into standards (ADR-3287); use POST /systems:createFromStandard. This alias stays for released clients and answers from that route: it builds to the standard you name, else to the standard (yours, or a standard template) named as template was, with a component for every slot pinning exactly one product; the rest of the slots land empty, listed in empty_slots. A template naming no standard (a retired system template) is a 404 naming the replacement. " +
+		Description: "Deprecated: system templates retired into standards (ADR-3287); use POST /systems:createFromStandard. This alias stays for released clients and answers from that route: it builds to the standard you name, else to the standard (yours, or a standard template) named as template was, choosing for you each slot's product where the slot pins exactly one, as the console pre-selects; the rest of the slots land empty, listed in empty_slots, and an attach on one of those is a 422. A template naming no standard (a retired system template) is a 404 naming the replacement. " +
 			"Gated as POST /systems:createFromStandard is: system:create, and also system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template.",
 	}
 	retired.Deprecated = true
@@ -303,7 +308,7 @@ func registerCreateFromTemplateRoutes(api huma.API, a *authenticator, gw storage
 		}
 		made, err := createSystemFromStandard(ctx, a, gw, cat, systemFromStandardCall{
 			Standard: standard, Location: in.Body.Location, Name: in.Body.Name, Label: in.Body.Label,
-			Outpost: in.Body.Outpost, Attach: in.Body.Attach,
+			Outpost: in.Body.Outpost, Slots: aliasSlots(in.Body.Attach), Preselect: true,
 		})
 		if err != nil {
 			return nil, err
@@ -322,13 +327,13 @@ func registerCreateFromTemplateRoutes(api huma.API, a *authenticator, gw storage
 		Method:        http.MethodPost,
 		Path:          "/systems:createFromStandard",
 		DefaultStatus: http.StatusCreated,
-		Summary:       "Create a system from a standard, with its pinned components",
-		Description: "Creates a system built to a standard at a location, with a component for every slot that pins exactly one product, filled to the slot's quorum with that product and assigned. Of each choice it staffs one alternate, the first by name whose slots all fill, else the one staffing the most. Every other slot (no pinned product, several, or an alternate not taken) lands empty and understaffed, listed in empty_slots. The standard is yours of that name, else created from the standard template of that name, with any parent it hangs off, in the same write. A component whose slot you give an address in attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row. " +
-			"Gated by system:create, and also needs system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template. A location outside your location scope is a 404, an unknown standard a 404, an attach on a slot left empty a 422 naming it.",
+		Summary:       "Create a system from a standard, a product chosen per slot",
+		Description: "Creates a system built to a standard at a location, walking its slots: for each slot you give a product, a component of that product filled to the slot's quorum and assigned. The product must be one the slot takes, one of its pinned products when it pins any, else a product of a type it accepts; anything else is a 422 naming the slot. A slot you leave out lands empty and understaffed, listed in empty_slots, the system reading short on it until it is filled; products chosen in two alternates of one choice are a 422. The standard is yours of that name, else created from the standard template of that name, with any parent it hangs off, in the same write. A component given an address in its slot's attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row. " +
+			"Gated by system:create, and also needs system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template. A location outside your location scope is a 404, an unknown standard a 404.",
 	}, "system", "create"), "secret", "bind"), func(ctx context.Context, in *createSystemFromStandardInput) (*createSystemFromStandardOutput, error) {
 		return createSystemFromStandard(ctx, a, gw, cat, systemFromStandardCall{
 			Standard: in.Body.Standard, Location: in.Body.Location, Name: in.Body.Name, Label: in.Body.Label,
-			SystemType: in.Body.SystemType, Outpost: in.Body.Outpost, Attach: in.Body.Attach,
+			SystemType: in.Body.SystemType, Outpost: in.Body.Outpost, Slots: in.Body.Slots,
 		})
 	})
 
@@ -417,10 +422,23 @@ func registerCreateFromTemplateRoutes(api huma.API, a *authenticator, gw storage
 	})
 }
 
+// aliasSlots reads the deprecated alias's attach (inputs per slot, no
+// product) as choices whose product the pre-selection fills.
+func aliasSlots(attach map[string][]map[string]string) map[string]slotChoiceBody {
+	out := map[string]slotChoiceBody{}
+	for slot, list := range attach {
+		out[slot] = slotChoiceBody{Attach: list}
+	}
+	return out
+}
+
 // systemFromStandardCall is one create from a standard, as a route received it.
 type systemFromStandardCall struct {
 	Standard, Location, Name, Label, SystemType, Outpost string
-	Attach                                               map[string][]map[string]string
+	Slots                                                map[string]slotChoiceBody
+	// Preselect makes the console's pre-selection for the caller: a slot
+	// pinning one product, given none, takes it (the deprecated alias).
+	Preselect bool
 }
 
 // createSystemFromStandard is POST /systems:createFromStandard's body (#3289):
@@ -428,14 +446,16 @@ type systemFromStandardCall struct {
 // location:read, the plan, and one CreatePlan.
 func createSystemFromStandard(ctx context.Context, a *authenticator, gw storage.Gateway, cat *template.Catalog, call systemFromStandardCall) (*createSystemFromStandardOutput, error) {
 	needs := [][2]string{{"system", "read"}, {"system", "update"}, {"component", "create"}, {"component", "update"}}
-	attach := map[string][]template.Inputs{}
-	for slot, list := range call.Attach {
-		for _, inputs := range list {
-			attach[slot] = append(attach[slot], template.Inputs(inputs))
+	choices := map[string]template.SlotChoice{}
+	for slot, ch := range call.Slots {
+		sc := template.SlotChoice{Product: ch.Product}
+		for _, inputs := range ch.Attach {
+			sc.Attach = append(sc.Attach, template.Inputs(inputs))
 			if inputs[template.AddressInput] != "" && !containsNeed(needs, "endpoint", "create") {
 				needs = append(needs, [2]string{"endpoint", "create"})
 			}
 		}
+		choices[slot] = sc
 	}
 	if err := requireAlso(ctx, a, "creating a system from standard "+call.Standard, needs); err != nil {
 		return nil, err
@@ -444,10 +464,15 @@ func createSystemFromStandard(ctx context.Context, a *authenticator, gw storage.
 	if _, err := targetLocation(ctx, a, gw, loc); err != nil {
 		return nil, err
 	}
-	sp, err := template.PlanSystemFromStandard(ctx, gw, cat, template.SystemFromStandardRequest{
+	req := template.SystemFromStandardRequest{
 		Standard: call.Standard, SystemType: call.SystemType, Name: call.Name, Label: call.Label,
-		Location: loc, Outpost: call.Outpost, Attach: attach,
-	})
+		Location: loc, Outpost: call.Outpost, Slots: choices,
+	}
+	plan := template.PlanSystemFromStandard
+	if call.Preselect {
+		plan = template.PlanSystemFromStandardPreselected
+	}
+	sp, err := plan(ctx, gw, cat, req)
 	if err != nil {
 		return nil, mapFromTemplateErr(err)
 	}

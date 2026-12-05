@@ -322,14 +322,16 @@ with where it came from.
    fills it. A component that is currently staffing a slot **cannot be deleted**; unassign it first, so
    the system never silently loses a slot.
 
-**Create a system with its pinned components.** A slot that pins exactly one product already says
-what fills it, so a system created **from the standard** gets that component for you: `POST
-/systems:createFromStandard` (or `omniglass system createFromStandard --standard <standard>`) creates the
-system and, for every slot pinning exactly one product, a component of that product filled to the slot's
-quorum and assigned, together or not at all. Of each choice it staffs one alternate, the first by name
-whose slots all fill, else the one staffing the most. Every other slot (no pin, several products pinned, or an alternate not taken)
-lands empty and reads understaffed until you assign one; the answer lists it under `empty_slots`. An address per slot
-in `attach` (with an `outpost`) attaches that component as it lands. It needs `system:create`,
+**Create a system from the standard, a product per slot.** Pins say what may fill a slot, so a system
+created **from the standard** walks its slots: `POST /systems:createFromStandard` (or `omniglass system
+createFromStandard --standard <standard> --slots '{"main-display":{"product":"boreal-edge-55"}}'`)
+creates the system and, for each slot you give a product, a component of it filled to the slot's quorum
+and assigned, together or not at all. A slot pinning products takes only one of its pins (pinning several
+is normal; you choose); a slot pinning none takes any product of a type it accepts; anything else is
+refused naming the slot. Leave a slot out and it lands empty, reading understaffed until you assign one;
+the answer lists it under `empty_slots`. Of a choice, fill one alternate's slots. An address per
+component in a slot's `attach` (with an `outpost`) attaches it as it lands. The console's **From a
+standard** is this walk, each single pin chosen for you. It needs `system:create`,
 `system:read`, `system:update`, `component:create` and `component:update`, plus `endpoint:create` to
 attach and `standard:create` when the standard is created from its template in the same write
 ([ADR-3287](/developer/architecture/decisions/adr-3287/)).

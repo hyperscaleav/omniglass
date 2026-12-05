@@ -60,15 +60,28 @@ func TestPlanLocationsRefusesWhatTheFleetCannotHold(t *testing.T) {
 	}
 }
 
-// TestPlanSystemFromStandardStaffsOnlySinglePins: a system built to a standard
-// plans a component for every slot pinning exactly one product, to its quorum,
-// and leaves a slot with no pin, or several, empty (#3289). An attach naming a
-// slot the plan leaves empty is refused naming it; an unknown standard is not
-// found.
-func TestPlanSystemFromStandardStaffsOnlySinglePins(t *testing.T) {
+// TestPlanSystemFromStandardStaffsTheChosenProducts: a system built to a
+// standard gets a component for each slot the operator chose a product for,
+// to the slot's quorum, and every other slot lands empty (#3289, ruled
+// 2026-12-05). A product the slot does not take is refused naming the slot,
+// as is a choice answered two ways; the pre-selected plan (a location
+// template's) takes each single pin, one alternate per choice.
+func TestPlanSystemFromStandardStaffsTheChosenProducts(t *testing.T) {
 	gw := seeded(t)
 	ctx := context.Background()
-	sp, err := template.PlanSystemFromStandard(ctx, gw, labcatalog.Templates(), template.SystemFromStandardRequest{Standard: "mr55"})
+	lab := labcatalog.Templates()
+	plan := func(c *template.Catalog, std string, slots map[string]template.SlotChoice) (template.SystemPlan, error) {
+		return template.PlanSystemFromStandard(ctx, gw, c, template.SystemFromStandardRequest{Standard: std, Slots: slots})
+	}
+	slotsOf := func(sp template.SystemPlan) string {
+		var out []string
+		for _, p := range sp.Pieces {
+			out = append(out, p.Slot+"="+p.Product)
+		}
+		return strings.Join(out, ",")
+	}
+
+	sp, err := plan(lab, "mr55", nil)
 	if err != nil {
 		t.Fatalf("plan: %v", err)
 	}
@@ -76,17 +89,34 @@ func TestPlanSystemFromStandardStaffsOnlySinglePins(t *testing.T) {
 	for _, f := range sp.Plan.Standards {
 		forks = append(forks, f.Name)
 	}
-	if strings.Join(forks, ",") != "meeting-room,mr55" || !sp.CreatesStandards || sp.Standard != "mr55" {
-		t.Fatalf("forks = %v, want meeting-room then mr55", forks)
+	if strings.Join(forks, ",") != "meeting-room,mr55" || !sp.CreatesStandards || len(sp.Pieces) != 0 || len(sp.EmptySlots) != 4 {
+		t.Fatalf("no choices = forks %v pieces %+v empty %v, want mr55 created and every slot empty", forks, sp.Pieces, sp.EmptySlots)
 	}
-	if len(sp.Pieces) != 1 || sp.Pieces[0].Slot != "main-display" || sp.Pieces[0].Product != "boreal-edge-55" {
-		t.Fatalf("pieces = %+v, want the pinned main display alone", sp.Pieces)
+	sp, err = plan(lab, "mr55", map[string]template.SlotChoice{"main-display": {Product: "boreal-edge-55"}, "video-bar": {Product: "kestrel-vroom"}})
+	if err != nil {
+		t.Fatalf("plan two choices: %v", err)
 	}
-	if got := strings.Join(sortedCopy(sp.EmptySlots), ","); got != "scheduling-panel,touch-control,video-bar" {
-		t.Fatalf("empty slots = %s, want every unpinned slot", got)
+	if got := strings.Join(sortedCopy(strings.Split(slotsOf(sp), ",")), ","); got != "main-display=boreal-edge-55,video-bar=kestrel-vroom" {
+		t.Fatalf("pieces = %s, want the two chosen", got)
+	}
+	if got := strings.Join(sortedCopy(sp.EmptySlots), ","); got != "scheduling-panel,touch-control" {
+		t.Fatalf("empty slots = %s, want the two not chosen", got)
+	}
+	for _, tc := range []struct {
+		slots map[string]template.SlotChoice
+		want  string
+	}{
+		{map[string]template.SlotChoice{"main-display": {Product: "boreal-edge-65"}}, "slot main-display pins boreal-edge-55, not boreal-edge-65"},
+		{map[string]template.SlotChoice{"video-bar": {Product: "boreal-cast-m1"}}, "slot video-bar accepts video-bar"},
+		{map[string]template.SlotChoice{"touch-control": {Attach: []template.Inputs{{"host": "10.0.0.1"}}}}, "choose a product for it"},
+		{map[string]template.SlotChoice{"nope": {Product: "kestrel-vroom"}}, "slot nope is not a slot of standard mr55"},
+	} {
+		if _, err := plan(lab, "mr55", tc.slots); !errors.Is(err, template.ErrInvalid) || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%v: %v, want an ErrInvalid containing %q", tc.slots, err, tc.want)
+		}
 	}
 
-	multi, err := template.Load(map[string][]byte{"s.yaml": []byte(`templates:
+	fixture, err := template.Load(map[string][]byte{"s.yaml": []byte(`templates:
   - kind: standard_template
     name: two-screens
     label: Two screens
@@ -94,30 +124,6 @@ func TestPlanSystemFromStandardStaffsOnlySinglePins(t *testing.T) {
       slots:
         - { name: left, label: Left, quorum: 2, accepted_types: [display], pinned_products: [boreal-edge-55] }
         - { name: right, label: Right, accepted_types: [display], pinned_products: [boreal-edge-55, boreal-edge-65] }
-        - { name: player, label: Player, accepted_types: [media-player] }
-`)})
-	if err != nil {
-		t.Fatalf("load: %v", err)
-	}
-	sp, err = template.PlanSystemFromStandard(ctx, gw, multi, template.SystemFromStandardRequest{Standard: "two-screens"})
-	if err != nil {
-		t.Fatalf("plan two-screens: %v", err)
-	}
-	if len(sp.Pieces) != 2 || sp.Pieces[0].Slot != "left" || sp.Pieces[1].Slot != "left" {
-		t.Fatalf("pieces = %+v, want two for left, filled to its quorum", sp.Pieces)
-	}
-	if got := strings.Join(sortedCopy(sp.EmptySlots), ","); got != "player,right" {
-		t.Fatalf("empty slots = %s, want the unpinned and the twice-pinned slot", got)
-	}
-
-	_, err = template.PlanSystemFromStandard(ctx, gw, multi, template.SystemFromStandardRequest{Standard: "two-screens",
-		Outpost: "edge-1", Attach: map[string][]template.Inputs{"right": {{"host": "10.0.0.1"}}}})
-	if !errors.Is(err, template.ErrInvalid) || !strings.Contains(err.Error(), "slot right") {
-		t.Fatalf("attach to an empty slot: %v, want an ErrInvalid naming the slot", err)
-	}
-	// Of a choice one alternate is staffed, the first whose slots all fill;
-	// the other's slots, a single pin among them, land empty and are listed.
-	choice, err := template.Load(map[string][]byte{"c.yaml": []byte(`templates:
   - kind: standard_template
     name: lobby
     label: Lobby
@@ -133,16 +139,35 @@ func TestPlanSystemFromStandardStaffsOnlySinglePins(t *testing.T) {
         - { name: tiles, label: Tiles, accepted_types: [display], pinned_products: [boreal-edge-65], choice: signage, alternate: wall }
 `)})
 	if err != nil {
-		t.Fatalf("load lobby: %v", err)
+		t.Fatalf("load: %v", err)
 	}
-	sp, err = template.PlanSystemFromStandard(ctx, gw, choice, template.SystemFromStandardRequest{Standard: "lobby"})
+	// Several pins offer those: the operator takes one, and a slot of
+	// quorum two gets two.
+	sp, err = plan(fixture, "two-screens", map[string]template.SlotChoice{"left": {Product: "boreal-edge-55"}, "right": {Product: "boreal-edge-65"}})
 	if err != nil {
-		t.Fatalf("plan lobby: %v", err)
+		t.Fatalf("plan two-screens: %v", err)
 	}
-	if len(sp.Pieces) != 1 || sp.Pieces[0].Slot != "screen" || strings.Join(sp.EmptySlots, ",") != "tiles" {
-		t.Fatalf("lobby pieces = %+v empty %v, want the panel alternate's screen and tiles empty", sp.Pieces, sp.EmptySlots)
+	if got := slotsOf(sp); got != "left=boreal-edge-55,left=boreal-edge-55,right=boreal-edge-65" {
+		t.Fatalf("two-screens pieces = %s", got)
 	}
-	if _, err := template.PlanSystemFromStandard(ctx, gw, multi, template.SystemFromStandardRequest{Standard: "nope"}); !errors.Is(err, template.ErrNotFound) {
+	// A choice is answered one way; the alternate not chosen lands empty.
+	if _, err := plan(fixture, "lobby", map[string]template.SlotChoice{"screen": {Product: "boreal-edge-55"}, "tiles": {Product: "boreal-edge-65"}}); !errors.Is(err, template.ErrInvalid) || !strings.Contains(err.Error(), "choice signage with both") {
+		t.Fatalf("both alternates: %v, want a refusal naming the choice", err)
+	}
+	sp, err = plan(fixture, "lobby", map[string]template.SlotChoice{"tiles": {Product: "boreal-edge-65"}})
+	if err != nil || slotsOf(sp) != "tiles=boreal-edge-65" || strings.Join(sp.EmptySlots, ",") != "screen" {
+		t.Fatalf("lobby wall = %+v (%v), want tiles staffed and screen empty", sp, err)
+	}
+	// Pre-selected: each single pin, one alternate per choice.
+	sp, err = template.PlanSystemFromStandardPreselected(ctx, gw, fixture, template.SystemFromStandardRequest{Standard: "lobby"})
+	if err != nil || slotsOf(sp) != "screen=boreal-edge-55" {
+		t.Fatalf("lobby pre-selected = %+v (%v), want the panel alternate's screen", sp, err)
+	}
+	sp, err = template.PlanSystemFromStandardPreselected(ctx, gw, lab, template.SystemFromStandardRequest{Standard: "mr55"})
+	if err != nil || slotsOf(sp) != "main-display=boreal-edge-55" {
+		t.Fatalf("mr55 pre-selected = %+v (%v), want its pinned main display", sp, err)
+	}
+	if _, err := plan(fixture, "nope", nil); !errors.Is(err, template.ErrNotFound) {
 		t.Fatalf("unknown standard: %v, want ErrNotFound", err)
 	}
 }

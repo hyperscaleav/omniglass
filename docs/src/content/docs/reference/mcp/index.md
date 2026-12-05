@@ -153,7 +153,7 @@ for it: the strictest of the class, the caller's roles and an override on the to
 | [`list-system-properties`](/reference/mcp/tools/systems/#list-system-properties) | List a system's properties and where each stands | `system:read` | read-only, idempotent |
 | [`list-system-property-series`](/reference/mcp/tools/systems/#list-system-property-series) | Read one property series' change history | `system:read` | read-only, idempotent |
 | [`batch-create-systems`](/reference/mcp/tools/systems/#batch-create-systems) | Create many systems in one write | `system:create` | adds |
-| [`create-system-from-standard`](/reference/mcp/tools/systems/#create-system-from-standard) | Create a system from a standard, with its pinned components | `system:create` | adds |
+| [`create-system-from-standard`](/reference/mcp/tools/systems/#create-system-from-standard) | Create a system from a standard, a product chosen per slot | `system:create` | adds |
 | [`create-system-from-template`](/reference/mcp/tools/systems/#create-system-from-template) | Start a system from a standard (deprecated alias) | `system:create` | adds |
 | [`list-tasks`](/reference/mcp/tools/other/#list-tasks) | List tasks in scope | `task:read` | read-only, idempotent |
 | [`list-templates`](/reference/mcp/tools/templates/#list-templates) | List templates | `template:read` | read-only, idempotent |

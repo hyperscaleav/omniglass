@@ -30,7 +30,7 @@ What a client may assume of each tool, and its agent class, are explained on the
 | [`list-system-properties`](#list-system-properties) | List a system's properties and where each stands | `system:read` | read-only, idempotent |
 | [`list-system-property-series`](#list-system-property-series) | Read one property series' change history | `system:read` | read-only, idempotent |
 | [`batch-create-systems`](#batch-create-systems) | Create many systems in one write | `system:create` | adds |
-| [`create-system-from-standard`](#create-system-from-standard) | Create a system from a standard, with its pinned components | `system:create` | adds |
+| [`create-system-from-standard`](#create-system-from-standard) | Create a system from a standard, a product chosen per slot | `system:create` | adds |
 | [`create-system-from-template`](#create-system-from-template) | Start a system from a standard (deprecated alias) | `system:create` | adds |
 
 ## `list-systems`
@@ -327,9 +327,9 @@ Creates systems in one transaction: each request is the body POST /systems takes
 
 ## `create-system-from-standard`
 
-Create a system from a standard, with its pinned components
+Create a system from a standard, a product chosen per slot
 
-Creates a system built to a standard at a location, with a component for every slot that pins exactly one product, filled to the slot's quorum with that product and assigned. Of each choice it staffs one alternate, the first by name whose slots all fill, else the one staffing the most. Every other slot (no pinned product, several, or an alternate not taken) lands empty and understaffed, listed in empty_slots. The standard is yours of that name, else created from the standard template of that name, with any parent it hangs off, in the same write. A component whose slot you give an address in attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row. Gated by system:create, and also needs system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template. A location outside your location scope is a 404, an unknown standard a 404, an attach on a slot left empty a 422 naming it.
+Creates a system built to a standard at a location, walking its slots: for each slot you give a product, a component of that product filled to the slot's quorum and assigned. The product must be one the slot takes, one of its pinned products when it pins any, else a product of a type it accepts; anything else is a 422 naming the slot. A slot you leave out lands empty and understaffed, listed in empty_slots, the system reading short on it until it is filled; products chosen in two alternates of one choice are a 422. The standard is yours of that name, else created from the standard template of that name, with any parent it hangs off, in the same write. A component given an address in its slot's attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row. Gated by system:create, and also needs system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template. A location outside your location scope is a 404, an unknown standard a 404.
 
 - Route: `POST /api/v1/systems:createFromStandard`
 - Gate: `system:create`
@@ -338,11 +338,11 @@ Creates a system built to a standard at a location, with a component for every s
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
-| `attach` | object | no | Driver inputs per slot, one object per component of the slot in order; an object with an address (host) attaches that component, the rest land unattached. Only a slot pinning exactly one product gets components |
 | `label` | string | no | The system's label |
 | `location` | string | no | The location the system and its components sit in, by name or dotted path |
 | `name` | string | no | The system's name; minted from its system_type when empty |
 | `outpost` | string | no | The outpost the endpoints are placed on; needed when any component attaches |
+| `slots` | object | no | Your product per slot, by slot name: a slot you name gets a component of that product filled to its quorum and assigned; a slot you leave out lands empty, the system reading short on it until it is filled |
 | `standard` | string | yes | The standard to build to, by name: yours when you hold one, else created from the standard template of that name (with any parent it hangs off) in the same write |
 | `system_type` | string | no | The system_type it is classified as (what it is for), by name; needed when the name is minted |
 
@@ -350,7 +350,7 @@ Creates a system built to a standard at a location, with a component for every s
 
 Start a system from a standard (deprecated alias)
 
-Deprecated: system templates retired into standards (ADR-3287); use POST /systems:createFromStandard. This alias stays for released clients and answers from that route: it builds to the standard you name, else to the standard (yours, or a standard template) named as template was, with a component for every slot pinning exactly one product; the rest of the slots land empty, listed in empty_slots. A template naming no standard (a retired system template) is a 404 naming the replacement. Gated as POST /systems:createFromStandard is: system:create, and also system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template.
+Deprecated: system templates retired into standards (ADR-3287); use POST /systems:createFromStandard. This alias stays for released clients and answers from that route: it builds to the standard you name, else to the standard (yours, or a standard template) named as template was, choosing for you each slot's product where the slot pins exactly one, as the console pre-selects; the rest of the slots land empty, listed in empty_slots, and an attach on one of those is a 422. A template naming no standard (a retired system template) is a 404 naming the replacement. Gated as POST /systems:createFromStandard is: system:create, and also system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template.
 
 - Route: `POST /api/v1/systems:createFromTemplate`
 - Gate: `system:create`

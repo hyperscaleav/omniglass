@@ -437,7 +437,7 @@
     {
       "id": "start-a-system-from-a-standard",
       "title": "Start a system from a standard",
-      "description": "From a location, create a new system from a standard instead of from scratch, read which components its pinned slots bring, and land on the system with those components assigned and the other slots waiting.",
+      "description": "From a location, create a new system from a standard instead of from scratch, choose a product for each slot you want filled now, and land on the system with those components assigned and the other slots waiting.",
       "lab": [],
       "setup": []
     },

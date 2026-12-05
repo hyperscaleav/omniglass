@@ -47,14 +47,15 @@ migration.
   secret inputs as references) and declared property values.
 - **Location template**: a nested tree of locations, each naming a location type, an optional label,
   optional nested locations, and the systems that land in it, each named by the **standard** it is built
-  to (with its system type and label) and created from that standard with its pinned components.
+  to (with its system type and label) and created from that standard, each slot pinning exactly one
+  product filled with it.
 
 A location type is not a template kind: it is an official row an operator reshapes through the catalog
 fork ([ADR-0106](/developer/architecture/decisions/adr-0106/)).
 Nor is a system: the system template retired into the standard
 ([ADR-3287](/developer/architecture/decisions/adr-3287/)). A standard already names what each slot accepts
-and can pin the products that fill it, so a system is created **from a standard**, below, and gets a
-component for each slot that pins exactly one product.
+and can pin the products that fill it, so a system is created **from a standard**, below, walking its
+slots and choosing a product for each.
 A location template only builds a subtree whose types its parents allow, with no logic keyed on any
 particular type.
 
@@ -113,21 +114,24 @@ row, in **one transaction**. A refused piece is answered as its own route answer
   must be one the fleet holds and must allow its parent's, read from the fleet's own effective
   `allowed_parent_types`, a fork of a shipped type included. A missing type or a refused pairing is a 422
   naming it. Each system the subtree carries is created from the standard it names, exactly as
-  `:createFromStandard` creates one, below: its pinned components, the rest of its slots empty and
-  listed per system in `empty_slots`.
+  `:createFromStandard` creates one, below, with the console's pre-selection made for it: each slot
+  pinning exactly one product gets that product, one alternate per choice, and the rest of its slots
+  land empty, listed per system in `empty_slots`.
 
-**A system is created from a standard, with its pinned components.** `POST
+**A system is created from a standard, a product chosen per slot.** `POST
 /systems:createFromStandard` (`system:create`, plus the component permissions it uses) creates a system
-built to a standard at a location and, for every slot that pins exactly one product, a component of that
-product filled to the slot's quorum and assigned. Of each choice it staffs one alternate, the first by
-name whose slots all fill, else the one staffing the most. Every other slot (no pinned product, several, or an alternate not taken)
-lands empty and understaffed, listed in `empty_slots`. The standard is the caller's own of that name, else created
-from the standard template of that name in the same write, ancestors first. It is the same plan and the
-same planned create every template uses, its candidates the standard's single pins
+built to a standard at a location by walking its slots: each slot given a product in `slots` gets a
+component of that product, filled to the slot's quorum and assigned. The product must be one the slot
+takes: one of its pinned products when it pins any (a slot may pin several), else a product of a type it
+accepts; anything else is a 422 naming the slot, as are products chosen in two alternates of one choice.
+Any slot may be left out: it lands empty and understaffed, listed in `empty_slots`, and the system reads
+short on it until it is filled, as any understaffed system does. The standard is the caller's own of that
+name, else created from the standard template of that name in the same write, ancestors first. It is the
+same plan and the same planned create every template uses, its candidates the products chosen
 ([ADR-3287](/developer/architecture/decisions/adr-3287/)). `POST /systems:createFromTemplate`, released
 before system templates retired, stays as a **deprecated alias** for a deprecation period: it answers
-from `:createFromStandard`, reading the standard named, else its `template` as a standard's name, and a
-retired system template's name is a 404 that names the replacement.
+from `:createFromStandard`, reading the standard named, else its `template` as a standard's name, with
+each single pin chosen for it, and a retired system template's name is a 404 that names the replacement.
 
 A location outside the caller's read scope is a non-disclosing 404, as is an unknown template. The CLI is
 `omniglass standard createFromTemplate`, `omniglass component createFromTemplate`,

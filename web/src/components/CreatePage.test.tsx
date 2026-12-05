@@ -14,6 +14,7 @@ import { COMPONENTS_KEY } from "../lib/components";
 import { OUTPOSTS_KEY } from "../lib/outposts";
 import { STANDARDS_KEY, type Standard } from "../lib/standards";
 import { PRODUCTS_KEY } from "../lib/products";
+import { COMPONENT_TYPES_KEY } from "../lib/component_types";
 import { DRIVERS_KEY } from "../lib/drivers";
 import { SECRETS_KEY } from "../lib/secrets";
 import { TAGS_KEY } from "../lib/tags";
@@ -88,7 +89,12 @@ function mount(path: string, me: Me = admin, standards: Standard[] = []) {
     { id: uuidFor("slot-md"), owner_kind: "standard", name: "main-display", label: "Main Display", quorum: 1, accepted_types: ["display"], pinned_products: ["boreal-edge-55"], position_labels: [], impact: "outage" },
     { id: uuidFor("slot-vb"), owner_kind: "standard", name: "video-bar", label: "Video Bar", quorum: 1, accepted_types: ["video-bar"], pinned_products: [], position_labels: [], impact: "degraded" },
   ]);
-  qc.setQueryData([...PRODUCTS_KEY], []);
+  qc.setQueryData([...PRODUCTS_KEY], [
+    { id: uuidFor("p-e55"), name: "boreal-edge-55", label: "Boreal Edge 55", component_type: "display", component_type_id: uuidFor("t-d"), kind: "device", namespace: "local", official: false },
+    { id: uuidFor("p-kv"), name: "kestrel-vroom", label: "Kestrel VRoom", component_type: "video-bar", component_type_id: uuidFor("t-vb"), kind: "device", namespace: "local", official: false },
+    { id: uuidFor("p-kx"), name: "kestrel-vroom-x", label: "Kestrel VRoom X", component_type: "video-bar", component_type_id: uuidFor("t-vb"), kind: "device", namespace: "local", official: false },
+  ]);
+  qc.setQueryData([...COMPONENT_TYPES_KEY], [{ id: uuidFor("t-d"), name: "display", label: "Display" }, { id: uuidFor("t-vb"), name: "video-bar", label: "Video Bar" }]);
   qc.setQueryData([...DRIVERS_KEY], []);
   qc.setQueryData([...SECRETS_KEY], []);
   qc.setQueryData([...TAGS_KEY], []);
@@ -199,7 +205,7 @@ describe("CreatePage's From a template", () => {
   });
 });
 
-describe("CreatePage's From a standard (#3291)", () => {
+describe("CreatePage's From a standard (#3289, #3291)", () => {
   afterEach(() => { vi.restoreAllMocks(); clearToasts(); });
 
   const fromStandard = async () => {
@@ -214,26 +220,47 @@ describe("CreatePage's From a standard (#3291)", () => {
     expect(screen.queryByRole("radio", { name: "From a template" })).toBeNull();
   });
 
-  it("creates a system from a standard with its pinned component at the carried location, and lands on it with a note", async () => {
-    const posts = api({ "/systems:createFromStandard": { system: "room-b", system_id: uuidFor("sys-b"), standard: "mr55", standards_created: [], components: [{ component: "display-1", component_id: uuidFor("c-d1"), slot: "main-display", product: "boreal-edge-55", attached: false }], to_attach: ["display-1"], empty_slots: ["video-bar"] } });
+  it("walks the standard's slots: a single pin comes chosen, a type-only slot offers its type's products, any slot may stay empty", async () => {
+    const posts = api({ "/systems:createFromStandard": { system: "room-b", system_id: uuidFor("sys-b"), standard: "mr55", standards_created: [], components: [{ component: "display-1", component_id: uuidFor("c-d1"), slot: "main-display", product: "boreal-edge-55", attached: true }, { component: "bar-1", component_id: uuidFor("c-b1"), slot: "video-bar", product: "kestrel-vroom-x", attached: false }], to_attach: ["bar-1"], empty_slots: [] } });
     mount(`/systems/create?under=${west.id}`, admin, [mr55]);
     fireEvent.change(await fromStandard(), { target: { value: "mr55" } });
-    const preview = await screen.findByTestId("standard-create-preview");
-    expect(preview).toHaveTextContent("Main Display");
-    expect(preview).toHaveTextContent("boreal-edge-55");
-    expect(screen.getByTestId("standard-create-empty")).toHaveTextContent("No component: Video Bar.");
+    const walk = await screen.findByTestId("standard-create-slots");
+    const display = within(walk).getByLabelText("Product for Main Display") as HTMLSelectElement;
+    const bar = within(walk).getByLabelText("Product for Video Bar") as HTMLSelectElement;
+    // The single pin is chosen and offered alone; the type-only slot offers every video bar and starts empty.
+    expect(display.value).toBe("boreal-edge-55");
+    expect(Array.from(display.options).map((o) => o.value)).toEqual(["", "boreal-edge-55"]);
+    expect(bar.value).toBe("");
+    expect(Array.from(bar.options).map((o) => o.value)).toEqual(["", "kestrel-vroom", "kestrel-vroom-x"]);
+    fireEvent.change(bar, { target: { value: "kestrel-vroom-x" } });
     const form = screen.getByTestId("create-from-standard");
     expect(treeValue(within(form).getByLabelText("Location"))).toBe("West");
     fireEvent.input(within(form).getByLabelText("Name"), { target: { value: "room-b" } });
     // An address with no outpost is refused before submit.
-    fireEvent.input(within(form).getByPlaceholderText("unattached"), { target: { value: "10.0.0.5" } });
+    fireEvent.input(within(form).getAllByPlaceholderText("unattached")[0], { target: { value: "10.0.0.5" } });
     expect(await within(form).findByText("An address needs an outpost to place its endpoint on.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create system" })).toBeDisabled();
     fireEvent.change(within(form).getByLabelText("Outpost"), { target: { value: "lab-outpost" } });
     fireEvent.click(screen.getByRole("button", { name: "Create system" }));
     await waitFor(() => expect(landed).toBe(`/systems/${uuidFor("sys-b")}`));
-    expect(posts.filter((p) => p.url.includes("FromStandard"))).toEqual([{ url: expect.stringMatching(/\/systems:createFromStandard$/), body: { standard: "mr55", location: "hq.west", name: "room-b", outpost: "lab-outpost", attach: { "main-display": [{ host: "10.0.0.5" }] } } }]);
-    expect(toasts().map((t) => t.title)).toEqual(["System created with 1 component. 1 slot has no component yet."]);
+    expect(posts.filter((p) => p.url.includes("FromStandard"))).toEqual([{
+      url: expect.stringMatching(/\/systems:createFromStandard$/),
+      body: { standard: "mr55", location: "hq.west", name: "room-b", outpost: "lab-outpost", slots: { "main-display": { product: "boreal-edge-55", attach: [{ host: "10.0.0.5" }] }, "video-bar": { product: "kestrel-vroom-x" } } },
+    }]);
+    expect(toasts().map((t) => t.title)).toEqual(["System created with 2 components."]);
+  });
+
+  it("posts no product for a slot the operator leaves empty, even a pinned one", async () => {
+    const posts = api({ "/systems:createFromStandard": { system: "room-c", system_id: uuidFor("sys-c"), standard: "mr55", standards_created: [], components: [], to_attach: [], empty_slots: ["main-display", "video-bar"] } });
+    mount("/systems/create", admin, [mr55]);
+    fireEvent.change(await fromStandard(), { target: { value: "mr55" } });
+    const walk = await screen.findByTestId("standard-create-slots");
+    fireEvent.change(within(walk).getByLabelText("Product for Main Display"), { target: { value: "" } });
+    fireEvent.input(within(screen.getByTestId("create-from-standard")).getByLabelText("Name"), { target: { value: "room-c" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create system" }));
+    await waitFor(() => expect(landed).toBe(`/systems/${uuidFor("sys-c")}`));
+    expect(posts.find((p) => p.url.includes("FromStandard"))?.body).toEqual({ standard: "mr55", name: "room-c" });
+    expect(toasts().map((t) => t.title)).toEqual(["System created. 2 slots have no component yet."]);
   });
 
   it("lets deploy create without attaching: no address fields, nothing missing", async () => {
@@ -241,7 +268,7 @@ describe("CreatePage's From a standard (#3291)", () => {
     mount("/systems/create", deploy, [mr55]);
     fireEvent.change(await fromStandard(), { target: { value: "mr55" } });
     const form = await screen.findByTestId("create-from-standard");
-    await screen.findByTestId("standard-create-preview");
+    await screen.findByTestId("standard-create-slots");
     expect(within(form).queryAllByPlaceholderText("unattached")).toHaveLength(0);
     expect(within(form).getByPlaceholderText(/attaching needs endpoint:create/)).toBeDisabled();
     expect(within(form).queryByTestId("start-missing")).toBeNull();

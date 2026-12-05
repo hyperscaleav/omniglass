@@ -1,11 +1,12 @@
 import { api } from "../api/client";
 import type { CreateSystemFromStandardInputBody, CreateSystemFromStandardOutputBody } from "../api/api.gen";
 
-// Creating a system from a standard (#3291, ADR-3287): the system, built to a
-// standard the fleet holds, and a component for every slot that pins exactly
-// one product, assigned, in one write (POST /systems:createFromStandard). A
-// slot with no pin, or several, lands empty. Everything below the fetch is
-// pure, so the form's rules are unit-tested without a server.
+// Creating a system from a standard (#3289, #3291, ADR-3287): the system,
+// built to a standard the fleet holds, and a component of the product the
+// operator chose for each slot, assigned, in one write (POST
+// /systems:createFromStandard). A slot left without a product lands empty.
+// Everything below the fetch is pure, so the form's rules are unit-tested
+// without a server.
 
 export type SystemFromStandardBody = CreateSystemFromStandardInputBody;
 export type SystemFromStandardResult = CreateSystemFromStandardOutputBody;
@@ -21,23 +22,38 @@ const ADDRESS_INPUT = "host";
 
 type SlotLike = { name: string; label?: string; quorum: number; capacity?: number; pinned_products?: string[] | null; alternate?: string };
 
-// A slot as the create staffs it: the product it pins alone and how many of
-// it, or a count of zero when it lands empty (no pin, or several). Of a
-// choice the route staffs one alternate; the slot names its alternate so the
-// preview can say so.
-export type PinnedFill = { slot: string; label: string; count: number; product?: string; alternate?: string };
+// What a slot offers the operator (ruled 2026-12-05): its pinned products when
+// it pins any, else every product of a type it accepts (or a subtype of one),
+// else every product. A slot pinning exactly one product comes pre-selected.
+type ProductLike = { name: string; label?: string; component_type: string };
+type TypeLike = { name: string; parent?: string };
 
-export function pinnedFills(slots: SlotLike[]): PinnedFill[] {
-  return slots.map((r) => {
-    const pins = r.pinned_products ?? [];
-    const product = pins.length === 1 ? pins[0] : undefined;
-    let count = 0;
-    if (product) {
-      count = Math.max(1, r.quorum);
-      if (r.capacity != null && r.capacity < count) count = r.capacity;
-    }
-    return { slot: r.name, label: r.label || r.name, count, product, alternate: r.alternate };
-  });
+function within(type: string, accepted: string, types: TypeLike[]): boolean {
+  const parent = new Map(types.map((t) => [t.name, t.parent]));
+  for (let cur: string | undefined = type, hops = 0; cur && hops < 64; cur = parent.get(cur), hops++) {
+    if (cur === accepted) return true;
+  }
+  return false;
+}
+
+export function slotProducts<P extends ProductLike>(slot: SlotLike & { accepted_types?: string[] | null }, products: P[], types: TypeLike[]): P[] {
+  const pins = slot.pinned_products ?? [];
+  if (pins.length) return pins.map((n) => products.find((p) => p.name === n)).filter((p): p is P => !!p);
+  const accepted = slot.accepted_types ?? [];
+  if (!accepted.length) return products;
+  return products.filter((p) => accepted.some((a) => within(p.component_type, a, types)));
+}
+
+export function preselected(slot: SlotLike): string {
+  const pins = slot.pinned_products ?? [];
+  return pins.length === 1 ? pins[0] : "";
+}
+
+// How many components a slot given a product gets: its quorum, at least one,
+// capped by its capacity.
+export function slotCount(slot: SlotLike): number {
+  const n = Math.max(1, slot.quorum);
+  return slot.capacity != null && slot.capacity < n ? slot.capacity : n;
 }
 
 export type StandardSystemDraft = {
@@ -47,6 +63,8 @@ export type StandardSystemDraft = {
   name: string;
   label: string;
   outpost: string;
+  // The product chosen per slot; an empty one leaves the slot empty.
+  products: Record<string, string>;
   // Per slot, one address per component in order; an empty one leaves that
   // component unattached.
   addresses: Record<string, string[]>;
@@ -55,14 +73,16 @@ export type StandardSystemDraft = {
 const opt = (s: string | undefined): string | undefined => (s && s.trim() ? s.trim() : undefined);
 
 export function systemFromStandardBody(d: StandardSystemDraft): SystemFromStandardBody {
-  const attach: Record<string, Record<string, string>[]> = {};
-  for (const [slot, list] of Object.entries(d.addresses)) {
+  const slots: NonNullable<SystemFromStandardBody["slots"]> = {};
+  for (const [slot, product] of Object.entries(d.products)) {
+    if (!opt(product)) continue;
     // Keep the slot's components in order up to the last address given, so
     // the second can attach while the first does not.
+    const list = d.addresses[slot] ?? [];
     let last = -1;
     list.forEach((a, i) => { if (opt(a)) last = i; });
-    if (last < 0) continue;
-    attach[slot] = list.slice(0, last + 1).map((a): Record<string, string> => (opt(a) ? { [ADDRESS_INPUT]: a.trim() } : {}));
+    const attach = list.slice(0, last + 1).map((a): Record<string, string> => (opt(a) ? { [ADDRESS_INPUT]: a.trim() } : {}));
+    slots[slot] = attach.length ? { product, attach } : { product };
   }
   return {
     standard: d.standard,
@@ -71,7 +91,7 @@ export function systemFromStandardBody(d: StandardSystemDraft): SystemFromStanda
     name: opt(d.name),
     label: opt(d.label),
     outpost: opt(d.outpost),
-    attach: Object.keys(attach).length ? attach : undefined,
+    slots: Object.keys(slots).length ? slots : undefined,
   };
 }
 

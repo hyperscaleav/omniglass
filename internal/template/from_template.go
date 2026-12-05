@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/systemplan"
@@ -132,8 +133,18 @@ type SystemPlan struct {
 	EmptySlots []string
 }
 
+// SlotChoice is the operator's choice for one slot of a system created from
+// a standard: the product that fills it (to its quorum, capped by its
+// capacity), and the inputs per component in order, a component with none
+// landing unattached. An empty product leaves the slot empty.
+type SlotChoice struct {
+	Product string
+	Attach  []Inputs
+}
+
 // SystemFromStandardRequest is POST /systems:createFromStandard's input:
-// the standard to build to, by name, and the system's own fields.
+// the standard to build to, by name, the system's own fields, and the
+// operator's product per slot.
 type SystemFromStandardRequest struct {
 	Standard   string
 	SystemType string
@@ -141,22 +152,38 @@ type SystemFromStandardRequest struct {
 	Label      string
 	Location   *string
 	Outpost    string
-	// Attach is the inputs per slot, one entry per component of the slot
-	// in order; a component with none lands unattached.
-	Attach map[string][]Inputs
+	// Slots are the operator's choices by slot name; a slot not named lands
+	// empty.
+	Slots map[string]SlotChoice
 }
 
-// PlanSystemFromStandard turns a standard and a request into a plan of one
-// system built to it and a component for every slot that pins exactly one
-// product of a type it accepts, filled to its quorum with that product
-// (#3289, ADR-3287). Of each choice it staffs one alternate, the first by
-// name whose slots all fill, else the one staffing the most. Every other slot
-// (no pin, several, or an alternate not taken) lands empty and understaffed,
-// listed in the plan's EmptySlots. The standard is the fleet's own of that
-// name, else created from the catalog's standard template of that name (with
-// any parent the fleet lacks) in the same write.
+// PlanSystemFromStandard turns a standard and the operator's choices into a
+// plan of one system built to it and, for each slot given a product, a
+// component of that product filled to the slot's quorum and assigned (#3289,
+// ADR-3287). The product must be one the slot takes: one of its pins when it
+// pins any, else of a type it accepts; anything else is refused naming the
+// slot. A slot with no choice lands empty and understaffed, listed in the
+// plan's EmptySlots, as does every slot of a choice's alternate not chosen.
+// The standard is the fleet's own of that name, else created from the
+// catalog's standard template of that name (with any parent the fleet lacks)
+// in the same write.
 func PlanSystemFromStandard(ctx context.Context, gw storage.Gateway, c *Catalog, req SystemFromStandardRequest) (SystemPlan, error) {
-	ps, out, err := plannedStandardSystem(ctx, gw, c, req.Standard, req.SystemType, req.Attach, req.Outpost)
+	ps, out, err := plannedStandardSystem(ctx, gw, c, req.Standard, req.SystemType, req.Slots, false, req.Outpost)
+	if err != nil {
+		return out, err
+	}
+	ps.System.Name, ps.System.Label, ps.System.LocationName = req.Name, req.Label, req.Location
+	out.Plan.Systems = []storage.PlannedSystem{ps}
+	return out, nil
+}
+
+// PlanSystemFromStandardPreselected is PlanSystemFromStandard with the
+// console's pre-selection made for the caller: a slot pinning exactly one
+// product, given no product, takes that product. It serves the creates that
+// have no operator to walk the slots (a location template's systems, and
+// the deprecated POST /systems:createFromTemplate).
+func PlanSystemFromStandardPreselected(ctx context.Context, gw storage.Gateway, c *Catalog, req SystemFromStandardRequest) (SystemPlan, error) {
+	ps, out, err := plannedStandardSystem(ctx, gw, c, req.Standard, req.SystemType, req.Slots, true, req.Outpost)
 	if err != nil {
 		return out, err
 	}
@@ -166,46 +193,136 @@ func PlanSystemFromStandard(ctx context.Context, gw storage.Gateway, c *Catalog,
 }
 
 // plannedStandardSystem plans one system built to a standard, staffing each
-// slot that pins exactly one product. It sets everything but the system's
-// own name, label and location.
-func plannedStandardSystem(ctx context.Context, gw storage.Gateway, c *Catalog, standard, systemType string, attach map[string][]Inputs, outpost string) (storage.PlannedSystem, SystemPlan, error) {
+// slot with the product chosen for it (with preselect, a slot pinning one
+// product and given none takes it). It sets everything but the system's own
+// name, label and location.
+func plannedStandardSystem(ctx context.Context, gw storage.Gateway, c *Catalog, standard, systemType string, choices map[string]SlotChoice, preselect bool, outpost string) (storage.PlannedSystem, SystemPlan, error) {
 	out := SystemPlan{Standard: standard}
 	slots, err := standardSlots(ctx, gw, c, &out)
 	if err != nil {
 		return storage.PlannedSystem{}, out, err
 	}
-	fills := map[string]string{}
+	byName := map[string]systemplan.Slot{}
 	for _, r := range slots {
-		if len(r.PinnedProducts) == 1 {
-			fills[r.Name] = r.PinnedProducts[0]
+		byName[r.Name] = r
+	}
+	fills := map[string]string{}
+	attach := map[string][]Inputs{}
+	for _, slot := range sortedKeys(choices) {
+		ch := choices[slot]
+		r, ok := byName[slot]
+		if !ok {
+			return storage.PlannedSystem{}, out, invalid("slot %s is not a slot of standard %s", slot, out.Standard)
 		}
+		if ch.Product == "" && preselect && len(r.PinnedProducts) == 1 {
+			ch.Product = r.PinnedProducts[0]
+		}
+		if ch.Product == "" {
+			if len(ch.Attach) > 0 {
+				return storage.PlannedSystem{}, out, invalid("the request attaches slot %s, which it leaves empty: choose a product for it", slot)
+			}
+			continue
+		}
+		if len(r.PinnedProducts) > 0 && !contains(r.PinnedProducts, ch.Product) {
+			return storage.PlannedSystem{}, out, invalid("slot %s pins %s, not %s", slot, strings.Join(r.PinnedProducts, ", "), ch.Product)
+		}
+		fills[slot] = ch.Product
+		attach[slot] = ch.Attach
+	}
+	if preselect {
+		preselectPins(slots, choices, fills)
+	}
+	// A choice is answered one way: products chosen in two of its
+	// alternates are refused, naming both.
+	answered := map[string]string{}
+	for _, slot := range sortedKeys(fills) {
+		alt := byName[slot].Alternate
+		if alt == "" {
+			continue
+		}
+		choice, name, _ := strings.Cut(alt, "/")
+		if prev, ok := answered[choice]; ok && prev != name {
+			return storage.PlannedSystem{}, out, invalid("the request answers choice %s with both %s and %s: fill one alternate's slots", choice, prev, name)
+		}
+		answered[choice] = name
 	}
 	plan, err := planFills(ctx, gw, slots, fills)
 	if err != nil {
 		return storage.PlannedSystem{}, out, err
 	}
-	// Every slot the plan does not staff lands empty: one with no single pin
-	// of a type it accepts, and every slot of a choice's alternate the
-	// planner did not take (it takes one per choice, the first by name whose
-	// slots all fill, else the one staffing the most).
 	staffed := map[string]bool{}
 	for _, f := range plan.Slots {
 		if f.Count > 0 {
 			staffed[f.Slot] = true
 		}
 	}
+	for _, slot := range sortedKeys(fills) {
+		if !staffed[slot] {
+			r := byName[slot]
+			return storage.PlannedSystem{}, out, invalid("slot %s accepts %s, and %s is not one of those", slot, strings.Join(r.AcceptedTypes, " or "), fills[slot])
+		}
+	}
+	// Every slot the plan does not staff lands empty: one given no product,
+	// and every slot of a choice's alternate not chosen.
 	for _, r := range slots {
 		if !staffed[r.Name] {
 			out.EmptySlots = append(out.EmptySlots, r.Name)
 		}
 	}
-	for _, slot := range sortedKeys(attach) {
-		if !staffed[slot] && len(attach[slot]) > 0 {
-			return storage.PlannedSystem{}, out, invalid("the request attaches slot %s, which this create leaves empty: standard %s gives it no single pinned product, or it belongs to an alternate not taken", slot, out.Standard)
-		}
-	}
 	ps, err := staffedSystem(ctx, gw, plan, systemType, attach, outpost, &out)
 	return ps, out, err
+}
+
+// preselectPins fills each slot pinning exactly one product, and given no
+// choice, with that product: every unconditional slot, and of each choice
+// the slots of one alternate only, the one the explicit choices answered,
+// else the one with the most single pins (the first by name on a tie), so
+// the pre-selection never answers a choice two ways.
+func preselectPins(slots []systemplan.Slot, choices map[string]SlotChoice, fills map[string]string) {
+	answered := map[string]string{}
+	for slot := range fills {
+		for _, r := range slots {
+			if r.Name == slot && r.Alternate != "" {
+				choice, name, _ := strings.Cut(r.Alternate, "/")
+				answered[choice] = name
+			}
+		}
+	}
+	pins := map[string]map[string]int{}
+	for _, r := range slots {
+		if _, chosen := choices[r.Name]; chosen || len(r.PinnedProducts) != 1 || r.Alternate == "" {
+			continue
+		}
+		choice, name, _ := strings.Cut(r.Alternate, "/")
+		if pins[choice] == nil {
+			pins[choice] = map[string]int{}
+		}
+		pins[choice][name]++
+	}
+	for choice, alts := range pins {
+		if _, ok := answered[choice]; ok {
+			continue
+		}
+		best, most := "", 0
+		for _, name := range sortedKeys(alts) {
+			if alts[name] > most {
+				best, most = name, alts[name]
+			}
+		}
+		answered[choice] = best
+	}
+	for _, r := range slots {
+		if _, chosen := choices[r.Name]; chosen || len(r.PinnedProducts) != 1 {
+			continue
+		}
+		if r.Alternate != "" {
+			choice, name, _ := strings.Cut(r.Alternate, "/")
+			if answered[choice] != name {
+				continue
+			}
+		}
+		fills[r.Name] = r.PinnedProducts[0]
+	}
 }
 
 // standardSlots resolves the standard a system builds to, out.Standard by
@@ -398,7 +515,7 @@ func PlanLocations(ctx context.Context, gw storage.Gateway, c *Catalog, req Loca
 		}
 		out.Plan.Locations = append(out.Plan.Locations, storage.PlannedLocation{Key: key, ParentKey: parentKey, Location: spec})
 		for _, s := range p.Systems {
-			ps, sp, err := plannedStandardSystem(ctx, gw, c, s.Standard, s.SystemType, nil, "")
+			ps, sp, err := plannedStandardSystem(ctx, gw, c, s.Standard, s.SystemType, nil, true, "")
 			if err != nil {
 				return err
 			}

@@ -1,27 +1,27 @@
-# A system is created from a standard, with its pinned components
+# A system is created from a standard, a product chosen per slot
 #
-# A standard already says what each slot accepts and can pin the products
-# that fill it, so creating a system from one creates a component for every
-# slot pinning exactly one product, assigned, in one transaction; the rest
-# land empty and understaffed (#3289, ADR-3287).
+# Creating a system from a standard walks its slots: each slot given a
+# product gets a component of it, assigned, in one transaction; a slot left
+# out lands empty and the system reads short on it until it is filled
+# (#3289, ADR-3287).
 
-Type "# A Meeting Room 55 on the headquarters tower's second floor"
+Type "# A Meeting Room 55 on the tower's second floor: its pinned display and a video bar"
 Enter
 Wait
-Type `omniglass system createFromStandard --standard mr55 --system-type meeting --location hq.hq-tower.hq-tower-2 --name mr-55b --label 'Meeting room 55B' | jq -c '{system, standard, components: [.components[] | "\(.slot): \(.product)"], empty_slots}'`
+Type `omniglass system createFromStandard --standard mr55 --system-type meeting --location hq.hq-tower.hq-tower-2 --name mr-55b --slots '{"main-display":{"product":"boreal-edge-55"},"video-bar":{"product":"kestrel-vroom"}}' | jq -c '{system, standard, components: [.components[] | "\(.slot): \(.product)"], empty_slots}'`
 Enter
 Wait
 
-Type "# The pinned main display is staffed; the unpinned slots wait for a component"
+Type "# The two chosen slots are staffed; the two left out wait for a component"
 Enter
 Wait
 Type `omniglass system slot list mr-55b | jq -r '.slots[] | "\(.name): quorum \(.quorum), understaffed \(.understaffed)"'`
 Enter
 Wait
 
-Type "# An address on a slot the standard leaves empty is refused, naming it"
+Type "# A product the slot does not pin is refused, naming the slot"
 Enter
 Wait
-Type `omniglass system createFromStandard --standard mr55 --system-type meeting --location hq.hq-tower.hq-tower-2 --outpost edge-hq --attach '{"video-bar":[{"host":"127.0.0.9"}]}' 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail || true`
+Type `omniglass system createFromStandard --standard mr55 --system-type meeting --location hq.hq-tower.hq-tower-2 --slots '{"main-display":{"product":"boreal-edge-65"}}' 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail || true`
 Enter
 Wait
