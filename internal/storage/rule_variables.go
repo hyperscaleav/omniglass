@@ -159,24 +159,40 @@ func requireVariableRead(ctx context.Context, q querier, reads bool, varRead sco
 	return nil
 }
 
-// variableReadTables are the read index tables, by tier.
+// variableReadTables are the read index tables, by tier, each with its
+// statements written out whole (no table spliced into SQL).
 const (
 	componentVariableReads = "component_event_rule_variable_read"
 	systemVariableReads    = "system_event_rule_variable_read"
 )
 
+var variableReadSQL = map[string][2]string{
+	componentVariableReads: {
+		`delete from component_event_rule_variable_read where rule_id = $1::uuid and binding_id is not distinct from nullif($2, '')::uuid`,
+		`insert into component_event_rule_variable_read (rule_id, binding_id, variable_name)
+			select $1::uuid, nullif($2, '')::uuid, n from unnest($3::text[]) n on conflict do nothing`,
+	},
+	systemVariableReads: {
+		`delete from system_event_rule_variable_read where rule_id = $1::uuid and binding_id is not distinct from nullif($2, '')::uuid`,
+		`insert into system_event_rule_variable_read (rule_id, binding_id, variable_name)
+			select $1::uuid, nullif($2, '')::uuid, n from unnest($3::text[]) n on conflict do nothing`,
+	},
+}
+
 // writeVariableReads replaces the variables a rule's own criteria (bindingID
 // "") or one binding's overriding criteria read, in table.
 func writeVariableReads(ctx context.Context, tx pgx.Tx, table, ruleID, bindingID string, names []string) error {
-	if _, err := tx.Exec(ctx, `delete from `+table+` where rule_id = $1::uuid and binding_id is not distinct from nullif($2, '')::uuid`,
-		ruleID, bindingID); err != nil {
+	q, ok := variableReadSQL[table]
+	if !ok {
+		return fmt.Errorf("storage: %s is no variable read index", table)
+	}
+	if _, err := tx.Exec(ctx, q[0], ruleID, bindingID); err != nil {
 		return fmt.Errorf("storage: clear %s: %w", table, err)
 	}
 	if len(names) == 0 {
 		return nil
 	}
-	if _, err := tx.Exec(ctx, `insert into `+table+` (rule_id, binding_id, variable_name)
-		select $1::uuid, nullif($2, '')::uuid, n from unnest($3::text[]) n on conflict do nothing`, ruleID, bindingID, names); err != nil {
+	if _, err := tx.Exec(ctx, q[1], ruleID, bindingID, names); err != nil {
 		return fmt.Errorf("storage: write %s: %w", table, err)
 	}
 	return nil
