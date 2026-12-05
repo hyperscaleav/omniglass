@@ -117,6 +117,15 @@ row, in **one transaction**. A refused piece is answered as its own route answer
   `allowed_parent_types`, a fork of a shipped type included. A missing type or a refused pairing is a 422
   naming it.
 
+**A system is created from a standard, with its pinned components.** `POST
+/systems:createFromStandard` (`system:create`, plus the component permissions it uses) creates a system
+built to a standard at a location and, for every slot that pins exactly one product, a component of that
+product filled to the slot's quorum and assigned. A slot with no pinned product, or several, lands empty
+and understaffed, listed in `empty_slots`. The standard is the caller's own of that name, else created
+from the standard template of that name in the same write, ancestors first. It is the same plan and the
+same planned create a system template uses, its candidates the standard's single pins
+([ADR-3287](/developer/architecture/decisions/adr-3287/)).
+
 A location outside the caller's read scope is a non-disclosing 404, as is an unknown template. The CLI is
 `omniglass standard createFromTemplate`, `omniglass component createFromTemplate`,
 `omniglass system createFromTemplate` and `omniglass location createFromTemplate`.

@@ -144,6 +144,9 @@ type SystemPlan struct {
 	Standard         string
 	CreatesStandards bool
 	Pieces           []PlannedPiece
+	// EmptySlots are the slots the plan leaves empty, by name: a standard's
+	// slot with no single pinned product.
+	EmptySlots []string
 }
 
 // PlanSystem turns a system template and a request into a plan of one
@@ -175,68 +178,25 @@ func PlanSystem(ctx context.Context, gw storage.Gateway, c *Catalog, req SystemR
 // location.
 func plannedSystem(ctx context.Context, gw storage.Gateway, c *Catalog, t *Template, standard string, attach map[string][]Inputs, outpost string) (storage.PlannedSystem, SystemPlan, error) {
 	out := SystemPlan{Standard: standard}
-	var slots []systemplan.Slot
 	if out.Standard == "" {
 		out.Standard = t.System.Standard
 	}
-	held, err := gw.GetStandard(ctx, out.Standard)
-	switch {
-	case err == nil:
-		out.Standard = held.Name
-		rs, err := gw.ListSystemSlots(ctx, "standard", held.Name)
-		if err != nil {
-			return storage.PlannedSystem{}, out, fmt.Errorf("template: read %s's slots: %w", held.Name, err)
-		}
-		for _, r := range rs {
-			slots = append(slots, systemplan.Slot{Name: r.Name, Quorum: r.Quorum, Capacity: r.Capacity,
-				AcceptedTypes: r.AcceptedTypes, PinnedProducts: r.PinnedProducts, Alternate: r.Alternate})
-		}
-	case errors.Is(err, storage.ErrTypeNotFound) && standard == "":
-		st, err := c.GetKind(t.System.Standard, KindStandard)
-		if err != nil {
-			return storage.PlannedSystem{}, out, err
-		}
-		chain, err := standardChain(ctx, gw, c, st)
-		if err != nil {
-			return storage.PlannedSystem{}, out, err
-		}
-		out.Plan.Standards = chain
-		out.CreatesStandards = true
-		for _, r := range st.Standard.Slots {
-			alt := ""
-			if r.Choice != "" {
-				alt = r.Choice + "/" + r.Alternate
-			}
-			slots = append(slots, systemplan.Slot{Name: r.Name, Quorum: r.Quorate(), Capacity: r.Capacity,
-				AcceptedTypes: r.AcceptedTypes, PinnedProducts: r.PinnedProducts, Alternate: alt})
-		}
-	case errors.Is(err, storage.ErrTypeNotFound):
-		return storage.PlannedSystem{}, out, fmt.Errorf("%w: standard %q", ErrNotFound, standard)
-	default:
-		return storage.PlannedSystem{}, out, fmt.Errorf("template: read standard %s: %w", out.Standard, err)
+	slots, err := standardSlots(ctx, gw, c, &out, standard == "")
+	if err != nil {
+		return storage.PlannedSystem{}, out, err
 	}
-
 	declared := map[string]bool{}
 	for _, r := range slots {
 		declared[r.Name] = true
 	}
-	fills := map[string]string{}
+	fills := map[string]SlotFill{}
 	for _, slot := range sortedKeys(t.System.Slots) {
 		if !declared[slot] {
 			return storage.PlannedSystem{}, out, invalid("%s fills slot %s, which standard %s does not declare", t.Name, slot, out.Standard)
 		}
-		f := t.System.Slots[slot]
-		if f.Component != "" {
-			ct, err := c.GetKind(f.Component, KindComponent)
-			if err != nil {
-				return storage.PlannedSystem{}, out, err
-			}
-			fills[slot] = ct.Component.Product
-		} else {
-			fills[slot] = f.Product
-		}
+		fills[slot] = t.System.Slots[slot]
 	}
-	plan, err := planFills(ctx, gw, slots, fills)
+	plan, err := planFills(ctx, gw, c, slots, fills)
 	if err != nil {
 		return storage.PlannedSystem{}, out, err
 	}
@@ -249,21 +209,150 @@ func plannedSystem(ctx context.Context, gw storage.Gateway, c *Catalog, t *Templ
 	if len(short) > 0 {
 		return storage.PlannedSystem{}, out, invalid("%s cannot staff standard %s: %s", t.Name, out.Standard, strings.Join(short, "; "))
 	}
-
-	sysType := t.System.SystemType
-	std := out.Standard
-	ps := storage.PlannedSystem{System: storage.SystemSpec{StandardID: &std}}
-	if sysType != "" {
-		ps.System.SystemTypeID = &sysType
+	ps, err := staffedSystem(ctx, gw, c, plan, fills, t.System.SystemType, attach, outpost, &out)
+	if err != nil {
+		return storage.PlannedSystem{}, out, err
 	}
 	for _, name := range t.System.Properties.Names() {
 		ps.Properties = append(ps.Properties, storage.PlannedValue{Name: name, Value: t.System.Properties[name]})
 	}
-	for _, f := range plan.Slots {
-		if n := len(attach[f.Slot]); n > f.Count {
-			return storage.PlannedSystem{}, out, invalid("the request attaches %d components to slot %s, which takes %d", n, f.Slot, f.Count)
+	return ps, out, nil
+}
+
+// SystemFromStandardRequest is POST /systems:createFromStandard's input:
+// the standard to build to, by name, and the system's own fields.
+type SystemFromStandardRequest struct {
+	Standard   string
+	SystemType string
+	Name       string
+	Label      string
+	Location   *string
+	Outpost    string
+	// Attach is the inputs per slot, one entry per component of the slot
+	// in order; a component with none lands unattached.
+	Attach map[string][]Inputs
+}
+
+// PlanSystemFromStandard turns a standard and a request into a plan of one
+// system built to it and a component for every slot that pins exactly one
+// product, filled to its quorum with that product (#3289, ADR-3287). A slot
+// with no pin, or several, lands empty and understaffed, listed in the
+// plan's EmptySlots. The standard is the fleet's own of that name, else
+// created from the catalog's standard template of that name (with any
+// parent the fleet lacks) in the same write.
+func PlanSystemFromStandard(ctx context.Context, gw storage.Gateway, c *Catalog, req SystemFromStandardRequest) (SystemPlan, error) {
+	ps, out, err := plannedStandardSystem(ctx, gw, c, req.Standard, req.SystemType, req.Attach, req.Outpost)
+	if err != nil {
+		return out, err
+	}
+	ps.System.Name, ps.System.Label, ps.System.LocationName = req.Name, req.Label, req.Location
+	out.Plan.Systems = []storage.PlannedSystem{ps}
+	return out, nil
+}
+
+// plannedStandardSystem plans one system built to a standard, staffing each
+// slot that pins exactly one product. It sets everything but the system's
+// own name, label and location.
+func plannedStandardSystem(ctx context.Context, gw storage.Gateway, c *Catalog, standard, systemType string, attach map[string][]Inputs, outpost string) (storage.PlannedSystem, SystemPlan, error) {
+	out := SystemPlan{Standard: standard}
+	slots, err := standardSlots(ctx, gw, c, &out, true)
+	if err != nil {
+		return storage.PlannedSystem{}, out, err
+	}
+	fills := map[string]SlotFill{}
+	for _, r := range slots {
+		if len(r.PinnedProducts) == 1 {
+			fills[r.Name] = SlotFill{Product: r.PinnedProducts[0]}
 		}
-		fill := t.System.Slots[f.Slot]
+	}
+	plan, err := planFills(ctx, gw, c, slots, fills)
+	if err != nil {
+		return storage.PlannedSystem{}, out, err
+	}
+	staffed := map[string]bool{}
+	for _, f := range plan.Slots {
+		if f.Count == 0 {
+			out.EmptySlots = append(out.EmptySlots, f.Slot)
+			continue
+		}
+		staffed[f.Slot] = true
+	}
+	for _, slot := range sortedKeys(attach) {
+		if !staffed[slot] && len(attach[slot]) > 0 {
+			return storage.PlannedSystem{}, out, invalid("the request attaches slot %s, which standard %s leaves empty: only a slot pinning exactly one product gets a component", slot, out.Standard)
+		}
+	}
+	ps, err := staffedSystem(ctx, gw, c, plan, fills, systemType, attach, outpost, &out)
+	return ps, out, err
+}
+
+// standardSlots resolves the standard a system builds to, out.Standard by
+// name: the fleet's own when it holds one, else, when fromTemplate allows,
+// the catalog's standard template of that name, whose chain the plan
+// creates in the same write. It returns the standard's slots as the planner
+// reads them.
+func standardSlots(ctx context.Context, gw storage.Gateway, c *Catalog, out *SystemPlan, fromTemplate bool) ([]systemplan.Slot, error) {
+	var slots []systemplan.Slot
+	held, err := gw.GetStandard(ctx, out.Standard)
+	switch {
+	case err == nil:
+		out.Standard = held.Name
+		rs, err := gw.ListSystemSlots(ctx, "standard", held.Name)
+		if err != nil {
+			return nil, fmt.Errorf("template: read %s's slots: %w", held.Name, err)
+		}
+		for _, r := range rs {
+			slots = append(slots, systemplan.Slot{Name: r.Name, Quorum: r.Quorum, Capacity: r.Capacity,
+				AcceptedTypes: r.AcceptedTypes, PinnedProducts: r.PinnedProducts, Alternate: r.Alternate})
+		}
+	case errors.Is(err, storage.ErrTypeNotFound) && fromTemplate:
+		st, err := c.GetKind(out.Standard, KindStandard)
+		if err != nil {
+			if errors.Is(err, ErrNotFound) {
+				return nil, fmt.Errorf("%w: standard %q", ErrNotFound, out.Standard)
+			}
+			return nil, err
+		}
+		chain, err := standardChain(ctx, gw, c, st)
+		if err != nil {
+			return nil, err
+		}
+		out.Plan.Standards = chain
+		out.CreatesStandards = true
+		for _, r := range st.Standard.Slots {
+			alt := ""
+			if r.Choice != "" {
+				alt = r.Choice + "/" + r.Alternate
+			}
+			slots = append(slots, systemplan.Slot{Name: r.Name, Quorum: r.Quorate(), Capacity: r.Capacity,
+				AcceptedTypes: r.AcceptedTypes, PinnedProducts: r.PinnedProducts, Alternate: alt})
+		}
+	case errors.Is(err, storage.ErrTypeNotFound):
+		return nil, fmt.Errorf("%w: standard %q", ErrNotFound, out.Standard)
+	default:
+		return nil, fmt.Errorf("template: read standard %s: %w", out.Standard, err)
+	}
+	return slots, nil
+}
+
+// staffedSystem builds the planned system from the planner's fills: the
+// standard and type, and a component for each slot the plan staffs, as many
+// as it takes, the first of them attached per the request's inputs.
+func staffedSystem(ctx context.Context, gw storage.Gateway, c *Catalog, plan systemplan.SystemPlan, fills map[string]SlotFill, systemType string, attach map[string][]Inputs, outpost string, out *SystemPlan) (storage.PlannedSystem, error) {
+	std := out.Standard
+	ps := storage.PlannedSystem{System: storage.SystemSpec{StandardID: &std}}
+	if systemType != "" {
+		st := systemType
+		ps.System.SystemTypeID = &st
+	}
+	for _, f := range plan.Slots {
+		if f.Count == 0 {
+			continue
+		}
+		if n := len(attach[f.Slot]); n > f.Count {
+			return storage.PlannedSystem{}, invalid("the request attaches %d components to slot %s, which takes %d", n, f.Slot, f.Count)
+		}
+		fill := fills[f.Slot]
 		for i := 0; i < f.Count; i++ {
 			var in Inputs
 			if i < len(attach[f.Slot]) {
@@ -271,19 +360,33 @@ func plannedSystem(ctx context.Context, gw storage.Gateway, c *Catalog, t *Templ
 			}
 			pc, piece, err := componentPiece(ctx, gw, c, fill.Component, fill.Product, in, outpost)
 			if err != nil {
-				return storage.PlannedSystem{}, out, err
+				return storage.PlannedSystem{}, err
 			}
 			pc.Slot, piece.Slot = f.Slot, f.Slot
 			ps.Components = append(ps.Components, pc)
 			out.Pieces = append(out.Pieces, piece)
 		}
 	}
-	return ps, out, nil
+	return ps, nil
 }
 
 // planFills runs the shared planner with each slot's one candidate, the
-// product the template names for it.
-func planFills(ctx context.Context, gw storage.Gateway, slots []systemplan.Slot, fills map[string]string) (systemplan.SystemPlan, error) {
+// product its fill names (a component template's own product); a slot with
+// no fill has no candidate and is left unstaffed.
+func planFills(ctx context.Context, gw storage.Gateway, c *Catalog, slots []systemplan.Slot, slotFills map[string]SlotFill) (systemplan.SystemPlan, error) {
+	fills := map[string]string{}
+	for _, slot := range sortedKeys(slotFills) {
+		f := slotFills[slot]
+		if f.Component == "" {
+			fills[slot] = f.Product
+			continue
+		}
+		ct, err := c.GetKind(f.Component, KindComponent)
+		if err != nil {
+			return systemplan.SystemPlan{}, err
+		}
+		fills[slot] = ct.Component.Product
+	}
 	products, err := gw.ListProducts(ctx)
 	if err != nil {
 		return systemplan.SystemPlan{}, fmt.Errorf("template: list products: %w", err)
@@ -309,7 +412,7 @@ func planFills(ctx context.Context, gw storage.Gateway, slots []systemplan.Slot,
 		}
 	}
 	return systemplan.PlanSystem(slots, ps, systemplan.Catalog{
-		Candidate: func(slot, product string) bool { return fills[slot] == product },
+		Candidate: func(slot, product string) bool { f, ok := fills[slot]; return ok && f == product },
 		Within: func(have, accepted string) bool {
 			a, ok1 := byName[have]
 			b, ok2 := byName[accepted]

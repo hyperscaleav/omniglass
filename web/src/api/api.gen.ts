@@ -3981,6 +3981,79 @@ export type CreateStandardRuleInputBody = {
   severity?: string;
 };
 
+export type CreateSystemFromStandardInputBodyAttachItem = {[key: string]: string};
+
+/**
+ * Driver inputs per slot, one object per component of the slot in order; an object with an address (host) attaches that component, the rest land unattached. Only a slot pinning exactly one product gets components
+ */
+export type CreateSystemFromStandardInputBodyAttach = {[key: string]: CreateSystemFromStandardInputBodyAttachItem[] | null};
+
+export type CreateSystemFromStandardInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** Driver inputs per slot, one object per component of the slot in order; an object with an address (host) attaches that component, the rest land unattached. Only a slot pinning exactly one product gets components */
+  attach?: CreateSystemFromStandardInputBodyAttach;
+  /** The system's label */
+  label?: string;
+  /** The location the system and its components sit in, by name or dotted path */
+  location?: string;
+  /** The system's name; minted from its system_type when empty */
+  name?: string;
+  /** The outpost the endpoints are placed on; needed when any component attaches */
+  outpost?: string;
+  /**
+     * The standard to build to, by name: yours when you hold one, else created from the standard template of that name (with any parent it hangs off) in the same write
+     * @minLength 1
+     */
+  standard: string;
+  /** The system_type it is classified as (what it is for), by name; needed when the name is minted */
+  system_type?: string;
+};
+
+export type CreatedComponentBody = {
+  /** Whether its endpoint attached from the inputs given; false lists it as still to attach */
+  attached: boolean;
+  /** The component's name */
+  component: string;
+  /** The component's id, the stable address a link to it uses */
+  component_id: string;
+  /** Its product */
+  product: string;
+  /** The slot it fills in its system */
+  slot?: string;
+};
+
+export type CreateSystemFromStandardOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * A component for each slot pinning exactly one product, filled to its quorum and assigned
+     * @nullable
+     */
+  components: CreatedComponentBody[] | null;
+  /**
+     * The slots left empty and understaffed: no pinned product, or several to choose among
+     * @nullable
+     */
+  empty_slots: string[] | null;
+  /** The standard it is built to */
+  standard: string;
+  /**
+     * The standards this write created from their templates (parents first); empty when you held them
+     * @nullable
+     */
+  standards_created: string[] | null;
+  /** The system's name */
+  system: string;
+  /** The system's id, the stable address a link to it uses */
+  system_id: string;
+  /**
+     * The components that landed with no endpoint, still to attach
+     * @nullable
+     */
+  to_attach: string[] | null;
+};
+
 export type CreateSystemFromTemplateInputBodyAttachItem = {[key: string]: string};
 
 /**
@@ -4008,19 +4081,6 @@ export type CreateSystemFromTemplateInputBody = {
      * @minLength 1
      */
   template: string;
-};
-
-export type CreatedComponentBody = {
-  /** Whether its endpoint attached from the inputs given; false lists it as still to attach */
-  attached: boolean;
-  /** The component's name */
-  component: string;
-  /** The component's id, the stable address a link to it uses */
-  component_id: string;
-  /** Its product */
-  product: string;
-  /** The slot it fills in its system */
-  slot?: string;
 };
 
 export type CreateSystemFromTemplateOutputBody = {
@@ -27443,6 +27503,50 @@ export const checkSystemName = async (checkNameInputBody: NonReadonly<CheckNameI
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(checkNameInputBody)
+  }
+);}
+
+
+
+export type createSystemFromStandardResponse201 = {
+  data: CreateSystemFromStandardOutputBody
+  status: 201
+}
+
+export type createSystemFromStandardResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type createSystemFromStandardResponseSuccess = (createSystemFromStandardResponse201) & {
+  headers: Headers;
+};
+export type createSystemFromStandardResponseError = (createSystemFromStandardResponseDefault) & {
+  headers: Headers;
+};
+
+export type createSystemFromStandardResponse = (createSystemFromStandardResponseSuccess | createSystemFromStandardResponseError)
+
+export const getCreateSystemFromStandardUrl = () => {
+
+
+
+
+  return `/systems:createFromStandard`
+}
+
+/**
+ * Creates a system built to a standard at a location, with a component for every slot that pins exactly one product, filled to the slot's quorum with that product and assigned. A slot with no pinned product, or several, lands empty and understaffed, listed in empty_slots. The standard is yours of that name, else created from the standard template of that name, with any parent it hangs off, in the same write. A component whose slot you give an address in attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row. Gated by system:create, and also needs system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template. A location outside your location scope is a 404, an unknown standard a 404, an attach on a slot left empty a 422 naming it.
+ * @summary Create a system from a standard, with its pinned components
+ */
+export const createSystemFromStandard = async (createSystemFromStandardInputBody: NonReadonly<CreateSystemFromStandardInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createSystemFromStandardResponse> => {
+
+  return ogFetch<createSystemFromStandardResponse>(getCreateSystemFromStandardUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createSystemFromStandardInputBody)
   }
 );}
 

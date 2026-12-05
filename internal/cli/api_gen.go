@@ -9518,6 +9518,60 @@ func generatedCommands() []*cobra.Command {
 				var fName string
 				var fOutpost string
 				var fStandard string
+				var fSystemType string
+				cmd := &cobra.Command{
+					Use:     "createFromStandard",
+					Short:   "Create a system from a standard, with its pinned components",
+					Long:    "Creates a system built to a standard at a location, with a component for every slot that pins exactly one product, filled to the slot's quorum with that product and assigned. A slot with no pinned product, or several, lands empty and understaffed, listed in empty_slots. The standard is yours of that name, else created from the standard template of that name, with any parent it hangs off, in the same write. A component whose slot you give an address in attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row. Gated by system:create, and also needs system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template. A location outside your location scope is a 404, an unknown standard a 404, an attach on a slot left empty a 422 naming it.",
+					Example: "  omniglass system createFromStandard --standard standard",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/systems:createFromStandard")
+						body := map[string]any{}
+						if cmd.Flags().Changed("attach") {
+							body["attach"] = jsonOrString(fAttach)
+						}
+						if cmd.Flags().Changed("label") {
+							body["label"] = fLabel
+						}
+						if cmd.Flags().Changed("location") {
+							body["location"] = fLocation
+						}
+						if cmd.Flags().Changed("name") {
+							body["name"] = fName
+						}
+						if cmd.Flags().Changed("outpost") {
+							body["outpost"] = fOutpost
+						}
+						if cmd.Flags().Changed("standard") {
+							body["standard"] = fStandard
+						}
+						if cmd.Flags().Changed("system-type") {
+							body["system_type"] = fSystemType
+						}
+						return runAPICommand(cmd, "POST", path, body)
+					},
+				}
+				cmd.Flags().StringVar(&fAttach, "attach", "", "Driver inputs per slot, one object per component of the slot in order; an object with an address (host) attaches that component, the rest land unattached. Only a slot pinning exactly one product gets components")
+				cmd.Flags().StringVar(&fLabel, "label", "", "The system's label")
+				cmd.Flags().StringVar(&fLocation, "location", "", "The location the system and its components sit in, by name or dotted path")
+				cmd.Flags().StringVar(&fName, "name", "", "The system's name; minted from its system_type when empty")
+				cmd.Flags().StringVar(&fOutpost, "outpost", "", "The outpost the endpoints are placed on; needed when any component attaches")
+				cmd.Flags().StringVar(&fStandard, "standard", "", "The standard to build to, by name: yours when you hold one, else created from the standard template of that name (with any parent it hangs off) in the same write")
+				_ = cmd.MarkFlagRequired("standard")
+				cmd.Flags().StringVar(&fSystemType, "system-type", "", "The system_type it is classified as (what it is for), by name; needed when the name is minted")
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
+				var fAttach string
+				var fLabel string
+				var fLocation string
+				var fName string
+				var fOutpost string
+				var fStandard string
 				var fTemplate string
 				cmd := &cobra.Command{
 					Use:     "createFromTemplate",

@@ -4270,6 +4270,105 @@ components:
       required:
         - name
       type: object
+    CreateSystemFromStandardInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/CreateSystemFromStandardInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        attach:
+          additionalProperties:
+            items:
+              additionalProperties:
+                type: string
+              type: object
+            type:
+              - array
+              - "null"
+          description: Driver inputs per slot, one object per component of the slot in order; an object with an address (host) attaches that component, the rest land unattached. Only a slot pinning exactly one product gets components
+          type: object
+        label:
+          description: The system's label
+          type: string
+        location:
+          description: The location the system and its components sit in, by name or dotted path
+          type: string
+        name:
+          description: The system's name; minted from its system_type when empty
+          type: string
+        outpost:
+          description: The outpost the endpoints are placed on; needed when any component attaches
+          type: string
+        standard:
+          description: "The standard to build to, by name: yours when you hold one, else created from the standard template of that name (with any parent it hangs off) in the same write"
+          minLength: 1
+          type: string
+        system_type:
+          description: The system_type it is classified as (what it is for), by name; needed when the name is minted
+          type: string
+      required:
+        - standard
+      type: object
+    CreateSystemFromStandardOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/CreateSystemFromStandardOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        components:
+          description: A component for each slot pinning exactly one product, filled to its quorum and assigned
+          items:
+            $ref: "#/components/schemas/CreatedComponentBody"
+          type:
+            - array
+            - "null"
+        empty_slots:
+          description: "The slots left empty and understaffed: no pinned product, or several to choose among"
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        standard:
+          description: The standard it is built to
+          type: string
+        standards_created:
+          description: The standards this write created from their templates (parents first); empty when you held them
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        system:
+          description: The system's name
+          type: string
+        system_id:
+          description: The system's id, the stable address a link to it uses
+          type: string
+        to_attach:
+          description: The components that landed with no endpoint, still to attach
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+      required:
+        - system
+        - system_id
+        - standard
+        - standards_created
+        - components
+        - to_attach
+        - empty_slots
+      type: object
     CreateSystemFromTemplateInputBody:
       additionalProperties: false
       properties:
@@ -29258,6 +29357,33 @@ paths:
           description: Error
       summary: Check a system name
       x-omniglass-permission: system:update
+  /systems:createFromStandard:
+    post:
+      description: "Creates a system built to a standard at a location, with a component for every slot that pins exactly one product, filled to the slot's quorum with that product and assigned. A slot with no pinned product, or several, lands empty and understaffed, listed in empty_slots. The standard is yours of that name, else created from the standard template of that name, with any parent it hangs off, in the same write. A component whose slot you give an address in attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row. Gated by system:create, and also needs system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template. A location outside your location scope is a 404, an unknown standard a 404, an attach on a slot left empty a 422 naming it."
+      operationId: create-system-from-standard
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSystemFromStandardInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateSystemFromStandardOutputBody"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Create a system from a standard, with its pinned components
+      x-omniglass-conditional-permission: secret:bind
+      x-omniglass-mcp: {}
+      x-omniglass-permission: system:create
   /systems:createFromTemplate:
     post:
       description: "Creates a system from a system template at a location, built to the standard you name or the template's own (yours of that name when you hold one, else created from its standard template, with any parent it hangs off, in the same write), with a component for each slot filled to its quorum and assigned, and the declared values. A component whose slot you give an address in attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row carrying from_template. Gated by system:create, and also needs system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template. A location outside your location scope is a 404, an unknown template or standard a 404, a standard the template cannot staff a 422 naming the slots."

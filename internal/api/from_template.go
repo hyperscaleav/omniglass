@@ -161,6 +161,30 @@ type createSystemFromTemplateOutput struct {
 	}
 }
 
+type createSystemFromStandardInput struct {
+	Body struct {
+		Standard   string                         `json:"standard" minLength:"1" doc:"The standard to build to, by name: yours when you hold one, else created from the standard template of that name (with any parent it hangs off) in the same write"`
+		Location   string                         `json:"location,omitempty" doc:"The location the system and its components sit in, by name or dotted path"`
+		Name       string                         `json:"name,omitempty" doc:"The system's name; minted from its system_type when empty"`
+		Label      string                         `json:"label,omitempty" doc:"The system's label"`
+		SystemType string                         `json:"system_type,omitempty" doc:"The system_type it is classified as (what it is for), by name; needed when the name is minted"`
+		Outpost    string                         `json:"outpost,omitempty" doc:"The outpost the endpoints are placed on; needed when any component attaches"`
+		Attach     map[string][]map[string]string `json:"attach,omitempty" doc:"Driver inputs per slot, one object per component of the slot in order; an object with an address (host) attaches that component, the rest land unattached. Only a slot pinning exactly one product gets components"`
+	}
+}
+
+type createSystemFromStandardOutput struct {
+	Body struct {
+		System           string                 `json:"system" doc:"The system's name"`
+		SystemID         string                 `json:"system_id" doc:"The system's id, the stable address a link to it uses"`
+		Standard         string                 `json:"standard" doc:"The standard it is built to"`
+		StandardsCreated []string               `json:"standards_created" doc:"The standards this write created from their templates (parents first); empty when you held them"`
+		Components       []createdComponentBody `json:"components" doc:"A component for each slot pinning exactly one product, filled to its quorum and assigned"`
+		ToAttach         []string               `json:"to_attach" doc:"The components that landed with no endpoint, still to attach"`
+		EmptySlots       []string               `json:"empty_slots" doc:"The slots left empty and understaffed: no pinned product, or several to choose among"`
+	}
+}
+
 type createLocationsFromTemplateInput struct {
 	Body struct {
 		Template string `json:"template" minLength:"1" doc:"The location template, by name (a lab offers its own, ADR-3250)"`
@@ -304,6 +328,22 @@ func registerCreateFromTemplateRoutes(api huma.API, a *authenticator, gw storage
 		return out, nil
 	})
 
+	huma.Register(api, a.conditionalGated(a.gated(huma.Operation{
+		OperationID:   "create-system-from-standard",
+		Extensions:    mcpExposed(),
+		Method:        http.MethodPost,
+		Path:          "/systems:createFromStandard",
+		DefaultStatus: http.StatusCreated,
+		Summary:       "Create a system from a standard, with its pinned components",
+		Description: "Creates a system built to a standard at a location, with a component for every slot that pins exactly one product, filled to the slot's quorum with that product and assigned. A slot with no pinned product, or several, lands empty and understaffed, listed in empty_slots. The standard is yours of that name, else created from the standard template of that name, with any parent it hangs off, in the same write. A component whose slot you give an address in attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row. " +
+			"Gated by system:create, and also needs system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template. A location outside your location scope is a 404, an unknown standard a 404, an attach on a slot left empty a 422 naming it.",
+	}, "system", "create"), "secret", "bind"), func(ctx context.Context, in *createSystemFromStandardInput) (*createSystemFromStandardOutput, error) {
+		return createSystemFromStandard(ctx, a, gw, cat, systemFromStandardCall{
+			Standard: in.Body.Standard, Location: in.Body.Location, Name: in.Body.Name, Label: in.Body.Label,
+			SystemType: in.Body.SystemType, Outpost: in.Body.Outpost, Attach: in.Body.Attach,
+		})
+	})
+
 	huma.Register(api, a.gated(huma.Operation{
 		OperationID:   "create-locations-from-template",
 		Extensions:    mcpExposed(),
@@ -383,6 +423,59 @@ func registerCreateFromTemplateRoutes(api huma.API, a *authenticator, gw storage
 		}
 		return out, nil
 	})
+}
+
+// systemFromStandardCall is one create from a standard, as a route received it.
+type systemFromStandardCall struct {
+	Standard, Location, Name, Label, SystemType, Outpost string
+	Attach                                               map[string][]map[string]string
+}
+
+// createSystemFromStandard is POST /systems:createFromStandard's body (#3289):
+// the extra permissions a planned system needs, the target location under
+// location:read, the plan, and one CreatePlan.
+func createSystemFromStandard(ctx context.Context, a *authenticator, gw storage.Gateway, cat *template.Catalog, call systemFromStandardCall) (*createSystemFromStandardOutput, error) {
+	needs := [][2]string{{"system", "read"}, {"system", "update"}, {"component", "create"}, {"component", "update"}}
+	attach := map[string][]template.Inputs{}
+	for slot, list := range call.Attach {
+		for _, inputs := range list {
+			attach[slot] = append(attach[slot], template.Inputs(inputs))
+			if inputs[template.AddressInput] != "" && !containsNeed(needs, "endpoint", "create") {
+				needs = append(needs, [2]string{"endpoint", "create"})
+			}
+		}
+	}
+	if err := requireAlso(ctx, a, "creating a system from standard "+call.Standard, needs); err != nil {
+		return nil, err
+	}
+	loc := ptrOrNil(call.Location)
+	if _, err := targetLocation(ctx, a, gw, loc); err != nil {
+		return nil, err
+	}
+	sp, err := template.PlanSystemFromStandard(ctx, gw, cat, template.SystemFromStandardRequest{
+		Standard: call.Standard, SystemType: call.SystemType, Name: call.Name, Label: call.Label,
+		Location: loc, Outpost: call.Outpost, Attach: attach,
+	})
+	if err != nil {
+		return nil, mapFromTemplateErr(err)
+	}
+	made, err := gw.CreatePlan(ctx, actorID(ctx), sp.Plan, planScopes(ctx, a))
+	if err != nil {
+		return nil, mapFromTemplateErr(err)
+	}
+	out := &createSystemFromStandardOutput{}
+	out.Body.Standard, out.Body.StandardsCreated = sp.Standard, createdStandardNames(made)
+	out.Body.System, out.Body.SystemID = made.Systems[0].System.Name, made.Systems[0].System.ID
+	out.Body.Components, out.Body.ToAttach, out.Body.EmptySlots = []createdComponentBody{}, []string{}, []string{}
+	out.Body.EmptySlots = append(out.Body.EmptySlots, sp.EmptySlots...)
+	for i, c := range made.Systems[0].Components {
+		p := sp.Pieces[i]
+		out.Body.Components = append(out.Body.Components, createdComponentBody{Component: c.Name, ComponentID: c.ID, Slot: p.Slot, Product: p.Product, Attached: p.Attached})
+		if !p.Attached {
+			out.Body.ToAttach = append(out.Body.ToAttach, c.Name)
+		}
+	}
+	return out, nil
 }
 
 func containsNeed(needs [][2]string, res, action string) bool {

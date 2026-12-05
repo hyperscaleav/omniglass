@@ -3190,6 +3190,16 @@ export interface paths {
       error: og.checkSystemNameResponseError["data"];
     };
   };
+  "/systems:createFromStandard": {
+    post: {
+      path: never;
+      query: never;
+      body: NonNullable<Parameters<typeof og.createSystemFromStandard>[0]>;
+      bodyRequired: true;
+      data: og.createSystemFromStandardResponseSuccess["data"];
+      error: og.createSystemFromStandardResponseError["data"];
+    };
+  };
   "/systems:createFromTemplate": {
     post: {
       path: never;

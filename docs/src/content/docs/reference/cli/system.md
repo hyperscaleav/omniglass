@@ -169,6 +169,32 @@ Example:
 omniglass system create
 ```
 
+### `omniglass system createFromStandard`
+
+Create a system from a standard, with its pinned components
+
+```
+omniglass system createFromStandard [flags]
+```
+
+Creates a system built to a standard at a location, with a component for every slot that pins exactly one product, filled to the slot's quorum with that product and assigned. A slot with no pinned product, or several, lands empty and understaffed, listed in empty_slots. The standard is yours of that name, else created from the standard template of that name, with any parent it hangs off, in the same write. A component whose slot you give an address in attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row. Gated by system:create, and also needs system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template. A location outside your location scope is a 404, an unknown standard a 404, an attach on a slot left empty a 422 naming it.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--attach` | string | (none) | Driver inputs per slot, one object per component of the slot in order; an object with an address (host) attaches that component, the rest land unattached. Only a slot pinning exactly one product gets components |
+| `--label` | string | (none) | The system's label |
+| `--location` | string | (none) | The location the system and its components sit in, by name or dotted path |
+| `--name` | string | (none) | The system's name; minted from its system_type when empty |
+| `--outpost` | string | (none) | The outpost the endpoints are placed on; needed when any component attaches |
+| `--standard` | string | (none) | The standard to build to, by name: yours when you hold one, else created from the standard template of that name (with any parent it hangs off) in the same write |
+| `--system-type` | string | (none) | The system_type it is classified as (what it is for), by name; needed when the name is minted |
+
+Example:
+
+```sh
+omniglass system createFromStandard --standard standard
+```
+
 ### `omniglass system createFromTemplate`
 
 Start a whole system from a template

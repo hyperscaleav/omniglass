@@ -322,6 +322,17 @@ with where it came from.
    fills it. A component that is currently staffing a slot **cannot be deleted**; unassign it first, so
    the system never silently loses a slot.
 
+**Create a system with its pinned components.** A slot that pins exactly one product already says
+what fills it, so a system created **from the standard** gets that component for you: `POST
+/systems:createFromStandard` (or `omniglass system createFromStandard --standard <standard>`) creates the
+system and, for every slot pinning exactly one product, a component of that product filled to the slot's
+quorum and assigned, together or not at all. A slot with no pin, or several products pinned, lands empty
+and reads understaffed until you assign one; the answer lists it under `empty_slots`. An address per slot
+in `attach` (with an `outpost`) attaches that component as it lands. It needs `system:create`,
+`system:read`, `system:update`, `component:create` and `component:update`, plus `endpoint:create` to
+attach and `standard:create` when the standard is created from its template in the same write
+([ADR-3287](/developer/architecture/decisions/adr-3287/)).
+
 **A component that cannot fill the slot is refused, and told why.** Assigning a display to a slot that
 accepts `video-bar` fails with a message naming both parties:
 

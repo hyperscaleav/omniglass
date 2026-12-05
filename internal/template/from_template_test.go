@@ -3,6 +3,7 @@ package template_test
 import (
 	"context"
 	"errors"
+	"sort"
 	"strings"
 	"testing"
 
@@ -97,4 +98,70 @@ func TestPlanSystemFillsToQuorumAndCreatesTheChain(t *testing.T) {
 	if _, err := template.PlanSystem(ctx, gw, bad, template.SystemRequest{Template: "wrong-screen"}); !errors.Is(err, template.ErrInvalid) || !strings.Contains(err.Error(), "screen (") {
 		t.Fatalf("a fill of the wrong type: %v, want an ErrInvalid naming the slot", err)
 	}
+}
+
+// TestPlanSystemFromStandardStaffsOnlySinglePins: a system built to a standard
+// plans a component for every slot pinning exactly one product, to its quorum,
+// and leaves a slot with no pin, or several, empty (#3289). An attach naming a
+// slot the plan leaves empty is refused naming it; an unknown standard is not
+// found.
+func TestPlanSystemFromStandardStaffsOnlySinglePins(t *testing.T) {
+	gw := seeded(t)
+	ctx := context.Background()
+	sp, err := template.PlanSystemFromStandard(ctx, gw, labcatalog.Templates(), template.SystemFromStandardRequest{Standard: "mr55"})
+	if err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	var forks []string
+	for _, f := range sp.Plan.Standards {
+		forks = append(forks, f.Name)
+	}
+	if strings.Join(forks, ",") != "meeting-room,mr55" || !sp.CreatesStandards || sp.Standard != "mr55" {
+		t.Fatalf("forks = %v, want meeting-room then mr55", forks)
+	}
+	if len(sp.Pieces) != 1 || sp.Pieces[0].Slot != "main-display" || sp.Pieces[0].Product != "boreal-edge-55" {
+		t.Fatalf("pieces = %+v, want the pinned main display alone", sp.Pieces)
+	}
+	if got := strings.Join(sortedCopy(sp.EmptySlots), ","); got != "scheduling-panel,touch-control,video-bar" {
+		t.Fatalf("empty slots = %s, want every unpinned slot", got)
+	}
+
+	multi, err := template.Load(map[string][]byte{"s.yaml": []byte(`templates:
+  - kind: standard_template
+    name: two-screens
+    label: Two screens
+    standard:
+      slots:
+        - { name: left, label: Left, quorum: 2, accepted_types: [display], pinned_products: [boreal-edge-55] }
+        - { name: right, label: Right, accepted_types: [display], pinned_products: [boreal-edge-55, boreal-edge-65] }
+        - { name: player, label: Player, accepted_types: [media-player] }
+`)})
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	sp, err = template.PlanSystemFromStandard(ctx, gw, multi, template.SystemFromStandardRequest{Standard: "two-screens"})
+	if err != nil {
+		t.Fatalf("plan two-screens: %v", err)
+	}
+	if len(sp.Pieces) != 2 || sp.Pieces[0].Slot != "left" || sp.Pieces[1].Slot != "left" {
+		t.Fatalf("pieces = %+v, want two for left, filled to its quorum", sp.Pieces)
+	}
+	if got := strings.Join(sortedCopy(sp.EmptySlots), ","); got != "player,right" {
+		t.Fatalf("empty slots = %s, want the unpinned and the twice-pinned slot", got)
+	}
+
+	_, err = template.PlanSystemFromStandard(ctx, gw, multi, template.SystemFromStandardRequest{Standard: "two-screens",
+		Outpost: "edge-1", Attach: map[string][]template.Inputs{"right": {{"host": "10.0.0.1"}}}})
+	if !errors.Is(err, template.ErrInvalid) || !strings.Contains(err.Error(), "slot right") {
+		t.Fatalf("attach to an empty slot: %v, want an ErrInvalid naming the slot", err)
+	}
+	if _, err := template.PlanSystemFromStandard(ctx, gw, multi, template.SystemFromStandardRequest{Standard: "nope"}); !errors.Is(err, template.ErrNotFound) {
+		t.Fatalf("unknown standard: %v, want ErrNotFound", err)
+	}
+}
+
+func sortedCopy(xs []string) []string {
+	out := append([]string(nil), xs...)
+	sort.Strings(out)
+	return out
 }
