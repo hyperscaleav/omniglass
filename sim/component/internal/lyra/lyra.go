@@ -154,7 +154,33 @@ func (l Line) Spec() spec.Spec {
 		Elapsed: []spec.Elapsed{{Path: pathUptime, Since: pathBootEpoch}},
 		Ticks:   l.ticks(),
 		Surface: l.surfaceOf,
+		Faults:  l.faults(),
 	}
+}
+
+// lowBattery is the charge, in percent, a pack with its battery low holds: a
+// few minutes of a lecture left.
+const lowBattery = 6
+
+// faults are what goes wrong inside a microphone that an AV team chases
+// (#3220): a pack whose battery is nearly flat, and a microphone left muted.
+// Each holds the state a real one would show, and its own faces report it. A
+// flat battery is the pack's own truth, so a shipped rule raises it; a mute is
+// a reading and no alarm, since a microphone muted on purpose is not a fault
+// and only the room knows which (a standard rule's, #3200). A ceiling array
+// has no battery.
+func (l Line) faults() []spec.Fault {
+	var out []spec.Fault
+	if l.Rows[0].Wireless {
+		out = append(out, spec.Fault{
+			Name: "battery-low", Summary: "The pack's battery is nearly flat, so it dies mid lecture unless it is swapped or docked",
+			Pins: []spec.FaultPin{{Path: pathBattery, Value: fmt.Sprint(lowBattery)}},
+		})
+	}
+	return append(out, spec.Fault{
+		Name: "muted", Summary: "The microphone is muted, so the room does not hear its talker",
+		Pins: []spec.FaultPin{{Path: pathMute, Value: "true"}},
+	})
 }
 
 // micArc and micPack are the "mic" block of the status document: the keys a

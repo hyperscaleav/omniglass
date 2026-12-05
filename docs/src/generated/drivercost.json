@@ -268,32 +268,31 @@
         "meridian-mx-snmp",
         "meridian-xl-snmp",
         "polaris-amp-snmp",
-        "polaris-dsp-snmp",
         "snmp-generic"
       ],
       "memory_per_task_kib": {
-        "median": 5.850625,
+        "median": 6.1221875,
         "min": 4.865,
         "max": 10.2925,
-        "n": 7
+        "n": 6
       },
       "memory_per_endpoint_kib": {
-        "median": 11.5225,
+        "median": 11.609375,
         "min": 9.73,
         "max": 13.1725,
-        "n": 7
+        "n": 6
       },
       "cpu_per_run_ms": {
-        "median": 2.6210581682526137,
+        "median": 2.539698377912624,
         "min": 1.5444207381351678,
         "max": 3.9860106665348987,
-        "n": 9
+        "n": 8
       },
       "millicores_per_task": {
-        "median": 0.08736860560842045,
+        "median": 0.08465661259708747,
         "min": 0.05148069127117226,
         "max": 0.13286702221782995,
-        "n": 9
+        "n": 8
       }
     },
     {
@@ -310,32 +309,31 @@
         "meridian-mx-snmp",
         "meridian-xl-snmp",
         "polaris-amp-snmp",
-        "polaris-dsp-snmp",
         "snmp-generic"
       ],
       "memory_per_task_kib": {
-        "median": 5.850625,
+        "median": 6.1221875,
         "min": 4.865,
         "max": 10.2925,
-        "n": 7
+        "n": 6
       },
       "memory_per_endpoint_kib": {
-        "median": 11.5225,
+        "median": 11.609375,
         "min": 9.73,
         "max": 13.1725,
-        "n": 7
+        "n": 6
       },
       "cpu_per_run_ms": {
-        "median": 2.6210581682526137,
+        "median": 2.539698377912624,
         "min": 1.5444207381351678,
         "max": 3.9860106665348987,
-        "n": 9
+        "n": 8
       },
       "millicores_per_task": {
-        "median": 0.04368430280421023,
+        "median": 0.042328306298543734,
         "min": 0.02574034563558613,
         "max": 0.06643351110891497,
-        "n": 9
+        "n": 8
       }
     },
     {
@@ -361,32 +359,31 @@
         "meridian-mx-snmp",
         "meridian-xl-snmp",
         "polaris-amp-snmp",
-        "polaris-dsp-snmp",
         "snmp-generic"
       ],
       "memory_per_task_kib": {
-        "median": 5.850625,
+        "median": 6.1221875,
         "min": 4.865,
         "max": 10.2925,
-        "n": 7
+        "n": 6
       },
       "memory_per_endpoint_kib": {
-        "median": 11.5225,
+        "median": 11.609375,
         "min": 9.73,
         "max": 13.1725,
-        "n": 7
+        "n": 6
       },
       "cpu_per_run_ms": {
-        "median": 2.6210581682526137,
+        "median": 2.539698377912624,
         "min": 1.5444207381351678,
         "max": 3.9860106665348987,
-        "n": 9
+        "n": 8
       },
       "millicores_per_task": {
-        "median": 0.008736860560842045,
+        "median": 0.008465661259708747,
         "min": 0.0051480691271172255,
         "max": 0.013286702221782996,
-        "n": 9
+        "n": 8
       }
     },
     {
@@ -801,17 +798,11 @@
       "product": "polaris-dsp-16",
       "polls": [
         "5m0s",
+        "30s",
         "30s"
       ],
-      "measured": true,
-      "step_tasks": 1600,
-      "memory_per_task_kib": 5.76125,
-      "memory_per_endpoint_kib": 11.5225,
-      "memory_warm_mib": 6.213541666666664,
-      "millicores_per_task": 0.048052733084631254,
-      "cpu_per_run_ms": 2.6210581682526137,
-      "thread_cpu_per_run_ms": 0.4068201409027783,
-      "thread_share": 0.15521217568933005
+      "measured": false,
+      "reason": "its polls changed since the sweep; not yet measured at its polls"
     },
     {
       "driver": "recording-service-api",

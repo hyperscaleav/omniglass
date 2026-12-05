@@ -194,9 +194,17 @@ of its rated life (`lamp-near-end`), so **Light source worn** raises; and the th
 its clean interval (`filter-due`), so **Filter due** raises. Each reads on the projector's page as the
 shipped driver collects it (its signal, its light-source life against its rated hours, its filter
 state), and lifting the fault on the Simulation page clears it. The plan at the learner's 20 systems
-has one lecture hall, the unplugged one, so the lamp fault sits in a classroom. The training scene
-carries one too: the Hubble room's display (`hq/mr86/main-display`) has no picture on its selected
-input, likewise a reading.
+has one lecture hall, the unplugged one, so the lamp fault sits in a classroom.
+
+Three more fail inside the rest of the teaching gear (#3220), each its box's own truth, so each raises
+its shipped rule: the lecture hall's wireless stage mic has its battery nearly flat (`battery-low`,
+so **Battery low**), the same hall's capture appliance has its recording disk nearly full
+(`storage-full`, so **Storage full**), and the first small classroom's document camera has its stage
+lamp burnt out (`lamp-out`, so **Lamp out**). The lecture hall is the one at the learner's size, so
+it carries the unplugged projector and both of these. The training scene carries two: the Hubble
+room's display (`hq/mr86/main-display`) has no picture on its selected input, a reading, and the
+training room's presenter mic (`hq/training-room/presenter-mic`) has its battery nearly flat, so
+**Battery low** raises.
 
 ```sh
 omniglass lab run --scenario university                     # the learner's university lab, with the campus scene

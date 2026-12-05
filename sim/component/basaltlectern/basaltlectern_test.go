@@ -96,3 +96,28 @@ func TestTheSessionFollowsTheRoomsClass(t *testing.T) {
 		t.Fatalf("between classes: %v", f.Read(pathSession))
 	}
 }
+
+// The fault a lectern computer suffers inside itself (#3220), declared as
+// data: its management agent has stopped beating while its API still answers,
+// so the heartbeat it reports is long past its interval, which a healthy agent
+// never reads.
+func TestAStaleAgentReportsAHeartbeatLongPastItsInterval(t *testing.T) {
+	if got := spectest.FaultNames(Spec()); len(got) != 1 || got[0] != "agent-stale" {
+		t.Fatalf("the computer declares %v, want agent-stale", got)
+	}
+	f := spectest.NewFake(Spec(), "basalt-lectern-l2")
+	_ = f.Write(pathBootEpoch, f.Clock.Add(-2*time.Hour).Unix())
+	age := func() float64 {
+		beat, _ := get(t, f, "GET /api/v1/agent")["heartbeat"].(map[string]any)
+		return beat["age_seconds"].(float64)
+	}
+	if got := age(); got >= heartbeatInterval {
+		t.Fatalf("a healthy agent's heartbeat is %vs old, want under its interval", got)
+	}
+	if err := spectest.Plant(f, "agent-stale", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := age(); got < 10*heartbeatInterval {
+		t.Errorf("a stale agent's heartbeat is %vs old, want at least ten intervals", got)
+	}
+}
