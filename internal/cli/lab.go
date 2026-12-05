@@ -478,7 +478,7 @@ type labFlags struct {
 	omnibotKeyEnv string
 	// omnibotReplay names the recording omnibot plays with no live model.
 	omnibotReplay string
-	// public is a public demo's lab (#3226): the guest login alone.
+	// public is a public demo's lab (#3226): guest sign-in alone.
 	public  bool
 	script  labScript
 	scale   labScale
@@ -1125,7 +1125,7 @@ type scaleSeedFlags struct {
 	// scene names the scene to layer onto the plan, "" for none.
 	scene         string
 	reportSeconds int
-	// public is a public lab's seed (#3226): the guest login alone.
+	// public is a public lab's seed (#3226): guest sign-in alone.
 	public bool
 }
 
