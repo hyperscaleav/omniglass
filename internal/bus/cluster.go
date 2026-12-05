@@ -109,3 +109,18 @@ func (c ClusterConfig) routeURLs() ([]*url.URL, error) {
 	}
 	return out, nil
 }
+
+// NoClientAdvertise, as Config.ClientAdvertise, stops the node gossiping any
+// client address: outposts that reach the bus through one load-balanced
+// address cannot reach the nodes' own addresses, and trying them first would
+// only slow every reconnect.
+const NoClientAdvertise = "none"
+
+// clientAdvertise is the address the node gossips, empty for its bound one
+// or for none.
+func clientAdvertise(v string) string {
+	if v == NoClientAdvertise {
+		return ""
+	}
+	return v
+}

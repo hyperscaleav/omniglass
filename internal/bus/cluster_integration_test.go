@@ -40,6 +40,13 @@ func routePorts(t *testing.T, n int) []int {
 // they cannot start one after another.
 func startCluster(t *testing.T, store bus.Store, n int) []*bus.Server {
 	t.Helper()
+	return startClusterAdvertising(t, store, n, "")
+}
+
+// startClusterAdvertising is startCluster with each node gossiping advertise
+// as its client address.
+func startClusterAdvertising(t *testing.T, store bus.Store, n int, advertise string) []*bus.Server {
+	t.Helper()
 	ports := routePorts(t, n)
 	var routes []string
 	for _, p := range ports {
@@ -53,7 +60,7 @@ func startCluster(t *testing.T, store bus.Store, n int) []*bus.Server {
 		go func() {
 			defer wg.Done()
 			srvs[i], errs[i] = bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: t.TempDir(),
-				NodeName: fmt.Sprintf("node-%d", i), Replicas: 3, JetStreamWait: time.Minute,
+				NodeName: fmt.Sprintf("node-%d", i), Replicas: 3, JetStreamWait: time.Minute, ClientAdvertise: advertise,
 				Cluster: bus.ClusterConfig{Name: "og-test", Host: "127.0.0.1", Port: ports[i], Routes: routes, Secret: clusterSecret}}, store)
 		}()
 	}
@@ -247,5 +254,28 @@ func waitBucketReplicas(t *testing.T, srv *bus.Server, bucket string, want int) 
 			t.Fatalf("bucket %s never made: %v", bucket, err)
 		}
 		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+// With client advertising off, an outpost learns no node addresses from the
+// cluster: it reconnects only through the address it was given, as one behind
+// a load balancer must.
+func TestANodeAdvertisingNoneGossipsNoAddresses(t *testing.T) {
+	r := newLedgerRig(t)
+	srvs := startClusterAdvertising(t, r.gw, 3, bus.NoClientAdvertise)
+	t.Cleanup(func() {
+		for _, s := range srvs {
+			s.Shutdown()
+		}
+	})
+	nc, err := nats.Connect(srvs[0].ClientURL(), nats.UserInfo(ledgerOutpost, r.token),
+		nats.CustomInboxPrefix(collection.InboxPrefix(ledgerOutpost)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer nc.Close()
+	time.Sleep(time.Second)
+	if got := nc.DiscoveredServers(); len(got) != 0 {
+		t.Fatalf("outpost discovered %v with advertising off, want none", got)
 	}
 }

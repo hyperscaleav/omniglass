@@ -110,7 +110,7 @@ var Registry = []Var{
 	{Key: "OMNIGLASS_BUS_CLUSTER_ADVERTISE", Default: "the bound route address", Scope: "server",
 		Doc: "the route host:port this bus node gives its peers to dial back; set it when the listen address is not one the others can reach"},
 	{Key: "OMNIGLASS_BUS_CLIENT_ADVERTISE", Default: "the bound client address", Scope: "server",
-		Doc: "the client host:port this bus node gossips to connected clients, so an outpost that connected through one node can reconnect through another; set it when the listen address is not one outposts can reach"},
+		Doc: "the client host:port this bus node gossips to connected clients, so an outpost that connected through one node can reconnect through another; set it when the listen address is not one outposts can reach, or to none when outposts reach the bus only through one load-balanced address, so the node gossips no address they could not reach"},
 	{Key: "OMNIGLASS_BUS_REPLICAS", Default: "1", Scope: "server",
 		Doc: "how many copies of each stream and bucket the bus keeps: 1, 3 or 5; above 1 needs a cluster (OMNIGLASS_BUS_CLUSTER_ADDR), and any other value fails the boot"},
 	{Key: "OMNIGLASS_BUS_CLUSTER_NAME", Default: "omniglass", Scope: "server",

@@ -69,8 +69,10 @@ type Config struct {
 	// a single node (#3267).
 	Cluster ClusterConfig
 	// ClientAdvertise is the client address this node gossips to clients, so
-	// an outpost that connected through one node can reconnect to another
-	// (#3267); empty advertises the bound address.
+	// an outpost that connected through one node can reconnect to another;
+	// empty advertises the bound address, and NoClientAdvertise none, for
+	// outposts that reach the bus only through one load-balanced address
+	// (#3267).
 	ClientAdvertise string
 	// Replicas is how many copies of each stream and bucket the bus keeps: 1,
 	// 3 or 5, and above 1 only in a cluster; zero means 1 (#3267).
@@ -191,7 +193,7 @@ func New(cfg Config, store Store) (*Server, error) {
 	}
 	opts := &server.Options{
 		ServerName:                 cfg.NodeName,
-		ClientAdvertise:            cfg.ClientAdvertise,
+		ClientAdvertise:            clientAdvertise(cfg.ClientAdvertise),
 		Host:                       cfg.Host,
 		MaxPayload:                 maxPayload,
 		Port:                       port,
@@ -207,6 +209,7 @@ func New(cfg Config, store Store) (*Server, error) {
 			s.cleanupStoreDir()
 			return nil, fmt.Errorf("bus: %w", err)
 		}
+		cluster.NoAdvertise = cfg.ClientAdvertise == NoClientAdvertise
 		opts.Cluster, opts.Routes = cluster, routes
 	}
 	ns, err := server.NewServer(opts)

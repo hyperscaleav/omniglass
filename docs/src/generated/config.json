@@ -118,7 +118,7 @@
    "key": "OMNIGLASS_BUS_CLIENT_ADVERTISE",
    "default": "the bound client address",
    "scope": "server",
-   "doc": "the client host:port this bus node gossips to connected clients, so an outpost that connected through one node can reconnect through another; set it when the listen address is not one outposts can reach"
+   "doc": "the client host:port this bus node gossips to connected clients, so an outpost that connected through one node can reconnect through another; set it when the listen address is not one outposts can reach, or to none when outposts reach the bus only through one load-balanced address, so the node gossips no address they could not reach"
   },
   {
    "key": "OMNIGLASS_BUS_REPLICAS",
