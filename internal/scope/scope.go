@@ -293,7 +293,15 @@ func applicableKinds(resource string) map[string]bool {
 		return map[string]bool{"location": true}
 	case "system":
 		return map[string]bool{"system": true}
-	case "component", "endpoint", "task", "alarm", "command", "notification":
+	case "alarm", "notification":
+		// An alarm is owned by a component or by a system (#3204, ADR-3200),
+		// and a notification is its alarm's: both tiers, each root matched
+		// against its own tier's chain, the telemetry precedent below. Its
+		// actions resolve from grants carrying alarm:acknowledge,
+		// alarm:snooze or notification:retry, never from a component or
+		// system update scope.
+		return map[string]bool{"component": true, "system": true}
+	case "component", "endpoint", "task", "command":
 		// An alarm hangs off a component (the thin-cut owner), so the component
 		// tier is what can contain it, exactly as for an endpoint or a task. It
 		// gets its own case rather than borrowing "component" because the ACTION

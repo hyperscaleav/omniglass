@@ -53,11 +53,16 @@ type Alarm struct {
 	// audit_log keeps the identifier it denormalized.
 	AcknowledgedAt *time.Time
 	AcknowledgedBy string
-	// RaisedByRuleID is the event rule that raised the alarm (#919), nil for
-	// a hand-raised one or once its rule is deleted.
+	// RaisedByRuleID is the event rule that raised the alarm (#919), or the
+	// standard rule that raised a system's (#3205); nil for a hand-raised
+	// one or once its rule is deleted.
 	RaisedByRuleID *string
 	// RaisedByRule is that rule's name, carried beside its id.
 	RaisedByRule *string
+	// RaisedByRuleKind says which kind of rule that is: "event" or
+	// "standard" (#3205), "" for a hand-raised alarm, so a link to it opens
+	// the right one.
+	RaisedByRuleKind string
 	// SnoozedUntil and SnoozedBy are the snooze on the alarm's IDENTITY
 	// (#1318, ADR-1318), not on this row: every alarm of the same
 	// (component, dedup_key) reads the same pair while the snooze is in
@@ -96,6 +101,26 @@ type Alarm struct {
 	// SystemIDs are those systems' uuids, parallel to Systems, so a console link
 	// addresses the one system rather than a name two locations may share.
 	SystemIDs []string
+	// OwnerKind is what the alarm is on (#3204, ADR-3200): "component", or
+	// "system" for a standard rule's evaluation over a system's slots
+	// together. A system alarm carries no ComponentID; SystemID and
+	// SystemName name its system, and Slots the slots it is about.
+	OwnerKind  string
+	SystemID   string
+	SystemName string
+	// Slots are the slots a system alarm names, each with the member it
+	// evaluated; a member outside the reader's component read is left unnamed
+	// (its slot still is). Nil on a component's alarm.
+	Slots []AlarmSlot
+}
+
+// AlarmSlot is one slot a system alarm is about, and the member in it the
+// rule evaluated (#3204): ComponentID and ComponentName are empty when the
+// reader may not read that member, or the member has since been deleted.
+type AlarmSlot struct {
+	Slot          string
+	ComponentID   string
+	ComponentName string
 }
 
 // Active reports whether the alarm is still raised.
@@ -213,16 +238,17 @@ var (
 // The hold on a rule's alarm whose instance is missing (#2888) is read the same
 // way, derived from the instance's rows rather than stored, so it lifts the
 // moment the row returns.
-var alarmCols = `a.id, a.component_id, (select c.name from component c where c.id = a.component_id),
-	a.severity, a.message, a.dedup_key, a.raised_at, a.cleared_at, a.raised_by_rule_id::text,
-	(select r.name from event_rule r where r.id = a.raised_by_rule_id),
+var alarmCols = `a.id, coalesce(a.component_id::text, ''), coalesce((select c.name from component c where c.id = a.component_id), ''),
+	a.severity, a.message, a.dedup_key, a.raised_at, a.cleared_at, coalesce(a.raised_by_rule_id, a.standard_rule_id)::text,
+	coalesce((select r.name from event_rule r where r.id = a.raised_by_rule_id), (select r.name from standard_rule r where r.id = a.standard_rule_id)),
 	a.acknowledged_at, ` + userIdentCols("a.acknowledged_by") + `,
 	` + snoozeOf("snoozed_until") + `, ` + userIdentCols(snoozeOf("snoozed_by")) + `,
 	` + alarmHeldSinceSQL() + `,
 	coalesce(a.root_alarm_id::text, ''), ` + rootCol("r.component_id::text") + `,
 	` + rootCol("(select c.name from component c where c.id = r.component_id)") + `, ` + rootCol("r.message") + `,
 	(select r.raised_at from alarm r where r.id = a.root_alarm_id), (select r.cleared_at from alarm r where r.id = a.root_alarm_id),
-	a.promoted_at`
+	a.promoted_at, a.owner_kind, coalesce(a.system_id::text, ''), coalesce((select s.name from system s where s.id = a.system_id), ''),
+	case when a.standard_rule_id is not null then 'standard' when a.raised_by_rule_id is not null then 'event' else '' end`
 
 // rootCol reads one text column of the alarm's root (#3100) as a scalar
 // subquery, ” with no root, so it rides UPDATE ... RETURNING as the snooze
@@ -237,7 +263,7 @@ func rootCol(col string) string {
 // deadline that the sweep has not yet ended reads as no snooze: the row is
 // only waiting to be swept.
 func snoozeOf(col string) string {
-	return "(select s." + col + " from alarm_snooze s where s.component_id = a.component_id and s.dedup_key = a.dedup_key and s.snoozed_until > now())"
+	return "(select s." + col + " from alarm_snooze s where (s.component_id = a.component_id or s.system_id = a.system_id) and s.dedup_key = a.dedup_key and s.snoozed_until > now())"
 }
 
 func scanAlarm(row pgx.Row) (*Alarm, error) { return scanAlarmWith(row) }
@@ -251,7 +277,8 @@ func scanAlarmWith(row pgx.Row, extra ...any) (*Alarm, error) {
 	dest := append([]any{&a.ID, &a.ComponentID, &a.ComponentName, &a.Severity, &a.Message,
 		&a.DedupKey, &a.RaisedAt, &a.ClearedAt, &a.RaisedByRuleID, &a.RaisedByRule, &a.AcknowledgedAt, &ackUsername, &ackServiceName, &ackOutpostName,
 		&a.SnoozedUntil, &snzUsername, &snzServiceName, &snzOutpostName, &a.InstanceMissingSince,
-		&a.RootAlarmID, &a.RootComponentID, &a.RootComponentName, &a.RootMessage, &a.RootRaisedAt, &a.RootClearedAt, &a.PromotedAt}, extra...)
+		&a.RootAlarmID, &a.RootComponentID, &a.RootComponentName, &a.RootMessage, &a.RootRaisedAt, &a.RootClearedAt, &a.PromotedAt,
+		&a.OwnerKind, &a.SystemID, &a.SystemName, &a.RaisedByRuleKind}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return nil, err
 	}
@@ -624,8 +651,10 @@ func (p *PG) ListSystemAlarms(ctx context.Context, systemID string, rng AlarmRan
 	rows, err := p.pool.Query(ctx, f.With+`
 		select `+alarmCols+`
 		from alarm a
-		where a.component_id in (select m.component_id from system_member m where m.system_id = $1::uuid)
-		  and `+f.Pred("a.component_id")+`
+		where ((a.component_id in (select m.component_id from system_member m where m.system_id = $1::uuid)
+		    and `+f.Pred("a.component_id")+`)
+		  -- the system's own alarms (#3204): the caller already reads it
+		  or a.system_id = $1::uuid)
 		  and `+bound+`
 		order by a.raised_at desc, a.id desc
 		limit $2`, args...)
@@ -642,7 +671,10 @@ func (p *PG) ListSystemAlarms(ctx context.Context, systemID string, rng AlarmRan
 		}
 		out = append(out, *a)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, p.attachAlarmSlots(ctx, p.pool, out, compRead)
 }
 
 // ListFleetAlarms returns the active alarms across every component the caller
@@ -664,12 +696,18 @@ func (p *PG) ListFleetAlarms(ctx context.Context, read, systemRead scope.Set, fi
 	if err != nil {
 		return nil, "", err
 	}
-	if read.Empty() {
+	// Either tier opens the queue (#3200): a component reader sees the
+	// components' alarms in read, a system reader the systems' own in
+	// systemRead.
+	if read.Empty() && systemRead.Empty() {
 		return []Alarm{}, "", nil
 	}
+	compSQL := `select id from component where false`
 	args, ok := scopedListArgs(componentTable, read)
-	if !ok {
-		return []Alarm{}, "", nil
+	if ok && !read.Empty() {
+		compSQL = scopedListSQL(componentTable, "id", read)
+	} else {
+		args = nil
 	}
 	ctes := ""
 	// A row names only the systems inside the caller's system read: reading a
@@ -683,7 +721,9 @@ func (p *PG) ListFleetAlarms(ctx context.Context, read, systemRead scope.Set, fi
 		args = append(args, v)
 		return "$" + strconv.Itoa(len(args))
 	}
-	where := []string{"a.component_id in (select id from comp)"}
+	// A component's alarm in the caller's component read, or a system's own
+	// alarm (#3204) in their system read.
+	where := []string{"(a.component_id in (select id from comp) or (a.system_id is not null and " + sf.Pred("a.system_id") + "))"}
 	switch filter.State {
 	case AlarmStateCleared:
 		where = append(where, "a.cleared_at is not null")
@@ -727,8 +767,13 @@ func (p *PG) ListFleetAlarms(ctx context.Context, read, systemRead scope.Set, fi
 			), comp_t as (
 				select id from component where parent_id is null and location_id in (select id from loc_t)
 				union all select c.id from component c join comp_t on c.parent_id = comp_t.id
+			), sys_t as (
+				-- a system's own alarm (#3204): systems placed there, and the
+				-- systems nested in them, which sit where their parent does
+				select id from system where location_id in (select id from loc_t)
+				union all select s.id from system s join sys_t on s.parent_id = sys_t.id where s.location_id is null
 			)`
-		where = append(where, "a.component_id in (select id from comp_t)")
+		where = append(where, "(a.component_id in (select id from comp_t) or a.system_id in (select id from sys_t))")
 	}
 	if cur != nil {
 		r, at, id := bind(cur.rank), bind(cur.raisedAt), bind(cur.id)
@@ -736,12 +781,14 @@ func (p *PG) ListFleetAlarms(ctx context.Context, read, systemRead scope.Set, fi
 	}
 	lim := bind(limit + 1)
 	rows, err := p.pool.Query(ctx, `
-		with recursive comp as (`+scopedListSQL(componentTable, "id", read)+`)`+ctes+`
+		with recursive comp as (`+compSQL+`)`+ctes+`
 		select `+alarmCols+`, coalesce(l.rank, 0),
+			case when a.system_id is not null then array[(select s.name from system s where s.id = a.system_id)] else
 			coalesce((select array_agg(s.name order by s.name, s.id) from system_member m join system s on s.id = m.system_id
-				where m.component_id = a.component_id and `+sf.Pred("s.id")+`), '{}'),
+				where m.component_id = a.component_id and `+sf.Pred("s.id")+`), '{}') end,
+			case when a.system_id is not null then array[a.system_id::text] else
 			coalesce((select array_agg(s.id::text order by s.name, s.id) from system_member m join system s on s.id = m.system_id
-				where m.component_id = a.component_id and `+sf.Pred("s.id")+`), '{}')
+				where m.component_id = a.component_id and `+sf.Pred("s.id")+`), '{}') end
 		from alarm a
 		left join severity_level l on l.name = a.severity
 		where `+strings.Join(where, " and ")+`
@@ -778,6 +825,9 @@ func (p *PG) ListFleetAlarms(ctx context.Context, read, systemRead scope.Set, fi
 	if err := p.attachAlarmLocations(ctx, out); err != nil {
 		return nil, "", err
 	}
+	if err := p.attachAlarmSlots(ctx, p.pool, out, read); err != nil {
+		return nil, "", err
+	}
 	return out, next, nil
 }
 
@@ -791,7 +841,9 @@ func (p *PG) attachAlarmLocations(ctx context.Context, alarms []Alarm) error {
 	}
 	ids := make([]string, 0, len(alarms))
 	for _, a := range alarms {
-		ids = append(ids, a.ComponentID)
+		if a.ComponentID != "" {
+			ids = append(ids, a.ComponentID)
+		}
 	}
 	paths, err := PathsOf(ctx, p.pool, componentTable, ids)
 	if err != nil {

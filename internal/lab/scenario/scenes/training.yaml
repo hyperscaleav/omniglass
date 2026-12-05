@@ -127,9 +127,9 @@ faults:
 
   # A fault inside a display that still answers (#3175, ADR-3175): the
   # Hubble room's display shows no picture on its selected input. Its driver
-  # reads signal-state absent, a reading and no alarm: no picture on the input
-  # a room expects is a cross-component condition, a system-level standard
-  # rule's (a separate epic), not one box's own truth.
+  # reads signal-state absent, and no picture on the input a room expects is a
+  # cross-component condition: the meeting room's standard rule raises it on
+  # the room, naming its main-display slot and the display (#3213).
   - component: hq/mr86/main-display
     why: the meeting room's display shows no picture on its selected input, its source cable pulled out
     impairment: { faults: [{ name: no-sync }] }

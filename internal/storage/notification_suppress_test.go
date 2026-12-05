@@ -50,7 +50,7 @@ func TestASnoozedConditionsRowsAreWrittenSuppressedOnEveryChannel(t *testing.T) 
 	}
 	inbox := func(user string) int {
 		t.Helper()
-		in, err := f.gw.ListInbox(f.ctx, f.ids[user], storage.InboxFilter{}, f.all)
+		in, err := f.gw.ListInbox(f.ctx, f.ids[user], storage.InboxFilter{}, f.all, scope.Set{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -111,18 +111,18 @@ func TestASnoozedConditionsRowsAreWrittenSuppressedOnEveryChannel(t *testing.T) 
 	}
 
 	// The list filters by the new status, under the caller's component scope.
-	all, err := f.gw.ListNotifications(f.ctx, storage.NotificationFilter{Status: storage.NotificationSuppressed}, f.all, storage.RecipientView{All: true})
+	all, err := f.gw.ListNotifications(f.ctx, storage.NotificationFilter{Status: storage.NotificationSuppressed}, f.all, scope.Set{}, storage.RecipientView{All: true})
 	if err != nil || len(all) == 0 {
 		t.Fatalf("status=suppressed listed %d (%v), want the suppressed rows", len(all), err)
 	}
 	elsewhere := scope.Set{IDs: []string{f.comps["display-1"]}}
-	none, err := f.gw.ListNotifications(f.ctx, storage.NotificationFilter{Status: storage.NotificationSuppressed}, elsewhere, storage.RecipientView{})
+	none, err := f.gw.ListNotifications(f.ctx, storage.NotificationFilter{Status: storage.NotificationSuppressed}, elsewhere, scope.Set{}, storage.RecipientView{})
 	if err != nil || len(none) != 0 {
 		t.Fatalf("a caller scoped to display-1 listed %d suppressed rows about display-2 (%v), want none", len(none), err)
 	}
 
 	// :retry refuses a suppressed row.
-	if _, err := f.gw.RetryNotification(f.ctx, "", raised[0].ID, f.all, f.all, storage.RecipientView{All: true}); err != storage.ErrNotificationNotRetryable {
+	if _, err := f.gw.RetryNotification(f.ctx, "", raised[0].ID, f.all, scope.Set{}, f.all, storage.RecipientView{All: true}); err != storage.ErrNotificationNotRetryable {
 		t.Errorf("retrying a suppressed row = %v, want not retryable", err)
 	}
 }

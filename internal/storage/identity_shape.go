@@ -133,6 +133,8 @@ var IdentityShapes = map[string]TableIdentity{
 	// within its choice (choice_id, name), one level narrower, the same
 	// relationship component_type's root/child split already has.
 	"slot_choice": {Shape: ShapeKeyBearing}, "choice_alternate": {Shape: ShapeKeyBearing},
+	// A standard rule (#3205) is named within its standard, as a slot is.
+	"standard_rule": {Shape: ShapeKeyBearing},
 	// Keyspace: a name, on the other rule.
 	"property_type":       {Shape: ShapeKeyspace, Reason: "serial-number, a signal name referenced from drivers and templates"},
 	"metric_type":         {Shape: ShapeKeyspace, Reason: "icmp-rtt-avg, a numeric-series name referenced from drivers and templates"},
@@ -185,7 +187,7 @@ var IdentityShapes = map[string]TableIdentity{
 
 	// Id only.
 	"alarm":        {Shape: ShapeIDOnly},
-	"alarm_snooze": {Shape: ShapeIDOnly, Reason: "a snooze on an alarm, keyed by component and dedup key; it is set and ended through an alarm, never named"},
+	"alarm_snooze": {Shape: ShapeIDOnly, Reason: "a snooze on an alarm, keyed by its owner (component or system) and dedup key; it is set and ended through an alarm, never named"},
 	// A person's omnibot conversation (#2113): its owner types the name, unique
 	// among their own, and only they ever see it.
 	"assistant_conversation": {Shape: ShapeKeyBearing,
@@ -247,7 +249,12 @@ var IdentityShapes = map[string]TableIdentity{
 	"deleted_endpoint_instance": {Shape: ShapeIDOnly, Reason: "an instance a deleted endpoint read (#2903), keyed by its component, instance and source until retention drops its series; nothing addresses it by name"},
 	"unbound_identity":          {Shape: ShapeIDOnly, Reason: "an identity a conduit reported that no binding places, one row per conduit, match key and value; read as the conduit's list, never addressed by name"},
 	"system_slot_product":       {Shape: ShapeIDOnly}, "system_slot_type": {Shape: ShapeIDOnly},
-	"tag_binding": {Shape: ShapeIDOnly},
+	"alarm_slot":           {Shape: ShapeIDOnly, Reason: "a slot a system's alarm names (#3204), keyed by the alarm and the slot's name; read through its alarm, never addressed on its own"},
+	"system_slot_override": {Shape: ShapeIDOnly, Reason: "a system's override of a slot's declaration (#3206), keyed by the system and the slot; addressed through the slot"},
+	"standard_rule_due":    {Shape: ShapeIDOnly, Reason: "a system whose standard rules a write moved (#3207); the sweep's work list, never named"},
+	"standard_rule_state":  {Shape: ShapeIDOnly, Reason: "a standard rule's pending streak, keyed by rule, system and binding; nothing addresses it by name"},
+	"standard_rule_read":   {Shape: ShapeIDOnly, Reason: "a key a standard rule reads on a slot (#3207), derived from its criteria at save; the dispatch index, never named"},
+	"tag_binding":          {Shape: ShapeIDOnly},
 	// catalog_shadow holds an operator's version of a shipped catalog row
 	// (#655, ADR-0095). Nobody names it: it is addressed by the row it shadows,
 	// (catalog, row_id), and row_id is that row's uuid. Operators never see it

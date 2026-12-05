@@ -210,14 +210,24 @@ breaks:
   (`lamp-near-end`), its filter due a clean (`filter-due`), or no picture on an input (`no-sync`, on
   the input picked, or the one the device has selected). The device reports each on its own faces,
   so its page shows the reading (its signal, its light-source life, its filter). The lamp and the
-  filter raise their shipped rules (`light-source-worn`, `filter-due`); `no-sync` shows as a reading
-  only, since no picture is evaluated by the room's standard, not by one box (#3200). The rest of a
+  filter raise their shipped rules (`light-source-worn`, `filter-due`); `no-sync` is evaluated by the
+  room's standard, not by one box: on the input the slot expects, with the device on, the standard's
+  no-picture rule raises an alarm on the room (#3200). The rest of a
   teaching space's gear has its own (#3220): a wireless mic's battery nearly flat (`battery-low`), a
   capture appliance's disk nearly full (`storage-full`) or its recorder failed (`recording-failed`), a
   document camera's lamp out (`lamp-out`), and a lectern computer's agent no longer beating
   (`agent-stale`), each raising its shipped rule; and a mic left muted (`muted`) or a DSP input
   clipping (`input-clipping`), each a reading only, since a mute or a level is right or wrong only
   for the room.
+  Two faults break the routing between boxes (#3208). A control processor holds the display input it
+  has routed to each of its four outputs (`out1` to `out4`, `hdmi1` until a macro says otherwise, and
+  the start-meeting macro routes every output back to `hdmi1`), and reports them as the
+  `selected-source` property, one instance per output. `routing-stuck` (on the processor, naming the
+  output) holds that output's selection at `hdmi2`: the processor believes it routed `hdmi2` and the
+  display never followed. `input-ignored` (on a projector or display, naming the input) keeps the
+  device on that input and ignores set-input: the pin undoes a changed input within ten seconds. Each
+  shows as a reading only: the processor's `selected-source` and the display's `video-input` now
+  disagree, which is for the room's standard to evaluate (#3200).
 
 **Save impairment** sets the whole impairment at once (a field left empty is zero), and **Repair**
 clears it.
@@ -234,6 +244,7 @@ omniglass component impairment set panel-1 --unplugged       # dark on every pro
 omniglass component impairment set panel-1 --latency-ms 300  # slow (and plugged back in)
 omniglass component impairment set panel-1                   # repaired
 omniglass component impairment set projector-1 --faults '[{"name":"lamp-near-end"},{"name":"no-sync","input":"hdmi2"}]'
+omniglass component impairment set processor-1 --faults '[{"name":"routing-stuck","input":"out1"}]'
 ```
 
 A fault inside needs no `NET_ADMIN`: the simulator holds the device's state, not its network.
@@ -262,9 +273,10 @@ fault you repair stays repaired across a lab restart (`omniglass lab run --fresh
 - **The Hall's amplifier answers 400 ms late too** (`hq-auditorium-1-amplifier-1`). The same rule opens
   a second **Warning**, so the Hall carries two open alarms at once, the DSP's and the amplifier's.
 - **The Hubble room's display shows no picture** (`hq-mr86-1-main-display-1`, a `no-sync` fault
-  inside it). It answers on every protocol and its **Signal State** reads `absent`, a reading and no
-  alarm: no picture on the input a room expects is a system-level standard rule's, not one box's.
-  Lift the fault in the drawer and the signal reads `present` again.
+  inside it). It answers on every protocol and its **Signal State** reads `absent`; no picture on the
+  input a room expects is the room's, so the meeting room's standard raises **No picture on the Main
+  Display** on the room, its Why strip naming the slot and the display. Lift the fault in the drawer
+  and the signal reads `present` again, and the room's alarm clears.
 - **The training room's presenter mic is nearly flat** (`hq-training-room-1-presenter-mic-1`, a
   `battery-low` fault inside it). Its **Battery Charge** reads 6%, so the official `battery-low` rule
   opens a **Warning**. Lift the fault and the charge reads back; the alarm clears once the pack is past

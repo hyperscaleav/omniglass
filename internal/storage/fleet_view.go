@@ -141,7 +141,7 @@ func (p *PG) FleetProjection(ctx context.Context, locRead, sysRead, compRead sco
 	}
 	view.Locations = locs
 
-	if view.OpenAlarms, err = p.fleetOpenAlarms(ctx, compRead); err != nil {
+	if view.OpenAlarms, err = p.fleetOpenAlarms(ctx, compRead, sysRead); err != nil {
 		return nil, err
 	}
 
@@ -172,16 +172,20 @@ func (p *PG) FleetProjection(ctx context.Context, locRead, sysRead, compRead sco
 }
 
 // fleetOpenAlarms counts the open alarms on the components the read scope
-// admits, in one statement with the scope injected into it (the same
-// expansion the dots use), so an alarm on a component the caller cannot read
-// is never counted. An empty scope is nil rather than zero.
-func (p *PG) fleetOpenAlarms(ctx context.Context, read scope.Set) (*int, error) {
+// admits, and the systems' own (#3204) that sysRead admits, in one statement
+// with both scopes injected into it (the same expansions the dots use), so an
+// alarm the caller cannot read is never counted and the count agrees with the
+// fleet queue. An empty component scope is nil rather than zero.
+func (p *PG) fleetOpenAlarms(ctx context.Context, read, sysRead scope.Set) (*int, error) {
 	if read.Empty() {
 		return nil, nil
 	}
-	f := newReadFilter(componentTable, read, 1)
+	cf := newNamedReadFilter(componentTable, read, 1, "vis_comp")
+	sf := newNamedReadFilter(systemTable, sysRead, 1+len(cf.Args), "vis_sys")
+	args := append(append([]any{}, cf.Args...), sf.Args...)
 	var n int
-	if err := p.pool.QueryRow(ctx, f.With+` select count(*) from alarm a where a.cleared_at is null and `+f.Pred("a.component_id"), f.Args...).Scan(&n); err != nil {
+	if err := p.pool.QueryRow(ctx, joinReadFilters(cf, sf)+` select count(*) from alarm a where a.cleared_at is null
+		and ((a.component_id is not null and `+cf.Pred("a.component_id")+`) or (a.system_id is not null and `+sf.Pred("a.system_id")+`))`, args...).Scan(&n); err != nil {
 		return nil, fmt.Errorf("storage: fleet open alarms: %w", err)
 	}
 	return &n, nil

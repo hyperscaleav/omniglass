@@ -121,6 +121,11 @@ type HealthReport struct {
 	RootAlarmID       string
 	RootComponentID   string
 	RootComponentName string
+	// Alarms (system reports) are the system's own open alarms (#3204,
+	// ADR-3200): a standard rule's evaluations over its slots together, each
+	// naming its slots and the members it evaluated within the reader's
+	// component read. They move the health state beside the slots.
+	Alarms []Alarm
 }
 
 // HealthMember is one member of a system as its health report carries it.
@@ -312,7 +317,14 @@ func (p *PG) recomputeChain(ctx context.Context, q txQuerier, components, system
 			return err
 		}
 		unconditional, choices, _ := splitHealthSlots(slots)
-		if err := recordHealth(ctx, q, "system", s.ID, health.SystemValueWith(unconditional, choices), health.SystemCause(unconditional, choices)); err != nil {
+		// The system's own alarms (#3204, ADR-3200) move it beside its
+		// slots, worst-wins.
+		own, err := systemAlarmInputs(ctx, q, s.ID)
+		if err != nil {
+			return err
+		}
+		if err := recordHealth(ctx, q, "system", s.ID, health.SystemValueWithAlarms(unconditional, choices, own),
+			health.SystemCauseWithAlarms(unconditional, choices, own)); err != nil {
 			return err
 		}
 		// Every write that moves a system's health, slots or members
@@ -1299,11 +1311,20 @@ func (p *PG) SystemHealth(ctx context.Context, systemName string, rng HealthRang
 		return nil, err
 	}
 	unconditional, choices, choicesByID := splitHealthSlots(slots)
-	rep.Verdict = health.SystemValueWith(unconditional, choices).String()
-	if err := rep.setCause(ctx, p.pool, rep.Verdict, health.SystemCause(unconditional, choices)); err != nil {
+	own, err := systemAlarmInputs(ctx, p.pool, sys.ID)
+	if err != nil {
 		return nil, err
 	}
-	rep.Reason = health.SystemReason(unconditional, choices)
+	rep.Verdict = health.SystemValueWithAlarms(unconditional, choices, own).String()
+	if err := rep.setCause(ctx, p.pool, rep.Verdict, health.SystemCauseWithAlarms(unconditional, choices, own)); err != nil {
+		return nil, err
+	}
+	rep.Reason = health.SystemReasonWithAlarms(unconditional, choices, own)
+	// The system's own open alarms (#3204), each naming its slots and, within
+	// compRead, the members it evaluated: what the Why strip reads.
+	if rep.Alarms, err = p.openSystemAlarms(ctx, p.pool, sys.ID, compRead); err != nil {
+		return nil, err
+	}
 	if rep.Members, err = p.healthMembers(ctx, p.pool, sys.ID, compRead); err != nil {
 		return nil, err
 	}

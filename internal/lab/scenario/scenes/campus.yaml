@@ -62,12 +62,21 @@ faults:
   # its state, so the shipped driver reads it off the projector's own SNMP face
   # and a shipped rule judges it where it is one box's own truth. The first
   # classroom's projector has no picture on its selected input: its driver
-  # reads signal-state absent, a reading and no alarm, since no picture on the
-  # input a room expects is a system-level standard rule's (a separate epic).
+  # reads signal-state absent, and no picture on the input the room expects is
+  # its standard's rule (#3200): the alarm is the classroom's, naming its
+  # projection slot and the projector.
   - component: main/medium-classroom/projection
     why: the classroom's projector shows no picture on its selected input during class, its source cable pulled out
     impairment: { faults: [{ name: no-sync }] }
     reading: { key: signal-state, value: absent, endpoint: snmp, source: boreal-beam-snmp }
+  # The lecture hall's control processor routes hdmi2 to the output feeding
+  # its confidence monitor, which stays on hdmi1 (#3213): neither box is
+  # broken alone, so the routing alarm is the hall's, naming its
+  # control-system and confidence-display slots.
+  - component: main/lecture-hall/control-system
+    why: the lecture hall's control processor selected the lectern PC for the confidence monitor but the route never took, so the monitor shows the wrong source
+    impairment: { faults: [{ name: routing-stuck, input: out2 }] }
+    reading: { key: selected-source, instance: out2, value: hdmi2, endpoint: tcp, source: newtron-core-nvp }
   # The second classroom's light source has run 97% of its rated life
   # (light-source-worn): a replacement to plan before it fails in a lecture.
   - component: main/medium-classroom#2/projection

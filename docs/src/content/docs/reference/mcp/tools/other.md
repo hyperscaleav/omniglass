@@ -32,7 +32,7 @@ What a client may assume of each tool, and its agent class, are explained on the
 
 List the fleet's alarms
 
-What is wrong now across every component the caller may read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to, each only where the caller may read it. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read; the caller's component scope bounds the list, so an out-of-scope alarm is never named.
+What is wrong now across every component the caller may read, and every system's own alarm (a standard rule's, naming its slots) in the caller's system:read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to, each only where the caller may read it. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read or system:read, and each row by its own tier: a component's alarm is listed within the caller's component scope, a system's own alarm within their system scope, so an out-of-scope alarm is never named.
 
 - Route: `GET /api/v1/alarms`
 - Gate: `component:read`
@@ -141,7 +141,7 @@ Renders the type's subject and text (or a draft of either, sent in the body) aga
 
 List notifications
 
-The messages sent, on their way, or failed about alarms, newest first, filtered by alarm, target or status. Only notifications about components in the caller's component read scope are listed. A row addressed to a person names them only to that person and to holders of user:read:admin. Gated by notification:read.
+The messages sent, on their way, or failed about alarms, newest first, filtered by alarm, target or status. Only notifications about components in the caller's component read scope, and about systems in their system read scope (a system's alarm, raised by a standard rule), are listed. A row addressed to a person names them only to that person and to holders of user:read:admin. Gated by notification:read.
 
 - Route: `GET /api/v1/notifications`
 - Gate: `notification:read`

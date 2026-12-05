@@ -27,8 +27,11 @@ type ActionInput struct {
 	Transition     string `expr:"transition" doc:"The edge: raised or cleared"`
 	RaisedAt       string `expr:"raised_at" doc:"When the alarm was raised, RFC 3339 in UTC"`
 	ClearedAt      string `expr:"cleared_at" doc:"When it was cleared, RFC 3339 in UTC; empty while raised"`
-	Rule           string `expr:"rule" doc:"The event rule that raised it, by name; empty for an alarm an operator raised"`
-	Link           string `expr:"link" doc:"The component's page in the console; empty while notification.console_url is unset"`
+	Rule           string `expr:"rule" doc:"The rule that raised it, by name (an event rule, or a standard rule on a system's alarm); empty for an alarm an operator raised"`
+	Link           string `expr:"link" doc:"The alarm's page in the console (its component's, or its system's); empty while notification.console_url is unset"`
+	System         string `expr:"system" doc:"The system a system's alarm is on, by name; empty on a component's alarm"`
+	SystemLabel    string `expr:"system_label" doc:"How that system reads: its label, else its name"`
+	Slots          string `expr:"slots" doc:"The slots a system's alarm names, comma-separated; empty on a component's alarm"`
 	Platform       bool   `expr:"platform" doc:"Whether the component is one of Omniglass's own parts (a server's or an outpost's), a member of the reserved platform system"`
 }
 

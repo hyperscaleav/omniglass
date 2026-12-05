@@ -480,10 +480,13 @@ the component's simulation read offers its family's faults (`fault_choices`).
 
 The driver reads each the way it reads the real one: `lamp-near-end` as `light-source-life` under a
 tenth, which the official `light-source-worn` rule raises; `filter-due` as `filter-state` `due`, which
-`filter-due` raises; and `no-sync` as `signal-state` `absent`, a reading and no alarm. A component's
-alarm states a truth of that one box, and no picture on the input a room expects is a condition across
-the room's components (the source, the switcher, the display), which is a system-level standard
-rule's, a separate epic ([ADR-3175](/developer/architecture/decisions/adr-3175/)).
+`filter-due` raises; and `no-sync` as `signal-state` `absent`. A component's alarm states a truth of
+that one box, and no picture on the input a room expects is a condition across the room's components
+(the source, the switcher, the display), so it is the room's standard that evaluates it: a
+[standard rule](/admin-guide/catalog/standards/#standard-rules) raises on the system
+([ADR-3175](/developer/architecture/decisions/adr-3175/), [ADR-3200](/developer/architecture/decisions/adr-3200/)).
+`routing-stuck` on a control processor and `input-ignored` on a display do the same through the
+standard's routing rule.
 
 The rest of a teaching space's gear fails inside the same way (#3220). A wireless microphone's
 `battery-low` reads as `battery-charge` under a tenth, which `battery-low` raises; a capture

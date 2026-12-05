@@ -33,6 +33,7 @@ templates:
           accepted_types: [display]
           # A meeting room whose main display fails does not work (#2736).
           impact: outage
+          expected_input: hdmi1
         - name: touch-control
           label: Touch Control
           accepted_types: [touch-panel]
@@ -42,6 +43,14 @@ templates:
       metrics:
         - { name: room-temperature }
         - { name: occupancy-count }
+      rules:
+        - name: no-picture-main-display
+          label: No picture on the Main Display
+          description: The Main Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.
+          fire: 'slot["main-display"]["power-state"] == "on" && slot["main-display"]["video-input"] == slot["main-display"].expected_input && slot["main-display"]["signal-state"] == "absent"'
+          clear: 'slot["main-display"]["signal-state"] == "present" || slot["main-display"]["video-input"] != slot["main-display"].expected_input'
+          fire_sustain_seconds: 15
+          severity: high
   - kind: standard_template
     name: mr55
     label: Meeting Room 55
@@ -59,6 +68,7 @@ templates:
           # A meeting room whose main display fails does not work (#2736).
           impact: outage
           pinned_products: [boreal-edge-55]
+          expected_input: hdmi1
         - name: touch-control
           label: Touch Control
           accepted_types: [touch-panel]
@@ -75,6 +85,14 @@ templates:
           - { slot: video-bar, position: 1, x: 0.5, y: 0.14 }
           - { slot: touch-control, position: 1, x: 0.5, y: 0.55 }
           - { slot: scheduling-panel, position: 1, x: 0.06, y: 0.9 }
+      rules:
+        - name: no-picture-main-display
+          label: No picture on the Main Display
+          description: The Main Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.
+          fire: 'slot["main-display"]["power-state"] == "on" && slot["main-display"]["video-input"] == slot["main-display"].expected_input && slot["main-display"]["signal-state"] == "absent"'
+          clear: 'slot["main-display"]["signal-state"] == "present" || slot["main-display"]["video-input"] != slot["main-display"].expected_input'
+          fire_sustain_seconds: 15
+          severity: high
   - kind: standard_template
     name: mr65
     label: Meeting Room 65
@@ -92,6 +110,7 @@ templates:
           # A meeting room whose main display fails does not work (#2736).
           impact: outage
           pinned_products: [boreal-edge-65]
+          expected_input: hdmi1
         - name: touch-control
           label: Touch Control
           accepted_types: [touch-panel]
@@ -101,6 +120,14 @@ templates:
       metrics:
         - { name: room-temperature }
         - { name: occupancy-count }
+      rules:
+        - name: no-picture-main-display
+          label: No picture on the Main Display
+          description: The Main Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.
+          fire: 'slot["main-display"]["power-state"] == "on" && slot["main-display"]["video-input"] == slot["main-display"].expected_input && slot["main-display"]["signal-state"] == "absent"'
+          clear: 'slot["main-display"]["signal-state"] == "present" || slot["main-display"]["video-input"] != slot["main-display"].expected_input'
+          fire_sustain_seconds: 15
+          severity: high
   - kind: standard_template
     name: mr75
     label: Meeting Room 75
@@ -118,6 +145,7 @@ templates:
           # A meeting room whose main display fails does not work (#2736).
           impact: outage
           pinned_products: [boreal-edge-75]
+          expected_input: hdmi1
         - name: touch-control
           label: Touch Control
           accepted_types: [touch-panel]
@@ -127,6 +155,14 @@ templates:
       metrics:
         - { name: room-temperature }
         - { name: occupancy-count }
+      rules:
+        - name: no-picture-main-display
+          label: No picture on the Main Display
+          description: The Main Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.
+          fire: 'slot["main-display"]["power-state"] == "on" && slot["main-display"]["video-input"] == slot["main-display"].expected_input && slot["main-display"]["signal-state"] == "absent"'
+          clear: 'slot["main-display"]["signal-state"] == "present" || slot["main-display"]["video-input"] != slot["main-display"].expected_input'
+          fire_sustain_seconds: 15
+          severity: high
   - kind: standard_template
     name: mr86
     label: Meeting Room 86
@@ -144,6 +180,7 @@ templates:
           # A meeting room whose main display fails does not work (#2736).
           impact: outage
           pinned_products: [boreal-edge-86]
+          expected_input: hdmi1
         - name: touch-control
           label: Touch Control
           accepted_types: [touch-panel]
@@ -153,6 +190,14 @@ templates:
       metrics:
         - { name: room-temperature }
         - { name: occupancy-count }
+      rules:
+        - name: no-picture-main-display
+          label: No picture on the Main Display
+          description: The Main Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.
+          fire: 'slot["main-display"]["power-state"] == "on" && slot["main-display"]["video-input"] == slot["main-display"].expected_input && slot["main-display"]["signal-state"] == "absent"'
+          clear: 'slot["main-display"]["signal-state"] == "present" || slot["main-display"]["video-input"] != slot["main-display"].expected_input'
+          fire_sustain_seconds: 15
+          severity: high
   - kind: standard_template
     name: mr98
     label: Meeting Room 98
@@ -170,6 +215,7 @@ templates:
           # A meeting room whose main display fails does not work (#2736).
           impact: outage
           pinned_products: [boreal-edge-98]
+          expected_input: hdmi1
         - name: touch-control
           label: Touch Control
           accepted_types: [touch-panel]
@@ -179,6 +225,14 @@ templates:
       metrics:
         - { name: room-temperature }
         - { name: occupancy-count }
+      rules:
+        - name: no-picture-main-display
+          label: No picture on the Main Display
+          description: The Main Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.
+          fire: 'slot["main-display"]["power-state"] == "on" && slot["main-display"]["video-input"] == slot["main-display"].expected_input && slot["main-display"]["signal-state"] == "absent"'
+          clear: 'slot["main-display"]["signal-state"] == "present" || slot["main-display"]["video-input"] != slot["main-display"].expected_input'
+          fire_sustain_seconds: 15
+          severity: high
   - kind: standard_template
     name: divisible-conference
     label: Divisible Conference
@@ -199,6 +253,7 @@ templates:
           label: Main Display
           quorum: 2
           accepted_types: [display]
+          expected_input: hdmi1
         - name: room-mic
           label: Room Microphone
           quorum: 2
@@ -239,9 +294,41 @@ templates:
         - name: projection
           label: Projection
           accepted_types: [projector]
+          expected_input: hdmi1
       metrics:
         - { name: room-temperature }
         - { name: occupancy-count }
+      rules:
+        - name: no-picture-main-display
+          label: No picture on the Main Display
+          description: The Main Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.
+          fire: 'slot["main-display"]["power-state"] == "on" && slot["main-display"]["video-input"] == slot["main-display"].expected_input && slot["main-display"]["signal-state"] == "absent"'
+          clear: 'slot["main-display"]["signal-state"] == "present" || slot["main-display"]["video-input"] != slot["main-display"].expected_input'
+          fire_sustain_seconds: 15
+          severity: high
+        - name: no-picture-projection
+          label: No picture on the Projector
+          description: The Projection is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.
+          fire: 'slot.projection["power-state"] == "on" && slot.projection["video-input"] == slot.projection.expected_input && slot.projection["signal-state"] == "absent"'
+          clear: 'slot.projection["signal-state"] == "present" || slot.projection["video-input"] != slot.projection.expected_input'
+          fire_sustain_seconds: 15
+          severity: high
+        - name: routing-main-display
+          label: Routing mismatch on the Main Display
+          description: The control processor routes one source to the output feeding the Main Display while it shows another input. Explains the no-picture alarm it causes.
+          fire: 'slot["control-system"]["selected-source"][slot["main-display"].route_instance] != slot["main-display"]["video-input"]'
+          clear: 'slot["control-system"]["selected-source"][slot["main-display"].route_instance] == slot["main-display"]["video-input"]'
+          fire_sustain_seconds: 15
+          severity: high
+          explains: [no-picture-main-display]
+        - name: routing-projection
+          label: Routing mismatch on the Projector
+          description: The control processor routes one source to the output feeding the Projection while it shows another input. Explains the no-picture alarm it causes.
+          fire: 'slot["control-system"]["selected-source"][slot.projection.route_instance] != slot.projection["video-input"]'
+          clear: 'slot["control-system"]["selected-source"][slot.projection.route_instance] == slot.projection["video-input"]'
+          fire_sustain_seconds: 15
+          severity: high
+          explains: [no-picture-projection]
   - kind: standard_template
     name: huddle-room
     label: Huddle Room
@@ -258,6 +345,7 @@ templates:
         - name: main-display
           label: Main Display
           accepted_types: [display]
+          expected_input: hdmi1
         - name: conf-bar
           label: Conferencing Bar
           quorum: 1
@@ -302,6 +390,14 @@ templates:
           - { slot: conf-dsp, position: 1, x: 0.24, y: 0.9 }
           - { slot: conf-amp, position: 1, x: 0.36, y: 0.9 }
           - { slot: conf-mic, position: 1, x: 0.5, y: 0.55 }
+      rules:
+        - name: no-picture-main-display
+          label: No picture on the Main Display
+          description: The Main Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.
+          fire: 'slot["main-display"]["power-state"] == "on" && slot["main-display"]["video-input"] == slot["main-display"].expected_input && slot["main-display"]["signal-state"] == "absent"'
+          clear: 'slot["main-display"]["signal-state"] == "present" || slot["main-display"]["video-input"] != slot["main-display"].expected_input'
+          fire_sustain_seconds: 15
+          severity: high
   - kind: standard_template
     name: classroom
     label: Classroom
@@ -320,11 +416,13 @@ templates:
           accepted_types: [display]
           choice: presentation
           alternate: flat-panel
+          expected_input: hdmi1
         - name: projection
           label: Projector
           accepted_types: [projector]
           choice: presentation
           alternate: projection
+          expected_input: hdmi1
         - name: podium-mic
           label: Lectern Microphone
           accepted_types: [gooseneck-mic]
@@ -373,6 +471,37 @@ templates:
           - { slot: control-system, position: 1, x: 0.62, y: 0.9 }
           - { slot: instructor-mic, position: 1, x: 0.5, y: 0.3 }
           - { slot: touch-control, position: 1, x: 0.14, y: 0.6 }
+      rules:
+        - name: no-picture-class-display
+          label: No picture on the Main Display
+          description: The Main Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.
+          fire: 'slot["class-display"]["power-state"] == "on" && slot["class-display"]["video-input"] == slot["class-display"].expected_input && slot["class-display"]["signal-state"] == "absent"'
+          clear: 'slot["class-display"]["signal-state"] == "present" || slot["class-display"]["video-input"] != slot["class-display"].expected_input'
+          fire_sustain_seconds: 15
+          severity: high
+        - name: no-picture-projection
+          label: No picture on the Projector
+          description: The Projector is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.
+          fire: 'slot.projection["power-state"] == "on" && slot.projection["video-input"] == slot.projection.expected_input && slot.projection["signal-state"] == "absent"'
+          clear: 'slot.projection["signal-state"] == "present" || slot.projection["video-input"] != slot.projection.expected_input'
+          fire_sustain_seconds: 15
+          severity: high
+        - name: routing-class-display
+          label: Routing mismatch on the Main Display
+          description: The control processor routes one source to the output feeding the Main Display while it shows another input. Explains the no-picture alarm it causes.
+          fire: 'slot["control-system"]["selected-source"][slot["class-display"].route_instance] != slot["class-display"]["video-input"]'
+          clear: 'slot["control-system"]["selected-source"][slot["class-display"].route_instance] == slot["class-display"]["video-input"]'
+          fire_sustain_seconds: 15
+          severity: high
+          explains: [no-picture-class-display]
+        - name: routing-projection
+          label: Routing mismatch on the Projector
+          description: The control processor routes one source to the output feeding the Projector while it shows another input. Explains the no-picture alarm it causes.
+          fire: 'slot["control-system"]["selected-source"][slot.projection.route_instance] != slot.projection["video-input"]'
+          clear: 'slot["control-system"]["selected-source"][slot.projection.route_instance] == slot.projection["video-input"]'
+          fire_sustain_seconds: 15
+          severity: high
+          explains: [no-picture-projection]
   - kind: standard_template
     name: small-classroom
     label: Small Classroom
@@ -384,6 +513,7 @@ templates:
         - name: class-display
           label: Main Display
           accepted_types: [display]
+          expected_input: hdmi1
         - name: touch-control
           label: Touch Control
           accepted_types: [touch-panel]
@@ -403,6 +533,14 @@ templates:
           - { slot: touch-control, position: 1, x: 0.14, y: 0.6 }
           - { slot: lectern-pc, position: 1, x: 0.14, y: 0.3 }
           - { slot: document-camera, position: 1, x: 0.26, y: 0.3 }
+      rules:
+        - name: no-picture-class-display
+          label: No picture on the Main Display
+          description: The Main Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.
+          fire: 'slot["class-display"]["power-state"] == "on" && slot["class-display"]["video-input"] == slot["class-display"].expected_input && slot["class-display"]["signal-state"] == "absent"'
+          clear: 'slot["class-display"]["signal-state"] == "present" || slot["class-display"]["video-input"] != slot["class-display"].expected_input'
+          fire_sustain_seconds: 15
+          severity: high
   - kind: standard_template
     name: medium-classroom
     label: Medium Classroom
@@ -414,6 +552,7 @@ templates:
         - name: projection
           label: Projector
           accepted_types: [projector]
+          expected_input: hdmi1
         - name: podium-mic
           label: Lectern Microphone
           accepted_types: [gooseneck-mic]
@@ -459,6 +598,22 @@ templates:
           - { slot: touch-control, position: 1, x: 0.14, y: 0.6 }
           - { slot: lectern-pc, position: 1, x: 0.08, y: 0.3 }
           - { slot: document-camera, position: 1, x: 0.08, y: 0.42 }
+      rules:
+        - name: no-picture-projection
+          label: No picture on the Projector
+          description: The Projector is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.
+          fire: 'slot.projection["power-state"] == "on" && slot.projection["video-input"] == slot.projection.expected_input && slot.projection["signal-state"] == "absent"'
+          clear: 'slot.projection["signal-state"] == "present" || slot.projection["video-input"] != slot.projection.expected_input'
+          fire_sustain_seconds: 15
+          severity: high
+        - name: routing-projection
+          label: Routing mismatch on the Projector
+          description: The control processor routes one source to the output feeding the Projector while it shows another input. Explains the no-picture alarm it causes.
+          fire: 'slot["control-system"]["selected-source"][slot.projection.route_instance] != slot.projection["video-input"]'
+          clear: 'slot["control-system"]["selected-source"][slot.projection.route_instance] == slot.projection["video-input"]'
+          fire_sustain_seconds: 15
+          severity: high
+          explains: [no-picture-projection]
   - kind: standard_template
     name: training-room
     label: Training Room
@@ -471,6 +626,7 @@ templates:
           quorum: 2
           accepted_types: [display]
           pinned_products: [boreal-edge-86]
+          expected_input: hdmi1
         - name: ceiling-mic
           label: Ceiling Microphone
           quorum: 2
@@ -533,6 +689,22 @@ templates:
           - { slot: camera, position: 2, x: 0.65, y: 0.93 }
           - { slot: touch-control, position: 1, x: 0.12, y: 0.3 }
           - { slot: scheduling-panel, position: 1, x: 0.05, y: 0.9 }
+      rules:
+        - name: no-picture-front-display
+          label: No picture on the Front Display
+          description: The Front Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.
+          fire: 'slot["front-display"]["power-state"] == "on" && slot["front-display"]["video-input"] == slot["front-display"].expected_input && slot["front-display"]["signal-state"] == "absent"'
+          clear: 'slot["front-display"]["signal-state"] == "present" || slot["front-display"]["video-input"] != slot["front-display"].expected_input'
+          fire_sustain_seconds: 15
+          severity: high
+        - name: routing-front-display
+          label: Routing mismatch on the Front Display
+          description: The control processor routes one source to the output feeding the Front Display while it shows another input. Explains the no-picture alarm it causes.
+          fire: 'slot["control-system"]["selected-source"][slot["front-display"].route_instance] != slot["front-display"]["video-input"]'
+          clear: 'slot["control-system"]["selected-source"][slot["front-display"].route_instance] == slot["front-display"]["video-input"]'
+          fire_sustain_seconds: 15
+          severity: high
+          explains: [no-picture-front-display]
   - kind: standard_template
     name: auditorium
     label: Auditorium
@@ -543,9 +715,11 @@ templates:
         - name: projection
           label: Projection
           accepted_types: [projector]
+          expected_input: hdmi1
         - name: confidence-display
           label: Confidence Display
           accepted_types: [display]
+          expected_input: hdmi1
         - name: stage-mic
           label: Stage Microphone
           quorum: 2
@@ -595,6 +769,37 @@ templates:
           - { slot: camera, position: 1, x: 0.35, y: 0.94 }
           - { slot: camera, position: 2, x: 0.65, y: 0.94 }
           - { slot: touch-control, position: 1, x: 0.08, y: 0.3 }
+      rules:
+        - name: no-picture-confidence-display
+          label: No picture on the Confidence Display
+          description: The Confidence Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.
+          fire: 'slot["confidence-display"]["power-state"] == "on" && slot["confidence-display"]["video-input"] == slot["confidence-display"].expected_input && slot["confidence-display"]["signal-state"] == "absent"'
+          clear: 'slot["confidence-display"]["signal-state"] == "present" || slot["confidence-display"]["video-input"] != slot["confidence-display"].expected_input'
+          fire_sustain_seconds: 15
+          severity: average
+        - name: no-picture-projection
+          label: No picture on the Projector
+          description: The Projection is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.
+          fire: 'slot.projection["power-state"] == "on" && slot.projection["video-input"] == slot.projection.expected_input && slot.projection["signal-state"] == "absent"'
+          clear: 'slot.projection["signal-state"] == "present" || slot.projection["video-input"] != slot.projection.expected_input'
+          fire_sustain_seconds: 15
+          severity: high
+        - name: routing-confidence-display
+          label: Routing mismatch on the Confidence Display
+          description: The control processor routes one source to the output feeding the Confidence Display while it shows another input. Explains the no-picture alarm it causes.
+          fire: 'slot["control-system"]["selected-source"][slot["confidence-display"].route_instance] != slot["confidence-display"]["video-input"]'
+          clear: 'slot["control-system"]["selected-source"][slot["confidence-display"].route_instance] == slot["confidence-display"]["video-input"]'
+          fire_sustain_seconds: 15
+          severity: average
+          explains: [no-picture-confidence-display]
+        - name: routing-projection
+          label: Routing mismatch on the Projector
+          description: The control processor routes one source to the output feeding the Projection while it shows another input. Explains the no-picture alarm it causes.
+          fire: 'slot["control-system"]["selected-source"][slot.projection.route_instance] != slot.projection["video-input"]'
+          clear: 'slot["control-system"]["selected-source"][slot.projection.route_instance] == slot.projection["video-input"]'
+          fire_sustain_seconds: 15
+          severity: high
+          explains: [no-picture-projection]
   - kind: standard_template
     name: lecture-hall
     label: Lecture Hall
@@ -606,9 +811,11 @@ templates:
         - name: projection
           label: Projection
           accepted_types: [projector]
+          expected_input: hdmi1
         - name: confidence-display
           label: Confidence Display
           accepted_types: [display]
+          expected_input: hdmi1
         - name: stage-mic
           label: Stage Microphone
           quorum: 2
@@ -674,6 +881,37 @@ templates:
           - { slot: document-camera, position: 1, x: 0.14, y: 0.12 }
           - { slot: capture-appliance, position: 1, x: 0.5, y: 0.94 }
           - { slot: assistive-listening, position: 1, x: 0.92, y: 0.94 }
+      rules:
+        - name: no-picture-confidence-display
+          label: No picture on the Confidence Display
+          description: The Confidence Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.
+          fire: 'slot["confidence-display"]["power-state"] == "on" && slot["confidence-display"]["video-input"] == slot["confidence-display"].expected_input && slot["confidence-display"]["signal-state"] == "absent"'
+          clear: 'slot["confidence-display"]["signal-state"] == "present" || slot["confidence-display"]["video-input"] != slot["confidence-display"].expected_input'
+          fire_sustain_seconds: 15
+          severity: average
+        - name: no-picture-projection
+          label: No picture on the Projector
+          description: The Projection is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.
+          fire: 'slot.projection["power-state"] == "on" && slot.projection["video-input"] == slot.projection.expected_input && slot.projection["signal-state"] == "absent"'
+          clear: 'slot.projection["signal-state"] == "present" || slot.projection["video-input"] != slot.projection.expected_input'
+          fire_sustain_seconds: 15
+          severity: high
+        - name: routing-confidence-display
+          label: Routing mismatch on the Confidence Display
+          description: The control processor routes one source to the output feeding the Confidence Display while it shows another input. Explains the no-picture alarm it causes.
+          fire: 'slot["control-system"]["selected-source"][slot["confidence-display"].route_instance] != slot["confidence-display"]["video-input"]'
+          clear: 'slot["control-system"]["selected-source"][slot["confidence-display"].route_instance] == slot["confidence-display"]["video-input"]'
+          fire_sustain_seconds: 15
+          severity: average
+          explains: [no-picture-confidence-display]
+        - name: routing-projection
+          label: Routing mismatch on the Projector
+          description: The control processor routes one source to the output feeding the Projection while it shows another input. Explains the no-picture alarm it causes.
+          fire: 'slot["control-system"]["selected-source"][slot.projection.route_instance] != slot.projection["video-input"]'
+          clear: 'slot["control-system"]["selected-source"][slot.projection.route_instance] == slot.projection["video-input"]'
+          fire_sustain_seconds: 15
+          severity: high
+          explains: [no-picture-projection]
   - kind: standard_template
     name: digital-sign
     label: Digital Sign

@@ -68,12 +68,27 @@
       {
        "name": "rule",
        "type": "string",
-       "doc": "The event rule that raised it, by name; empty for an alarm an operator raised"
+       "doc": "The rule that raised it, by name (an event rule, or a standard rule on a system's alarm); empty for an alarm an operator raised"
       },
       {
        "name": "link",
        "type": "string",
-       "doc": "The component's page in the console; empty while notification.console_url is unset"
+       "doc": "The alarm's page in the console (its component's, or its system's); empty while notification.console_url is unset"
+      },
+      {
+       "name": "system",
+       "type": "string",
+       "doc": "The system a system's alarm is on, by name; empty on a component's alarm"
+      },
+      {
+       "name": "system_label",
+       "type": "string",
+       "doc": "How that system reads: its label, else its name"
+      },
+      {
+       "name": "slots",
+       "type": "string",
+       "doc": "The slots a system's alarm names, comma-separated; empty on a component's alarm"
       },
       {
        "name": "platform",

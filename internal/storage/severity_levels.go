@@ -147,16 +147,24 @@ func (p *PG) UpsertSeverityLevel(ctx context.Context, l SeverityLevel) error {
 // a change to what the level declares must move the components behind it in the
 // same transaction.
 func (p *PG) recomputeAtSeverityLevel(ctx context.Context, tx pgx.Tx, level string) error {
-	rows, err := tx.Query(ctx, `select distinct component_id::text from alarm where severity = $1 and cleared_at is null`, level)
+	// A component's alarm moves its component, a system's own (#3204) its
+	// system directly.
+	rows, err := tx.Query(ctx, `select distinct coalesce(component_id::text, ''), coalesce(system_id::text, '')
+		from alarm where severity = $1 and cleared_at is null`, level)
 	if err != nil {
 		return fmt.Errorf("storage: components at severity level %q: %w", level, err)
 	}
 	var ids []string
+	var systems []ownerRef
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var id, sys string
+		if err := rows.Scan(&id, &sys); err != nil {
 			rows.Close()
 			return fmt.Errorf("storage: scan component at severity level: %w", err)
+		}
+		if sys != "" {
+			systems = append(systems, ownerRef{ID: sys})
+			continue
 		}
 		ids = append(ids, id)
 	}
@@ -167,6 +175,11 @@ func (p *PG) recomputeAtSeverityLevel(ctx context.Context, tx pgx.Tx, level stri
 	for _, id := range ids {
 		if err := p.RecomputeHealth(ctx, tx, id); err != nil {
 			return fmt.Errorf("storage: recompute health after changing %q: %w", level, err)
+		}
+	}
+	if len(systems) > 0 {
+		if err := p.recomputeChain(ctx, tx, nil, systems, nil); err != nil {
+			return fmt.Errorf("storage: recompute system health after changing %q: %w", level, err)
 		}
 	}
 	return nil

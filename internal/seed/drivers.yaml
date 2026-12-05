@@ -1003,6 +1003,18 @@ drivers:
           request: { line: "GET ROOMTEMP", reply: { prefix: "ROOMTEMP ", error: { prefix: "-ERR" } } }
           emits:
             - { name: room-sensor-temperature, extract: { regex: "^ROOMTEMP (-?\\d+(?:\\.\\d+)?)$" } }
+        # The display input the processor has routed to each of its four outputs
+        # (#3208): one line, each output a static instance of selected-source,
+        # read beside the display's own video-input by a system standard's rule.
+        - name: routes
+          schedule: { every: 30s }
+          request: { line: "GET ROUTES", reply: { prefix: "ROUTES ", error: { prefix: "-ERR" } } }
+          row: output
+          emits:
+            - { name: "selected-source[out1]", extract: { regex: "\\bout1=(\\S+)" } }
+            - { name: "selected-source[out2]", extract: { regex: "\\bout2=(\\S+)" } }
+            - { name: "selected-source[out3]", extract: { regex: "\\bout3=(\\S+)" } }
+            - { name: "selected-source[out4]", extract: { regex: "\\bout4=(\\S+)" } }
       unmatched: log
       listeners:
         - *nvp_events_listener

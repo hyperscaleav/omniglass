@@ -56,7 +56,7 @@ func TestAPersonalRuleNeverMatchesOutsideItsOwnersScope(t *testing.T) {
 		t.Fatalf("inside bob's scope his rules wrote %v, want everything sent and broken failed", statuses)
 	}
 	// The rule's name, which can say whose it is, is withheld with the name.
-	others, err := f.gw.ListNotifications(f.ctx, storage.NotificationFilter{AlarmID: in.ID}, f.all, storage.RecipientView{Self: f.ids["alice"]})
+	others, err := f.gw.ListNotifications(f.ctx, storage.NotificationFilter{AlarmID: in.ID}, f.all, scope.Set{}, storage.RecipientView{Self: f.ids["alice"]})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { alarmDuration, alarmDurationText } from "./alarms";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { acknowledgeAlarm, alarmDuration, alarmDurationText, alarmOwner, alarmOwnerHref, alarmOwnerName, slotWords, snoozeAlarm, unsnoozeAlarm } from "./alarms";
 
 describe("how long an alarm was raised (#2426)", () => {
   const raised = "2026-11-23T10:00:00Z";
@@ -15,5 +15,53 @@ describe("how long an alarm was raised (#2426)", () => {
   });
   it("never goes negative on a skewed clock", () => {
     expect(alarmDuration({ raised_at: raised }, Date.parse("2026-11-23T09:00:00Z"))).toBe(0);
+  });
+});
+
+describe("a system's alarm (#3200): owned by the system, about its slots", () => {
+  const sys = { owner_kind: "system" as const, component: "", component_id: "", system: "boardroom", system_id: "sys-1", slots: [{ slot: "display", component: "proj-1", component_id: "c-1" }, { slot: "source" }] };
+  const comp = { owner_kind: "component" as const, component: "cam-1", component_id: "c-9" };
+  it("is addressed by its system and links to the system, never to /components//", () => {
+    expect(alarmOwner(sys)).toEqual({ kind: "system", id: "sys-1" });
+    expect(alarmOwnerHref(sys)).toBe("/systems/sys-1");
+    expect(alarmOwnerName(sys)).toBe("boardroom");
+    expect(alarmOwner(comp)).toEqual({ kind: "component", id: "c-9" });
+    expect(alarmOwnerHref(comp)).toBe("/components/c-9");
+    expect(alarmOwnerName(comp)).toBe("cam-1");
+  });
+  it("names each slot with its member, and a slot alone when the member is out of reach", () => {
+    expect(slotWords(sys.slots)).toBe("display (proj-1), source");
+    expect(slotWords(null)).toBe("");
+  });
+});
+
+describe("an alarm's writes go to its owner's routes (#3200)", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const hits: string[] = [];
+  const stub = () => {
+    hits.length = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input as Request;
+      hits.push(`${req.method} ${decodeURIComponent(new URL(req.url).pathname)}`);
+      return new Response(JSON.stringify({ id: "a" }), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+  };
+  it("acknowledges, snoozes and unsnoozes a system's alarm on the system routes", async () => {
+    stub();
+    const owner = { kind: "system" as const, id: "sys-1" };
+    await acknowledgeAlarm(owner, "a1");
+    await snoozeAlarm(owner, "a1", "1h");
+    await unsnoozeAlarm(owner, "a1");
+    expect(hits).toEqual([
+      "POST /api/v1/systems/sys-1/alarms/a1:acknowledge",
+      "POST /api/v1/systems/sys-1/alarms/a1:snooze",
+      "POST /api/v1/systems/sys-1/alarms/a1:unsnooze",
+    ]);
+  });
+  it("keeps a component's alarm, by name or owner, on the component routes", async () => {
+    stub();
+    await acknowledgeAlarm("c-9", "a2");
+    await snoozeAlarm({ kind: "component", id: "c-9" }, "a2", "15m");
+    expect(hits).toEqual(["POST /api/v1/components/c-9/alarms/a2:acknowledge", "POST /api/v1/components/c-9/alarms/a2:snooze"]);
   });
 });

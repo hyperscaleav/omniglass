@@ -529,6 +529,39 @@ func (a *authenticator) gated(op huma.Operation, tokens ...string) huma.Operatio
 	return a.catalogKeyed(op)
 }
 
+// gatedEither is gated for a route either of two permissions opens (#3200):
+// the fleet alarm queue, which lists components' alarms to a component
+// reader and systems' own alarms to a system reader, each row filtered by its
+// own tier's scope in the Gateway. primary is stamped as the route's
+// x-omniglass-permission, so every reader of that stamp is unchanged, and
+// alternate as x-omniglass-alternate-permission; both enter the catalog.
+func (a *authenticator) gatedEither(op huma.Operation, primary, alternate []string) huma.Operation {
+	perm, alt := strings.Join(primary, ":"), strings.Join(alternate, ":")
+	if a.perms != nil {
+		a.perms[perm] = struct{}{}
+		a.perms[alt] = struct{}{}
+	}
+	if op.Extensions == nil {
+		op.Extensions = map[string]any{}
+	}
+	op.Extensions["x-omniglass-permission"] = perm
+	op.Extensions["x-omniglass-alternate-permission"] = alt
+	op.Middlewares = append(huma.Middlewares{a.authn, a.requireEither(primary, alternate)}, op.Middlewares...)
+	return a.catalogKeyed(op)
+}
+
+// requireEither admits a caller holding either permission.
+func (a *authenticator) requireEither(primary, alternate []string) func(huma.Context, func(huma.Context)) {
+	return func(ctx huma.Context, next func(huma.Context)) {
+		perms, ok := permsFrom(ctx.Context())
+		if !ok || !(perms.Allows(primary...) || perms.Allows(alternate...)) {
+			_ = huma.WriteErr(a.api, ctx, http.StatusForbidden, "forbidden")
+			return
+		}
+		next(ctx)
+	}
+}
+
 // platformTier is the cascade's least-specific owner kind, the install-wide level
 // a write reaches only with platform:<action>.
 const platformTier = "platform"

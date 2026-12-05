@@ -1,10 +1,11 @@
+import Tooltip from "./ui/Tooltip";
 import { For, Show, createMemo, createSignal, createUniqueId, onCleanup } from "solid-js";
 import AlarmInstance from "./AlarmInstance";
-import { useNavigate } from "@solidjs/router";
+import { A, useNavigate } from "@solidjs/router";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import HealthBadge from "./HealthBadge";
 import ImpactedBy from "./ImpactedBy";
-import { rootSuffix } from "../lib/consequence";
+import { rootSuffix, rootWords } from "../lib/consequence";
 import HealthHistory from "./HealthHistory";
 import Eyebrow from "./Eyebrow";
 import DetailGate from "./DetailGate";
@@ -21,6 +22,9 @@ import { FLEET_VIEW_KEY, fleetView, childrenIndex } from "../lib/fleet";
 import { systemHealth, systemHealthKey, healthOf } from "../lib/health";
 import { systemSlots, systemSlotsKey } from "../lib/system_slots";
 import { STANDARDS_KEY, listStandards } from "../lib/standards";
+import { listStandardRules, ruleLabel, standardRulesKey } from "../lib/standard_rules";
+import { drawerHref } from "../lib/drawer_address";
+import { catalogAddress } from "../lib/catalog_key";
 import { mapMarkers, parseStandardMap } from "../lib/system_map";
 import SystemMap from "./SystemMap";
 import { createLeaveGuard } from "../lib/leave_guard";
@@ -186,6 +190,24 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
   const bodyOf = createMemo(() => (vm() ? componentCards(vm()!) : undefined));
   const standards = useQuery(() => ({ queryKey: STANDARDS_KEY, queryFn: listStandards }));
   const standardRow = createMemo(() => (standards.data ?? []).find((x) => x.name === standard()));
+  // The system's own alarms name their standard rule (#3211): its label where
+  // the reader may read the standard's rules, else its name.
+  const standardRules = useQuery(() => {
+    const std = standardRow();
+    return {
+      queryKey: std ? standardRulesKey({ namespace: std.namespace, id: std.name }) : ["standard-rules", "none"],
+      queryFn: () => listStandardRules({ namespace: std!.namespace, id: std!.name }),
+      enabled: !!std && !!std.namespace && can(me.data, "standard", "read"),
+    };
+  });
+  const ruleWords = (name: string) => {
+    const r = (standardRules.data ?? []).find((x) => x.name === name);
+    return r ? ruleLabel(r) : name;
+  };
+  const rulesHref = () => {
+    const std = standardRow();
+    return std?.namespace ? drawerHref("standard", catalogAddress(std)) : undefined;
+  };
   const mapDecl = createMemo(() => {
     const raw = (standardRow() as { map?: unknown } | undefined)?.map;
     return parseStandardMap(raw === undefined ? undefined : JSON.stringify(raw));
@@ -447,21 +469,52 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                       <div class="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto">
                       <For each={alarms()}>
                         {(a) => (
-                          <div class="flex flex-col gap-1.5">
+                          <div
+                            class="flex flex-col gap-1.5"
+                            classList={{ "ml-3 border-l-2 border-base-300 pl-2.5": a.nested }}
+                            data-testid={a.owner === "system" ? "why-system-alarm" : undefined}
+                            data-alarm={a.id}
+                            data-nested={a.nested ? "true" : undefined}
+                          >
                             {/* The controls sit in one right-aligned group, so
                                 every row's buttons line up whatever the
                                 message's width. */}
                             <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
                               <SeverityBadge name={a.severity} />
                               <span class="min-w-0 break-words">{a.message}<AlarmInstance instance={a.instance} /></span>
-                              <Show when={a.componentId} fallback={<span class="font-mono text-xs text-muted">{a.component}</span>}>
-                                {(cid) => <button type="button" class="cursor-pointer font-mono text-xs text-base-content/80 hover:underline" onClick={() => openComponent(cid())}>{a.component}</button>}
+                              <Show
+                                when={a.owner === "system"}
+                                fallback={
+                                  <Show when={a.componentId} fallback={<span class="font-mono text-xs text-muted">{a.component}</span>}>
+                                    {(cid) => <button type="button" class="cursor-pointer font-mono text-xs text-base-content/80 hover:underline" onClick={() => openComponent(cid())}>{a.component}</button>}
+                                  </Show>
+                                }
+                              >
+                                {/* A standard rule's evaluation over the slots together
+                                    (#3211): the rule, then the slots and members it evaluated. */}
+                                {/* The rule's label only where it adds to the message:
+                                    a shipped rule's label is often its message. */}
+                                <Show when={a.rule && ruleWords(a.rule).trim().toLowerCase() !== a.message.trim().toLowerCase()}>
+                                  <Show when={rulesHref()} fallback={<span data-testid="why-rule" class="font-data text-xs text-base-content/80">{ruleWords(a.rule)}</span>}>
+                                    {(href) => <A data-testid="why-rule" href={href()} class="font-data text-xs text-base-content/80 hover:underline">{ruleWords(a.rule)}</A>}
+                                  </Show>
+                                </Show>
+                                {/* The slots by name: on the system's own page a slot
+                                    names its member; the members ride the tooltip. */}
+                                <Show when={a.slotNames}>
+                                  <Tooltip as="span" tabIndex={0} data-testid="why-slots" class="font-data text-xs text-muted" content={a.slots}>{a.slotNames}</Tooltip>
+                                </Show>
                               </Show>
                               <span class="text-xs text-faint">{a.where} · {durationText(now() - Date.parse(a.raisedAt))}</span>
-                              <Show when={a.consequential}>
+                              {/* Nested under its root, the indent says what explains it. */}
+                              <Show when={a.consequential && !a.nested}>
                                 <span data-testid="why-root" class="text-xs text-base-content/80">
                                   <Show when={a.root} fallback="upstream outage">
-                                    {(r) => <>upstream <button type="button" class="cursor-pointer font-mono hover:underline" onClick={() => openComponent(r().component_id)}>{r().component}</button>{rootSuffix(r(), fmtTime)}</>}
+                                    {(r) => (
+                                      <Show when={r().component_id} fallback={<>explained by {rootWords(r(), fmtTime)}</>}>
+                                        <>upstream <button type="button" class="cursor-pointer font-mono hover:underline" onClick={() => openComponent(r().component_id)}>{r().component}</button>{rootSuffix(r(), fmtTime)}</>
+                                      </Show>
+                                    )}
                                   </Show>
                                 </span>
                               </Show>
@@ -474,10 +527,11 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                                 <SnoozedBadge alarm={{ id: a.id, snoozed_until: a.snoozedUntil ?? undefined, snoozed_by: a.snoozedBy }} />
                                 <AlarmActions
                                   componentId={a.componentId ?? ""}
+                                  systemId={a.owner === "system" ? id() : undefined}
                                   alarm={{ id: a.id, message: a.message, component: a.component, raised_at: a.raisedAt, acknowledged: a.acknowledged, snoozed_until: a.snoozedUntil ?? undefined, snoozed_by: a.snoozedBy }}
                                   surface={snoozeSurface}
                                   wrap
-                                  show={{ ack: !!a.componentId, snooze: !!a.componentId, troubleshoot: true, command: !!a.componentId, timeline: a.componentId ? timelines : undefined }}
+                                  show={{ ack: !!a.componentId || a.owner === "system", snooze: !!a.componentId || a.owner === "system", troubleshoot: true, command: !!a.componentId, timeline: a.componentId ? timelines : undefined }}
                                 />
                               </span>
                             </div>

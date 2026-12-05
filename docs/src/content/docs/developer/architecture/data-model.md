@@ -86,6 +86,11 @@ identity: {
     slot_id: uuid {constraint: foreign_key}
     system_id: uuid {constraint: foreign_key}
   }
+  system_slot_override: {
+    shape: sql_table
+    slot_id: uuid {constraint: primary_key}
+    system_id: uuid {constraint: primary_key}
+  }
   system_slot_product: {
     shape: sql_table
     product_id: uuid {constraint: primary_key}
@@ -280,12 +285,20 @@ telemetry: {
     raised_by_rule_id: uuid {constraint: foreign_key}
     root_alarm_id: uuid {constraint: foreign_key}
     severity: text {constraint: foreign_key}
+    standard_rule_id: uuid {constraint: foreign_key}
+    system_id: uuid {constraint: foreign_key}
+  }
+  alarm_slot: {
+    shape: sql_table
+    alarm_id: uuid {constraint: primary_key}
+    slot_name: text {constraint: primary_key}
+    component_id: uuid {constraint: foreign_key}
   }
   alarm_snooze: {
     shape: sql_table
-    component_id: uuid {constraint: primary_key}
-    dedup_key: text {constraint: primary_key}
+    component_id: uuid {constraint: foreign_key}
     snoozed_by: uuid {constraint: foreign_key}
+    system_id: uuid {constraint: foreign_key}
   }
   calc_fold_dirty: {
     shape: sql_table
@@ -446,6 +459,7 @@ telemetry: {
     notification_type_id: uuid {constraint: foreign_key}
     recipient_user_id: uuid {constraint: foreign_key}
     rule_id: uuid {constraint: foreign_key}
+    system_id: uuid {constraint: foreign_key}
     target_id: uuid {constraint: foreign_key}
   }
   notification_target: {
@@ -512,6 +526,29 @@ telemetry: {
   severity_level: {
     shape: sql_table
     id: uuid {constraint: primary_key}
+  }
+  standard_rule: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    severity: text {constraint: foreign_key}
+    standard_id: uuid {constraint: foreign_key}
+  }
+  standard_rule_due: {
+    shape: sql_table
+    system_id: uuid {constraint: primary_key}
+  }
+  standard_rule_read: {
+    shape: sql_table
+    key: text {constraint: primary_key}
+    rule_id: uuid {constraint: primary_key}
+    slot_name: text {constraint: primary_key}
+    standard_id: uuid {constraint: foreign_key}
+  }
+  standard_rule_state: {
+    shape: sql_table
+    identity: text {constraint: primary_key}
+    rule_id: uuid {constraint: primary_key}
+    system_id: uuid {constraint: primary_key}
   }
   telemetry_receipt: {
     shape: sql_table
@@ -814,6 +851,8 @@ identity.system_slot.system_id -> fleet.system.id
 identity.system_slot_assignment.component_id -> fleet.component.id
 identity.system_slot_assignment.slot_id -> identity.system_slot.id
 identity.system_slot_assignment.system_id -> fleet.system.id
+identity.system_slot_override.slot_id -> identity.system_slot.id
+identity.system_slot_override.system_id -> fleet.system.id
 identity.system_slot_product.product_id -> catalog.product.id
 identity.system_slot_product.slot_id -> identity.system_slot.id
 identity.system_slot_type.component_type_id -> catalog.component_type.id
@@ -835,8 +874,13 @@ telemetry.alarm.component_id -> fleet.component.id
 telemetry.alarm.raised_by_rule_id -> telemetry.event_rule.id
 telemetry.alarm.root_alarm_id -> telemetry.alarm.id
 telemetry.alarm.severity -> telemetry.severity_level.name
+telemetry.alarm.standard_rule_id -> telemetry.standard_rule.id
+telemetry.alarm.system_id -> fleet.system.id
+telemetry.alarm_slot.alarm_id -> telemetry.alarm.id
+telemetry.alarm_slot.component_id -> fleet.component.id
 telemetry.alarm_snooze.component_id -> fleet.component.id
 telemetry.alarm_snooze.snoozed_by -> identity.users.id
+telemetry.alarm_snooze.system_id -> fleet.system.id
 telemetry.calc_fold_hour.component_id -> fleet.component.id
 telemetry.calc_fold_hour.position -> telemetry.calc_rule_input.position
 telemetry.calc_fold_hour.rule_id -> telemetry.calc_rule_input.rule_id
@@ -895,6 +939,7 @@ telemetry.notification.component_id -> fleet.component.id
 telemetry.notification.notification_type_id -> telemetry.notification_type.id
 telemetry.notification.recipient_user_id -> identity.users.id
 telemetry.notification.rule_id -> telemetry.action_rule.id
+telemetry.notification.system_id -> fleet.system.id
 telemetry.notification.target_id -> telemetry.notification_target.id
 telemetry.notification_target.role_id -> identity.role.id
 telemetry.notification_target.secret_id -> config.secret.id
@@ -912,6 +957,13 @@ telemetry.property_state_trend.location_id -> fleet.location.id
 telemetry.property_state_trend.outpost_id -> collection.outpost.user_id
 telemetry.property_state_trend.property_type_id -> telemetry.property_type.id
 telemetry.property_state_trend.system_id -> fleet.system.id
+telemetry.standard_rule.severity -> telemetry.severity_level.name
+telemetry.standard_rule.standard_id -> catalog.standard.id
+telemetry.standard_rule_due.system_id -> fleet.system.id
+telemetry.standard_rule_read.rule_id -> telemetry.standard_rule.id
+telemetry.standard_rule_read.standard_id -> catalog.standard.id
+telemetry.standard_rule_state.rule_id -> telemetry.standard_rule.id
+telemetry.standard_rule_state.system_id -> fleet.system.id
 ```
 
 <!-- erd:end -->

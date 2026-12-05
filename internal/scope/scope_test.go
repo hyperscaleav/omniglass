@@ -383,13 +383,15 @@ func TestResolveAlarmResolvesOnTheComponentTierFromItsOwnAction(t *testing.T) {
 		t.Fatalf("component read scope = %+v, want All: the viewer floor is what makes this fixture meaningful", r)
 	}
 
-	// A location- or system-tier grant contains no alarm, exactly as it contains
-	// no component (#714): the cascade is through the component, no wider.
-	for _, kind := range []string{"location", "system"} {
-		w := scope.Resolve([]scope.Grant{{Role: "responder", ScopeKind: kind, ScopeID: "x"}}, idx, "alarm", "acknowledge")
-		if !w.Empty() {
-			t.Fatalf("alarm via a %s grant = %+v, want empty", kind, w)
-		}
+	// A location-tier grant contains no alarm, exactly as it contains no
+	// component (#714). A system-tier grant contains the system's own alarms
+	// (#3204, ADR-3200): its root is matched against a system's chain only,
+	// never a component's.
+	if w := scope.Resolve([]scope.Grant{{Role: "responder", ScopeKind: "location", ScopeID: "x"}}, idx, "alarm", "acknowledge"); !w.Empty() {
+		t.Fatalf("alarm via a location grant = %+v, want empty", w)
+	}
+	if w := scope.Resolve([]scope.Grant{{Role: "responder", ScopeKind: "system", ScopeID: "x"}}, idx, "alarm", "acknowledge"); len(w.IDs) != 1 || w.IDs[0] != "x" {
+		t.Fatalf("alarm via a system grant = %+v, want the system's root", w)
 	}
 }
 

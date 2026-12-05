@@ -27,10 +27,21 @@ type changeTracer struct {
 	hub     *tail.Hub
 	mu      sync.Mutex
 	pending map[*pgx.Conn][]tail.Row
+	// hooks run once their transaction commits and are dropped on rollback:
+	// what a write learns that must not act before it is durable (#3207, a
+	// system due to have its standard rules evaluated).
+	hooks map[*pgx.Conn][]func()
 }
 
 func newChangeTracer(hub *tail.Hub) *changeTracer {
-	return &changeTracer{hub: hub, pending: map[*pgx.Conn][]tail.Row{}}
+	return &changeTracer{hub: hub, pending: map[*pgx.Conn][]tail.Row{}, hooks: map[*pgx.Conn][]func(){}}
+}
+
+// afterCommit holds fn until conn's open transaction commits.
+func (t *changeTracer) afterCommit(conn *pgx.Conn, fn func()) {
+	t.mu.Lock()
+	t.hooks[conn] = append(t.hooks[conn], fn)
+	t.mu.Unlock()
 }
 
 // txEnd is what a statement does to its connection's transaction.
@@ -85,9 +96,17 @@ func (t *changeTracer) TraceQueryEnd(ctx context.Context, conn *pgx.Conn, data p
 	if held {
 		delete(t.pending, conn)
 	}
+	hooks := t.hooks[conn]
+	delete(t.hooks, conn)
 	t.mu.Unlock()
-	if end == txCommit && held && data.Err == nil && data.CommandTag.String() != "ROLLBACK" {
+	committed := end == txCommit && data.Err == nil && data.CommandTag.String() != "ROLLBACK"
+	if committed && held {
 		t.hub.PublishChanges(rows)
+	}
+	if committed {
+		for _, fn := range hooks {
+			fn()
+		}
 	}
 }
 

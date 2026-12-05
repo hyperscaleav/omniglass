@@ -4049,6 +4049,11 @@
       "nullable": true,
       "fk": true,
       "fk_target": "choice_alternate.owner_ref"
+     },
+     {
+      "name": "expected_input",
+      "type": "text",
+      "nullable": true
      }
     ],
     "checks": [
@@ -4120,6 +4125,11 @@
       "name": "position",
       "type": "integer",
       "nullable": false
+     },
+     {
+      "name": "route_instance",
+      "type": "text",
+      "nullable": true
      }
     ],
     "checks": [
@@ -4140,6 +4150,37 @@
      {
       "name": "system_slot_assignment_system_id_slot_id_component_id_key",
       "definition": "CREATE UNIQUE INDEX system_slot_assignment_system_id_slot_id_component_id_key ON public.system_slot_assignment USING btree (system_id, slot_id, component_id)"
+     }
+    ]
+   },
+   "system_slot_override": {
+    "columns": [
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "slot_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "system_slot.id"
+     },
+     {
+      "name": "expected_input",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
      }
     ]
    },
@@ -4660,7 +4701,7 @@
      {
       "name": "component_id",
       "type": "uuid",
-      "nullable": false,
+      "nullable": true,
       "fk": true,
       "fk_target": "component.id"
      },
@@ -4705,9 +4746,33 @@
       "name": "promoted_at",
       "type": "timestamp with time zone",
       "nullable": true
+     },
+     {
+      "name": "owner_kind",
+      "type": "text",
+      "nullable": false,
+      "default": "'component'::text"
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "standard_rule_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "standard_rule.id"
      }
     ],
     "checks": [
+     {
+      "name": "alarm_owner_arc_check",
+      "expr": "CHECK ((((owner_kind = 'component'::text) AND (component_id IS NOT NULL) AND (system_id IS NULL)) OR ((owner_kind = 'system'::text) AND (system_id IS NOT NULL) AND (component_id IS NULL))))"
+     },
      {
       "name": "alarm_root_self_check",
       "expr": "CHECK ((root_alarm_id IS DISTINCT FROM id))"
@@ -4717,6 +4782,35 @@
      {
       "name": "alarm_open_identity_key",
       "definition": "CREATE UNIQUE INDEX alarm_open_identity_key ON public.alarm USING btree (component_id, dedup_key) WHERE (cleared_at IS NULL)"
+     },
+     {
+      "name": "alarm_open_system_identity_key",
+      "definition": "CREATE UNIQUE INDEX alarm_open_system_identity_key ON public.alarm USING btree (system_id, dedup_key) WHERE ((cleared_at IS NULL) AND (system_id IS NOT NULL))"
+     }
+    ]
+   },
+   "alarm_slot": {
+    "columns": [
+     {
+      "name": "alarm_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "alarm.id"
+     },
+     {
+      "name": "slot_name",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component.id"
      }
     ]
    },
@@ -4725,16 +4819,14 @@
      {
       "name": "component_id",
       "type": "uuid",
-      "nullable": false,
-      "pk": true,
+      "nullable": true,
       "fk": true,
       "fk_target": "component.id"
      },
      {
       "name": "dedup_key",
       "type": "text",
-      "nullable": false,
-      "pk": true
+      "nullable": false
      },
      {
       "name": "snoozed_until",
@@ -4759,6 +4851,29 @@
       "type": "timestamp with time zone",
       "nullable": false,
       "default": "now()"
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
+     }
+    ],
+    "checks": [
+     {
+      "name": "alarm_snooze_owner_arc_check",
+      "expr": "CHECK ((((component_id IS NOT NULL) AND (system_id IS NULL)) OR ((component_id IS NULL) AND (system_id IS NOT NULL))))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "alarm_snooze_component_key",
+      "definition": "CREATE UNIQUE INDEX alarm_snooze_component_key ON public.alarm_snooze USING btree (component_id, dedup_key)"
+     },
+     {
+      "name": "alarm_snooze_system_key",
+      "definition": "CREATE UNIQUE INDEX alarm_snooze_system_key ON public.alarm_snooze USING btree (system_id, dedup_key)"
      }
     ]
    },
@@ -6785,7 +6900,7 @@
      {
       "name": "component_id",
       "type": "uuid",
-      "nullable": false,
+      "nullable": true,
       "fk": true,
       "fk_target": "component.id"
      },
@@ -6915,12 +7030,23 @@
       "name": "read_at",
       "type": "timestamp with time zone",
       "nullable": true
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
      }
     ],
     "checks": [
      {
       "name": "notification_channel_check",
       "expr": "CHECK (((channel = ANY (ARRAY['webhook'::text, 'email'::text, 'inbox'::text])) AND ((channel \u003c\u003e 'webhook'::text) OR (recipient_name IS NULL)) AND ((channel \u003c\u003e 'inbox'::text) OR (recipient_name IS NOT NULL))))"
+     },
+     {
+      "name": "notification_owner_arc_check",
+      "expr": "CHECK ((((component_id IS NOT NULL) AND (system_id IS NULL)) OR ((component_id IS NULL) AND (system_id IS NOT NULL))))"
      },
      {
       "name": "notification_status_check",
@@ -7653,6 +7779,206 @@
      {
       "name": "severity_level_rank_key",
       "definition": "CREATE UNIQUE INDEX severity_level_rank_key ON public.severity_level USING btree (rank)"
+     }
+    ]
+   },
+   "standard_rule": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "default": "uuidv7()",
+      "pk": true
+     },
+     {
+      "name": "standard_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "standard.id"
+     },
+     {
+      "name": "name",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "label",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "description",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
+     },
+     {
+      "name": "fire_criteria",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "clear_criteria",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "fire_sustain_seconds",
+      "type": "integer",
+      "nullable": false,
+      "default": "0"
+     },
+     {
+      "name": "clear_sustain_seconds",
+      "type": "integer",
+      "nullable": false,
+      "default": "0"
+     },
+     {
+      "name": "severity",
+      "type": "text",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "severity_level.name"
+     },
+     {
+      "name": "message",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
+     },
+     {
+      "name": "enabled",
+      "type": "boolean",
+      "nullable": false,
+      "default": "true"
+     },
+     {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "explains",
+      "type": "ARRAY",
+      "nullable": false,
+      "default": "'{}'::text[]"
+     }
+    ],
+    "checks": [
+     {
+      "name": "standard_rule_clear_sustain_seconds_check",
+      "expr": "CHECK ((clear_sustain_seconds \u003e= 0))"
+     },
+     {
+      "name": "standard_rule_fire_sustain_seconds_check",
+      "expr": "CHECK ((fire_sustain_seconds \u003e= 0))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "standard_rule_name_key",
+      "definition": "CREATE UNIQUE INDEX standard_rule_name_key ON public.standard_rule USING btree (standard_id, name)"
+     }
+    ]
+   },
+   "standard_rule_due": {
+    "columns": [
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "marked_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ]
+   },
+   "standard_rule_read": {
+    "columns": [
+     {
+      "name": "rule_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "standard_rule.id"
+     },
+     {
+      "name": "standard_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "standard.id"
+     },
+     {
+      "name": "slot_name",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "key",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     }
+    ]
+   },
+   "standard_rule_state": {
+    "columns": [
+     {
+      "name": "rule_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "standard_rule.id"
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "identity",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "pending",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "since",
+      "type": "timestamp with time zone",
+      "nullable": false
+     }
+    ],
+    "checks": [
+     {
+      "name": "standard_rule_state_pending_check",
+      "expr": "CHECK ((pending = ANY (ARRAY['fire'::text, 'clear'::text])))"
      }
     ]
    },

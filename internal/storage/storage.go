@@ -1162,6 +1162,29 @@ type Gateway interface {
 	// Staffing takes the read/action pair for the same reason membership does
 	// (#736), and the component end the same way membership does (#510).
 	AssignSlot(ctx context.Context, actorID, systemName, slotName, componentName string, read, action, componentRead, componentAction scope.Set) error
+	// AssignSlotWith is AssignSlot with the assignment's own declarations
+	// (#3206): the control processor output feeding the component.
+	// Standard rules (#3205): a standard's evaluations over its slots.
+	// AcknowledgeSystemAlarm records a human seeing a system's own alarm
+	// (#3204); the system is resolved in scope by the caller.
+	AcknowledgeSystemAlarm(ctx context.Context, actorID, systemID, alarmID string) (*Alarm, error)
+	// SnoozeSystemAlarm and UnsnoozeSystemAlarm snooze a system's own alarm
+	// on its identity (#3211).
+	SnoozeSystemAlarm(ctx context.Context, actorID, systemID, alarmID string, d time.Duration) (*Alarm, error)
+	UnsnoozeSystemAlarm(ctx context.Context, actorID, systemID, alarmID string) (*Alarm, error)
+	ListStandardRules(ctx context.Context, stdRef string) ([]StandardRule, error)
+	GetStandardRule(ctx context.Context, stdRef, name string) (*StandardRule, error)
+	CreateStandardRule(ctx context.Context, actorID, stdRef string, spec StandardRuleSpec) (*StandardRule, error)
+	UpdateStandardRule(ctx context.Context, actorID, stdRef, name string, spec StandardRuleSpec) (*StandardRule, error)
+	DeleteStandardRule(ctx context.Context, actorID, stdRef, name string) error
+	PreviewStandardRules(ctx context.Context, stdRef, systemName string, draft *StandardRuleSpec, read, compRead scope.Set) ([]StandardRulePreview, error)
+	AssignSlotWith(ctx context.Context, actorID, systemName, slotName, componentName string, opts AssignOptions, read, action, componentRead, componentAction scope.Set) error
+	// SetSlotOverride sets or withdraws (nil) a system's override of a
+	// slot's expected input (#3206).
+	SetSlotOverride(ctx context.Context, actorID, systemName, slotName string, expectedInput *string, read, action scope.Set) error
+	// SetAssignmentRoute sets or clears ("") an assignment's route instance
+	// (#3206).
+	SetAssignmentRoute(ctx context.Context, actorID, systemName, slotName, componentName, route string, read, action, componentRead, componentAction scope.Set) error
 	UnassignSlot(ctx context.Context, actorID, systemName, slotName, componentName string, read, action, componentRead, componentAction scope.Set) error
 	// SwapPositions exchanges two occupants' positions within a slot: an
 	// ordering change only, so it takes no read counterpart of its own
@@ -1427,14 +1450,14 @@ type Gateway interface {
 	// The notification delivery rows (#618): every read scoped by the
 	// alarm's component; the drain takes one due row per call.
 	// A person-addressed row's recipient is withheld as view says (#1341).
-	ListNotifications(ctx context.Context, f NotificationFilter, read scope.Set, view RecipientView) ([]Notification, error)
-	GetNotification(ctx context.Context, id string, read scope.Set, view RecipientView) (*Notification, error)
-	RetryNotification(ctx context.Context, actorID, id string, read, action scope.Set, view RecipientView) (*Notification, error)
+	ListNotifications(ctx context.Context, f NotificationFilter, read, sysRead scope.Set, view RecipientView) ([]Notification, error)
+	GetNotification(ctx context.Context, id string, read, sysRead scope.Set, view RecipientView) (*Notification, error)
+	RetryNotification(ctx context.Context, actorID, id string, read, sysRead, action scope.Set, view RecipientView) (*Notification, error)
 	// The inbox (#1341): the caller's own inbox rows, scoped by their
 	// component read scope at read; another's entry is not found.
-	ListInbox(ctx context.Context, userID string, f InboxFilter, read scope.Set) (*Inbox, error)
-	MarkInboxRead(ctx context.Context, actorID, userID, id string, read scope.Set) (*Notification, error)
-	MarkInboxAllRead(ctx context.Context, actorID, userID string, read scope.Set) (int, error)
+	ListInbox(ctx context.Context, userID string, f InboxFilter, read, sysRead scope.Set) (*Inbox, error)
+	MarkInboxRead(ctx context.Context, actorID, userID, id string, read, sysRead scope.Set) (*Notification, error)
+	MarkInboxAllRead(ctx context.Context, actorID, userID string, read, sysRead scope.Set) (int, error)
 	DeliverNext(ctx context.Context, send SendFunc) (bool, error)
 	NotificationBacklog(ctx context.Context) (int, error)
 
@@ -1485,6 +1508,20 @@ type PG struct {
 	// changes publishes the change lane's notices on tail when the
 	// transaction that noted them commits (#2731).
 	changes *changeTracer
+	// The standard rule evaluator's process state (#3207): the systems this
+	// process marked due, the keys any rule reads, who owns a system's
+	// evaluation (nil: this process, soleOwner).
+	standardDue  dueSet
+	standardKeys keySet
+	owner        EvaluationOwner
+	// standardWatermark is how far the reconcile has read the property lane
+	// (#3207): a mark lost to a crash is caught on the next tick.
+	standardWatermark atomic.Int64
+	// dropStandardMarks is a test's injected loss of in-memory marks.
+	dropStandardMarks atomic.Bool
+	// evaluationHook is a test seam on a system's standard-rule evaluation
+	// (system_alarms_export_test.go): an error fails that evaluation.
+	evaluationHook func(systemID string) error
 }
 
 // Option configures a PG at construction. The secret provider is optional so

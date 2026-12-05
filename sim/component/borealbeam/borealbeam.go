@@ -167,6 +167,12 @@ func faults(r Row) []spec.Fault {
 			Input: pathInput, Inputs: inputs,
 			Pins: []spec.FaultPin{{Path: pathSync + ".{input}", Value: "absent"}},
 		},
+		{
+			// The projector stays on the input named and ignores set-input (#3208): the pin holds the path set-input writes.
+			Name: "input-ignored", Summary: "The projector ignores set-input and stays on the input named, whatever the room asks it to show",
+			Input: pathInput, Inputs: inputs,
+			Pins: []spec.FaultPin{{Path: pathInput, Value: "{input}"}},
+		},
 	}
 }
 

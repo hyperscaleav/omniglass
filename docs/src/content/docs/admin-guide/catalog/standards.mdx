@@ -182,6 +182,112 @@ From the CLI: `omniglass standard slot list meeting-room`,
 `omniglass standard slot update meeting-room <slot> --label <label> --quorum <n> --accepted-types <types>
 --pinned-products <ids> --impact <outage|degraded|none>`, and `omniglass standard slot delete meeting-room <slot>`.
 
+### What a slot expects: its declarations
+
+A slot can also declare what it **should be**, so a [standard rule](#standard-rules) can evaluate what its
+members report against it. The set is small and fixed:
+
+- **`expected_input`**, on the slot: the input a display or projector slot is expected to show, for
+  example `hdmi1` for a classroom's `projection` slot. A system can **override** it (a room whose
+  projector is cabled to `hdmi3`), and the override survives a change of the standard's default, the
+  same live conformance the contract has. The system's Slots read shows the input in force, the
+  declaration's own, and whether the room overrides it.
+- **`route_instance`**, on a system's **assignment**: the control processor output feeding that member
+  (`out1`, `out2`), because output numbering is per installation and the two displays of a training room
+  are fed by different outputs.
+
+```bash
+omniglass standard slot update medium-classroom projection --expected-input hdmi1
+omniglass system slot override room-101 projection --expected-input hdmi3
+omniglass system slot assignment setRoute room-101 projection proj-1 --route-instance out1
+```
+
+A rule reads them as `slot.projection.expected_input` and `slot.projection.route_instance`. Overriding
+and setting a route need `system:update`; setting a route, like staffing, also needs `component:update`
+over the member.
+
+## Standard rules
+
+Some problems are true of no single box. The control processor routes `hdmi1` to the projection slot
+while the projector sits on `hdmi3`; the projector is on, on the input the room expects, and shows no
+picture. Neither device is broken on its own, so neither carries the alarm: a **standard rule** evaluates
+the room's slots together, and its alarm is **the system's**, naming the slots and the members it evaluated
+([health](/concepts/health-and-alarms/health/#a-systems-own-alarm),
+[ADR-3200](/developer/architecture/decisions/adr-3200/)). A component alarm stays what it is: one box's
+truth, a worn lamp or a due filter.
+
+A rule is shaped like an event rule: a **fire criteria**, an optional **clear criteria** (absent, it
+clears on the negation of fire), fire and clear **sustains**, a **severity level** and a **message**. Its
+expressions read the standard's slots by name, each key by its exact name in brackets:
+
+```text
+# no picture on the expected input
+fire:  slot.projection["power-state"] == "on"
+       && slot.projection["video-input"] == slot.projection.expected_input
+       && slot.projection["signal-state"] == "absent"
+clear: slot.projection["signal-state"] == "present"
+       || slot.projection["video-input"] != slot.projection.expected_input
+
+# routing mismatch
+fire:  slot["control-system"]["selected-source"][slot.projection.route_instance] != slot.projection["video-input"]
+clear: slot["control-system"]["selected-source"][slot.projection.route_instance] == slot.projection["video-input"]
+```
+
+- `slot.<name>["<key>"]` is the member's **current value** of a property, or a metric's current number.
+  `slot.<name>["<key>"][<instance>]` reads one instance of it (a processor's output, a switch's port).
+  `slot.<name>.expected_input`, `.route_instance` and `.member` are the
+  [declarations](#what-a-slot-expects-its-declarations) and the member's name.
+- A rule is **compiled at save** against the standard: a slot it does not declare, or a key the catalog
+  does not hold (`signal_state` for `signal-state` included), is refused naming the field, line and
+  column. A rule that reads no slot is refused too.
+- A rule that reads an **empty slot**, a slot on the **choice not taken**, a declaration left unset, a
+  key the member has not reported, or an instance it indexes that the member does not report (the output
+  a route names) **does not apply**: it neither fires nor clears. An instance is named by a constant or
+  by a slot's route, `[slot.projection.route_instance]`. A rule a later slot withdrawal breaks reads
+  why (`compile_error`), evaluates nothing, and can still be disabled or deleted.
+- **Clear means resolved.** A rule that gates on what the room's schedule moves (power, occupancy) carries
+  its own clear on the fault's reading, so the alarm holds when the room empties or the projector powers
+  off, and is still open at the next meeting if the picture is still missing.
+
+**One root, not two alarms.** A rule may declare the rules it **explains** (`explains`): a routing
+mismatch explains the no-picture it causes. When both fire on a slot and member they share, the
+routing alarm is the **root** and the no-picture alarm its **consequence**, grouped under it, its
+notifications written suppressed, and the room's health cause reads impacted, the same root model a
+parent's outage gives its dependents
+([alarms and actions](/concepts/health-and-alarms/alarms-actions/#a-parents-outage-explains-its-dependents-alarms)).
+Fix the route and the picture still missing, and the no-picture alarm becomes a root of its own,
+announced as raised. Correlation is by declaration only, never inferred from timing.
+
+**The rules that ship.** A standard created from a shipped template arrives with them, as your own
+rows: **no picture on the expected input** (`no-picture-<slot>`) on every display and projector slot
+that shows the room's content (`projection`, `main-display`, `class-display`, `front-display`,
+`confidence-display`), and **routing mismatch** (`routing-<slot>`) on each of those when the standard
+has a `control-system` slot, declared to explain the no-picture on the same slot. Each such slot
+expects `hdmi1`; a room cabled otherwise overrides it. Both hold fire for 15 seconds and clear at once;
+a confidence monitor's rules raise at `average`, the rest at `high`.
+
+**Preview before you save.** `omniglass standard rule preview <standard> --system <room>` (or the
+standard's Rules panel) evaluates the saved rules, or a draft, against one conforming system as it reads
+now, writing nothing: what each slot's member reports and whether the rule would fire, clear or hold. A
+member you may not read is not named, nothing it reports is shown, and a binding holding one is not
+evaluated for you, so a draft cannot read it back.
+
+**The Rules panel.** A standard's blade lists its rules under **Rules**, each with its label, its
+severity, whether it is **enabled**, the keys it reads slot by slot and its fire criteria; a rule that
+no longer compiles carries a warning saying why. Choose a conforming system in its **Preview** picker
+(only systems built to this standard are offered) and each rule shows each binding's outcome first,
+**would fire**, **would clear**, **would hold**, or **not applicable** with the reason, then the member
+in each slot it reads and the values read (an instanced key one value per instance). The panel previews saved rules;
+a draft is previewed from the CLI. With `standard:update`, on a standard of your own, the blade's edit
+mode adds the authoring: **Add a rule** (name it, then its criteria, sustains, severity and message),
+an **Edit** pencil on each rule, **Enable** or **Disable**, and **Delete**, each written at once. An
+official standard's rules are read-only.
+
+From the CLI: `omniglass standard rule list <standard>`, `omniglass standard rule create <standard> --name
+<rule> --fire-criteria <expr> --clear-criteria <expr> --severity <level>`, `omniglass standard rule update`
+and `omniglass standard rule delete`. Authoring a standard's rules needs `standard:update`, as editing
+its slots does.
+
 ## Staff a system against its standard
 
 Declaring the slot is half of it; the other half happens on the system. Open a system from
@@ -245,3 +351,11 @@ and `omniglass system slot assignment delete <name> <slot> <component>`.
 Once the slots are declared and staffed, the whole loop (raise an alarm, watch the room go degraded, find
 the cause, clear it, read the history) is on
 [Work with an entity](/user-guide/daily-work/alarms/#health-on-a-system-or-location).
+
+## Limits today
+
+- **Standard rules are a design of their own.** A standard's rules live in their own table, routes and
+  CLI, apart from event rules, and are evaluated by a sweep of their own. They become event rules
+  attached to a standard, one rule model at every level from component type to system, in
+  [#3224](https://github.com/hyperscaleav/omniglass/issues/3224), and one evaluation pipeline for every
+  rule kind in [#3249](https://github.com/hyperscaleav/omniglass/issues/3249).

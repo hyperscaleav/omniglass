@@ -160,10 +160,15 @@ func Spec() spec.Spec {
 		},
 		State: stateFor(base()),
 		HTTP:  routes(),
-		// No picture on an input (#3175), the selected one unless named.
+		// No picture on an input (#3175), the selected one unless named, and a display that will not change input (#3208).
 		Faults: []spec.Fault{{
 			Name: "no-sync", Summary: "No picture on an input (the selected one unless named): the cable came out or the source sends nothing",
 			Input: pathInput, Inputs: inputs, Pins: []spec.FaultPin{{Path: pathSync + ".{input}", Value: "absent"}},
+		}, {
+			// The display stays on the input named and ignores set-input (#3208):
+			// the pin holds the path set-input writes.
+			Name: "input-ignored", Summary: "The display ignores set-input and stays on the input named, whatever the room asks it to show",
+			Input: pathInput, Inputs: inputs, Pins: []spec.FaultPin{{Path: pathInput, Value: "{input}"}},
 		}},
 		// Uptime is read-derived: now minus the boot anchor, never a timer.
 		Elapsed: []spec.Elapsed{{Path: pathUptime, Since: pathBootEpoch}},

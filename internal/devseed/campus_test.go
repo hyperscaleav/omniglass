@@ -61,9 +61,9 @@ func TestCampusSceneResolvesWholeAtTheLearnersSize(t *testing.T) {
 	for _, f := range k.Doc.Faults {
 		faulted = append(faulted, f.Component)
 	}
-	if want := []string{"main-lecture-hall-1-projection-1", "main-medium-classroom-1-projection-1", "main-medium-classroom-2-projection-1",
-		"main-medium-classroom-3-projection-1", "main-lecture-hall-1-stage-mic-1", "main-lecture-hall-1-capture-appliance-1",
-		"main-small-classroom-1-document-camera-1"}; !slices.Equal(faulted, want) {
+	if want := []string{"main-lecture-hall-1-projection-1", "main-medium-classroom-1-projection-1", "main-lecture-hall-1-control-system-1",
+		"main-medium-classroom-2-projection-1", "main-medium-classroom-3-projection-1", "main-lecture-hall-1-stage-mic-1",
+		"main-lecture-hall-1-capture-appliance-1", "main-small-classroom-1-document-camera-1"}; !slices.Equal(faulted, want) {
 		t.Fatalf("the scene's faults are on %v, want %v", faulted, want)
 	}
 }

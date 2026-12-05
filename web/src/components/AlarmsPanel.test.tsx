@@ -19,6 +19,7 @@ const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 const alarms: Alarm[] = [
   {
     id: "a-1",
+    owner_kind: "component",
     component: "disp-1",
     component_id: uuidFor("disp-1"),
     severity: "warning",
@@ -34,6 +35,7 @@ const alarms: Alarm[] = [
   },
   {
     id: "a-2",
+    owner_kind: "component",
     component: "disp-1",
     component_id: uuidFor("disp-1"),
     severity: "high",
@@ -45,6 +47,7 @@ const alarms: Alarm[] = [
   },
   {
     id: "a-0",
+    owner_kind: "component",
     component: "disp-1",
     component_id: uuidFor("disp-1"),
     severity: "info",

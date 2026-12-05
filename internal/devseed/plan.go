@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"sort"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
@@ -619,6 +621,7 @@ func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows plan
 	// What an earlier seed staffed is left alone (#2932): staffing makes the
 	// component a member in the same write, so a member is a staffed one.
 	members := map[string]map[string]bool{}
+	routes := displayRoutes(rows.Components)
 	for i, c := range rows.Components {
 		if c.Slot == "" {
 			continue // a sender fills no slot
@@ -644,7 +647,11 @@ func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows plan
 			}
 			continue
 		}
-		if err := gw.AssignSlot(ctx, actorID, sysIDs[c.System], c.Slot, compIDs[i], all, all, all, all); err != nil {
+		var opts storage.AssignOptions
+		if r, ok := routes[i]; ok {
+			opts.RouteInstance = &r
+		}
+		if err := gw.AssignSlotWith(ctx, actorID, sysIDs[c.System], c.Slot, compIDs[i], opts, all, all, all, all); err != nil {
 			return nil, nil, nil, nil, fmt.Errorf("devseed: staff %s of %q: %w", c.Slot, c.System, err)
 		}
 	}
@@ -741,4 +748,38 @@ func sceneLaidDown(ctx context.Context, gw storage.Gateway, doc Doc) (bool, erro
 		return false, fmt.Errorf("devseed: look up the scene's subscription: %w", err)
 	}
 	return true, nil
+}
+
+// routedSlots are the display and projector slots a room's control processor
+// feeds, in the order its outputs are numbered (#3213): the room's main
+// picture first, a confidence monitor after it.
+var routedSlots = []string{"projection", "main-display", "class-display", "front-display", "confidence-display"}
+
+// displayRoutes numbers each system's display and projector members by the
+// processor output feeding them, out1 upward in routedSlots order and then
+// row order, so a standard's routing rule reads a route on every member the
+// lab staffs. The control processor simulates four outputs. Pure.
+func displayRoutes(comps []componentRow) map[int]string {
+	type member struct{ row, rank int }
+	bySystem := map[string][]member{}
+	for i, c := range comps {
+		if c.Slot == "" || c.Member {
+			continue
+		}
+		rank := slices.Index(routedSlots, c.Slot)
+		if rank < 0 {
+			continue
+		}
+		bySystem[c.System] = append(bySystem[c.System], member{i, rank})
+	}
+	out := map[int]string{}
+	for _, ms := range bySystem {
+		sort.SliceStable(ms, func(a, b int) bool { return ms[a].rank < ms[b].rank })
+		for n, m := range ms {
+			if n < 4 {
+				out[m.row] = fmt.Sprintf("out%d", n+1)
+			}
+		}
+	}
+	return out
 }

@@ -8,6 +8,8 @@ import { STANDARDS_KEY, type Standard } from "../lib/standards";
 import { classifierPropertiesKey, type ClassifierProperty } from "../lib/classifier_properties";
 import { classifierMetricsKey } from "../lib/classifier_metrics";
 import { standardSlotsKey, type DeclaredSlot } from "../lib/system_slots";
+import { standardRulesKey } from "../lib/standard_rules";
+import { SYSTEMS_KEY } from "../lib/systems";
 import { PROPERTIES_KEY, type PropertyRow } from "../lib/properties";
 import { METRICS_KEY } from "../lib/metric_types";
 import { COMPONENT_TYPES_KEY, type ComponentType } from "../lib/component_types";
@@ -60,6 +62,12 @@ function mount(me: Me = admin, path = "/standards") {
   qc.setQueryData([...PRODUCTS_KEY], products);
   qc.setQueryData([...standardSlotsKey(uuidFor("std-huddle-space"))], slots);
   qc.setQueryData([...standardSlotsKey(uuidFor("std-meeting-room"))], []);
+  // The rules panel (#3211), keyed on the namespace and name.
+  qc.setQueryData([...standardRulesKey({ namespace: "local", id: "huddle-space" })], [
+    { name: "no-picture", label: "No picture on the display", standard: "huddle-space", severity: "high", enabled: true, fire_criteria: 'slot.display["power"] == "on"', fire_sustain_seconds: 0, clear_sustain_seconds: 0, explains: [], reads: [{ slot: "display", key: "power" }], created_at: "", updated_at: "" },
+  ]);
+  qc.setQueryData([...standardRulesKey({ namespace: "builtin", id: "meeting-room" })], []);
+  qc.setQueryData([...SYSTEMS_KEY], []);
   qc.setQueryData([...ME_KEY], me);
   qc.setQueryData([...TEMPLATES_KEY], [
     { kind: "standard_template", name: "huddle", label: "Huddle space template", standard: { slots: [{ name: "bar", label: "Bar", quorum: 1 }] } },
@@ -111,11 +119,21 @@ describe("Standards page", () => {
     mount();
     const blade = await openBlade("Huddle space");
     fireEvent.click(within(blade).getByLabelText("Edit"));
-    expect(within(blade).getByRole("button", { name: /delete/i })).toBeInTheDocument();
+    expect(within(blade).getByRole("button", { name: /^delete$/i })).toBeInTheDocument();
     // The picker offers the other standards, never the row itself (no self-variant).
     const picker = within(blade).getByLabelText("Variant of") as HTMLSelectElement;
     expect(Array.from(picker.options).map((o) => o.value)).toEqual(["", "meeting-room"]);
     expect(picker.value).toBe("meeting-room"); // seeded from the row
+  });
+
+  it("carries the standard's rules on its detail, authored only in edit mode (#3211)", async () => {
+    mount();
+    const blade = await openBlade("Huddle space");
+    const rules = within(blade).getByTestId("standard-rules");
+    expect(within(rules).getByText("No picture on the display")).toBeInTheDocument();
+    expect(within(rules).queryByLabelText("New rule name")).toBeNull();
+    fireEvent.click(within(blade).getByLabelText("Edit"));
+    expect(within(rules).getByLabelText("New rule name")).toBeInTheDocument();
   });
 
   it("carries the declared-property contract on a custom standard's detail", async () => {

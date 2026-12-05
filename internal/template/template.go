@@ -88,6 +88,22 @@ type Standard struct {
 	// Map is the layout a conforming system's Map tab draws (ADR-0128), the
 	// same {aspect, positions} value a standard's map column holds.
 	Map *Map `yaml:"map,omitempty" json:"map,omitempty"`
+	// Rules are the standard rules the standard is created with (#3210),
+	// evaluations over its slots together that raise on the system.
+	Rules []Rule `yaml:"rules,omitempty" json:"rules,omitempty"`
+}
+
+// Rule is one standard rule a template ships (#3210): the operator's own row
+// once the standard is created.
+type Rule struct {
+	Name        string   `yaml:"name" json:"name"`
+	Label       string   `yaml:"label" json:"label"`
+	Description string   `yaml:"description,omitempty" json:"description,omitempty"`
+	Fire        string   `yaml:"fire" json:"fire"`
+	Clear       string   `yaml:"clear,omitempty" json:"clear,omitempty"`
+	FireSustain int      `yaml:"fire_sustain_seconds,omitempty" json:"fire_sustain_seconds,omitempty"`
+	Severity    string   `yaml:"severity" json:"severity"`
+	Explains    []string `yaml:"explains,omitempty" json:"explains,omitempty"`
 }
 
 // Choice is an exclusive-or group of slots (#626): a conforming system
@@ -116,6 +132,9 @@ type Slot struct {
 	PinnedProducts []string `yaml:"pinned_products,omitempty" json:"pinned_products,omitempty"`
 	Choice         string   `yaml:"choice,omitempty" json:"choice,omitempty"`
 	Alternate      string   `yaml:"alternate,omitempty" json:"alternate,omitempty"`
+	// ExpectedInput is the input a display or projector slot is expected
+	// to show (#3206), which the shipped rules read.
+	ExpectedInput string `yaml:"expected_input,omitempty" json:"expected_input,omitempty"`
 }
 
 // Quorate is the slot's quorum with the storage floor applied: a slot no

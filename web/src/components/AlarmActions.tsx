@@ -7,6 +7,7 @@ import { Check } from "./icons";
 import SendCommandButton, { useSendCommand } from "./SendCommandButton";
 import type { createTimelineToggles } from "./AlarmTimeline";
 import { can, useMe } from "../lib/auth";
+import type { AlarmOwner } from "../lib/alarms";
 
 // AlarmActions (#2115): the one group of controls an alarm offers wherever it
 // is read, so Acknowledge, Snooze, Troubleshoot, Clear and the timeline toggle
@@ -52,6 +53,10 @@ export default function AlarmActions(props: {
   // The component's uuid, never its name: a name repeats across the fleet and
   // addresses nothing where it does (ADR-0062, #2441).
   componentId: string;
+  // A system's alarm (#3200): its system's uuid. Acknowledge and Snooze then
+  // write to the system's routes, and the component-only members (Send
+  // command, Troubleshoot) are not drawn: the alarm has no component.
+  systemId?: string;
   alarm: AlarmActionsAlarm;
   // The snooze menu's surface key (a createUniqueId the list owns).
   surface?: string;
@@ -63,10 +68,11 @@ export default function AlarmActions(props: {
 }): JSX.Element {
   const me = useMe();
   const snoozeAllowed = () => props.allow?.snooze ?? can(me.data, "alarm", "snooze");
+  const owner = (): AlarmOwner | undefined => (props.systemId ? { kind: "system", id: props.systemId } : undefined);
   const sendCommand = useSendCommand(() => props.componentId);
-  const commandable = () => !!props.show.command && sendCommand.available();
+  const commandable = () => !props.systemId && !!props.show.command && sendCommand.available();
   const troubleshootable = () =>
-    props.show.troubleshoot && props.alarm.component && props.alarm.raised_at
+    !props.systemId && props.show.troubleshoot && props.alarm.component && props.alarm.raised_at
       ? { component: props.alarm.component, raised_by_rule: props.alarm.raised_by_rule, raised_at: props.alarm.raised_at, message: props.alarm.message }
       : undefined;
   // Members that will draw, by the same gates their own components apply: the
@@ -85,7 +91,7 @@ export default function AlarmActions(props: {
     <Show when={hasMember()}>
     <div data-alarm-actions class="relative inline-flex items-center gap-1.5 self-center" classList={{ "shrink-0 flex-nowrap": !props.wrap, "max-w-full flex-wrap justify-end": props.wrap }}>
       <Show when={props.show.ack}>
-        <AcknowledgeButton componentId={props.componentId} alarm={props.alarm} allowed={props.allow?.ack} />
+        <AcknowledgeButton componentId={props.componentId} owner={owner()} alarm={props.alarm} allowed={props.allow?.ack} />
       </Show>
       <Show when={props.show.clear}>
         {(c) => (
@@ -95,7 +101,7 @@ export default function AlarmActions(props: {
         )}
       </Show>
       <Show when={props.show.snooze}>
-        <SnoozeControl componentId={props.componentId} alarm={props.alarm} surface={props.surface ?? "alarm-actions"} allowed={snoozeAllowed()} />
+        <SnoozeControl componentId={props.componentId} owner={owner()} alarm={props.alarm} surface={props.surface ?? "alarm-actions"} allowed={snoozeAllowed()} />
       </Show>
       <Show when={commandable()}>
         <SendCommandButton componentId={props.componentId} name={props.alarm.component} bound={sendCommand.bound()} />

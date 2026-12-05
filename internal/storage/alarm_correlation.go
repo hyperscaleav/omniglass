@@ -262,7 +262,7 @@ const consequenceRootSQL = `case when promoted_at is null then coalesce(root_ala
 var dueConsequenceSQL = `select a.id::text from alarm a
 		join alarm r on r.id = a.root_alarm_id and r.cleared_at is not null
 		left join event_rule er on er.id = a.raised_by_rule_id
-		where a.cleared_at is null and a.promoted_at is null
+		where a.cleared_at is null and a.promoted_at is null and a.component_id is not null
 		  and r.cleared_at + coalesce(er.fire_sustain, interval '0') <= $1
 		  and not exists (select 1 from event_rule_state s where s.rule_id = a.raised_by_rule_id
 			and s.component_id = a.component_id and s.instance = ` + ruleKeyInstanceSQL("a.dedup_key") + ` and s.pending = 'clear')`

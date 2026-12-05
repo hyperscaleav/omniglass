@@ -62,10 +62,15 @@ type Notification struct {
 	AlarmID       string
 	ComponentID   string
 	ComponentName string
-	Transition    string
-	Rule          string
-	Type          string
-	Target        string
+	// SystemID and SystemName name the system a system's alarm is on
+	// (#3204); empty on a component's alarm's row, as ComponentID is empty on
+	// a system's.
+	SystemID   string
+	SystemName string
+	Transition string
+	Rule       string
+	Type       string
+	Target     string
 	// Channel is how it travels: webhook, inbox or email (#1341).
 	Channel string
 	// Personal is a row addressed to one person. Recipient is that person by
@@ -100,7 +105,8 @@ var (
 	ErrNotificationNotRetryable = errors.New("storage: only a failed notification that was attempted is retried")
 )
 
-const notificationCols = `n.id::text, n.alarm_id::text, n.component_id::text, coalesce((select c.name from component c where c.id = n.component_id), ''),
+const notificationCols = `n.id::text, n.alarm_id::text, coalesce(n.component_id::text, ''), coalesce((select c.name from component c where c.id = n.component_id), ''),
+	coalesce(n.system_id::text, ''), coalesce((select s.name from system s where s.id = n.system_id), ''),
 	n.transition, n.rule_name, n.type_name, n.target_name, n.channel, n.recipient_name is not null, coalesce(n.recipient_name, ''),
 	coalesce(n.recipient_user_id::text, ''), n.read_at, n.subject, n.text, n.status, n.attempts,
 	case when n.status = 'queued' then n.next_attempt_at end, n.last_status, coalesce(n.last_error, ''), n.sent_at, n.created_at, n.updated_at,
@@ -140,7 +146,7 @@ func (v RecipientView) withhold(n *Notification) {
 
 func scanNotification(row pgx.Row) (*Notification, error) {
 	var n Notification
-	if err := row.Scan(&n.ID, &n.AlarmID, &n.ComponentID, &n.ComponentName, &n.Transition, &n.Rule, &n.Type, &n.Target,
+	if err := row.Scan(&n.ID, &n.AlarmID, &n.ComponentID, &n.ComponentName, &n.SystemID, &n.SystemName, &n.Transition, &n.Rule, &n.Type, &n.Target,
 		&n.Channel, &n.Personal, &n.Recipient, &n.RecipientID, &n.ReadAt,
 		&n.Subject, &n.Text, &n.Status, &n.Attempts, &n.NextAttemptAt, &n.LastStatus, &n.LastError, &n.SentAt, &n.CreatedAt, &n.UpdatedAt,
 		&n.RootAlarmID, &n.RootComponentID, &n.RootComponentName, &n.RootMessage); err != nil {
@@ -187,6 +193,17 @@ type queuedRow struct {
 // the alarm's timeline rather than in a log; the transition itself never
 // fails for a notification.
 func (p *PG) queueNotificationsTx(ctx context.Context, tx pgx.Tx, componentID, alarmID, transition string) error {
+	return p.queueOwnerNotificationsTx(ctx, tx, alarmOwner{kind: "component", id: componentID}, alarmID, transition)
+}
+
+// queueSystemNotificationsTx is queueNotificationsTx for a system's own alarm
+// (#3204): the same rules evaluated over the same facts, each person kept only
+// when their system read admits the system.
+func (p *PG) queueSystemNotificationsTx(ctx context.Context, tx pgx.Tx, systemID, alarmID, transition string) error {
+	return p.queueOwnerNotificationsTx(ctx, tx, alarmOwner{kind: "system", id: systemID}, alarmID, transition)
+}
+
+func (p *PG) queueOwnerNotificationsTx(ctx context.Context, tx pgx.Tx, owner alarmOwner, alarmID, transition string) error {
 	// Everything a notification writes runs under a savepoint: whatever goes
 	// wrong in it (a rule deleted between the read and the insert, a value
 	// the database refuses) rolls back to here and is logged, and the alarm
@@ -195,7 +212,7 @@ func (p *PG) queueNotificationsTx(ctx context.Context, tx pgx.Tx, componentID, a
 	if _, err := tx.Exec(ctx, `savepoint notify_queue`); err != nil {
 		return fmt.Errorf("storage: notification savepoint: %w", err)
 	}
-	if err := p.queueNotifications(ctx, tx, componentID, alarmID, transition); err != nil {
+	if err := p.queueNotifications(ctx, tx, owner, alarmID, transition); err != nil {
 		if _, rerr := tx.Exec(ctx, `rollback to savepoint notify_queue`); rerr != nil {
 			return fmt.Errorf("storage: roll back the notification savepoint: %w (after %v)", rerr, err)
 		}
@@ -209,7 +226,7 @@ func (p *PG) queueNotificationsTx(ctx context.Context, tx pgx.Tx, componentID, a
 	return nil
 }
 
-func (p *PG) queueNotifications(ctx context.Context, tx pgx.Tx, componentID, alarmID, transition string) error {
+func (p *PG) queueNotifications(ctx context.Context, tx pgx.Tx, owner alarmOwner, alarmID, transition string) error {
 	rs, err := rulesOn(ctx, tx, transition)
 	if err != nil || len(rs) == 0 {
 		return err
@@ -217,7 +234,11 @@ func (p *PG) queueNotifications(ctx context.Context, tx pgx.Tx, componentID, ala
 	// The shipped rule's when is platform alone (#1987), and most transitions
 	// are on fleet components: the platform flag is read first, so a rule
 	// that can hold only on a platform component costs no facts elsewhere.
-	platform, err := isPlatformComponent(ctx, tx, componentID)
+	isPlatform := isPlatformComponent
+	if owner.kind == "system" {
+		isPlatform = isPlatformSystem
+	}
+	platform, err := isPlatform(ctx, tx, owner.id)
 	if err != nil {
 		return err
 	}
@@ -226,7 +247,7 @@ func (p *PG) queueNotifications(ctx context.Context, tx pgx.Tx, componentID, ala
 			return nil
 		}
 	}
-	facts, _, err := p.alarmFacts(ctx, tx, componentID, alarmID, transition)
+	facts, _, err := p.ownerAlarmFacts(ctx, tx, owner, alarmID, transition)
 	if err != nil {
 		return fmt.Errorf("storage: notification facts for alarm %s: %w", alarmID, err)
 	}
@@ -263,7 +284,7 @@ func (p *PG) queueNotifications(ctx context.Context, tx pgx.Tx, componentID, ala
 	}
 	ownerReads := map[string]bool{}
 	if len(owners) > 0 {
-		if ownerReads, err = subscribersOf(ctx, tx, componentID, owners); err != nil {
+		if ownerReads, err = subscribersOf(ctx, tx, owner, owners); err != nil {
 			return err
 		}
 	}
@@ -328,7 +349,7 @@ func (p *PG) queueNotifications(ctx context.Context, tx pgx.Tx, componentID, ala
 	}
 	people := map[string][]recipient{}
 	if len(personTargets) > 0 {
-		if people, err = recipientsFor(ctx, tx, componentID, personTargets); err != nil {
+		if people, err = recipientsFor(ctx, tx, owner, personTargets); err != nil {
 			return err
 		}
 	}
@@ -343,7 +364,7 @@ func (p *PG) queueNotifications(ctx context.Context, tx pgx.Tx, componentID, ala
 	if len(all) == 0 {
 		return nil
 	}
-	return insertNotifications(ctx, tx, alarmID, componentID, transition, factsJSON, all)
+	return insertNotifications(ctx, tx, alarmID, owner, transition, factsJSON, all)
 }
 
 // loadOptOuts reads, in one statement, who opted out of each firing rule
@@ -441,7 +462,7 @@ func rowsFor(r queuedRule, status string, people map[string][]recipient) []queue
 
 // insertNotifications writes every row one transition queues, across all its
 // firing rules, in one statement whatever their number.
-func insertNotifications(ctx context.Context, tx pgx.Tx, alarmID, componentID, transition string, factsJSON []byte, rows []queuedRow) error {
+func insertNotifications(ctx context.Context, tx pgx.Tx, alarmID string, owner alarmOwner, transition string, factsJSON []byte, rows []queuedRow) error {
 	n := len(rows)
 	cols := make([][]*string, 13)
 	for i := range cols {
@@ -455,17 +476,23 @@ func insertNotifications(ctx context.Context, tx pgx.Tx, alarmID, componentID, t
 			cols[c][i] = v
 		}
 	}
-	if _, err := tx.Exec(ctx, `insert into notification (alarm_id, component_id, transition, rule_id, rule_name,
+	var componentID, systemID *string
+	if owner.kind == "system" {
+		systemID = &owner.id
+	} else {
+		componentID = &owner.id
+	}
+	if _, err := tx.Exec(ctx, `insert into notification (alarm_id, component_id, system_id, transition, rule_id, rule_name,
 			notification_type_id, type_name, target_id, target_name, subject, text, facts, status, last_error,
 			channel, recipient_user_id, recipient_name, sent_at)
-		select $1::uuid, $2::uuid, $3, x.rule_id::uuid, x.rule_name, x.type_id::uuid, x.type_name, nullif(x.target_id, '')::uuid, x.target_name,
+		select $1::uuid, $2::uuid, $18::uuid, $3, x.rule_id::uuid, x.rule_name, x.type_id::uuid, x.type_name, nullif(x.target_id, '')::uuid, x.target_name,
 			x.subject, x.text, $4, x.status, nullif(x.reason, ''), x.channel, x.rid::uuid, x.rname, case when x.status = 'sent' then now() end
 		from unnest($5::text[], $6::text[], $7::text[], $8::text[], $9::text[], $10::text[], $11::text[], $12::text[], $13::text[],
 			$14::text[], $15::text[], $16::text[], $17::text[])
 			with ordinality as x(rule_id, rule_name, type_id, type_name, subject, text, reason, target_id, target_name, status, channel, rid, rname, ord)
 		order by x.ord`,
 		alarmID, componentID, transition, factsJSON,
-		cols[0], cols[1], cols[2], cols[3], cols[4], cols[5], cols[6], cols[7], cols[8], cols[9], cols[10], cols[11], cols[12]); err != nil {
+		cols[0], cols[1], cols[2], cols[3], cols[4], cols[5], cols[6], cols[7], cols[8], cols[9], cols[10], cols[11], cols[12], systemID); err != nil {
 		return fmt.Errorf("storage: queue notifications: %w", err)
 	}
 	return nil
@@ -538,6 +565,7 @@ func actionInput(ctx context.Context, q querier, platform bool, f sandbox.Data) 
 		Component: f["Component"], ComponentLabel: f["ComponentLabel"], ComponentType: f["ComponentType"], Location: f["Location"],
 		Severity: f["Severity"], SeverityLabel: f["SeverityLabel"], Message: f["Message"], Transition: f["Transition"],
 		RaisedAt: f["RaisedAt"], ClearedAt: f["ClearedAt"], Rule: f["Rule"], Link: f["Link"],
+		System: f["System"], SystemLabel: f["SystemLabel"], Slots: f["Slots"],
 	}
 	err := q.QueryRow(ctx, `select coalesce((select rank from severity_level where name = $1), 0)`, in.Severity).Scan(&in.SeverityRank)
 	if err != nil {
@@ -591,18 +619,22 @@ func (p *PG) DeliverNext(ctx context.Context, send SendFunc) (bool, error) {
 	var ns NotificationSend
 	var targetID, recipientID, ruleID *string
 	var targetName string
-	var componentID string
+	var componentID, systemID string
 	var createdAt time.Time
 	var attempts int
 	var factsRaw []byte
 	err = tx.QueryRow(ctx, `select id::text, alarm_id::text, type_name, transition, subject, text, facts, target_id::text, attempts,
-			channel, recipient_user_id::text, component_id::text, created_at, rule_id::text, target_name
+			channel, recipient_user_id::text, coalesce(component_id::text, ''), coalesce(system_id::text, ''), created_at, rule_id::text, target_name
 		from notification where status = 'queued' and next_attempt_at <= now()
 		order by next_attempt_at, id for update skip locked limit 1`).
 		Scan(&ns.ID, &ns.AlarmID, &ns.Type, &ns.Transition, &ns.Subject, &ns.Text, &factsRaw, &targetID, &attempts,
-			&ns.Channel, &recipientID, &componentID, &createdAt, &ruleID, &targetName)
+			&ns.Channel, &recipientID, &componentID, &systemID, &createdAt, &ruleID, &targetName)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
+	}
+	owner := alarmOwner{kind: "component", id: componentID}
+	if componentID == "" {
+		owner = alarmOwner{kind: "system", id: systemID}
 	}
 	if err != nil {
 		return false, fmt.Errorf("storage: take due notification: %w", err)
@@ -622,7 +654,9 @@ func (p *PG) DeliverNext(ctx context.Context, send SendFunc) (bool, error) {
 	// racing, #3100) is judged again here, the alarm marked, and the row
 	// suppressed as a consequence rather than sent.
 	if suppressed == "" {
-		if ns.Transition == TransitionRaised {
+		// A system's alarm (#3204) is correlated by its standard rule's
+		// declaration, never along a component's dependencies.
+		if ns.Transition == TransitionRaised && owner.kind == "component" {
 			root, err := correlateAlarmTx(ctx, tx, ns.AlarmID, componentID)
 			if err != nil {
 				return true, err
@@ -656,9 +690,9 @@ func (p *PG) DeliverNext(ctx context.Context, send SendFunc) (bool, error) {
 		var es *EmailSend
 		var refused string
 		if targetID == nil && targetName == "" {
-			es, refused, err = p.personalEmailSend(ctx, tx, ruleID, recipientID, componentID, createdAt)
+			es, refused, err = p.personalEmailSend(ctx, tx, ruleID, recipientID, owner, createdAt)
 		} else {
-			es, refused, err = p.emailSend(ctx, tx, targetID, ruleID, recipientID, componentID, createdAt)
+			es, refused, err = p.emailSend(ctx, tx, targetID, ruleID, recipientID, owner, createdAt)
 		}
 		if err != nil {
 			return true, err
@@ -735,9 +769,30 @@ type NotificationFilter struct {
 	Limit   int
 }
 
+// notificationFilter is the read filter over a notification's owner arc
+// (#3204): a component's alarm's row admitted by the component read, a
+// system's by the system read, binding from $first.
+type notificationFilter struct {
+	With string
+	Args []any
+	cf   readFilter
+	sf   readFilter
+}
+
+func newNotificationFilter(read, sysRead scope.Set, first int) notificationFilter {
+	cf := newNamedReadFilter(componentTable, read, first, "vis_comp")
+	sf := newNamedReadFilter(systemTable, sysRead, first+len(cf.Args), "vis_sys")
+	return notificationFilter{With: joinReadFilters(cf, sf), Args: append(append([]any{}, cf.Args...), sf.Args...), cf: cf, sf: sf}
+}
+
+// Pred admits the notification n when its owner is in scope.
+func (f notificationFilter) Pred() string {
+	return `((n.component_id is not null and ` + f.cf.Pred("n.component_id") + `) or (n.system_id is not null and ` + f.sf.Pred("n.system_id") + `))`
+}
+
 // ListNotifications lists notifications about components the read scope
-// admits, newest first.
-func (p *PG) ListNotifications(ctx context.Context, f NotificationFilter, read scope.Set, view RecipientView) ([]Notification, error) {
+// admits, and about systems sysRead admits (#3204), newest first.
+func (p *PG) ListNotifications(ctx context.Context, f NotificationFilter, read, sysRead scope.Set, view RecipientView) ([]Notification, error) {
 	limit := f.Limit
 	if limit <= 0 {
 		limit = 100
@@ -748,12 +803,12 @@ func (p *PG) ListNotifications(ctx context.Context, f NotificationFilter, read s
 	if f.AlarmID != "" && !isUUID(f.AlarmID) {
 		return []Notification{}, nil
 	}
-	rf := newReadFilter(componentTable, read, 1)
+	rf := newNotificationFilter(read, sysRead, 1)
 	args := append(rf.Args, nullIfEmpty(f.AlarmID), nullIfEmpty(f.Target), nullIfEmpty(f.Status), limit)
 	n := len(rf.Args)
 	ph := func(i int) string { return "$" + strconv.Itoa(n+i) }
 	rows, err := p.pool.Query(ctx, rf.With+`select `+notificationCols+` from notification n`+notificationRootJoin+`
-		where `+rf.Pred("n.component_id")+`
+		where `+rf.Pred()+`
 		  and (`+ph(1)+`::uuid is null or n.alarm_id = `+ph(1)+`::uuid)
 		  and (`+ph(2)+`::text is null or n.target_name = `+ph(2)+`)
 		  and (`+ph(3)+`::text is null or n.status = `+ph(3)+`)
@@ -776,8 +831,8 @@ func (p *PG) ListNotifications(ctx context.Context, f NotificationFilter, read s
 
 // GetNotification reads one notification by id; one about a component
 // outside the read scope is the non-disclosing ErrNotificationNotFound.
-func (p *PG) GetNotification(ctx context.Context, id string, read scope.Set, view RecipientView) (*Notification, error) {
-	n, err := getNotification(ctx, p.pool, id, read, false)
+func (p *PG) GetNotification(ctx context.Context, id string, read, sysRead scope.Set, view RecipientView) (*Notification, error) {
+	n, err := getNotification(ctx, p.pool, id, read, sysRead, false)
 	if err != nil {
 		return nil, err
 	}
@@ -785,18 +840,18 @@ func (p *PG) GetNotification(ctx context.Context, id string, read scope.Set, vie
 	return n, nil
 }
 
-func getNotification(ctx context.Context, q querier, id string, read scope.Set, forUpdate bool) (*Notification, error) {
+func getNotification(ctx context.Context, q querier, id string, read, sysRead scope.Set, forUpdate bool) (*Notification, error) {
 	if !isUUID(id) {
 		return nil, ErrNotificationNotFound
 	}
-	rf := newReadFilter(componentTable, read, 2)
+	rf := newNotificationFilter(read, sysRead, 2)
 	lock := ""
 	if forUpdate {
 		lock = " for update of n"
 	}
 	args := append([]any{id}, rf.Args...)
 	x, err := scanNotification(q.QueryRow(ctx, rf.With+`select `+notificationCols+` from notification n`+notificationRootJoin+`
-		where n.id = $1::uuid and `+rf.Pred("n.component_id")+lock, args...))
+		where n.id = $1::uuid and `+rf.Pred()+lock, args...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotificationNotFound
 	}
@@ -810,17 +865,21 @@ func getNotification(ctx context.Context, q querier, id string, read scope.Set, 
 // attempts, audited: one outside the read scope is not found, one inside it
 // but outside the action scope (notification:retry, on the component tier)
 // forbidden, one that has not failed not retryable.
-func (p *PG) RetryNotification(ctx context.Context, actorID, id string, read, action scope.Set, view RecipientView) (*Notification, error) {
+func (p *PG) RetryNotification(ctx context.Context, actorID, id string, read, sysRead, action scope.Set, view RecipientView) (*Notification, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin retry notification: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	before, err := getNotification(ctx, tx, id, read, true)
+	before, err := getNotification(ctx, tx, id, read, sysRead, true)
 	if err != nil {
 		return nil, err
 	}
-	if ok, err := inScopeTree(ctx, tx, componentTable, before.ComponentID, action); err != nil {
+	tier, owner := componentTable, before.ComponentID
+	if owner == "" {
+		tier, owner = systemTable, before.SystemID
+	}
+	if ok, err := inScopeTree(ctx, tx, tier, owner, action); err != nil {
 		return nil, err
 	} else if !ok {
 		return nil, ErrNotificationForbidden
@@ -835,7 +894,7 @@ func (p *PG) RetryNotification(ctx context.Context, actorID, id string, read, ac
 		where id = $1::uuid`, id); err != nil {
 		return nil, fmt.Errorf("storage: retry notification %s: %w", id, err)
 	}
-	after, err := getNotification(ctx, tx, id, scope.Set{All: true}, false)
+	after, err := getNotification(ctx, tx, id, scope.Set{All: true}, scope.Set{All: true}, false)
 	if err != nil {
 		return nil, err
 	}
@@ -871,14 +930,14 @@ type Inbox struct {
 // whose roots bind from $2: the caller's delivered inbox rows about
 // components their read scope admits now. A grant lost since the row was
 // written makes the entry unreadable at once (the read-time recheck).
-func inboxPred(rf readFilter) string {
-	return `n.recipient_user_id = $1::uuid and n.channel = 'inbox' and n.status = 'sent' and ` + rf.Pred("n.component_id")
+func inboxPred(rf notificationFilter) string {
+	return `n.recipient_user_id = $1::uuid and n.channel = 'inbox' and n.status = 'sent' and ` + rf.Pred()
 }
 
 // ListInbox reads a person's inbox: their own delivered inbox rows, about
 // components their component read scope admits now, newest first, with the
 // unread count over the same set.
-func (p *PG) ListInbox(ctx context.Context, userID string, f InboxFilter, read scope.Set) (*Inbox, error) {
+func (p *PG) ListInbox(ctx context.Context, userID string, f InboxFilter, read, sysRead scope.Set) (*Inbox, error) {
 	out := &Inbox{Notifications: []Notification{}}
 	if !isUUID(userID) {
 		return out, nil
@@ -890,7 +949,7 @@ func (p *PG) ListInbox(ctx context.Context, userID string, f InboxFilter, read s
 	if limit > 500 {
 		limit = 500
 	}
-	rf := newReadFilter(componentTable, read, 2)
+	rf := newNotificationFilter(read, sysRead, 2)
 	args := append([]any{userID}, rf.Args...)
 	n := len(args)
 	rows, err := p.pool.Query(ctx, rf.With+`select `+notificationCols+` from notification n`+notificationRootJoin+`
@@ -920,7 +979,7 @@ func (p *PG) ListInbox(ctx context.Context, userID string, f InboxFilter, read s
 // An entry that is not theirs, not an inbox entry, or about a component they
 // can no longer read is the non-disclosing ErrNotificationNotFound; marking
 // one already read keeps its first read time.
-func (p *PG) MarkInboxRead(ctx context.Context, actorID, userID, id string, read scope.Set) (*Notification, error) {
+func (p *PG) MarkInboxRead(ctx context.Context, actorID, userID, id string, read, sysRead scope.Set) (*Notification, error) {
 	if !isUUID(id) || !isUUID(userID) {
 		return nil, ErrNotificationNotFound
 	}
@@ -929,7 +988,7 @@ func (p *PG) MarkInboxRead(ctx context.Context, actorID, userID, id string, read
 		return nil, fmt.Errorf("storage: begin mark read: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	rf := newReadFilter(componentTable, read, 2)
+	rf := newNotificationFilter(read, sysRead, 2)
 	args := append([]any{userID}, rf.Args...)
 	idArg := "$" + strconv.Itoa(len(args)+1)
 	var before *time.Time
@@ -946,7 +1005,7 @@ func (p *PG) MarkInboxRead(ctx context.Context, actorID, userID, id string, read
 			return nil, fmt.Errorf("storage: mark read %s: %w", id, err)
 		}
 	}
-	after, err := getNotification(ctx, tx, id, scope.Set{All: true}, false)
+	after, err := getNotification(ctx, tx, id, scope.Set{All: true}, scope.Set{All: true}, false)
 	if err != nil {
 		return nil, err
 	}
@@ -963,7 +1022,7 @@ func (p *PG) MarkInboxRead(ctx context.Context, actorID, userID, id string, read
 
 // MarkInboxAllRead marks every unread entry the caller can read in their
 // inbox read, audited as one row on the caller, and reports how many.
-func (p *PG) MarkInboxAllRead(ctx context.Context, actorID, userID string, read scope.Set) (int, error) {
+func (p *PG) MarkInboxAllRead(ctx context.Context, actorID, userID string, read, sysRead scope.Set) (int, error) {
 	if !isUUID(userID) {
 		return 0, nil
 	}
@@ -972,7 +1031,7 @@ func (p *PG) MarkInboxAllRead(ctx context.Context, actorID, userID string, read 
 		return 0, fmt.Errorf("storage: begin mark all read: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	rf := newReadFilter(componentTable, read, 2)
+	rf := newNotificationFilter(read, sysRead, 2)
 	args := append([]any{userID}, rf.Args...)
 	tag, err := tx.Exec(ctx, rf.With+`update notification n set read_at = now(), updated_at = now()
 		where `+inboxPred(rf)+` and n.read_at is null`, args...)

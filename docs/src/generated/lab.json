@@ -507,6 +507,13 @@
       "description": "Author an event rule's criteria as an expression, see a mistake pointed at by line and column, fix it, preview what the rule would have done over the last day, and save it.",
       "lab": [],
       "setup": []
+    },
+    {
+      "id": "write-a-rule-for-every-room",
+      "title": "Write a rule for every room",
+      "description": "Add a rule to the meeting room standard that reads its display slot, then preview it against the Hubble room, where the display has lost its signal and the rule would fire.",
+      "lab": [],
+      "setup": []
     }
   ],
   "cadences": [

@@ -32,6 +32,21 @@ at most one alarm per identity is open at a time, enforced by a partial unique i
 an open alarm returns the one already open. A hand-raised alarm's key defaults to its message; a key
 beginning `rule:` is reserved for rules and refused (a 422).
 
+**An alarm is owned by a component or by a system.** A component's alarm states something true of
+one box (a lamp worn, a filter due, unreachable). A system's alarm is a
+[standard rule](/admin-guide/catalog/standards/#standard-rules)'s evaluation over the system's slots
+together (a routing mismatch, no picture on the input the room expects): `owner_kind` is `system`,
+its identity is `(system, dedup_key)`, and it names the slots it is about with the member it evaluated
+in each. It is read by whoever reads its system (`system:read`, on the system's alarm list, its
+health report and the fleet queue), each member named only where the reader's `component:read`
+admits it, so a reader with the room but not the projector sees the slot `projection`, never the
+projector. Action rules route it like any alarm: its facts name `System`, `SystemLabel` and the
+`Slots`, the component facts read empty, and a person is told only when their system read admits
+the system. A system's alarm is acknowledged and snoozed on its system
+(`POST /systems/{name}/alarms/{id}:acknowledge`, `:snooze`, `:unsnooze`), under `alarm:acknowledge` and
+`alarm:snooze` resolved on the system tier, and moves its system's health directly by its level ([health](/concepts/health-and-alarms/health/#a-systems-own-alarm),
+[ADR-3200](/developer/architecture/decisions/adr-3200/)).
+
 Raising or clearing an alarm recomputes health in the same transaction, and the rollup records the
 transition as a calculated `property` sample (`source_rule='health-rollup'`). An open alarm moves its
 component by the effect its level declares; only an `outage` component stops filling its
@@ -666,12 +681,15 @@ not mutually exclusive.
   notes={{
     severity: 'A severity level by name (FK, ON UPDATE CASCADE); the rollup and the console sort on its rank',
     raised_by_rule_id: 'The event rule that raised it; NULL for a hand-raised alarm or once the rule is deleted',
-    dedup_key: 'The alarm\'s identity (ADR-0075): one open alarm per (component, dedup_key), enforced by the partial unique index while open',
+    dedup_key: 'The alarm\'s identity (ADR-0075): one open alarm per (component, dedup_key), or per (system, dedup_key) for a system\'s own, each enforced by a partial unique index while open',
     root_alarm_id: 'The root alarm an upstream\'s outage makes this one a consequence of (ADR-2895); NULL for a root',
     promoted_at: 'When a consequence whose root cleared, still failing past its rule\'s fire sustain, became a root of its own (#3101)',
     raised_at: 'When the alarm was raised',
     cleared_at: 'NULL while open; the one-open index keys on it',
-    component_id: 'The component the alarm is about',
+    owner_kind: 'component or system: which of component_id and system_id the alarm is about (ADR-3200)',
+    component_id: 'The component the alarm is about; NULL on a system\'s own alarm',
+    system_id: 'The system a standard rule raised the alarm on, about its slots together (ADR-3200); NULL on a component\'s alarm',
+    standard_rule_id: 'The standard rule that raised a system\'s alarm; NULL otherwise',
     acknowledged_at: 'When a person first recorded seeing it; NULL while nobody has. Orthogonal to cleared_at',
     acknowledged_by: 'Who recorded it; ON DELETE SET NULL, so purging a user keeps the time, and audit_log keeps the name',
     source: 'Empty for every alarm the platform raises; devseed for an alarm a throwaway lab seeded in the past (ADR-2726)',
@@ -683,7 +701,8 @@ A snooze is a row of its own, one per snoozed alarm identity:
 <SchemaTable
   table="alarm_snooze"
   notes={{
-    component_id: 'With dedup_key, the alarm identity (ADR-0075) the snooze is on; it goes with its component',
+    component_id: 'With dedup_key, the alarm identity (ADR-0075) the snooze is on; it goes with its component. NULL on a system alarm\'s snooze',
+    system_id: 'With dedup_key, the identity of a system\'s own alarm the snooze is on; it goes with its system. NULL on a component alarm\'s snooze',
     dedup_key: 'The alarm snoozed; every row of it, past and future, reads the snooze while it holds',
     snoozed_until: 'When it ends; the index on it is what the end-of-snooze sweep reads. Snoozing again replaces it',
     snoozed_by: 'Who set it; ON DELETE SET NULL, its name resolved when read, and audit_log keeps the name',
@@ -763,7 +782,8 @@ with the targets it sends to and its opt-outs, and the `notification` delivery r
   table="notification"
   notes={{
     alarm_id: 'The alarm it is about; written in that alarm transition\'s own transaction',
-    component_id: 'The alarm\'s component, denormalized for the scope filter every read injects',
+    component_id: 'The alarm\'s component, denormalized for the scope filter every read injects; NULL for a system\'s alarm',
+    system_id: 'The alarm\'s system, for a system\'s own alarm, denormalized for the system-scope filter; NULL for a component\'s',
     rule_name: 'The action rule that queued it, kept by name after the rule is deleted (as type_name and target_name are)',
     facts: 'The alarm facts the rules rendered over, sent as the envelope\'s facts',
     status: 'queued, sent, failed or suppressed; the partial index on due queued rows is what the tick drains',
@@ -779,6 +799,6 @@ with the targets it sends to and its opt-outs, and the `notification` delivery r
 
 ## Limits today
 
-- **No system-owned alarms or expression selector.** An alarm is owned by a component, so an event rule cannot judge member data and raise an alarm on a system, and a rule's scope is a type-and-id selector with no expression. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002) and [#1023](https://github.com/hyperscaleav/omniglass/issues/1023).
+- **No event rules over a system's samples, or expression selector.** A system's alarm is raised by a standard rule over its members' readings; an event rule cannot evaluate a system-owned sample (a system calc output), and a rule's scope is a type-and-id selector with no expression. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002) and [#1023](https://github.com/hyperscaleav/omniglass/issues/1023).
 - **No flows or lineage guard.** An action rule runs one `notify` step. There are no multi-step flows (notify, wait, re-check, escalate), no action runs a command, and there is no lineage guard that would suppress an action whose own command caused the event it reacts to. Tracked in [#1344](https://github.com/hyperscaleav/omniglass/issues/1344).
 - **No action-level grouping.** Each alarm dispatches its own notification: alarms that share an owner, a tag or a correlation are not coalesced into one ticket (a consequence of an upstream outage is suppressed, not merged), and notifications are not rolled up by location. Tracked in [#1345](https://github.com/hyperscaleav/omniglass/issues/1345).

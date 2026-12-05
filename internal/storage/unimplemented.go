@@ -1381,22 +1381,22 @@ func (UnimplementedGateway) UpdateActionRule(context.Context, string, string, Ac
 func (UnimplementedGateway) DeleteActionRule(context.Context, string, string, scope.Set) error {
 	return nil
 }
-func (UnimplementedGateway) ListNotifications(context.Context, NotificationFilter, scope.Set, RecipientView) ([]Notification, error) {
+func (UnimplementedGateway) ListNotifications(context.Context, NotificationFilter, scope.Set, scope.Set, RecipientView) ([]Notification, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) GetNotification(context.Context, string, scope.Set, RecipientView) (*Notification, error) {
+func (UnimplementedGateway) GetNotification(context.Context, string, scope.Set, scope.Set, RecipientView) (*Notification, error) {
 	return nil, ErrNotificationNotFound
 }
-func (UnimplementedGateway) RetryNotification(context.Context, string, string, scope.Set, scope.Set, RecipientView) (*Notification, error) {
+func (UnimplementedGateway) RetryNotification(context.Context, string, string, scope.Set, scope.Set, scope.Set, RecipientView) (*Notification, error) {
 	return nil, ErrNotificationNotFound
 }
-func (UnimplementedGateway) ListInbox(context.Context, string, InboxFilter, scope.Set) (*Inbox, error) {
+func (UnimplementedGateway) ListInbox(context.Context, string, InboxFilter, scope.Set, scope.Set) (*Inbox, error) {
 	return &Inbox{Notifications: []Notification{}}, nil
 }
-func (UnimplementedGateway) MarkInboxRead(context.Context, string, string, string, scope.Set) (*Notification, error) {
+func (UnimplementedGateway) MarkInboxRead(context.Context, string, string, string, scope.Set, scope.Set) (*Notification, error) {
 	return nil, ErrNotificationNotFound
 }
-func (UnimplementedGateway) MarkInboxAllRead(context.Context, string, string, scope.Set) (int, error) {
+func (UnimplementedGateway) MarkInboxAllRead(context.Context, string, string, scope.Set, scope.Set) (int, error) {
 	return 0, nil
 }
 func (UnimplementedGateway) DeliverNext(context.Context, SendFunc) (bool, error) { return false, nil }
@@ -1507,3 +1507,51 @@ func (UnimplementedGateway) SetMachineToken(context.Context, string, string, []b
 	return false, nil
 }
 func (UnimplementedGateway) EnsureRole(context.Context, string, Role) error { return nil }
+
+func (UnimplementedGateway) AssignSlotWith(context.Context, string, string, string, string, AssignOptions, scope.Set, scope.Set, scope.Set, scope.Set) error {
+	return nil
+}
+
+func (UnimplementedGateway) SetSlotOverride(context.Context, string, string, string, *string, scope.Set, scope.Set) error {
+	return nil
+}
+
+func (UnimplementedGateway) SetAssignmentRoute(context.Context, string, string, string, string, string, scope.Set, scope.Set, scope.Set, scope.Set) error {
+	return nil
+}
+
+func (UnimplementedGateway) ListStandardRules(context.Context, string) ([]StandardRule, error) {
+	return nil, nil
+}
+
+func (UnimplementedGateway) GetStandardRule(context.Context, string, string) (*StandardRule, error) {
+	return nil, ErrStandardRuleNotFound
+}
+
+func (UnimplementedGateway) CreateStandardRule(context.Context, string, string, StandardRuleSpec) (*StandardRule, error) {
+	return nil, ErrStandardRuleNotFound
+}
+
+func (UnimplementedGateway) UpdateStandardRule(context.Context, string, string, string, StandardRuleSpec) (*StandardRule, error) {
+	return nil, ErrStandardRuleNotFound
+}
+
+func (UnimplementedGateway) DeleteStandardRule(context.Context, string, string, string) error {
+	return nil
+}
+
+func (UnimplementedGateway) PreviewStandardRules(context.Context, string, string, *StandardRuleSpec, scope.Set, scope.Set) ([]StandardRulePreview, error) {
+	return nil, nil
+}
+
+func (UnimplementedGateway) AcknowledgeSystemAlarm(context.Context, string, string, string) (*Alarm, error) {
+	return nil, ErrAlarmNotFound
+}
+
+func (UnimplementedGateway) SnoozeSystemAlarm(context.Context, string, string, string, time.Duration) (*Alarm, error) {
+	return nil, ErrAlarmNotFound
+}
+
+func (UnimplementedGateway) UnsnoozeSystemAlarm(context.Context, string, string, string) (*Alarm, error) {
+	return nil, ErrAlarmNotFound
+}

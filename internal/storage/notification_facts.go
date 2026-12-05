@@ -44,6 +44,9 @@ type alarmFactRow struct {
 	rule                                            string
 	transition                                      string
 	consoleURL                                      string
+	// A system's alarm (#3204): its system, by name and label, and the
+	// slots it names; the component facts are empty.
+	systemID, system, systemLabel, slots string
 }
 
 func factTime(t *time.Time) string {
@@ -74,13 +77,24 @@ var alarmFactKeys = []labelKey[alarmFactRow]{
 	{Name: "Transition", Summary: "The edge this message is about: raised or cleared.", value: func(f alarmFactRow) string { return f.transition }},
 	{Name: "RaisedAt", Summary: "When the alarm was raised, RFC 3339 in UTC.", value: func(f alarmFactRow) string { return factTime(&f.raisedAt) }},
 	{Name: "ClearedAt", Summary: "When it was cleared, RFC 3339 in UTC; empty while it is raised.", value: func(f alarmFactRow) string { return factTime(f.clearedAt) }},
-	{Name: "Rule", Summary: "The event rule that raised it, by name; empty for an alarm an operator raised.", value: func(f alarmFactRow) string { return f.rule }},
-	{Name: "Link", Summary: "The component's page in the console, built on the notification.console_url setting; empty while that is unset.", value: func(f alarmFactRow) string {
+	{Name: "Rule", Summary: "The rule that raised it, by name: an event rule on a component's alarm, a standard rule on a system's; empty for an alarm an operator raised.", value: func(f alarmFactRow) string { return f.rule }},
+	{Name: "Link", Summary: "The alarm's page in the console (its component's, or its system's for a system's alarm), built on the notification.console_url setting; empty while that is unset.", value: func(f alarmFactRow) string {
 		if f.consoleURL == "" {
 			return ""
 		}
+		if f.systemID != "" {
+			return strings.TrimRight(f.consoleURL, "/") + "/systems/" + f.systemID
+		}
 		return strings.TrimRight(f.consoleURL, "/") + "/components/" + f.componentID
 	}},
+	{Name: "System", Summary: "The system a system's alarm is on, by name (a standard rule's evaluation over its slots); empty on a component's alarm.", value: func(f alarmFactRow) string { return f.system }},
+	{Name: "SystemLabel", Summary: "How that system reads: its label, else its name; empty on a component's alarm.", value: func(f alarmFactRow) string {
+		if f.systemLabel != "" {
+			return f.systemLabel
+		}
+		return f.system
+	}},
+	{Name: "Slots", Summary: "The slots a system's alarm names, comma-separated (for example control-system, projection); empty on a component's alarm.", value: func(f alarmFactRow) string { return f.slots }},
 }
 
 // AlarmFactKeys are the keys a notification's subject and text and an action rule's
@@ -141,6 +155,58 @@ func (p *PG) alarmFacts(ctx context.Context, q querier, componentID, alarmID, tr
 	f.consoleURL = s.Notification.ConsoleURL
 	return alarmFactData(f), f.transition, nil
 }
+
+// ownerAlarmFacts is alarmFacts for an alarm on either arc (#3204): a
+// component's, or a system's, whose facts name the system, its location and
+// the slots it is about.
+func (p *PG) ownerAlarmFacts(ctx context.Context, q querier, owner alarmOwner, alarmID, transition string) (sandbox.Data, string, error) {
+	if owner.kind != "system" {
+		return p.alarmFacts(ctx, q, owner.id, alarmID, transition)
+	}
+	if !isUUID(alarmID) || !isUUID(owner.id) {
+		return nil, "", ErrAlarmNotFound
+	}
+	var f alarmFactRow
+	err := q.QueryRow(ctx, `
+		select a.id::text, s.id::text, s.name, coalesce(s.label, ''),
+			a.severity, coalesce(sl.label, ''), a.message, a.raised_at, a.cleared_at, coalesce(`+alarmRuleNameSQL+`, ''),
+			coalesce((select string_agg(x.slot_name, ', ' order by x.slot_name) from alarm_slot x where x.alarm_id = a.id), '')
+		from alarm a
+		join system s on s.id = a.system_id
+		left join severity_level sl on sl.name = a.severity
+		left join standard_rule r on r.id = a.standard_rule_id
+		where a.id = $1::uuid and a.system_id = $2::uuid`, alarmID, owner.id).
+		Scan(&f.alarmID, &f.systemID, &f.system, &f.systemLabel,
+			&f.severity, &f.severityLabel, &f.message, &f.raisedAt, &f.clearedAt, &f.rule, &f.slots)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, "", ErrAlarmNotFound
+	}
+	if err != nil {
+		return nil, "", fmt.Errorf("storage: read system alarm %s facts: %w", alarmID, err)
+	}
+	f.transition = transition
+	if transition == "" {
+		f.transition = TransitionRaised
+		if f.clearedAt != nil {
+			f.transition = TransitionCleared
+		}
+	}
+	places, err := systemPlacements(ctx, q, []string{owner.id})
+	if err != nil {
+		return nil, "", err
+	}
+	f.location = places[owner.id].locationLabel
+	st, err := p.platformSettings(ctx, q)
+	if err != nil {
+		return nil, "", err
+	}
+	f.consoleURL = st.Notification.ConsoleURL
+	return alarmFactData(f), f.transition, nil
+}
+
+// alarmRuleNameSQL is the name of the rule that raised the alarm, its rule
+// joined as r: a system's alarm's standard rule.
+const alarmRuleNameSQL = `r.name`
 
 func readAlarmFactRow(ctx context.Context, q querier, componentID, alarmID string) (alarmFactRow, *string, error) {
 	var f alarmFactRow

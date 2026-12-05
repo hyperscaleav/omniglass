@@ -546,10 +546,10 @@ components:
           format: date-time
           type: string
         component:
-          description: The component the alarm is on, by name
+          description: The component the alarm is on, by name; empty for a system's alarm
           type: string
         component_id:
-          description: The component's uuid, the stable form of component
+          description: The component's uuid, the stable form of component; empty for a system's alarm
           type: string
         consequential:
           description: "Whether an upstream's outage explains this alarm (a component it depends on, by power, host, path or signal, directly or further up, is in outage): it is a consequence of root_alarm, grouped under it, and its notifications are written suppressed as a consequence of an upstream outage while it is one (its clear too, unless its raise was told). False for a root"
@@ -560,7 +560,7 @@ components:
         id:
           type: string
         instance:
-          description: "What a rule's alarm is about within its component: the instance of the sample its rule judged, such as the endpoint a reachability alarm names. Two alarms of one rule on one component differ only here. Absent for a hand-raised alarm and for a rule that judges one series per component"
+          description: "What a rule's alarm is about within its component: the instance of the sample its rule evaluated, such as the endpoint a reachability alarm names. Two alarms of one rule on one component differ only here. Absent for a hand-raised alarm and for a rule that evaluates one series per component"
           type: string
         instance_missing_since:
           description: "Since when the instance a rule's open alarm is about, a table row, has been missing from every complete read of its table: the alarm is held, never resolved by the absence, and clears when the instance ends (expired, ended by an operator, or its table or endpoint gone), with that reason on its timeline. Absent while the row is live, and on a cleared or hand-raised alarm"
@@ -577,6 +577,12 @@ components:
           type: string
         message:
           type: string
+        owner_kind:
+          description: "What the alarm is on: a component, or a system for a standard rule's evaluation over its slots together (#3200)"
+          enum:
+            - component
+            - system
+          type: string
         promoted_at:
           description: "When this alarm stopped being a consequence and became a root of its own: its root cleared and it was still failing once its rule's fire sustain had run since. root_alarm still names the outage that once explained it. Absent otherwise"
           format: date-time
@@ -585,10 +591,16 @@ components:
           format: date-time
           type: string
         raised_by_rule:
-          description: The event rule that raised the alarm, by name; absent when an operator raised it
+          description: "The rule that raised the alarm, by name: an event rule on a component's alarm, a standard rule on a system's; absent when an operator raised it"
           type: string
         raised_by_rule_id:
           description: The raising rule's uuid
+          type: string
+        raised_by_rule_kind:
+          description: "Which kind of rule raised it: event (an event rule, on a component's alarm) or standard (a standard rule, on a system's); absent when an operator raised it"
+          enum:
+            - event
+            - standard
           type: string
         root_alarm:
           $ref: "#/components/schemas/AlarmRootBody"
@@ -596,12 +608,25 @@ components:
         severity:
           description: The severity level the alarm was raised at, by name (see /severity-levels)
           type: string
+        slots:
+          description: The slots a system's alarm is about, each with the member it evaluated; a member outside the caller's component:read is left unnamed, its slot still named. Absent for a component's alarm
+          items:
+            $ref: "#/components/schemas/AlarmSlotBody"
+          type:
+            - array
+            - "null"
         snoozed_by:
           description: Who snoozed the alarm, by name; empty while it is not snoozed, or once that user has been purged (the audit log keeps the name)
           type: string
         snoozed_until:
           description: "Until when the alarm (by component and dedup_key) is snoozed: its notifications are written suppressed until then. Null while it is not snoozed. Independent of acknowledged and cleared_at"
           format: date-time
+          type: string
+        system:
+          description: The system a system's alarm is on, by name; absent for a component's alarm
+          type: string
+        system_id:
+          description: That system's uuid
           type: string
         system_ids:
           description: Those systems' uuids, in the same order as systems; only on the fleet queue
@@ -619,6 +644,7 @@ components:
             - "null"
       required:
         - id
+        - owner_kind
         - component
         - component_id
         - severity
@@ -648,10 +674,10 @@ components:
           format: date-time
           type: string
         component:
-          description: The root alarm's component, by name
+          description: "The root alarm's component, by name; empty when the root is a system's own alarm (a standard rule's that explains this one, #3209)"
           type: string
         component_id:
-          description: That component's uuid
+          description: That component's uuid; empty for a system's own alarm
           type: string
         id:
           description: The root alarm's id
@@ -668,6 +694,21 @@ components:
         - component
         - component_id
         - message
+      type: object
+    AlarmSlotBody:
+      additionalProperties: false
+      properties:
+        component:
+          description: The member in it the rule evaluated, by name; absent when the caller may not read it
+          type: string
+        component_id:
+          description: That member's uuid
+          type: string
+        slot:
+          description: The slot, by name
+          type: string
+      required:
+        - slot
       type: object
     AlarmTimelineEntryBody:
       additionalProperties: false
@@ -4179,6 +4220,60 @@ components:
         - name
         - label
       type: object
+    CreateStandardRuleInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/CreateStandardRuleInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        clear_criteria:
+          description: When a firing rule clears; empty clears on the negation of fire
+          type: string
+        clear_sustain_seconds:
+          description: How long clear must hold before the alarm clears; 0 on create
+          format: int64
+          minimum: 0
+          type: integer
+        description:
+          description: What the rule says about a room, in a sentence
+          type: string
+        enabled:
+          description: Whether the rule evaluates; true on create. Disabling it clears its open alarms
+          type: boolean
+        explains:
+          description: The rules of this standard (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another rule of the standard is a 422
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        fire_criteria:
+          description: "When the rule fires (required on create): an expression over the standard's slots. A slot or key the standard and the catalog do not hold is refused, naming the line and column"
+          type: string
+        fire_sustain_seconds:
+          description: How long fire must hold before the alarm raises; 0 on create
+          format: int64
+          minimum: 0
+          type: integer
+        label:
+          description: The rule's label
+          type: string
+        message:
+          description: The alarm's message
+          type: string
+        name:
+          description: The rule's name within the standard
+          type: string
+        severity:
+          description: The severity level the alarm is raised at, by name (required on create)
+          type: string
+      required:
+        - name
+      type: object
     CreateSystemFromTemplateInputBody:
       additionalProperties: false
       properties:
@@ -5146,6 +5241,15 @@ components:
           description: The most components the slot will accept; null means no upper bound beyond quorum
           format: int64
           type: integer
+        expected_input:
+          description: "The input this slot is expected to show in this system: the system's override when it has one, else the declaration's; absent when neither declares one"
+          type: string
+        expected_input_default:
+          description: The declaration's own expected input, whatever this system overrides it to
+          type: string
+        expected_input_overridden:
+          description: True when this system overrides the slot's expected input
+          type: boolean
         from_standard:
           description: True when the slot is inherited from the system's standard; false when declared on the system
           type: boolean
@@ -5181,6 +5285,13 @@ components:
         quorum:
           format: int64
           type: integer
+        route_instances:
+          description: "assigned_to's route instance, index for index: the control processor output feeding each occupant (for example out1), empty where none is set. A standard rule reads it as slot.<name>.route_instance"
+          items:
+            type: string
+          type:
+            - array
+            - "null"
         understaffed:
           description: How many more assignment rows the slot wants before quorum, health-blind; zero when enough are assigned regardless of their own health. See the health read's short for the occupancy-aware figure
           format: int64
@@ -5194,6 +5305,7 @@ components:
         - pinned_products
         - impact
         - from_standard
+        - route_instances
         - assigned_to
         - positions
         - assigned
@@ -6025,6 +6137,13 @@ components:
           format: uri
           readOnly: true
           type: string
+        alarms:
+          description: "A system's own open alarms (#3200): a standard rule's evaluations over its slots together, each naming its slots and, within the caller's component:read, the members it evaluated. They move the health beside the slots, by their level's health effect. Absent for a location and a component"
+          items:
+            $ref: "#/components/schemas/AlarmBody"
+          type:
+            - array
+            - "null"
         carried_in:
           description: "The health in force when the range opened: the last recorded edge before its start, whether the caller bounded the start (an explicit since, or the one derived from until) or the default window opened it. Absent when nothing was recorded before it. A timeline draws the stretch before the first transition from it, and uptime counts that stretch as it"
           type: string
@@ -8118,6 +8237,25 @@ components:
       required:
         - properties
       type: object
+    ListStandardRulesOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/ListStandardRulesOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        rules:
+          items:
+            $ref: "#/components/schemas/StandardRuleBody"
+          type:
+            - array
+            - "null"
+      required:
+        - rules
+      type: object
     ListStandardSlotsOutputBody:
       additionalProperties: false
       properties:
@@ -9168,10 +9306,10 @@ components:
             - email
           type: string
         component:
-          description: The alarm's component, by name
+          description: The alarm's component, by name; empty for a system's alarm
           type: string
         component_id:
-          description: The component's uuid
+          description: The component's uuid; empty for a system's alarm
           type: string
         created_at:
           description: "When it was queued: the transition's own moment"
@@ -9220,6 +9358,12 @@ components:
           type: string
         subject:
           description: The rendered subject
+          type: string
+        system:
+          description: The system a system's alarm is on, by name (a standard rule's evaluation over its slots); absent for a component's alarm
+          type: string
+        system_id:
+          description: That system's uuid
           type: string
         target:
           description: "The target it goes to, by name: a webhook, or the group or person target it reached its recipient through"
@@ -10857,6 +11001,53 @@ components:
       required:
         - component
         - component_id
+      type: object
+    PreviewStandardRulesInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/PreviewStandardRulesInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        clear_criteria:
+          description: A draft rule's clear criteria
+          type: string
+        fire_criteria:
+          description: A draft rule's fire criteria, previewed unsaved
+          type: string
+        rule:
+          description: One saved rule to preview, by name; absent previews every rule, or the draft when fire_criteria is given
+          type: string
+        system:
+          description: The conforming system to evaluate against, by name or dotted address
+          type: string
+      required:
+        - system
+      type: object
+    PreviewStandardRulesOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/PreviewStandardRulesOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        rules:
+          items:
+            $ref: "#/components/schemas/StandardRulePreviewBody"
+          type:
+            - array
+            - "null"
+        system:
+          type: string
+      required:
+        - system
+        - rules
       type: object
     ProductBody:
       additionalProperties: false
@@ -13070,6 +13261,20 @@ components:
         - created_at
         - current
       type: object
+    SetAssignmentRouteInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/SetAssignmentRouteInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        route_instance:
+          description: The control processor output feeding this component in this slot (for example out1), which a standard rule reads as slot.<name>.route_instance; empty or absent clears it
+          type: string
+      type: object
     SetAvatarInputBody:
       additionalProperties: false
       properties:
@@ -14098,6 +14303,20 @@ components:
         - impairments
         - devices
       type: object
+    SlotOverrideInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/SlotOverrideInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        expected_input:
+          description: The input this slot is expected to show in this system, overriding the declaration's (for example hdmi3 where the room's projector is cabled differently); null or absent withdraws the override, returning the slot to the declaration's
+          type: string
+      type: object
     SlotSpecBody:
       additionalProperties: false
       properties:
@@ -14123,6 +14342,9 @@ components:
           format: int64
           minimum: 1
           type: integer
+        expected_input:
+          description: The input a display or projector slot is expected to show (for example hdmi1), which a standard rule reads as slot.<name>.expected_input. Clearing it means naming expected_input in update_mask
+          type: string
         impact:
           description: "What an impaired slot means for its system; degraded on first declare. The same broken component matters differently depending on the slot it was filling: a dead confidence monitor is not a dead main display"
           enum:
@@ -14266,6 +14488,174 @@ components:
         - property_type_name
         - property_type_id
         - required
+      type: object
+    StandardRuleBindingBody:
+      additionalProperties: false
+      properties:
+        applies:
+          description: "Whether the rule applies to this binding: a slot it reads with no member, or on the choice not taken, a declaration it reads left unset, or a key the member has not reported makes it neither fire nor clear"
+          type: boolean
+        error:
+          type: string
+        missing:
+          description: Why it does not apply
+          type: string
+        slots:
+          items:
+            $ref: "#/components/schemas/StandardRuleSlotReadingBody"
+          type:
+            - array
+            - "null"
+        would:
+          description: What the rule would do on this reading
+          enum:
+            - fire
+            - clear
+            - hold
+          type: string
+      required:
+        - slots
+        - applies
+        - would
+      type: object
+    StandardRuleBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/StandardRuleBody.json
+          format: uri
+          readOnly: true
+          type: string
+        clear_criteria:
+          description: When a firing rule clears; absent clears on the negation of fire. A rule that gates on what the room's schedule moves (power, occupancy) clears on the fault's own reading, so the alarm holds when the gate falls
+          type: string
+        clear_sustain_seconds:
+          description: How long clear must hold before the alarm clears
+          format: int64
+          type: integer
+        compile_error:
+          description: Why the rule no longer compiles against its standard as it stands (a slot withdrawn, a key retired); absent when it does. While present the rule evaluates nothing, and it can still be disabled or deleted
+          type: string
+        created_at:
+          format: date-time
+          type: string
+        description:
+          type: string
+        enabled:
+          type: boolean
+        explains:
+          description: "The rules of this standard whose alarms this rule's alarm explains on a slot and member both name: a routing mismatch explains the no-picture it causes, so the no-picture alarm is its consequence, its notifications suppressed while it is one"
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        fire_criteria:
+          description: "When the rule fires: an expression over the standard's slots, reading slot.<name>[\"<key>\"] (a member's current value, by the property's exact name), slot.<name>[\"<key>\"][<instance>] (one instance of it), and slot.<name>.expected_input, .route_instance and .member"
+          type: string
+        fire_sustain_seconds:
+          description: How long fire must hold before the alarm raises
+          format: int64
+          type: integer
+        label:
+          type: string
+        message:
+          description: The alarm's message; the rule's label or name when empty
+          type: string
+        name:
+          description: The rule's name within its standard
+          type: string
+        reads:
+          description: "The keys the rule reads on each slot, derived from its criteria: a member's sample of one of them evaluates the rule on its system"
+          items:
+            $ref: "#/components/schemas/StandardRuleReadBody"
+          type:
+            - array
+            - "null"
+        severity:
+          description: The severity level the system's alarm is raised at, by name; its health effect moves the system
+          type: string
+        standard:
+          description: The standard it belongs to, by name
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+      required:
+        - name
+        - standard
+        - fire_criteria
+        - fire_sustain_seconds
+        - clear_sustain_seconds
+        - severity
+        - enabled
+        - explains
+        - reads
+        - created_at
+        - updated_at
+      type: object
+    StandardRulePreviewBody:
+      additionalProperties: false
+      properties:
+        bindings:
+          description: One per member of a multi-member slot the rule reads
+          items:
+            $ref: "#/components/schemas/StandardRuleBindingBody"
+          type:
+            - array
+            - "null"
+        error:
+          description: Why a saved rule does not compile against the standard as it stands
+          type: string
+        rule:
+          type: string
+      required:
+        - rule
+        - bindings
+      type: object
+    StandardRuleReadBody:
+      additionalProperties: false
+      properties:
+        key:
+          description: The property it reads there, by its exact name
+          type: string
+        slot:
+          description: The slot it reads
+          type: string
+      required:
+        - slot
+        - key
+      type: object
+    StandardRuleSlotReadingBody:
+      additionalProperties: false
+      properties:
+        component:
+          description: The member the binding evaluates, by name; absent when the slot has none, or when the caller may not read it (and then nothing it reports is shown)
+          type: string
+        component_id:
+          type: string
+        expected_input:
+          type: string
+        instances:
+          additionalProperties:
+            additionalProperties:
+              type: string
+            type: object
+          description: The member's current values of each key the rule reads by instance, by instance
+          type: object
+        route_instance:
+          type: string
+        slot:
+          type: string
+        values:
+          additionalProperties:
+            type: string
+          description: The member's current value of each key the rule reads as one value
+          type: object
+      required:
+        - slot
       type: object
     StartSelfLinkInputBody:
       additionalProperties: false
@@ -14806,6 +15196,9 @@ components:
           description: The most components the slot will accept; null means no upper bound beyond quorum
           format: int64
           type: integer
+        expected_input:
+          description: The input a display or projector slot is expected to show (for example hdmi1), a declaration a standard rule reads as slot.<name>.expected_input; absent when none is declared. A system may override it
+          type: string
         impact:
           description: "What an impaired slot means for its system: outage, degraded, or none"
           type: string
@@ -16337,6 +16730,58 @@ components:
           description: A new variant parent, by handle or uuid; omit to leave unchanged, "" to clear it back to a standalone standard
           type: string
       type: object
+    UpdateStandardRuleInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/UpdateStandardRuleInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        clear_criteria:
+          description: When a firing rule clears; empty clears on the negation of fire
+          type: string
+        clear_sustain_seconds:
+          description: How long clear must hold before the alarm clears; 0 on create
+          format: int64
+          minimum: 0
+          type: integer
+        description:
+          description: What the rule says about a room, in a sentence
+          type: string
+        enabled:
+          description: Whether the rule evaluates; true on create. Disabling it clears its open alarms
+          type: boolean
+        explains:
+          description: The rules of this standard (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another rule of the standard is a 422
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        fire_criteria:
+          description: "When the rule fires (required on create): an expression over the standard's slots. A slot or key the standard and the catalog do not hold is refused, naming the line and column"
+          type: string
+        fire_sustain_seconds:
+          description: How long fire must hold before the alarm raises; 0 on create
+          format: int64
+          minimum: 0
+          type: integer
+        label:
+          description: The rule's label
+          type: string
+        message:
+          description: The alarm's message
+          type: string
+        name:
+          description: A new name for the rule
+          type: string
+        severity:
+          description: The severity level the alarm is raised at, by name (required on create)
+          type: string
+      type: object
     UpdateSystemInputBody:
       additionalProperties: false
       properties:
@@ -17706,7 +18151,7 @@ paths:
       x-omniglass-permission: notification:subscribe
   /alarms:
     get:
-      description: "What is wrong now across every component the caller may read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to, each only where the caller may read it. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read; the caller's component scope bounds the list, so an out-of-scope alarm is never named."
+      description: "What is wrong now across every component the caller may read, and every system's own alarm (a standard rule's, naming its slots) in the caller's system:read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to, each only where the caller may read it. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read or system:read, and each row by its own tier: a component's alarm is listed within the caller's component scope, a system's own alarm within their system scope, so an out-of-scope alarm is never named."
       operationId: list-alarms
       parameters:
         - description: "Which alarms: active (still raised, the default), cleared (a cleared alarm is history, with when it cleared), or all"
@@ -17817,6 +18262,7 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: List the fleet's alarms
+      x-omniglass-alternate-permission: system:read
       x-omniglass-mcp: {}
       x-omniglass-permission: component:read
   /assistant/conversations:
@@ -24345,7 +24791,7 @@ paths:
       summary: List notification types
       x-omniglass-permission: notification_type:read
     post:
-      description: Registers an operator notification type (official=false). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422, and is never stored. A taken name is a 409. Audited. Gated by notification_type:create.
+      description: Registers an operator notification type (official=false). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link, System, SystemLabel, Slots; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422, and is never stored. A taken name is a 409. Audited. Gated by notification_type:create.
       operationId: create-notification-type
       requestBody:
         content:
@@ -24473,7 +24919,7 @@ paths:
       summary: Get a notification type
       x-omniglass-permission: notification_type:read
     patch:
-      description: Patches an operator type's label, description, subject or text (an absent field is unchanged). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422. An official type is read-only (409). The name moves only through :rename. Audited. Gated by notification_type:update.
+      description: Patches an operator type's label, description, subject or text (an absent field is unchanged). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link, System, SystemLabel, Slots; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422. An official type is read-only (409). The name moves only through :rename. Audited. Gated by notification_type:update.
       operationId: update-notification-type
       parameters:
         - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
@@ -24554,7 +25000,7 @@ paths:
       x-omniglass-permission: notification_type:read
   /notifications:
     get:
-      description: The messages sent, on their way, or failed about alarms, newest first, filtered by alarm, target or status. Only notifications about components in the caller's component read scope are listed. A row addressed to a person names them only to that person and to holders of user:read:admin. Gated by notification:read.
+      description: The messages sent, on their way, or failed about alarms, newest first, filtered by alarm, target or status. Only notifications about components in the caller's component read scope, and about systems in their system read scope (a system's alarm, raised by a standard rule), are listed. A row addressed to a person names them only to that person and to holders of user:read:admin. Gated by notification:read.
       operationId: list-notification
       parameters:
         - description: Only the notifications about this alarm (its uuid)
@@ -26810,6 +27256,255 @@ paths:
           description: Error
       summary: Declare a property on a standard
       x-omniglass-permission: standard:update
+  /standards/{namespace}/{id}/rules:
+    get:
+      description: The rules this standard declares over its slots, by name, each with the keys it reads on each slot. A rule evaluates every conforming system's slots together and raises its alarm on the system. An unknown standard is a 404. Gated by standard:read.
+      operationId: list-standard-rules
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The standard, by name or uuid
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The standard, by name or uuid
+            examples:
+              - meeting-room
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListStandardRulesOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: List a standard's rules
+      x-omniglass-permission: standard:read
+    post:
+      description: "Declares a evaluation over the standard's slots together, compiled at save against an environment generated from the standard: slot.<name>[\"<key>\"] reads a member's current value of a property by its exact name, slot.<name>[\"<key>\"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A slot the standard does not declare, a key the catalog does not hold, or an expression that does not compile is a 422 naming the field, line and column. Every conforming system is evaluated at once, and the alarm it raises is the system's. Gated by standard:update."
+      operationId: create-standard-rule
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The standard, by name or uuid
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The standard, by name or uuid
+            examples:
+              - medium-classroom
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateStandardRuleInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StandardRuleBody"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Declare a rule on a standard
+      x-omniglass-permission: standard:update
+  /standards/{namespace}/{id}/rules/{rule}:
+    delete:
+      description: "Removes the rule, clearing the alarms it raised first (reason: rule). Gated by standard:update, as authoring is. Hard delete: the row is removed."
+      operationId: delete-standard-rule
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The standard, by name or uuid
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The standard, by name or uuid
+            examples:
+              - medium-classroom
+            type: string
+        - description: The rule's name within the standard
+          in: path
+          name: rule
+          required: true
+          schema:
+            description: The rule's name within the standard
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Withdraw a standard rule
+      x-omniglass-permission: standard:update
+      x-removal: hard
+    get:
+      description: One rule of a standard, by name. Gated by standard:read.
+      operationId: get-standard-rule
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The standard, by name or uuid
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The standard, by name or uuid
+            examples:
+              - medium-classroom
+            type: string
+        - description: The rule's name within the standard
+          in: path
+          name: rule
+          required: true
+          schema:
+            description: The rule's name within the standard
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StandardRuleBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Read a standard rule
+      x-omniglass-permission: standard:read
+    patch:
+      description: "Changes the fields the body carries. A changed criteria, severity or sustain closes the alarms the rule raised before (reason: rule) and evaluates every conforming system again; disabling it closes them too. Refused as create is, naming the field, line and column. Gated by standard:update."
+      operationId: update-standard-rule
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The standard, by name or uuid
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The standard, by name or uuid
+            examples:
+              - medium-classroom
+            type: string
+        - description: The rule's name within the standard
+          in: path
+          name: rule
+          required: true
+          schema:
+            description: The rule's name within the standard
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateStandardRuleInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StandardRuleBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Revise a standard rule
+      x-omniglass-permission: standard:update
+  /standards/{namespace}/{id}/rules:preview:
+    post:
+      description: "Evaluates the standard's rules (one by name, or an unsaved draft) against a conforming system as it reads now, writing nothing: for each binding (one per member of a multi-member slot), what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. The system must be in the caller's system:read (else a 404) and conform to the standard (else a 422); a member outside component:read is not named, nor anything it reports, and a binding holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. A draft that does not compile is a 422 naming the field, line and column. Gated by standard:read."
+      operationId: preview-standard-rules
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The standard, by name or uuid
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The standard, by name or uuid
+            examples:
+              - medium-classroom
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PreviewStandardRulesInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PreviewStandardRulesOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Preview a standard's rules against a system
+      x-omniglass-permission: standard:read
   /standards/{namespace}/{id}/slots:
     get:
       description: Lists the slots this standard declares (every conforming system inherits them live), ordered by name, each with its quorum and the component_types (accepted_types) and, if pinned, the products a filling component must match. An unknown standard is a 404, never an empty list. Gated by standard:read.
@@ -27270,7 +27965,7 @@ paths:
       x-omniglass-permission: system:update
   /systems/{name}/alarms:
     get:
-      description: "Every member's alarms in one read, newest first, each naming its component: the active ones whatever their age, and those cleared in the last 30 days, capped at 500. With since (and optionally until) it is instead every alarm raised during that range, active or cleared, the same cap applying. It is what a system's Timeline reads to lay its alarms on the axis, one request however many members the system has. It names only the alarms on members the caller's component:read admits. since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404."
+      description: "Every member's alarms and the system's own (a standard rule's, naming its slots) in one read, newest first, each naming its component or its system: the active ones whatever their age, and those cleared in the last 30 days, capped at 500. With since (and optionally until) it is instead every alarm raised during that range, active or cleared, the same cap applying. It is what a system's Timeline reads to lay its alarms on the axis, one request however many members the system has. It names only the alarms on members the caller's component:read admits. since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404."
       operationId: list-system-alarms
       parameters:
         - description: The system's name, or a dotted address (e.g. boi.17c.$sys.av)
@@ -27316,6 +28011,117 @@ paths:
       summary: List a system's members' alarms
       x-omniglass-mcp: {}
       x-omniglass-permission: system:read
+  /systems/{name}/alarms/{id}:acknowledge:
+    post:
+      description: "Records that a human has seen a system's own alarm (a standard rule's), as acknowledging a component's alarm does: nothing else changes, health is not recomputed, and acknowledging twice keeps the first person and time. Gated by alarm:acknowledge, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, and one it can read but not acknowledge on is a 403."
+      operationId: acknowledge-system-alarm
+      parameters:
+        - description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+            type: string
+        - description: The alarm id
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The alarm id
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlarmBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Acknowledge a system's alarm
+      x-omniglass-mcp: {}
+      x-omniglass-permission: alarm:acknowledge
+  /systems/{name}/alarms/{id}:snooze:
+    post:
+      description: "Snoozes a system's own alarm (a standard rule's), by its system and dedup_key, for a duration from now (1m to 7d), exactly as snoozing a component's alarm does: its notifications are written suppressed until the snooze ends, and an alarm still raised when it ends is announced again. Gated by alarm:snooze, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, one it can read but not snooze on a 403."
+      operationId: snooze-system-alarm
+      parameters:
+        - description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+            type: string
+        - description: "The alarm id: any alarm of the dedup key to snooze"
+          in: path
+          name: id
+          required: true
+          schema:
+            description: "The alarm id: any alarm of the dedup key to snooze"
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SnoozeAlarmInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlarmBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Snooze a system's alarm
+      x-omniglass-mcp: {}
+      x-omniglass-permission: alarm:snooze
+  /systems/{name}/alarms/{id}:unsnooze:
+    post:
+      description: Ends the snooze on a system's own alarm early; an alarm of that dedup key still raised is announced again as raised. A snooze already ended changes nothing. Gated by alarm:snooze on the system tier, as snoozing is.
+      operationId: unsnooze-system-alarm
+      parameters:
+        - description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+            type: string
+        - description: The alarm id
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The alarm id
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlarmBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: End a system alarm's snooze
+      x-omniglass-mcp: {}
+      x-omniglass-permission: alarm:snooze
   /systems/{name}/events:
     get:
       description: Returns the system's own events and its members' (only those members the caller's component:read admits), newest first, over the since..until range (the last 24 hours when neither is given; since after until is a 400), each row labeled by the owner that raised it, narrowed by an optional event type (key), source and message text (q). A component shared with another system appears in both systems' lists. Gated by system:read; an out-of-scope system is a non-disclosing 404.
@@ -28103,6 +28909,85 @@ paths:
           description: Error
       summary: Assign a component to a slot
       x-omniglass-conditional-permission: component:update
+      x-omniglass-permission: system:update
+  /systems/{name}/slots/{slot}/assignments/{component}:setRoute:
+    post:
+      description: "Records which control processor output feeds this component in this slot of this system (for example out1), the route_instance a standard rule reads to compare what the processor routes with what the display shows; an empty route_instance clears it. Output numbering is per installation, so it is the system's assignment that carries it. A component that does not fill the slot is a 404. Gated by system:update, and also needs component:update, as assigning does: an occupant outside the caller's component:read is a 404, a readable one outside component:update a 403."
+      operationId: set-system-slot-route
+      parameters:
+        - description: The system's name, or a dotted address (e.g. boi.17c.$sys.av)
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The system's name, or a dotted address (e.g. boi.17c.$sys.av)
+            type: string
+        - description: The slot name
+          in: path
+          name: slot
+          required: true
+          schema:
+            description: The slot name
+            type: string
+        - description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+          in: path
+          name: component
+          required: true
+          schema:
+            description: The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetAssignmentRouteInputBody"
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Set the route feeding a component in a slot
+      x-omniglass-conditional-permission: component:update
+      x-omniglass-permission: system:update
+  /systems/{name}/slots/{slot}:override:
+    post:
+      description: "Sets what this system expects the slot to show, over the declaration's expected_input (the standard's, or the system's own): a room whose projector is cabled to hdmi3 while its standard expects hdmi1. The override survives a change of the declaration's default, and the system's standard rules evaluate by it. A null or absent expected_input withdraws the override. Gated by system:update; read and update scopes drive the 404 versus 403 split, and an unknown slot is a 404."
+      operationId: override-system-slot
+      parameters:
+        - description: The system's name, or a dotted address (e.g. boi.17c.$sys.av)
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The system's name, or a dotted address (e.g. boi.17c.$sys.av)
+            type: string
+        - description: "The slot name: one the system's standard declares, or the system's own"
+          in: path
+          name: slot
+          required: true
+          schema:
+            description: "The slot name: one the system's standard declares, or the system's own"
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SlotOverrideInputBody"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Override a slot's expected input in a system
       x-omniglass-permission: system:update
   /systems/{name}/slots/{slot}:swapPositions:
     post:

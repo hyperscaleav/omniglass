@@ -62,8 +62,11 @@ export function groupByRoot<A extends QueueAlarm>(alarms: A[]): RootGroup<A>[] {
 
 // rootWords is a consequence's explanation: the upstream that is down and
 // since when, or only that it is upstream when the reader cannot open it.
+// A system's own alarm as the root (a routing mismatch explaining the
+// no-picture it causes, #3209) has no component: it reads as what it says.
 export function rootWords(root: AlarmRoot | undefined | null, time: (iso: string) => string): string {
   if (!root) return "upstream outage";
+  if (!root.component) return `${root.message || "the system's alarm"}${root.raised_at ? ` since ${time(root.raised_at)}` : ""}`;
   return `upstream ${root.component}${rootSuffix(root, time)}`;
 }
 

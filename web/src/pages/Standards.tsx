@@ -15,6 +15,7 @@ import { useFormActions } from "../lib/formactions";
 import { bindSelectValue } from "../lib/selectvalue";
 import ContractEditor from "../components/ContractEditor";
 import SlotEditor from "../components/SlotEditor";
+import StandardRulesPanel from "../components/StandardRulesPanel";
 import { Plus } from "../components/icons";
 import TemplateCreate, { CreateModeChoice, useTemplateChoice } from "../components/TemplateCreate";
 import {
@@ -208,6 +209,7 @@ function StandardBladeBody(p: { id: string }): JSX.Element {
           <ContractEditor classifier="standard" lane="metric" namespace={r().namespace} id={r().name} official={r().official} />
           <StandardUsedBy name={r().name} label={entityLabel(r())} />
           <SlotEditor namespace={r().namespace} id={r().id} official={r().official} />
+          <StandardRulesPanel namespace={r().namespace} id={r().name} standardId={r().id} official={r().official} />
         </div>
       )}
     </Show>

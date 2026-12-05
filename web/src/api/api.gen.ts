@@ -632,12 +632,34 @@ export type AguiResumeInput = {
   [key: string]: unknown;
  };
 
+/**
+ * What the alarm is on: a component, or a system for a standard rule's evaluation over its slots together (#3200)
+ */
+export type AlarmBodyOwnerKind = typeof AlarmBodyOwnerKind[keyof typeof AlarmBodyOwnerKind];
+
+
+export const AlarmBodyOwnerKind = {
+  component: 'component',
+  system: 'system',
+} as const;
+
+/**
+ * Which kind of rule raised it: event (an event rule, on a component's alarm) or standard (a standard rule, on a system's); absent when an operator raised it
+ */
+export type AlarmBodyRaisedByRuleKind = typeof AlarmBodyRaisedByRuleKind[keyof typeof AlarmBodyRaisedByRuleKind];
+
+
+export const AlarmBodyRaisedByRuleKind = {
+  event: 'event',
+  standard: 'standard',
+} as const;
+
 export type AlarmRootBody = {
   /** When the root alarm cleared; absent while it is open */
   cleared_at?: string;
-  /** The root alarm's component, by name */
+  /** The root alarm's component, by name; empty when the root is a system's own alarm (a standard rule's that explains this one, #3209) */
   component: string;
-  /** That component's uuid */
+  /** That component's uuid; empty for a system's own alarm */
   component_id: string;
   /** The root alarm's id */
   id: string;
@@ -645,6 +667,15 @@ export type AlarmRootBody = {
   message: string;
   /** When the root alarm was raised: the outage's start */
   raised_at?: string;
+};
+
+export type AlarmSlotBody = {
+  /** The member in it the rule evaluated, by name; absent when the caller may not read it */
+  component?: string;
+  /** That member's uuid */
+  component_id?: string;
+  /** The slot, by name */
+  slot: string;
 };
 
 /**
@@ -662,16 +693,16 @@ export type AlarmBody = {
   active: boolean;
   /** Null while the alarm is active */
   cleared_at?: string;
-  /** The component the alarm is on, by name */
+  /** The component the alarm is on, by name; empty for a system's alarm */
   component: string;
-  /** The component's uuid, the stable form of component */
+  /** The component's uuid, the stable form of component; empty for a system's alarm */
   component_id: string;
   /** Whether an upstream's outage explains this alarm (a component it depends on, by power, host, path or signal, directly or further up, is in outage): it is a consequence of root_alarm, grouped under it, and its notifications are written suppressed as a consequence of an upstream outage while it is one (its clear too, unless its raise was told). False for a root */
   consequential?: boolean;
   /** What the alarm is about: one open alarm per (component, dedup_key) */
   dedup_key: string;
   id: string;
-  /** What a rule's alarm is about within its component: the instance of the sample its rule judged, such as the endpoint a reachability alarm names. Two alarms of one rule on one component differ only here. Absent for a hand-raised alarm and for a rule that judges one series per component */
+  /** What a rule's alarm is about within its component: the instance of the sample its rule evaluated, such as the endpoint a reachability alarm names. Two alarms of one rule on one component differ only here. Absent for a hand-raised alarm and for a rule that evaluates one series per component */
   instance?: string;
   /** Since when the instance a rule's open alarm is about, a table row, has been missing from every complete read of its table: the alarm is held, never resolved by the absence, and clears when the instance ends (expired, ended by an operator, or its table or endpoint gone), with that reason on its timeline. Absent while the row is live, and on a cleared or hand-raised alarm */
   instance_missing_since?: string;
@@ -682,21 +713,34 @@ export type AlarmBody = {
   /** That location's dotted ancestor path, root first (for example boi.17c) */
   location_path?: string;
   message: string;
+  /** What the alarm is on: a component, or a system for a standard rule's evaluation over its slots together (#3200) */
+  owner_kind: AlarmBodyOwnerKind;
   /** When this alarm stopped being a consequence and became a root of its own: its root cleared and it was still failing once its rule's fire sustain had run since. root_alarm still names the outage that once explained it. Absent otherwise */
   promoted_at?: string;
   raised_at: string;
-  /** The event rule that raised the alarm, by name; absent when an operator raised it */
+  /** The rule that raised the alarm, by name: an event rule on a component's alarm, a standard rule on a system's; absent when an operator raised it */
   raised_by_rule?: string;
   /** The raising rule's uuid */
   raised_by_rule_id?: string;
+  /** Which kind of rule raised it: event (an event rule, on a component's alarm) or standard (a standard rule, on a system's); absent when an operator raised it */
+  raised_by_rule_kind?: AlarmBodyRaisedByRuleKind;
   /** The root alarm this one is (or, once promoted, was) a consequence of: the nearest upstream in outage, a chain of outages naming one root. Absent for a root, and when the root's component is outside the caller's component:read (consequential still says it is one) */
   root_alarm?: AlarmRootBody;
   /** The severity level the alarm was raised at, by name (see /severity-levels) */
   severity: string;
+  /**
+     * The slots a system's alarm is about, each with the member it evaluated; a member outside the caller's component:read is left unnamed, its slot still named. Absent for a component's alarm
+     * @nullable
+     */
+  slots?: AlarmSlotBody[] | null;
   /** Who snoozed the alarm, by name; empty while it is not snoozed, or once that user has been purged (the audit log keeps the name) */
   snoozed_by?: string;
   /** Until when the alarm (by component and dedup_key) is snoozed: its notifications are written suppressed until then. Null while it is not snoozed. Independent of acknowledged and cleared_at */
   snoozed_until?: string;
+  /** The system a system's alarm is on, by name; absent for a component's alarm */
+  system?: string;
+  /** That system's uuid */
+  system_id?: string;
   /**
      * Those systems' uuids, in the same order as systems; only on the fleet queue
      * @nullable
@@ -3901,6 +3945,42 @@ export type CreateStandardInputBody = {
   parent_standard_id?: string;
 };
 
+export type CreateStandardRuleInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** When a firing rule clears; empty clears on the negation of fire */
+  clear_criteria?: string;
+  /**
+     * How long clear must hold before the alarm clears; 0 on create
+     * @minimum 0
+     */
+  clear_sustain_seconds?: number;
+  /** What the rule says about a room, in a sentence */
+  description?: string;
+  /** Whether the rule evaluates; true on create. Disabling it clears its open alarms */
+  enabled?: boolean;
+  /**
+     * The rules of this standard (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another rule of the standard is a 422
+     * @nullable
+     */
+  explains?: string[] | null;
+  /** When the rule fires (required on create): an expression over the standard's slots. A slot or key the standard and the catalog do not hold is refused, naming the line and column */
+  fire_criteria?: string;
+  /**
+     * How long fire must hold before the alarm raises; 0 on create
+     * @minimum 0
+     */
+  fire_sustain_seconds?: number;
+  /** The rule's label */
+  label?: string;
+  /** The alarm's message */
+  message?: string;
+  /** The rule's name within the standard */
+  name: string;
+  /** The severity level the alarm is raised at, by name (required on create) */
+  severity?: string;
+};
+
 export type CreateSystemFromTemplateInputBodyAttachItem = {[key: string]: string};
 
 /**
@@ -4377,6 +4457,12 @@ export type EffectiveSlotBody = {
   assigned_to: string[] | null;
   /** The most components the slot will accept; null means no upper bound beyond quorum */
   capacity?: number;
+  /** The input this slot is expected to show in this system: the system's override when it has one, else the declaration's; absent when neither declares one */
+  expected_input?: string;
+  /** The declaration's own expected input, whatever this system overrides it to */
+  expected_input_default?: string;
+  /** True when this system overrides the slot's expected input */
+  expected_input_overridden?: boolean;
   /** True when the slot is inherited from the system's standard; false when declared on the system */
   from_standard: boolean;
   /** What an impaired slot means for its system: outage, degraded, or none */
@@ -4399,6 +4485,11 @@ export type EffectiveSlotBody = {
      */
   positions: number[] | null;
   quorum: number;
+  /**
+     * assigned_to's route instance, index for index: the control processor output feeding each occupant (for example out1), empty where none is set. A standard rule reads it as slot.<name>.route_instance
+     * @nullable
+     */
+  route_instances: string[] | null;
   /** How many more assignment rows the slot wants before quorum, health-blind; zero when enough are assigned regardless of their own health. See the health read's short for the occupancy-aware figure */
   understaffed: number;
 };
@@ -5181,6 +5272,11 @@ export type HealthTransitionBody = {
 export type FleetHealthOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /**
+     * A system's own open alarms (#3200): a standard rule's evaluations over its slots together, each naming its slots and, within the caller's component:read, the members it evaluated. They move the health beside the slots, by their level's health effect. Absent for a location and a component
+     * @nullable
+     */
+  alarms?: AlarmBody[] | null;
   /** The health in force when the range opened: the last recorded edge before its start, whether the caller bounded the start (an explicit since, or the one derived from until) or the default window opened it. Absent when nothing was recorded before it. A timeline draws the stretch before the first transition from it, and uptime counts that stretch as it */
   carried_in?: string;
   /** Why the health is what it is: impacted when every alarm pulling the owner down is a consequence of an upstream outage (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102) */
@@ -5818,9 +5914,9 @@ export type NotificationBody = {
   attempts: number;
   /** How it travels: a webhook post, a person's console inbox (delivered by its own commit), or email */
   channel: NotificationBodyChannel;
-  /** The alarm's component, by name */
+  /** The alarm's component, by name; empty for a system's alarm */
   component: string;
-  /** The component's uuid */
+  /** The component's uuid; empty for a system's alarm */
   component_id: string;
   /** When it was queued: the transition's own moment */
   created_at: string;
@@ -5847,6 +5943,10 @@ export type NotificationBody = {
   status: NotificationBodyStatus;
   /** The rendered subject */
   subject: string;
+  /** The system a system's alarm is on, by name (a standard rule's evaluation over its slots); absent for a component's alarm */
+  system?: string;
+  /** That system's uuid */
+  system_id?: string;
   /** The target it goes to, by name: a webhook, or the group or person target it reached its recipient through */
   target: string;
   /** The rendered text */
@@ -6617,6 +6717,58 @@ export type ListStandardPropertiesOutputBody = {
   properties: StandardPropertyBody[] | null;
 };
 
+export type StandardRuleReadBody = {
+  /** The property it reads there, by its exact name */
+  key: string;
+  /** The slot it reads */
+  slot: string;
+};
+
+export type StandardRuleBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** When a firing rule clears; absent clears on the negation of fire. A rule that gates on what the room's schedule moves (power, occupancy) clears on the fault's own reading, so the alarm holds when the gate falls */
+  clear_criteria?: string;
+  /** How long clear must hold before the alarm clears */
+  clear_sustain_seconds: number;
+  /** Why the rule no longer compiles against its standard as it stands (a slot withdrawn, a key retired); absent when it does. While present the rule evaluates nothing, and it can still be disabled or deleted */
+  compile_error?: string;
+  created_at: string;
+  description?: string;
+  enabled: boolean;
+  /**
+     * The rules of this standard whose alarms this rule's alarm explains on a slot and member both name: a routing mismatch explains the no-picture it causes, so the no-picture alarm is its consequence, its notifications suppressed while it is one
+     * @nullable
+     */
+  explains: string[] | null;
+  /** When the rule fires: an expression over the standard's slots, reading slot.<name>["<key>"] (a member's current value, by the property's exact name), slot.<name>["<key>"][<instance>] (one instance of it), and slot.<name>.expected_input, .route_instance and .member */
+  fire_criteria: string;
+  /** How long fire must hold before the alarm raises */
+  fire_sustain_seconds: number;
+  label?: string;
+  /** The alarm's message; the rule's label or name when empty */
+  message?: string;
+  /** The rule's name within its standard */
+  name: string;
+  /**
+     * The keys the rule reads on each slot, derived from its criteria: a member's sample of one of them evaluates the rule on its system
+     * @nullable
+     */
+  reads: StandardRuleReadBody[] | null;
+  /** The severity level the system's alarm is raised at, by name; its health effect moves the system */
+  severity: string;
+  /** The standard it belongs to, by name */
+  standard: string;
+  updated_at: string;
+};
+
+export type ListStandardRulesOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** @nullable */
+  rules: StandardRuleBody[] | null;
+};
+
 export type SystemSlotBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -6629,6 +6781,8 @@ export type SystemSlotBody = {
   alternate?: string;
   /** The most components the slot will accept; null means no upper bound beyond quorum */
   capacity?: number;
+  /** The input a display or projector slot is expected to show (for example hdmi1), a declaration a standard rule reads as slot.<name>.expected_input; absent when none is declared. A system may override it */
+  expected_input?: string;
   /** What an impaired slot means for its system: outage, degraded, or none */
   impact: string;
   /** The slot's human label */
@@ -8257,6 +8411,85 @@ export type PreviewNotificationTypeOutputBody = {
   transition: PreviewNotificationTypeOutputBodyTransition;
 };
 
+export type PreviewStandardRulesInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** A draft rule's clear criteria */
+  clear_criteria?: string;
+  /** A draft rule's fire criteria, previewed unsaved */
+  fire_criteria?: string;
+  /** One saved rule to preview, by name; absent previews every rule, or the draft when fire_criteria is given */
+  rule?: string;
+  /** The conforming system to evaluate against, by name or dotted address */
+  system: string;
+};
+
+/**
+ * The member's current values of each key the rule reads by instance, by instance
+ */
+export type StandardRuleSlotReadingBodyInstances = {[key: string]: {[key: string]: string}};
+
+/**
+ * The member's current value of each key the rule reads as one value
+ */
+export type StandardRuleSlotReadingBodyValues = {[key: string]: string};
+
+export type StandardRuleSlotReadingBody = {
+  /** The member the binding evaluates, by name; absent when the slot has none, or when the caller may not read it (and then nothing it reports is shown) */
+  component?: string;
+  component_id?: string;
+  expected_input?: string;
+  /** The member's current values of each key the rule reads by instance, by instance */
+  instances?: StandardRuleSlotReadingBodyInstances;
+  route_instance?: string;
+  slot: string;
+  /** The member's current value of each key the rule reads as one value */
+  values?: StandardRuleSlotReadingBodyValues;
+};
+
+/**
+ * What the rule would do on this reading
+ */
+export type StandardRuleBindingBodyWould = typeof StandardRuleBindingBodyWould[keyof typeof StandardRuleBindingBodyWould];
+
+
+export const StandardRuleBindingBodyWould = {
+  fire: 'fire',
+  clear: 'clear',
+  hold: 'hold',
+} as const;
+
+export type StandardRuleBindingBody = {
+  /** Whether the rule applies to this binding: a slot it reads with no member, or on the choice not taken, a declaration it reads left unset, or a key the member has not reported makes it neither fire nor clear */
+  applies: boolean;
+  error?: string;
+  /** Why it does not apply */
+  missing?: string;
+  /** @nullable */
+  slots: StandardRuleSlotReadingBody[] | null;
+  /** What the rule would do on this reading */
+  would: StandardRuleBindingBodyWould;
+};
+
+export type StandardRulePreviewBody = {
+  /**
+     * One per member of a multi-member slot the rule reads
+     * @nullable
+     */
+  bindings: StandardRuleBindingBody[] | null;
+  /** Why a saved rule does not compile against the standard as it stands */
+  error?: string;
+  rule: string;
+};
+
+export type PreviewStandardRulesOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** @nullable */
+  rules: StandardRulePreviewBody[] | null;
+  system: string;
+};
+
 export type PropertyBucketBody = {
   /** Changes in the bucket */
   count: number;
@@ -9418,6 +9651,13 @@ export type SearchOutputBody = {
   systems: SearchEntityBody[] | null;
 };
 
+export type SetAssignmentRouteInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The control processor output feeding this component in this slot (for example out1), which a standard rule reads as slot.<name>.route_instance; empty or absent clears it */
+  route_instance?: string;
+};
+
 export type SetAvatarInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -9689,6 +9929,13 @@ export type SimulationOutputBody = {
   last_seen?: string;
 };
 
+export type SlotOverrideInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The input this slot is expected to show in this system, overriding the declaration's (for example hdmi3 where the room's projector is cabled differently); null or absent withdraws the override, returning the slot to the declaration's */
+  expected_input?: string;
+};
+
 /**
  * What an impaired slot means for its system; degraded on first declare. The same broken component matters differently depending on the slot it was filling: a dead confidence monitor is not a dead main display
  */
@@ -9716,6 +9963,8 @@ export type SlotSpecBody = {
      * @minimum 1
      */
   capacity?: number;
+  /** The input a display or projector slot is expected to show (for example hdmi1), which a standard rule reads as slot.<name>.expected_input. Clearing it means naming expected_input in update_mask */
+  expected_input?: string;
   /** What an impaired slot means for its system; degraded on first declare. The same broken component matters differently depending on the slot it was filling: a dead confidence monitor is not a dead main display */
   impact?: SlotSpecBodyImpact;
   /** The slot's human label; defaults to the slot name on first declare */
@@ -10504,6 +10753,42 @@ export type UpdateStandardInputBody = {
   map?: unknown;
   /** A new variant parent, by handle or uuid; omit to leave unchanged, "" to clear it back to a standalone standard */
   parent_standard_id?: string;
+};
+
+export type UpdateStandardRuleInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** When a firing rule clears; empty clears on the negation of fire */
+  clear_criteria?: string;
+  /**
+     * How long clear must hold before the alarm clears; 0 on create
+     * @minimum 0
+     */
+  clear_sustain_seconds?: number;
+  /** What the rule says about a room, in a sentence */
+  description?: string;
+  /** Whether the rule evaluates; true on create. Disabling it clears its open alarms */
+  enabled?: boolean;
+  /**
+     * The rules of this standard (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another rule of the standard is a 422
+     * @nullable
+     */
+  explains?: string[] | null;
+  /** When the rule fires (required on create): an expression over the standard's slots. A slot or key the standard and the catalog do not hold is refused, naming the line and column */
+  fire_criteria?: string;
+  /**
+     * How long fire must hold before the alarm raises; 0 on create
+     * @minimum 0
+     */
+  fire_sustain_seconds?: number;
+  /** The rule's label */
+  label?: string;
+  /** The alarm's message */
+  message?: string;
+  /** A new name for the rule */
+  name?: string;
+  /** The severity level the alarm is raised at, by name (required on create) */
+  severity?: string;
 };
 
 export type UpdateSystemInputBody = {
@@ -11890,7 +12175,7 @@ export const getListAlarmsUrl = (params?: ListAlarmsParams,) => {
 }
 
 /**
- * What is wrong now across every component the caller may read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to, each only where the caller may read it. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read; the caller's component scope bounds the list, so an out-of-scope alarm is never named.
+ * What is wrong now across every component the caller may read, and every system's own alarm (a standard rule's, naming its slots) in the caller's system:read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to, each only where the caller may read it. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read or system:read, and each row by its own tier: a component's alarm is listed within the caller's component scope, a system's own alarm within their system scope, so an out-of-scope alarm is never named.
  * @summary List the fleet's alarms
  */
 export const listAlarms = async (params?: ListAlarmsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listAlarmsResponse> => {
@@ -21199,7 +21484,7 @@ export const getCreateNotificationTypeUrl = () => {
 }
 
 /**
- * Registers an operator notification type (official=false). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422, and is never stored. A taken name is a 409. Audited. Gated by notification_type:create.
+ * Registers an operator notification type (official=false). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link, System, SystemLabel, Slots; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422, and is never stored. A taken name is a 409. Audited. Gated by notification_type:create.
  * @summary Create a notification type
  */
 export const createNotificationType = async (createNotificationTypeInputBody: NonReadonly<CreateNotificationTypeInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createNotificationTypeResponse> => {
@@ -21383,7 +21668,7 @@ export const getUpdateNotificationTypeUrl = (namespace: string,
 }
 
 /**
- * Patches an operator type's label, description, subject or text (an absent field is unchanged). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422. An official type is read-only (409). The name moves only through :rename. Audited. Gated by notification_type:update.
+ * Patches an operator type's label, description, subject or text (an absent field is unchanged). Subject and text are written in the rule language a label rule uses (the functions title, upper, lower, slug, words; {{if}} and the builtins and, or, not, eq, ne, lt, le, gt, ge), reading the alarm facts Component, ComponentLabel, ComponentType, Location, Severity, SeverityLabel, Message, Transition, RaisedAt, ClearedAt, Rule, Link, System, SystemLabel, Slots; a fact outside them renders empty, and anything else (printf, call, index, range, a variable, a source past 4096 bytes) is a 422. An official type is read-only (409). The name moves only through :rename. Audited. Gated by notification_type:update.
  * @summary Update a notification type
  */
 export const updateNotificationType = async (namespace: string,
@@ -21483,7 +21768,7 @@ export const getListNotificationUrl = (params?: ListNotificationParams,) => {
 }
 
 /**
- * The messages sent, on their way, or failed about alarms, newest first, filtered by alarm, target or status. Only notifications about components in the caller's component read scope are listed. A row addressed to a person names them only to that person and to holders of user:read:admin. Gated by notification:read.
+ * The messages sent, on their way, or failed about alarms, newest first, filtered by alarm, target or status. Only notifications about components in the caller's component read scope, and about systems in their system read scope (a system's alarm, raised by a standard rule), are listed. A row addressed to a person names them only to that person and to holders of user:read:admin. Gated by notification:read.
  * @summary List notifications
  */
 export const listNotification = async (params?: ListNotificationParams, options?: Parameters<typeof ogFetch>[1]): Promise<listNotificationResponse> => {
@@ -24669,6 +24954,291 @@ export const setStandardProperty = async (namespace: string,
 
 
 
+export type listStandardRulesResponse200 = {
+  data: ListStandardRulesOutputBody
+  status: 200
+}
+
+export type listStandardRulesResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listStandardRulesResponseSuccess = (listStandardRulesResponse200) & {
+  headers: Headers;
+};
+export type listStandardRulesResponseError = (listStandardRulesResponseDefault) & {
+  headers: Headers;
+};
+
+export type listStandardRulesResponse = (listStandardRulesResponseSuccess | listStandardRulesResponseError)
+
+export const getListStandardRulesUrl = (namespace: string,
+    id: string,) => {
+
+
+
+
+  return `/standards/${namespace}/${id}/rules`
+}
+
+/**
+ * The rules this standard declares over its slots, by name, each with the keys it reads on each slot. A rule evaluates every conforming system's slots together and raises its alarm on the system. An unknown standard is a 404. Gated by standard:read.
+ * @summary List a standard's rules
+ */
+export const listStandardRules = async (namespace: string,
+    id: string, options?: Parameters<typeof ogFetch>[1]): Promise<listStandardRulesResponse> => {
+
+  return ogFetch<listStandardRulesResponse>(getListStandardRulesUrl(namespace,id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type createStandardRuleResponse201 = {
+  data: StandardRuleBody
+  status: 201
+}
+
+export type createStandardRuleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type createStandardRuleResponseSuccess = (createStandardRuleResponse201) & {
+  headers: Headers;
+};
+export type createStandardRuleResponseError = (createStandardRuleResponseDefault) & {
+  headers: Headers;
+};
+
+export type createStandardRuleResponse = (createStandardRuleResponseSuccess | createStandardRuleResponseError)
+
+export const getCreateStandardRuleUrl = (namespace: string,
+    id: string,) => {
+
+
+
+
+  return `/standards/${namespace}/${id}/rules`
+}
+
+/**
+ * Declares a evaluation over the standard's slots together, compiled at save against an environment generated from the standard: slot.<name>["<key>"] reads a member's current value of a property by its exact name, slot.<name>["<key>"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A slot the standard does not declare, a key the catalog does not hold, or an expression that does not compile is a 422 naming the field, line and column. Every conforming system is evaluated at once, and the alarm it raises is the system's. Gated by standard:update.
+ * @summary Declare a rule on a standard
+ */
+export const createStandardRule = async (namespace: string,
+    id: string,
+    createStandardRuleInputBody: NonReadonly<CreateStandardRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createStandardRuleResponse> => {
+
+  return ogFetch<createStandardRuleResponse>(getCreateStandardRuleUrl(namespace,id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createStandardRuleInputBody)
+  }
+);}
+
+
+
+export type deleteStandardRuleResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteStandardRuleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type deleteStandardRuleResponseSuccess = (deleteStandardRuleResponse204) & {
+  headers: Headers;
+};
+export type deleteStandardRuleResponseError = (deleteStandardRuleResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteStandardRuleResponse = (deleteStandardRuleResponseSuccess | deleteStandardRuleResponseError)
+
+export const getDeleteStandardRuleUrl = (namespace: string,
+    id: string,
+    rule: string,) => {
+
+
+
+
+  return `/standards/${namespace}/${id}/rules/${rule}`
+}
+
+/**
+ * Removes the rule, clearing the alarms it raised first (reason: rule). Gated by standard:update, as authoring is. Hard delete: the row is removed.
+ * @summary Withdraw a standard rule
+ */
+export const deleteStandardRule = async (namespace: string,
+    id: string,
+    rule: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteStandardRuleResponse> => {
+
+  return ogFetch<deleteStandardRuleResponse>(getDeleteStandardRuleUrl(namespace,id,rule),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type getStandardRuleResponse200 = {
+  data: StandardRuleBody
+  status: 200
+}
+
+export type getStandardRuleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getStandardRuleResponseSuccess = (getStandardRuleResponse200) & {
+  headers: Headers;
+};
+export type getStandardRuleResponseError = (getStandardRuleResponseDefault) & {
+  headers: Headers;
+};
+
+export type getStandardRuleResponse = (getStandardRuleResponseSuccess | getStandardRuleResponseError)
+
+export const getGetStandardRuleUrl = (namespace: string,
+    id: string,
+    rule: string,) => {
+
+
+
+
+  return `/standards/${namespace}/${id}/rules/${rule}`
+}
+
+/**
+ * One rule of a standard, by name. Gated by standard:read.
+ * @summary Read a standard rule
+ */
+export const getStandardRule = async (namespace: string,
+    id: string,
+    rule: string, options?: Parameters<typeof ogFetch>[1]): Promise<getStandardRuleResponse> => {
+
+  return ogFetch<getStandardRuleResponse>(getGetStandardRuleUrl(namespace,id,rule),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type updateStandardRuleResponse200 = {
+  data: StandardRuleBody
+  status: 200
+}
+
+export type updateStandardRuleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type updateStandardRuleResponseSuccess = (updateStandardRuleResponse200) & {
+  headers: Headers;
+};
+export type updateStandardRuleResponseError = (updateStandardRuleResponseDefault) & {
+  headers: Headers;
+};
+
+export type updateStandardRuleResponse = (updateStandardRuleResponseSuccess | updateStandardRuleResponseError)
+
+export const getUpdateStandardRuleUrl = (namespace: string,
+    id: string,
+    rule: string,) => {
+
+
+
+
+  return `/standards/${namespace}/${id}/rules/${rule}`
+}
+
+/**
+ * Changes the fields the body carries. A changed criteria, severity or sustain closes the alarms the rule raised before (reason: rule) and evaluates every conforming system again; disabling it closes them too. Refused as create is, naming the field, line and column. Gated by standard:update.
+ * @summary Revise a standard rule
+ */
+export const updateStandardRule = async (namespace: string,
+    id: string,
+    rule: string,
+    updateStandardRuleInputBody: NonReadonly<UpdateStandardRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<updateStandardRuleResponse> => {
+
+  return ogFetch<updateStandardRuleResponse>(getUpdateStandardRuleUrl(namespace,id,rule),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(updateStandardRuleInputBody)
+  }
+);}
+
+
+
+export type previewStandardRulesResponse200 = {
+  data: PreviewStandardRulesOutputBody
+  status: 200
+}
+
+export type previewStandardRulesResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type previewStandardRulesResponseSuccess = (previewStandardRulesResponse200) & {
+  headers: Headers;
+};
+export type previewStandardRulesResponseError = (previewStandardRulesResponseDefault) & {
+  headers: Headers;
+};
+
+export type previewStandardRulesResponse = (previewStandardRulesResponseSuccess | previewStandardRulesResponseError)
+
+export const getPreviewStandardRulesUrl = (namespace: string,
+    id: string,) => {
+
+
+
+
+  return `/standards/${namespace}/${id}/rules:preview`
+}
+
+/**
+ * Evaluates the standard's rules (one by name, or an unsaved draft) against a conforming system as it reads now, writing nothing: for each binding (one per member of a multi-member slot), what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. The system must be in the caller's system:read (else a 404) and conform to the standard (else a 422); a member outside component:read is not named, nor anything it reports, and a binding holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. A draft that does not compile is a 422 naming the field, line and column. Gated by standard:read.
+ * @summary Preview a standard's rules against a system
+ */
+export const previewStandardRules = async (namespace: string,
+    id: string,
+    previewStandardRulesInputBody: NonReadonly<PreviewStandardRulesInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<previewStandardRulesResponse> => {
+
+  return ogFetch<previewStandardRulesResponse>(getPreviewStandardRulesUrl(namespace,id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(previewStandardRulesInputBody)
+  }
+);}
+
+
+
 export type listStandardSlotsResponse200 = {
   data: ListStandardSlotsOutputBody
   status: 200
@@ -25353,7 +25923,7 @@ export const getListSystemAlarmsUrl = (name: string,
 }
 
 /**
- * Every member's alarms in one read, newest first, each naming its component: the active ones whatever their age, and those cleared in the last 30 days, capped at 500. With since (and optionally until) it is instead every alarm raised during that range, active or cleared, the same cap applying. It is what a system's Timeline reads to lay its alarms on the axis, one request however many members the system has. It names only the alarms on members the caller's component:read admits. since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * Every member's alarms and the system's own (a standard rule's, naming its slots) in one read, newest first, each naming its component or its system: the active ones whatever their age, and those cleared in the last 30 days, capped at 500. With since (and optionally until) it is instead every alarm raised during that range, active or cleared, the same cap applying. It is what a system's Timeline reads to lay its alarms on the axis, one request however many members the system has. It names only the alarms on members the caller's component:read admits. since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary List a system's members' alarms
  */
 export const listSystemAlarms = async (name: string,
@@ -25363,6 +25933,145 @@ export const listSystemAlarms = async (name: string,
   {
     ...options,
     method: 'GET'
+
+
+  }
+);}
+
+
+
+export type acknowledgeSystemAlarmResponse200 = {
+  data: AlarmBody
+  status: 200
+}
+
+export type acknowledgeSystemAlarmResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type acknowledgeSystemAlarmResponseSuccess = (acknowledgeSystemAlarmResponse200) & {
+  headers: Headers;
+};
+export type acknowledgeSystemAlarmResponseError = (acknowledgeSystemAlarmResponseDefault) & {
+  headers: Headers;
+};
+
+export type acknowledgeSystemAlarmResponse = (acknowledgeSystemAlarmResponseSuccess | acknowledgeSystemAlarmResponseError)
+
+export const getAcknowledgeSystemAlarmUrl = (name: string,
+    id: string,) => {
+
+
+
+
+  return `/systems/${name}/alarms/${id}:acknowledge`
+}
+
+/**
+ * Records that a human has seen a system's own alarm (a standard rule's), as acknowledging a component's alarm does: nothing else changes, health is not recomputed, and acknowledging twice keeps the first person and time. Gated by alarm:acknowledge, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, and one it can read but not acknowledge on is a 403.
+ * @summary Acknowledge a system's alarm
+ */
+export const acknowledgeSystemAlarm = async (name: string,
+    id: string, options?: Parameters<typeof ogFetch>[1]): Promise<acknowledgeSystemAlarmResponse> => {
+
+  return ogFetch<acknowledgeSystemAlarmResponse>(getAcknowledgeSystemAlarmUrl(name,id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+export type snoozeSystemAlarmResponse200 = {
+  data: AlarmBody
+  status: 200
+}
+
+export type snoozeSystemAlarmResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type snoozeSystemAlarmResponseSuccess = (snoozeSystemAlarmResponse200) & {
+  headers: Headers;
+};
+export type snoozeSystemAlarmResponseError = (snoozeSystemAlarmResponseDefault) & {
+  headers: Headers;
+};
+
+export type snoozeSystemAlarmResponse = (snoozeSystemAlarmResponseSuccess | snoozeSystemAlarmResponseError)
+
+export const getSnoozeSystemAlarmUrl = (name: string,
+    id: string,) => {
+
+
+
+
+  return `/systems/${name}/alarms/${id}:snooze`
+}
+
+/**
+ * Snoozes a system's own alarm (a standard rule's), by its system and dedup_key, for a duration from now (1m to 7d), exactly as snoozing a component's alarm does: its notifications are written suppressed until the snooze ends, and an alarm still raised when it ends is announced again. Gated by alarm:snooze, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, one it can read but not snooze on a 403.
+ * @summary Snooze a system's alarm
+ */
+export const snoozeSystemAlarm = async (name: string,
+    id: string,
+    snoozeAlarmInputBody: NonReadonly<SnoozeAlarmInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<snoozeSystemAlarmResponse> => {
+
+  return ogFetch<snoozeSystemAlarmResponse>(getSnoozeSystemAlarmUrl(name,id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(snoozeAlarmInputBody)
+  }
+);}
+
+
+
+export type unsnoozeSystemAlarmResponse200 = {
+  data: AlarmBody
+  status: 200
+}
+
+export type unsnoozeSystemAlarmResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type unsnoozeSystemAlarmResponseSuccess = (unsnoozeSystemAlarmResponse200) & {
+  headers: Headers;
+};
+export type unsnoozeSystemAlarmResponseError = (unsnoozeSystemAlarmResponseDefault) & {
+  headers: Headers;
+};
+
+export type unsnoozeSystemAlarmResponse = (unsnoozeSystemAlarmResponseSuccess | unsnoozeSystemAlarmResponseError)
+
+export const getUnsnoozeSystemAlarmUrl = (name: string,
+    id: string,) => {
+
+
+
+
+  return `/systems/${name}/alarms/${id}:unsnooze`
+}
+
+/**
+ * Ends the snooze on a system's own alarm early; an alarm of that dedup key still raised is announced again as raised. A snooze already ended changes nothing. Gated by alarm:snooze on the system tier, as snoozing is.
+ * @summary End a system alarm's snooze
+ */
+export const unsnoozeSystemAlarm = async (name: string,
+    id: string, options?: Parameters<typeof ogFetch>[1]): Promise<unsnoozeSystemAlarmResponse> => {
+
+  return ogFetch<unsnoozeSystemAlarmResponse>(getUnsnoozeSystemAlarmUrl(name,id),
+  {
+    ...options,
+    method: 'POST'
 
 
   }
@@ -26230,6 +26939,102 @@ export const assignSystemSlot = async (name: string,
     method: 'PUT'
 
 
+  }
+);}
+
+
+
+export type setSystemSlotRouteResponse204 = {
+  data: void
+  status: 204
+}
+
+export type setSystemSlotRouteResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type setSystemSlotRouteResponseSuccess = (setSystemSlotRouteResponse204) & {
+  headers: Headers;
+};
+export type setSystemSlotRouteResponseError = (setSystemSlotRouteResponseDefault) & {
+  headers: Headers;
+};
+
+export type setSystemSlotRouteResponse = (setSystemSlotRouteResponseSuccess | setSystemSlotRouteResponseError)
+
+export const getSetSystemSlotRouteUrl = (name: string,
+    slot: string,
+    component: string,) => {
+
+
+
+
+  return `/systems/${name}/slots/${slot}/assignments/${component}:setRoute`
+}
+
+/**
+ * Records which control processor output feeds this component in this slot of this system (for example out1), the route_instance a standard rule reads to compare what the processor routes with what the display shows; an empty route_instance clears it. Output numbering is per installation, so it is the system's assignment that carries it. A component that does not fill the slot is a 404. Gated by system:update, and also needs component:update, as assigning does: an occupant outside the caller's component:read is a 404, a readable one outside component:update a 403.
+ * @summary Set the route feeding a component in a slot
+ */
+export const setSystemSlotRoute = async (name: string,
+    slot: string,
+    component: string,
+    setAssignmentRouteInputBody?: NonReadonly<SetAssignmentRouteInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<setSystemSlotRouteResponse> => {
+
+  return ogFetch<setSystemSlotRouteResponse>(getSetSystemSlotRouteUrl(name,slot,component),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(setAssignmentRouteInputBody)
+  }
+);}
+
+
+
+export type overrideSystemSlotResponse204 = {
+  data: void
+  status: 204
+}
+
+export type overrideSystemSlotResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type overrideSystemSlotResponseSuccess = (overrideSystemSlotResponse204) & {
+  headers: Headers;
+};
+export type overrideSystemSlotResponseError = (overrideSystemSlotResponseDefault) & {
+  headers: Headers;
+};
+
+export type overrideSystemSlotResponse = (overrideSystemSlotResponseSuccess | overrideSystemSlotResponseError)
+
+export const getOverrideSystemSlotUrl = (name: string,
+    slot: string,) => {
+
+
+
+
+  return `/systems/${name}/slots/${slot}:override`
+}
+
+/**
+ * Sets what this system expects the slot to show, over the declaration's expected_input (the standard's, or the system's own): a room whose projector is cabled to hdmi3 while its standard expects hdmi1. The override survives a change of the declaration's default, and the system's standard rules evaluate by it. A null or absent expected_input withdraws the override. Gated by system:update; read and update scopes drive the 404 versus 403 split, and an unknown slot is a 404.
+ * @summary Override a slot's expected input in a system
+ */
+export const overrideSystemSlot = async (name: string,
+    slot: string,
+    slotOverrideInputBody: NonReadonly<SlotOverrideInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<overrideSystemSlotResponse> => {
+
+  return ogFetch<overrideSystemSlotResponse>(getOverrideSystemSlotUrl(name,slot),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(slotOverrideInputBody)
   }
 );}
 

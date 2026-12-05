@@ -29,7 +29,7 @@ type recipient struct {
 // active members they name today, keeping only those whose component read
 // scope admits componentID. The map is keyed by target uuid, each list in
 // username order.
-func recipientsFor(ctx context.Context, q querier, componentID string, targetIDs []string) (map[string][]recipient, error) {
+func recipientsFor(ctx context.Context, q querier, owner alarmOwner, targetIDs []string) (map[string][]recipient, error) {
 	rows, err := q.Query(ctx, `
 		select t.id::text, pr.id::text, h.username, t.channels
 		  from notification_target t
@@ -84,7 +84,7 @@ func recipientsFor(ctx context.Context, q querier, componentID string, targetIDs
 	if len(members) == 0 {
 		return out, nil
 	}
-	admitted, err := readersOf(ctx, q, componentID, ids)
+	admitted, err := readersOf(ctx, q, owner, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -100,23 +100,23 @@ func recipientsFor(ctx context.Context, q querier, componentID string, targetIDs
 // one's component read scope, resolved from their effective grants exactly
 // as a request of theirs would resolve it (scope.Resolve over the role
 // index), judged against the component's ancestry walked once.
-func readersOf(ctx context.Context, q querier, componentID string, userIDs []string) (map[string]bool, error) {
-	grants, idx, chain, placed, err := accessOf(ctx, q, componentID, userIDs)
+func readersOf(ctx context.Context, q querier, owner alarmOwner, userIDs []string) (map[string]bool, error) {
+	grants, idx, chain, placed, err := accessOf(ctx, q, owner, userIDs)
 	if err != nil {
 		return nil, err
 	}
-	return admitReaders(userIDs, grants, idx, chain, placed), nil
+	return admitReaders(owner.kind, userIDs, grants, idx, chain, placed), nil
 }
 
 // subscribersOf reports which personal rule owners may be told about the
 // component (#1353): they read it, and they still hold notification:subscribe,
 // so withholding the permission from a person stops their existing rules too.
-func subscribersOf(ctx context.Context, q querier, componentID string, ownerIDs []string) (map[string]bool, error) {
-	grants, idx, chain, placed, err := accessOf(ctx, q, componentID, ownerIDs)
+func subscribersOf(ctx context.Context, q querier, owner alarmOwner, ownerIDs []string) (map[string]bool, error) {
+	grants, idx, chain, placed, err := accessOf(ctx, q, owner, ownerIDs)
 	if err != nil {
 		return nil, err
 	}
-	out := admitReaders(ownerIDs, grants, idx, chain, placed)
+	out := admitReaders(owner.kind, ownerIDs, grants, idx, chain, placed)
 	for id := range out {
 		roles := make([]string, 0, len(grants[id]))
 		for _, g := range grants[id] {
@@ -132,7 +132,7 @@ func subscribersOf(ctx context.Context, q querier, componentID string, ownerIDs 
 // accessOf loads what judging users against one component takes, in
 // four statements whatever their number: their effective grants, the role
 // index, the component's ancestry and its placement.
-func accessOf(ctx context.Context, q querier, componentID string, userIDs []string) (map[string][]scope.Grant, rbac.RoleIndex, []string, []string, error) {
+func accessOf(ctx context.Context, q querier, owner alarmOwner, userIDs []string) (map[string][]scope.Grant, rbac.RoleIndex, []string, []string, error) {
 	grants := make(map[string][]scope.Grant, len(userIDs))
 	if err := eachUserGrant(ctx, q, userIDs, func(owner string, g Grant) {
 		sg := scope.Grant{Role: g.Role, ScopeKind: g.ScopeKind, ScopeOp: g.ScopeOp}
@@ -147,11 +147,15 @@ func accessOf(ctx context.Context, q querier, componentID string, userIDs []stri
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	chain, err := componentChain(ctx, q, componentID)
+	chainOf, placeOf := componentChain, componentPlaceChain
+	if owner.kind == "system" {
+		chainOf, placeOf = systemChain, systemPlaceChain
+	}
+	chain, err := chainOf(ctx, q, owner.id)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	placed, err := componentPlaceChain(ctx, q, componentID)
+	placed, err := placeOf(ctx, q, owner.id)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
@@ -161,10 +165,10 @@ func accessOf(ctx context.Context, q querier, componentID string, userIDs []stri
 // admitReaders is the pure half of readersOf: a user is admitted when
 // its component read scope admits the component whose ancestry is chain, or
 // whose placement (locations with their ancestors) is placed (#2554).
-func admitReaders(userIDs []string, grants map[string][]scope.Grant, idx rbac.RoleIndex, chain, placed []string) map[string]bool {
+func admitReaders(kind string, userIDs []string, grants map[string][]scope.Grant, idx rbac.RoleIndex, chain, placed []string) map[string]bool {
 	out := make(map[string]bool, len(userIDs))
 	for _, id := range userIDs {
-		set := scope.Resolve(grants[id], idx, "component", "read")
+		set := scope.Resolve(grants[id], idx, kind, "read")
 		if set.AdmitsChain(chain) || set.AdmitsPlacement(placed) {
 			out[id] = true
 		}
@@ -261,6 +265,68 @@ func componentPlaceChain(ctx context.Context, q querier, componentID string) ([]
 		var id string
 		if err := rows.Scan(&id); err != nil {
 			return nil, fmt.Errorf("storage: scan component placement: %w", err)
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// alarmOwner is what an alarm is on, as the notification lane reads it
+// (#3204): a component, or a system for a standard rule's alarm. A person is
+// told about it only when their read scope on that tier admits it.
+type alarmOwner struct{ kind, id string }
+
+// systemChain is a system's ancestry, itself first, walked once
+// (cycle-guarded), as componentChain is a component's.
+func systemChain(ctx context.Context, q querier, systemID string) ([]string, error) {
+	rows, err := q.Query(ctx, `
+		with recursive anc(id, parent_id, depth) as (
+			select id, parent_id, 0 from system where id = $1::uuid
+			union all
+			select s.id, s.parent_id, anc.depth + 1 from system s join anc on s.id = anc.parent_id
+		) cycle id set is_cycle using path
+		select id::text from anc where not is_cycle order by depth`, systemID)
+	if err != nil {
+		return nil, fmt.Errorf("storage: system ancestry: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("storage: scan system ancestry: %w", err)
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// systemPlaceChain is the location a system is placed in (its own, else the
+// nearest system above it with one) and that location's ancestors, in one
+// statement: the placement a location-rooted read scope admits it by.
+func systemPlaceChain(ctx context.Context, q querier, systemID string) ([]string, error) {
+	rows, err := q.Query(ctx, `
+		with recursive anc(id, parent_id, location_id, depth) as (
+			select id, parent_id, location_id, 0 from system where id = $1::uuid
+			union all
+			select s.id, s.parent_id, s.location_id, anc.depth + 1 from system s join anc on s.id = anc.parent_id
+		) cycle id set is_cycle using path,
+		placed as (select location_id from anc where not is_cycle and location_id is not null order by depth limit 1),
+		locs(id, parent_id) as (
+			select l.id, l.parent_id from location l where l.id = (select location_id from placed)
+			union all
+			select l.id, l.parent_id from location l join locs on l.id = locs.parent_id
+		) cycle id set loc_cycle using loc_path
+		select id::text from locs where not loc_cycle`, systemID)
+	if err != nil {
+		return nil, fmt.Errorf("storage: system placement: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("storage: scan system placement: %w", err)
 		}
 		out = append(out, id)
 	}

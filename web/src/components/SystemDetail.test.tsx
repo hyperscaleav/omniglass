@@ -34,6 +34,7 @@ import { clickDelete } from "./configure.testkit";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { fmtTime } from "../lib/format";
 import { seedSystemHealth } from "../lib/health.testkit";
+import { standardRulesKey } from "../lib/standard_rules";
 
 // SystemDetail (#2423): the system page and the system blade render ONE body,
 // so a blade shows every section, tab and action its page shows.
@@ -646,6 +647,73 @@ describe("the page's range and the current report (#2741, #3097)", () => {
     const atMount = bare();
     await vi.advanceTimersByTimeAsync(5_000);
     expect(bare()).toBe(atMount);
+  });
+});
+
+// A system's own alarms (#3200, #3211): a standard rule's evaluation over its
+// slots together reads in the Why strip with the rule's label, the slots and
+// members it evaluated, a consequence under its root, and acts on the system.
+describe("the Why strip holds the system's own alarms", () => {
+  const sys = (over: Record<string, unknown>) => ({
+    id: "sa-1", owner_kind: "system", component: "", component_id: "", system: "boardroom", system_id: SID,
+    severity: "high", message: "No picture", dedup_key: "no-picture", raised_at: "2026-08-15T14:30:00Z",
+    active: true, acknowledged: false, raised_by_rule: "no-picture", raised_by_rule_kind: "standard",
+    slots: [{ slot: "display", component: "proj-1", component_id: uuidFor("proj-1") }, { slot: "source" }],
+    ...over,
+  });
+  const root = sys({ id: "sa-root", message: "Routing mismatch", severity: "warning", raised_by_rule: "routing-mismatch" });
+  const kid = sys({ id: "sa-kid", consequential: true, root_alarm: { id: "sa-root", component: "", component_id: "", message: "Routing mismatch", raised_at: "2026-08-15T14:29:00Z" } });
+  const seeded = () => {
+    const qc = seed();
+    seedSystemHealth(qc, SID, { ...health, alarms: [kid, root] } as unknown as FleetHealth);
+    qc.setQueryData([...STANDARDS_KEY], [{ id: uuidFor("sd-std"), namespace: "local", name: "huddle-room", label: "Huddle Room Standard" }]);
+    qc.setQueryData([...standardRulesKey({ namespace: "local", id: "huddle-room" })], [
+      { name: "no-picture", label: "No picture on the display", severity: "high", enabled: true, fire_criteria: "x", fire_sustain_seconds: 0, clear_sustain_seconds: 0, explains: [], reads: [], standard: "huddle-room", created_at: "", updated_at: "" },
+    ]);
+    return qc;
+  };
+
+  it("names the rule by its label, the slots and members, and puts the consequence under its root", async () => {
+    mountPage(undefined, seeded());
+    const why = await screen.findByTestId("alarm-strip");
+    const rows = await within(why).findAllByTestId("why-system-alarm");
+    expect(rows.map((r) => r.getAttribute("data-alarm"))).toEqual(["sa-root", "sa-kid"]);
+    expect(rows[1].getAttribute("data-nested")).toBe("true");
+    expect(within(rows[1]).getByTestId("why-rule")).toHaveTextContent("No picture on the display");
+    // The slots by name; their members ride the tooltip.
+    expect(within(rows[1]).getByTestId("why-slots")).toHaveTextContent(/^display, source$/);
+    // Nested under its root, it names no root: the indent says what explains it.
+    expect(within(rows[1]).queryByTestId("why-root")).toBeNull();
+    // A rule with no label in reach reads by its name.
+    expect(within(rows[0]).getByTestId("why-rule")).toHaveTextContent("routing-mismatch");
+  });
+
+  it("leaves the rule out when its label says what the message does", async () => {
+    const qc = seed();
+    seedSystemHealth(qc, SID, { ...health, alarms: [sys({ id: "sa-same", message: "No picture on the display" })] } as unknown as FleetHealth);
+    qc.setQueryData([...STANDARDS_KEY], [{ id: uuidFor("sd-std"), namespace: "local", name: "huddle-room", label: "Huddle Room Standard" }]);
+    qc.setQueryData([...standardRulesKey({ namespace: "local", id: "huddle-room" })], [
+      { name: "no-picture", label: "No picture on the display", severity: "high", enabled: true, fire_criteria: "x", fire_sustain_seconds: 0, clear_sustain_seconds: 0, explains: [], reads: [], standard: "huddle-room", created_at: "", updated_at: "" },
+    ]);
+    mountPage(undefined, qc);
+    const row = (await within(await screen.findByTestId("alarm-strip")).findAllByTestId("why-system-alarm"))[0];
+    expect(within(row).queryByTestId("why-rule")).toBeNull();
+    expect(within(row).getByTestId("why-slots")).toHaveTextContent("display, source");
+  });
+
+  it("acknowledges a system's alarm on the system's route, never /components//", async () => {
+    const calls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input as Request;
+      calls.push(`${req.method} ${new URL(req.url).pathname}`);
+      return new Response(JSON.stringify({}), { status: 200, headers: { "content-type": "application/json" } });
+    });
+    mountPage(undefined, seeded());
+    const why = await screen.findByTestId("alarm-strip");
+    const row = (await within(why).findAllByTestId("why-system-alarm"))[0];
+    fireEvent.click(within(row).getByRole("button", { name: "Acknowledge" }));
+    await waitFor(() => expect(calls).toContain(`POST /api/v1/systems/${SID}/alarms/sa-root:acknowledge`));
+    expect(calls.some((c) => c.includes("/components//"))).toBe(false);
   });
 });
 

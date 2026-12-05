@@ -640,3 +640,22 @@ func functionsOption(env Env) expr.Option {
 		}
 	}
 }
+
+// ParseTree parses source the way Compile does for env (the one-argument
+// list forms resolved, the site's functions installed), returning the tree
+// the compile checks and the source its positions are offsets into. A site
+// that walks an expression for what it reads walks this tree, never a bare
+// parse that could see a different one.
+func ParseTree(source string, env Env) (ast.Node, string, error) {
+	src, _ := oneListForms(source, env)
+	c := conf.CreateNew()
+	c.MaxNodes = 0
+	for name, f := range env.functions() {
+		c.Functions[name] = f
+	}
+	tree, err := parser.ParseWithConfig(src, c)
+	if err != nil {
+		return nil, src, fromExpr(PhaseParse, err)
+	}
+	return tree.Node, src, nil
+}

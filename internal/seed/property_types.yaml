@@ -188,6 +188,16 @@ property_types:
       The selected video input on a display or switcher. A settable state: the
       set-input command tells the device which input to select (opening an intended
       value), and the device reports the observed input, so the two reconcile.
+  # The display input a control processor has routed to one of its outputs
+  # (#3208), instanced by output (out1): the processor's belief, to be read
+  # beside the display's own video-input.
+  - name: selected-source
+    data_type: string
+    label: Selected Source
+    description: >-
+      The display input (hdmi1, hdmi2, ...) a control processor has routed to one
+      of its outputs, as the processor reports it. One instance per output, named
+      as the processor names it (out1).
   # Settable and observed states the http drivers read (#902).
   - name: power-state
     data_type: string

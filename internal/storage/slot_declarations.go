@@ -28,7 +28,7 @@ var ErrUnknownSlotOwner = errors.New("storage: unknown slot owner_kind")
 // this fix round made deliberately writable, so a slot moving between
 // alternates left no evidence.
 var systemSlotCols = `id, owner_kind, name, coalesce(label, ''), quorum, capacity, position_labels, impact, alternate_id, ` +
-	alternateRefExpr("system_slot") + `, created_at, updated_at`
+	alternateRefExpr("system_slot") + `, created_at, updated_at, coalesce(expected_input, '')`
 
 // alternateRefExpr renders a slot's alternate membership as the address the
 // write body takes, "choice-name/alternate-name", empty when the slot is
@@ -115,7 +115,7 @@ func slotOwnerColumn(ownerKind string) (string, error) {
 func scanSystemSlot(row pgx.Row) (*SystemSlot, error) {
 	var r SystemSlot
 	if err := row.Scan(&r.ID, &r.OwnerKind, &r.Name, &r.Label, &r.Quorum, &r.Capacity, &r.PositionLabels,
-		&r.Impact, &r.AlternateID, &r.Alternate, &r.CreatedAt, &r.UpdatedAt); err != nil {
+		&r.Impact, &r.AlternateID, &r.Alternate, &r.CreatedAt, &r.UpdatedAt, &r.ExpectedInput); err != nil {
 		return nil, err
 	}
 	return &r, nil
@@ -135,7 +135,7 @@ func normalizePositionLabels(s []string) []string {
 // field an update_mask names it by. The pair is what lets the UPDATE branch be
 // built from the write set rather than hand-maintained per field.
 var (
-	slotWriteColumns = []string{"label", "quorum", "capacity", "position_labels", "impact", "alternate_id"}
+	slotWriteColumns = []string{"label", "quorum", "capacity", "position_labels", "impact", "alternate_id", "expected_input"}
 	slotColumnFields = map[string]string{
 		"label":           SlotFieldLabel,
 		"quorum":          SlotFieldQuorum,
@@ -143,6 +143,7 @@ var (
 		"position_labels": SlotFieldPositionLabels,
 		"impact":          SlotFieldImpact,
 		"alternate_id":    SlotFieldAlternate,
+		"expected_input":  SlotFieldExpectedInput,
 	}
 )
 
@@ -191,7 +192,7 @@ func (p *PG) ListSystemSlots(ctx context.Context, ownerKind, ownerID string) ([]
 	// needs them qualified by the slot alias.
 	q := fmt.Sprintf(`
 		select r.id, r.owner_kind, r.name, coalesce(r.label, ''), r.quorum, r.capacity, r.position_labels, r.impact,
-		       `+alternateRefExpr("r")+` as alternate, r.created_at, r.updated_at,
+		       `+alternateRefExpr("r")+` as alternate, r.created_at, r.updated_at, coalesce(r.expected_input, ''),
 		       coalesce(array_agg(distinct ct.name order by ct.name) filter (where ct.name is not null), '{}') as types,
 		       coalesce(array_agg(distinct pr.name order by pr.name) filter (where pr.name is not null), '{}') as products
 		from system_slot r
@@ -213,7 +214,7 @@ func (p *PG) ListSystemSlots(ctx context.Context, ownerKind, ownerID string) ([]
 	for rows.Next() {
 		var r SystemSlot
 		if err := rows.Scan(&r.ID, &r.OwnerKind, &r.Name, &r.Label, &r.Quorum, &r.Capacity, &r.PositionLabels,
-			&r.Impact, &r.Alternate, &r.CreatedAt, &r.UpdatedAt, &r.AcceptedTypes, &r.PinnedProducts); err != nil {
+			&r.Impact, &r.Alternate, &r.CreatedAt, &r.UpdatedAt, &r.ExpectedInput, &r.AcceptedTypes, &r.PinnedProducts); err != nil {
 			return nil, fmt.Errorf("storage: scan slot: %w", err)
 		}
 		r.OwnerID = ownerID
@@ -293,6 +294,10 @@ func (p *PG) SetSystemSlot(ctx context.Context, actorID, ownerKind, ownerID stri
 	alternateID := spec.AlternateID
 	if !write.Has(SlotFieldAlternate) {
 		alternateID = nil
+	}
+	expectedInput := spec.ExpectedInput
+	if !write.Has(SlotFieldExpectedInput) {
+		expectedInput = ""
 	}
 
 	tx, err := p.pool.Begin(ctx)
@@ -414,12 +419,12 @@ func (p *PG) SetSystemSlot(ctx context.Context, actorID, ownerKind, ownerID stri
 	sets = append(sets, "updated_at = now()")
 
 	r, err := scanSystemSlot(tx.QueryRow(ctx, fmt.Sprintf(`
-		insert into system_slot (owner_kind, %s, name, label, quorum, capacity, position_labels, impact, alternate_id)
-		values ($1, %s, $3, $4, $5, $6, $7, $8, nullif($9, '')::uuid)
+		insert into system_slot (owner_kind, %s, name, label, quorum, capacity, position_labels, impact, alternate_id, expected_input)
+		values ($1, %s, $3, $4, $5, $6, $7, $8, nullif($9, '')::uuid, nullif($10, ''))
 		on conflict (owner_kind, standard_id, system_id, name) do update
 			set %s
 		returning `+systemSlotCols, col, slotOwnerExpr(ownerKind), strings.Join(sets, ",\n\t\t\t    ")),
-		ownerKind, ownerArg, spec.Name, labelOrNull(display), quorum, capacity, positionLabels, impact, alternateID))
+		ownerKind, ownerArg, spec.Name, labelOrNull(display), quorum, capacity, positionLabels, impact, alternateID, expectedInput))
 	if err != nil {
 		return nil, mapSlotWriteErr(err)
 	}
@@ -497,6 +502,10 @@ func (p *PG) SetSystemSlot(ctx context.Context, actorID, ownerKind, ownerID stri
 		return nil, err
 	}
 	// The systems' slot sets moved, and with them their members.
+	// Its standard rules read its members and slots (#3207).
+	if err := p.markStandardRulesDue(ctx, tx, ownerRefIDs(affected)...); err != nil {
+		return nil, err
+	}
 	if err := markSystemCalcRules(ctx, tx, ownerRefIDs(affected)...); err != nil {
 		return nil, err
 	}
@@ -559,6 +568,10 @@ func (p *PG) DeleteSystemSlot(ctx context.Context, actorID, ownerKind, ownerID, 
 		return err
 	}
 	// The systems' slot sets moved, and with them their members.
+	// Its standard rules read its members and slots (#3207).
+	if err := p.markStandardRulesDue(ctx, tx, ownerRefIDs(affected)...); err != nil {
+		return err
+	}
 	if err := markSystemCalcRules(ctx, tx, ownerRefIDs(affected)...); err != nil {
 		return err
 	}

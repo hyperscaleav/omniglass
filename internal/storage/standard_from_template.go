@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -40,6 +41,9 @@ type StandardFromTemplate struct {
 	Metrics    []StandardMetricSpec
 	// Map is the layout declaration, nil for none.
 	Map json.RawMessage
+	// Rules are the standard rules written with it (#3210), compiled
+	// against its slots; a rule another names in its explains comes first.
+	Rules []StandardRuleSpec
 }
 
 // TemplateSlot is one slot of a standard created from a template. Choice and Alternate name the alternate a
@@ -59,6 +63,7 @@ type standardFromTemplateAudit struct {
 	Slots      []string `json:"slots"`
 	Properties []string `json:"properties,omitempty"`
 	Metrics    []string `json:"metrics,omitempty"`
+	Rules      []string `json:"rules,omitempty"`
 }
 
 // CreateStandardFromTemplate writes f as one standard, audited once as a create carrying from_template, the
@@ -156,6 +161,21 @@ func (p *PG) createStandardFromTemplateTx(ctx context.Context, tx pgx.Tx, actorI
 		}
 		audit.Metrics = append(audit.Metrics, l.MetricTypeName)
 	}
+	// The rules after the slots they read, an explained rule before the one
+	// that names it.
+	ordered := append([]StandardRuleSpec(nil), f.Rules...)
+	sort.SliceStable(ordered, func(i, j int) bool { return len(ordered[i].Explains) == 0 && len(ordered[j].Explains) > 0 })
+	for _, spec := range ordered {
+		if err := ValidateName("standard_rule", spec.Name); err != nil {
+			return nil, err
+		}
+		r := StandardRule{StandardID: created.ID, Name: spec.Name, Enabled: true}
+		applyStandardRuleSpec(&r, spec)
+		if _, err := p.writeStandardRuleTx(ctx, tx, &r, true, true); err != nil {
+			return nil, fmt.Errorf("standard rule %s: %w", spec.Name, err)
+		}
+		audit.Rules = append(audit.Rules, spec.Name)
+	}
 	if err := writeAuditRes(ctx, tx, actorID, "create", "standard", created.ID, nil, audit); err != nil {
 		return nil, err
 	}
@@ -220,10 +240,10 @@ func templateSlot(ctx context.Context, tx pgx.Tx, standardID string, r TemplateS
 	}
 	var id string
 	if err := tx.QueryRow(ctx, `
-		insert into system_slot (owner_kind, standard_id, name, label, quorum, capacity, position_labels, impact, alternate_id)
-		values ('standard', $1, $2, $3, $4, $5, $6, $7, nullif($8, '')::uuid)
+		insert into system_slot (owner_kind, standard_id, name, label, quorum, capacity, position_labels, impact, alternate_id, expected_input)
+		values ('standard', $1, $2, $3, $4, $5, $6, $7, nullif($8, '')::uuid, nullif($9, ''))
 		returning id`,
-		standardID, r.Name, label, max(r.Quorum, 1), r.Capacity, normalizePositionLabels(r.PositionLabels), impact, altID).Scan(&id); err != nil {
+		standardID, r.Name, label, max(r.Quorum, 1), r.Capacity, normalizePositionLabels(r.PositionLabels), impact, altID, r.ExpectedInput).Scan(&id); err != nil {
 		return mapSlotWriteErr(err)
 	}
 	return insertSeededGuard(ctx, tx, id, r.AcceptedTypes, r.PinnedProducts)

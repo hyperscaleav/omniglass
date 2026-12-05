@@ -41,7 +41,7 @@ type EmailSend struct {
 }
 
 // emailSend reads one email row's send, or the plain reason it is refused.
-func (p *PG) emailSend(ctx context.Context, q querier, targetID, ruleID, recipientID *string, componentID string, at time.Time) (*EmailSend, string, error) {
+func (p *PG) emailSend(ctx context.Context, q querier, targetID, ruleID, recipientID *string, owner alarmOwner, at time.Time) (*EmailSend, string, error) {
 	if targetID == nil {
 		return nil, "the target was deleted", nil
 	}
@@ -63,7 +63,7 @@ func (p *PG) emailSend(ctx context.Context, q querier, targetID, ruleID, recipie
 		if !slices.Contains(t.Channels, DeliveryEmail) {
 			return nil, "the target no longer delivers by email", nil
 		}
-		addr, refused, err := recheckRecipient(ctx, q, t, recipientID, componentID)
+		addr, refused, err := recheckRecipient(ctx, q, t, recipientID, owner)
 		if err != nil || refused != "" {
 			return nil, refused, err
 		}
@@ -92,7 +92,7 @@ func (p *PG) emailSend(ctx context.Context, q querier, targetID, ruleID, recipie
 // owner, judged again as any person's row is (still active, still reading
 // the component), to their directory email. A subscription deleted since is
 // not sent.
-func (p *PG) personalEmailSend(ctx context.Context, q querier, ruleID, recipientID *string, componentID string, at time.Time) (*EmailSend, string, error) {
+func (p *PG) personalEmailSend(ctx context.Context, q querier, ruleID, recipientID *string, alarmAt alarmOwner, at time.Time) (*EmailSend, string, error) {
 	if ruleID == nil || recipientID == nil {
 		return nil, "the subscription was deleted", nil
 	}
@@ -111,13 +111,13 @@ func (p *PG) personalEmailSend(ctx context.Context, q querier, ruleID, recipient
 	case !email:
 		return nil, "the subscription no longer sends email", nil
 	}
-	addr, refused, err := recheckRecipient(ctx, q, &NotificationTarget{Kind: TargetUser, UserID: owner}, recipientID, componentID)
+	addr, refused, err := recheckRecipient(ctx, q, &NotificationTarget{Kind: TargetUser, UserID: owner}, recipientID, alarmAt)
 	if err != nil || refused != "" {
 		return nil, refused, err
 	}
 	// An owner who lost notification:subscribe is told nothing more, a queued
 	// email included.
-	subs, err := subscribersOf(ctx, q, componentID, []string{owner})
+	subs, err := subscribersOf(ctx, q, alarmAt, []string{owner})
 	if err != nil {
 		return nil, "", err
 	}
@@ -137,7 +137,7 @@ func (p *PG) personalEmailSend(ctx context.Context, q querier, ruleID, recipient
 // a holder of the role it came through, or still the person the target
 // names), and their component read scope, as it stands now, still admits the
 // alarm's component.
-func recheckRecipient(ctx context.Context, q querier, t *NotificationTarget, recipientID *string, componentID string) (string, string, error) {
+func recheckRecipient(ctx context.Context, q querier, t *NotificationTarget, recipientID *string, owner alarmOwner) (string, string, error) {
 	if recipientID == nil {
 		return "", "the recipient was deleted", nil
 	}
@@ -168,12 +168,12 @@ func recheckRecipient(ctx context.Context, q querier, t *NotificationTarget, rec
 	case t.Kind == TargetUser && t.UserID != *recipientID:
 		return "", "the target no longer names the recipient", nil
 	}
-	readers, err := readersOf(ctx, q, componentID, []string{*recipientID})
+	readers, err := readersOf(ctx, q, owner, []string{*recipientID})
 	if err != nil {
 		return "", "", err
 	}
 	if !readers[*recipientID] {
-		return "", "the recipient no longer reads the alarm's component", nil
+		return "", "the recipient no longer reads the alarm's " + owner.kind, nil
 	}
 	if strings.TrimSpace(email) == "" {
 		return "", "the recipient has no directory email", nil

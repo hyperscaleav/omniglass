@@ -290,7 +290,7 @@ func TestAPausedSubscriptionsEmailDoesNotSend(t *testing.T) {
 	if len(m.to()) != 0 || !strings.Contains(f.failures(t, a.ID)["alice"], "paused") {
 		t.Fatalf("a paused subscription's email: sent %v, failures %v", m.to(), f.failures(t, a.ID))
 	}
-	others, err := f.gw.ListNotifications(f.ctx, storage.NotificationFilter{AlarmID: a.ID}, f.all, storage.RecipientView{Self: f.ids["bob"]})
+	others, err := f.gw.ListNotifications(f.ctx, storage.NotificationFilter{AlarmID: a.ID}, f.all, scope.Set{}, storage.RecipientView{Self: f.ids["bob"]})
 	if err != nil {
 		t.Fatal(err)
 	}

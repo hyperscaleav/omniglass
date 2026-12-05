@@ -841,6 +841,10 @@ func (p *PG) createSystemTx(ctx context.Context, tx pgx.Tx, actorID string, spec
 	// the one it is holding.
 	// A system born into a rule's selector: its calc rules compute on the next
 	// tick (over no members until slots are staffed).
+	// Its standard rules read its members and slots (#3207).
+	if err := p.markStandardRulesDue(ctx, tx, s.ID); err != nil {
+		return nil, err
+	}
 	if err := markSystemCalcRules(ctx, tx, s.ID); err != nil {
 		return nil, err
 	}
@@ -1084,6 +1088,10 @@ func (p *PG) UpdateSystem(ctx context.Context, actorID, name string, patch Syste
 	// A retype moves the system in or out of rules' selectors, a new standard
 	// moves its slots and members: either way its calc rules recompute.
 	if !sameOptional(before.SystemTypeID, after.SystemTypeID) || standardMoves {
+		// Its standard rules read its members and slots (#3207).
+		if err := p.markStandardRulesDue(ctx, tx, after.ID); err != nil {
+			return nil, err
+		}
 		if err := markSystemCalcRules(ctx, tx, after.ID); err != nil {
 			return nil, err
 		}
