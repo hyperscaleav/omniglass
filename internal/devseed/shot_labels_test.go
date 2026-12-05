@@ -11,6 +11,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/devseed"
 	"github.com/hyperscaleav/omniglass/internal/lab"
+	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/template"
 )
@@ -51,7 +52,7 @@ func componentLabelPattern() *regexp.Regexp {
 		add(l)
 	}
 	// A placed component reads by its slot's label (#3192), so a script may name that too.
-	for _, st := range template.Shipped().List(template.KindStandard) {
+	for _, st := range labcatalog.Templates().List(template.KindStandard) {
 		if st.Standard == nil {
 			continue
 		}

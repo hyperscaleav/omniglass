@@ -1,0 +1,44 @@
+# The lab's component templates: one per lab product a lab instantiates, its
+# driver's attach preset and declared values, offered only on a lab
+# (ADR-3250). Everything the shipped components.yaml says holds here.
+templates:
+  - kind: component_template
+    name: boreal-edge-55
+    label: Boreal Edge 55 display
+    description: A 55-inch display collected over SNMP v2c on the standard port.
+    component:
+      product: boreal-edge-55
+      attach:
+        inputs: { port: "161" }
+  - kind: component_template
+    name: boreal-cast-m1
+    label: Boreal Cast M1 media player
+    description: A signage media player collected over its HTTP JSON API.
+    component:
+      product: boreal-cast-m1
+      attach:
+        inputs: { port: "80" }
+  - kind: component_template
+    name: kestrel-vroom
+    label: Kestrel VRoom video bar
+    description: An all-in-one video bar collected over its HTTPS device API, its certificate pinned on first use.
+    component:
+      product: kestrel-vroom
+      attach:
+        inputs: { port: "443", tls-mode: pin }
+  - kind: component_template
+    name: newtron-panel-7
+    label: Newtron Panel 7 touch panel
+    description: A touch panel on a held Newtron NVP session.
+    component:
+      product: newtron-panel-7
+      attach:
+        inputs: { port: "51325" }
+  - kind: component_template
+    name: newtron-slate-5
+    label: Newtron Slate 5 scheduling panel
+    description: A scheduling panel on a held Newtron NVP session.
+    component:
+      product: newtron-slate-5
+      attach:
+        inputs: { port: "51325" }

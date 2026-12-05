@@ -63,7 +63,8 @@ func newInstFixture(t *testing.T) *instFixture {
 			t.Fatalf("role %s: %v", name, err)
 		}
 	}
-	srv := httptest.NewServer(api.NewHandler(gw))
+	// The templates named here are the lab's (ADR-3250), offered on a lab.
+	srv := httptest.NewServer(api.NewHandler(gw, api.WithLab(true)))
 	t.Cleanup(srv.Close)
 	f := &instFixture{t: t, ctx: ctx, dsn: dsn, gw: gw, c: &apiClient{t: t, ctx: ctx, base: srv.URL}, owner: owner, conn: conn}
 	all := scope.Set{All: true}

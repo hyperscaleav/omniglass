@@ -56,9 +56,16 @@ The same operations are `omniglass standard list/get/create/update/delete` from 
 
 A fresh install holds **no standards**. Omniglass ships a catalog of **standard templates** instead,
 examples you create a standard of your own from
-([templates](/concepts/fleet/templates/)). The ones this release ships, rendered from the catalog:
+([templates](/concepts/fleet/templates/)). The ones this release ships, rendered from the catalog,
+each accepting its slots by component type:
 
 <SeededSet kind="templates" of="standard_template" />
+
+A lab adds the sized variants that pin one of its fictional displays and the training room, each
+hanging off a shipped parent; only a lab offers them
+([ADR-3250](/developer/architecture/decisions/adr-3250/)):
+
+<SeededSet kind="lab_templates" of="standard_template" />
 
 In the console, the **New standard** drawer offers **From scratch** (the form above) or **From a
 template**: pick one of the standard templates, read the slots and choices it would write, give the

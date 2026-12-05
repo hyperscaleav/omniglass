@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
@@ -28,7 +29,8 @@ func TestTheShippedStandardsCarryTheRoomRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	storagetest.SeedLabCatalog(t, gw)
-	if _, err := template.CreateAllStandards(ctx, gw, template.Shipped(), ""); err != nil {
+	// The lab's catalog: the training room pins a lab display (ADR-3250).
+	if _, err := template.CreateAllStandards(ctx, gw, labcatalog.Templates(), ""); err != nil {
 		t.Fatal(err)
 	}
 	want := map[string][]string{

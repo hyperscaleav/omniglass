@@ -34,7 +34,15 @@ func seeded(t *testing.T) storage.Gateway {
 // that withdraws a product, a type, a driver input or a property a template
 // still names fails here rather than in an operator's fork.
 func TestShippedTemplatesDryRunClean(t *testing.T) {
-	gw := seeded(t)
+	// A server that is not a lab: the boot seed alone, offering the shipped
+	// catalog alone, every template of which must instantiate (ADR-3250).
+	if testing.Short() {
+		t.Skip("needs Postgres")
+	}
+	gw := storagetest.NewDB(t)
+	if err := seed.Run(context.Background(), gw); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
 	for _, err := range template.Check(context.Background(), template.Shipped(), gw) {
 		t.Error(err)
 	}

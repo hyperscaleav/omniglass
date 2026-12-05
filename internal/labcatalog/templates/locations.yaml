@@ -1,0 +1,26 @@
+# The lab's location templates: a subtree whose systems are the lab's own
+# system templates, offered only on a lab (ADR-3250). Everything the shipped
+# locations.yaml says holds here.
+templates:
+  - kind: location_template
+    name: meeting-floor
+    label: A floor of meeting rooms
+    description: >-
+      A floor with two Meeting Room 55 spaces and a Digital Sign 55 by the
+      lifts.
+    location:
+      type: floor
+      label: Meeting floor
+      systems:
+        - { template: ds55-system, label: Lift lobby sign }
+      locations:
+        - type: room
+          name: mr-1
+          label: Meeting room 1
+          systems:
+            - { template: mr55-system }
+        - type: room
+          name: mr-2
+          label: Meeting room 2
+          systems:
+            - { template: mr55-system }

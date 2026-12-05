@@ -66,7 +66,7 @@ func TestAnUpgradedInstallKeepsNoLabRowBuiltinAndWhatItUsesLocal(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"meeting-room", "mr55"} {
-		if _, err := template.CreateStandardFromTemplate(ctx, gw, template.Shipped(), "", name, template.StandardOptions{}); err != nil {
+		if _, err := template.CreateStandardFromTemplate(ctx, gw, labcatalog.Templates(), "", name, template.StandardOptions{}); err != nil {
 			t.Fatalf("standard %s: %v", name, err)
 		}
 	}

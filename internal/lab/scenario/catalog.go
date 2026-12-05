@@ -77,7 +77,7 @@ func loadShipped() (Catalog, error) {
 // shippedOver is the shipped catalog with the simulator's definitions read
 // from cat, the Go families (#2829).
 func shippedOver(cat *spec.Catalog) Catalog {
-	tc := template.Shipped()
+	tc := labcatalog.Templates()
 	products := map[string]string{}
 	for _, p := range seed.ShippedProducts() {
 		products[p.Name] = p.ComponentType

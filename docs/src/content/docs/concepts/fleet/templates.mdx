@@ -63,7 +63,8 @@ nothing. The loader exposes a read-only catalog, validated at load: an unknown f
 choice, a system template leaving a slot unfilled or answering a choice two ways, or a component preset
 setting the address is refused, naming the template.
 
-A build test dry-runs every template against the seeded catalogs: each product, type, driver input,
+A build test dry-runs every shipped template against the boot seed alone, and every lab template
+against the boot seed and the lab catalog: each product, type, driver input,
 property, metric and location type a template names must exist, and each nested location's type must
 allow its parent's. A template naming a row a release withdrew fails the build, not an operator.
 
@@ -72,6 +73,14 @@ The standards boot seed is retired (#1324): a fresh install starts with no stand
 offers them. What this release ships, rendered from the catalog itself:
 
 <SeededSet kind="templates" />
+
+A lab offers its own templates beside these: every one that pins or fills with a product of the
+lab's fictional brand universe, which a production install does not hold
+([ADR-3250](/developer/architecture/decisions/adr-3250/)). A server in lab mode serves the shipped
+catalog and the lab's as one, validated together, so a lab variant hangs off a shipped parent
+(`mr55` off `meeting-room`); any other server offers the shipped catalog alone. What a lab adds:
+
+<SeededSet kind="lab_templates" />
 
 ## Reading a template
 

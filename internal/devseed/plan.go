@@ -165,7 +165,7 @@ func (c componentRow) relabel(typeLabels map[string]string, have string) (string
 // name, a variant's own slots over those of the standards it hangs off (#3192).
 // Pure: the shipped template catalog is the only input.
 func slotLabelsOf(name string) map[string]string {
-	cat := template.Shipped()
+	cat := labcatalog.Templates()
 	out := map[string]string{}
 	for i := 0; name != "" && i < 32; i++ {
 		t, err := cat.GetKind(name, template.KindStandard)
@@ -343,7 +343,7 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 		return res, fmt.Errorf("devseed: seed the lab catalog: %w", err)
 	}
 	run.done("catalog")
-	if _, err := template.CreateAllStandards(ctx, gw, template.Shipped(), actorID); err != nil {
+	if _, err := template.CreateAllStandards(ctx, gw, labcatalog.Templates(), actorID); err != nil {
 		return res, fmt.Errorf("devseed: create the standards from their templates: %w", err)
 	}
 	run.done("standards")

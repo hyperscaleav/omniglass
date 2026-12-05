@@ -224,9 +224,12 @@ type seedFactsDoc struct {
 	// The lab's catalog (ADR-3250): the fictional brand universe a lab writes
 	// as local rows, never the boot seed. Rendered beside the shipped rows so
 	// a page can show what a lab adds without restating it.
-	LabVendors      []factsVendor         `json:"lab_vendors"`
-	LabDrivers      []factsDriver         `json:"lab_drivers"`
-	LabProducts     []factsProduct        `json:"lab_products"`
+	LabVendors  []factsVendor  `json:"lab_vendors"`
+	LabDrivers  []factsDriver  `json:"lab_drivers"`
+	LabProducts []factsProduct `json:"lab_products"`
+	// LabTemplates are the templates a lab offers beside the shipped ones:
+	// the ones that pin or fill with a lab product (ADR-3250).
+	LabTemplates    []template.Template   `json:"lab_templates"`
 	LabelRules      []factsLabelRule      `json:"label_rules"`
 	SeverityLevels  []factsSeverityLevel  `json:"severity_levels"`
 	EventRules      []factsEventRule      `json:"event_rules"`
@@ -398,6 +401,12 @@ func FactsJSON() ([]byte, error) {
 	// the API serves it, in the catalog's order, so a docs page lists the
 	// shipped templates without restating one.
 	doc.Templates = template.Shipped().List("")
+	doc.LabTemplates = []template.Template{}
+	for _, t := range labcatalog.Templates().List("") {
+		if _, err := template.Shipped().Get(t.Name); err != nil {
+			doc.LabTemplates = append(doc.LabTemplates, t)
+		}
+	}
 
 	var vs vendorsDoc
 	if err := yaml.Unmarshal(vendorsYAML, &vs); err != nil {
