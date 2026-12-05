@@ -148,7 +148,9 @@ export default function Alarms() {
                 data-testid="alarm-consequences"
                 aria-expanded={opened().has(a.id)}
                 class="badge badge-soft badge-error badge-xs cursor-pointer whitespace-nowrap"
-                content="Alarms this alarm explains, on components that depend on this one, among the alarms loaded here (Load more brings the rest under it). Their notifications are held back while it is open; this alarm pages for them."
+                content={isSystemAlarm(a)
+                  ? "Alarms this alarm explains, on a slot and member both name, among the alarms loaded here (Load more brings the rest under it). Their notifications are held back while it is open; this alarm pages for them."
+                  : "Alarms this alarm explains, on components that depend on this one, among the alarms loaded here (Load more brings the rest under it). Their notifications are held back while it is open; this alarm pages for them."}
                 onClick={(e: MouseEvent) => { e.stopPropagation(); toggle(a.id); }}
               >
                 {opened().has(a.id) ? "hide" : "+"} {kids().get(a.id)} {kids().get(a.id) === 1 ? "consequence" : "consequences"}
@@ -171,14 +173,14 @@ export default function Alarms() {
             <span data-testid="alarm-slots" class="text-[11px] text-faint">{slotWords(a.slots)}</span>
           </Show>
           <span class="flex min-w-0 items-baseline gap-1.5 text-xs text-muted">
-            <Tooltip as="span" class="max-w-40 truncate" content={a.instance ? `${a.message} on ${a.instance}` : a.message}>{a.message}<AlarmInstance instance={a.instance} /></Tooltip>
+            <Tooltip as="span" class="min-w-0 truncate" content={a.instance ? `${a.message} on ${a.instance}` : a.message}>{a.message}<AlarmInstance instance={a.instance} /></Tooltip>
             <Show when={a.raised_by_rule}>
               {(rule) => (
                 <Show
                   when={isEventRule(a)}
-                  fallback={<Tooltip as="span" tabIndex={0} class="flex-none font-data text-[11px] text-faint" content={STANDARD_RULE_TIP}>{rule()}</Tooltip>}
+                  fallback={<Tooltip as="span" tabIndex={0} class="min-w-0 shrink-[4] truncate font-data text-[11px] text-faint" content={STANDARD_RULE_TIP}>{rule()}</Tooltip>}
                 >
-                  <Tooltip as={A} href={drawerHref("event_rule", rule())} class="flex-none font-data text-[11px] text-faint hover:text-base-content hover:underline" content="The rule that raised this alarm" onClick={(e) => e.stopPropagation()}>{rule()}</Tooltip>
+                  <Tooltip as={A} href={drawerHref("event_rule", rule())} class="min-w-0 shrink-[4] truncate font-data text-[11px] text-faint hover:text-base-content hover:underline" content="The rule that raised this alarm" onClick={(e) => e.stopPropagation()}>{rule()}</Tooltip>
                 </Show>
               )}
             </Show>

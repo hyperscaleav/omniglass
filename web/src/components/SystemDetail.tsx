@@ -1,3 +1,4 @@
+import Tooltip from "./ui/Tooltip";
 import { For, Show, createMemo, createSignal, createUniqueId, onCleanup } from "solid-js";
 import AlarmInstance from "./AlarmInstance";
 import { A, useNavigate } from "@solidjs/router";
@@ -491,13 +492,17 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                               >
                                 {/* A standard rule's evaluation over the slots together
                                     (#3211): the rule, then the slots and members it evaluated. */}
-                                <Show when={a.rule}>
+                                {/* The rule's label only where it adds to the message:
+                                    a shipped rule's label is often its message. */}
+                                <Show when={a.rule && ruleWords(a.rule).trim().toLowerCase() !== a.message.trim().toLowerCase()}>
                                   <Show when={rulesHref()} fallback={<span data-testid="why-rule" class="font-data text-xs text-base-content/80">{ruleWords(a.rule)}</span>}>
                                     {(href) => <A data-testid="why-rule" href={href()} class="font-data text-xs text-base-content/80 hover:underline">{ruleWords(a.rule)}</A>}
                                   </Show>
                                 </Show>
-                                <Show when={a.slots}>
-                                  <span data-testid="why-slots" class="font-data text-xs text-muted">{a.slots}</span>
+                                {/* The slots by name: on the system's own page a slot
+                                    names its member; the members ride the tooltip. */}
+                                <Show when={a.slotNames}>
+                                  <Tooltip as="span" tabIndex={0} data-testid="why-slots" class="font-data text-xs text-muted" content={a.slots}>{a.slotNames}</Tooltip>
                                 </Show>
                               </Show>
                               <span class="text-xs text-faint">{a.where} · {durationText(now() - Date.parse(a.raisedAt))}</span>

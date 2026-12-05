@@ -331,11 +331,14 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
           <For each={rows()}>
             {(r) => (
               <div class="flex flex-col gap-1.5 px-3 py-2" data-testid={`standard-rule-${r.name}`}>
-                <div class="flex items-center gap-2">
-                  <span class="min-w-0 flex-1 truncate">
-                    <span class="text-sm">{ruleLabel(r)}</span>
+                <div class="flex items-start gap-2">
+                  {/* The label wraps rather than truncate: it is the rule's
+                      meaning. Its name sits under it, the handle a criteria's
+                      explains and the API use. */}
+                  <span class="flex min-w-0 flex-1 flex-col">
+                    <span class="break-words text-sm">{ruleLabel(r)}</span>
                     <Show when={r.label && r.label !== r.name}>
-                      <span class="ml-2 font-data text-[11px] text-faint">{r.name}</span>
+                      <span class="truncate font-data text-[11px] text-faint">{r.name}</span>
                     </Show>
                   </span>
                   <SeverityBadge name={r.severity} />

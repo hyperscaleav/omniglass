@@ -680,10 +680,24 @@ describe("the Why strip holds the system's own alarms", () => {
     expect(rows.map((r) => r.getAttribute("data-alarm"))).toEqual(["sa-root", "sa-kid"]);
     expect(rows[1].getAttribute("data-nested")).toBe("true");
     expect(within(rows[1]).getByTestId("why-rule")).toHaveTextContent("No picture on the display");
-    expect(within(rows[1]).getByTestId("why-slots")).toHaveTextContent("display (proj-1), source");
+    // The slots by name; their members ride the tooltip.
+    expect(within(rows[1]).getByTestId("why-slots")).toHaveTextContent(/^display, source$/);
     expect(within(rows[1]).getByTestId("why-root")).toHaveTextContent("Routing mismatch");
     // A rule with no label in reach reads by its name.
     expect(within(rows[0]).getByTestId("why-rule")).toHaveTextContent("routing-mismatch");
+  });
+
+  it("leaves the rule out when its label says what the message does", async () => {
+    const qc = seed();
+    seedSystemHealth(qc, SID, { ...health, alarms: [sys({ id: "sa-same", message: "No picture on the display" })] } as unknown as FleetHealth);
+    qc.setQueryData([...STANDARDS_KEY], [{ id: uuidFor("sd-std"), namespace: "local", name: "huddle-room", label: "Huddle Room Standard" }]);
+    qc.setQueryData([...standardRulesKey({ namespace: "local", id: "huddle-room" })], [
+      { name: "no-picture", label: "No picture on the display", severity: "high", enabled: true, fire_criteria: "x", fire_sustain_seconds: 0, clear_sustain_seconds: 0, explains: [], reads: [], standard: "huddle-room", created_at: "", updated_at: "" },
+    ]);
+    mountPage(undefined, qc);
+    const row = (await within(await screen.findByTestId("alarm-strip")).findAllByTestId("why-system-alarm"))[0];
+    expect(within(row).queryByTestId("why-rule")).toBeNull();
+    expect(within(row).getByTestId("why-slots")).toHaveTextContent("display, source");
   });
 
   it("acknowledges a system's alarm on the system's route, never /components//", async () => {

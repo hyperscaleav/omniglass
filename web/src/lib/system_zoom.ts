@@ -228,6 +228,9 @@ export type AlarmRow = {
   // alarm the slots it is about, each with the member evaluated there.
   rule: string;
   slots: string;
+  // The slots by name alone, what the strip shows; slots carries the members
+  // too, for its tooltip.
+  slotNames: string;
   // Drawn under its root: a consequence whose root is on the strip.
   nested: boolean;
 };
@@ -261,6 +264,7 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
         owner: "component",
         rule: "",
         slots: "",
+        slotNames: "",
         nested: false,
       });
     }
@@ -296,6 +300,7 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
         owner: "component",
         rule: "",
         slots: "",
+        slotNames: "",
         nested: false,
       });
     }
@@ -324,6 +329,7 @@ export function alarmRows(health: FleetHealth, levels?: SeverityLevel[] | null):
       owner: "system",
       rule: a.raised_by_rule ?? "",
       slots: slotWords(a.slots),
+      slotNames: (a.slots ?? []).map((x) => x.slot).join(", "),
       nested: false,
     });
   }
