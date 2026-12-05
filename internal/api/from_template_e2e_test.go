@@ -237,11 +237,15 @@ func TestCreateSystemFromTemplateIsADeprecatedAliasAPI(t *testing.T) {
 	}
 	// A system template v0.1.0 shipped answers from its standard and system
 	// type, the name minted as it was; any other name is a 404 naming the replacement.
-	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "mr55-system", "location": "hq"}, http.StatusCreated), &got); err != nil {
+	// v0.1.0's own call: every slot filled as the template filled it, one attached.
+	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/systems:createFromTemplate", map[string]any{
+		"template": "mr55-system", "location": "hq", "outpost": "edge-1",
+		"attach": map[string][]map[string]string{"touch-control": {{"host": "10.30.0.5"}}},
+	}, http.StatusCreated), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Standard != "mr55" || got.System == "" || len(got.Components) != 1 {
-		t.Fatalf("a retired system template's name = %+v, want mr55 with its pinned main display", got)
+	if got.Standard != "mr55" || got.System == "" || len(got.Components) != 4 || len(got.EmptySlots) != 0 {
+		t.Fatalf("a retired system template's name = %+v, want mr55 with its four slots filled", got)
 	}
 	detail := string(f.c.do(f.owner, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "boardroom-system", "location": "hq", "name": "room-b"}, http.StatusNotFound))
 	if !strings.Contains(detail, "systems:createFromStandard") {

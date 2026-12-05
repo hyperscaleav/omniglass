@@ -117,7 +117,7 @@ export default function SystemFromStandardForm(props: { location?: string; onDon
             {(r) => (
               <FieldRow label={entityLabel(r)} info={choiceOf(r.alternate)} hint={slotCount(r) > 1 ? `${slotCount(r)} components` : undefined}>
                 <select
-                  ref={bindSelectValue(() => chosen()[r.name], () => products.data, () => slots())}
+                  ref={bindSelectValue(() => chosen()[r.name], () => products.data, () => types.data, () => slots())}
                   class="select select-bordered select-sm w-full"
                   aria-label={`Product for ${entityLabel(r)}`}
                   onChange={(e) => set("products", pick(slots() ?? [], chosen(), r.name, e.currentTarget.value))}

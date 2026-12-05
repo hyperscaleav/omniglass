@@ -126,7 +126,9 @@ same plan and the same planned create every template uses, its candidates the pr
 ([ADR-3287](/developer/architecture/decisions/adr-3287/)). `POST /systems:createFromTemplate`, released
 before system templates retired, stays as a **deprecated alias** for a deprecation period: it answers
 from `:createFromStandard`, reading the standard named, else its `template` as a standard's name, with
-each single pin chosen for it, and a retired system template's name is a 404 that names the replacement.
+each single pin chosen for it. The two system templates v0.1.0 shipped (`mr55-system`, `ds55-system`)
+answer with the standard, system type and slot products they carried; any other name that is no
+standard is a 404 that names the replacement.
 
 A location outside the caller's read scope is a non-disclosing 404, as is an unknown template. The CLI is
 `omniglass standard createFromTemplate`, `omniglass location createFromTemplate` and

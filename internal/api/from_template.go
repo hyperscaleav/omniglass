@@ -297,19 +297,26 @@ func registerCreateFromTemplateRoutes(api huma.API, a *authenticator, gw storage
 		Path:          "/systems:createFromTemplate",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Start a system from a standard (deprecated alias)",
-		Description: "Deprecated: system templates retired into standards (ADR-3287); use POST /systems:createFromStandard. This alias stays for released clients and answers from that route: it builds to the standard you name, else to the standard (yours, or a standard template) named as template was, choosing for you each slot's product where the slot pins exactly one, as the console pre-selects; the rest of the slots land empty, listed in empty_slots, and an attach on one of those is a 422. The two system templates this release retired (mr55-system, ds55-system) answer from the standard and system type they were built to; any other template naming no standard is a 404 naming the replacement. " +
+		Description: "Deprecated: system templates retired into standards (ADR-3287); use POST /systems:createFromStandard. This alias stays for released clients and answers from that route: it builds to the standard you name, else to the standard (yours, or a standard template) named as template was, choosing for you each slot's product where the slot pins exactly one, as the console pre-selects; the rest of the slots land empty, listed in empty_slots, and an attach on one of those is a 422. The two system templates this release retired (mr55-system, ds55-system) answer from the standard, system type and slot products they carried; any other template naming no standard is a 404 naming the replacement. " +
 			"Gated as POST /systems:createFromStandard is: system:create, and also system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template.",
 	}
 	retired.Deprecated = true
 	retired.Extensions[replacedByExtension] = "POST /systems:createFromStandard"
 	huma.Register(api, a.conditionalGated(a.gated(retired, "system", "create"), "secret", "bind"), func(ctx context.Context, in *createSystemFromTemplateInput) (*createSystemFromTemplateOutput, error) {
 		standard, systemType := in.Body.Standard, ""
+		slots := aliasSlots(in.Body.Attach)
 		// The two system templates v0.1.0 shipped (the lab's) answer from the
-		// standard and system type they were built to.
+		// standard, system type and slot products they carried, so a released
+		// call lands the system it always did.
 		if r, ok := retiredSystemTemplates[in.Body.Template]; ok {
-			systemType = r[1]
+			systemType = r.systemType
 			if standard == "" {
-				standard = r[0]
+				standard = r.standard
+				for slot, product := range r.products {
+					ch := slots[slot]
+					ch.Product = product
+					slots[slot] = ch
+				}
 			}
 		}
 		if standard == "" {
@@ -322,7 +329,7 @@ func registerCreateFromTemplateRoutes(api huma.API, a *authenticator, gw storage
 		}
 		made, err := createSystemFromStandard(ctx, a, gw, cat, systemFromStandardCall{
 			Standard: standard, Location: in.Body.Location, Name: in.Body.Name, Label: in.Body.Label,
-			SystemType: systemType, Outpost: in.Body.Outpost, Slots: aliasSlots(in.Body.Attach), Preselect: true,
+			SystemType: systemType, Outpost: in.Body.Outpost, Slots: slots, Preselect: true,
 		})
 		if err != nil {
 			return nil, err
@@ -436,12 +443,22 @@ func registerCreateFromTemplateRoutes(api huma.API, a *authenticator, gw storage
 	})
 }
 
-// retiredSystemTemplates are the system templates v0.1.0 shipped, by name:
-// the standard each was built to and its system type, so a released client
-// naming one still lands the system it asked for (ADR-3287).
-var retiredSystemTemplates = map[string][2]string{
-	"mr55-system": {"mr55", "meeting"},
-	"ds55-system": {"ds55", "sign"},
+// retiredSystemTemplate is a system template v0.1.0 shipped: the standard it
+// was built to, its system type, and the product it filled each slot with.
+type retiredSystemTemplate struct {
+	standard, systemType string
+	products             map[string]string
+}
+
+// retiredSystemTemplates are the system templates v0.1.0 shipped, by name, so
+// a released client naming one still lands the system it asked for
+// (ADR-3287).
+var retiredSystemTemplates = map[string]retiredSystemTemplate{
+	"mr55-system": {"mr55", "meeting", map[string]string{
+		"video-bar": "kestrel-vroom", "main-display": "boreal-edge-55",
+		"touch-control": "newtron-panel-7", "scheduling-panel": "newtron-slate-5",
+	}},
+	"ds55-system": {"ds55", "sign", map[string]string{"panel": "boreal-edge-55", "player": "boreal-cast-m1"}},
 }
 
 // aliasSlots reads the deprecated alias's attach (inputs per slot, no

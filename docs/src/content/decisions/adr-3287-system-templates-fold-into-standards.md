@@ -37,8 +37,8 @@ refs: [3287, 3288, 3289, 3290, 3291, 3295, 3284]
   with `x-replaced-by`, for a deprecation period. `POST /systems:createFromTemplate` answers from
   `:createFromStandard` with the pre-selection made for the caller, building to the standard named, else
   to its `template` read as a standard's name; the two system templates v0.1.0 shipped (`mr55-system`,
-  `ds55-system`) answer from the standard and system type they were built to, and any other name is a
-  404 naming the replacement. `POST /components:createFromTemplate` creates a component of the product
+  `ds55-system`) answer from the standard, system type and slot products they carried, so a released
+  call lands the system it always did, and any other name is a 404 naming the replacement. `POST /components:createFromTemplate` creates a component of the product
   named as its `template`, attached through the product's driver; a name that is no product is a 404
   naming `POST /components`. `GET /templates?kind=system_template` and `?kind=component_template` list
   nothing, the values still accepted. A location template's systems are read back as

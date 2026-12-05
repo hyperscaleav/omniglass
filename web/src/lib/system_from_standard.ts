@@ -86,14 +86,18 @@ export function preselect(slots: SlotLike[]): Record<string, string> {
 }
 
 // pick sets one slot's product. A product chosen in one alternate of a choice
-// clears the slots of its other alternates, since a choice is answered one way.
+// answers it: the slots of its other alternates clear, and each empty slot of
+// the chosen alternate that pins exactly one product takes it, as the server's
+// pre-selection fills an answered alternate.
 export function pick(slots: SlotLike[], current: Record<string, string>, slot: string, product: string): Record<string, string> {
   const next = { ...current, [slot]: product };
   const alt = slots.find((r) => r.name === slot)?.alternate;
   if (!product || !alt) return next;
   const [choice] = alt.split("/");
   for (const r of slots) {
-    if (r.alternate && r.alternate !== alt && r.alternate.split("/")[0] === choice) next[r.name] = "";
+    if (!r.alternate || r.alternate.split("/")[0] !== choice || r.name === slot) continue;
+    if (r.alternate !== alt) next[r.name] = "";
+    else if (!next[r.name] && (r.pinned_products ?? []).length === 1) next[r.name] = r.pinned_products![0];
   }
   return next;
 }

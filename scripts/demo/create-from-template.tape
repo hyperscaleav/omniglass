@@ -1,10 +1,10 @@
-# A component and a floor are created from templates
+# A floor of meeting rooms is created from a template
 #
-# Two sizes, one primitive: each call turns a template into one plan and
-# lands it whole, every piece the ordinary create in the caller's scope with
-# its own audit row, and nothing points back at the template (#1326, #1328).
-# A floor's systems are named by their standard and get the components its
-# slots pin (ADR-3287); a single system comes from a standard
+# One call turns a location template into one plan and lands it whole, every
+# piece the ordinary create in the caller's scope with its own audit row, and
+# nothing points back at the template (#1328). The floor's systems are named
+# by their standard, each single pin chosen for it, the rest of the slots
+# empty (ADR-3287); a single system comes from a standard
 # (create-system-from-standard).
 
 Type "# A floor of meeting rooms under the headquarters tower, systems and all"
@@ -14,12 +14,6 @@ Type `omniglass location createFromTemplate --template meeting-floor --parent hq
 Enter
 Wait
 
-Type "# A single component, unattached until it is given an address"
-Enter
-Wait
-Type `omniglass component createFromTemplate --template boreal-edge-55 --location hq.hq-tower.hq-tower-35 | jq -c '{component, product, attached}'`
-Enter
-Wait
 Type "# A floor cannot sit under a room: the types refuse the pair"
 Enter
 Wait

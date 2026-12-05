@@ -33,6 +33,8 @@ describe("what a slot offers", () => {
       slot("tile-c", { alternate: "face/wall" }),
     ];
     expect(preselect(kiosk)).toEqual({ screen: "edge-55" });
+    // Choosing in the wall alternate answers it: the screen clears, the wall's single pins come chosen.
+    expect(pick(kiosk, { screen: "edge-55", "tile-a": "", "tile-b": "", "tile-c": "" }, "tile-c", "edge-55")).toEqual({ screen: "", "tile-a": "edge-65", "tile-b": "edge-65", "tile-c": "edge-55" });
     const lobby = [slot("screen", { pinned_products: ["edge-55"], alternate: "sign/panel" }), slot("tiles", { pinned_products: ["edge-65"], alternate: "sign/wall" })];
     expect(preselect(lobby)).toEqual({ screen: "edge-55" });
     // Choosing in the other alternate clears the first.
