@@ -78,7 +78,8 @@ type Config struct {
 	// ServerName is the server's identity: the name its own platform
 	// component is ensured under at boot (#1627), so each server of several
 	// on one database reports its request and query timing as itself.
-	// Defaults to the hostname. Set OMNIGLASS_SERVER_NAME.
+	// Defaults to the hostname. Set OMNIGLASS_SERVER_NAME. It is also the bus
+	// node's name in a cluster (#3267), so it must be stable and unique.
 	ServerName string
 	// ClosedLoop is the raw closed-loop settings (#1647): the ring's bracket
 	// and the outpost cadence the server assumes. The server parses them at boot
@@ -89,6 +90,15 @@ type Config struct {
 	// it at boot (bus.ParseIngestPartitions), so a bad value fails the boot,
 	// not this Load. Set OMNIGLASS_INGEST_PARTITIONS.
 	IngestPartitions string
+	// The bus cluster (#3267), all raw: the server parses them at boot
+	// (busClusterFromConfig), so a bad value fails the boot, not this Load.
+	// BusClusterAddr is the route listen address, empty for a single bus node;
+	// BusRoutes the other nodes' route addresses or one seed; BusClusterAdvertise
+	// and BusClientAdvertise the addresses this node gives peers and clients;
+	// BusReplicas the copies of each stream and bucket; BusClusterName the
+	// cluster's name. BusClusterSecret is the shared route secret: never log it.
+	BusClusterAddr, BusRoutes, BusClusterAdvertise, BusClientAdvertise string
+	BusReplicas, BusClusterName, BusClusterSecret                      string
 	// OmnibotReplay is the path of a recorded model the server's omnibot
 	// plays (#2121): a demo or a test, never a live model. Empty means the
 	// server has no model and a run is refused. Set OMNIGLASS_OMNIBOT_REPLAY.
@@ -122,6 +132,14 @@ func Load() Config {
 		ClosedLoopProbeEvery: Get("OMNIGLASS_CLOSED_LOOP_PROBE_EVERY"),
 
 		IngestPartitions: Get("OMNIGLASS_INGEST_PARTITIONS"),
+
+		BusClusterAddr:      Get("OMNIGLASS_BUS_CLUSTER_ADDR"),
+		BusRoutes:           Get("OMNIGLASS_BUS_ROUTES"),
+		BusClusterAdvertise: Get("OMNIGLASS_BUS_CLUSTER_ADVERTISE"),
+		BusClientAdvertise:  Get("OMNIGLASS_BUS_CLIENT_ADVERTISE"),
+		BusReplicas:         Get("OMNIGLASS_BUS_REPLICAS"),
+		BusClusterName:      Get("OMNIGLASS_BUS_CLUSTER_NAME"),
+		BusClusterSecret:    Get("OMNIGLASS_BUS_CLUSTER_SECRET"),
 
 		OmnibotReplay: Get("OMNIGLASS_OMNIBOT_REPLAY"),
 	}

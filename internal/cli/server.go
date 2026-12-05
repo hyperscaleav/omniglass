@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -356,9 +357,62 @@ func startBus(c config.Config, gw *storage.PG, componentID string, rec *platform
 	if err != nil {
 		return nil, fmt.Errorf("OMNIGLASS_INGEST_PARTITIONS: %w", err)
 	}
+	cluster, replicas, err := busClusterFromConfig(c)
+	if err != nil {
+		return nil, err
+	}
+	// The server's name is the bus node's name only in a cluster, where a
+	// restarted node must rejoin as the same peer; a single node lets NATS pick
+	// one, so a name NATS refuses (one with a space) does not stop it (#3267).
+	nodeName := ""
+	if cluster.Clustered() {
+		nodeName = c.ServerName
+	}
 	// The worklist pool and the ingest lanes are held under the database
 	// pool, keeping one connection spare (#1577, #1896).
-	return bus.New(bus.Config{Host: host, Port: port, StoreDir: c.NatsStoreDir, IngestPartitions: partitions, DBPoolSize: gw.PoolSize(), PlatformComponentID: componentID, Metrics: rec}, gw)
+	return bus.New(bus.Config{
+		Host: host, Port: port, StoreDir: c.NatsStoreDir, IngestPartitions: partitions,
+		DBPoolSize: gw.PoolSize(), PlatformComponentID: componentID, Metrics: rec,
+		NodeName: nodeName, Cluster: cluster, ClientAdvertise: c.BusClientAdvertise, Replicas: replicas,
+	}, gw)
+}
+
+// busClusterFromConfig reads the bus cluster settings (#3267): the route
+// listen address split to host and port, the comma-separated routes, and the
+// replica count (1 when unset). Each parse failure names its variable. It
+// judges only the shape; the bus refuses an inconsistent set (a cluster with
+// no secret, replicas above 1 on a single node) when it starts.
+func busClusterFromConfig(c config.Config) (bus.ClusterConfig, int, error) {
+	replicas := 1
+	if r := strings.TrimSpace(c.BusReplicas); r != "" {
+		n, err := strconv.Atoi(r)
+		if err != nil {
+			return bus.ClusterConfig{}, 0, fmt.Errorf("OMNIGLASS_BUS_REPLICAS %q: want 1, 3 or 5", c.BusReplicas)
+		}
+		replicas = n
+	}
+	cc := bus.ClusterConfig{
+		Name:      strings.TrimSpace(c.BusClusterName),
+		Advertise: strings.TrimSpace(c.BusClusterAdvertise),
+		Secret:    c.BusClusterSecret,
+	}
+	for _, r := range strings.Split(c.BusRoutes, ",") {
+		if r = strings.TrimSpace(r); r != "" {
+			cc.Routes = append(cc.Routes, r)
+		}
+	}
+	if addr := strings.TrimSpace(c.BusClusterAddr); addr != "" {
+		host, portStr, err := net.SplitHostPort(addr)
+		if err != nil {
+			return bus.ClusterConfig{}, 0, fmt.Errorf("OMNIGLASS_BUS_CLUSTER_ADDR %q: want host:port", addr)
+		}
+		port, err := strconv.Atoi(portStr)
+		if err != nil || port < 1 || port > 65535 {
+			return bus.ClusterConfig{}, 0, fmt.Errorf("OMNIGLASS_BUS_CLUSTER_ADDR %q: port must be 1 to 65535", addr)
+		}
+		cc.Host, cc.Port = host, port
+	}
+	return cc, replicas, nil
 }
 
 // auditWriterRuling holds, once at boot, what was stored before the

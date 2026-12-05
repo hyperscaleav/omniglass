@@ -100,7 +100,23 @@ var Registry = []Var{
 	{Key: "OMNIGLASS_SECRET_KEY_FILE", Scope: "server", Deprecated: "OMNIGLASS_ENCRYPTION_KEY_FILE",
 		Doc: "the encryption key file's old name, read only when neither OMNIGLASS_ENCRYPTION_KEY nor OMNIGLASS_ENCRYPTION_KEY_FILE is set; warns on every boot, removed in a later release"},
 	{Key: "OMNIGLASS_SERVER_NAME", Default: "the hostname", Scope: "server",
-		Doc: "the server's identity: the name its own platform component, which carries its request and query timing, is ensured under at boot; set it when servers share a hostname or a server moves hosts"},
+		Doc: "the server's identity: the name its own platform component, which carries its request and query timing, is ensured under at boot, and the name of its bus node in a cluster; set it when servers share a hostname or a server moves hosts, and keep it stable and unique across restarts (the pod name under a StatefulSet), since a restarted bus node rejoins the cluster by it"},
+	// The clustered bus (#3267): each server's embedded NATS node joins the
+	// others over authenticated routes, so servers share one JetStream.
+	{Key: "OMNIGLASS_BUS_CLUSTER_ADDR", Default: "none, a single bus node", Scope: "server",
+		Doc: "the host:port this server's bus node listens on for routes from the other nodes; empty runs a single bus node, as one server does; setting it joins the cluster and needs OMNIGLASS_BUS_ROUTES and OMNIGLASS_BUS_CLUSTER_SECRET"},
+	{Key: "OMNIGLASS_BUS_ROUTES", Scope: "server",
+		Doc: "the route addresses of the other bus nodes, comma-separated, each host:port or nats-route://host:port, or one seed (such as a headless Service name) that resolves to them all"},
+	{Key: "OMNIGLASS_BUS_CLUSTER_ADVERTISE", Default: "the bound route address", Scope: "server",
+		Doc: "the route host:port this bus node gives its peers to dial back; set it when the listen address is not one the others can reach"},
+	{Key: "OMNIGLASS_BUS_CLIENT_ADVERTISE", Default: "the bound client address", Scope: "server",
+		Doc: "the client host:port this bus node gossips to connected clients, so an outpost that connected through one node can reconnect through another; set it when the listen address is not one outposts can reach"},
+	{Key: "OMNIGLASS_BUS_REPLICAS", Default: "1", Scope: "server",
+		Doc: "how many copies of each stream and bucket the bus keeps: 1, 3 or 5; above 1 needs a cluster (OMNIGLASS_BUS_CLUSTER_ADDR), and any other value fails the boot"},
+	{Key: "OMNIGLASS_BUS_CLUSTER_NAME", Default: "omniglass", Scope: "server",
+		Doc: "the bus cluster's name; every node of one cluster sets the same"},
+	{Key: "OMNIGLASS_BUS_CLUSTER_SECRET", Scope: "server",
+		Doc: "the secret every bus route presents and every node requires, so reaching the route port is not enough to join; a clustered node refuses to start without it, the same on every node, never logged and never written to the ready file"},
 	// The closed loop on Platform health (#1647, ADR-1647): how often the
 	// server brackets each outpost with a simulator, and the cadence it assumes
 	// for those outposts, which it is not told. omniglass lab run sets all three
