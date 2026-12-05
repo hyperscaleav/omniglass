@@ -4990,6 +4990,61 @@
  ],
  "vendors": [
   {
+   "id": "omniglass",
+   "label": "Omniglass",
+   "kind": "developer",
+   "website": "https://omniglass.hyperscaleav.com"
+  }
+ ],
+ "drivers": [
+  {
+   "id": "snmp-generic",
+   "label": "Generic SNMP",
+   "version": "1.0.0",
+   "transport": "snmp",
+   "polls": 1,
+   "stars": [
+    "uptime"
+   ]
+  }
+ ],
+ "products": [
+  {
+   "id": "omniglass-outpost",
+   "label": "Omniglass Outpost",
+   "vendor_id": "omniglass",
+   "component_type": "omniglass-outpost",
+   "kind": "app"
+  },
+  {
+   "id": "omniglass-server",
+   "label": "Omniglass Server",
+   "vendor_id": "omniglass",
+   "component_type": "omniglass-server",
+   "kind": "app"
+  },
+  {
+   "id": "generic-device",
+   "label": "Generic Device",
+   "driver_id": "snmp-generic",
+   "component_type": "generic-device",
+   "kind": "device"
+  },
+  {
+   "id": "generic-app",
+   "label": "Generic App",
+   "component_type": "generic-app",
+   "kind": "app"
+  },
+  {
+   "id": "generic-service",
+   "label": "Generic Service",
+   "component_type": "generic-service",
+   "kind": "service"
+  }
+ ],
+ "lab_vendors": [
+  {
    "id": "basalt",
    "label": "Basalt",
    "kind": "manufacturer",
@@ -5038,12 +5093,6 @@
    "website": "https://newtron.example"
   },
   {
-   "id": "omniglass",
-   "label": "Omniglass",
-   "kind": "developer",
-   "website": "https://omniglass.hyperscaleav.com"
-  },
-  {
    "id": "polaris",
    "label": "Polaris",
    "kind": "manufacturer",
@@ -5062,17 +5111,7 @@
    "website": "https://tessellate.example"
   }
  ],
- "drivers": [
-  {
-   "id": "snmp-generic",
-   "label": "Generic SNMP",
-   "version": "1.0.0",
-   "transport": "snmp",
-   "polls": 1,
-   "stars": [
-    "uptime"
-   ]
-  },
+ "lab_drivers": [
   {
    "id": "lyra-arc-snmp",
    "label": "Lyra Arc SNMP",
@@ -5489,7 +5528,7 @@
    ]
   }
  ],
- "products": [
+ "lab_products": [
   {
    "id": "boreal-edge-55",
    "label": "Boreal Edge 55",
@@ -5823,39 +5862,6 @@
    "driver_id": "basalt-agent-api",
    "component_type": "computer",
    "kind": "device"
-  },
-  {
-   "id": "omniglass-outpost",
-   "label": "Omniglass Outpost",
-   "vendor_id": "omniglass",
-   "component_type": "omniglass-outpost",
-   "kind": "app"
-  },
-  {
-   "id": "omniglass-server",
-   "label": "Omniglass Server",
-   "vendor_id": "omniglass",
-   "component_type": "omniglass-server",
-   "kind": "app"
-  },
-  {
-   "id": "generic-device",
-   "label": "Generic Device",
-   "driver_id": "snmp-generic",
-   "component_type": "generic-device",
-   "kind": "device"
-  },
-  {
-   "id": "generic-app",
-   "label": "Generic App",
-   "component_type": "generic-app",
-   "kind": "app"
-  },
-  {
-   "id": "generic-service",
-   "label": "Generic Service",
-   "component_type": "generic-service",
-   "kind": "service"
   }
  ],
  "label_rules": [

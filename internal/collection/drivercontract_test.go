@@ -23,6 +23,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/devseed"
 	"github.com/hyperscaleav/omniglass/internal/discovery"
 	"github.com/hyperscaleav/omniglass/internal/driver"
+	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/transport"
 	"github.com/hyperscaleav/omniglass/sim"
@@ -85,7 +86,7 @@ func TestEveryShippedDriverPollResolvesAgainstItsSimulatedFamily(t *testing.T) {
 	skip := func(product, drv, reason string) { skips = append(skips, contractSkip{product, drv, reason}) }
 
 	products := map[string]string{} // product to its profile, the ones served
-	for _, p := range seed.ShippedProducts() {
+	for _, p := range fleetProducts() {
 		if p.Driver == "" {
 			skip(p.Name, "", "the product has no driver")
 			continue
@@ -100,7 +101,7 @@ func TestEveryShippedDriverPollResolvesAgainstItsSimulatedFamily(t *testing.T) {
 			names = append(names, ctl) // the device's second face
 		}
 		for _, name := range names {
-			sp, err := seed.ShippedDriverSpec(name)
+			sp, err := fleetDriverSpec(name)
 			if err != nil {
 				t.Fatalf("%s: %v", p.Name, err)
 			}
@@ -535,7 +536,7 @@ func sortedKeys[V any](m map[string]V) []string {
 // a model it gains is held here too.
 func TestThePoESwitchCollectsEveryPortOfEveryModelAsAnInstance(t *testing.T) {
 	const drv = "gantry-poe-snmp"
-	sp, err := seed.ShippedDriverSpec(drv)
+	sp, err := fleetDriverSpec(drv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -643,7 +644,7 @@ func TestThePoESwitchCollectsEveryPortOfEveryModelAsAnInstance(t *testing.T) {
 // name and address. Nothing else in the room is plugged in.
 func TestThePoESwitchTablesProposeWhatIsPluggedIntoEachPort(t *testing.T) {
 	const drv = "gantry-poe-snmp"
-	sp, err := seed.ShippedDriverSpec(drv)
+	sp, err := fleetDriverSpec(drv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -772,7 +773,7 @@ func TestTheShippedTableReadsNameTheirRows(t *testing.T) {
 		{"ferrite-pdu-snmp", "outlets", "outlet"},
 		{"gantry-poe-snmp", "ports", "port"},
 	} {
-		sp, err := seed.ShippedDriverSpec(c.driver)
+		sp, err := fleetDriverSpec(c.driver)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -784,4 +785,23 @@ func TestTheShippedTableReadsNameTheirRows(t *testing.T) {
 			t.Errorf("driver %s poll %s row = %q, want %q", c.driver, c.poll, got, c.row)
 		}
 	}
+}
+
+// fleetDriverSpec is a driver's spec, the shipped one of that name else the
+// lab's (ADR-3250): the drivers a lab fleet runs.
+func fleetDriverSpec(name string) (*driver.Spec, error) {
+	if sp, err := seed.ShippedDriverSpec(name); err == nil {
+		return sp, nil
+	}
+	return labcatalog.DriverSpec(name)
+}
+
+// fleetProducts is every product a lab fleet can name: the lab's, then the
+// shipped ones.
+func fleetProducts() []seed.ShippedProduct {
+	var out []seed.ShippedProduct
+	for _, p := range labcatalog.Products() {
+		out = append(out, seed.ShippedProduct{Name: p.Name, ComponentType: p.ComponentType, Driver: p.Driver})
+	}
+	return append(out, seed.ShippedProducts()...)
 }

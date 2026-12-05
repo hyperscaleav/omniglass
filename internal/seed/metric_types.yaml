@@ -535,7 +535,7 @@ metric_types:
     unit: s
     label: Uptime
     description: How long the device reports it has been running, in seconds (an SNMP sysUpTime scaled from timeticks, or the driver's equivalent).
-  # A conferencing component's call and audio, the kestrel-api driver's menu
+  # A conferencing component's call and audio, a video bar driver's menu
   # (#902): volume a settable quantity (the set-volume command targets it).
   - name: volume
     data_type: float

@@ -10,7 +10,6 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
 	"github.com/hyperscaleav/omniglass/internal/scope"
-	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/sim/component"
 	"github.com/hyperscaleav/omniglass/sim/spec"
@@ -122,7 +121,7 @@ func shippedSenders(rows planRows) ([]plannedSender, error) {
 	if err != nil {
 		return nil, fmt.Errorf("devseed: load simulator catalog: %w", err)
 	}
-	return senderPlans(rows, cat.ProfileFor, seed.ShippedDriverSpec)
+	return senderPlans(rows, cat.ProfileFor, fleetDriverSpec)
 }
 
 // mintSecretValue is a fresh random value for one field of a signing secret.
@@ -211,7 +210,7 @@ func seedPlanServices(ctx context.Context, gw storage.Gateway, actorID string, r
 	all := scope.Set{All: true}
 	sc := storage.IdentityBindingScopes{ComponentRead: all, ComponentUpdate: all, SystemRead: all, SystemUpdate: all}
 	drivers := map[string]string{}
-	for _, p := range seed.ShippedProducts() {
+	for _, p := range fleetProducts() {
 		drivers[p.Name] = p.Driver
 	}
 	for _, sr := range rows.Services {
@@ -220,7 +219,7 @@ func seedPlanServices(ctx context.Context, gw storage.Gateway, actorID string, r
 		for _, sys := range sr.Systems {
 			covers[sys] = true
 		}
-		sp, err := seed.ShippedDriverSpec(drivers[c.Product])
+		sp, err := fleetDriverSpec(drivers[c.Product])
 		if err != nil {
 			return 0, fmt.Errorf("devseed: service %s: %w", c.Key, err)
 		}

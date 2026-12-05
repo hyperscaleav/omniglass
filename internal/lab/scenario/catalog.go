@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/template"
 	"github.com/hyperscaleav/omniglass/sim/component"
@@ -57,9 +58,9 @@ var (
 	shippedErr  error
 )
 
-// ShippedCatalog is the catalog every fleet is seeded with: the template
-// catalog's standards, the seeded products, component types and system types,
-// and the simulator's profiles.
+// ShippedCatalog is the catalog every lab fleet is seeded with: the template
+// catalog's standards, the seeded and lab products, component types and
+// system types, and the simulator's profiles.
 func ShippedCatalog() (Catalog, error) {
 	shippedOnce.Do(func() { shippedCat, shippedErr = loadShipped() })
 	return shippedCat, shippedErr
@@ -79,6 +80,10 @@ func shippedOver(cat *spec.Catalog) Catalog {
 	tc := template.Shipped()
 	products := map[string]string{}
 	for _, p := range seed.ShippedProducts() {
+		products[p.Name] = p.ComponentType
+	}
+	// The lab's own products, which a lab writes before its fleet (ADR-3250).
+	for _, p := range labcatalog.Products() {
 		products[p.Name] = p.ComponentType
 	}
 	parents := seed.ShippedComponentTypeParents()

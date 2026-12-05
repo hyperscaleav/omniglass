@@ -111,8 +111,8 @@ func TestASweepPlanTakesEveryDriverOnceWithAReason(t *testing.T) {
 // simulator serves on that driver.
 func TestTheShippedSweepPlanCoversEverySeededDriver(t *testing.T) {
 	cat := shipped.Catalog(t)
-	polls := seed.ShippedDriverPolls()
-	products := seed.ShippedProducts()
+	polls := FleetDriverPolls()
+	products := FleetProducts()
 	targets, skips := ShippedDriverSweep()
 	seen := map[string]bool{}
 	for _, tg := range targets {

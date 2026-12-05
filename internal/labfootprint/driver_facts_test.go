@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/hyperscaleav/omniglass/internal/seed"
 )
 
 func TestADriverCostTableReadsBackAsWritten(t *testing.T) {
@@ -316,7 +314,7 @@ func TestTheCommittedTableNamesOnlyShippedDrivers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shipped := seed.ShippedDriverPolls()
+	shipped := FleetDriverPolls()
 	for _, r := range tab.Rows {
 		if _, ok := shipped[r.Driver]; !ok {
 			t.Errorf("%s names %s, which is no shipped driver: move its row to the driver's new name", DriverCostPath, r.Driver)

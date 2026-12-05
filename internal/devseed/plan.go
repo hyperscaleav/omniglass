@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
+	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
@@ -181,12 +182,12 @@ func slotLabelsOf(name string) map[string]string {
 	return out
 }
 
-// componentTypeLabelsByProduct is the label of the component type each shipped
+// componentTypeLabelsByProduct is the label of the component type each fleet
 // product is classified under.
 func componentTypeLabelsByProduct() map[string]string {
 	types := seed.ShippedComponentTypeLabels()
 	out := map[string]string{}
-	for _, p := range seed.ShippedProducts() {
+	for _, p := range fleetProducts() {
 		out[p.Name] = types[p.ComponentType]
 	}
 	return out
@@ -336,6 +337,12 @@ func (r *planRun) done(name string) {
 func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenario.Plan, opts PlanOptions) (PlanResult, error) {
 	var res PlanResult
 	run := &planRun{res: &res, last: time.Now()}
+	// The lab's catalog before anything names it: its vendors, drivers and
+	// products are the lab's own rows, not the boot seed's (ADR-3250).
+	if err := labcatalog.Seed(ctx, gw, actorID); err != nil {
+		return res, fmt.Errorf("devseed: seed the lab catalog: %w", err)
+	}
+	run.done("catalog")
 	if _, err := template.CreateAllStandards(ctx, gw, template.Shipped(), actorID); err != nil {
 		return res, fmt.Errorf("devseed: create the standards from their templates: %w", err)
 	}

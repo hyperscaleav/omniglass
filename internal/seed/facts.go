@@ -6,6 +6,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/internal/rbac"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/template"
@@ -220,10 +221,16 @@ type seedFactsDoc struct {
 	Vendors           []factsVendor           `json:"vendors"`
 	Drivers           []factsDriver           `json:"drivers"`
 	Products          []factsProduct          `json:"products"`
-	LabelRules        []factsLabelRule        `json:"label_rules"`
-	SeverityLevels    []factsSeverityLevel    `json:"severity_levels"`
-	EventRules        []factsEventRule        `json:"event_rules"`
-	PlatformFigures   []factsPlatformFigure   `json:"platform_figures"`
+	// The lab's catalog (ADR-3250): the fictional brand universe a lab writes
+	// as local rows, never the boot seed. Rendered beside the shipped rows so
+	// a page can show what a lab adds without restating it.
+	LabVendors      []factsVendor         `json:"lab_vendors"`
+	LabDrivers      []factsDriver         `json:"lab_drivers"`
+	LabProducts     []factsProduct        `json:"lab_products"`
+	LabelRules      []factsLabelRule      `json:"label_rules"`
+	SeverityLevels  []factsSeverityLevel  `json:"severity_levels"`
+	EventRules      []factsEventRule      `json:"event_rules"`
+	PlatformFigures []factsPlatformFigure `json:"platform_figures"`
 }
 
 // eventCommandDoc covers the shared name/display/description shape of the
@@ -240,6 +247,28 @@ type eventCommandDoc struct {
 		Label       string `yaml:"label"`
 		Description string `yaml:"description"`
 	} `yaml:"command_types"`
+}
+
+// driverFacts is one driver's facts: its spec summarised as the transport it
+// rides, how many functions each family declares, and its stars.
+func driverFacts(id, label, version string, spec map[string]any) factsDriver {
+	fd := factsDriver{ID: id, Label: label, Version: version}
+	if len(spec) == 0 {
+		return fd
+	}
+	fd.Transport, _ = spec["transport"].(string)
+	count := func(key string) int {
+		list, _ := spec[key].([]any)
+		return len(list)
+	}
+	fd.Polls, fd.Listeners, fd.Commands = count("polls"), count("listeners"), count("commands")
+	stars, _ := spec["stars"].([]any)
+	for _, s := range stars {
+		if k, ok := s.(string); ok {
+			fd.Stars = append(fd.Stars, k)
+		}
+	}
+	return fd
 }
 
 // FactsJSON renders the seed facts document from the embedded YAMLs, no
@@ -383,22 +412,7 @@ func FactsJSON() ([]byte, error) {
 		return nil, fmt.Errorf("seed facts: drivers: %w", err)
 	}
 	for _, d := range ds.Drivers {
-		fd := factsDriver{ID: d.ID, Label: d.Label, Version: d.Version}
-		if len(d.Spec) > 0 {
-			fd.Transport, _ = d.Spec["transport"].(string)
-			count := func(key string) int {
-				list, _ := d.Spec[key].([]any)
-				return len(list)
-			}
-			fd.Polls, fd.Listeners, fd.Commands = count("polls"), count("listeners"), count("commands")
-			stars, _ := d.Spec["stars"].([]any)
-			for _, s := range stars {
-				if k, ok := s.(string); ok {
-					fd.Stars = append(fd.Stars, k)
-				}
-			}
-		}
-		doc.Drivers = append(doc.Drivers, fd)
+		doc.Drivers = append(doc.Drivers, driverFacts(d.ID, d.Label, d.Version, d.Spec))
 	}
 
 	var ps productsDoc
@@ -414,6 +428,21 @@ func FactsJSON() ([]byte, error) {
 			fp.Properties = append(fp.Properties, factsProductProperty{Name: pp.Name, Default: pp.Default, Required: pp.Required})
 		}
 		doc.Products = append(doc.Products, fp)
+	}
+
+	for _, v := range labcatalog.Vendors() {
+		doc.LabVendors = append(doc.LabVendors, factsVendor{ID: v.Name, Label: v.Label, Kind: v.Kind, Website: v.Website})
+	}
+	for _, d := range labcatalog.Drivers() {
+		doc.LabDrivers = append(doc.LabDrivers, driverFacts(d.Name, d.Label, d.Version, d.Spec))
+	}
+	for _, p := range labcatalog.Products() {
+		fp := factsProduct{ID: p.Name, Label: p.Label, VendorID: p.Vendor, DriverID: p.Driver,
+			ComponentType: p.ComponentType, Kind: p.Kind}
+		for _, pp := range p.Properties {
+			fp.Properties = append(fp.Properties, factsProductProperty{Name: pp.Name, Default: pp.Default, Required: pp.Required})
+		}
+		doc.LabProducts = append(doc.LabProducts, fp)
 	}
 
 	var levels struct {
