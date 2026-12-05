@@ -1,8 +1,11 @@
 package bus
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestClusterConfigValidate(t *testing.T) {
@@ -70,5 +73,26 @@ func TestClusterOptionsCarryTheSecretBothWays(t *testing.T) {
 	}
 	if cfg.Clustered() != true || (ClusterConfig{}).Clustered() {
 		t.Error("Clustered reports the route port")
+	}
+}
+
+// A single node tries JetStream once: a failure there is a real fault and
+// refuses the boot at once, rather than after a cluster's wait.
+func TestUntilJetStreamWithNoWaitTriesOnce(t *testing.T) {
+	calls := 0
+	err := untilJetStream(0, func(context.Context) error { calls++; return errors.New("broken") })
+	if err == nil || calls != 1 {
+		t.Fatalf("untilJetStream(0): %d calls, err %v; want one call and the error", calls, err)
+	}
+	calls = 0
+	err = untilJetStream(time.Minute, func(context.Context) error {
+		calls++
+		if calls < 3 {
+			return errors.New("no leader yet")
+		}
+		return nil
+	})
+	if err != nil || calls != 3 {
+		t.Fatalf("untilJetStream(1m): %d calls, err %v; want success on the third", calls, err)
 	}
 }

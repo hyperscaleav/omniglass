@@ -1,7 +1,6 @@
 package bus
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -78,7 +77,8 @@ type Config struct {
 	Replicas int
 	// JetStreamWait bounds how long the boot waits for JetStream to take the
 	// telemetry stream, which in a cluster still forming waits for a quorum
-	// of nodes; zero means defaultJetStreamWait.
+	// of nodes; zero means defaultJetStreamWait in a cluster and a single
+	// attempt on a single node.
 	JetStreamWait time.Duration
 }
 
@@ -182,7 +182,13 @@ func New(cfg Config, store Store) (*Server, error) {
 		return nil, fmt.Errorf("bus: %w", err)
 	}
 	s.replicas = max(cfg.Replicas, 1)
-	s.jetStreamWait = cmp.Or(cfg.JetStreamWait, defaultJetStreamWait)
+	// Only a clustered JetStream can be not yet ready at boot; a single node
+	// answers at once, so its stream is tried once and a failure refuses the
+	// boot as before.
+	s.jetStreamWait = cfg.JetStreamWait
+	if s.jetStreamWait == 0 && cfg.Cluster.Clustered() {
+		s.jetStreamWait = defaultJetStreamWait
+	}
 	opts := &server.Options{
 		ServerName:                 cfg.NodeName,
 		ClientAdvertise:            cfg.ClientAdvertise,
