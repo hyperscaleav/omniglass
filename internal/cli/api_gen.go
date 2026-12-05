@@ -689,6 +689,23 @@ func generatedCommands() []*cobra.Command {
 		}())
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
+				cmd := &cobra.Command{
+					Use:     "guest",
+					Short:   "Sign in as the guest",
+					Long:    "Starts a session of its own for the platform guest, read-only on every route, with no password, and sets it as the httpOnly session cookie; the answer carries the same session token for a client with no cookie jar (the CLI). Public, and only while guest sign-in is on (the auth setting guest_enabled, off by default): off, or with no platform guest to sign in as, it is a 404. Each call is a new session, so every visitor holds their own. Bounded: each client address starts a few sessions at once and then one a minute (past it a 429 with Retry-After), and the guest holds at most 1000 live sessions, the oldest ended as a new one starts.",
+					Example: "  omniglass auth guest",
+					Args:    pathArgs(0),
+					RunE: func(cmd *cobra.Command, args []string) error {
+						path := fmt.Sprintf("/api/v1/auth/guest")
+						return runAPICommand(cmd, "POST", path, nil)
+					},
+				}
+				return cmd
+			}()
+			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			cmd := func() *cobra.Command {
 				var fPassword string
 				var fUsername string
 				cmd := &cobra.Command{
@@ -1276,7 +1293,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "list",
 						Short:   "Whether the system has an owner yet, and whether it is a lab",
-						Long:    "Public: reports whether any owner has been bootstrapped, so the login screen can hide the bootstrap hint, and whether this server is a lab (`omniglass lab run`), so the console can say so before anyone signs in.",
+						Long:    "Public: reports whether any owner has been bootstrapped, so the login screen can hide the bootstrap hint, whether this server is a lab (`omniglass lab run`), so the console can say so before anyone signs in, and whether guest sign-in is on, so the sign-in page offers Sign in as guest.",
 						Example: "  omniglass auth status list",
 						Args:    pathArgs(0),
 						RunE: func(cmd *cobra.Command, args []string) error {

@@ -43,6 +43,15 @@ type Settings struct {
 	// platform domain and not client-visible; the sign-in page learns only
 	// whether a provider is configured, from /auth/status.
 	SSO SSOSettings `json:"sso" settings:"platform"`
+	// Auth is how people may sign in beyond their own accounts (#3226):
+	// platform domain and not client-visible; the sign-in page learns only
+	// whether guest sign-in is on, from /auth/status.
+	Auth AuthSettings `json:"auth" settings:"platform"`
+}
+
+// AuthSettings is the auth namespace (#3226).
+type AuthSettings struct {
+	GuestEnabled bool `json:"guest_enabled" default:"false" doc:"Guest sign-in: the sign-in page offers Sign in as guest, which starts a session for the platform guest, read-only on every route, with no password. Enabling it exposes everything a viewer can read to anyone who can reach the console, anonymously: every location, system, component, alarm, event and log, with no login. Off by default; turning it off ends every guest session at its next request"`
 }
 
 // UISettings is the ui namespace.

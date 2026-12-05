@@ -324,6 +324,9 @@ var nameOverride = map[string]([]string){
 	// The caller's agent policy is one document, read not listed.
 	"get-auth-me-agent-policy": {"auth", "agent-policy"},
 	"create-auth-me-token":     {"auth", "create-token"},
+	// Guest sign-in (#3226) is POST /auth/guest, a verb on auth, not a
+	// create of a guest collection.
+	"guest-sign-in": {"auth", "guest"},
 	// The self-service session surface: an operator manages their own sessions,
 	// so these are `session <verb>` rather than four levels under /auth/me.
 	"list-auth-me-sessions":       {"session", "list"},

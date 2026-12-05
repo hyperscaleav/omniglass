@@ -964,6 +964,11 @@ export type AuditListOutputBody = {
   events: AuditEventBody[] | null;
 };
 
+export type AuthSettings = {
+  /** Guest sign-in: the sign-in page offers Sign in as guest, which starts a session for the platform guest, read-only on every route, with no password. Enabling it exposes everything a viewer can read to anyone who can reach the console, anonymously: every location, system, component, alarm, event and log, with no login. Off by default; turning it off ends every guest session at its next request */
+  guest_enabled: boolean;
+};
+
 /**
  * How a lab's console renders: lab shows the lab banner and the simulator surfaces, showcase hides them. Present only on a lab, never on a real deployment
  */
@@ -979,6 +984,8 @@ export type AuthStatusOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   bootstrapped: boolean;
+  /** Whether guest sign-in is on (the auth setting guest_enabled): the sign-in page offers Sign in as guest, which POST /auth/guest answers with a read-only session */
+  guest_enabled: boolean;
   /** Whether this server is a lab started by omniglass lab run: disposable data and a well-known login, never a real deployment */
   lab: boolean;
   /** How a lab's console renders: lab shows the lab banner and the simulator surfaces, showcase hides them. Present only on a lab, never on a real deployment */
@@ -5345,6 +5352,15 @@ export type GroupMappingBody = {
   issuer: string;
 };
 
+export type GuestSignInOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** When the session ends */
+  expires_at: string;
+  /** The guest session's bearer token, the same the cookie carries: send it as Authorization: Bearer on a client with no cookie jar */
+  token: string;
+};
+
 export type HealthOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -9539,6 +9555,7 @@ export type UISettings = {
 export type Settings = {
   agent: AgentSettings;
   assistant: AssistantSettings;
+  auth: AuthSettings;
   collection: CollectionSettings;
   database: DatabaseSettings;
   heartbeat: HeartbeatSettings;
@@ -12206,6 +12223,60 @@ export const listAuditLog = async (params?: ListAuditLogParams, options?: Parame
 
 
 
+export type guestSignInResponse200 = {
+  data: GuestSignInOutputBody
+  status: 200
+}
+
+export type guestSignInResponse404 = {
+  data: ErrorModel
+  status: 404
+}
+
+export type guestSignInResponse429 = {
+  data: ErrorModel
+  status: 429
+}
+
+export type guestSignInResponse500 = {
+  data: ErrorModel
+  status: 500
+}
+
+export type guestSignInResponseSuccess = (guestSignInResponse200) & {
+  headers: Headers;
+};
+export type guestSignInResponseError = (guestSignInResponse404 | guestSignInResponse429 | guestSignInResponse500) & {
+  headers: Headers;
+};
+
+export type guestSignInResponse = (guestSignInResponseSuccess | guestSignInResponseError)
+
+export const getGuestSignInUrl = () => {
+
+
+
+
+  return `/auth/guest`
+}
+
+/**
+ * Starts a session of its own for the platform guest, read-only on every route, with no password, and sets it as the httpOnly session cookie; the answer carries the same session token for a client with no cookie jar (the CLI). Public, and only while guest sign-in is on (the auth setting guest_enabled, off by default): off, or with no platform guest to sign in as, it is a 404. Each call is a new session, so every visitor holds their own. Bounded: each client address starts a few sessions at once and then one a minute (past it a 429 with Retry-After), and the guest holds at most 1000 live sessions, the oldest ended as a new one starts.
+ * @summary Sign in as the guest
+ */
+export const guestSignIn = async ( options?: Parameters<typeof ogFetch>[1]): Promise<guestSignInResponse> => {
+
+  return ogFetch<guestSignInResponse>(getGuestSignInUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
 export type loginResponse204 = {
   data: void
   status: 204
@@ -13616,7 +13687,7 @@ export const getGetAuthStatusUrl = () => {
 }
 
 /**
- * Public: reports whether any owner has been bootstrapped, so the login screen can hide the bootstrap hint, and whether this server is a lab (`omniglass lab run`), so the console can say so before anyone signs in.
+ * Public: reports whether any owner has been bootstrapped, so the login screen can hide the bootstrap hint, whether this server is a lab (`omniglass lab run`), so the console can say so before anyone signs in, and whether guest sign-in is on, so the sign-in page offers Sign in as guest.
  * @summary Whether the system has an owner yet, and whether it is a lab
  */
 export const getAuthStatus = async ( options?: Parameters<typeof ogFetch>[1]): Promise<getAuthStatusResponse> => {

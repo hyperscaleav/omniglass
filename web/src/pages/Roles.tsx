@@ -11,7 +11,7 @@ import { identityRegistry } from "../lib/identityBlades";
 // seeded roles. A row opens a read-only blade (the effective-permissions grid);
 // custom-role editing is a later slice. Ordered by tier, least to most powerful,
 // then anything custom.
-const TIER = ["viewer", "operator", "deploy", "admin", "owner"];
+const TIER = ["guest", "viewer", "operator", "deploy", "admin", "owner"];
 const tierRank = (id: string) => {
   const i = TIER.indexOf(id);
   return i === -1 ? TIER.length : i;

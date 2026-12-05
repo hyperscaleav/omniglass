@@ -173,6 +173,8 @@ type authenticator struct {
 	presentation string
 	// sso dials the identity provider single sign-on goes through (#2362).
 	sso *ssoDialer
+	// guest bounds guest sign-in (#3226).
+	guest *guestLimits
 
 	once   sync.Once
 	index  rbac.RoleIndex
@@ -332,7 +334,63 @@ func (a *authenticator) authn(ctx huma.Context, next func(huma.Context)) {
 		_ = huma.WriteErr(a.api, ctx, http.StatusForbidden, "password change required")
 		return
 	}
+	// A guest-only user (#3226), the login a public demo publishes, is
+	// read-only on EVERY route: its role grants reads alone, and this refuses
+	// the writes no permission gates (its own profile, password, tokens,
+	// avatar, sessions), here in authn for the same reason as view-as, so a
+	// new self-service route cannot forget it. Not applied while
+	// impersonating: act-as is its real actor's, and view-as is read-only
+	// already.
+	// The platform guest's sessions live only while guest sign-in is
+	// available (#3226), the same rule guest sign-in starts one under: the
+	// setting on and the guest guest-only. Turned off, or the guest granted
+	// any other role, each ends at its next request, so no visitor's session
+	// ever carries more than reads.
+	if pr.Person != nil && pr.Person.PlatformGuest {
+		if on, err := a.gw.GuestEnabled(c.Context()); err != nil || !on || !rbac.GuestOnly(grantRoles(pr)) {
+			_ = huma.WriteErr(a.api, ctx, http.StatusUnauthorized, "guest sign-in is off")
+			return
+		}
+	}
+	if impMode == "" && rbac.GuestOnly(grantRoles(pr)) {
+		op := ctx.Operation()
+		perm, _ := op.Extensions["x-omniglass-permission"].(string)
+		if !guestAdmits(ctx.Method(), op.Path, perm) {
+			_ = huma.WriteErr(a.api, ctx, http.StatusForbidden, "read-only: the guest login changes nothing")
+			return
+		}
+	}
 	next(c)
+}
+
+// guestAdmits reports whether a guest-only user (#3226) may make a
+// request: one that reads. A GET or a HEAD reads; so does a POST gated by a
+// <resource>:read permission, a read whose query rides in a body (/views:run,
+// a preview, a validate), unless it acts on the caller's own /auth/me state,
+// where a POST writes whatever its gate (marking the inbox read writes the
+// read marks and an audit row). Every other request is a write, the
+// self-service lanes no permission gates included: a guest's profile,
+// password, tokens, avatar, sessions and identity links are not its to change,
+// since the login is one every visitor shares.
+func guestAdmits(method, path, perm string) bool {
+	switch method {
+	case http.MethodGet, http.MethodHead:
+		return true
+	case http.MethodPost:
+		tokens := strings.Split(perm, ":")
+		return len(tokens) == 2 && tokens[1] == "read" && path != "/auth/me" && !strings.HasPrefix(path, "/auth/me/") && !strings.HasPrefix(path, "/auth/me:")
+	}
+	return false
+}
+
+// grantRoles is the role of each of a user's grants, direct and through
+// its groups.
+func grantRoles(pr *storage.User) []string {
+	roles := make([]string, 0, len(pr.Grants))
+	for _, g := range pr.Grants {
+		roles = append(roles, g.Role)
+	}
+	return roles
 }
 
 // agentCeilingActions are the actions an agent user never holds, whatever
@@ -665,6 +723,7 @@ type authStatusOutput struct {
 		Lab          bool     `json:"lab" doc:"Whether this server is a lab started by omniglass lab run: disposable data and a well-known login, never a real deployment"`
 		Presentation string   `json:"presentation,omitempty" enum:"lab,showcase" doc:"How a lab's console renders: lab shows the lab banner and the simulator surfaces, showcase hides them. Present only on a lab, never on a real deployment"`
 		SSOProviders []string `json:"sso_providers" nullable:"false" doc:"The identity providers a person may sign in through, by the name /auth/oidc/start/{provider} takes; empty when single sign-on is not configured"`
+		GuestEnabled bool     `json:"guest_enabled" doc:"Whether guest sign-in is on (the auth setting guest_enabled): the sign-in page offers Sign in as guest, which POST /auth/guest answers with a read-only session"`
 	}
 }
 
@@ -682,6 +741,11 @@ func (a *authenticator) statusHandler(ctx context.Context, _ *struct{}) (*authSt
 			out.Body.Presentation = "lab"
 		}
 	}
+	guest, err := a.gw.GuestEnabled(ctx)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("status")
+	}
+	out.Body.GuestEnabled = guest
 	providers, err := a.gw.SSOProviders(ctx)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("status")
@@ -755,6 +819,62 @@ func (a *authenticator) loginHandler(ctx context.Context, in *loginInput) (*sess
 		return nil, huma.Error500InternalServerError("login failed")
 	}
 	return &sessionOutput{SetCookie: a.sessionCookie(token)}, nil
+}
+
+// guestSignInOutput sets the guest's new session cookie and carries the same
+// token for a client with no cookie jar.
+type guestSignInOutput struct {
+	SetCookie http.Cookie `header:"Set-Cookie"`
+	Body      struct {
+		Token     string    `json:"token" doc:"The guest session's bearer token, the same the cookie carries: send it as Authorization: Bearer on a client with no cookie jar"`
+		ExpiresAt time.Time `json:"expires_at" doc:"When the session ends"`
+	}
+}
+
+// guestSignInHandler starts a session of its own for the platform guest
+// (#3226): only while guest sign-in is on, and only for a guest-only person,
+// so it never hands a visitor more than reads. Off, or with no guest, it is
+// the same 404 either way.
+func (a *authenticator) guestSignInHandler(ctx context.Context, _ *struct{}) (*guestSignInOutput, error) {
+	_, ip := clientMetaFrom(ctx)
+	if ok, wait := a.guest.admit(ip, time.Now()); !ok {
+		return nil, tooManyErr(wait)
+	}
+	on, err := a.gw.GuestEnabled(ctx)
+	if err != nil {
+		return nil, huma.Error500InternalServerError("guest sign-in failed")
+	}
+	if !on {
+		return nil, huma.Error404NotFound("guest sign-in is off")
+	}
+	g, err := a.gw.PlatformGuest(ctx)
+	if errors.Is(err, storage.ErrGuestUnavailable) {
+		return nil, huma.Error404NotFound("guest sign-in is off")
+	}
+	if err != nil {
+		return nil, huma.Error500InternalServerError("guest sign-in failed")
+	}
+	token, hash, prefix, err := auth.NewBearerToken()
+	if err != nil {
+		return nil, huma.Error500InternalServerError("guest sign-in failed")
+	}
+	expiresAt := time.Now().Add(sessionCookieLifetime)
+	ua, ip := clientMetaFrom(ctx)
+	if _, err := a.gw.IssueBearerCredential(ctx, storage.BearerIssue{
+		Username: g.Person.Username, SecretHash: hash, Prefix: prefix, Purpose: "session",
+		ExpiresAt: &expiresAt, UserAgent: ua, ClientIP: ip,
+	}); err != nil {
+		return nil, huma.Error500InternalServerError("guest sign-in failed")
+	}
+	if err := a.gw.WriteAuthEvent(ctx, g.ID, "login"); err != nil {
+		return nil, huma.Error500InternalServerError("guest sign-in failed")
+	}
+	if err := a.gw.TrimSessions(ctx, g.ID, a.guest.sessions); err != nil {
+		return nil, huma.Error500InternalServerError("guest sign-in failed")
+	}
+	out := &guestSignInOutput{SetCookie: a.sessionCookie(token)}
+	out.Body.Token, out.Body.ExpiresAt = token, expiresAt
+	return out, nil
 }
 
 // logoutInput reads the session cookie so the token can be revoked.
@@ -1042,6 +1162,18 @@ func (a *authenticator) listMeSessionsHandler(ctx context.Context, _ *struct{}) 
 	creds, err := a.gw.ListBearerCredentials(ctx, pr.ID, currentHash)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("list sessions")
+	}
+	// Every visitor to a public lab is the one guest user (#3226): its list
+	// would show each visitor every other one's address and browser, so a
+	// guest-only user sees its own session alone.
+	if rbac.GuestOnly(grantRoles(pr)) {
+		own := creds[:0]
+		for _, c := range creds {
+			if c.Current {
+				own = append(own, c)
+			}
+		}
+		creds = own
 	}
 	out := &listMeSessionsOutput{}
 	out.Body.Sessions = toSessionBodies(creds)

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/auth"
+	"github.com/hyperscaleav/omniglass/internal/rbac"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -372,6 +373,9 @@ type PersonProfile struct {
 	// fetch them with GetPersonAvatar.
 	HasAvatar       bool
 	AvatarUpdatedAt *time.Time
+	// PlatformGuest marks the platform guest (#3226): the person guest
+	// sign-in starts a session for, with no password of its own.
+	PlatformGuest bool
 }
 type MachineProfile struct{ Name string }
 type OutpostProfile struct{ Name string }
@@ -414,6 +418,12 @@ var ErrAccountDisabled = errors.New("storage: account disabled")
 // faster to probe, and the handler maps it to the same generic 401 as a bad
 // credential so the lock is not an enumeration oracle (only the audit records it).
 var ErrAccountLocked = errors.New("storage: account locked")
+
+// ErrGuestUnavailable is returned by PlatformGuest when the install holds no
+// platform guest a guest session may be started for (#3226): none was
+// seeded (an install's own person already held the name), or the one marked
+// holds a grant of another role.
+var ErrGuestUnavailable = errors.New("storage: no platform guest")
 
 // dummyPasswordHash is a throwaway argon2id hash the unknown-user / no-password
 // path verifies against, so AuthenticatePassword runs one argon2 derivation
@@ -544,6 +554,14 @@ func (p *PG) AuthenticatePassword(ctx context.Context, username, password string
 		return nil, ErrBadCredentials
 	}
 	now := time.Now()
+	// A guest-only person (#3226) never signs in with a password: the guest
+	// signs in only through guest sign-in, so any password, even one an admin
+	// set, is the generic refusal, and no wrong guess counts toward a lock.
+	// Read after the verify, so its cost does not tell a guest from anyone
+	// else.
+	if p.guestOnly(ctx, pr.ID) {
+		return &User{ID: pr.ID, Kind: pr.Kind}, ErrBadCredentials
+	}
 	if isLocked(lockedUntil, now) {
 		// Inside the lockout window: refuse whatever the password is (a correct one
 		// is still refused until the window passes), decided after the verify so it is
@@ -578,6 +596,21 @@ func (p *PG) AuthenticatePassword(ctx context.Context, username, password string
 		return nil, err
 	}
 	return &pr, nil
+}
+
+// guestOnly reports whether a user's every grant, direct and through its
+// groups, is the guest role (rbac.GuestOnly). A read error answers false, so
+// the brute-force policy holds.
+func (p *PG) guestOnly(ctx context.Context, userID string) bool {
+	u := User{ID: userID, Kind: "person"}
+	if err := p.loadUser(ctx, &u); err != nil {
+		return false
+	}
+	roles := make([]string, 0, len(u.Grants))
+	for _, g := range u.Grants {
+		roles = append(roles, g.Role)
+	}
+	return rbac.GuestOnly(roles)
 }
 
 // SetPassword installs or replaces the password credential for a human, returning
@@ -873,7 +906,7 @@ func (p *PG) UpdatePersonProfile(ctx context.Context, userID string, patch Perso
 // the bootstrap hint once the system has an owner.
 func (p *PG) AnyPerson(ctx context.Context) (bool, error) {
 	var exists bool
-	if err := p.pool.QueryRow(ctx, `select exists(select 1 from person)`).Scan(&exists); err != nil {
+	if err := p.pool.QueryRow(ctx, `select exists(select 1 from person where not platform_guest)`).Scan(&exists); err != nil {
 		return false, fmt.Errorf("storage: any human: %w", err)
 	}
 	return exists, nil
@@ -1797,10 +1830,10 @@ func (p *PG) loadUser(ctx context.Context, pr *User) error {
 		var h PersonProfile
 		if err := p.pool.QueryRow(ctx,
 			`select username, coalesce(email, ''), coalesce(label, ''), must_change_password,
-			        avatar is not null, avatar_updated_at
+			        avatar is not null, avatar_updated_at, platform_guest
 			 from person where user_id = $1`,
 			pr.ID).Scan(&h.Username, &h.Email, &h.Label, &h.MustChangePassword,
-			&h.HasAvatar, &h.AvatarUpdatedAt); err != nil {
+			&h.HasAvatar, &h.AvatarUpdatedAt, &h.PlatformGuest); err != nil {
 			return fmt.Errorf("storage: load person: %w", err)
 		}
 		pr.Person = &h
@@ -2060,4 +2093,103 @@ func sameStrings(a, b []string) bool {
 		seen[s]--
 	}
 	return true
+}
+
+// platformGuestUsername is the username the boot seed gives the platform
+// guest (#3226).
+const platformGuestUsername = "guest"
+
+// EnsurePlatformGuest seeds the platform guest (#3226) when the install holds
+// none: the person guest, marked as the platform guest, granted the official
+// guest role over the whole fleet, with no password. Idempotent, and it never
+// takes over a person the install already has: when the username is taken by
+// a person of its own, nothing is seeded and guest sign-in has no guest.
+func (p *PG) EnsurePlatformGuest(ctx context.Context) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("storage: begin platform guest: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var taken bool
+	if err := tx.QueryRow(ctx, `select exists(select 1 from person where platform_guest or username = $1)`, platformGuestUsername).Scan(&taken); err != nil {
+		return fmt.Errorf("storage: platform guest: %w", err)
+	}
+	if taken {
+		return nil
+	}
+	var pid string
+	if err := tx.QueryRow(ctx, `insert into users (kind) values ('person') returning id`).Scan(&pid); err != nil {
+		return fmt.Errorf("storage: platform guest user: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `insert into person (user_id, username, label, platform_guest) values ($1, $2, 'Guest', true)`, pid, platformGuestUsername); err != nil {
+		return fmt.Errorf("storage: platform guest person: %w", err)
+	}
+	if _, err := tx.Exec(ctx,
+		`insert into user_grant (user_id, role_id, scope_kind) values ($1, (select id from role where namespace = 'builtin' and name = $2), 'all')`,
+		pid, rbac.GuestRole); err != nil {
+		return fmt.Errorf("storage: platform guest grant: %w", err)
+	}
+	if err := writeAuditRes(ctx, tx, "", "create", "user", pid, nil, map[string]any{"username": platformGuestUsername, "platform_guest": true}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// PlatformGuest is the platform guest (#3226), loaded with its grants, for a
+// guest session to be started as. ErrGuestUnavailable when the install holds
+// none, or the one marked is not guest-only (an admin granted it another
+// role), so guest sign-in never hands a visitor more than reads; an archived
+// or disabled guest is unavailable too.
+func (p *PG) PlatformGuest(ctx context.Context) (*User, error) {
+	u := User{Kind: "person"}
+	err := p.pool.QueryRow(ctx,
+		`select u.id from person h join users u on u.id = h.user_id where h.platform_guest and u.active and u.archived_at is null`).Scan(&u.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrGuestUnavailable
+	}
+	if err != nil {
+		return nil, fmt.Errorf("storage: platform guest: %w", err)
+	}
+	if err := p.loadUser(ctx, &u); err != nil {
+		return nil, err
+	}
+	roles := make([]string, 0, len(u.Grants))
+	for _, g := range u.Grants {
+		roles = append(roles, g.Role)
+	}
+	if !rbac.GuestOnly(roles) {
+		return nil, ErrGuestUnavailable
+	}
+	u.Active = true
+	return &u, nil
+}
+
+// GuestEnabled reports whether guest sign-in is on (#3226): the platform auth
+// setting guest_enabled, off by default.
+func (p *PG) GuestEnabled(ctx context.Context) (bool, error) {
+	s, err := p.platformSettings(ctx, p.pool)
+	if err != nil {
+		return false, err
+	}
+	return s.Auth.GuestEnabled, nil
+}
+
+// TrimSessions keeps a user's newest keep live sessions and deletes the rest,
+// with any of its sessions that have expired (#3226): the cap guest sign-in
+// holds the platform guest to, so sign-ins in a loop end the oldest visitors'
+// sessions rather than growing the credential table without bound. Tokens
+// and agent tokens are not sessions and are never touched.
+func (p *PG) TrimSessions(ctx context.Context, userID string, keep int) error {
+	if _, err := p.pool.Exec(ctx, `
+		delete from credential
+		where user_id = $1 and kind = 'bearer' and purpose = 'session'
+			and id not in (
+				select id from credential
+				where user_id = $1 and kind = 'bearer' and purpose = 'session'
+					and (expires_at is null or expires_at > now())
+				order by created_at desc, id desc
+				limit $2)`, userID, keep); err != nil {
+		return fmt.Errorf("storage: trim sessions: %w", err)
+	}
+	return nil
 }

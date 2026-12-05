@@ -213,6 +213,12 @@ func Run(ctx context.Context, gw storage.Gateway) error {
 	if err := seedRoles(ctx, gw); err != nil {
 		return err
 	}
+	// The platform guest after the roles it is granted (#3226): one person
+	// every install holds, read-only, signed in only through guest sign-in,
+	// which is off until an admin turns it on.
+	if err := gw.EnsurePlatformGuest(ctx); err != nil {
+		return err
+	}
 	// The severity levels before anything that names one: an alarm references
 	// a level by name, so the catalog lands first.
 	if err := seedSeverityLevels(ctx, gw); err != nil {

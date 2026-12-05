@@ -409,12 +409,17 @@ func (r *Runner) upStages(ctx context.Context, spec Spec, cfg Config, stage *str
 	}
 	r.step("server", "answering at "+lab.ConsoleURL)
 
-	client, err := r.signIn(ctx, lab.BaseURL)
+	user, password := Login(spec)
+	client, err := r.signIn(ctx, lab.BaseURL, spec.Public, user, password)
 	if err != nil {
 		return nil, err
 	}
 	lab.client = client
-	r.step("sign in", fmt.Sprintf("the login %s / %s works", LoginUser, LoginPassword))
+	if spec.Public {
+		r.step("sign in", "guest sign-in works (read-only; every other login is disabled)")
+	} else {
+		r.step("sign in", fmt.Sprintf("the login %s / %s works", user, password))
+	}
 
 	if cfg.ScaleRun != nil && cfg.NoOutpost {
 		r.step("outposts", "none runs (--no-outpost): the fleet holds still, with nothing collecting from it, and the first site's outpost, enrolled, reads silent")
@@ -504,15 +509,31 @@ func consoleURLs(published string) (console, base string) {
 	return "http://" + reach + ":" + port + "/web", "http://" + reach + ":" + port
 }
 
-// signIn signs in with the lab's login, proving it works, and returns a
-// client carrying the session for the readiness reads.
-func (r *Runner) signIn(ctx context.Context, base string) (*http.Client, error) {
+// Login is the login a lab prints and proves: the well-known owner's, or on a
+// public lab (#3226) the guest's, which has no password: guest sign-in is the
+// only way in there.
+func Login(s Spec) (user, password string) {
+	if s.Public {
+		return GuestUser, ""
+	}
+	return LoginUser, LoginPassword
+}
+
+// signIn signs in with the lab's login, or on a public lab through guest
+// sign-in, proving it works, and returns a client carrying the session for
+// the readiness reads.
+func (r *Runner) signIn(ctx context.Context, base string, guest bool, user, password string) (*http.Client, error) {
 	jar, _ := cookiejar.New(nil)
 	c := &http.Client{Jar: jar, Timeout: 10 * time.Second, Transport: r.HTTP.Transport}
 	var last string
 	err := r.waitFor(ctx, "the login to sign in", func() (bool, error) {
-		body := strings.NewReader(fmt.Sprintf(`{"username":%q,"password":%q}`, LoginUser, LoginPassword))
-		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/v1/auth/login", body)
+		path, want := "/api/v1/auth/login", http.StatusNoContent
+		body := strings.NewReader(fmt.Sprintf(`{"username":%q,"password":%q}`, user, password))
+		if guest {
+			path, want = "/api/v1/auth/guest", http.StatusOK
+			body = strings.NewReader("")
+		}
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, base+path, body)
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := c.Do(req)
 		if err != nil {
@@ -521,7 +542,7 @@ func (r *Runner) signIn(ctx context.Context, base string) (*http.Client, error) 
 		}
 		resp.Body.Close()
 		last = resp.Status
-		return resp.StatusCode == http.StatusNoContent, nil
+		return resp.StatusCode == want, nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("%w (last answer: %s)", err, last)
@@ -868,9 +889,17 @@ func (r *Runner) readyBanner(lab *Lab, cfg Config) {
 	}
 	r.say("")
 	r.say("  Console    %s", lab.ConsoleURL)
-	r.say("  Sign in    user %s, password %s", LoginUser, LoginPassword)
+	user, password := Login(lab.Spec)
+	if lab.Spec.Public {
+		r.say("  Sign in    Sign in as guest, on the sign-in page (read-only)")
+		r.say("             This is a public lab: every other login, the owner's included, is disabled.")
+	} else {
+		r.say("  Sign in    user %s, password %s", user, password)
+	}
 	r.say("")
-	if lab.Spec.Ephemeral {
+	if lab.Spec.Public {
+		r.say("  Stop it    press Ctrl-C here. A public lab starts over from the seed on every run.")
+	} else if lab.Spec.Ephemeral {
 		r.say("  Stop it    press Ctrl-C here. The lab is removed with its data.")
 	} else {
 		r.say("  Stop it    press Ctrl-C here. Your lab's data is kept for next time;")
@@ -886,7 +915,11 @@ func (r *Runner) readyBanner(lab *Lab, cfg Config) {
 	r.say("The lab is one Docker project; see it with: docker compose -p %s ps", lab.Spec.Project)
 	if cfg.Listen != DefaultListen {
 		r.say("")
-		r.say("Note: the console is published on %s, not just this machine's loopback: anyone who can reach it can sign in with the well-known login.", cfg.Listen)
+		if lab.Spec.Public {
+			r.say("Note: the console is published on %s, not just this machine's loopback: anyone who can reach it can sign in as the read-only guest.", cfg.Listen)
+		} else {
+			r.say("Note: the console is published on %s, not just this machine's loopback: anyone who can reach it can sign in with the well-known login.", cfg.Listen)
+		}
 	}
 }
 

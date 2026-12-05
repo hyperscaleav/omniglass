@@ -75,6 +75,12 @@ export const settingsSchema = {
       ]
     }
   },
+  "auth": {
+    "guest_enabled": {
+      "description": "Guest sign-in: the sign-in page offers Sign in as guest, which starts a session for the platform guest, read-only on every route, with no password. Enabling it exposes everything a viewer can read to anyone who can reach the console, anonymously: every location, system, component, alarm, event and log, with no login. Off by default; turning it off ends every guest session at its next request",
+      "type": "boolean"
+    }
+  },
   "collection": {
     "report_seconds": {
       "description": "Seconds each endpoint's collection telemetry covers: its polls' mean duration and failures, and the pushes its listeners claimed or did not, reported once a window",

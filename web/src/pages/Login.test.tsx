@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { render, screen } from "@solidjs/testing-library";
+import { fireEvent, render, screen } from "@solidjs/testing-library";
 import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Login from "./Login";
@@ -52,5 +52,69 @@ describe("Login", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Single sign-on did not complete.");
     expect(alert).not.toHaveTextContent("555-0100");
+  });
+
+  it("offers Sign in as guest when guest sign-in is on, and signs in through it", async () => {
+    const calls: string[] = [];
+    window.history.pushState({}, "", "/login");
+    vi.stubGlobal("fetch", vi.fn((req: Request) => {
+      const path = new URL(req.url).pathname;
+      calls.push(`${req.method} ${path}`);
+      if (path.endsWith("/auth/status")) return Promise.resolve(Response.json({ bootstrapped: true, lab: false, sso_providers: [], guest_enabled: true }));
+      if (path.endsWith("/auth/guest")) return Promise.resolve(Response.json({ token: "t", expires_at: "2099-01-01T00:00:00Z" }));
+      if (path.endsWith("/auth/me")) return Promise.resolve(Response.json({ user: { id: "u", kind: "person" }, person: { username: "guest" }, permissions: ["*:read"], grants: [] }));
+      return Promise.resolve(new Response("{}", { status: 404 }));
+    }));
+    const qc = new QueryClient();
+    render(() => (
+      <QueryClientProvider client={qc}>
+        <Router>
+          <Route path="*" component={() => <Login />} />
+        </Router>
+      </QueryClientProvider>
+    ));
+    const button = await screen.findByRole("button", { name: "Sign in as guest" });
+    // The guest button leads; the account form waits behind a quiet link.
+    expect(screen.queryByLabelText("Username")).toBeNull();
+    expect(screen.queryByLabelText("Password")).toBeNull();
+    expect(screen.getByRole("button", { name: "Sign in with another user" })).toBeInTheDocument();
+    button.click();
+    await vi.waitFor(() => expect(calls).toContain("POST /api/v1/auth/guest"));
+  });
+
+  it("reveals the account form for another user, which signs in as usual", async () => {
+    const calls: string[] = [];
+    window.history.pushState({}, "", "/login");
+    vi.stubGlobal("fetch", vi.fn((req: Request) => {
+      const path = new URL(req.url).pathname;
+      calls.push(`${req.method} ${path}`);
+      if (path.endsWith("/auth/status")) return Promise.resolve(Response.json({ bootstrapped: true, lab: false, sso_providers: [], guest_enabled: true }));
+      if (path.endsWith("/auth/login")) return Promise.resolve(new Response(null, { status: 204 }));
+      if (path.endsWith("/auth/me")) return Promise.resolve(Response.json({ user: { id: "u", kind: "person" }, person: { username: "dev" }, permissions: [">"], grants: [] }));
+      return Promise.resolve(new Response("{}", { status: 404 }));
+    }));
+    const qc = new QueryClient();
+    render(() => (
+      <QueryClientProvider client={qc}>
+        <Router>
+          <Route path="*" component={() => <Login />} />
+        </Router>
+      </QueryClientProvider>
+    ));
+    (await screen.findByRole("button", { name: "Sign in with another user" })).click();
+    const user = await screen.findByLabelText("Username");
+    fireEvent.input(user, { target: { value: "dev" } });
+    fireEvent.input(screen.getByLabelText("Password"), { target: { value: "dev-password-1" } });
+    screen.getByRole("button", { name: "Sign in" }).click();
+    await vi.waitFor(() => expect(calls).toContain("POST /api/v1/auth/login"));
+    expect(calls).not.toContain("POST /api/v1/auth/guest");
+  });
+
+  it("offers no guest sign-in while it is off", async () => {
+    mount({ bootstrapped: true, lab: true, sso_providers: [], guest_enabled: false });
+    expect(await screen.findByLabelText("Username")).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByRole("button", { name: "Sign in as guest" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sign in with another user" })).toBeNull();
   });
 });

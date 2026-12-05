@@ -142,6 +142,16 @@ export interface paths {
       error: og.listAuditLogResponseError["data"];
     };
   };
+  "/auth/guest": {
+    post: {
+      path: never;
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.guestSignInResponseSuccess["data"];
+      error: og.guestSignInResponseError["data"];
+    };
+  };
   "/auth/login": {
     post: {
       path: never;

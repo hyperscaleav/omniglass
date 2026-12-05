@@ -1,4 +1,4 @@
-# The five official roles, seeded idempotently at boot (ON CONFLICT DO UPDATE).
+# The six official roles, seeded idempotently at boot (ON CONFLICT DO UPDATE).
 # permissions are <resource>:<action> strings; one entry per resource, actions
 # comma-separated; a wildcard stands alone. inherits names parent role ids.
 # Inheritance, wildcard expansion, and the :read floor are resolved at runtime in
@@ -6,6 +6,25 @@
 # label and description are operator-facing (the Roles view and the
 # grant-builder tooltips).
 roles:
+  # guest is the platform guest's role (#3226): guest sign-in's visitor, every read
+  # viewer has and no write of any kind. It is viewer's reads alone: viewer's
+  # `*:read` floor and nothing of its two self-service writes
+  # (notification:subscribe, assistant:use), and it inherits nothing, so a
+  # write added to viewer never reaches it. A read viewer gains by a literal
+  # grant (a sensitive resource's read) must be added here too: the role test
+  # (internal/api/guest_role_test.go) checks guest against viewer over the
+  # whole permission catalog and fails naming the read guest is missing or the
+  # write it holds. The self-service lanes no permission gates (profile,
+  # password, tokens, avatar, sessions) are refused to a guest-only user
+  # in authn, the one choke point every route passes.
+  - id: guest
+    label: Guest
+    description: >-
+      Read-only access to everything a viewer reads, and no write of any kind:
+      no subscriptions, no acknowledging, no omnibot, no token, no change to its
+      own profile. The role of the platform guest, whom guest sign-in signs in.
+    permissions:
+      - "*:read"
   - id: viewer
     label: Viewer
     description: Read-only access to everything, and subscribing yourself to the alarms you can see. The floor every other role inherits.

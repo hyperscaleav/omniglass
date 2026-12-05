@@ -29,6 +29,7 @@ var ungated = map[string]bool{
 	"GET /auth/me/avatar":                        true, // authn-only, self-scoped: reads only the caller's own profile picture
 	"PATCH /auth/me":                             true, // authn-only, self-scoped: edits only the caller's own profile
 	"POST /auth/login":                           true, // public by necessity: it establishes a session
+	"POST /auth/guest":                           true, // public by necessity (#3226): guest sign-in establishes a session for the read-only platform guest, and only while the auth setting guest_enabled is on
 	"POST /auth/logout":                          true, // public: clearing a session must always succeed
 	"POST /auth/me:changePassword":               true, // authn-only, self-scoped: changes only the caller's own password
 	"POST /auth/me:setAvatar":                    true, // authn-only, self-scoped: sets only the caller's own profile picture
