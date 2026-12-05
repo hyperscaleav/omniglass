@@ -46,19 +46,19 @@ func (c ClusterConfig) validate(node string, replicas int) error {
 	}
 	if !c.Clustered() {
 		if replicas > 1 {
-			return fmt.Errorf("bus replicas %d on a single bus node: replicas above 1 need a cluster", replicas)
+			return fmt.Errorf("bus replicas %d on a single bus member: replicas above 1 need a cluster", replicas)
 		}
 		return nil
 	}
 	var errs []error
 	if strings.TrimSpace(node) == "" {
-		errs = append(errs, errors.New("a clustered bus node needs a stable, unique node name"))
+		errs = append(errs, errors.New("a clustered bus member needs a stable, unique name (OMNIGLASS_SERVER_NAME)"))
 	}
 	if c.Secret == "" {
 		errs = append(errs, errors.New("a clustered bus needs the cluster secret: without it anyone who reaches the route port could join"))
 	}
 	if len(c.Routes) == 0 {
-		errs = append(errs, errors.New("a clustered bus needs routes: the other nodes' route addresses, or one seed that resolves to them"))
+		errs = append(errs, errors.New("a clustered bus needs routes: the other members' route addresses, or one seed that resolves to them"))
 	}
 	if _, err := c.routeURLs(); err != nil {
 		errs = append(errs, err)

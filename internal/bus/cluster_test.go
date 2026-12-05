@@ -19,11 +19,11 @@ func TestClusterConfigValidate(t *testing.T) {
 	}{
 		{name: "single node, defaults", cfg: ClusterConfig{}, replicas: 0},
 		{name: "single node, one replica", cfg: ClusterConfig{}, replicas: 1},
-		{name: "single node refuses three replicas", cfg: ClusterConfig{}, replicas: 3, wantErr: "single bus node"},
+		{name: "single node refuses three replicas", cfg: ClusterConfig{}, replicas: 3, wantErr: "single bus member"},
 		{name: "clustered, three replicas", cfg: ok, node: "bus-0", replicas: 3},
 		{name: "clustered, one replica", cfg: ok, node: "bus-0", replicas: 1},
 		{name: "clustered without a secret", cfg: ClusterConfig{Port: 6222, Routes: ok.Routes}, node: "bus-0", replicas: 3, wantErr: "secret"},
-		{name: "clustered without a node name", cfg: ok, node: "", replicas: 3, wantErr: "node name"},
+		{name: "clustered without a node name", cfg: ok, node: "", replicas: 3, wantErr: "unique name"},
 		{name: "clustered without routes", cfg: ClusterConfig{Port: 6222, Secret: "s"}, node: "bus-0", replicas: 3, wantErr: "routes"},
 		{name: "even replicas", cfg: ok, node: "bus-0", replicas: 2, wantErr: "1, 3 or 5"},
 		{name: "too many replicas", cfg: ok, node: "bus-0", replicas: 7, wantErr: "1, 3 or 5"},
