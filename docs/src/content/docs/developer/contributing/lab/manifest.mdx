@@ -167,7 +167,7 @@ refusal names the field, as `calendar.meetings.mr65.booking_rate`. A standard's 
 declared under `timetables`, never written inline, and replaces `slot_mix` (giving both is refused);
 each block's weekdays (spelled as a problem's `weekday`) belong to it alone, its periods must fall
 inside the standard's `hours`, and every date is a month and day the same each year, a term running
-within one year, so a lab teaches whatever year it runs in. Every calendar time the manifest declares is read on the clock of a place. The scenario's top-level
+within one year, so a lab teaches whatever year it runs in. Every calendar time the manifest declares is read on the clock of where it is. The scenario's top-level
 `time_zone` is an IANA name (`America/Denver`); the `calendar`'s `hours`, a timetable's periods, `terms`
 and `breaks`, and each problem's `at` and its weekday and day cadence are read on that zone's wall clock,
 daylight saving included, through Go's `time.LoadLocation`: an 08:00 period in `America/Denver` books at
