@@ -41,6 +41,8 @@ func TestStandardRulesBecomeBoundCatalogRules(t *testing.T) {
 	}
 	rule("sm-a", "no-picture", "{}")
 	rule("sm-b", "no-picture", "{}")
+	// sm-b already holds the name sm-a's rename derives: sm-a's takes -2.
+	rule("sm-b", "sm-a-no-picture", "{}")
 	rule("sm-a", "routing", "{no-picture}")
 	rule("sm-b", "lonely", "{}")
 	idOf := func(name string) string {
@@ -66,8 +68,9 @@ func TestStandardRulesBecomeBoundCatalogRules(t *testing.T) {
 		left join system_event_rule_binding b on b.rule_id = r.id left join standard s on s.id = b.standard_id`, true), "\n")
 	want := strings.Join([]string{
 		"lonely local sm-b rule-fired rule-cleared sm-high []",
-		"routing local sm-a rule-fired rule-cleared sm-high [sm-a-no-picture]",
-		"sm-a-no-picture local sm-a rule-fired rule-cleared sm-high []",
+		"routing local sm-a rule-fired rule-cleared sm-high [sm-a-no-picture-2]",
+		"sm-a-no-picture-2 local sm-a rule-fired rule-cleared sm-high []",
+		"sm-a-no-picture local sm-b rule-fired rule-cleared sm-high []",
 		"sm-b-no-picture local sm-b rule-fired rule-cleared sm-high []",
 	}, "\n")
 	if got != want {
@@ -75,13 +78,13 @@ func TestStandardRulesBecomeBoundCatalogRules(t *testing.T) {
 	}
 	var alarmRule, firing, reads string
 	if err := conn.QueryRow(ctx, `select (select r.name from alarm a join system_event_rule r on r.id = a.system_event_rule_id),
-		(select r.name || ' ' || f.identity from system_event_rule_firing f join system_event_rule r on r.id = f.rule_id),
+		(select r.name || ' ' || f.identity || case when f.from_alarm then ' from-alarm' else '' end from system_event_rule_firing f join system_event_rule r on r.id = f.rule_id),
 		(select r.name || ' ' || x.slot_name || '/' || x.key || ' ' || (x.binding_id is null)::text from system_event_rule_read x join system_event_rule r on r.id = x.rule_id)`).
 		Scan(&alarmRule, &firing, &reads); err != nil {
 		t.Fatal(err)
 	}
-	if alarmRule != "sm-a-no-picture" || firing != "sm-a-no-picture p=m1" || reads != "sm-a-no-picture p/k true" {
-		t.Errorf("the alarm names %q, the firing is %q and the read %q; want the renamed rule, its firing p=m1 and its own read", alarmRule, firing, reads)
+	if alarmRule != "sm-a-no-picture-2" || firing != "sm-a-no-picture-2 p=m1 from-alarm" || reads != "sm-a-no-picture-2 p/k true" {
+		t.Errorf("the alarm names %q, the firing is %q and the read %q; want the renamed rule, its firing p=m1 marked from the alarm, and its own read", alarmRule, firing, reads)
 	}
 	var bound bool
 	if err := conn.QueryRow(ctx, `select exists (select 1 from information_schema.columns where table_name = 'system_event_rule' and column_name = 'standard_id')`).Scan(&bound); err != nil || bound {

@@ -806,15 +806,21 @@ func admittedEvent(err error) error {
 // endSystemFiring ends what a rule holds on one fill of a system: its firing
 // deleted, its open alarm cleared with reason, and, when a firing was
 // recorded and the rule has a clear type, its clear event written naming the
-// alarm. An alarm open with no firing (raised before firings were recorded)
-// clears with no event, so its episode never has an end without a start. b
+// alarm. An alarm open with no firing, or a firing the upgrade recorded from
+// an alarm opened before rules wrote events (from_alarm), clears with no
+// event, so its episode never has an end without a start. b
 // is the fill the clear read, nil for a release.
 func (p *PG) endSystemFiring(ctx context.Context, tx pgx.Tx, actorID string, r *SystemEventRule, sys ownerRef, identity, alarmID string, firing bool, b *slotFill, reason, why string) error {
 	if firing {
-		if _, err := tx.Exec(ctx, `delete from system_event_rule_firing where rule_id = $1::uuid and system_id = $2::uuid and identity = $3`,
-			r.ID, sys.ID, identity); err != nil {
+		// A firing the upgrade recorded from an alarm open before rules wrote
+		// events (from_alarm) had no fire event, so it ends with no clear one.
+		var fromAlarm bool
+		err := tx.QueryRow(ctx, `delete from system_event_rule_firing where rule_id = $1::uuid and system_id = $2::uuid and identity = $3
+			returning from_alarm`, r.ID, sys.ID, identity).Scan(&fromAlarm)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("storage: end rule %s firing on %s: %w", r.Name, sys.ID, err)
 		}
+		firing = err == nil && !fromAlarm
 	}
 	if alarmID != "" {
 		if _, err := p.clearSystemAlarmTx(ctx, tx, actorID, sys, alarmID, reason, why); err != nil {

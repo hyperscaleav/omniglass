@@ -297,3 +297,28 @@ func TestABindingWriteAndAStandardChangeSerializeOnTheirRows(t *testing.T) {
 		t.Error("a system binding did not wait for a write holding its system")
 	}
 }
+
+// A firing the upgrade recorded from an alarm open before rules wrote events
+// ends with no clear event: its episode has no fire event to close (#3253
+// review).
+func TestAFiringFromAnUpgradedAlarmClearsWithNoEvent(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	f.catalogRule(t, storage.SystemEventRuleSpec{Name: "dark", FireCriteria: sp(darkFire), ClearCriteria: sp(darkClear),
+		Severity: sp("high"), ClearEventType: sp("rule-cleared")})
+	f.bind(t, "dark", storage.SystemEventRuleBindingSpec{Standard: "classroom-std"})
+	f.report(t, f.projectorN, "signal-state", "absent")
+	f.sweep(t)
+	// As the upgrade leaves it: the alarm and its firing, no fire event.
+	f.rows(t, `with u as (update system_event_rule_firing set from_alarm = true returning 1),
+		d as (delete from event where system_id = $1::uuid and source = 'rule' returning 1)
+		select 'x' from u, d`, f.sysID)
+	f.report(t, f.projectorN, "signal-state", "present")
+	f.sweep(t)
+	if got := f.openOn(t, "room-101"); len(got) != 0 {
+		t.Fatalf("open = %v, want the alarm resolved", got)
+	}
+	if got := f.ruleEvents(t, "room-101"); len(got) != 0 {
+		t.Fatalf("events = %v, want no clear event for a firing the upgrade recorded", got)
+	}
+}

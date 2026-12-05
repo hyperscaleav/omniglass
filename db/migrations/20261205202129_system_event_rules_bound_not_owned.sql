@@ -8,8 +8,9 @@
 --   - names: a rule keeps its name when no other standard's rule holds it;
 --     when two or more standards declared a rule of one name, each becomes
 --     <standard>-<rule> (mr55's no-picture-main-display is
---     mr55-no-picture-main-display), and every explains list naming it
---     follows;
+--     mr55-no-picture-main-display), or, when a rule already holds that,
+--     the first free of <standard>-<rule>-2, -3, ...; every explains list
+--     naming it follows;
 --   - a rule names the event types it writes: the generic pair rule-fired
 --     and rule-cleared for every existing rule, its severity kept, so it
 --     still opens the system's alarm; severity becomes optional (a rule with
@@ -19,7 +20,8 @@
 --     standard reached through the bindings;
 --   - a firing satellite records where a rule holds fired on a system,
 --     whether or not it raised an alarm; each open alarm a rule raised
---     becomes its firing.
+--     becomes its firing, marked from_alarm: it was opened before rules wrote
+--     events, so its clear writes no clear event (an end with no start).
 
 DO $$
 BEGIN
@@ -33,6 +35,27 @@ BEGIN
   SELECT r.id, r.standard_id, r.name AS old_name, s.name || '-' || r.name AS new_name
     FROM public.system_event_rule r JOIN public.standard s ON s.id = r.standard_id
    WHERE r.name IN (SELECT name FROM public.system_event_rule GROUP BY name HAVING count(*) > 1);
+
+  -- A derived name a rule already holds, or another rename took first,
+  -- takes the first free suffix.
+  DECLARE
+    rn record;
+    candidate text;
+    i int;
+  BEGIN
+    FOR rn IN SELECT * FROM system_event_rule_rename ORDER BY new_name, id LOOP
+      candidate := rn.new_name;
+      i := 1;
+      WHILE EXISTS (SELECT 1 FROM public.system_event_rule x
+                     WHERE x.name = candidate
+                       AND x.id NOT IN (SELECT id FROM system_event_rule_rename))
+         OR EXISTS (SELECT 1 FROM system_event_rule_rename o WHERE o.id <> rn.id AND o.new_name = candidate) LOOP
+        i := i + 1;
+        candidate := rn.new_name || '-' || i;
+      END LOOP;
+      UPDATE system_event_rule_rename SET new_name = candidate WHERE id = rn.id;
+    END LOOP;
+  END;
 
   -- An explains list names rules of its own standard: it follows their new names.
   UPDATE public.system_event_rule r
@@ -120,13 +143,14 @@ CREATE TABLE IF NOT EXISTS public.system_event_rule_firing (
     system_id uuid NOT NULL REFERENCES public.system(id) ON DELETE CASCADE,
     identity text NOT NULL,
     since timestamp with time zone NOT NULL DEFAULT now(),
+    from_alarm boolean NOT NULL DEFAULT false,
     PRIMARY KEY (rule_id, system_id, identity)
 );
 CREATE INDEX IF NOT EXISTS system_event_rule_firing_system_idx ON public.system_event_rule_firing (system_id);
 
-INSERT INTO public.system_event_rule_firing (rule_id, system_id, identity, since)
+INSERT INTO public.system_event_rule_firing (rule_id, system_id, identity, since, from_alarm)
 SELECT a.system_event_rule_id, a.system_id,
-       substr(a.dedup_key, length('standard-rule:' || a.system_event_rule_id::text || ':') + 1), a.raised_at
+       substr(a.dedup_key, length('standard-rule:' || a.system_event_rule_id::text || ':') + 1), a.raised_at, true
   FROM public.alarm a
  WHERE a.cleared_at IS NULL AND a.system_event_rule_id IS NOT NULL AND a.system_id IS NOT NULL
    AND a.dedup_key LIKE 'standard-rule:' || a.system_event_rule_id::text || ':%'

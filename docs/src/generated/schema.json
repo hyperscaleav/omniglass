@@ -8176,6 +8176,12 @@
       "type": "timestamp with time zone",
       "nullable": false,
       "default": "now()"
+     },
+     {
+      "name": "from_alarm",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
      }
     ]
    },
