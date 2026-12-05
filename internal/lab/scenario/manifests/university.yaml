@@ -308,7 +308,7 @@ lifecycle:
     - { system: main-medium-classroom-1, band: new }
     - { system: main-mr75-1, band: mid }
 
-# What every room acts out on the simulator's clock (#2757). Times are UTC.
+# What every room acts out on the simulator's clock (#2757). Times are read on the scenario's time_zone clock (America/Denver above), DST included.
 calendar:
   # The class timetable (#3052): 50-minute periods Monday, Wednesday and
   # Friday on the hour from 08:00, 75-minute periods Tuesday and Thursday every
