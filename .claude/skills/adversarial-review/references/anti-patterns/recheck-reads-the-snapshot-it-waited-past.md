@@ -10,3 +10,9 @@
   the write itself on the state it assumes (`update ... where cleared_at is null and promoted_at is
   null returning ...`, no row is no act) (`promoteOne`, internal/storage/alarm_correlation.go;
   `TestAPromotionWaitingOnAClearPromotesNothing`).
+- **Also (#3252):** the same stale read across statements. A write that picks the rows to lock from
+  a read it took before any lock (the event rule bindings reaching a component, read before its
+  product change) then waits on those locks and acts on the pre-wait read: a concurrent binding
+  write on the old or new product slips between them, stranding a firing or missing a prime. Serialize
+  both writes on one shared row (the product) taken before the read, and act on what is read after
+  the wait.
