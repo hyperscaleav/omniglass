@@ -50,11 +50,25 @@ refs: [3200, 3204, 3205, 3206, 3207, 3208, 3209, 3210, 3211, 3212, 3213, 3175, 2
      alarm per identity; a clear only of an open alarm), so two overlapping judges never double-raise or
      lose a clear; a mark lost to a crash is caught by the tick's reconcile, which re-judges the systems
      whose members' read keys changed since its watermark. Judging is owned per system behind
-     `JudgeOwner` (today this process owns every system, its epoch fixed at start); #2617 is where
-     ownership becomes partitioned. A cache may only save work: correctness is the persisted state
-     (open alarms, streaks) plus ownership. Per ADR-3216 the coalesced marks and ownership belong on
-     JetStream; the cold-path marks still sit in a Postgres table (`standard_rule_due`) on this branch,
-     and the move is open (see the PR).
+     `JudgeOwner` (today this process owns every system, its epoch fixed at start). Multi-replica
+     judging is the high-availability epic that absorbs #2617 and #419 under ADR-3216: it plugs
+     JetStream marks and KV ownership in behind `JudgeOwner`, and this epic builds no JetStream seam
+     (Fred, 2026-12-05). A cache may only save work: correctness is the persisted state (open alarms,
+     streaks) plus ownership. A config change (a rule, a slot declaration, a membership) marks its
+     systems in Postgres (`standard_rule_due`), atomic with the write: the ADR-0148 exception
+     ADR-3216 names. A process learns another's rule keys on its next tick, and a key it gained marks
+     every system whose rules read it, so a sample landed meanwhile is judged anyway.
+  9. **Measured, not asserted** (#3207, this branch, a 12-core worker, Postgres 18 in a container):
+     a changed property batch is 9 statements with no rule reading its key and 10 with one
+     (the dispatch read; `TestABatchCarryingARuleReadKeyCostsOneRead` pins it), and writes no row for
+     the rules. One rule's evaluation is 1.4 µs (11 allocations); one system judged with nothing changed
+     is 1.1 ms, its reads; a burst that flips every member's signal (raising or clearing an alarm per
+     system, health recomputed) costs 2.2, 4.8 and 17.7 ms of batch and 6.8, 5.9 and 5.8 ms of judgment
+     per system at 1, 10 and 50 systems. Evaluation is under 0.3% of a judgment, so **no fingerprint
+     cache**: it would save microseconds beside a millisecond of reads, and could only add a way to
+     skip a transition. At 3,000 systems, with properties change-only, a judgment follows a member's
+     change of a read key: at one change per system per minute, 50 judgments a second, about 55 ms of
+     judging a second across the fleet, reads only, with a write only when an alarm raises or clears.
 - **Accepted, for now:** an author holding `standard:update` can save a rule over a member they cannot
   read and watch the system's alarm from their system read: the rule is itself a judgment over that
   member. The architect accepted it as an author's privilege (2026-12-05); once #3180's owned variants

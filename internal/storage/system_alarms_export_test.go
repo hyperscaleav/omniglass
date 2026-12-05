@@ -44,3 +44,8 @@ func (p *PG) ExportDropStandardMarks(drop bool) { p.dropStandardMarks.Store(drop
 func (p *PG) ExportJudgeSystem(ctx context.Context, systemID string) error {
 	return p.judgeSystemRules(ctx, systemID, time.Now())
 }
+
+// ExportSystemIDByName resolves a system's id.
+func (p *PG) ExportSystemIDByName(ctx context.Context, name string, id *string) error {
+	return p.pool.QueryRow(ctx, `select id::text from system where name = $1`, name).Scan(id)
+}
