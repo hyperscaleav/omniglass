@@ -13,3 +13,7 @@
   declarations where they are delivered and audit them at boot, and make the holder of delivered
   state drop what is no longer delivered (ADR-1100; `keyPin`, internal/storage/endpoints.go;
   `rulingEmits`, internal/storage/legacy_writer.go; `HostKeyPin.Learned`, internal/collection/session.go).
+- **Also (#3252):** a check run when a dependent row is written but not when what it depends on
+  changes. A binding's override criteria were compiled against the rule's key at bind time only; a
+  later edit to the rule's key left an override that no longer compiles holding its component silently.
+  Re-check every dependent row in the transaction that changes what it depends on.
