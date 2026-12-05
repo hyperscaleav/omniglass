@@ -38,9 +38,13 @@ type StandardRule struct {
 	Enabled       bool
 	// Reads are the keys the rule reads on each slot, derived from its
 	// criteria at save: the dispatch index's rows (#3207).
-	Reads     []rules.SlotRead
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	Reads []rules.SlotRead
+	// CompileError is why the rule no longer compiles against its standard
+	// as it stands (a slot withdrawn, a key retired), "" when it does. While
+	// set the rule judges nothing; it can still be disabled or deleted.
+	CompileError string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 // StandardRuleSpec is a rule's write input. A create takes every field
@@ -164,7 +168,10 @@ func (p *PG) ListStandardRules(ctx context.Context, stdRef string) ([]StandardRu
 		}
 		out = append(out, *r)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, markCompileErrors(ctx, p.pool, out)
 }
 
 // GetStandardRule reads one rule of a standard by name.
@@ -174,6 +181,26 @@ func (p *PG) GetStandardRule(ctx context.Context, stdRef, name string) (*Standar
 		return nil, err
 	}
 	return getStandardRule(ctx, p.pool, stdID, name, false)
+}
+
+// markCompileErrors compiles each rule against its standard as it stands and
+// records why one no longer compiles: one catalog read for the lot.
+func markCompileErrors(ctx context.Context, q querier, rs []StandardRule) error {
+	specs := map[string]rules.StandardEnvSpec{}
+	for i := range rs {
+		spec, ok := specs[rs[i].StandardID]
+		if !ok {
+			var err error
+			if spec, err = standardEnvSpec(ctx, q, rs[i].StandardID); err != nil {
+				return err
+			}
+			specs[rs[i].StandardID] = spec
+		}
+		if _, err := rules.CompileStandard(spec, rs[i].FireCriteria, rs[i].ClearCriteria); err != nil {
+			rs[i].CompileError = err.Error()
+		}
+	}
+	return nil
 }
 
 func getStandardRule(ctx context.Context, q querier, standardID, name string, forUpdate bool) (*StandardRule, error) {
@@ -189,7 +216,11 @@ func getStandardRule(ctx context.Context, q querier, standardID, name string, fo
 	if err != nil {
 		return nil, fmt.Errorf("storage: get standard rule %s: %w", name, err)
 	}
-	return r, nil
+	one := []StandardRule{*r}
+	if err := markCompileErrors(ctx, q, one); err != nil {
+		return nil, err
+	}
+	return &one[0], nil
 }
 
 // CreateStandardRule declares a rule on a standard, compiled against it at
@@ -217,7 +248,7 @@ func (p *PG) CreateStandardRule(ctx context.Context, actorID, stdRef string, spe
 	}
 	r := StandardRule{StandardID: stdID, Name: spec.Name, FireCriteria: *spec.FireCriteria, Severity: *spec.Severity, Enabled: true}
 	applyStandardRuleSpec(&r, spec)
-	id, err := p.writeStandardRuleTx(ctx, tx, &r, true)
+	id, err := p.writeStandardRuleTx(ctx, tx, &r, true, true)
 	if err != nil {
 		return nil, err
 	}
@@ -262,7 +293,10 @@ func (p *PG) UpdateStandardRule(ctx context.Context, actorID, stdRef, name strin
 		r.Name = spec.Name
 	}
 	applyStandardRuleSpec(&r, spec)
-	if _, err := p.writeStandardRuleTx(ctx, tx, &r, false); err != nil {
+	// Only a changed criteria is compiled again: a rule a slot withdrawal
+	// broke can still be relabeled or disabled.
+	compile := r.FireCriteria != before.FireCriteria || r.ClearCriteria != before.ClearCriteria
+	if _, err := p.writeStandardRuleTx(ctx, tx, &r, false, compile); err != nil {
 		return nil, err
 	}
 	out, err := getStandardRule(ctx, tx, stdID, r.Name, false)
@@ -351,13 +385,16 @@ func applyStandardRuleSpec(r *StandardRule, spec StandardRuleSpec) {
 
 // writeStandardRuleTx compiles the rule against its standard and writes its
 // row and its read index in the caller's transaction, returning its id.
-func (p *PG) writeStandardRuleTx(ctx context.Context, tx pgx.Tx, r *StandardRule, create bool) (string, error) {
+func (p *PG) writeStandardRuleTx(ctx context.Context, tx pgx.Tx, r *StandardRule, create, compile bool) (string, error) {
 	if r.FireSustain < 0 || r.ClearSustain < 0 {
 		return "", fmt.Errorf("%w: a sustain is never negative", ErrStandardRuleInvalid)
 	}
-	j, err := compileStandardRule(ctx, tx, r.StandardID, r.FireCriteria, r.ClearCriteria)
-	if err != nil {
-		return "", err
+	var j *rules.StandardJudge
+	if compile {
+		var err error
+		if j, err = compileStandardRule(ctx, tx, r.StandardID, r.FireCriteria, r.ClearCriteria); err != nil {
+			return "", err
+		}
 	}
 	var known bool
 	if err := tx.QueryRow(ctx, `select exists (select 1 from severity_level where name = $1)`, r.Severity).Scan(&known); err != nil {
@@ -367,6 +404,7 @@ func (p *PG) writeStandardRuleTx(ctx context.Context, tx pgx.Tx, r *StandardRule
 		return "", fmt.Errorf("%w: severity %q is not a level in the catalog", ErrStandardRuleInvalid, r.Severity)
 	}
 	var id string
+	var err error
 	if create {
 		err = tx.QueryRow(ctx, `insert into standard_rule (standard_id, name, label, description, fire_criteria, clear_criteria,
 				fire_sustain_seconds, clear_sustain_seconds, severity, message, enabled)
@@ -386,6 +424,9 @@ func (p *PG) writeStandardRuleTx(ctx context.Context, tx pgx.Tx, r *StandardRule
 	}
 	if err != nil {
 		return "", fmt.Errorf("storage: write standard rule %s: %w", r.Name, err)
+	}
+	if j == nil {
+		return id, nil
 	}
 	if _, err := tx.Exec(ctx, `delete from standard_rule_read where rule_id = $1::uuid`, id); err != nil {
 		return "", fmt.Errorf("storage: clear standard rule reads: %w", err)
@@ -508,7 +549,8 @@ func (p *PG) memberValues(ctx context.Context, q txQuerier, componentIDs []strin
 		from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
 		cross join lateral (`+metricNewestSQL("s.id", days)+`) n
 		where s.owner_kind = 'component' and s.owner_id = any($1::uuid[]) and t.name = any($2::text[])
-		order by s.owner_id, t.name, s.instance, n.ts desc`, componentIDs, metrics)
+		  and `+liveInstanceSQL("s.instance", "s.source", "s.source_conduit_id", "'component'", "s.owner_id", "$3::text[]", "t.name", "$4::text[]")+`
+		order by s.owner_id, t.name, s.instance, n.ts desc`, componentIDs, metrics, transportNames(), nativeKeys())
 	if err != nil {
 		return nil, fmt.Errorf("storage: member metric values: %w", err)
 	}
@@ -538,7 +580,10 @@ func propertyMemberValues(ctx context.Context, q txQuerier, componentIDs, keys [
 		select distinct on (p.component_id, t.name, p.instance) p.component_id::text, t.name, p.instance, p.value #>> '{}'
 		from property p join property_type_in_effect() t on t.id = p.property_type_id
 		where p.component_id = any($1::uuid[]) and t.name = any($2::text[]) and p.provenance in ('observed', 'calculated')
-		order by p.component_id, t.name, p.instance, p.ts desc, p.id desc`, componentIDs, keys)
+		  -- a live observer and instance only (ADR-2877): a retired endpoint's
+		  -- last reading is no current value
+		  and (p.provenance <> 'observed' or `+liveInstanceSQL("p.instance", "p.source", "p.source_conduit_id", "'component'", "p.component_id", "$3::text[]", "t.name", "$4::text[]")+`)
+		order by p.component_id, t.name, p.instance, p.ts desc, p.id desc`, componentIDs, keys, transportNames(), nativeKeys())
 	if err != nil {
 		return nil, fmt.Errorf("storage: member values: %w", err)
 	}

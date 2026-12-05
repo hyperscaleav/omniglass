@@ -240,8 +240,11 @@ clear: slot["control-system"]["selected-source"][slot.projection.route_instance]
 - A rule is **compiled at save** against the standard: a slot it does not declare, or a key the catalog
   does not hold (`signal_state` for `signal-state` included), is refused naming the field, line and
   column. A rule that reads no slot is refused too.
-- A rule that reads an **empty slot**, a slot on the **choice not taken**, a declaration left unset or a
-  key the member has not reported **does not apply**: it neither fires nor clears.
+- A rule that reads an **empty slot**, a slot on the **choice not taken**, a declaration left unset, a
+  key the member has not reported, or an instance it indexes that the member does not report (the output
+  a route names) **does not apply**: it neither fires nor clears. An instance is named by a constant or
+  by a slot's route, `[slot.projection.route_instance]`. A rule a later slot withdrawal breaks reads
+  why (`compile_error`), judges nothing, and can still be disabled or deleted.
 - **Clear means resolved.** A rule that gates on what the room's schedule moves (power, occupancy) carries
   its own clear on the fault's reading, so the alarm holds when the room empties or the projector powers
   off, and is still open at the next meeting if the picture is still missing.

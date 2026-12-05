@@ -127,7 +127,8 @@ func FaultsOf(d Definition) []Fault {
 }
 
 // CheckFault refuses a fault planted on a component of the definition that
-// the definition does not declare, an input on a fault that takes none, or an
+// the definition does not declare, an input on a fault that takes none, no
+// input on a fault that needs one named (it reads no selected input), or an
 // input its fault does not offer, naming what it offers.
 func CheckFault(d Definition, name, input string) error {
 	faults := FaultsOf(d)
@@ -143,6 +144,8 @@ func CheckFault(d Definition, name, input string) error {
 		return fmt.Errorf("fault %s is not one the component's family declares (it offers %s)", name, strings.Join(names, ", "))
 	case input != "" && !faults[i].TakesInput():
 		return fmt.Errorf("fault %s takes no input", name)
+	case input == "" && faults[i].Input == "" && len(faults[i].Inputs) > 0:
+		return fmt.Errorf("fault %s needs an input (it offers %s)", name, strings.Join(faults[i].Inputs, ", "))
 	case input != "" && !slices.Contains(faults[i].Inputs, input):
 		return fmt.Errorf("fault %s offers no input %q (it offers %s)", name, input, strings.Join(faults[i].Inputs, ", "))
 	}

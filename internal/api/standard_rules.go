@@ -38,6 +38,7 @@ type standardRuleBody struct {
 	Message       string                 `json:"message,omitempty" doc:"The alarm's message; the rule's label or name when empty"`
 	Enabled       bool                   `json:"enabled"`
 	Reads         []standardRuleReadBody `json:"reads" doc:"The keys the rule reads on each slot, derived from its criteria: a member's sample of one of them judges the rule on its system"`
+	CompileError  string                 `json:"compile_error,omitempty" doc:"Why the rule no longer compiles against its standard as it stands (a slot withdrawn, a key retired); absent when it does. While present the rule judges nothing, and it can still be disabled or deleted"`
 	CreatedAt     time.Time              `json:"created_at"`
 	UpdatedAt     time.Time              `json:"updated_at"`
 }
@@ -50,7 +51,7 @@ func toStandardRuleBody(r *storage.StandardRule) standardRuleBody {
 	return standardRuleBody{Name: r.Name, Standard: r.Standard, Label: r.Label, Description: r.Description,
 		FireCriteria: r.FireCriteria, ClearCriteria: r.ClearCriteria, FireSustain: int(r.FireSustain / time.Second),
 		ClearSustain: int(r.ClearSustain / time.Second), Severity: r.Severity, Message: r.Message, Enabled: r.Enabled,
-		Reads: reads, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
+		Reads: reads, CompileError: r.CompileError, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
 }
 
 type standardRuleSpecBody struct {

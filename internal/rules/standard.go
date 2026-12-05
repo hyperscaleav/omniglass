@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -9,7 +10,6 @@ import (
 	"sync/atomic"
 
 	"github.com/expr-lang/expr/ast"
-	"github.com/expr-lang/expr/parser"
 
 	"github.com/hyperscaleav/omniglass/internal/expression"
 )
@@ -72,6 +72,9 @@ type StandardJudge struct {
 	decls     map[string][]string // slot -> declarations read
 	slots     []string            // the slots read, sorted
 	types     map[string]string   // key -> data type
+	// indexes are the instances each instanced read is indexed by: a
+	// binding missing one does not apply, so a lookup never reads as "".
+	indexes   map[SlotRead][]indexRef
 	fireProg  *expression.Program
 	clearProg *expression.Program
 }
@@ -87,15 +90,20 @@ func StandardCompileCount() int64 { return standardCompiles.Load() }
 type slotUse struct {
 	slot, field string
 	indexed     bool // the field is indexed further: an instance
+	index       ast.Node
 	node        ast.Node
 	fieldNode   ast.Node
 }
 
 // slotUses walks an expression for every read of the slot binding.
-func slotUses(source string) ([]slotUse, *expression.Error) {
-	tree, err := parser.Parse(source)
+func slotUses(raw string) ([]slotUse, string, *expression.Error) {
+	root, source, err := expression.ParseTree(raw, parseEnv)
 	if err != nil {
-		return nil, nil // the compile reports a parse error with its position
+		var ee *expression.Error
+		if errors.As(err, &ee) {
+			return nil, source, ee
+		}
+		return nil, source, &expression.Error{Phase: expression.PhaseParse, Line: 1, Column: 1, Message: err.Error()}
 	}
 	var uses []slotUse
 	var bad *expression.Error
@@ -110,7 +118,7 @@ func slotUses(source string) ([]slotUse, *expression.Error) {
 			walk(c, n)
 		}
 	}
-	walk(tree.Node, nil)
+	walk(root, nil)
 	for n, parent := range parents {
 		id, ok := n.(*ast.IdentifierNode)
 		if !ok || id.Value != "slot" {
@@ -131,7 +139,7 @@ func slotUses(source string) ([]slotUse, *expression.Error) {
 			if k, ok := fm.Property.(*ast.StringNode); ok {
 				u.field, u.fieldNode = k.Value, fm.Property
 				if im, ok := parents[fm].(*ast.MemberNode); ok && im.Node == ast.Node(fm) {
-					u.indexed = true
+					u.indexed, u.index = true, im.Property
 				}
 			} else {
 				bad = posError(source, fm.Property, "a key is named by its exact name in brackets: slot.%s[\"<key>\"]", name.Value)
@@ -143,7 +151,7 @@ func slotUses(source string) ([]slotUse, *expression.Error) {
 	sort.Slice(uses, func(i, j int) bool {
 		return uses[i].node.Location().From < uses[j].node.Location().From
 	})
-	return uses, bad
+	return uses, source, bad
 }
 
 // children lists a node's direct children, the walk the standard site needs.
@@ -195,6 +203,43 @@ func children(n ast.Node) []ast.Node {
 	return out
 }
 
+// indexRef is how an instance is named: a constant, or the route instance
+// of a slot's bound member.
+type indexRef struct {
+	constant  string
+	routeSlot string
+}
+
+// indexRefOf reads an index node: a string constant, or
+// slot.<name>.route_instance (slot["<name>"] too).
+func indexRefOf(n ast.Node) (indexRef, bool) {
+	switch x := n.(type) {
+	case *ast.StringNode:
+		return indexRef{constant: x.Value}, true
+	case *ast.MemberNode:
+		f, ok := x.Property.(*ast.StringNode)
+		if !ok || f.Value != DeclRouteInstance {
+			return indexRef{}, false
+		}
+		sm, ok := x.Node.(*ast.MemberNode)
+		if !ok {
+			return indexRef{}, false
+		}
+		id, ok := sm.Node.(*ast.IdentifierNode)
+		name, ok2 := sm.Property.(*ast.StringNode)
+		if !ok || !ok2 || id.Value != "slot" {
+			return indexRef{}, false
+		}
+		return indexRef{routeSlot: name.Value}, true
+	}
+	return indexRef{}, false
+}
+
+// parseEnv is the site's shape for parsing alone: the functions and list
+// forms a standard rule compiles with, over no bindings.
+var parseEnv = expression.MustEnv[struct{}](expression.Bool, expression.WithBuiltins(expression.CriteriaBuiltins()...),
+	expression.WithListFunctions(expression.ListFunctions()...), expression.WithSite("standard"))
+
 // posError is a refusal at a node, its 1-based line and column counted in
 // runes from the node's offset in source.
 func posError(source string, n ast.Node, format string, args ...any) *expression.Error {
@@ -223,7 +268,7 @@ func CompileStandard(spec StandardEnvSpec, fire, clear string) (*StandardJudge, 
 		return nil, &CriteriaError{Field: "fire_criteria", Err: &expression.Error{Phase: expression.PhaseParse, Line: 1, Column: 1, Message: "a standard rule needs a fire criteria"}}
 	}
 	j := &StandardJudge{slotField: map[string]int{}, keyField: map[SlotRead]int{}, declField: map[[2]string]int{},
-		decls: map[string][]string{}, types: map[string]string{}}
+		decls: map[string][]string{}, types: map[string]string{}, indexes: map[SlotRead][]indexRef{}}
 	reads := map[SlotRead]bool{}
 	slotsRead := map[string]bool{}
 	known := map[string]bool{}
@@ -237,17 +282,17 @@ func CompileStandard(spec StandardEnvSpec, fire, clear string) (*StandardJudge, 
 	instanced := map[[2]string]bool{}
 	scalar := map[[2]string]bool{}
 	for _, s := range srcs {
-		uses, bad := slotUses(s.src)
+		uses, src, bad := slotUses(s.src)
 		if bad != nil {
 			return nil, &CriteriaError{Field: s.field, Err: bad}
 		}
 		for _, u := range uses {
 			if !known[u.slot] {
-				return nil, &CriteriaError{Field: s.field, Err: posError(s.src, u.node, "%q is not a slot of this standard (its slots: %s)", u.slot, strings.Join(spec.Slots, ", "))}
+				return nil, &CriteriaError{Field: s.field, Err: posError(src, u.node, "%q is not a slot of this standard (its slots: %s)", u.slot, strings.Join(spec.Slots, ", "))}
 			}
 			slotsRead[u.slot] = true
 			if u.field == "" {
-				return nil, &CriteriaError{Field: s.field, Err: posError(s.src, u.node, "read a slot's key or declaration: slot.%s[\"<key>\"] or slot.%s.expected_input", u.slot, u.slot)}
+				return nil, &CriteriaError{Field: s.field, Err: posError(src, u.node, "read a slot's key or declaration: slot.%s[\"<key>\"] or slot.%s.expected_input", u.slot, u.slot)}
 			}
 			if slices.Contains(standardDecls, u.field) {
 				if !slices.Contains(j.decls[u.slot], u.field) {
@@ -259,18 +304,26 @@ func CompileStandard(spec StandardEnvSpec, fire, clear string) (*StandardJudge, 
 			metric := false
 			if !ok {
 				if spec.Metric == nil || !spec.Metric(u.field) {
-					return nil, &CriteriaError{Field: s.field, Err: posError(s.src, u.fieldNode, "%q is not a property or a metric in the catalog: a key is written by its exact name, for example slot.%s[\"signal-state\"]", u.field, u.slot)}
+					return nil, &CriteriaError{Field: s.field, Err: posError(src, u.fieldNode, "%q is not a property or a metric in the catalog: a key is written by its exact name, for example slot.%s[\"signal-state\"]", u.field, u.slot)}
 				}
 				dt, metric = "number", true
 			}
 			k := [2]string{u.slot, u.field}
 			if u.indexed {
 				instanced[k] = true
+				ref, ok := indexRefOf(u.index)
+				if !ok {
+					return nil, &CriteriaError{Field: s.field, Err: posError(src, u.index, "an instance is named by a constant or a slot's route, for example slot.%s[%q][\"out1\"] or [slot.projection.route_instance]", u.slot, u.field)}
+				}
+				rd := SlotRead{Slot: u.slot, Key: u.field, Instanced: true, Metric: metric}
+				if !slices.Contains(j.indexes[rd], ref) {
+					j.indexes[rd] = append(j.indexes[rd], ref)
+				}
 			} else {
 				scalar[k] = true
 			}
 			if instanced[k] && scalar[k] {
-				return nil, &CriteriaError{Field: s.field, Err: posError(s.src, u.fieldNode, "slot.%s[%q] is read both as one value and by instance; read it one way", u.slot, u.field)}
+				return nil, &CriteriaError{Field: s.field, Err: posError(src, u.fieldNode, "slot.%s[%q] is read both as one value and by instance; read it one way", u.slot, u.field)}
 			}
 			reads[SlotRead{Slot: u.slot, Key: u.field, Instanced: u.indexed, Metric: metric}] = true
 			j.types[u.field] = dt
@@ -403,6 +456,15 @@ func (j *StandardJudge) Missing(b map[string]SlotMember) string {
 		if r.Instanced {
 			if len(m.Instances[r.Key]) == 0 {
 				return fmt.Sprintf("slot %s's member reports no %s", r.Slot, r.Key)
+			}
+			for _, ix := range j.indexes[r] {
+				inst := ix.constant
+				if ix.routeSlot != "" {
+					inst = b[ix.routeSlot].RouteInstance
+				}
+				if _, ok := m.Instances[r.Key][inst]; !ok {
+					return fmt.Sprintf("slot %s's member reports no %s for %s", r.Slot, r.Key, inst)
+				}
 			}
 			continue
 		}

@@ -183,3 +183,43 @@ func TestAMetricKeyReadsAsANumber(t *testing.T) {
 		t.Fatalf("reads = %+v, want one metric read", r)
 	}
 }
+
+// A routing rule whose output the processor does not report does not apply:
+// a map miss must never read as "" and fire (review of #3205).
+func TestAnInstanceNotReportedDoesNotApply(t *testing.T) {
+	t.Parallel()
+	j, err := rules.CompileStandard(classroom, routingFire, routingClear)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := map[string]rules.SlotMember{
+		"control-system": {Member: "core-1", Instances: map[string]map[string]string{"selected-source": {"out2": "hdmi1"}}},
+		"projection":     projector("on", "hdmi1", "present"),
+	}
+	if got, applies, err := j.Decide(b); applies || got != rules.Hold || err != nil {
+		t.Fatalf("out1 unreported = %v applies %v (%v), want Hold, not applying", got, applies, err)
+	}
+	if _, err := rules.CompileStandard(classroom, `slot["control-system"]["selected-source"][slot.projection["video-input"]] == "x"`, ""); err == nil {
+		t.Fatal("an instance indexed by a reading compiled; want it refused (a constant or slot.<name>.route_instance)")
+	}
+}
+
+// The walk reads the tree the compile checks: a slot read inside a
+// one-argument list form is seen, so a rule over it does not apply without
+// its member, and such a rule is not refused as reading no slot.
+func TestTheWalkSeesSlotsInsideListForms(t *testing.T) {
+	t.Parallel()
+	j, err := rules.CompileStandard(classroom, `any([slot["room-mic"].expected_input == ""])`, `slot.projection["power-state"] == "on"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(j.SlotsRead(), ","); got != "projection,room-mic" {
+		t.Fatalf("slots read = %s, want projection,room-mic", got)
+	}
+	if got, applies, _ := j.Decide(map[string]rules.SlotMember{"projection": projector("on", "hdmi1", "present")}); applies || got != rules.Hold {
+		t.Fatalf("no room-mic member = %v applies %v, want Hold, not applying", got, applies)
+	}
+	if _, err := rules.CompileStandard(classroom, `all([slot.projection["power-state"] == "on", slot.projection["signal-state"] == "absent"])`, ""); err != nil {
+		t.Fatalf("a one-argument all over a slot was refused: %v", err)
+	}
+}

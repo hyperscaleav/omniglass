@@ -130,3 +130,32 @@ func TestAStandardRuleIsPreviewedAgainstASystem(t *testing.T) {
 		t.Fatalf("a preview raised %+v", rep.Alarms)
 	}
 }
+
+// A rule a slot withdrawal broke still reads (naming why it does not
+// compile) and can be disabled; only a changed criteria is compiled again
+// (review of #3205).
+func TestARuleBrokenByASlotWithdrawalCanBeDisabled(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	if _, err := f.gw.CreateStandardRule(f.ctx, "", "classroom-std", storage.StandardRuleSpec{Name: "routing",
+		FireCriteria: sp(routingFire), ClearCriteria: sp(routingClear), Severity: sp("high")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.UnassignSlot(f.ctx, "", "room-101", "control-system", "core-1", f.all, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.DeleteSystemSlot(f.ctx, "", "standard", "classroom-std", "control-system"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.gw.GetStandardRule(f.ctx, "classroom-std", "routing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got.CompileError, "control-system") {
+		t.Fatalf("a broken rule reads compile error %q, want it naming the withdrawn slot", got.CompileError)
+	}
+	off := false
+	if _, err := f.gw.UpdateStandardRule(f.ctx, "", "classroom-std", "routing", storage.StandardRuleSpec{Enabled: &off}); err != nil {
+		t.Fatalf("disabling a broken rule = %v, want it disabled", err)
+	}
+}

@@ -596,6 +596,12 @@ components:
         raised_by_rule_id:
           description: The raising rule's uuid
           type: string
+        raised_by_rule_kind:
+          description: "Which kind of rule raised it: event (an event rule, on a component's alarm) or standard (a standard rule, on a system's); absent when an operator raised it"
+          enum:
+            - event
+            - standard
+          type: string
         root_alarm:
           $ref: "#/components/schemas/AlarmRootBody"
           description: "The root alarm this one is (or, once promoted, was) a consequence of: the nearest upstream in outage, a chain of outages naming one root. Absent for a root, and when the root's component is outside the caller's component:read (consequential still says it is one)"
@@ -14272,6 +14278,9 @@ components:
           description: How long clear must hold before the alarm clears
           format: int64
           type: integer
+        compile_error:
+          description: Why the rule no longer compiles against its standard as it stands (a slot withdrawn, a key retired); absent when it does. While present the rule judges nothing, and it can still be disabled or deleted
+          type: string
         created_at:
           format: date-time
           type: string

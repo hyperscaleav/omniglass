@@ -643,6 +643,17 @@ export const AlarmBodyOwnerKind = {
   system: 'system',
 } as const;
 
+/**
+ * Which kind of rule raised it: event (an event rule, on a component's alarm) or standard (a standard rule, on a system's); absent when an operator raised it
+ */
+export type AlarmBodyRaisedByRuleKind = typeof AlarmBodyRaisedByRuleKind[keyof typeof AlarmBodyRaisedByRuleKind];
+
+
+export const AlarmBodyRaisedByRuleKind = {
+  event: 'event',
+  standard: 'standard',
+} as const;
+
 export type AlarmRootBody = {
   /** When the root alarm cleared; absent while it is open */
   cleared_at?: string;
@@ -711,6 +722,8 @@ export type AlarmBody = {
   raised_by_rule?: string;
   /** The raising rule's uuid */
   raised_by_rule_id?: string;
+  /** Which kind of rule raised it: event (an event rule, on a component's alarm) or standard (a standard rule, on a system's); absent when an operator raised it */
+  raised_by_rule_kind?: AlarmBodyRaisedByRuleKind;
   /** The root alarm this one is (or, once promoted, was) a consequence of: the nearest upstream in outage, a chain of outages naming one root. Absent for a root, and when the root's component is outside the caller's component:read (consequential still says it is one) */
   root_alarm?: AlarmRootBody;
   /** The severity level the alarm was raised at, by name (see /severity-levels) */
@@ -6542,6 +6555,8 @@ export type StandardRuleBody = {
   clear_criteria?: string;
   /** How long clear must hold before the alarm clears */
   clear_sustain_seconds: number;
+  /** Why the rule no longer compiles against its standard as it stands (a slot withdrawn, a key retired); absent when it does. While present the rule judges nothing, and it can still be disabled or deleted */
+  compile_error?: string;
   created_at: string;
   description?: string;
   enabled: boolean;

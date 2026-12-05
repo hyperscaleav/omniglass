@@ -115,6 +115,11 @@ func TestAFaultWithNoSelectedInputNeedsOneNamed(t *testing.T) {
 	if err := spec.CheckFault(defOf(t, stuck), "routing-stuck", "c"); err == nil {
 		t.Error("an input it does not offer passed")
 	}
+	// Planted with no input it is refused at the route, not left to hold
+	// nothing in the simulator (review of #3208).
+	if err := spec.CheckFault(defOf(t, stuck), "routing-stuck", ""); err == nil || !strings.Contains(err.Error(), "needs an input") {
+		t.Errorf("no input named passed the check: %v", err)
+	}
 }
 
 func defOf(t *testing.T, f spec.Fault) spec.Definition {

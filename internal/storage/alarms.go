@@ -59,6 +59,10 @@ type Alarm struct {
 	RaisedByRuleID *string
 	// RaisedByRule is that rule's name, carried beside its id.
 	RaisedByRule *string
+	// RaisedByRuleKind says which kind of rule that is: "event" or
+	// "standard" (#3205), "" for a hand-raised alarm, so a link to it opens
+	// the right one.
+	RaisedByRuleKind string
 	// SnoozedUntil and SnoozedBy are the snooze on the alarm's IDENTITY
 	// (#1318, ADR-1318), not on this row: every alarm of the same
 	// (component, dedup_key) reads the same pair while the snooze is in
@@ -243,7 +247,8 @@ var alarmCols = `a.id, coalesce(a.component_id::text, ''), coalesce((select c.na
 	coalesce(a.root_alarm_id::text, ''), ` + rootCol("r.component_id::text") + `,
 	` + rootCol("(select c.name from component c where c.id = r.component_id)") + `, ` + rootCol("r.message") + `,
 	(select r.raised_at from alarm r where r.id = a.root_alarm_id), (select r.cleared_at from alarm r where r.id = a.root_alarm_id),
-	a.promoted_at, a.owner_kind, coalesce(a.system_id::text, ''), coalesce((select s.name from system s where s.id = a.system_id), '')`
+	a.promoted_at, a.owner_kind, coalesce(a.system_id::text, ''), coalesce((select s.name from system s where s.id = a.system_id), ''),
+	case when a.standard_rule_id is not null then 'standard' when a.raised_by_rule_id is not null then 'event' else '' end`
 
 // rootCol reads one text column of the alarm's root (#3100) as a scalar
 // subquery, ” with no root, so it rides UPDATE ... RETURNING as the snooze
@@ -273,7 +278,7 @@ func scanAlarmWith(row pgx.Row, extra ...any) (*Alarm, error) {
 		&a.DedupKey, &a.RaisedAt, &a.ClearedAt, &a.RaisedByRuleID, &a.RaisedByRule, &a.AcknowledgedAt, &ackUsername, &ackServiceName, &ackOutpostName,
 		&a.SnoozedUntil, &snzUsername, &snzServiceName, &snzOutpostName, &a.InstanceMissingSince,
 		&a.RootAlarmID, &a.RootComponentID, &a.RootComponentName, &a.RootMessage, &a.RootRaisedAt, &a.RootClearedAt, &a.PromotedAt,
-		&a.OwnerKind, &a.SystemID, &a.SystemName}, extra...)
+		&a.OwnerKind, &a.SystemID, &a.SystemName, &a.RaisedByRuleKind}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return nil, err
 	}
