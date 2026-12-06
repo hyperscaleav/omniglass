@@ -33,7 +33,7 @@ import {
 import { COMPONENT_TYPES_KEY, listComponentTypes, componentTypeByName } from "../lib/component_types";
 import { VENDORS_KEY, listVendors } from "../lib/vendors";
 import { DRIVERS_KEY, listDrivers } from "../lib/drivers";
-import { useMe, can, canFleet } from "../lib/auth";
+import { useMe, can } from "../lib/auth";
 import { catalogLock } from "../lib/catalog";
 import { describeError } from "../lib/format";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
@@ -255,13 +255,9 @@ function ProductBladeBody(p: { id: string }): JSX.Element {
           <ProductContractEditor namespace={r().namespace} productId={r().name} official={r().official} />
           <ProductContractEditor namespace={r().namespace} productId={r().name} official={r().official} lane="metric" />
           {/* The rules bound to the product (#3257): every component built
-              from it evaluates them. A binding here reaches the whole fleet, so
-              authoring takes an all-scope product:update. */}
-          <EffectiveRules
-            entity={{ kind: "product", id: r().name, namespace: r().namespace }}
-            names={[r().name, `${r().namespace}/${r().name}`]}
-            canEdit={can(me.data, "rule", "read") && canFleet(me.data, "product", "update")}
-          />
+              from it evaluates them; what the caller may author here, the read
+              says. */}
+          <EffectiveRules entity={{ kind: "product", id: r().id, namespace: r().namespace }} />
           <Show when={r().driver}>
             <CollectedByDriver driver={r().driver!} title="Collected by its driver" />
           </Show>

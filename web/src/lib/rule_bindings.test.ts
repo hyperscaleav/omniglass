@@ -4,8 +4,8 @@ import {
   KINDS,
   ENTITIES,
   bindBody,
-  bindingFor,
   bindingWords,
+  boundNowhereWords,
   clearBody,
   fieldOrigin,
   normalizeBinding,
@@ -13,6 +13,7 @@ import {
   overrideBody,
   overriddenHere,
   overrideError,
+  sustainText,
   viaWords,
 } from "./rule_bindings";
 
@@ -46,6 +47,14 @@ describe("the kinds and entities", () => {
 });
 
 describe("normalizeEffective", () => {
+  it("names the binding at the entity read by its id, and whether it ships", () => {
+    const e = normalizeEffective("component-calc", {
+      rule: "r", rule_namespace: "local", output_key: "k", enabled: true, reduce: { expr: "max(x)" }, fields: {}, bound_via: ["component"],
+      here_binding_id: uuidFor("here"), here_binding_official: true,
+    });
+    expect(e).toMatchObject({ hereId: uuidFor("here"), hereOfficial: true });
+  });
+
   it("reads a component event rule's values as text, with each field's origin", () => {
     const e = normalizeEffective("component-event", {
       rule: "too-hot", rule_namespace: "local", sample_key: "temperature-c", enabled: true, severity: "high",
@@ -56,6 +65,7 @@ describe("normalizeEffective", () => {
     expect(e.values).toMatchObject({ enabled: "true", severity: "high", fire_criteria: "value > 40", fire_sustain: "30s", clear_sustain: "0s", clear_criteria: "" });
     expect(e.from.severity).toEqual({ from: "component", bindingId: uuidFor("b1") });
     expect(e.from.fire_criteria).toEqual({ from: "rule" });
+    expect(e.hereId).toBeUndefined();
     expect(e.subject).toBe("temperature-c");
     expect(e.boundVia).toEqual(["product", "component"]);
   });
@@ -82,30 +92,31 @@ describe("normalizeEffective", () => {
 });
 
 describe("normalizeBinding", () => {
-  it("reads an event rule binding's point, name and set overrides", () => {
-    const b = normalizeBinding("component-event", {
-      id: uuidFor("b1"), rule: "too-hot", rule_namespace: "local", point: "component", component: "display-1", address: "component:display-1",
-      official: false, overrides: { severity: "high", fire_sustain: "1m0s", fire_criteria: { expr: "value > 50" } }, created_at: "", updated_at: "",
-    });
-    expect(b).toMatchObject({ id: uuidFor("b1"), point: "component", name: "display-1", official: false });
+  it("reads an event rule bindings view row: the point by uuid and name, its overrides and the caller's actions", () => {
+    const b = normalizeBinding({ actions: ["update", "delete"], binding: {
+      id: uuidFor("b1"), rule: "too-hot", rule_namespace: "local", point: "component", component: "display-1", point_id: uuidFor("display-1"), point_name: "display-1",
+      address: "component:display-1", official: false,
+      overrides: { severity: "high", fire_sustain: "1m0s", fire_criteria: { expr: "value > 50" } }, created_at: "", updated_at: "",
+    } });
+    expect(b).toMatchObject({ id: uuidFor("b1"), point: "component", pointId: uuidFor("display-1"), name: "display-1", official: false, actions: ["update", "delete"] });
     expect(b.overrides).toEqual({ severity: "high", fire_sustain: "1m0s", fire_criteria: "value > 50" });
   });
 
   it("reads a system binding's standard and its seconds", () => {
-    const b = normalizeBinding("system-event", {
-      id: uuidFor("b2"), rule: "r", rule_namespace: "local", point: "standard", standard: "meeting-room", address: "standard:meeting-room",
-      overrides: { enabled: false, clear_sustain_seconds: 60 }, created_at: "", updated_at: "",
-    });
-    expect(b).toMatchObject({ point: "standard", name: "meeting-room", official: false });
+    const b = normalizeBinding({ actions: [], binding: {
+      id: uuidFor("b2"), rule: "r", rule_namespace: "local", point: "standard", standard: "meeting-room", point_id: uuidFor("std"), point_name: "meeting-room",
+      address: "standard:meeting-room", overrides: { enabled: false, clear_sustain_seconds: 60 }, created_at: "", updated_at: "",
+    } });
+    expect(b).toMatchObject({ point: "standard", pointId: uuidFor("std"), name: "meeting-room", official: false, actions: [] });
     expect(b.overrides).toEqual({ enabled: "false", clear_sustain: "60" });
   });
 
-  it("reads a calc binding's point name and reduce", () => {
-    const b = normalizeBinding("system-calc", {
-      id: uuidFor("b3"), rule: "r", rule_namespace: "local", point: "system", point_name: "boardroom", address: "system:boardroom",
+  it("reads a calc binding's point and reduce", () => {
+    const b = normalizeBinding({ actions: ["update", "delete"], binding: {
+      id: uuidFor("b3"), rule: "r", rule_namespace: "local", point: "system", point_name: "boardroom", point_id: uuidFor("sys"), address: "system:boardroom",
       overrides: { reduce: { expr: "sum(x)" } }, created_at: "", updated_at: "",
-    });
-    expect(b).toMatchObject({ point: "system", name: "boardroom" });
+    } });
+    expect(b).toMatchObject({ point: "system", pointId: uuidFor("sys"), name: "boardroom" });
     expect(b.overrides).toEqual({ reduce: "sum(x)" });
   });
 });
@@ -175,23 +186,11 @@ describe("overrideError", () => {
 });
 
 describe("bindBody", () => {
-  it("names the point the binding is made on", () => {
-    expect(bindBody("product", "kestrel")).toEqual({ product: "kestrel" });
+  it("names the point the binding is made on, by uuid", () => {
+    expect(bindBody("product", uuidFor("kestrel"))).toEqual({ product: uuidFor("kestrel") });
     expect(bindBody("component", "c-uuid")).toEqual({ component: "c-uuid" });
-    expect(bindBody("standard", "meeting-room")).toEqual({ standard: "meeting-room" });
+    expect(bindBody("standard", uuidFor("meeting-room"))).toEqual({ standard: uuidFor("meeting-room") });
     expect(bindBody("system", "s-uuid", { severity: "high" })).toEqual({ system: "s-uuid", severity: "high" });
-  });
-});
-
-describe("bindingFor", () => {
-  const bs = [
-    { id: uuidFor("1"), address: "product:kestrel", point: "product" as const, name: "kestrel", official: true, overrides: {} },
-    { id: uuidFor("2"), address: "component:display-1", point: "component" as const, name: "display-1", official: false, overrides: {} },
-  ];
-  it("finds the binding at the entity's own point by its name", () => {
-    expect(bindingFor(bs, "component", ["display-1"])?.id).toBe(uuidFor("2"));
-    expect(bindingFor(bs, "product", ["kestrel", "builtin/kestrel"])?.id).toBe(uuidFor("1"));
-    expect(bindingFor(bs, "component", ["display-2"])).toBeUndefined();
   });
 });
 
@@ -211,6 +210,31 @@ describe("words", () => {
     expect(bindingWords("component-event", { severity: "high", fire_sustain: "1m0s" })).toBe("severity high, fire after 1m0s");
     expect(bindingWords("system-event", { clear_sustain: "60" })).toBe("clear after 60s");
     expect(bindingWords("component-calc", { reduce: "max(x)" })).toBe("reduce max(x)");
+  });
+
+  it("says a sustain by its control, never by the kind", () => {
+    expect(sustainText("seconds", "45")).toBe("45s");
+    expect(sustainText("duration", "1m0s")).toBe("1m0s");
+    expect(sustainText("seconds", "0")).toBe("at once");
+    expect(sustainText("duration", "0s")).toBe("at once");
+  });
+
+  it("says a rule bound nowhere in its kind's points, from the entity table", () => {
+    expect(boundNowhereWords("component-event")).toBe("Bound nowhere, so it evaluates nothing. Bind it to a product to cover every component built from it, or to one component.");
+    expect(boundNowhereWords("system-calc")).toBe("Bound nowhere, so it evaluates nothing. Bind it to a standard to cover every system built to it, or to one system.");
+  });
+
+  it("words each entity's empty state and bind choice from its row", () => {
+    expect(ENTITIES.product.empty("calc rule")).toBe("No calc rule is bound to this product. Bind one to evaluate it on every component built from it.");
+    expect(ENTITIES.system.empty("system event rule")).toBe("No system event rule applies here. Bind one to evaluate it on this system alone.");
+    expect([ENTITIES.product.choice, ENTITIES.component.choice, ENTITIES.standard.choice, ENTITIES.system.choice]).toEqual(["A product", "One component", "A standard", "One system"]);
+  });
+
+  it("links a kind's rule to its catalog page, and a system event rule to none", () => {
+    expect(KINDS["component-event"].page).toBe("event_rule");
+    expect(KINDS["component-calc"].page).toBe("calc_rule");
+    expect(KINDS["system-calc"].page).toBe("system_calc_rule");
+    expect(KINDS["system-event"].page).toBeUndefined();
   });
 
   it("counts the fields overridden at a point", () => {

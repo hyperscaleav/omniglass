@@ -20,16 +20,19 @@ import { pickInPicker } from "./ui/Picker.testkit";
 // and binds it here, editing one edits the catalog rule, removing one unbinds
 // it here. The cache is seeded; the writes and the preview are faked at fetch.
 const STD = { namespace: "local", id: "meeting-room" };
+// The standard's own bindings of each rule, which the read names by id.
+const SB1 = uuidFor("binding-standard-no-picture");
+const SB2 = uuidFor("binding-standard-routing");
 const rule = (over: Partial<StandardRule>): StandardRule => ({
   name: "no-picture", rule: "no-picture", rule_namespace: "local", official: false, label: "No picture on the display", severity: "high", enabled: true,
   fire_criteria: 'slot.display["power"] == "on" && !slot.display["input-signal"]', fire_sustain_seconds: 30, clear_sustain_seconds: 0,
   fire_event_type: "rule-fired", explains: [], reads: [{ slot: "display", key: "power" }, { slot: "display", key: "input-signal" }],
-  fields: {}, bound_via: ["standard"],
+  fields: {}, bound_via: ["standard"], here_binding_id: SB1,
   ...over,
 });
 const rules: StandardRule[] = [
   rule({}),
-  rule({ name: "routing-mismatch", rule: "routing-mismatch", label: "Routing mismatch", severity: "warning", enabled: false, reads: [{ slot: "switcher", key: "route" }], compile_error: "slot switcher is not declared", fields: { enabled: { from: "standard" as never, binding_id: "sb-2" } } }),
+  rule({ name: "routing-mismatch", rule: "routing-mismatch", label: "Routing mismatch", severity: "warning", enabled: false, reads: [{ slot: "switcher", key: "route" }], compile_error: "slot switcher is not declared", fields: { enabled: { from: "standard", binding_id: SB2 } }, here_binding_id: SB2 }),
 ];
 const owner: Me = { user: { id: "p", kind: "person" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 const reader: Me = { user: { id: "r", kind: "person" }, permissions: ["*:read"], grants: [] };
@@ -49,7 +52,7 @@ function stub(preview: Record<string, unknown> = {}) {
     // Each rule's binding to the standard.
     if (req.method === "GET" && path.endsWith("/bindings")) {
       const name = path.split("/").at(-2)!;
-      return json({ bindings: [{ id: name === "no-picture" ? "sb-1" : "sb-2", rule: name, rule_namespace: "local", point: "standard", standard: "meeting-room", address: "standard:meeting-room", overrides: {}, created_at: "", updated_at: "" }] });
+      return json({ bindings: [{ id: name === "no-picture" ? SB1 : SB2, rule: name, rule_namespace: "local", point: "standard", standard: "meeting-room", address: "standard:meeting-room", overrides: {}, created_at: "", updated_at: "" }] });
     }
     // The catalog rule as the catalog holds it: the standard's binding raises
     // no-picture's severity to high here, the rule itself is at warning.
@@ -63,10 +66,12 @@ function stub(preview: Record<string, unknown> = {}) {
   });
 }
 
-function mount(opts: { me?: Me; editing?: boolean; official?: boolean } = {}) {
+function mount(opts: { me?: Me; editing?: boolean; official?: boolean; actions?: string[] } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...effectiveKey("system-event", "standard", STD.id)], rules.map((r) => normalizeEffective("system-event", r)));
-  qc.setQueryData([...effectiveKey("system-calc", "standard", STD.id)], []);
+  // The read's actions are the server's answer to what the caller may do here.
+  const actions = opts.actions ?? ["bind"];
+  qc.setQueryData([...effectiveKey("system-event", "standard", uuidFor("std"))], { rules: rules.map((r) => normalizeEffective("system-event", r)), actions });
+  qc.setQueryData([...effectiveKey("system-calc", "standard", uuidFor("std"))], { rules: [], actions });
   qc.setQueryData([...ME_KEY], opts.me ?? owner);
   seedSeverityLevels(qc);
   qc.setQueryData([...SYSTEMS_KEY], [
@@ -115,8 +120,28 @@ describe("a standard's rules (#3211)", () => {
   it("offers no authoring to a reader even in edit mode", () => {
     mount({ me: reader, editing: true });
     expect(screen.queryByRole("button", { name: /Edit no-picture/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Unbind/ })).toBeNull();
     expect(screen.queryByLabelText("New rule name")).toBeNull();
+  });
+
+  // The overrides are the read's own answer: a reader's read says nothing
+  // may be done, and the opened rule offers nothing; the same rule with the
+  // read saying bind offers each (the control that the first is not vacuous).
+  it("offers a reader's opened rule no override, inherit or unbind", async () => {
+    mount({ me: reader, actions: [] });
+    open("routing-mismatch");
+    await screen.findByTestId("rule-fields-routing-mismatch");
+    expect(screen.queryByRole("button", { name: /^Override / })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Inherit / })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Unbind routing-mismatch here/ })).toBeNull();
+  });
+
+  it("offers the same opened rule each write where the read says bind", async () => {
+    mount({ me: reader, actions: ["bind"] });
+    open("routing-mismatch");
+    await screen.findByTestId("rule-fields-routing-mismatch");
+    expect(screen.getAllByRole("button", { name: /^Override / }).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Inherit Enabled for routing-mismatch" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Unbind routing-mismatch here" })).toBeInTheDocument();
   });
 
   it("previews the rules against a chosen conforming system: the members, the values read, and what each would do", async () => {
@@ -207,7 +232,7 @@ describe("a standard's rules (#3211)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Inherit Enabled for routing-mismatch" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
     expect(calls.find((c) => c.method === "PATCH")).toMatchObject({
-      path: "/api/v1/system-event-rules/local/routing-mismatch/bindings/sb-2", body: { enabled: null },
+      path: `/api/v1/system-event-rules/local/routing-mismatch/bindings/${SB2}`, body: { enabled: null },
     });
   });
 
@@ -218,7 +243,7 @@ describe("a standard's rules (#3211)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Disable no-picture here" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
     expect(calls.find((c) => c.method === "PATCH")).toMatchObject({
-      path: "/api/v1/system-event-rules/local/no-picture/bindings/sb-1", body: { enabled: false },
+      path: `/api/v1/system-event-rules/local/no-picture/bindings/${SB1}`, body: { enabled: false },
     });
   });
 
@@ -228,7 +253,7 @@ describe("a standard's rules (#3211)", () => {
     mount();
     open("no-picture");
     fireEvent.click(await screen.findByRole("button", { name: "Unbind no-picture here" }));
-    await waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.path === "/api/v1/system-event-rules/local/no-picture/bindings/sb-1")).toBe(true));
+    await waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.path === `/api/v1/system-event-rules/local/no-picture/bindings/${SB1}`)).toBe(true));
   });
 
   it("keeps an official standard's rules read-only", () => {

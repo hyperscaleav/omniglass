@@ -24,15 +24,22 @@ const tooHot: EffectiveRule = normalizeEffective("component-event", {
   rule: "too-hot", rule_namespace: "local", sample_key: "temperature-c", enabled: true, severity: "high",
   fire_criteria: { expr: "value > 40" }, fire_sustain: "30s", clear_sustain: "0s",
   fields: { severity: { from: "product", binding_id: PB }, fire_sustain: { from: "component", binding_id: CB } },
-  bound_via: ["product", "component"],
+  bound_via: ["product", "component"], here_binding_id: CB,
 });
 const lampHours: EffectiveRule = normalizeEffective("component-event", {
   rule: "lamp-hours", rule_namespace: "builtin", sample_key: "lamp-hours", enabled: true,
   fire_criteria: { expr: "value > 2000" }, fire_sustain: "0s", clear_sustain: "0s", fields: {}, bound_via: ["product"],
 });
+// A twin: another room's component of the same name, bound on its own.
+const TWIN = uuidFor("display-1-room-b");
+const TB = uuidFor("binding-twin");
 const bindings: RuleBinding[] = [
-  { id: PB, address: "product:kestrel", point: "product", name: "kestrel", official: false, overrides: { severity: "high" } },
-  { id: CB, address: "component:display-1", point: "component", name: "display-1", official: false, overrides: { fire_sustain: "30s" } },
+  { id: PB, address: "product:kestrel", point: "product", pointId: uuidFor("kestrel"), name: "kestrel", official: false, overrides: { severity: "high" }, actions: ["update", "delete"] },
+  { id: CB, address: "component:display-1", point: "component", pointId: COMP, name: "display-1", official: false, overrides: { fire_sustain: "30s" }, actions: ["update", "delete"] },
+];
+const twinBindings: RuleBinding[] = [
+  bindings[0],
+  { id: TB, address: "component:display-1", point: "component", pointId: TWIN, name: "display-1", official: false, overrides: { severity: "warning" }, actions: ["update", "delete"] },
 ];
 
 const owner: Me = { user: { id: "p", kind: "person" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
@@ -55,13 +62,15 @@ function stub(fail = false) {
   });
 }
 
-function mount(opts: { me?: Me; canEdit?: boolean; rules?: EffectiveRule[]; calc?: EffectiveRule[]; seed?: boolean; seedBindings?: boolean } = {}) {
+function mount(opts: { me?: Me; actions?: string[]; rules?: EffectiveRule[]; calc?: EffectiveRule[]; seed?: boolean; seedBindings?: boolean } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   qc.setQueryData([...ME_KEY], opts.me ?? owner);
   seedSeverityLevels(qc);
   if (opts.seed !== false) {
-    qc.setQueryData([...effectiveKey("component-event", "component", COMP)], opts.rules ?? [tooHot, lampHours]);
-    qc.setQueryData([...effectiveKey("component-calc", "component", COMP)], opts.calc ?? []);
+    // What the caller may do here is the server's answer, seeded with the read.
+    const actions = opts.actions ?? ["bind"];
+    qc.setQueryData([...effectiveKey("component-event", "component", COMP)], { rules: opts.rules ?? [tooHot, lampHours], actions });
+    qc.setQueryData([...effectiveKey("component-calc", "component", COMP)], { rules: opts.calc ?? [], actions });
   }
   qc.setQueryData([...catalogKey("component-event")], [
     { namespace: "local", name: "too-hot", label: "Too hot", official: false, enabled: true },
@@ -70,14 +79,14 @@ function mount(opts: { me?: Me; canEdit?: boolean; rules?: EffectiveRule[]; calc
   ]);
   qc.setQueryData([...catalogKey("component-calc")], [{ namespace: "local", name: "tcp-worst", label: "Slowest TCP", official: false, enabled: true }]);
   if (opts.seedBindings !== false) {
-    qc.setQueryData([...bindingsKey("component-event", { namespace: "local", name: "too-hot" })], bindings);
-    qc.setQueryData([...bindingsKey("component-event", { namespace: "builtin", name: "lamp-hours" })], [bindings[0]]);
+    qc.setQueryData([...bindingsKey("component-event", { namespace: "local", name: "too-hot" })], { bindings, bindPoints: ["product", "component"] });
+    qc.setQueryData([...bindingsKey("component-event", { namespace: "builtin", name: "lamp-hours" })], { bindings: twinBindings, bindPoints: ["product", "component"] });
   }
   render(() => (
     <QueryClientProvider client={qc}>
       <Router root={(props) => <>{props.children}</>}>
         <Route path="*" component={() => (
-          <EffectiveRules entity={{ kind: "component", id: COMP }} names={["display-1"]} parent="Kestrel VRoom" canEdit={opts.canEdit ?? true} />
+          <EffectiveRules entity={{ kind: "component", id: COMP }} parent="Kestrel VRoom" />
         )} />
       </Router>
     </QueryClientProvider>
@@ -119,9 +128,9 @@ describe("an entity's effective rules (#3257)", () => {
     expect(within(field("too-hot", "clear_criteria")).getByText("the opposite of fires when")).toBeInTheDocument();
   });
 
-  it("shows a reader the same rules with no way to change them", () => {
+  it("offers no write the server says the caller may not make, whatever the caller's permissions read", () => {
     stub();
-    mount({ canEdit: false });
+    mount({ actions: [] });
     open("too-hot");
     expect(screen.queryByRole("button", { name: /^Override / })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Inherit / })).toBeNull();
@@ -138,6 +147,20 @@ describe("an entity's effective rules (#3257)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save Severity for too-hot" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
     expect(calls.find((c) => c.method === "PATCH")).toMatchObject({ path: `/api/v1/event-rules/local/too-hot/bindings/${CB}`, body: { severity: "warning" } });
+  });
+
+  // Two components share the name display-1, in two rooms: this one's
+  // override never lands on the other's binding, which a name would match.
+  it("binds the rule here, never on another room's same-named component's binding", async () => {
+    stub();
+    mount();
+    open("lamp-hours");
+    fireEvent.click(screen.getByRole("button", { name: "Override Severity for lamp-hours" }));
+    fireEvent.change(screen.getByLabelText("Severity for lamp-hours"), { target: { value: "high" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save Severity for lamp-hours" }));
+    await waitFor(() => expect(calls.some((c) => c.method !== "GET")).toBe(true));
+    expect(calls.some((c) => c.path.endsWith(`/bindings/${TB}`))).toBe(false);
+    expect(calls.find((c) => c.method !== "GET")).toMatchObject({ method: "POST", path: "/api/v1/event-rules/builtin/lamp-hours/bindings", body: { component: COMP, severity: "high" } });
   });
 
   it("binds the rule here with the override when it only reaches through the product", async () => {

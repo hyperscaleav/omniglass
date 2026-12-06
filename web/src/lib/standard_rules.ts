@@ -23,7 +23,7 @@ import { entityLabel } from "./entities";
 // writing nothing.
 
 export type StandardRule = EffectiveSystemEventRuleBody & { name: string };
-export type StandardRulePreview = { rule: string; error?: string; fills: SystemEventRuleFillBody[] };
+export type StandardRulePreview = { rule: string; namespace: string; error?: string; fills: SystemEventRuleFillBody[] };
 export type StandardRuleFill = SystemEventRuleFillBody;
 export type StandardRuleSlotReading = SystemEventRuleSlotReadingBody;
 
@@ -108,7 +108,7 @@ export async function previewStandardRules(rules: Pick<StandardRule, "name" | "r
       });
       if (error) throw error;
       const d = data as PreviewSystemEventRuleOutputBody;
-      return { rule: r.name, error: d.error, fills: d.fills ?? [] };
+      return { rule: r.name, namespace: r.rule_namespace, error: d.error, fills: d.fills ?? [] };
     }),
   );
 }

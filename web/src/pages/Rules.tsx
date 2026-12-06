@@ -18,15 +18,16 @@ import AlarmTimeline, { createTimelineToggles } from "../components/AlarmTimelin
 import { EVENT_TYPES_KEY, listEventTypes } from "../lib/event_types";
 import SeverityBadge from "../components/SeverityBadge";
 import CatalogRef from "../components/CatalogRef";
+import EntityLink from "../components/EntityLink";
 import ComponentTypeSelect from "../components/ComponentTypeSelect";
 import { identityColumn } from "../components/IdentityCell";
 import { Ban, Pencil, Plus, RotateCcw, Save, X } from "../components/icons";
 import { entityLabel } from "../lib/entities";
 import { useFormActions } from "../lib/formactions";
 import { bindSelectValue } from "../lib/selectvalue";
-import { useMe, can, canFleet, fleetView } from "../lib/auth";
+import { useMe, canFleet, fleetView } from "../lib/auth";
 import { PRODUCTS_KEY, listProducts } from "../lib/products";
-import { bindBody, bindRule } from "../lib/rule_bindings";
+import { bindBody, bindRule, effectiveKey, listEffective } from "../lib/rule_bindings";
 import { invalidateRuleReads } from "../components/RuleBindings";
 import SegmentedControl from "../components/ui/SegmentedControl";
 import { toast } from "../components/ui/Toast";
@@ -531,10 +532,11 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
               label="Severity"
               value={
                 <span class="inline-flex items-center gap-1.5">
+                  {/* The level named once, by its pill; the link beside it opens it. */}
                   {severityCell(r().severity)}
                   <InfoTip label="severity" text={RULE_HINTS.severity} />
                   <Show when={r().severity}>
-                    <span class="text-[11px]"><CatalogRef kind="severity_level" name={r().severity} /></span>
+                    {(sev) => <span class="text-[11px]"><EntityLink kind="severity_level" entity={{ name: sev(), label: "Open level" }} /></span>}
                   </Show>
                   <A href="/severity-levels" class="link text-[11px] text-faint hover:text-base-content">All levels</A>
                 </span>
@@ -731,20 +733,32 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   const componentTypes = useQuery(() => ({ queryKey: COMPONENT_TYPES_KEY, queryFn: listComponentTypes }));
   const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
   const eventTypes = useQuery(() => ({ queryKey: EVENT_TYPES_KEY, queryFn: listEventTypes }));
-  const me = useMe();
   const products = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts, enabled: !!p.prefill?.component }));
   // Where a rule started from a component ("Alarm on this") applies once
   // saved (#3257): on that component, on every component of its product, or
   // nowhere yet. Saving binds it there in the same flow.
   const startedOn = createMemo(() => (p.mode === "create" && p.prefill?.component ? (components.data ?? []).find((c) => c.id === p.prefill!.component) : undefined));
-  const startedProduct = createMemo(() => (products.data ?? []).find((x) => x.name === startedOn()?.product));
+  // By the component's product uuid: a builtin and a local product may share a name.
+  const startedProduct = createMemo(() => (products.data ?? []).find((x) => x.id === startedOn()?.product_id));
+  // Which the caller may bind at, the server says: each point's effective
+  // read carries its actions, the checks a bind there takes.
+  const hereCaps = useQuery(() => ({
+    queryKey: effectiveKey("component-event", "component", startedOn()?.id ?? ""),
+    queryFn: () => listEffective("component-event", { kind: "component", id: startedOn()!.id }),
+    enabled: !!startedOn(),
+  }));
+  const productCaps = useQuery(() => ({
+    queryKey: effectiveKey("component-event", "product", startedProduct()?.id ?? ""),
+    queryFn: () => listEffective("component-event", { kind: "product", id: startedProduct()!.id, namespace: startedProduct()!.namespace }),
+    enabled: !!startedProduct(),
+  }));
   const applyChoices = createMemo(() => {
     const c = startedOn();
     if (!c) return [];
     const out: { value: ApplyTo; label: string }[] = [];
-    if (can(me.data, "component", "update")) out.push({ value: "component", label: "This component" });
+    if (hereCaps.data?.actions.includes("bind")) out.push({ value: "component", label: "This component" });
     const pr = startedProduct();
-    if (pr && canFleet(me.data, "product", "update")) out.push({ value: "product", label: `Every ${entityLabel(pr)}` });
+    if (pr && productCaps.data?.actions.includes("bind")) out.push({ value: "product", label: `Every ${entityLabel(pr)}` });
     out.push({ value: "none", label: "Bind later" });
     return out;
   });
@@ -930,7 +944,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
       if (p.mode === "create") {
         const saved = await createEventRule(createBody(d, dataType()));
         const where = applied();
-        const target = where === "component" ? startedOn()?.id : where === "product" ? startedProduct()?.name : undefined;
+        const target = where === "component" ? startedOn()?.id : where === "product" ? startedProduct()?.id : undefined;
         if (where !== "none" && target) {
           try {
             await bindRule("component-event", saved, bindBody(where, target));

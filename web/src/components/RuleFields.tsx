@@ -12,6 +12,7 @@ import {
   fieldOrigin,
   overrideBody,
   overrideError,
+  sustainText,
   type EffectiveRule,
   type EntityKind,
   type FieldKey,
@@ -80,7 +81,6 @@ export default function RuleFields(p: {
     return value(k) === "true" || (o !== "rule" && o !== p.here);
   };
 
-  const sustainText = (v: string) => (p.rule.kind === "system-event" ? `${v}s` : v);
   const Read = (q: { f: FieldSpec }) => {
     const v = () => value(q.f.key);
     switch (q.f.control) {
@@ -90,7 +90,7 @@ export default function RuleFields(p: {
         return <Show when={v()} fallback={<span class="text-faint">none, events only</span>}>{(s) => <SeverityBadge name={s()} size="xs" />}</Show>;
       case "duration":
       case "seconds":
-        return <span class="font-data">{v() === "0" || v() === "0s" ? "at once" : sustainText(v())}</span>;
+        return <span class="font-data">{sustainText(q.f.control, v())}</span>;
       default:
         return (
           <Show when={v()} fallback={<span class="text-faint">{q.f.key === "clear_criteria" ? "the opposite of fires when" : "none"}</span>}>

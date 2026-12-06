@@ -615,18 +615,11 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                   </section>
                   {/* The rules evaluated on the system (#3257), as they apply
                       here, field by field inherited or overridden, authored on
-                      its update permission. */}
+                      what the server says the caller may. */}
                   <Show when={systemName()}>
-                    {(name) => (
-                      <section data-testid="system-rules" class="flex flex-col gap-2">
-                        <EffectiveRules
-                          entity={{ kind: "system", id: id() }}
-                          names={[name()]}
-                          parent={standardRow() ? entityLabel(standardRow()!) : standard()}
-                          canEdit={can(me.data, "rule", "read") && can(me.data, "system", "update")}
-                        />
-                      </section>
-                    )}
+                    <section data-testid="system-rules" class="flex flex-col gap-2">
+                      <EffectiveRules entity={{ kind: "system", id: id() }} parent={standardRow() ? entityLabel(standardRow()!) : standard()} />
+                    </section>
                   </Show>
                   <Show when={mapDecl()}>
                     {(decl) => (

@@ -25,7 +25,7 @@ import { SYSTEM_HEALTH_PREFIX } from "../lib/health";
 import { FLEET_ALARMS_PREFIX } from "../lib/alarms";
 import { useSeverity } from "../lib/severity";
 import { entityLabel } from "../lib/entities";
-import { useMe, can, canFleet } from "../lib/auth";
+import { useMe, can } from "../lib/auth";
 import { effectiveKey, listEffective } from "../lib/rule_bindings";
 import { BladeEditContext } from "../lib/blades";
 import { describeError } from "../lib/format";
@@ -266,26 +266,31 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
   const qc = useQueryClient();
   const me = useMe();
   const std = () => ({ namespace: props.namespace, id: props.id });
-  const entity = () => ({ kind: "standard" as const, id: props.id, namespace: props.namespace });
+  // The standard by its uuid: a builtin and a local standard of one name are
+  // two entities, two reads.
+  const entity = () => ({ kind: "standard" as const, id: props.standardId, namespace: props.namespace });
   // The same read the effective-rules list makes, shared through the cache:
   // the preview evaluates exactly the rows it shows.
   const q = useQuery(() => ({
-    queryKey: effectiveKey("system-event", "standard", props.id),
+    queryKey: effectiveKey("system-event", "standard", props.standardId),
     queryFn: () => listEffective("system-event", entity()),
     refetchOnWindowFocus: false,
   }));
-  const rows = createMemo(() => [...(q.data ?? [])].map((r) => r.raw as StandardRule).map((r) => ({ ...r, name: r.rule })));
-  const byName = createMemo(() => new Map(rows().map((r) => [r.name, r])));
+  const rows = createMemo(() => [...(q.data?.rules ?? [])].map((r) => r.raw as StandardRule).map((r) => ({ ...r, name: r.rule })));
+  // By namespace and name: a builtin and a local rule may share a name.
+  const keyOf = (r: { rule_namespace: string; rule: string }) => `${r.rule_namespace}/${r.rule}`;
+  const byKey = createMemo(() => new Map(rows().map((r) => [keyOf(r), r])));
+  const rowOf = (r: { namespace: string; rule: string }) => byKey().get(`${r.namespace}/${r.rule}`);
 
   const blade = useContext(BladeEditContext);
   const bladeEditing = () => !!blade?.editing();
   // Adding a rule writes the catalog and binds it to the standard; editing
   // writes the catalog rule. Both are catalog authoring, so they wait for the
   // blade's edit mode. Overrides and binds on the standard are the effective
-  // rules' own, on standard:update.
+  // rules' own, offered where the server's read says the caller may.
   const canAuthor = () => bladeEditing() && !props.official && can(me.data, "standard", "update") && can(me.data, "rule", "update");
-  const canOverride = () => can(me.data, "rule", "read") && canFleet(me.data, "standard", "update");
 
+  // The rule being edited, by namespace and name.
   const [editing, setEditing] = createSignal<string | null>(null);
   createEffect((was: boolean | undefined) => {
     const now = bladeEditing();
@@ -311,14 +316,14 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
   );
   const [system, setSystem] = createSignal<string | null>(null);
   const preview = useQuery(() => ({
-    queryKey: [...standardRulesKey(std()), "preview", system() ?? "", rows().map((r) => r.name).join(",")],
+    queryKey: [...standardRulesKey(std()), "preview", system() ?? "", rows().map((r) => keyOf(r)).join(",")],
     queryFn: () => previewStandardRules(rows(), system()!),
     enabled: !!system(),
     staleTime: 0,
   }));
-  const labelOf = (name: string) => {
-    const r = byName().get(name);
-    return r ? ruleLabel(r) : name;
+  const labelOf = (pr: { namespace: string; rule: string }) => {
+    const r = rowOf(pr);
+    return r ? ruleLabel(r) : pr.rule;
   };
 
   const Preview = () => (
@@ -340,7 +345,7 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
               <For each={d()}>
                 {(pr) => (
                   <div class="flex flex-col px-3 py-2">
-                    <span class="text-sm">{labelOf(pr.rule)}</span>
+                    <span class="text-sm">{labelOf(pr)}</span>
                     <Show when={pr.error}>{(e) => <span class="text-xs text-warning">Does not compile: {e()}</span>}</Show>
                     <div class="divide-y divide-base-300/60">
                       <For each={pr.fills}>{(b) => <FillRow b={b} />}</For>
@@ -367,25 +372,16 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
       </p>
       <EffectiveRules
         entity={entity()}
-        names={[props.id, `${props.namespace}/${props.id}`]}
-        canEdit={canOverride()}
         rowActions={(r) => (
-          <Show when={r.kind === "system-event" && canAuthor() && editing() !== r.rule && byName().get(r.rule)?.official === false}>
-            <Button square size="xs" icon={Pencil} label={`Edit ${r.rule}`} title="Edit the rule in the catalog" onClick={() => setEditing(r.rule)} />
+          <Show when={r.kind === "system-event" && canAuthor() && editing() !== `${r.namespace}/${r.rule}` && rowOf(r)?.official === false}>
+            <Button square size="xs" icon={Pencil} label={`Edit ${r.rule}`} title="Edit the rule in the catalog" onClick={() => setEditing(`${r.namespace}/${r.rule}`)} />
           </Show>
         )}
         rowExtra={(r) => (
-          <Show when={r.kind === "system-event" && byName().get(r.rule)}>
-            {(sr) => (
-              <Show
-                when={canAuthor() && editing() === r.rule}
-                fallback={
-                  <code class="font-data text-[11px] break-words text-base-content/70">{sr().fire_criteria}</code>
-                }
-              >
-                <RuleEditForm std={std()} rule={sr()} onWritten={refresh} onClose={() => setEditing(null)} />
-              </Show>
-            )}
+          // The criteria read once, in the rule's Fires when field; the row
+          // adds only the catalog edit, while it is open.
+          <Show when={r.kind === "system-event" && canAuthor() && editing() === `${r.namespace}/${r.rule}` && rowOf(r)}>
+            {(sr) => <RuleEditForm std={std()} rule={sr()} onWritten={refresh} onClose={() => setEditing(null)} />}
           </Show>
         )}
         footer={(kind) => (

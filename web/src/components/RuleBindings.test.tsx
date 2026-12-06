@@ -16,15 +16,16 @@ import { bindingsKey, type RuleBinding, type RuleKind } from "../lib/rule_bindin
 // what it names and what it overrides there; bound and unbound here, each
 // point on its own permission. The same component for every rule kind.
 const RULE = { namespace: "local", name: "too-hot" };
+// Each binding carries its point's uuid and what the caller may do to it, and
+// the list the points the caller may bind at: the server's answers.
 const rows: RuleBinding[] = [
-  { id: uuidFor("b1"), address: "product:kestrel", point: "product", name: "kestrel", official: false, overrides: {} },
-  { id: uuidFor("b2"), address: "component:display-1", point: "component", name: "display-1", official: false, overrides: { severity: "high", fire_sustain: "1m0s" } },
-  { id: uuidFor("b3"), address: "transport:icmp", point: "transport", name: "icmp", official: true, overrides: {} },
+  { id: uuidFor("b1"), address: "product:kestrel", point: "product", pointId: uuidFor("kestrel"), name: "kestrel", official: false, overrides: {}, actions: ["update", "delete"] },
+  { id: uuidFor("b2"), address: "component:display-1", point: "component", pointId: uuidFor("display-1"), name: "display-1", official: false, overrides: { severity: "high", fire_sustain: "1m0s" }, actions: ["update", "delete"] },
+  { id: uuidFor("b3"), address: "transport:icmp", point: "transport", name: "icmp", official: true, overrides: {}, actions: ["update"] },
 ];
+// Everyone below holds every permission: what is offered is the server's
+// answer alone, never worked out from the caller's grants.
 const owner: Me = { user: { id: "p", kind: "person" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
-// A technician whose grant reaches some components: no all-scope product update.
-const tech: Me = { user: { id: "t", kind: "person" }, permissions: ["*:read", "component:update"], fleet_permissions: ["*:read"], grants: [] };
-const viewer: Me = { user: { id: "v", kind: "person" }, permissions: ["*:read"], fleet_permissions: ["*:read"], grants: [] };
 
 type Call = { method: string; path: string; body: unknown };
 let calls: Call[] = [];
@@ -40,13 +41,19 @@ function stub() {
   });
 }
 
-function mount(opts: { me?: Me; bindings?: RuleBinding[]; kind?: RuleKind } = {}) {
+function mount(opts: { me?: Me; bindings?: RuleBinding[]; kind?: RuleKind; bindPoints?: string[] } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   qc.setQueryData([...ME_KEY], opts.me ?? owner);
   const kind = opts.kind ?? "component-event";
-  qc.setQueryData([...bindingsKey(kind, RULE)], opts.bindings ?? rows);
-  qc.setQueryData([...PRODUCTS_KEY], [{ id: uuidFor("kestrel"), namespace: "builtin", name: "kestrel", label: "Kestrel VRoom", official: true }]);
-  qc.setQueryData([...COMPONENTS_KEY], [{ id: uuidFor("display-1"), name: "display-1", label: "Display 1", location: "HQ" }]);
+  qc.setQueryData([...bindingsKey(kind, RULE)], { bindings: opts.bindings ?? rows, bindPoints: opts.bindPoints ?? ["product", "component"] });
+  qc.setQueryData([...PRODUCTS_KEY], [
+    { id: uuidFor("kestrel"), namespace: "builtin", name: "kestrel", label: "Kestrel VRoom", official: true },
+    { id: uuidFor("kestrel-local"), namespace: "local", name: "kestrel", label: "Kestrel VRoom (ours)", official: false },
+  ]);
+  qc.setQueryData([...COMPONENTS_KEY], [
+    { id: uuidFor("display-1"), name: "display-1", label: "Display 1", location: "HQ", actions: ["update"] },
+    { id: uuidFor("display-2"), name: "display-2", label: "Display 2", location: "Branch", actions: [] },
+  ]);
   render(() => (
     <QueryClientProvider client={qc}>
       <Router root={(props) => <>{props.children}</>}>
@@ -71,7 +78,7 @@ describe("a rule's bindings (#3257)", () => {
     expect(within(screen.getByTestId("binding-transport:icmp")).getByText("shipped")).toBeInTheDocument();
   });
 
-  it("never offers to unbind a shipped binding", () => {
+  it("offers to unbind only the bindings the server says the caller may delete", () => {
     stub();
     mount();
     expect(within(screen.getByTestId("binding-transport:icmp")).queryByRole("button")).toBeNull();
@@ -99,7 +106,8 @@ describe("a rule's bindings (#3257)", () => {
     await pickInPicker(screen.getByLabelText("Bind to product"), "Kestrel VRoom");
     fireEvent.click(within(screen.getByTestId("bind-form")).getByRole("button", { name: "Bind" }));
     await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
-    expect(calls.find((c) => c.method === "POST")).toMatchObject({ path: "/api/v1/event-rules/local/too-hot/bindings", body: { product: "kestrel" } });
+    // By uuid: the builtin kestrel, never the local row of the same name.
+    expect(calls.find((c) => c.method === "POST")).toMatchObject({ path: "/api/v1/event-rules/local/too-hot/bindings", body: { product: uuidFor("kestrel") } });
   });
 
   it("unbinds once confirmed", async () => {
@@ -111,18 +119,30 @@ describe("a rule's bindings (#3257)", () => {
     expect(calls.find((c) => c.method === "DELETE")!.path).toBe(`/api/v1/event-rules/local/too-hot/bindings/${uuidFor("b2")}`);
   });
 
-  it("offers a technician one component, never a product", async () => {
+  it("offers only the points the server says the caller may bind at", async () => {
     stub();
-    mount({ me: tech });
-    expect(within(screen.getByTestId("binding-product:kestrel")).queryByRole("button")).toBeNull();
+    mount({ bindPoints: ["component"] });
     fireEvent.click(screen.getByRole("button", { name: "Bind" }));
     expect(screen.getByLabelText("Bind to component")).toBeInTheDocument();
     expect(screen.queryByRole("radio", { name: "A product" })).toBeNull();
   });
 
-  it("offers a viewer nothing to change", () => {
+  it("lists only the components the caller may update in the picker", async () => {
     stub();
-    mount({ me: viewer });
+    mount({ bindPoints: ["component"] });
+    fireEvent.click(screen.getByRole("button", { name: "Bind" }));
+    const input = screen.getByLabelText("Bind to component");
+    input.focus();
+    fireEvent.input(input, { target: { value: "" } });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    const list = await screen.findByRole("listbox");
+    expect(within(list).getByText("Display 1")).toBeInTheDocument();
+    expect(within(list).queryByText("Display 2")).toBeNull();
+  });
+
+  it("offers nothing to change where the server says nothing may be", () => {
+    stub();
+    mount({ bindPoints: [], bindings: rows.map((r) => ({ ...r, actions: [] })) });
     expect(screen.queryByRole("button", { name: "Bind" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Unbind/ })).toBeNull();
   });

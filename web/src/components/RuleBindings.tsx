@@ -3,12 +3,11 @@ import { A } from "@solidjs/router";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
-import CatalogRef from "./CatalogRef";
+import EntityLink from "./EntityLink";
 import Picker, { type PickerOption } from "./ui/Picker";
 import SegmentedControl from "./ui/SegmentedControl";
 import { Plus, RefreshCw, Trash, X } from "./icons";
 import Tooltip from "./ui/Tooltip";
-import { useMe, can, canFleet } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { entityLabel } from "../lib/entities";
 import { confirmAction } from "../lib/confirm";
@@ -24,6 +23,7 @@ import {
   ENTITIES,
   KINDS,
   bindBody,
+  boundNowhereWords,
   bindRule,
   bindingWords,
   bindingsKey,
@@ -39,10 +39,11 @@ import {
 // rule binds to products (every component built from one) and components, a
 // system rule to standards (every system built to one) and systems; each row
 // says what the binding names and what it overrides. Binding and unbinding
-// happen here, each point on its own permission (rule:read and update on what
-// it names; a product or standard reaches past any one scope, so it takes an
-// all-scope grant). Overrides are edited where they apply, on the entity's
-// effective rules, so this list reads them and the editor is in one place.
+// happen here, offered exactly where the server says the caller may: the
+// list's bind_points, each binding's actions, and for one component or system
+// only the rows whose own actions say update. Overrides are edited where they
+// apply, on the entity's effective rules, so this list reads them and the
+// editor is in one place.
 //
 // One component for every kind (lib/rule_bindings KINDS): the event and calc
 // rule blades, and a system event rule's row on its standard, mount it.
@@ -60,54 +61,57 @@ export const POINT_WORDS: Record<PointKind, string> = {
   system: "system",
 };
 
-// The pickers' sources, one query each, shared with the rest of the console.
-function usePointOptions(point: () => EntityKind | null) {
+// The rows a point names, one query each, shared with the rest of the
+// console: the picker's sources and what a binding's point links to, both
+// found by uuid. A broad point (product, standard) is a catalog row bound
+// where the list's bind_points allow; one component or system is offered
+// only where the server says the caller may update it, the scope a bind
+// there takes.
+type PointRow = { id: string; label: string; detail: string; address: string; mayBind: boolean };
+
+function usePointRows(point: () => PointKind | null) {
   const products = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts, enabled: point() === "product" }));
   const standards = useQuery(() => ({ queryKey: STANDARDS_KEY, queryFn: listStandards, enabled: point() === "standard" }));
   const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents, enabled: point() === "component" }));
   const systems = useQuery(() => ({ queryKey: SYSTEMS_KEY, queryFn: listSystems, enabled: point() === "system" }));
-  return createMemo<PickerOption[]>(() => {
+  const catalog = (r: { id: string; name: string; namespace: string; label?: string }): PointRow =>
+    ({ id: r.id, label: entityLabel(r), detail: catalogAddress(r), address: catalogAddress(r), mayBind: true });
+  const fleet = (r: { id: string; name: string; label?: string; actions?: string[] | null }, detail: string): PointRow =>
+    ({ id: r.id, label: entityLabel(r), detail, address: r.id, mayBind: !!r.actions?.includes("update") });
+  return createMemo<PointRow[]>(() => {
     switch (point()) {
       case "product":
-        return (products.data ?? []).map((r) => ({ value: r.name, label: entityLabel(r), detail: catalogAddress(r) }));
+        return (products.data ?? []).map(catalog);
       case "standard":
-        return (standards.data ?? []).map((r) => ({ value: r.name, label: entityLabel(r), detail: catalogAddress(r) }));
+        return (standards.data ?? []).map(catalog);
       case "component":
-        return (components.data ?? []).map((c) => ({ value: c.id, label: entityLabel(c), detail: placeOf(c) }));
+        return (components.data ?? []).map((c) => fleet(c, placeOf(c)));
       case "system":
-        return (systems.data ?? []).map((s) => ({ value: s.id, label: entityLabel(s), detail: s.path || s.name }));
+        return (systems.data ?? []).map((x) => fleet(x, x.path || x.name));
       default:
         return [];
     }
   });
 }
 
-// PointRef names what a binding names, linked where it can be opened: a
-// product or standard to its catalog row, a component or system to its page
-// when the name reaches exactly one the reader can see.
-export function PointRef(p: { point: PointKind; name: string }): JSX.Element {
-  const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents, enabled: p.point === "component" }));
-  const systems = useQuery(() => ({ queryKey: SYSTEMS_KEY, queryFn: listSystems, enabled: p.point === "system" }));
-  const fleetHit = () => {
-    const rows: { id: string; name: string; label?: string }[] = p.point === "component" ? (components.data ?? []) : p.point === "system" ? (systems.data ?? []) : [];
-    const hits = rows.filter((r) => r.name === p.name);
-    return hits.length === 1 ? hits[0] : undefined;
-  };
-  if (p.point === "product" || p.point === "standard") return <CatalogRef kind={p.point} name={p.name} />;
+// PointRef names what a binding names by its point's uuid, linked where it
+// can be opened: a product or standard to its catalog row, a component or
+// system to its page. A point the reader cannot list reads as its name.
+export function PointRef(p: { point: PointKind; id?: string; name: string }): JSX.Element {
+  const rows = usePointRows(() => p.point);
+  const row = () => rows().find((r) => r.id === p.id);
   return (
-    <Show when={fleetHit()} fallback={<span class="font-data">{p.name}</span>}>
-      {(r) => <A href={`/${p.point === "component" ? "components" : "systems"}/${r().id}`} class="text-primary underline-offset-2 hover:underline">{entityLabel(r())}</A>}
+    <Show when={row()} fallback={<span class="font-data">{p.name}</span>}>
+      {(r) => (
+        <Show
+          when={p.point !== "transport" && ENTITIES[p.point as EntityKind].broad}
+          fallback={<A href={`/${p.point}s/${r().id}`} class="text-primary underline-offset-2 hover:underline">{r().label}</A>}
+        >
+          <EntityLink kind={p.point as "product" | "standard"} entity={{ name: r().address, label: r().label }} />
+        </Show>
+      )}
     </Show>
   );
-}
-
-// useBindAllowed says which points the caller may bind a kind's rule to.
-export function useBindAllowed(kind: () => RuleKind): () => EntityKind[] {
-  const me = useMe();
-  return () => {
-    if (!can(me.data, "rule", "read")) return [];
-    return KINDS[kind()].points.filter((pt) => (ENTITIES[pt].fleet ? canFleet(me.data, pt, "update") : can(me.data, pt, "update")));
-  };
 }
 
 // The caches a binding write moves: every bindings list and effective read,
@@ -124,16 +128,17 @@ export function invalidateRuleReads(qc: ReturnType<typeof useQueryClient>) {
 export default function RuleBindings(p: { kind: RuleKind; rule: CatalogNameRef; label?: string }): JSX.Element {
   const qc = useQueryClient();
   const q = useQuery(() => ({ queryKey: bindingsKey(p.kind, p.rule), queryFn: () => listBindings(p.kind, p.rule) }));
-  const rows = createMemo(() => q.data ?? []);
-  const allowed = useBindAllowed(() => p.kind);
-  const cfg = () => KINDS[p.kind];
+  const rows = createMemo(() => q.data?.bindings ?? []);
+  // The server says where the caller may bind; the list never works it out.
+  const allowed = () => q.data?.bindPoints ?? [];
 
   const [open, setOpen] = createSignal(false);
   const [point, setPoint] = createSignal<EntityKind>(KINDS[p.kind].points[0]);
   const [target, setTarget] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
   const [err, setErr] = createSignal<string | null>(null);
-  const options = usePointOptions(() => (open() ? point() : null));
+  const pointRows = usePointRows(() => (open() ? point() : null));
+  const options = createMemo<PickerOption[]>(() => pointRows().filter((r) => r.mayBind).map((r) => ({ value: r.id, label: r.label, detail: r.detail })));
 
   const begin = () => {
     setOpen(true);
@@ -174,7 +179,7 @@ export default function RuleBindings(p: { kind: RuleKind; rule: CatalogNameRef; 
       setErr(describeError(e));
     }
   }
-  const canUnbind = (b: RuleBinding) => !b.official && b.point !== "transport" && allowed().includes(b.point as EntityKind);
+  const canUnbind = (b: RuleBinding) => b.actions.includes("delete");
 
   return (
     <section class="flex flex-col gap-2" aria-label="Bindings" data-testid="rule-bindings">
@@ -196,9 +201,7 @@ export default function RuleBindings(p: { kind: RuleKind; rule: CatalogNameRef; 
       </Show>
       <Show when={q.isSuccess && rows().length === 0}>
         <div class="flex flex-col items-start gap-1.5 rounded-box border border-dashed border-base-300 p-3 text-[12px]" data-testid="bindings-empty">
-          <span class="text-muted">
-            Bound nowhere, so it evaluates nothing. Bind it to a {cfg().points[0]} to cover every {cfg().points[1]} {cfg().points[0] === "product" ? "built from it" : "built to it"}, or to one {cfg().points[1]}.
-          </span>
+          <span class="text-muted">{boundNowhereWords(p.kind)}</span>
           <Show when={allowed().length > 0 && !open()}>
             <Button size="xs" intent="quiet" icon={Plus} onClick={begin}>Bind</Button>
           </Show>
@@ -211,7 +214,7 @@ export default function RuleBindings(p: { kind: RuleKind; rule: CatalogNameRef; 
               <li class="flex items-center gap-2 px-3 py-1.5 text-sm" data-testid={`binding-${b.address}`}>
                 <span class="badge badge-ghost badge-sm w-20 shrink-0 justify-center">{POINT_WORDS[b.point]}</span>
                 <span class="flex min-w-0 flex-1 flex-col">
-                  <span class="truncate"><PointRef point={b.point} name={b.name} /></span>
+                  <span class="truncate"><PointRef point={b.point} id={b.pointId} name={b.name} /></span>
                   <span class="truncate text-[11px] text-faint" classList={{ "text-muted": Object.keys(b.overrides).length > 0 }}>{bindingWords(p.kind, b.overrides)}</span>
                 </span>
                 <Show when={b.official}>
@@ -231,7 +234,7 @@ export default function RuleBindings(p: { kind: RuleKind; rule: CatalogNameRef; 
             <SegmentedControl
               label="Bind to"
               size="xs"
-              options={allowed().map((pt) => ({ value: pt, label: pt === "product" ? "A product" : pt === "standard" ? "A standard" : `One ${pt}` }))}
+              options={allowed().map((pt) => ({ value: pt, label: ENTITIES[pt].choice }))}
               value={point()}
               onChange={(v) => { setPoint(v as EntityKind); setTarget(null); }}
             />

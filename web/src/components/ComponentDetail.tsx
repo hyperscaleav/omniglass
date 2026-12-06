@@ -644,16 +644,11 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
             </Show>
             {/* The rules that apply here (#3257): each as it applies to this
                 component, field by field inherited or overridden, authored
-                on its update permission. */}
+                as the server says the caller may. */}
             <Show when={component()}>
               {(c) => (
                 <section data-testid="leaf-rules" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
-                  <EffectiveRules
-                    entity={{ kind: "component", id: c().id }}
-                    names={[c().name]}
-                    parent={product() ? entityLabel(product()!) : c().product}
-                    canEdit={can(me.data, "rule", "read") && can(me.data, "component", "update") && (Array.isArray(c().actions) ? c().actions!.includes("update") : true)}
-                  />
+                  <EffectiveRules entity={{ kind: "component", id: c().id }} parent={product() ? entityLabel(product()!) : c().product} />
                 </section>
               )}
             </Show>

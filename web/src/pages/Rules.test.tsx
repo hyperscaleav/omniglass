@@ -678,9 +678,9 @@ describe("Rules page", () => {
   // hint beside Status says so.
   it("lists where a rule is bound on its blade (#3257)", async () => {
     const { qc } = mount();
-    qc.setQueryData([...bindingsKey("component-event", { namespace: hot.namespace, name: hot.name })], [
-      { id: uuidFor("bind-hot"), address: "product:kestrel", point: "product", name: "kestrel", official: false, overrides: { severity: "high" } },
-    ]);
+    qc.setQueryData([...bindingsKey("component-event", { namespace: hot.namespace, name: hot.name })], { bindPoints: [], bindings: [
+      { id: uuidFor("bind-hot"), address: "product:kestrel", point: "product", pointId: uuidFor("kestrel"), name: "kestrel", official: false, overrides: { severity: "high" }, actions: [] },
+    ] });
     fireEvent.click(screen.getByText("Too hot"));
     const b = await blade();
     const section = await within(b).findByTestId("rule-bindings");
@@ -1072,8 +1072,12 @@ describe("the rule form, found and explained (#2432)", () => {
   // the operator started, the component or every component of its product,
   // in the same save.
   describe("binds a rule started from a component where it started", () => {
-    const withProduct = fleet.map((c) => ({ ...c, product: "kestrel" }) as Component);
-    function start(writes: { method: string; url: string; body: unknown }[]) {
+    // Built from the builtin kestrel; a local product shares its name, and the
+    // form finds the product by the component's product uuid, never the name.
+    const withProduct = fleet.map((c) => ({ ...c, product: "kestrel", product_id: uuidFor("kestrel") }) as Component);
+    // caps is what the server's reads say the caller may bind at: the
+    // component and its product.
+    function start(writes: { method: string; url: string; body: unknown }[], caps: { component: string[]; product: string[] } = { component: ["bind"], product: ["bind"] }) {
       vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
         const req = input as Request;
         if (req.method !== "GET") {
@@ -1081,7 +1085,12 @@ describe("the rule form, found and explained (#2432)", () => {
           writes.push({ method: req.method, url: new URL(req.url).pathname, body });
           return json({ ...hot, ...(body as object) });
         }
-        if (req.url.endsWith("/products")) return json({ products: [{ id: uuidFor("kestrel"), namespace: "builtin", name: "kestrel", label: "Kestrel VRoom", official: true }] });
+        if (req.url.includes("/components/") && req.url.endsWith("/event-rules")) return json({ event_rules: [], actions: caps.component });
+        if (req.url.includes("/products/") && req.url.endsWith("/event-rules")) return json({ event_rules: [], actions: caps.product });
+        if (req.url.endsWith("/products")) return json({ products: [
+          { id: uuidFor("kestrel-local"), namespace: "local", name: "kestrel", label: "Our Kestrel", official: false },
+          { id: uuidFor("kestrel"), namespace: "builtin", name: "kestrel", label: "Kestrel VRoom", official: true },
+        ] });
         if (req.url.endsWith("/metrics")) return json({ metrics: own[uuidFor("d1a")].metrics });
         if (req.url.endsWith("/properties")) return json({ properties: own[uuidFor("d1a")].properties });
         if (req.url.endsWith("/state")) return json({ firings: [], open: [], pending: [] });
@@ -1113,7 +1122,14 @@ describe("the rule form, found and explained (#2432)", () => {
       fireEvent.click(await waitFor(() => screen.getByRole("radio", { name: "Every Kestrel VRoom" })));
       await fillAndSave();
       await waitFor(() => expect(writes).toHaveLength(2));
-      expect(writes[1]).toMatchObject({ url: "/api/v1/event-rules/local/panel-hot/bindings", body: { product: "kestrel" } });
+      expect(writes[1]).toMatchObject({ url: "/api/v1/event-rules/local/panel-hot/bindings", body: { product: uuidFor("kestrel") } });
+    });
+
+    it("offers only the points the server says the caller may bind at", async () => {
+      const writes: { method: string; url: string; body: unknown }[] = [];
+      start(writes, { component: [], product: ["bind"] });
+      await waitFor(() => expect(screen.getByRole("radio", { name: "Every Kestrel VRoom" })).toBeInTheDocument());
+      expect(screen.queryByRole("radio", { name: "This component" })).toBeNull();
     });
 
     it("nowhere, when the operator binds it later", async () => {

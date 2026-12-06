@@ -15,14 +15,11 @@ import { confirmAction } from "../lib/confirm";
 import {
   ENTITIES,
   KINDS,
+  an,
   bindBody,
   bindRule,
-  bindingFor,
-  bindingsKey,
   catalogKey,
   effectiveKey,
-  isEvent,
-  listBindings,
   listCatalog,
   listEffective,
   overriddenHere,
@@ -31,7 +28,6 @@ import {
   unbindRule,
   viaWords,
   type EffectiveRule,
-  type EntityKind,
   type EntityRef,
   type RuleKind,
 } from "../lib/rule_bindings";
@@ -44,9 +40,9 @@ import {
 // overridden with where it comes from, and the rule's bindings.
 //
 // One component for every entity and kind: an entity lists its kinds
-// (lib/rule_bindings ENTITIES), each a group configured by KINDS. With
-// canEdit (the entity's update permission and rule:read, the host decides) an
-// author binds a catalog rule here, overrides a field here or unbinds here; a
+// (lib/rule_bindings ENTITIES), each a group configured by KINDS. Where the
+// group's read says the caller may bind (its actions, the writes' own checks;
+// no host decides) an author binds a catalog rule here, overrides a field here or unbinds here; a
 // reader sees the same rows read-only. The slots (rowActions, rowExtra,
 // footer) are how a host adds what is its own, as the standard's rules panel
 // adds its catalog authoring and preview.
@@ -63,27 +59,14 @@ const GROUP_HINTS: Record<RuleKind, string> = {
   "system-calc": "The calc rules computed on the system: each folds its members' values into one of its own.",
 };
 
-const an = (noun: string) => (/^[aeiou]/.test(noun) ? `an ${noun}` : `a ${noun}`);
-
-const emptyWords = (kind: RuleKind, entity: EntityKind) => {
-  const noun = KINDS[kind].noun;
-  if (entity === "product") return `No ${noun} is bound to this product. Bind one to evaluate it on every component built from it.`;
-  if (entity === "standard") return `No ${noun} is bound to this standard. Bind one to evaluate it on every system built to it.`;
-  return `No ${noun} applies here. Bind one to evaluate it on this ${entity} alone.`;
-};
-
-// A bind's target on this entity: a product or standard by its name (a bind
-// reads a bare name along the search path), a component or system by its id.
+// A bind's target on this entity: its uuid, which every bind route reads.
 const targetOf = (e: EntityRef) => e.id;
 
 export default function EffectiveRules(
   p: {
     entity: EntityRef;
-    // The names the entity answers to in a binding (its name; a catalog row also its address).
-    names: string[];
     // The product or standard a component or system is bound through, by label.
     parent?: string;
-    canEdit: boolean;
     kinds?: RuleKind[];
     testid?: string;
   } & EffectiveRulesSlots,
@@ -97,7 +80,7 @@ export default function EffectiveRules(
 }
 
 function RuleGroup(
-  p: { kind: RuleKind; entity: EntityRef; names: string[]; parent?: string; canEdit: boolean } & EffectiveRulesSlots,
+  p: { kind: RuleKind; entity: EntityRef; parent?: string } & EffectiveRulesSlots,
 ): JSX.Element {
   const qc = useQueryClient();
   const q = useQuery(() => ({
@@ -113,7 +96,10 @@ function RuleGroup(
     const own = r.label;
     return entityLabel({ name: r.rule, label: own ? own : c?.label });
   };
-  const rows = createMemo(() => q.data ?? []);
+  const rows = createMemo(() => q.data?.rules ?? []);
+  // The server says whether the caller may bind, override and unbind here
+  // (the read's actions, the writes' own checks); the group never works it out.
+  const canEdit = () => !!q.data?.actions.includes("bind");
   const keys = createMemo(() => rows().map((r) => `${r.namespace}/${r.rule}`));
   const byKey = createMemo(() => new Map(rows().map((r) => [`${r.namespace}/${r.rule}`, r])));
 
@@ -124,7 +110,7 @@ function RuleGroup(
   const options = createMemo(() =>
     (catalog.data ?? [])
       .filter((c) => !byKey().has(`${c.namespace}/${c.name}`))
-      .map((c) => ({ value: `${c.namespace}/${c.name}`, label: entityLabel(c), detail: `${c.namespace}/${c.name}${c.enabled ? "" : " · disabled"}` })),
+      .map((c) => ({ value: `${c.namespace}/${c.name}`, label: entityLabel(c), detail: `${c.namespace}/${c.name}${c.enabled ? "" : ", disabled"}` })),
   );
   async function bind() {
     const v = pick();
@@ -150,7 +136,7 @@ function RuleGroup(
         label={`${KINDS[p.kind].title}${q.data ? ` (${rows().length})` : ""}`}
         hint={GROUP_HINTS[p.kind]}
         right={
-          <Show when={p.canEdit && !adding() && rows().length > 0}>
+          <Show when={canEdit() && !adding() && rows().length > 0}>
             <Button size="xs" intent="quiet" icon={Plus} label={`Bind ${an(KINDS[p.kind].noun)} here`} onClick={() => { setAdding(true); setErr(null); }}>Bind a rule</Button>
           </Show>
         }
@@ -166,8 +152,8 @@ function RuleGroup(
       </Show>
       <Show when={q.isSuccess && rows().length === 0}>
         <div class="flex flex-wrap items-center gap-2 rounded-box border border-dashed border-base-300 px-3 py-2 text-[12px]" data-testid={`effective-${p.kind}-empty`}>
-          <span class="text-muted">{emptyWords(p.kind, p.entity.kind)}</span>
-          <Show when={p.canEdit && !adding()}>
+          <span class="text-muted">{ENTITIES[p.entity.kind].empty(KINDS[p.kind].noun)}</span>
+          <Show when={canEdit() && !adding()}>
             <Button size="xs" intent="quiet" icon={Plus} label={`Bind ${an(KINDS[p.kind].noun)} here`} class="ml-auto" onClick={() => { setAdding(true); setErr(null); }}>Bind a rule</Button>
           </Show>
         </div>
@@ -177,7 +163,7 @@ function RuleGroup(
           <For each={keys()}>
             {(k) => (
               <Show when={byKey().get(k)}>
-                {(r) => <RuleRow rule={r()} label={labelOf(r())} {...p} />}
+                {(r) => <RuleRow rule={r()} label={labelOf(r())} canEdit={canEdit()} {...p} />}
               </Show>
             )}
           </For>
@@ -206,7 +192,7 @@ function RuleGroup(
 }
 
 function RuleRow(
-  p: { kind: RuleKind; rule: EffectiveRule; label?: string; entity: EntityRef; names: string[]; parent?: string; canEdit: boolean } & EffectiveRulesSlots,
+  p: { kind: RuleKind; rule: EffectiveRule; label?: string; entity: EntityRef; parent?: string; canEdit: boolean } & EffectiveRulesSlots,
 ): JSX.Element {
   const qc = useQueryClient();
   const [open, setOpen] = createSignal(false);
@@ -214,18 +200,17 @@ function RuleRow(
   const panelId = createUniqueId();
   const ref = () => ({ namespace: p.rule.namespace, name: p.rule.rule });
   const here = () => p.entity.kind;
-  // The rule's bindings, read once the row opens: the editor writes to the
-  // binding at this entity's point, and Unbind here removes it.
-  const bindings = useQuery(() => ({ queryKey: bindingsKey(p.kind, ref()), queryFn: () => listBindings(p.kind, ref()), enabled: open() }));
-  const mine = () => bindingFor(bindings.data ?? [], here(), p.names);
+  // The binding at this entity's point is the read's own here_binding_id:
+  // the editor writes to it (or makes it), and Unbind here removes it. Never
+  // a point name, which another placement may share.
+  const mine = () => p.rule.hereId;
   const boundHere = () => p.rule.boundVia.includes(here());
   const overridden = () => overriddenHere(p.rule.from, here());
   const label = () => (p.label ? p.label : entityLabel({ name: p.rule.rule, label: p.rule.label }));
 
   async function write(body: Record<string, unknown>) {
-    if (!bindings.data) await bindings.refetch();
     const at = mine();
-    if (at) await patchBinding(p.kind, ref(), at.id, body);
+    if (at) await patchBinding(p.kind, ref(), at, body);
     else await bindRule(p.kind, ref(), bindBody(here(), targetOf(p.entity), body));
     await invalidateRuleReads(qc);
   }
@@ -243,16 +228,18 @@ function RuleRow(
     if (!ok) return;
     setErr(null);
     try {
-      await unbindRule(p.kind, ref(), at.id);
+      await unbindRule(p.kind, ref(), at);
       await invalidateRuleReads(qc);
     } catch (e) {
       setErr(describeError(e));
     }
   }
 
+  // A kind with a catalog page links its rule there (KINDS.page).
   const ruleLink = () => {
-    if (p.kind === "system-event") return <span class="break-words">{label()}</span>;
-    return <EntityLink kind={p.kind === "component-event" ? "event_rule" : p.kind === "system-calc" ? "system_calc_rule" : "calc_rule"} entity={{ name: `${p.rule.namespace}/${p.rule.rule}`, label: label() }} />;
+    const page = KINDS[p.kind].page;
+    if (!page) return <span class="break-words">{label()}</span>;
+    return <EntityLink kind={page} entity={{ name: `${p.rule.namespace}/${p.rule.rule}`, label: label() }} />;
   };
 
   return (
@@ -262,11 +249,11 @@ function RuleRow(
           <span class="text-sm">{ruleLink()}</span>
           <span class="flex min-w-0 flex-wrap items-baseline gap-x-2 text-[11px] text-faint">
             <span class="truncate font-data">{p.rule.rule}</span>
-            <span>{isEvent(p.kind) ? "reads" : "writes"} <span class="font-data text-muted">{p.rule.subject || "its slots"}</span></span>
+            <span>{KINDS[p.kind].subjectVerb} <span class="font-data text-muted">{p.rule.subject || "its slots"}</span></span>
             <span data-testid="rule-via">{viaWords(p.rule.boundVia, here())}</span>
           </span>
         </span>
-        <Show when={isEvent(p.kind)}>
+        <Show when={KINDS[p.kind].fields.some((f) => f.control === "severity")}>
           <Show when={p.rule.severity} fallback={<span class="badge badge-sm badge-ghost shrink-0">events only</span>}>
             {(s) => <SeverityBadge name={s()} />}
           </Show>
@@ -300,7 +287,7 @@ function RuleRow(
             label="Here"
             hint={RULE_FIELD_HINTS.overrides}
             right={
-              <Show when={p.canEdit && mine() && !mine()!.official}>
+              <Show when={p.canEdit && mine() && !p.rule.hereOfficial}>
                 <Button size="xs" intent="quiet" icon={Trash} label={`Unbind ${p.rule.rule} here`} onClick={() => void unbindHere()}>Unbind here</Button>
               </Show>
             }
