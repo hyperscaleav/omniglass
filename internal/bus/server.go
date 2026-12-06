@@ -310,11 +310,23 @@ func (s *Server) subscribe() error {
 		return fmt.Errorf("bus: subscribe command queue: %w", err)
 	}
 
-	// The execution report sink: the subject grant trusts the outpost name, and
-	// the store re-checks the placement before stamping.
+	// The execution report sink (#3303): a request, answered after the report
+	// is recorded, so an outpost whose report was lost sends it again. The
+	// subject grant trusts the outpost name, and the store re-checks the
+	// placement before stamping.
 	cs, err := nc.QueueSubscribe(collection.CommandStatusWildcard, controlPlaneQueue, func(msg *nats.Msg) {
 		outpost := collection.OutpostFromSubject(msg.Subject)
-		s.recordCommandStatus(context.Background(), outpost, msg.Data)
+		word := s.recordCommandStatus(context.Background(), outpost, msg.Data)
+		// The same confused-deputy guard as the worklist's: the reply is sent
+		// by the full-permission client, so it is honored only inside the
+		// outpost's own inbox. A report sent with no reply (an outpost from
+		// before #3303) is recorded all the same and has no one to tell.
+		if msg.Reply == "" || !strings.HasPrefix(msg.Reply, collection.InboxPrefix(outpost)+".") {
+			return
+		}
+		if err := msg.Respond([]byte(word)); err != nil {
+			slog.Warn("command report reply could not be sent, the outpost will report it again", "facility", "command", "outpost", outpost, "error", err.Error())
+		}
 	})
 	if err != nil {
 		return fmt.Errorf("bus: subscribe command status: %w", err)
@@ -1099,22 +1111,31 @@ func (s *Server) answerCommands(ctx context.Context, outpost string, respond fun
 	}
 }
 
-// recordCommandStatus records an outpost's execution report. A report the server
-// cannot parse, or that the outpost had no standing to make (a command
+// recordCommandStatus records an outpost's execution report and returns the
+// word the outpost is answered with, after the record committed (#3303): AckOK
+// for a report that was recorded, or that no retry changes (a command already
+// stamped, which is what a copy of a recorded report finds; or one the outpost
+// had no standing to report), AckRefused for one the server cannot parse, and
+// AckRetry for a store that failed, so the outpost sends it again. A report the
+// server cannot parse, or that the outpost had no standing to make (a command
 // dispatched to a different outpost, or already stamped), is logged at WARN,
 // never silently dropped: it is a race or a misbehaving outpost, and both want
 // a trail.
-func (s *Server) recordCommandStatus(ctx context.Context, outpost string, data []byte) {
+func (s *Server) recordCommandStatus(ctx context.Context, outpost string, data []byte) string {
 	var st collection.CommandStatus
 	if err := json.Unmarshal(data, &st); err != nil {
 		slog.Warn("command execution report could not be parsed", "facility", "command", "outpost", outpost, "error", err.Error())
-		return
+		return collection.AckRefused
 	}
 	err := s.store.RecordCommandExecution(ctx, outpost, st.ID, st.Error, st.Reply)
 	s.request(requestCommandReport, err)
 	if err != nil {
 		slog.Warn("command execution report rejected", "facility", "command", "outpost", outpost, "command", st.ID, "error", err.Error())
+		if !errors.Is(err, storage.ErrCommandNotDispatchedHere) {
+			return collection.AckRetry
+		}
 	}
+	return collection.AckOK
 }
 
 // settleWatches is a delivery's settle watch on the wire (#2891).

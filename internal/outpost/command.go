@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/rand"
 	"strconv"
 	"time"
 
@@ -123,8 +124,54 @@ func runCommands(ctx context.Context, nc *nats.Conn, name string, runner *collec
 			slog.Warn("command report could not be encoded", "facility", "command", "outpost", name, "command", d.ID, "error", err.Error())
 			continue
 		}
-		if err := nc.Publish(collection.CommandStatusSubject(name), report); err != nil {
-			slog.Warn("command report could not be published", "facility", "command", "outpost", name, "command", d.ID, "error", err.Error())
+		if err := reportCommandStatus(ctx, nc, name, report, rand.Float64); err != nil {
+			slog.Warn("command report not acknowledged, the command will be reported again when it is redelivered", "facility", "command", "outpost", name, "command", d.ID, "error", err.Error())
+		}
+	}
+}
+
+// The command report's retry (#3303): each attempt waits commandReportTimeout
+// for a server's word that the report is recorded, and a report no server has
+// answered is sent again on a jittered backoff for up to commandReportBudget.
+// Vars so a test can shorten them. A report still unacknowledged after the
+// budget is not lost: the command stays unstamped on the server, which
+// redelivers it within its window, and the outpost, which remembers its
+// outcome, reports it again without touching the device.
+var (
+	commandReportTimeout = 5 * time.Second
+	commandReportBudget  = 30 * time.Second
+)
+
+// reportCommandStatus sends one command's report as a request and waits for
+// the server's word that it recorded it, sending it again, backing off with
+// jitter (rnd in [0, 1)), until a server answers, the server refuses it for
+// good, the budget is spent or ctx ends. The server's recording is idempotent
+// on the command id, so a report that was recorded but whose reply was lost, or
+// that reaches a second server, changes nothing the second time.
+func reportCommandStatus(ctx context.Context, nc *nats.Conn, name string, report []byte, rnd func() float64) error {
+	deadline := time.Now().Add(commandReportBudget)
+	var last error
+	for attempt := 1; ; attempt++ {
+		actx, cancel := context.WithTimeout(ctx, commandReportTimeout)
+		msg := nats.NewMsg(collection.CommandStatusSubject(name))
+		msg.Data = report
+		reply, err := requestUnlessDropped(actx, nc, msg)
+		cancel()
+		if err == nil {
+			err = collection.AckResult(reply.Data)
+		}
+		if err == nil || errors.Is(err, collection.ErrAckRefused) {
+			return err
+		}
+		last = err
+		wait := collection.AckBackoff(attempt, rnd())
+		if ctx.Err() != nil || time.Now().Add(wait).After(deadline) {
+			return last
+		}
+		select {
+		case <-ctx.Done():
+			return last
+		case <-time.After(wait):
 		}
 	}
 }
