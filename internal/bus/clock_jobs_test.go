@@ -114,3 +114,23 @@ func TestCommandHealthRunsOnTheClock(t *testing.T) {
 	st := &healthReadStore{}
 	runsOnTheClock(t, st, "command-health", func() bool { return st.reads.Load() > 0 })
 }
+
+type reconcileCountStore struct {
+	fakeStore
+	passes  atomic.Int64
+	durable atomic.Bool
+}
+
+func (r *reconcileCountStore) ReconcileEventRules(_ context.Context, st *storage.RuleReconcileState) error {
+	r.passes.Add(1)
+	r.durable.Store(st.Durable)
+	return nil
+}
+
+func TestRuleReconcileRunsOnTheClockWithDurableMarks(t *testing.T) {
+	st := &reconcileCountStore{}
+	runsOnTheClock(t, st, "rule-reconcile", func() bool { return st.passes.Load() > 0 })
+	if !st.durable.Load() {
+		t.Error("the reconcile's state keeps no marks in Postgres: a server taking over would start from a lookback")
+	}
+}

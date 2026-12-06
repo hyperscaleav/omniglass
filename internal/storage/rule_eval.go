@@ -1606,6 +1606,12 @@ type ruleSeries struct{ ruleID, rule, component, instance string }
 // and the series whose correction failed, with their failed tries. The zero
 // value is a fresh loop. Not safe for concurrent passes; one loop owns it.
 type RuleReconcileState struct {
+	// Durable keeps the marks in Postgres (#3268): a fresh state resumes from
+	// the marks the last completed pass stored, and a pass that completes
+	// stores its own, so a server taking over the loop from a dead one reads
+	// what that one had not. A state that is not durable starts from a
+	// lookback from the newest sample, as a restarted server does.
+	Durable bool
 	marks   [2]RuleMark
 	started bool
 	retry   map[ruleSeries]int
@@ -1658,7 +1664,15 @@ func (p *PG) ReconcileEventRules(ctx context.Context, st *RuleReconcileState) er
 	// range index (the metric table has no id btree, #1275); a fresh state
 	// starts from the id sequence's last value, past which nothing can be.
 	since := st.marks[0].Metric
-	if !st.started {
+	var resumed bool
+	if !st.started && st.Durable {
+		var err error
+		if resumed, err = p.loadRuleMarks(ctx, st); err != nil {
+			return err
+		}
+		since = st.marks[0].Metric
+	}
+	if !st.started && !resumed {
 		if err := p.pool.QueryRow(ctx, `select coalesce(pg_sequence_last_value(pg_get_serial_sequence('public.metric', 'id')), 0)`).
 			Scan(&since); err != nil {
 			return fmt.Errorf("storage: rule reconcile marks: %w", err)
@@ -1676,6 +1690,13 @@ func (p *PG) ReconcileEventRules(ctx context.Context, st *RuleReconcileState) er
 		start := lookback(to)
 		st.marks = [2]RuleMark{start, start}
 		st.started = true
+	}
+	if resumed {
+		// Marks stored past the newest id (a restored database, a reset
+		// sequence) would hide every sample until the ids caught up.
+		for i := range st.marks {
+			st.marks[i] = RuleMark{Property: min(st.marks[i].Property, to.Property), Metric: min(st.marks[i].Metric, to.Metric)}
+		}
 	}
 	from := st.marks[0].Min(st.marks[1])
 	days, err := p.metricLane(ctx, p.pool)
@@ -1726,6 +1747,42 @@ func (p *PG) ReconcileEventRules(ctx context.Context, st *RuleReconcileState) er
 		}
 	}
 	st.marks = [2]RuleMark{st.marks[1], to}
+	if st.Durable && ctx.Err() == nil {
+		if err := p.saveRuleMarks(ctx, st); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// loadRuleMarks sets st's marks from the stored row and says whether there was
+// one; a deployment's first pass finds none and starts from a lookback.
+func (p *PG) loadRuleMarks(ctx context.Context, st *RuleReconcileState) (bool, error) {
+	var m [2]RuleMark
+	err := p.pool.QueryRow(ctx, `select older_property_id, older_metric_id, newer_property_id, newer_metric_id
+		from rule_reconcile_mark`).Scan(&m[0].Property, &m[0].Metric, &m[1].Property, &m[1].Metric)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("storage: rule reconcile marks: %w", err)
+	}
+	st.marks, st.started = m, true
+	return true, nil
+}
+
+// saveRuleMarks stores st's marks, for the pass that just completed. A pass
+// the context cut short stores nothing, so its marks are read again.
+func (p *PG) saveRuleMarks(ctx context.Context, st *RuleReconcileState) error {
+	_, err := p.pool.Exec(ctx, `insert into rule_reconcile_mark (older_property_id, older_metric_id, newer_property_id, newer_metric_id)
+		values ($1, $2, $3, $4)
+		on conflict (only_row) do update set older_property_id = excluded.older_property_id,
+			older_metric_id = excluded.older_metric_id, newer_property_id = excluded.newer_property_id,
+			newer_metric_id = excluded.newer_metric_id, updated_at = now()`,
+		st.marks[0].Property, st.marks[0].Metric, st.marks[1].Property, st.marks[1].Metric)
+	if err != nil {
+		return fmt.Errorf("storage: rule reconcile marks: %w", err)
+	}
 	return nil
 }
 

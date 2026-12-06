@@ -313,7 +313,6 @@ func (s *Server) subscribe() error {
 	}
 	s.startSettlementSweep()
 	s.startPeerSweepAges()
-	s.startRuleReconcile()
 	s.startInstanceEnd()
 	s.startDiscovery()
 	s.startCalcTick()
@@ -361,7 +360,7 @@ func (s *Server) startClock() error {
 		return fmt.Errorf("bus: clock: %w", err)
 	}
 	s.clock = clock.New(clock.Config{JS: js, Holder: clockHolder(), Replicas: s.replicas})
-	for _, start := range []func() error{s.startSampleRetention, s.startReceiptPrune, s.startCheckinAge, s.startCommandHealth} {
+	for _, start := range []func() error{s.startSampleRetention, s.startReceiptPrune, s.startCheckinAge, s.startCommandHealth, s.startRuleReconcile} {
 		if err := start(); err != nil {
 			return fmt.Errorf("bus: clock: %w", err)
 		}
@@ -425,9 +424,6 @@ func localURL(a net.Addr) string {
 func (s *Server) Shutdown() {
 	// Stop the sweep once, and wait for a sweep in flight, before closing
 	// what it reads through.
-	if s.stopReconcile != nil {
-		s.stopReconcile()
-	}
 	if s.stopInstanceEnd != nil {
 		s.stopInstanceEnd()
 	}
@@ -784,34 +780,35 @@ func (s *Server) startSettlementSweep() {
 	}()
 }
 
-// startRuleReconcile reconciles event rule state (#928) on a goroutine of
-// its own, so a slow pass never delays a sustain's fire or a command's
-// settlement on the sweep: once at start (a restart heals what it
-// inherited) and every ruleReconcileEvery after, each pass under
-// ruleReconcileTimeout. Shutdown cancels a pass in flight.
-func (s *Server) startRuleReconcile() {
-	ctx, cancel := context.WithCancel(context.Background())
-	s.stopReconcile = cancel
-	s.sweepDone.Add(1)
-	go func() {
-		defer s.sweepDone.Done()
-		t := time.NewTicker(ruleReconcileEvery)
-		defer t.Stop()
-		var st storage.RuleReconcileState
-		for {
-			pass, done := context.WithTimeout(ctx, ruleReconcileTimeout)
-			err := s.store.ReconcileEventRules(pass, &st)
-			done()
-			if err != nil && ctx.Err() == nil {
-				slog.Warn("event rule reconcile failed", "facility", "rules", "error", err.Error())
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-			}
+// ruleReconcileJob is the clock's name for the event rule reconcile.
+const ruleReconcileJob = "rule-reconcile"
+
+// startRuleReconcile puts the event rule reconcile (#928) on the clock
+// (ADR-0419): it runs on whichever server holds the job's lease, once when
+// first due (a restart heals what it inherited) and every ruleReconcileEvery
+// after, each pass under ruleReconcileTimeout, beside the settlement sweep so
+// a slow pass never delays a sustain's fire or a command's settlement. The
+// pass keeps its marks in Postgres (#3268), so a server that takes the lease
+// from a dead one resumes where that one stopped rather than from a lookback.
+// Its state is dropped each time this server takes the lease anew, since
+// another server's passes may have moved the stored marks on. The retry set
+// is not stored: a series whose correction failed and was left by a lost
+// lease is judged again at its next sample.
+func (s *Server) startRuleReconcile() error {
+	var st *storage.RuleReconcileState
+	var heldUnder uint64
+	return s.clock.Register(clock.Job{Name: ruleReconcileJob, Every: ruleReconcileEvery, Run: func(ctx context.Context, f clock.Fire) time.Duration {
+		if st == nil || f.Token != heldUnder {
+			st, heldUnder = &storage.RuleReconcileState{Durable: true}, f.Token
 		}
-	}()
+		pass, done := context.WithTimeout(ctx, ruleReconcileTimeout)
+		err := s.store.ReconcileEventRules(pass, st)
+		done()
+		if err != nil && ctx.Err() == nil {
+			slog.Warn("event rule reconcile failed", "facility", "rules", "error", err.Error())
+		}
+		return 0
+	}})
 }
 
 // The table row expiry sweep (#2887, ADR-2877 point 4): how often the

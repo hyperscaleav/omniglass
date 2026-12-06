@@ -36,7 +36,7 @@ var Subsystems = []Cluster{
 		// The property time-in-state rollup (#3169), the trend tier's twin.
 		"property_state_trend", "property_state_trend_dirty", "property_state_trend_end", "property_state_trend_mark",
 		"event_type", "event", "log_line", "alarm", "alarm_snooze", "severity_level", "event_rule", "event_rule_state", "event_rule_live", "health_recompute_due",
-		"event_rule_firing", "calc_rule", "calc_rule_input", "calc_pending", "calc_rule_state", "calc_fold_hour", "calc_fold_dirty",
+		"event_rule_firing", "rule_reconcile_mark", "calc_rule", "calc_rule_input", "calc_pending", "calc_rule_state", "calc_fold_hour", "calc_fold_dirty",
 		// A standard's rules over its slots (#3200): the rule, the keys it
 		// reads, each binding's pending streak, the systems due an
 		// evaluation, and the slots and members a system alarm names.

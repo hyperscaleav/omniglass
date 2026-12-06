@@ -7698,6 +7698,49 @@
      }
     ]
    },
+   "rule_reconcile_mark": {
+    "columns": [
+     {
+      "name": "only_row",
+      "type": "boolean",
+      "nullable": false,
+      "default": "true",
+      "pk": true
+     },
+     {
+      "name": "older_property_id",
+      "type": "bigint",
+      "nullable": false
+     },
+     {
+      "name": "older_metric_id",
+      "type": "bigint",
+      "nullable": false
+     },
+     {
+      "name": "newer_property_id",
+      "type": "bigint",
+      "nullable": false
+     },
+     {
+      "name": "newer_metric_id",
+      "type": "bigint",
+      "nullable": false
+     },
+     {
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ],
+    "checks": [
+     {
+      "name": "rule_reconcile_mark_only_row_check",
+      "expr": "CHECK (only_row)"
+     }
+    ]
+   },
    "severity_level": {
     "columns": [
      {
