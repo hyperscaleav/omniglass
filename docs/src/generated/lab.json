@@ -165,7 +165,7 @@
     {
       "id": "derive-a-value-with-a-calc-rule",
       "title": "Derive a value with a calc rule",
-      "description": "Author a calc rule and the metric it writes in one drawer, write the expression that takes each component's slowest TCP connect time, preview it, save it, bind it to a product and follow the value it computes.",
+      "description": "Author a calc rule and the metric it writes in one drawer, write the expression that takes each component's slowest TCP connect time, preview it, save it, and bind it to a product, where it computes on each component.",
       "lab": [],
       "setup": []
     },
