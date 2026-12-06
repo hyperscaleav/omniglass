@@ -1,4 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, useContext, type JSX } from "solid-js";
+import { RULE_FIELD_LABELS } from "../lib/rule_words";
+import SeverityOptions from "../components/SeverityOptions";
 import { createStore } from "solid-js/store";
 import { A, useSearchParams } from "@solidjs/router";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
@@ -382,7 +384,7 @@ export default function Rules(): JSX.Element {
               { key: "enabled", type: "string", hint: "exact", get: (r) => (r.enabled ? "enabled" : "disabled"), values: () => ["enabled", "disabled"] },
               { key: "official", type: "string", hint: "exact", get: (r) => (r.official ? "official" : "custom"), values: () => ["official", "custom"] },
             ],
-            filterPlaceholder: "filter event rules by name, tier, key, slot, severity…",
+            filterPlaceholder: "filter by name, key, slot, severity…",
             chips,
             onChips: setChips,
             columns,
@@ -857,8 +859,8 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
 // them (lib/form_problems reads both).
 const FORM_ORDER = ["name", "sampleKey", "fireValue", "fireExpr", "fireSustain", "clearValue", "clearExpr", "clearSustain", "fireEventType"] as const;
 const FORM_LABELS: Record<(typeof FORM_ORDER)[number], string> = {
-  name: "Name", sampleKey: "Reads", fireValue: "Fires when it reads", fireExpr: "Fires when", fireSustain: "For at least",
-  clearValue: "Clears when it reads", clearExpr: "Clears when", clearSustain: "Clears after at least", fireEventType: "Fire event type",
+  name: "Name", sampleKey: "Reads", fireValue: "Fires when it reads", fireExpr: RULE_FIELD_LABELS.fireCriteria, fireSustain: RULE_FIELD_LABELS.fireSustain,
+  clearValue: "Clears when it reads", clearExpr: RULE_FIELD_LABELS.clearCriteria, clearSustain: RULE_FIELD_LABELS.clearSustain, fireEventType: "Fire event type",
 };
 
 export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill?: RuleFormPrefill; onSaved: (r: EventRule) => void }): JSX.Element {
@@ -1201,7 +1203,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
           </FieldRow>
         }
       >
-        <FieldRow label="Fires when" info={RULE_HINTS.expression}>
+        <FieldRow label={RULE_FIELD_LABELS.fireCriteria} info={RULE_HINTS.expression}>
           <ExpressionField
             site="criteria"
             sampleKey={d.sampleKey}
@@ -1215,7 +1217,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         </FieldRow>
       </Show>
       <ModeToggle side="fire" />
-      <FieldRow label="For at least" info={RULE_HINTS.sustain}>
+      <FieldRow label={RULE_FIELD_LABELS.fireSustain} info={RULE_HINTS.sustain}>
         <input
           ref={focus.register("fireSustain")}
           class="input input-bordered w-full font-data"
@@ -1260,7 +1262,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
             </FieldRow>
           }
         >
-          <FieldRow label="Clears when" info={RULE_HINTS.expression}>
+          <FieldRow label={RULE_FIELD_LABELS.clearCriteria} info={RULE_HINTS.expression}>
             <ExpressionField
               site="criteria"
               sampleKey={d.sampleKey}
@@ -1275,7 +1277,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         </Show>
         <ModeToggle side="clear" />
       </Show>
-      <FieldRow label="Clears after at least" info={RULE_HINTS.sustain}>
+      <FieldRow label={RULE_FIELD_LABELS.clearSustain} info={RULE_HINTS.sustain}>
         <input
           ref={focus.register("clearSustain")}
           class="input input-bordered w-full font-data"
@@ -1287,16 +1289,13 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         {err("clearSustain")}
       </FieldRow>
 
-      <FieldRow label="Severity" info={RULE_HINTS.severity}>
+      <FieldRow label={RULE_FIELD_LABELS.severity} info={RULE_HINTS.severity}>
         <select
           ref={bindSelectValue(() => d.severity, () => severity().levels)}
           class="select select-bordered w-full"
           onChange={(e) => { setSeverityChosen(true); setD("severity", e.currentTarget.value); }}
         >
-          <For each={[...severity().levels].reverse()}>
-            {(l) => <option value={l.name}>{entityLabel(l)}{l.outage ? " (outage)" : ""}</option>}
-          </For>
-          <option value="">None (informational)</option>
+          <SeverityOptions />
         </select>
       </FieldRow>
 

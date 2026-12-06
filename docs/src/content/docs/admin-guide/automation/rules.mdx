@@ -201,7 +201,7 @@ sits.
 - **Clears after at least**: the **clear sustain**, set independently: a long clear sustain holds an
   alarm through a noisy recovery without delaying the alarm.
 - **Severity**: the level the alarm is raised at, worst first. A level declares its health effect: outage takes its
-  component out, degraded degrades it, and none leaves it healthy (the alarm is still listed). **None (informational)** makes a rule that records what happened
+  component out, degraded degrades it, and none leaves it healthy (the alarm is still listed). **Informational (no alarm)** makes a rule that records what happened
   as events and raises no alarm: it pages nobody and moves no health. A new rule starts at the worst
   level that does not take its component out; editing a rule never fills a level in for it.
 - **Fire event type** and **Clear event type**: the [events](/concepts/telemetry/events/) the rule writes,

@@ -383,7 +383,7 @@ export type DraftErrors = Partial<Record<"name" | "sampleKey" | "fireValue" | "c
 // editing names the rule being edited: an edit may rename it (#977), and its
 // name is judged only when it changed, by the shared entity name rule the
 // server applies (names.ts), so a stored name stays saveable as it is. No
-// severity is a choice, not a gap: "None (informational)" makes a rule that
+// severity is a choice, not a gap: "Informational (no alarm)" makes a rule that
 // records its events and raises no alarm (#951). The fire event type is
 // required; the clear one is optional.
 export function validateDraft(d: RuleDraft, editing?: string): DraftErrors {

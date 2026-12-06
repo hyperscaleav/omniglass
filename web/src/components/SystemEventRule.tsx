@@ -1,4 +1,6 @@
 import RuleSeverity from "./RuleSeverity";
+import { RULE_FIELD_LABELS } from "../lib/rule_words";
+import SeverityOptions from "./SeverityOptions";
 import { For, Show, createSignal, useContext, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
@@ -11,7 +13,6 @@ import CatalogKey from "./CatalogKey";
 import RuleBindings, { invalidateRuleReads } from "./RuleBindings";
 import { Pencil, Plus, Save, Trash } from "./icons";
 import { ErrorLine, draftOf, specOf, type RuleDraft } from "./SystemEventRuleDraft";
-import { useSeverity } from "../lib/severity";
 import { entityLabel } from "../lib/entities";
 import { useFormActions } from "../lib/formactions";
 import { useMe, canFleet, fleetView } from "../lib/auth";
@@ -269,7 +270,6 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
     }
   }
 
-  const scale = useSeverity();
   const set = (k: keyof RuleDraft) => (e: { currentTarget: { value: string } }) => setDraft({ ...draft(), [k]: e.currentTarget.value });
   return (
     <form class="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
@@ -281,24 +281,22 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
       <FieldRow bind="label">
         <input class="input input-bordered w-full" placeholder="No picture on the display" value={draft().label} onInput={set("label")} />
       </FieldRow>
-      <FieldRow label="Fires when" info={SYSTEM_RULE_HINTS.criteria}>
+      <FieldRow label={RULE_FIELD_LABELS.fireCriteria} info={SYSTEM_RULE_HINTS.criteria}>
         <textarea class="textarea textarea-bordered w-full font-data text-xs" rows={3} placeholder={'slot.display["power-state"] == "on"'} value={draft().fire} onInput={set("fire")} />
       </FieldRow>
-      <FieldRow label="Clears when" hint="Empty clears when fire no longer holds.">
+      {/* The component rule form's order: each criteria, then how long it must hold. */}
+      <FieldRow label={RULE_FIELD_LABELS.fireSustain} info={SYSTEM_RULE_HINTS.sustain}>
+        <input class="input input-bordered w-full font-data" placeholder="30s" value={draft().fireSustain} onInput={set("fireSustain")} />
+      </FieldRow>
+      <FieldRow label={RULE_FIELD_LABELS.clearCriteria} hint="Empty clears when fire no longer holds.">
         <textarea class="textarea textarea-bordered w-full font-data text-xs" rows={2} value={draft().clear} onInput={set("clear")} />
       </FieldRow>
-      <div class="grid grid-cols-2 gap-3">
-        <FieldRow label="Fire after" info={SYSTEM_RULE_HINTS.sustain}>
-          <input class="input input-bordered w-full font-data" placeholder="30s" value={draft().fireSustain} onInput={set("fireSustain")} />
-        </FieldRow>
-        <FieldRow label="Clear after">
-          <input class="input input-bordered w-full font-data" placeholder="0s" value={draft().clearSustain} onInput={set("clearSustain")} />
-        </FieldRow>
-      </div>
-      <FieldRow label="Severity" info={SYSTEM_RULE_HINTS.severity}>
+      <FieldRow label={RULE_FIELD_LABELS.clearSustain} info={SYSTEM_RULE_HINTS.sustain}>
+        <input class="input input-bordered w-full font-data" placeholder="0s" value={draft().clearSustain} onInput={set("clearSustain")} />
+      </FieldRow>
+      <FieldRow label={RULE_FIELD_LABELS.severity} info={SYSTEM_RULE_HINTS.severity}>
         <select class="select select-bordered w-full" value={draft().severity} onChange={set("severity")}>
-          <option value="" selected={!draft().severity}>Events only (no alarm)</option>
-          <For each={scale().levels}>{(l) => <option value={l.name} selected={l.name === draft().severity}>{entityLabel(l)}</option>}</For>
+          <SeverityOptions selected={draft().severity} />
         </select>
       </FieldRow>
       <FieldRow label="Message" hint="Empty uses the label.">

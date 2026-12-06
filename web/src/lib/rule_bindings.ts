@@ -1,4 +1,5 @@
 import { api } from "../api/client";
+import { RULE_FIELD_LABELS } from "./rule_words";
 import type {
   CalcBindingViewRow,
   EffectiveCalcRuleBody,
@@ -63,11 +64,11 @@ export type KindConfig = {
 // theirs.
 const EVENT_FIELDS: FieldSpec[] = [
   { key: "enabled", label: "Enabled", control: "toggle" },
-  { key: "severity", label: "Severity", control: "severity" },
-  { key: "fire_criteria", label: "Fires when", control: "expression" },
-  { key: "fire_sustain", label: "Fire after", control: "duration" },
-  { key: "clear_criteria", label: "Clears when", control: "expression" },
-  { key: "clear_sustain", label: "Clear after", control: "duration" },
+  { key: "severity", label: RULE_FIELD_LABELS.severity, control: "severity" },
+  { key: "fire_criteria", label: RULE_FIELD_LABELS.fireCriteria, control: "expression" },
+  { key: "fire_sustain", label: RULE_FIELD_LABELS.fireSustain, control: "duration" },
+  { key: "clear_criteria", label: RULE_FIELD_LABELS.clearCriteria, control: "expression" },
+  { key: "clear_sustain", label: RULE_FIELD_LABELS.clearSustain, control: "duration" },
 ];
 const CALC_FIELDS: FieldSpec[] = [
   { key: "enabled", label: "Enabled", control: "toggle" },

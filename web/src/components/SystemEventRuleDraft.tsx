@@ -1,6 +1,6 @@
-import { For, Show, type JSX } from "solid-js";
-import { useSeverity } from "../lib/severity";
-import { entityLabel } from "../lib/entities";
+import { Show, type JSX } from "solid-js";
+import { RULE_FIELD_LABELS } from "../lib/rule_words";
+import SeverityOptions from "./SeverityOptions";
 import { isDuration } from "../lib/rule_bindings";
 import type { StandardRuleSpec } from "../lib/standard_rules";
 import type { SystemEventRuleBody } from "../api/api.gen";
@@ -75,7 +75,6 @@ export function ErrorLine(p: { message: string | null }): JSX.Element {
 // RuleDraftFields is the form a rule's edit and the add row share. `who`
 // names the rule in each control's accessible name.
 export function RuleDraftFields(p: { draft: RuleDraft; onDraft: (d: RuleDraft) => void; who: string; actions: JSX.Element }): JSX.Element {
-  const scale = useSeverity();
   const set = (k: keyof RuleDraft) => (e: { currentTarget: { value: string } }) => p.onDraft({ ...p.draft, [k]: e.currentTarget.value });
   return (
     <div class="flex flex-col gap-1.5">
@@ -84,15 +83,14 @@ export function RuleDraftFields(p: { draft: RuleDraft; onDraft: (d: RuleDraft) =
       <textarea class="textarea textarea-bordered w-full font-data text-xs" rows={2} placeholder="Clears when (empty: when fire no longer holds)" aria-label={`Clear criteria for ${p.who}`} value={p.draft.clear} onInput={set("clear")} />
       <div class="flex flex-wrap items-center gap-1.5">
         <select class="select select-bordered select-sm w-36" aria-label={`Severity for ${p.who}`} value={p.draft.severity} onChange={set("severity")}>
-          <option value="" selected={!p.draft.severity}>Events only (no alarm)</option>
-          <For each={scale().levels}>{(l) => <option value={l.name} selected={l.name === p.draft.severity}>{entityLabel(l)}</option>}</For>
+          <SeverityOptions selected={p.draft.severity} />
         </select>
         <label class="flex items-center gap-1 text-[11px] text-faint">
-          fire after
+          {RULE_FIELD_LABELS.fireSustain.toLowerCase()}
           <input class="input input-bordered input-sm w-20 font-data" placeholder="30s" aria-label={`Fire sustain for ${p.who}`} value={p.draft.fireSustain} onInput={set("fireSustain")} />
         </label>
         <label class="flex items-center gap-1 text-[11px] text-faint">
-          clear after
+          {RULE_FIELD_LABELS.clearSustain.toLowerCase()}
           <input class="input input-bordered input-sm w-20 font-data" placeholder="30s" aria-label={`Clear sustain for ${p.who}`} value={p.draft.clearSustain} onInput={set("clearSustain")} />
         </label>
         <span class="ml-auto flex items-center gap-1">{p.actions}</span>

@@ -135,7 +135,7 @@ describe("Event rules page, system tier", () => {
     await waitFor(() => expect(screen.getByText("Too hot")).toBeTruthy());
     expect(screen.getByText("No picture on the display")).toBeTruthy();
     // A typed chip moves the control.
-    const filter = screen.getByPlaceholderText(/^filter event rules/) as HTMLInputElement;
+    const filter = screen.getByPlaceholderText(/^filter by name, key, slot/) as HTMLInputElement;
     fireEvent.input(filter, { target: { value: "tier:component" } });
     fireEvent.keyDown(filter, { key: "Enter" });
     await waitFor(() => expect(tier("Component").checked).toBe(true));
@@ -145,7 +145,7 @@ describe("Event rules page, system tier", () => {
   it("filters the list by tier", async () => {
     routes();
     mount();
-    const filter = screen.getByPlaceholderText(/^filter event rules/) as HTMLInputElement;
+    const filter = screen.getByPlaceholderText(/^filter by name, key, slot/) as HTMLInputElement;
     fireEvent.input(filter, { target: { value: "tier:system" } });
     fireEvent.keyDown(filter, { key: "Enter" });
     await waitFor(() => expect(screen.queryByText("Too hot")).toBeNull());
@@ -199,7 +199,11 @@ describe("Event rules page, system tier", () => {
     fireEvent.click(await screen.findByRole("radio", { name: "On systems" }));
     fireEvent.input(await screen.findByLabelText("Name"), { target: { value: "no-sound" } });
     fireEvent.input(screen.getByLabelText("Fires when"), { target: { value: 'slot.speaker["muted"] == "true"' } });
-    fireEvent.input(screen.getByLabelText("Fire after"), { target: { value: "1m" } });
+    // One set of field labels and one severity choice on both tiers (#3329).
+    fireEvent.input(screen.getByLabelText("For at least"), { target: { value: "1m" } });
+    expect(screen.getByLabelText("Clears after at least")).toBeTruthy();
+    const sev = screen.getByLabelText("Severity") as HTMLSelectElement;
+    expect([...sev.options].map((o) => o.textContent).at(-1)).toBe("Informational (no alarm)");
     fireEvent.click(screen.getByText("Create rule").closest("button")!);
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path.endsWith("/system-event-rules"))).toBe(true));
     const sent = calls.find((c) => c.method === "POST")!.body as Record<string, unknown>;

@@ -170,7 +170,7 @@ describe("Calc rules page", () => {
     expect(screen.getByText("Room mean")).toBeTruthy();
     fireEvent.click(tier("All"));
     await waitFor(() => expect(screen.getByText("Busy")).toBeTruthy());
-    const filter = screen.getByPlaceholderText(/^filter calc rules/) as HTMLInputElement;
+    const filter = screen.getByPlaceholderText(/^filter by name, output/) as HTMLInputElement;
     fireEvent.input(filter, { target: { value: "tier:system" } });
     fireEvent.keyDown(filter, { key: "Enter" });
     await waitFor(() => expect(tier("System").checked).toBe(true));

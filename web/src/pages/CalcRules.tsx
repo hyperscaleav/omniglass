@@ -235,7 +235,7 @@ export default function CalcRules(): JSX.Element {
               { key: "writes", type: "string", hint: "exact", get: (r) => r.output_key, values: () => [...new Set(rows().map((r) => r.output_key))] },
               { key: "enabled", type: "string", hint: "exact", get: (r) => (r.enabled ? "enabled" : "disabled"), values: () => ["enabled", "disabled"] },
             ],
-            filterPlaceholder: "filter calc rules by name, tier, output…",
+            filterPlaceholder: "filter by name, output…",
             chips,
             onChips: setChips,
             columns,

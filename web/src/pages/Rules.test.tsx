@@ -741,7 +741,7 @@ describe("Rules page", () => {
     await pickInPicker(screen.getByLabelText("Reads"), "Endpoint reachable");
     fireEvent.input(screen.getByLabelText("Fire value"), { target: { value: "down" } });
     const sev = screen.getByLabelText("Severity") as HTMLSelectElement;
-    expect([...sev.options].map((o) => o.textContent)).toContain("None (informational)");
+    expect([...sev.options].map((o) => o.textContent)).toContain("Informational (no alarm)");
     fireEvent.change(sev, { target: { value: "" } });
     const fireType = screen.getByLabelText("Fire event type") as HTMLSelectElement;
     expect(fireType.value).toBe("rule-fired");

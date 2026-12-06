@@ -1,4 +1,5 @@
 import { For, Show, createSignal, type JSX } from "solid-js";
+import SeverityOptions from "./SeverityOptions";
 import Button from "./Button";
 import RuleSeverity from "./RuleSeverity";
 import Tooltip from "./ui/Tooltip";
@@ -105,7 +106,7 @@ export default function RuleFields(p: {
       case "severity":
         return (
           <select class="select select-bordered select-xs w-40" aria-label={label()} value={draft()} onChange={(e) => setDraft(e.currentTarget.value)}>
-            <For each={scale().levels}>{(l) => <option value={l.name} selected={l.name === draft()}>{entityLabel(l)}</option>}</For>
+            <SeverityOptions selected={draft()} informational={false} />
           </select>
         );
       case "expression":

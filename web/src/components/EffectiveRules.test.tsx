@@ -171,9 +171,9 @@ describe("an entity's effective rules (#3257)", () => {
     stub();
     mount();
     open("lamp-hours");
-    fireEvent.click(screen.getByRole("button", { name: "Override Fire after for lamp-hours" }));
-    fireEvent.input(screen.getByLabelText("Fire after for lamp-hours"), { target: { value: "5m" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save Fire after for lamp-hours" }));
+    fireEvent.click(screen.getByRole("button", { name: "Override For at least for lamp-hours" }));
+    fireEvent.input(screen.getByLabelText("For at least for lamp-hours"), { target: { value: "5m" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save For at least for lamp-hours" }));
     await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
     expect(calls.find((c) => c.method === "POST")).toMatchObject({ path: "/api/v1/event-rules/builtin/lamp-hours/bindings", body: { component: COMP, fire_sustain: "5m" } });
   });
@@ -182,9 +182,9 @@ describe("an entity's effective rules (#3257)", () => {
     stub();
     mount();
     open("lamp-hours");
-    fireEvent.click(screen.getByRole("button", { name: "Override Fire after for lamp-hours" }));
-    fireEvent.input(screen.getByLabelText("Fire after for lamp-hours"), { target: { value: "five" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save Fire after for lamp-hours" }));
+    fireEvent.click(screen.getByRole("button", { name: "Override For at least for lamp-hours" }));
+    fireEvent.input(screen.getByLabelText("For at least for lamp-hours"), { target: { value: "five" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save For at least for lamp-hours" }));
     expect(await screen.findByText("A duration, e.g. 30s or 5m.")).toBeInTheDocument();
     expect(calls.some((c) => c.method !== "GET")).toBe(false);
   });
@@ -193,7 +193,7 @@ describe("an entity's effective rules (#3257)", () => {
     stub();
     mount();
     open("too-hot");
-    fireEvent.click(screen.getByRole("button", { name: "Inherit Fire after for too-hot" }));
+    fireEvent.click(screen.getByRole("button", { name: "Inherit For at least for too-hot" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
     expect(calls.find((c) => c.method === "PATCH")).toMatchObject({ path: `/api/v1/event-rules/local/too-hot/bindings/${CB}`, body: { fire_sustain: null } });
   });
