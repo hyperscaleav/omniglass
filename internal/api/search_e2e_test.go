@@ -189,6 +189,37 @@ func TestSearchFindsCatalogEntries(t *testing.T) {
 	}
 }
 
+// Every rule catalog is searched, system event rules beside the other three
+// kinds (#3329): one search finds a rule of each kind by its name.
+func TestSearchFindsEveryRuleKind(t *testing.T) {
+	t.Parallel()
+	f := newSearchFixture(t)
+	c := f.c
+	for _, k := range []string{"findme-component-out", "findme-system-out"} {
+		c.do(f.owner, http.MethodPost, "/metric-types", map[string]any{"name": k, "data_type": "float"}, http.StatusCreated)
+	}
+	c.do(f.owner, http.MethodPost, "/event-rules", map[string]any{"name": "findme-component-event", "sample_key": "room-temperature",
+		"fire_criteria": map[string]any{"expr": "value > 30"}, "fire_event_type": "rule-fired"}, http.StatusCreated)
+	c.do(f.owner, http.MethodPost, "/system-event-rules", map[string]any{"name": "findme-system-event", "fire_criteria": `slot.sensor["signal-state"] == "absent"`,
+		"fire_event_type": "rule-fired"}, http.StatusCreated)
+	c.do(f.owner, http.MethodPost, "/calc-rules", map[string]any{"name": "findme-component-calc", "inputs": []map[string]any{{"alias": "t", "key": "room-temperature"}},
+		"reduce": map[string]any{"expr": "max(t)"}, "output_key": "findme-component-out"}, http.StatusCreated)
+	c.do(f.owner, http.MethodPost, "/system-calc-rules", map[string]any{"name": "findme-system-calc", "inputs": []map[string]any{{"alias": "t", "key": "room-temperature"}},
+		"reduce": map[string]any{"expr": "max(t)"}, "output_key": "findme-system-out"}, http.StatusCreated)
+
+	got := map[string]string{}
+	for _, h := range f.search(f.owner, "findme", 0, http.StatusOK).Catalog {
+		got[h.Name] = h.Kind
+	}
+	want := map[string]string{"findme-component-event": "event_rule", "findme-system-event": "system_event_rule",
+		"findme-component-calc": "calc_rule", "findme-system-calc": "system_calc_rule"}
+	for name, kind := range want {
+		if got[name] != kind {
+			t.Errorf("search findme: %s came back as %q, want %q (hits %v)", name, got[name], kind, got)
+		}
+	}
+}
+
 // An exact name outranks a row that merely contains the text, even when the
 // other row has no label of its own to compare.
 func TestSearchRanksTheExactNameFirst(t *testing.T) {
