@@ -14,7 +14,7 @@ steps:
     caption: Alarm on this opens a new rule that already reads this metric on this component.
   - wait: { selector: '[aria-label="Selected"]:has-text("Touch Control")' }
     caption: The component is filled in, and the picker names where it sits, so two panels with one label are not mistaken.
-  - wait: { selector: '[data-testid=rule-applies-to]' }
+  - hover: '[data-testid=rule-applies-to]'
     caption: Applies to is this component. Saving binds the rule here; Every names its product instead.
   - click: { role: button, name: Create rule }
     caption: Submit with nothing else filled in.
