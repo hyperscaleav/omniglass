@@ -31,7 +31,9 @@ Each row is a rule: its name and label, what it derives **on** (a component, or 
 what it **writes**, and its **live** state: owners holding a value it computed, owners **pending** (an
 input changed and the server's tick, about once a second, has not computed yet), owners it wrote nothing
 for (**without inputs**: no value of an input, or a system with no members), and owners it **failed**
-on. A rule whose stored reduce no longer compiles (an input key retyped) says so on its row.
+on. A rule whose stored reduce no longer compiles (an input key retyped) says so on its row. **All**,
+**Component** and **System** above the list show one tier or both, the same filter as typing
+`tier:system` (each moves the other), as on the Event rules page.
 
 Open a row for its blade: the rule's facts, its inputs, the reduce, and its **state** per
 owner you can read, the owners that need a look first: those it **failed** on, then those **pending**,

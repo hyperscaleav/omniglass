@@ -157,6 +157,25 @@ describe("Calc rules page", () => {
     expect(document.querySelector('[data-calc-error="busy"]')?.textContent).toContain("does not compile");
   });
 
+  it("filters by tier with the All / Component / System control, in step with a typed tier chip", async () => {
+    routes();
+    mount();
+    const tier = (name: string) => within(screen.getByTestId("tier-filter")).getByRole("radio", { name }) as HTMLInputElement;
+    expect(tier("All").checked).toBe(true);
+    fireEvent.click(tier("Component"));
+    await waitFor(() => expect(screen.queryByText("Room mean")).toBeNull());
+    expect(screen.getByText("Busy")).toBeTruthy();
+    fireEvent.click(tier("System"));
+    await waitFor(() => expect(screen.queryByText("Busy")).toBeNull());
+    expect(screen.getByText("Room mean")).toBeTruthy();
+    fireEvent.click(tier("All"));
+    await waitFor(() => expect(screen.getByText("Busy")).toBeTruthy());
+    const filter = screen.getByPlaceholderText(/^filter calc rules/) as HTMLInputElement;
+    fireEvent.input(filter, { target: { value: "tier:system" } });
+    fireEvent.keyDown(filter, { key: "Enter" });
+    await waitFor(() => expect(tier("System").checked).toBe(true));
+  });
+
   it("shows a rule's state per owner in the server's order, naming what it may and counting what it may not", async () => {
     const reqs = routes();
     mount();

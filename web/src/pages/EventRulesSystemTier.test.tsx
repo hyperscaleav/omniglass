@@ -118,6 +118,26 @@ describe("Event rules page, system tier", () => {
     expect(live("Too hot").textContent).toContain("clear");
   });
 
+  it("filters by tier with the All / Component / System control, in step with a typed tier chip", async () => {
+    routes();
+    mount();
+    const tier = (name: string) => within(screen.getByTestId("tier-filter")).getByRole("radio", { name }) as HTMLInputElement;
+    expect(tier("All").checked).toBe(true);
+    fireEvent.click(tier("System"));
+    await waitFor(() => expect(screen.queryByText("Too hot")).toBeNull());
+    expect(screen.getByText("No picture on the display")).toBeTruthy();
+    expect(screen.getByTestId("filter-row").textContent).toContain("system");
+    fireEvent.click(tier("All"));
+    await waitFor(() => expect(screen.getByText("Too hot")).toBeTruthy());
+    expect(screen.getByText("No picture on the display")).toBeTruthy();
+    // A typed chip moves the control.
+    const filter = screen.getByPlaceholderText(/^filter event rules/) as HTMLInputElement;
+    fireEvent.input(filter, { target: { value: "tier:component" } });
+    fireEvent.keyDown(filter, { key: "Enter" });
+    await waitFor(() => expect(tier("Component").checked).toBe(true));
+    expect(screen.queryByText("No picture on the display")).toBeNull();
+  });
+
   it("filters the list by tier", async () => {
     routes();
     mount();

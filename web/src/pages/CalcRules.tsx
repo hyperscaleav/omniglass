@@ -59,6 +59,8 @@ import Truncate from "../components/ui/Truncate";
 import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
 import CatalogKey from "../components/CatalogKey";
 import RuleBindings from "../components/RuleBindings";
+import TierFilter from "../components/TierFilter";
+import type { Chip } from "../lib/predicate";
 import RulePreview, { pointBody } from "../components/RulePreview";
 import { fromCalcPreview } from "../lib/rule_preview";
 
@@ -188,6 +190,8 @@ export default function CalcRules(): JSX.Element {
   const canCreate = () => canFleet(me.data, "rule", "create");
   const blades = createBladeController();
   const [editing, setEditing] = createSignal<string | null>(null);
+  // The filter's chips, which the tier control reads and sets too.
+  const [chips, setChips] = createSignal<Chip[]>([]);
   const editRow = () => findCatalogRow(rules.data, editing() ?? "");
   const backToBlade = (name: string) => {
     setEditing(null);
@@ -218,11 +222,13 @@ export default function CalcRules(): JSX.Element {
             error: () => rules.error,
             filterKeys: [
               { key: "name", type: "string", hint: "substring", get: (r) => `${entityLabel(r)} ${catalogAddress(r)}`, values: () => [] },
-              { key: "on", type: "string", hint: "exact", get: (r) => r.owner_kind, values: () => ["component", "system"] },
+              { key: "tier", type: "string", hint: "exact", get: (r) => r.owner_kind, values: () => ["component", "system"] },
               { key: "writes", type: "string", hint: "exact", get: (r) => r.output_key, values: () => [...new Set(rows().map((r) => r.output_key))] },
               { key: "enabled", type: "string", hint: "exact", get: (r) => (r.enabled ? "enabled" : "disabled"), values: () => ["enabled", "disabled"] },
             ],
-            filterPlaceholder: "filter calc rules by name, output…",
+            filterPlaceholder: "filter calc rules by name, tier, output…",
+            chips,
+            onChips: setChips,
             columns,
             empty: "No calc rules yet. A calc rule derives a value from others: whether a component is busy from its call state and occupancy, a system's average temperature from its members.",
             rowId: (r) => catalogAddress(r),
@@ -231,13 +237,16 @@ export default function CalcRules(): JSX.Element {
             legacyParam: "rule",
             blades: { registry: { "calc-rule": calcRuleBlade }, rootKind: "calc-rule", controller: blades },
             railExtra: () => (
-              <span class="mr-1 inline-flex items-center gap-1.5 text-[12px] text-faint">
-                What a calc rule does
-                <InfoTip
-                  label="calc rules"
-                  text="A calc rule derives a value from others: it reads named inputs on each component it selects, or on each system's slot-bound members, folds them into one value, and writes it as a calculated sample of its output key, which event rules then judge like any other. It recomputes within about a second of an input changing. Live counts refresh every few seconds."
-                />
-              </span>
+              <>
+                <TierFilter chips={chips} onChips={setChips} />
+                <span class="mr-1 inline-flex items-center gap-1.5 text-[12px] text-faint">
+                  What a calc rule does
+                  <InfoTip
+                    label="calc rules"
+                    text="A calc rule derives a value from others: it reads named inputs on each component it selects, or on each system's slot-bound members, folds them into one value, and writes it as a calculated sample of its output key, which event rules then judge like any other. It recomputes within about a second of an input changing. Live counts refresh every few seconds."
+                  />
+                </span>
+              </>
             ),
             create: canCreate()
               ? { label: "New rule", can: canCreate, body: (ctx) => <CalcRuleForm mode="create" onSaved={(r) => ctx.select(r)} /> }

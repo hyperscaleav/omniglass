@@ -96,6 +96,8 @@ import Tooltip from "../components/ui/Tooltip";
 import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
 import CatalogKey from "../components/CatalogKey";
 import RuleBindings from "../components/RuleBindings";
+import TierFilter from "../components/TierFilter";
+import type { Chip } from "../lib/predicate";
 
 // Event rules (Catalog > Event rules, #921): both event rule catalogs on one
 // page (#3329, architect ruling), as Calc rules serves both calc tiers. A row's
@@ -300,6 +302,8 @@ export default function Rules(): JSX.Element {
   const prefill = openNew ? ruleFormPrefill(params) : undefined;
   if (openNew) queueMicrotask(() => setParams({ new: undefined, reads: undefined, component: undefined }, { replace: true }));
   const [editing, setEditing] = createSignal<string | null>(null);
+  // The filter's chips, which the tier control reads and sets too.
+  const [chips, setChips] = createSignal<Chip[]>([]);
   const editRow = () => findRow(all(), editing() ?? "");
   const backToBlade = (r: Row) => {
     setEditing(null);
@@ -381,6 +385,8 @@ export default function Rules(): JSX.Element {
               { key: "official", type: "string", hint: "exact", get: (r) => (r.official ? "official" : "custom"), values: () => ["official", "custom"] },
             ],
             filterPlaceholder: "filter event rules by name, tier, key, slot, severity…",
+            chips,
+            onChips: setChips,
             columns,
             empty: "No event rules yet.",
             rowId: rowIdOf,
@@ -394,13 +400,16 @@ export default function Rules(): JSX.Element {
               controller: blades,
             },
             railExtra: () => (
-              <span class="mr-1 inline-flex items-center gap-1.5 text-[12px] text-faint">
-                What an event rule does
-                <InfoTip
-                  label="event rules"
-                  text={`A component rule watches one property or metric on the products and components it is bound to. When the value meets its fire criteria for its sustain, it fires: it writes an event and, when it has a severity, raises an alarm. It clears the same way. A rule with no severity is informational: events only, no alarm. ${SYSTEM_TIER_HINT} Live counts refresh every few seconds.`}
-                />
-              </span>
+              <>
+                <TierFilter chips={chips} onChips={setChips} />
+                <span class="mr-1 inline-flex items-center gap-1.5 text-[12px] text-faint">
+                  What an event rule does
+                  <InfoTip
+                    label="event rules"
+                    text={`A component rule watches one property or metric on the products and components it is bound to. When the value meets its fire criteria for its sustain, it fires: it writes an event and, when it has a severity, raises an alarm. It clears the same way. A rule with no severity is informational: events only, no alarm. ${SYSTEM_TIER_HINT} Live counts refresh every few seconds.`}
+                  />
+                </span>
+              </>
             ),
             create: canCreate()
               ? { label: "New rule", can: canCreate, openInitially: openNew, body: (ctx) => <NewRule prefill={prefill} onSaved={ctx.select} /> }
