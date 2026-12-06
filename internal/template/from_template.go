@@ -143,7 +143,7 @@ func PlanSystemFromStandard(ctx context.Context, gw storage.Gateway, req SystemF
 // label and location.
 func plannedStandardSystem(ctx context.Context, gw storage.Gateway, standard, systemType string, choices map[string]SlotChoice, outpost string) (storage.PlannedSystem, SystemPlan, error) {
 	out := SystemPlan{Standard: standard}
-	slots, err := standardSlots(ctx, gw, &out)
+	stdID, slots, err := standardSlots(ctx, gw, &out)
 	if err != nil {
 		return storage.PlannedSystem{}, out, err
 	}
@@ -208,40 +208,42 @@ func plannedStandardSystem(ctx context.Context, gw storage.Gateway, standard, sy
 			out.EmptySlots = append(out.EmptySlots, r.Name)
 		}
 	}
-	ps, err := staffedSystem(ctx, gw, plan, systemType, attach, outpost, &out)
+	ps, err := staffedSystem(ctx, gw, plan, stdID, systemType, attach, outpost, &out)
 	return ps, out, err
 }
 
 // standardSlots resolves the standard a system builds to, out.Standard by
 // name or uuid: one the fleet holds, else storage.ErrUnknownStandard, the
-// system create's own refusal. It returns the standard's slots as the planner
-// reads them.
-func standardSlots(ctx context.Context, gw storage.Gateway, out *SystemPlan) ([]systemplan.Slot, error) {
+// system create's own refusal. It returns the standard's uuid and its slots as
+// the planner reads them. Every later read goes by that uuid: a bare name
+// resolves along the search path, so a uuid addressing a shipped standard an
+// operator's same-named one shadows would otherwise land on theirs.
+func standardSlots(ctx context.Context, gw storage.Gateway, out *SystemPlan) (string, []systemplan.Slot, error) {
 	held, err := gw.GetStandard(ctx, out.Standard)
 	switch {
 	case errors.Is(err, storage.ErrTypeNotFound):
-		return nil, fmt.Errorf("template: standard %q: %w", out.Standard, storage.ErrUnknownStandard)
+		return "", nil, fmt.Errorf("template: standard %q: %w", out.Standard, storage.ErrUnknownStandard)
 	case err != nil:
-		return nil, fmt.Errorf("template: read standard %s: %w", out.Standard, err)
+		return "", nil, fmt.Errorf("template: read standard %s: %w", out.Standard, err)
 	}
 	out.Standard = held.Name
-	rs, err := gw.ListSystemSlots(ctx, "standard", held.Name)
+	rs, err := gw.ListSystemSlots(ctx, "standard", held.ID)
 	if err != nil {
-		return nil, fmt.Errorf("template: read %s's slots: %w", held.Name, err)
+		return "", nil, fmt.Errorf("template: read %s's slots: %w", held.Name, err)
 	}
 	var slots []systemplan.Slot
 	for _, r := range rs {
 		slots = append(slots, systemplan.Slot{Name: r.Name, Quorum: r.Quorum, Capacity: r.Capacity,
 			AcceptedTypes: r.AcceptedTypes, PinnedProducts: r.PinnedProducts, Alternate: r.Alternate})
 	}
-	return slots, nil
+	return held.ID, slots, nil
 }
 
 // staffedSystem builds the planned system from the planner's fills: the
 // standard and type, and a component of the slot's product for each slot the
 // plan staffs, as many as it takes, attached per the request's inputs.
-func staffedSystem(ctx context.Context, gw storage.Gateway, plan systemplan.SystemPlan, systemType string, attach map[string][]Inputs, outpost string, out *SystemPlan) (storage.PlannedSystem, error) {
-	std := out.Standard
+func staffedSystem(ctx context.Context, gw storage.Gateway, plan systemplan.SystemPlan, standardID, systemType string, attach map[string][]Inputs, outpost string, out *SystemPlan) (storage.PlannedSystem, error) {
+	std := standardID
 	ps := storage.PlannedSystem{System: storage.SystemSpec{StandardID: &std}}
 	if systemType != "" {
 		st := systemType

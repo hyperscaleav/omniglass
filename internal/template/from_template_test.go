@@ -130,3 +130,52 @@ func sortedCopy(xs []string) []string {
 	sort.Strings(out)
 	return out
 }
+
+// TestASystemGivenSlotsIsBuiltToTheStandardItsUUIDAddresses: an operator holds
+// a standard a later release also ships under the same name (#1432), so a bare
+// name reaches theirs; a create given slots that addresses the shipped one by
+// its uuid is planned against the shipped one's slots and built to that row,
+// never to the operator's same-named one (#3289).
+func TestASystemGivenSlotsIsBuiltToTheStandardItsUUIDAddresses(t *testing.T) {
+	gw := seeded(t)
+	ctx := context.Background()
+	if _, err := gw.CreateStandard(ctx, "", storage.Standard{Name: "twin", Label: "Ours"}); err != nil {
+		t.Fatalf("the operator's standard: %v", err)
+	}
+	if _, err := gw.SetSystemSlot(ctx, "", "standard", "twin", storage.SystemSlotSpec{Name: "ours-only", Quorum: 1, AcceptedTypes: []string{"display"}}); err != nil {
+		t.Fatalf("the operator's slot: %v", err)
+	}
+	if err := gw.UpsertStandard(ctx, storage.Standard{Name: "twin", Label: "Shipped", Official: true}); err != nil {
+		t.Fatalf("a release shipping the same name: %v", err)
+	}
+	var shipped string
+	all, err := gw.ListStandards(ctx)
+	if err != nil {
+		t.Fatalf("list standards: %v", err)
+	}
+	for _, st := range all {
+		if st.Name == "twin" && st.Official {
+			shipped = st.ID
+		}
+	}
+	if shipped == "" {
+		t.Fatal("the shipped twin is not listed")
+	}
+	if _, err := gw.SetSystemSlot(ctx, "", "standard", shipped, storage.SystemSlotSpec{Name: "shipped-only", Quorum: 1, AcceptedTypes: []string{"display"}}); err != nil {
+		t.Fatalf("the shipped slot: %v", err)
+	}
+
+	sp, err := template.PlanSystemFromStandard(ctx, gw, template.SystemFromStandardRequest{
+		System: storage.SystemSpec{StandardID: &shipped},
+		Slots:  map[string]template.SlotChoice{"shipped-only": {Product: "boreal-edge-55"}},
+	})
+	if err != nil {
+		t.Fatalf("plan against the shipped twin by uuid: %v", err)
+	}
+	if len(sp.Plan.Systems) != 1 || sp.Plan.Systems[0].System.StandardID == nil || *sp.Plan.Systems[0].System.StandardID != shipped {
+		t.Fatalf("planned system standard = %+v, want the shipped twin's uuid %s", sp.Plan.Systems, shipped)
+	}
+	if strings.Join(sp.EmptySlots, ",") != "" || len(sp.Pieces) != 1 || sp.Pieces[0].Slot != "shipped-only" {
+		t.Fatalf("plan = %+v, want the shipped twin's one slot staffed", sp)
+	}
+}
