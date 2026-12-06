@@ -308,12 +308,12 @@ export default function Rules(): JSX.Element {
 
   const columns: FlatColumn<Row>[] = [
     identityColumn<Row>(),
-    { key: "tier", label: "On", width: "90px", sortVal: (r) => r.tier, cell: (r) => tierBadge(r.tier) },
-    { key: "reads", label: "Reads", width: "150px", sortVal: (r) => (r.tier === "system" ? (r.slots ?? []).join(",") : r.sample_key), cell: (r) => (r.tier === "system" ? slotsCell(r) : readsCell(r)) },
+    { key: "tier", label: "On", width: "84px", sortVal: (r) => r.tier, cell: (r) => tierBadge(r.tier) },
+    { key: "reads", label: "Reads", width: "130px", sortVal: (r) => (r.tier === "system" ? (r.slots ?? []).join(",") : r.sample_key), cell: (r) => (r.tier === "system" ? slotsCell(r) : readsCell(r)) },
     {
       key: "criteria",
       label: "Criteria",
-      width: "200px",
+      width: "165px",
       cell: (r) => (r.tier === "system"
         ? (
           <Show
@@ -345,9 +345,9 @@ export default function Rules(): JSX.Element {
           </Show>
         )),
     },
-    { key: "severity", label: "Severity", width: "100px", sortVal: (r) => r.severity ?? "", cell: (r) => (r.tier === "system" ? systemSeverityCell(r) : severityCell(r.severity)) },
+    { key: "severity", label: "Severity", width: "92px", sortVal: (r) => r.severity ?? "", cell: (r) => (r.tier === "system" ? systemSeverityCell(r) : severityCell(r.severity)) },
     {
-      key: "live", label: "Live", width: "120px",
+      key: "live", label: "Live", width: "100px",
       cell: (r) => (r.tier === "system"
         ? (r.enabled ? <span class="text-[12px] text-faint">enabled</span> : <span class="badge badge-ghost badge-sm">disabled</span>)
         : <RuleLive rule={r} />),
