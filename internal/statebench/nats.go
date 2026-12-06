@@ -105,9 +105,9 @@ func startNATSOnce(dir string, n int, syncAlways bool) (*natsHome, error) {
 	}
 	if n > 1 {
 		// Nothing is created until the JetStream meta group has a leader.
-		if err := waitFor(context.Background(), "JetStream meta leader", func(c context.Context) (bool, error) {
+		if err := waitFor(context.Background(), "JetStream meta leader", readyTimeout, func(c context.Context) (bool, error) {
 			_, err := h.js.AccountInfo(c)
-			return err == nil, nil
+			return err == nil, err
 		}); err != nil {
 			h.stop()
 			return nil, err
@@ -119,22 +119,32 @@ func startNATSOnce(dir string, n int, syncAlways bool) (*natsHome, error) {
 // readyTimeout bounds each wait for a cluster to elect a leader.
 const readyTimeout = 60 * time.Second
 
-// waitFor polls check until it reports true, or fails naming what it waited
-// for and how long. check returns false, nil for a transient answer.
-func waitFor(ctx context.Context, what string, check func(context.Context) (bool, error)) error {
+// waitFor polls check until it reports true, or until timeout, when it fails
+// naming what it waited for, how long, and the last error check returned. A
+// check's error is transient (a stream not yet created, no responders while a
+// leader is elected) and is retried. A context that ends returns its error.
+func waitFor(ctx context.Context, what string, timeout time.Duration, check func(context.Context) (bool, error)) error {
 	start := time.Now()
+	var last error
 	for {
 		actx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		ok, err := check(actx)
 		cancel()
-		if err != nil {
-			return fmt.Errorf("%s: %w", what, err)
-		}
 		if ok {
 			return nil
 		}
-		if ctx.Err() != nil || time.Since(start) > readyTimeout {
-			return fmt.Errorf("%s: not ready after waiting %s", what, time.Since(start).Round(time.Millisecond))
+		if err != nil {
+			last = err
+		}
+		if ctx.Err() != nil {
+			return fmt.Errorf("%s: %w", what, ctx.Err())
+		}
+		if time.Since(start) > timeout {
+			waited := time.Since(start).Round(time.Millisecond)
+			if last != nil {
+				return fmt.Errorf("%s: not ready after waiting %s: %w", what, waited, last)
+			}
+			return fmt.Errorf("%s: not ready after waiting %s", what, waited)
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
@@ -166,14 +176,14 @@ func clusterReady(ci *jetstream.ClusterInfo, replicas int) bool {
 // waitStreamReady waits until the named stream has a leader and its replicas
 // are current, so the first publish or get finds a responder.
 func (h *natsHome) waitStreamReady(ctx context.Context, name string, replicas int) error {
-	return waitFor(ctx, "stream "+name+" leader", func(c context.Context) (bool, error) {
+	return waitFor(ctx, "stream "+name+" leader", readyTimeout, func(c context.Context) (bool, error) {
 		st, err := h.js.Stream(c, name)
 		if err != nil {
-			return false, nil
+			return false, err
 		}
 		info, err := st.Info(c)
 		if err != nil {
-			return false, nil
+			return false, err
 		}
 		return clusterReady(info.Cluster, replicas), nil
 	})
@@ -181,14 +191,14 @@ func (h *natsHome) waitStreamReady(ctx context.Context, name string, replicas in
 
 // waitConsumerReady is waitStreamReady for a consumer of stream.
 func (h *natsHome) waitConsumerReady(ctx context.Context, stream, consumer string, replicas int) error {
-	return waitFor(ctx, "consumer "+stream+"/"+consumer+" leader", func(c context.Context) (bool, error) {
+	return waitFor(ctx, "consumer "+stream+"/"+consumer+" leader", readyTimeout, func(c context.Context) (bool, error) {
 		cons, err := h.js.Consumer(c, stream, consumer)
 		if err != nil {
-			return false, nil
+			return false, err
 		}
 		info, err := cons.Info(c)
 		if err != nil {
-			return false, nil
+			return false, err
 		}
 		return clusterReady(info.Cluster, replicas), nil
 	})
