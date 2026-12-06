@@ -304,6 +304,26 @@ Example:
 omniglass standard slot update meeting-room <slot>
 ```
 
+### `omniglass standard system-calc-rule`
+
+Commands for the system-calc-rule resource
+
+#### `omniglass standard system-calc-rule list`
+
+List the system calc rules bound to a standard
+
+```
+omniglass standard system-calc-rule list <id>
+```
+
+Lists every rule bound to the standard as its standard binding makes it: each overridable field's value (enabled, reduce), and whether it is inherited from the rule or overridden by the binding. Gated by standard:read.
+
+Example:
+
+```sh
+omniglass standard system-calc-rule list generic-device
+```
+
 ### `omniglass standard system-event-rule`
 
 Commands for the system-event-rule resource

@@ -11,6 +11,88 @@ sidebar:
 
 Commands for the calc-rule resource
 
+### `omniglass calc-rule binding`
+
+Commands for the binding resource
+
+#### `omniglass calc-rule binding create`
+
+Bind a calc rule
+
+```
+omniglass calc-rule binding create <name> [flags]
+```
+
+Binds a rule to exactly one point: a product (every component of it) or a component, with any overrides of its enabled and its reduce there. The rule must fit the point: every input key must be one the product reports (its contract declares it, its driver emits it, a component calc rule derives it, or it is a probe key), as must a component's product or its own endpoints' drivers, else a 422 naming the key. An enabled rule may not share its output key with another enabled rule where their bindings could meet on one component: two rules writing one key split it by product or by component, never both (a 422 naming the other rule). A second binding of the rule to one point is a 409. Every component the binding reaches computes on the next tick over the values already stored; one reached through both its product and its own binding computes once. An overriding reduce compiles as the rule's own does (a 422 at body.reduce.expr), and one reading a variable takes variable:read over where it computes. Audited. Gated by rule:read plus product:update for a product or component:update (scoped to the component) for a component; a product binding also takes an all-scope grant.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--component` | string | (none) | A component rule: bind this component, by name |
+| `--enabled` | bool | `false` | Override whether the rule computes here |
+| `--product` | string | (none) | A component rule: bind every component built from this product, by name or uuid; give exactly one point |
+| `--reduce` | string | (none) | Override the reduce here: an expression over the rule's own inputs yielding its output's type |
+| `--standard` | string | (none) | A system rule: bind every system built to this standard, by name or uuid |
+| `--system` | string | (none) | A system rule: bind this system, by name |
+
+Example:
+
+```sh
+omniglass calc-rule binding create <name>
+```
+
+#### `omniglass calc-rule binding delete`
+
+Unbind a calc rule
+
+```
+omniglass calc-rule binding delete <name> <binding>
+```
+
+Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a component still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission, a product binding with an all-scope grant. Hard delete: the row is removed.
+
+Example:
+
+```sh
+omniglass calc-rule binding delete <name> product:generic-device
+```
+
+#### `omniglass calc-rule binding list`
+
+List a calc rule's bindings
+
+```
+omniglass calc-rule binding list <name>
+```
+
+Lists where a rule is bound: its product bindings (every component of the product) and its component bindings on components the caller may read, each with its overrides. Gated by rule:read.
+
+Example:
+
+```sh
+omniglass calc-rule binding list <name>
+```
+
+#### `omniglass calc-rule binding update`
+
+Override a calc rule where it is bound
+
+```
+omniglass calc-rule binding update <name> <binding> [flags]
+```
+
+Patches a binding's overrides: an absent field is unchanged, null (an empty object {} for the reduce) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every component the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission, a product binding with an all-scope grant.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--enabled` | string | (none) | Whether the rule computes here; null inherits again |
+| `--reduce` | string | (none) | The reduce here; an empty object {} inherits again |
+
+Example:
+
+```sh
+omniglass calc-rule binding update <name> product:generic-device
+```
+
 ### `omniglass calc-rule create`
 
 Create a calc rule
@@ -19,7 +101,7 @@ Create a calc rule
 omniglass calc-rule create [flags]
 ```
 
-Authors a rule that derives its output key on each owner (each component its selector picks, or each system) from its aliased inputs, reduced by an expression over the aliases, each bound as the list of its current values (one per instance on a component, every member's on a system, with members records beside it). Every input key must be registered (by name or uuid; the rule holds it by uuid) and health may not be one; each alias is an identifier of at most 64, not a keyword, a builtin or list function's name, or a site binding (component, has, members, system, value), and unique; the reduce must compile and yield the output key's type (a 422 placed at body.reduce.expr with its line and column, and the name when it is one no alias binds); the output must be a registered key that is not health and that no collection writes (a native probe's key, or one a driver declares among its emits); an enabled rule may not close a cycle in the graph from every enabled rule's input keys to its output key (a 422 naming the chain of keys), nor write a key another enabled rule writes (a 422 naming that rule). A list or get carries calc_error when a stored reduce no longer compiles. A name already taken is a 409. Returns the rule with its uuid. Audited. Gated by rule:create, with an all-scope grant.
+Authors a catalog rule that derives its output key on each component a binding of it reaches (bind it at /calc-rules/{namespace}/{name}/bindings: a new rule is bound nowhere and computes nothing) from its aliased inputs, reduced by an expression over the aliases, each bound as the list of its current values (one per instance). Every input key must be registered (by name or uuid; the rule holds it by uuid) and health may not be one; each alias is an identifier of at most 64, not a keyword, a builtin or list function's name, or a site binding (component, has, members, system, value, var), and unique; the reduce must compile and yield the output key's type (a 422 placed at body.reduce.expr with its line and column, and the name when it is one no alias binds); it may read the owner's cascaded number variables as var["<name>"], each of which must resolve somewhere as a number (a 422 at its line and column), which takes variable:read over every owner (all-scope); the output must be a registered key that is not health and that no collection writes (a native probe's key, or one a driver declares among its emits); an enabled rule may not close a cycle in the graph from every enabled rule's input keys to its output key, across both tiers (a 422 naming the chain of keys). A list or get carries calc_error when a stored reduce no longer compiles. A name already taken in the catalog is a 409. Returns the rule with its uuid. Audited. Gated by rule:create, with an all-scope grant.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -29,15 +111,13 @@ Authors a rule that derives its output key on each owner (each component its sel
 | `--label` | string | (none) | A human label |
 | `--name` | string | (none) | The rule's name (lowercase letters, digits, hyphens) |
 | `--namespace` | string | (none) | The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows |
-| `--output-key` | string | (none) | The property or metric the rule writes: its type pins the reduce's result. Not a reserved key (a native probe key, health), not a key a driver's emits or a command type write, and not one another enabled rule writes |
-| `--owner-kind` | string | (none) | What the rule derives a value on: each component its selector picks, or each system its selector picks (read from the system's slot-bound members). Fixed at create |
+| `--output-key` | string | (none) | The property or metric the rule writes: its type pins the reduce's result. Not a reserved key (a native probe key, health), and not a key a driver's emits or a command type write |
 | `--reduce` | string | (none) | An expression over the inputs by alias |
-| `--selector` | string | (none) | The owners the rule derives for: a component rule's component_types and components, or a system rule's system_types and systems; absent is every owner of its kind |
 
 Example:
 
 ```sh
-omniglass calc-rule create --inputs <json> --name name --output-key output_key --owner-kind owner_kind --reduce <json>
+omniglass calc-rule create --inputs <json> --name name --output-key output_key --reduce <json>
 ```
 
 ### `omniglass calc-rule delete`
@@ -48,7 +128,7 @@ Delete a calc rule
 omniglass calc-rule delete <name>
 ```
 
-Removes an operator rule; an official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed.
+Removes an operator rule with its bindings and its pending work; the samples it wrote keep its name and version in their lineage. An official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed.
 
 Example:
 
@@ -80,7 +160,7 @@ List calc rules
 omniglass calc-rule list
 ```
 
-Lists the calc rules, by name: the authored config that derives an output key on each owner from aliased inputs, each with its live state as counts (owners_computed, owners_pending, owners_unsupported, owners_failed) over the owners the caller may read. Rules read like a catalog, so every rule is listed whatever the caller's scope. Gated by rule:read.
+Lists the calc rules, by name: the authored config that derives an output key on each component a binding of it reaches from aliased inputs, each with its live state as counts (owners_computed, owners_pending, owners_unsupported, owners_failed) over the owners the caller may read. Rules read like a catalog, so every rule is listed whatever the caller's scope. Gated by rule:read.
 
 Example:
 
@@ -96,21 +176,23 @@ Preview a calc rule
 omniglass calc-rule preview [flags]
 ```
 
-Computes a candidate calc rule now, on each owner it selects that the caller may read, with the reduce the tick runs, and writes nothing (a read-only transaction). For each owner it answers the value the rule would write, the output's current value and whether they differ, the inputs with no value, the members skipped and the instances left out as stale (named when the caller may read the component, else counted). An expression that reads one member's value by position (members[1].value.t, or an element of an input's list) over a system with a member the caller may not read is withheld on that system, its error counting the members out of scope; one that folds each input's list whole (avg(t), max(t)) shows the aggregate. A component rule previews the selected components holding one of its inputs, as the tick would mark them. The owners holding a current value of the output are computed first, so the cap never hides one, and the answer lists the owners holding a value or that the rule would write one on first, each by name. At most owner_cap owners are computed, and a bound on total input reads stops a preview over large systems early, a whole owner at a time (owners_judged of owners_total, truncated past either). The candidate is checked as a save would check it: a reduce that does not compile, a cycle in the key graph, an output another enabled rule or a collection writes, or health are each a 422, so the author learns before saving; given a saved rule's name it is judged as an edit of that rule. The selector's names resolve in the caller's read scope: a name that does not exist and one the caller may not read are the same 422, and a name shared in and out of scope means the one in scope. A preview takes no lock a save waits on. Gated by rule:read.
+Computes a candidate calc rule now, with the reduce the tick runs, and writes nothing (a read-only transaction), on each component the caller may read that it would compute on: those a product or component given in the body reaches, else those a saved rule's bindings reach (name), else every component. For each owner it answers the value the rule would write, the output's current value and whether they differ, the inputs with no value, the members skipped and the instances left out as stale (named when the caller may read the component, else counted). An expression that reads one member's value by position (members[1].value.t, or an element of an input's list) over a system with a member the caller may not read is withheld on that system, its error counting the members out of scope; one that folds each input's list whole (avg(t), max(t)) shows the aggregate. A component rule previews the components holding one of its inputs, as the tick would mark them. The owners holding a current value of the output are computed first, so the cap never hides one, and the answer lists the owners holding a value or that the rule would write one on first, each by name. At most owner_cap owners are computed, and a bound on total input reads stops a preview over large systems early, a whole owner at a time (owners_judged of owners_total, truncated past either). The candidate is checked as a save would check it: a reduce that does not compile, a cycle in the key graph, an output a collection writes, or health are each a 422, so the author learns before saving; given a saved rule's name it is judged as an edit of that rule. A point's name resolves in the caller's read scope: a name that does not exist and one the caller may not read are the same 422. A preview takes no lock a save waits on. Gated by rule:read.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--component` | string | (none) | A component rule: compute on this component, by name |
 | `--inputs` | string | (none) | The keys the rule reads, each by a unique alias its reduce uses |
-| `--name` | string | (none) | A saved rule's name, to preview an edit of it (its stored version is then not a second writer of its key); absent for a new rule |
+| `--name` | string | (none) | A saved rule's name, to preview an edit of it (computed where its bindings reach, unless a point is given); absent for a new rule |
 | `--output-key` | string | (none) | The property or metric the rule would write |
-| `--owner-kind` | string | (none) | What the rule derives a value on |
+| `--product` | string | (none) | A component rule: compute on the components of this product, by name or uuid |
 | `--reduce` | string | (none) | An expression over the inputs by alias |
-| `--selector` | string | (none) | The owners the rule derives for; absent is every owner of its kind |
+| `--standard` | string | (none) | A system rule: compute on the systems built to this standard, by name or uuid |
+| `--system` | string | (none) | A system rule: compute on this system, by name |
 
 Example:
 
 ```sh
-omniglass calc-rule preview --inputs <json> --output-key output_key --owner-kind owner_kind --reduce <json>
+omniglass calc-rule preview --inputs <json> --output-key output_key --reduce <json>
 ```
 
 ### `omniglass calc-rule rename`
@@ -121,7 +203,7 @@ Rename a calc rule
 omniglass calc-rule rename <name> [flags]
 ```
 
-Moves an operator rule's name, the address an operator types. A separate act from an update, because it breaks bookmarks and integration config outside this system; inside it nothing breaks, since the audit rows hold the rule's uuid and the key graph is of keys, not rule names. Not a material change: no version bump. An official rule keeps its name (409), a taken name is a 409, an illegal or uuid-shaped one a 422. Returns the rule with its uuid. Audited. Gated by rule:update, with an all-scope grant.
+Moves an operator rule's name, the address an operator types. A separate act from an update, because it breaks bookmarks and integration config outside this system; inside it nothing breaks, since the audit rows and the bindings hold the rule's uuid and the key graph is of keys, not rule names. Not a material change: no version bump. An official rule keeps its name (409), a taken name is a 409, an illegal or uuid-shaped one a 422. Returns the rule with its uuid. Audited. Gated by rule:update, with an all-scope grant.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -145,7 +227,7 @@ Get a calc rule's live state
 omniglass calc-rule state list <name> [flags]
 ```
 
-What a calc rule last did on each owner the caller may read (components by the component read scope, systems by the system read scope), each owner named now: the value it computed, when and at which version, the inputs it found no value of, a system's members that held none and the instances it left out as stale (named when the caller may read the component, else counted), an error, since when a system has had no members, and whether the owner is pending (with when a deferred mark is due). Ordered on the server, failing owners first, then pending, then those it wrote nothing for, then those holding a value, each by name, and at most limit of them; total and the pending depth count every owner the caller may read, listed or not. Gated by rule:read.
+What a calc rule last did on each component the caller may read (components by the component read scope, systems by the system read scope), each owner named now: the value it computed, when and at which version, the inputs it found no value of, a system's members that held none and the instances it left out as stale (named when the caller may read the component, else counted), an error, since when a system has had no members, and whether the owner is pending (with when a deferred mark is due). Ordered on the server, failing owners first, then pending, then those it wrote nothing for, then those holding a value, each by name, and at most limit of them; total and the pending depth count every owner the caller may read, listed or not. Gated by rule:read.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -165,7 +247,7 @@ Update a calc rule
 omniglass calc-rule update <name> [flags]
 ```
 
-Patches a rule (an absent field is unchanged), bumping its version; a patch that changes nothing writes nothing. What changed is checked as on create: changed inputs, reduce or output recompile, a changed output must be one no collection writes, and an enabled rule may not close a cycle or share its output with another enabled rule. Enabling a disabled rule recompiles it and checks both, so a rule carrying calc_error cannot be enabled (422). The owner kind is fixed at create. Official rules are read-only (409). Audited. Gated by rule:update, with an all-scope grant.
+Patches a rule (an absent field is unchanged), bumping its version; a patch that changes nothing writes nothing. What changed is checked as on create: changed inputs, reduce or output recompile, a changed output must be one no collection writes, and an enabled rule may not close a cycle, nor share its output key with another enabled rule where their bindings could meet on one component (a 422 naming that rule). A changed rule must still fit every binding overriding its reduce: an edit that would leave an override failing to compile is a 422 naming the binding. Enabling a disabled rule recompiles it and checks both, so a rule carrying calc_error cannot be enabled (422). Every component its bindings reach computes again at the new version. Official rules are read-only (409). Audited. Gated by rule:update, with an all-scope grant.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -175,7 +257,6 @@ Patches a rule (an absent field is unchanged), bumping its version; a patch that
 | `--label` | string | (none) | A human label |
 | `--output-key` | string | (none) | The property or metric the rule writes |
 | `--reduce` | string | (none) | Replace the reduce's expression |
-| `--selector` | string | (none) | Replace the owners the rule derives for; an empty selector is every owner of its kind |
 
 Example:
 

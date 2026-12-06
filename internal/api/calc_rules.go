@@ -45,27 +45,12 @@ type calcReduceBody struct {
 	Expr string `json:"expr" minLength:"1" doc:"An expression over the inputs by alias, each bound as the list of its current values (one per instance on a component, every member's on a system), yielding the output key's type: max(tcp), avg(temp), any(call) || max(people) > 0"`
 }
 
-// calcSelectorBody is a calc rule's selector: a component rule's
-// components (by component type, subtypes included, or by component), or a
-// system rule's systems (by system type, subtypes included, or by system).
-type calcSelectorBody struct {
-	ComponentTypes []string `json:"component_types,omitempty" required:"false" doc:"A component rule: derive on components whose type falls within one of these component types"`
-	Components     []string `json:"components,omitempty" required:"false" doc:"A component rule: derive on these components (by name or id on write; ids on read)"`
-	SystemTypes    []string `json:"system_types,omitempty" required:"false" doc:"A system rule: derive on systems whose type falls within one of these system types (subtypes included)"`
-	Systems        []string `json:"systems,omitempty" required:"false" doc:"A system rule: derive on these systems (by name or id on write; ids on read)"`
-}
-
-func (b calcSelectorBody) toStorage() storage.CalcRuleSelector {
-	return storage.CalcRuleSelector{ComponentTypes: b.ComponentTypes, Components: b.Components, SystemTypes: b.SystemTypes, Systems: b.Systems}
-}
-
 type calcRuleBody struct {
 	ID           string              `json:"id" doc:"The rule's uuid, the stable form of name"`
 	Name         string              `json:"name" doc:"The rule's name, the address an operator types; renameable"`
 	Label        string              `json:"label,omitempty" doc:"A human label"`
 	Description  string              `json:"description,omitempty" doc:"What the rule derives and why"`
-	OwnerKind    string              `json:"owner_kind" enum:"component,system" doc:"What the rule derives a value on: each component its selector picks, or each system its selector picks (read from the system's slot-bound members)"`
-	Selector     calcSelectorBody    `json:"selector" doc:"The owners the rule derives for: a component rule's components or a system rule's systems; empty is every owner of its kind"`
+	OwnerKind    string              `json:"owner_kind" enum:"component,system" doc:"The tier the rule computes on: each component a binding of it reaches (its catalog is /calc-rules), or each system (read from the system's slot-bound members; /system-calc-rules)"`
 	Inputs       []calcInputReadBody `json:"inputs" doc:"The keys the rule reads, each by the alias its reduce uses"`
 	Reduce       calcReduceBody      `json:"reduce" doc:"How the inputs reduce into the output: an expression over their aliases"`
 	OutputKey    string              `json:"output_key" doc:"The property or metric the rule writes"`
@@ -95,8 +80,6 @@ type calcErrorBody struct {
 
 func toCalcRuleBody(r *storage.CalcRule) calcRuleBody {
 	b := calcRuleBody{ID: r.ID, Name: r.Name, Label: r.Label, Description: r.Description, OwnerKind: r.OwnerKind,
-		Selector: calcSelectorBody{ComponentTypes: r.Selector.ComponentTypes, Components: r.Selector.Components,
-			SystemTypes: r.Selector.SystemTypes, Systems: r.Selector.Systems},
 		Reduce:    calcReduceBody{Expr: r.Reduce.Expr},
 		OutputKey: r.OutputKey, OutputLane: string(r.OutputLane), Enabled: r.Enabled, Official: r.Official, Namespace: catalogNamespaceOf(r.Official), Version: r.Version,
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
@@ -125,7 +108,7 @@ func fromCalcInputs(in []calcInputBody) []rules.CalcInput {
 
 type listCalcRulesOutput struct {
 	Body struct {
-		CalcRules []calcRuleBody `json:"calc_rules" doc:"Every calc rule, by name"`
+		CalcRules []calcRuleBody `json:"calc_rules" doc:"Every calc rule of the catalog, by name"`
 	}
 }
 
@@ -138,28 +121,25 @@ type calcRuleNameInput struct {
 type createCalcRuleInput struct {
 	Body struct {
 		CatalogCreateNamespace
-		Name        string            `json:"name" minLength:"1" maxLength:"100" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The rule's name (lowercase letters, digits, hyphens)"`
-		Label       string            `json:"label,omitempty" required:"false" doc:"A human label"`
-		Description string            `json:"description,omitempty" required:"false" doc:"What the rule derives and why"`
-		OwnerKind   string            `json:"owner_kind" enum:"component,system" doc:"What the rule derives a value on: each component its selector picks, or each system its selector picks (read from the system's slot-bound members). Fixed at create"`
-		Selector    *calcSelectorBody `json:"selector,omitempty" required:"false" doc:"The owners the rule derives for: a component rule's component_types and components, or a system rule's system_types and systems; absent is every owner of its kind"`
-		Inputs      []calcInputBody   `json:"inputs" minItems:"1" maxItems:"16" doc:"The keys the rule reads, each by a unique alias its reduce uses; health may not be one"`
-		Reduce      calcReduceBody    `json:"reduce" doc:"An expression over the inputs by alias"`
-		OutputKey   string            `json:"output_key" minLength:"1" doc:"The property or metric the rule writes: its type pins the reduce's result. Not a reserved key (a native probe key, health), not a key a driver's emits or a command type write, and not one another enabled rule writes"`
-		Enabled     *bool             `json:"enabled,omitempty" required:"false" doc:"Defaults to true"`
+		Name        string          `json:"name" minLength:"1" maxLength:"100" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The rule's name (lowercase letters, digits, hyphens)"`
+		Label       string          `json:"label,omitempty" required:"false" doc:"A human label"`
+		Description string          `json:"description,omitempty" required:"false" doc:"What the rule derives and why"`
+		Inputs      []calcInputBody `json:"inputs" minItems:"1" maxItems:"16" doc:"The keys the rule reads, each by a unique alias its reduce uses; health may not be one"`
+		Reduce      calcReduceBody  `json:"reduce" doc:"An expression over the inputs by alias"`
+		OutputKey   string          `json:"output_key" minLength:"1" doc:"The property or metric the rule writes: its type pins the reduce's result. Not a reserved key (a native probe key, health), and not a key a driver's emits or a command type write"`
+		Enabled     *bool           `json:"enabled,omitempty" required:"false" doc:"Defaults to true"`
 	}
 }
 
 type updateCalcRuleInput struct {
 	Name string `path:"name" doc:"The rule's name (its uuid is accepted too)"`
 	Body struct {
-		Label       *string           `json:"label,omitempty" required:"false" doc:"A human label"`
-		Description *string           `json:"description,omitempty" required:"false" doc:"What the rule derives and why"`
-		Selector    *calcSelectorBody `json:"selector,omitempty" required:"false" doc:"Replace the owners the rule derives for; an empty selector is every owner of its kind"`
-		Inputs      *[]calcInputBody  `json:"inputs,omitempty" required:"false" minItems:"1" maxItems:"16" doc:"Replace the keys the rule reads"`
-		Reduce      *calcReduceBody   `json:"reduce,omitempty" required:"false" doc:"Replace the reduce's expression"`
-		OutputKey   *string           `json:"output_key,omitempty" required:"false" doc:"The property or metric the rule writes"`
-		Enabled     *bool             `json:"enabled,omitempty" required:"false" doc:"Whether the rule runs; an enabled rule is part of the key graph"`
+		Label       *string          `json:"label,omitempty" required:"false" doc:"A human label"`
+		Description *string          `json:"description,omitempty" required:"false" doc:"What the rule derives and why"`
+		Inputs      *[]calcInputBody `json:"inputs,omitempty" required:"false" minItems:"1" maxItems:"16" doc:"Replace the keys the rule reads"`
+		Reduce      *calcReduceBody  `json:"reduce,omitempty" required:"false" doc:"Replace the reduce's expression"`
+		OutputKey   *string          `json:"output_key,omitempty" required:"false" doc:"The property or metric the rule writes"`
+		Enabled     *bool            `json:"enabled,omitempty" required:"false" doc:"Whether the rule runs; an enabled rule is part of the key graph"`
 	}
 }
 
@@ -172,21 +152,41 @@ type renameCalcRuleInput struct {
 	}
 }
 
-// registerCalcRuleRoutes wires calc rule authoring (#995, epic #525): rules
-// that derive an output key on each owner from aliased inputs, gated rule:*
-// like event rules (ADR-0144 ruling 2). A rule reads like a catalog
-// (rule:read from any grant); writing one takes an all-scope grant, since a
-// rule reaches the whole fleet. Official rules are read-only.
+// calcCatalog is one tier's calc rule catalog as the API serves it (#3256):
+// component rules at /calc-rules, system rules at /system-calc-rules, the
+// shape /event-rules and /system-event-rules have. One registration serves
+// both, so the two catalogs never drift apart.
+type calcCatalog struct {
+	kind, path, op, noun, owner, broad, narrow string
+}
+
+var calcCatalogs = []calcCatalog{
+	{kind: rules.OwnerComponent, path: "/calc-rules", op: "calc-rule", noun: "calc rule", owner: "component", broad: "product", narrow: "component"},
+	{kind: rules.OwnerSystem, path: "/system-calc-rules", op: "system-calc-rule", noun: "system calc rule", owner: "system", broad: "standard", narrow: "system"},
+}
+
+// registerCalcRuleRoutes wires calc rule authoring (#995, epic #525), one
+// catalog per tier (#3256): rules that derive an output key on each owner a
+// binding reaches from aliased inputs, gated rule:* like event rules
+// (ADR-0144 ruling 2). A rule reads like a catalog (rule:read from any
+// grant); writing one takes an all-scope grant, since a catalog rule may be
+// bound across the fleet. Official rules are read-only.
 func registerCalcRuleRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
+	for _, c := range calcCatalogs {
+		c.register(api, a, gw)
+	}
+}
+
+func (c calcCatalog) register(api huma.API, a *authenticator, gw storage.Gateway) {
 	huma.Register(api, a.gated(huma.Operation{
-		OperationID: "list-calc-rule",
+		OperationID: "list-" + c.op,
 		Extensions:  mcpExposed(),
 		Method:      http.MethodGet,
-		Path:        "/calc-rules",
-		Summary:     "List calc rules",
-		Description: "Lists the calc rules, by name: the authored config that derives an output key on each owner from aliased inputs, each with its live state as counts (owners_computed, owners_pending, owners_unsupported, owners_failed) over the owners the caller may read. Rules read like a catalog, so every rule is listed whatever the caller's scope. Gated by rule:read.",
+		Path:        c.path,
+		Summary:     "List " + c.noun + "s",
+		Description: "Lists the " + c.noun + "s, by name: the authored config that derives an output key on each " + c.owner + " a binding of it reaches from aliased inputs, each with its live state as counts (owners_computed, owners_pending, owners_unsupported, owners_failed) over the owners the caller may read. Rules read like a catalog, so every rule is listed whatever the caller's scope. Gated by rule:read.",
 	}, "rule", "read"), func(ctx context.Context, _ *struct{}) (*listCalcRulesOutput, error) {
-		rs, err := gw.ListCalcRules(ctx)
+		rs, err := gw.ListCalcRules(ctx, c.kind)
 		if err != nil {
 			return nil, mapCalcRuleErr(err)
 		}
@@ -198,43 +198,44 @@ func registerCalcRuleRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		out.Body.CalcRules = make([]calcRuleBody, 0, len(rs))
 		for i := range rs {
 			b := toCalcRuleBody(&rs[i])
-			c := counts[rs[i].ID]
-			b.Computed, b.Pending, b.Unsupported, b.Errors = c.Computed, c.Pending, c.Unsupported, c.Errors
+			n := counts[rs[i].ID]
+			b.Computed, b.Pending, b.Unsupported, b.Errors = n.Computed, n.Pending, n.Unsupported, n.Errors
 			out.Body.CalcRules = append(out.Body.CalcRules, b)
 		}
 		return out, nil
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
-		OperationID: "get-calc-rule",
+		OperationID: "get-" + c.op,
 		Extensions:  mcpExposed(),
 		Method:      http.MethodGet,
-		Path:        "/calc-rules/{namespace}/{name}",
-		Summary:     "Get a calc rule",
-		Description: "Returns one calc rule by name (or uuid). Gated by rule:read.",
+		Path:        c.path + "/{namespace}/{name}",
+		Summary:     "Get a " + c.noun,
+		Description: "Returns one " + c.noun + " by name (or uuid). Gated by rule:read.",
 	}, "rule", "read"), func(ctx context.Context, in *calcRuleNameInput) (*calcRuleOutput, error) {
-		r, err := gw.GetCalcRule(ctx, in.Name)
+		r, err := gw.GetCalcRule(ctx, c.kind, in.Name)
 		if err != nil {
 			return nil, mapCalcRuleErr(err)
 		}
 		return &calcRuleOutput{Body: toCalcRuleBody(r)}, nil
 	})
 
+	reduceDoc := "each bound as the list of its current values (one per instance)"
+	if c.kind == rules.OwnerSystem {
+		reduceDoc = "each bound as every slot-bound member's current values, with members records beside them"
+	}
 	huma.Register(api, a.gated(huma.Operation{
-		OperationID:   "create-calc-rule",
+		OperationID:   "create-" + c.op,
 		Method:        http.MethodPost,
-		Path:          "/calc-rules",
+		Path:          c.path,
 		DefaultStatus: http.StatusCreated,
-		Summary:       "Create a calc rule",
-		Description:   "Authors a rule that derives its output key on each owner (each component its selector picks, or each system) from its aliased inputs, reduced by an expression over the aliases, each bound as the list of its current values (one per instance on a component, every member's on a system, with members records beside it). Every input key must be registered (by name or uuid; the rule holds it by uuid) and health may not be one; each alias is an identifier of at most 64, not a keyword, a builtin or list function's name, or a site binding (component, has, members, system, value), and unique; the reduce must compile and yield the output key's type (a 422 placed at body.reduce.expr with its line and column, and the name when it is one no alias binds); the output must be a registered key that is not health and that no collection writes (a native probe's key, or one a driver declares among its emits); an enabled rule may not close a cycle in the graph from every enabled rule's input keys to its output key (a 422 naming the chain of keys), nor write a key another enabled rule writes (a 422 naming that rule). A list or get carries calc_error when a stored reduce no longer compiles. A name already taken is a 409. Returns the rule with its uuid. Audited. Gated by rule:create, with an all-scope grant.",
+		Summary:       "Create a " + c.noun,
+		Description:   "Authors a catalog rule that derives its output key on each " + c.owner + " a binding of it reaches (bind it at " + c.path + "/{namespace}/{name}/bindings: a new rule is bound nowhere and computes nothing) from its aliased inputs, reduced by an expression over the aliases, " + reduceDoc + ". Every input key must be registered (by name or uuid; the rule holds it by uuid) and health may not be one; each alias is an identifier of at most 64, not a keyword, a builtin or list function's name, or a site binding (component, has, members, system, value, var), and unique; the reduce must compile and yield the output key's type (a 422 placed at body.reduce.expr with its line and column, and the name when it is one no alias binds); it may read the owner's cascaded number variables as var[\"<name>\"], each of which must resolve somewhere as a number (a 422 at its line and column), which takes variable:read over every owner (all-scope); the output must be a registered key that is not health and that no collection writes (a native probe's key, or one a driver declares among its emits); an enabled rule may not close a cycle in the graph from every enabled rule's input keys to its output key, across both tiers (a 422 naming the chain of keys). A list or get carries calc_error when a stored reduce no longer compiles. A name already taken in the catalog is a 409. Returns the rule with its uuid. Audited. Gated by rule:create, with an all-scope grant.",
 	}, "rule", "create"), func(ctx context.Context, in *createCalcRuleInput) (*calcRuleOutput, error) {
 		b := in.Body
-		spec := storage.CalcRuleSpec{Name: b.Name, Label: b.Label, Description: b.Description, OwnerKind: b.OwnerKind,
+		spec := storage.CalcRuleSpec{Name: b.Name, Label: b.Label, Description: b.Description, OwnerKind: c.kind,
 			Inputs: fromCalcInputs(b.Inputs), Reduce: rules.CalcReduce{Expr: b.Reduce.Expr},
-			OutputKey: b.OutputKey, Enabled: b.Enabled}
-		if b.Selector != nil {
-			spec.Selector = b.Selector.toStorage()
-		}
+			OutputKey: b.OutputKey, Enabled: b.Enabled, VariableRead: a.scopeFor(ctx, "variable", "read")}
 		r, err := gw.CreateCalcRule(ctx, actorID(ctx), spec, a.scopeFor(ctx, "rule", "create"))
 		if err != nil {
 			return nil, mapCalcRuleErr(err)
@@ -243,18 +244,15 @@ func registerCalcRuleRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
-		OperationID: "update-calc-rule",
+		OperationID: "update-" + c.op,
 		Method:      http.MethodPatch,
-		Path:        "/calc-rules/{namespace}/{name}",
-		Summary:     "Update a calc rule",
-		Description: "Patches a rule (an absent field is unchanged), bumping its version; a patch that changes nothing writes nothing. What changed is checked as on create: changed inputs, reduce or output recompile, a changed output must be one no collection writes, and an enabled rule may not close a cycle or share its output with another enabled rule. Enabling a disabled rule recompiles it and checks both, so a rule carrying calc_error cannot be enabled (422). The owner kind is fixed at create. Official rules are read-only (409). Audited. Gated by rule:update, with an all-scope grant.",
+		Path:        c.path + "/{namespace}/{name}",
+		Summary:     "Update a " + c.noun,
+		Description: "Patches a rule (an absent field is unchanged), bumping its version; a patch that changes nothing writes nothing. What changed is checked as on create: changed inputs, reduce or output recompile, a changed output must be one no collection writes, and an enabled rule may not close a cycle, nor share its output key with another enabled rule where their bindings could meet on one " + c.owner + " (a 422 naming that rule). A changed rule must still fit every binding overriding its reduce: an edit that would leave an override failing to compile is a 422 naming the binding. Enabling a disabled rule recompiles it and checks both, so a rule carrying calc_error cannot be enabled (422). Every " + c.owner + " its bindings reach computes again at the new version. Official rules are read-only (409). Audited. Gated by rule:update, with an all-scope grant.",
 	}, "rule", "update"), func(ctx context.Context, in *updateCalcRuleInput) (*calcRuleOutput, error) {
 		b := in.Body
-		patch := storage.CalcRulePatch{Label: b.Label, Description: b.Description, OutputKey: b.OutputKey, Enabled: b.Enabled}
-		if b.Selector != nil {
-			sel := b.Selector.toStorage()
-			patch.Selector = &sel
-		}
+		patch := storage.CalcRulePatch{Label: b.Label, Description: b.Description, OutputKey: b.OutputKey, Enabled: b.Enabled,
+			VariableRead: a.scopeFor(ctx, "variable", "read")}
 		if b.Inputs != nil {
 			inputs := fromCalcInputs(*b.Inputs)
 			patch.Inputs = &inputs
@@ -262,7 +260,7 @@ func registerCalcRuleRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		if b.Reduce != nil {
 			patch.Reduce = &rules.CalcReduce{Expr: b.Reduce.Expr}
 		}
-		r, err := gw.UpdateCalcRule(ctx, actorID(ctx), in.Name, patch, a.scopeFor(ctx, "rule", "update"))
+		r, err := gw.UpdateCalcRule(ctx, actorID(ctx), c.kind, in.Name, patch, a.scopeFor(ctx, "rule", "update"))
 		if err != nil {
 			return nil, mapCalcRuleErr(err)
 		}
@@ -270,13 +268,13 @@ func registerCalcRuleRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
-		OperationID: "rename-calc-rule",
+		OperationID: "rename-" + c.op,
 		Method:      http.MethodPost,
-		Path:        "/calc-rules/{namespace}/{name}:rename",
-		Summary:     "Rename a calc rule",
-		Description: "Moves an operator rule's name, the address an operator types. A separate act from an update, because it breaks bookmarks and integration config outside this system; inside it nothing breaks, since the audit rows hold the rule's uuid and the key graph is of keys, not rule names. Not a material change: no version bump. An official rule keeps its name (409), a taken name is a 409, an illegal or uuid-shaped one a 422. Returns the rule with its uuid. Audited. Gated by rule:update, with an all-scope grant.",
+		Path:        c.path + "/{namespace}/{name}:rename",
+		Summary:     "Rename a " + c.noun,
+		Description: "Moves an operator rule's name, the address an operator types. A separate act from an update, because it breaks bookmarks and integration config outside this system; inside it nothing breaks, since the audit rows and the bindings hold the rule's uuid and the key graph is of keys, not rule names. Not a material change: no version bump. An official rule keeps its name (409), a taken name is a 409, an illegal or uuid-shaped one a 422. Returns the rule with its uuid. Audited. Gated by rule:update, with an all-scope grant.",
 	}, "rule", "update"), func(ctx context.Context, in *renameCalcRuleInput) (*calcRuleOutput, error) {
-		r, err := gw.RenameCalcRule(ctx, actorID(ctx), in.Name, in.Body.Name, a.scopeFor(ctx, "rule", "update"))
+		r, err := gw.RenameCalcRule(ctx, actorID(ctx), c.kind, in.Name, in.Body.Name, a.scopeFor(ctx, "rule", "update"))
 		if err != nil {
 			return nil, mapCalcRuleErr(err)
 		}
@@ -284,14 +282,14 @@ func registerCalcRuleRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 	})
 
 	huma.Register(api, a.gated(removes(removalHard, huma.Operation{
-		OperationID:   "delete-calc-rule",
+		OperationID:   "delete-" + c.op,
 		Method:        http.MethodDelete,
-		Path:          "/calc-rules/{namespace}/{name}",
+		Path:          c.path + "/{namespace}/{name}",
 		DefaultStatus: http.StatusNoContent,
-		Summary:       "Delete a calc rule",
-		Description:   "Removes an operator rule; an official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant.",
+		Summary:       "Delete a " + c.noun,
+		Description:   "Removes an operator rule with its bindings and its pending work; the samples it wrote keep its name and version in their lineage. An official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant.",
 	}), "rule", "delete"), func(ctx context.Context, in *calcRuleNameInput) (*struct{}, error) {
-		if err := gw.DeleteCalcRule(ctx, actorID(ctx), in.Name, a.scopeFor(ctx, "rule", "delete")); err != nil {
+		if err := gw.DeleteCalcRule(ctx, actorID(ctx), c.kind, in.Name, a.scopeFor(ctx, "rule", "delete")); err != nil {
 			return nil, mapCalcRuleErr(err)
 		}
 		return nil, nil
@@ -333,15 +331,21 @@ func mapCalcRuleErr(err error) error {
 	case errors.Is(err, storage.ErrCalcRuleExists):
 		return huma.Error409Conflict("a calc rule already has that name")
 	case errors.Is(err, storage.ErrCalcRuleForbidden):
-		return huma.Error403Forbidden("writing a calc rule needs an all-scope grant: a rule reaches the whole fleet")
+		return huma.Error403Forbidden("writing a calc rule, or binding one to a product or standard, needs an all-scope grant: it reaches past any one scope")
 	case errors.As(err, &cyc):
 		return huma.Error422UnprocessableEntity("the rule closes a cycle in the calc key graph: "+cyc.Cycle.String(),
 			&huma.ErrorDetail{Location: "body.inputs", Message: "closes the cycle " + cyc.Cycle.String(),
 				Value: map[string]any{"keys": cyc.Cycle.Keys, "rules": cyc.Cycle.Rules}})
+	case errors.Is(err, storage.ErrCriteriaVariableForbidden):
+		return huma.Error403Forbidden("a reduce that reads a variable takes variable:read over every owner it computes on: all-scope for a rule or a product or standard binding")
 	case errors.Is(err, storage.ErrCalcRuleInvalid):
 		var ce *rules.CalcError
 		if errors.As(err, &ce) {
 			return calcProblem(ce)
+		}
+		var cr *rules.CriteriaError
+		if errors.As(err, &cr) {
+			return criteriaProblem(cr)
 		}
 		return huma.Error422UnprocessableEntity(err.Error())
 	}

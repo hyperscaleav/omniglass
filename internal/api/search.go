@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -36,7 +37,7 @@ type searchEntityBody struct {
 }
 
 type searchCatalogBody struct {
-	Kind   string `json:"kind" enum:"product,driver,calc_rule,event_rule,metric" doc:"Which catalog the entry belongs to; the console opens its drawer on that catalog's page"`
+	Kind   string `json:"kind" enum:"product,driver,calc_rule,system_calc_rule,event_rule,metric" doc:"Which catalog the entry belongs to; the console opens its drawer on that catalog's page"`
 	Name   string `json:"name" doc:"The entry's name, its address in the catalog"`
 	Label  string `json:"label,omitempty" doc:"The entry's display label"`
 	Detail string `json:"detail,omitempty" doc:"A short qualifier: a product's vendor, a driver's version, a metric's unit"`
@@ -213,13 +214,19 @@ func searchCatalog(ctx context.Context, a *authenticator, gw storage.Gateway, te
 		add(all)
 	}
 	if a.allows(ctx, "rule", "read") {
-		calc, err := gw.ListCalcRules(ctx)
-		if err != nil {
-			return nil, err
-		}
-		all := make([]searchCatalogBody, 0, len(calc))
-		for _, r := range calc {
-			all = append(all, searchCatalogBody{Kind: "calc_rule", Name: r.Name, Label: r.Label, Detail: r.OutputKey})
+		var all []searchCatalogBody
+		for _, c := range calcCatalogs {
+			calc, err := gw.ListCalcRules(ctx, c.kind)
+			if err != nil {
+				return nil, err
+			}
+			kind := "calc_rule"
+			if c.kind == rules.OwnerSystem {
+				kind = "system_calc_rule"
+			}
+			for _, r := range calc {
+				all = append(all, searchCatalogBody{Kind: kind, Name: r.Name, Label: r.Label, Detail: r.OutputKey})
+			}
 		}
 		add(all)
 		ev, err := gw.ListEventRules(ctx, a.scopeFor(ctx, "component", "read"))

@@ -985,6 +985,29 @@ Example:
 omniglass system slot update <name> <slot>
 ```
 
+### `omniglass system system-calc-rule`
+
+Commands for the system-calc-rule resource
+
+#### `omniglass system system-calc-rule list`
+
+List the system calc rules bound to a system
+
+```
+omniglass system system-calc-rule list <name>
+```
+
+Lists every rule bound to the system (through its own binding or its standard's) as those bindings make it: each overridable field's value, and whether it is inherited from the rule or overridden by a binding, and which. The system is read within the caller's system read scope (out of scope is a 404). Gated by system:read.
+
+Arguments:
+  <name>  The component (for component calc rules) or system (for system calc rules), by name or dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass system system-calc-rule list <name>
+```
+
 ### `omniglass system system-event-rule`
 
 Commands for the system-event-rule resource

@@ -186,6 +186,29 @@ Example:
 omniglass component batchCreate --requests <json>
 ```
 
+### `omniglass component calc-rule`
+
+Commands for the calc-rule resource
+
+#### `omniglass component calc-rule list`
+
+List the calc rules bound to a component
+
+```
+omniglass component calc-rule list <name>
+```
+
+Lists every rule bound to the component (through its own binding or its product's) as those bindings make it: each overridable field's value, and whether it is inherited from the rule or overridden by a binding, and which. The component is read within the caller's component read scope (out of scope is a 404). Gated by component:read.
+
+Arguments:
+  <name>  The component (for component calc rules) or system (for system calc rules), by name or dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass component calc-rule list <name>
+```
+
 ### `omniglass component checkName`
 
 Check a component name

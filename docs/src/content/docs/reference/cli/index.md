@@ -72,6 +72,7 @@ Every command accepts these. An omitted flag falls back to its environment varia
 | [`omniglass simulation`](/reference/cli/simulation/) | Commands for the simulation resource |
 | [`omniglass standard`](/reference/cli/standard/) | Commands for the standard resource |
 | [`omniglass system`](/reference/cli/system/) | Commands for the system resource |
+| [`omniglass system-calc-rule`](/reference/cli/system-calc-rule/) | Commands for the system-calc-rule resource |
 | [`omniglass system-event-rule`](/reference/cli/system-event-rule/) | Commands for the system-event-rule resource |
 | [`omniglass system-type`](/reference/cli/system-type/) | Commands for the system-type resource |
 | [`omniglass tag`](/reference/cli/tag/) | Commands for the tag resource |
@@ -90,7 +91,7 @@ Every command accepts these. An omitted flag falls back to its environment varia
 
 <script is:inline>
 (function () {
-  var groups = ["action-rule", "alarm", "assistant", "audit-log", "auth", "bootstrap", "calc-rule", "command-type", "component", "component-type", "dependency-proposal", "driver", "endpoint", "event-rule", "event-type", "expression", "file", "healthz", "lab", "location", "location-type", "mcp", "metric-type", "migrate", "notification", "notification-target", "notification-type", "omnibot", "outpost", "platform", "product", "property-type", "role", "search", "secret", "secret-type", "seed-dev", "server", "session", "set-password", "setting", "severity-level", "sim", "simulation", "standard", "system", "system-event-rule", "system-type", "tag", "task", "telemetry", "template", "token", "transport", "unclaimed-source", "user", "user-group", "variable", "vendor", "view", "webhook"];
+  var groups = ["action-rule", "alarm", "assistant", "audit-log", "auth", "bootstrap", "calc-rule", "command-type", "component", "component-type", "dependency-proposal", "driver", "endpoint", "event-rule", "event-type", "expression", "file", "healthz", "lab", "location", "location-type", "mcp", "metric-type", "migrate", "notification", "notification-target", "notification-type", "omnibot", "outpost", "platform", "product", "property-type", "role", "search", "secret", "secret-type", "seed-dev", "server", "session", "set-password", "setting", "severity-level", "sim", "simulation", "standard", "system", "system-calc-rule", "system-event-rule", "system-type", "tag", "task", "telemetry", "template", "token", "transport", "unclaimed-source", "user", "user-group", "variable", "vendor", "view", "webhook"];
   var hash, best = '';
   try { hash = decodeURIComponent(location.hash.slice(1)); } catch (e) { return; }
   groups.forEach(function (g) {

@@ -78,12 +78,14 @@ func toStaleBodies(in []storage.CalcStaleRef) []calcStaleBody {
 
 type calcPreviewInput struct {
 	Body struct {
-		Name      string            `json:"name,omitempty" required:"false" doc:"A saved rule's name, to preview an edit of it (its stored version is then not a second writer of its key); absent for a new rule"`
-		OwnerKind string            `json:"owner_kind" enum:"component,system" doc:"What the rule derives a value on"`
-		Selector  *calcSelectorBody `json:"selector,omitempty" required:"false" doc:"The owners the rule derives for; absent is every owner of its kind"`
-		Inputs    []calcInputBody   `json:"inputs" minItems:"1" maxItems:"16" doc:"The keys the rule reads, each by a unique alias its reduce uses"`
-		Reduce    calcReduceBody    `json:"reduce" doc:"An expression over the inputs by alias"`
-		OutputKey string            `json:"output_key" minLength:"1" doc:"The property or metric the rule would write"`
+		Name      string          `json:"name,omitempty" required:"false" doc:"A saved rule's name, to preview an edit of it (computed where its bindings reach, unless a point is given); absent for a new rule"`
+		Product   string          `json:"product,omitempty" required:"false" doc:"A component rule: compute on the components of this product, by name or uuid"`
+		Component string          `json:"component,omitempty" required:"false" doc:"A component rule: compute on this component, by name"`
+		Standard  string          `json:"standard,omitempty" required:"false" doc:"A system rule: compute on the systems built to this standard, by name or uuid"`
+		System    string          `json:"system,omitempty" required:"false" doc:"A system rule: compute on this system, by name"`
+		Inputs    []calcInputBody `json:"inputs" minItems:"1" maxItems:"16" doc:"The keys the rule reads, each by a unique alias its reduce uses"`
+		Reduce    calcReduceBody  `json:"reduce" doc:"An expression over the inputs by alias"`
+		OutputKey string          `json:"output_key" minLength:"1" doc:"The property or metric the rule would write"`
 	}
 }
 
@@ -114,18 +116,24 @@ type calcPreviewOutput struct {
 }
 
 // registerCalcRuleStateRoutes wires a calc rule's live state and its
-// preview (#998), both rule:read and fenced to the caller's component and
-// system read scopes.
+// preview (#998), per tier (#3256), both rule:read and fenced to the
+// caller's component and system read scopes.
 func registerCalcRuleStateRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
+	for _, c := range calcCatalogs {
+		c.registerState(api, a, gw)
+	}
+}
+
+func (c calcCatalog) registerState(api huma.API, a *authenticator, gw storage.Gateway) {
 	huma.Register(api, a.gated(huma.Operation{
-		OperationID: "get-calc-rule-state",
+		OperationID: "get-" + c.op + "-state",
 		Extensions:  mcpExposed(),
 		Method:      http.MethodGet,
-		Path:        "/calc-rules/{namespace}/{name}/state",
-		Summary:     "Get a calc rule's live state",
-		Description: "What a calc rule last did on each owner the caller may read (components by the component read scope, systems by the system read scope), each owner named now: the value it computed, when and at which version, the inputs it found no value of, a system's members that held none and the instances it left out as stale (named when the caller may read the component, else counted), an error, since when a system has had no members, and whether the owner is pending (with when a deferred mark is due). Ordered on the server, failing owners first, then pending, then those it wrote nothing for, then those holding a value, each by name, and at most limit of them; total and the pending depth count every owner the caller may read, listed or not. Gated by rule:read.",
+		Path:        c.path + "/{namespace}/{name}/state",
+		Summary:     "Get a " + c.noun + "'s live state",
+		Description: "What a " + c.noun + " last did on each " + c.owner + " the caller may read (components by the component read scope, systems by the system read scope), each owner named now: the value it computed, when and at which version, the inputs it found no value of, a system's members that held none and the instances it left out as stale (named when the caller may read the component, else counted), an error, since when a system has had no members, and whether the owner is pending (with when a deferred mark is due). Ordered on the server, failing owners first, then pending, then those it wrote nothing for, then those holding a value, each by name, and at most limit of them; total and the pending depth count every owner the caller may read, listed or not. Gated by rule:read.",
 	}, "rule", "read"), func(ctx context.Context, in *calcRuleStateInput) (*calcRuleStateOutput, error) {
-		live, err := gw.CalcRuleState(ctx, in.Name, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "system", "read"), in.Limit)
+		live, err := gw.CalcRuleState(ctx, c.kind, in.Name, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "system", "read"), in.Limit)
 		if err != nil {
 			return nil, mapCalcRuleErr(err)
 		}
@@ -147,19 +155,17 @@ func registerCalcRuleStateRoutes(api huma.API, a *authenticator, gw storage.Gate
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
-		OperationID: "preview-calc-rule",
+		OperationID: "preview-" + c.op,
 		Extensions:  mcpExposed(),
 		Method:      http.MethodPost,
-		Path:        "/calc-rules:preview",
-		Summary:     "Preview a calc rule",
-		Description: "Computes a candidate calc rule now, on each owner it selects that the caller may read, with the reduce the tick runs, and writes nothing (a read-only transaction). For each owner it answers the value the rule would write, the output's current value and whether they differ, the inputs with no value, the members skipped and the instances left out as stale (named when the caller may read the component, else counted). An expression that reads one member's value by position (members[1].value.t, or an element of an input's list) over a system with a member the caller may not read is withheld on that system, its error counting the members out of scope; one that folds each input's list whole (avg(t), max(t)) shows the aggregate. A component rule previews the selected components holding one of its inputs, as the tick would mark them. The owners holding a current value of the output are computed first, so the cap never hides one, and the answer lists the owners holding a value or that the rule would write one on first, each by name. At most owner_cap owners are computed, and a bound on total input reads stops a preview over large systems early, a whole owner at a time (owners_judged of owners_total, truncated past either). The candidate is checked as a save would check it: a reduce that does not compile, a cycle in the key graph, an output another enabled rule or a collection writes, or health are each a 422, so the author learns before saving; given a saved rule's name it is judged as an edit of that rule. The selector's names resolve in the caller's read scope: a name that does not exist and one the caller may not read are the same 422, and a name shared in and out of scope means the one in scope. A preview takes no lock a save waits on. Gated by rule:read.",
+		Path:        c.path + ":preview",
+		Summary:     "Preview a " + c.noun,
+		Description: "Computes a candidate " + c.noun + " now, with the reduce the tick runs, and writes nothing (a read-only transaction), on each " + c.owner + " the caller may read that it would compute on: those a " + c.broad + " or " + c.narrow + " given in the body reaches, else those a saved rule's bindings reach (name), else every " + c.owner + ". For each owner it answers the value the rule would write, the output's current value and whether they differ, the inputs with no value, the members skipped and the instances left out as stale (named when the caller may read the component, else counted). An expression that reads one member's value by position (members[1].value.t, or an element of an input's list) over a system with a member the caller may not read is withheld on that system, its error counting the members out of scope; one that folds each input's list whole (avg(t), max(t)) shows the aggregate. A component rule previews the components holding one of its inputs, as the tick would mark them. The owners holding a current value of the output are computed first, so the cap never hides one, and the answer lists the owners holding a value or that the rule would write one on first, each by name. At most owner_cap owners are computed, and a bound on total input reads stops a preview over large systems early, a whole owner at a time (owners_judged of owners_total, truncated past either). The candidate is checked as a save would check it: a reduce that does not compile, a cycle in the key graph, an output a collection writes, or health are each a 422, so the author learns before saving; given a saved rule's name it is judged as an edit of that rule. A point's name resolves in the caller's read scope: a name that does not exist and one the caller may not read are the same 422. A preview takes no lock a save waits on. Gated by rule:read.",
 	}, "rule", "read"), func(ctx context.Context, in *calcPreviewInput) (*calcPreviewOutput, error) {
 		b := in.Body
-		spec := storage.CalcRuleSpec{Name: b.Name, OwnerKind: b.OwnerKind, Inputs: fromCalcInputs(b.Inputs),
-			Reduce: rules.CalcReduce{Expr: b.Reduce.Expr}, OutputKey: b.OutputKey}
-		if b.Selector != nil {
-			spec.Selector = b.Selector.toStorage()
-		}
+		spec := storage.CalcRuleSpec{Name: b.Name, OwnerKind: c.kind, Inputs: fromCalcInputs(b.Inputs),
+			Reduce: rules.CalcReduce{Expr: b.Reduce.Expr}, OutputKey: b.OutputKey,
+			Point: storage.CalcRulePoint{Product: b.Product, Component: b.Component, Standard: b.Standard, System: b.System}}
 		pv, err := gw.PreviewCalcRule(ctx, spec, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "system", "read"))
 		if err != nil {
 			return nil, mapCalcRuleErr(err)

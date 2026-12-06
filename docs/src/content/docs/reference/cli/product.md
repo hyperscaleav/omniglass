@@ -11,6 +11,26 @@ sidebar:
 
 Commands for the product resource
 
+### `omniglass product calc-rule`
+
+Commands for the calc-rule resource
+
+#### `omniglass product calc-rule list`
+
+List the calc rules bound to a product
+
+```
+omniglass product calc-rule list <id>
+```
+
+Lists every rule bound to the product as its product binding makes it: each overridable field's value (enabled, reduce), and whether it is inherited from the rule or overridden by the binding. Gated by product:read.
+
+Example:
+
+```sh
+omniglass product calc-rule list generic-device
+```
+
 ### `omniglass product create`
 
 Create a product

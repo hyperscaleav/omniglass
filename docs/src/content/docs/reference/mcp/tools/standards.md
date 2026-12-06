@@ -9,12 +9,29 @@ sidebar:
 
 What a client may assume of each tool, and its agent class, are explained on the [MCP tools overview](/reference/mcp/).
 
-2 tools.
+3 tools.
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
+| [`list-standard-system-calc-rules`](#list-standard-system-calc-rules) | List the system calc rules bound to a standard | `standard:read` | read-only, idempotent |
 | [`list-standard-system-event-rules`](#list-standard-system-event-rules) | List the system event rules bound to a standard | `standard:read` | read-only, idempotent |
 | [`create-standard-from-template`](#create-standard-from-template) | Create a standard from a template | `standard:create` | adds |
+
+## `list-standard-system-calc-rules`
+
+List the system calc rules bound to a standard
+
+Lists every rule bound to the standard as its standard binding makes it: each overridable field's value (enabled, reduce), and whether it is inherited from the rule or overridden by the binding. Gated by standard:read.
+
+- Route: `GET /api/v1/standards/{namespace}/{id}/system-calc-rules`
+- Gate: `standard:read`
+- Assume: read-only, idempotent
+- Agent class: read
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `id` | string | yes | The product (for component calc rules) or standard (for system calc rules), by name or uuid |
+| `namespace` | string | yes | The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318) |
 
 ## `list-standard-system-event-rules`
 

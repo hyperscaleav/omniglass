@@ -38,8 +38,11 @@ var publicOps = map[string]bool{
 // must hold exactly these, so a new POST gated by a read permission fails the
 // test until someone checks it writes nothing and adds it here.
 var readPosts = map[string]bool{
-	"POST /views:run":                                     true,
-	"POST /calc-rules:preview":                            true,
+	"POST /views:run":          true,
+	"POST /calc-rules:preview": true,
+	// A system calc rule's preview: the same read-only transaction as a
+	// component rule's (PreviewCalcRule, #3256).
+	"POST /system-calc-rules:preview":                     true,
 	"POST /event-rules:preview":                           true,
 	"POST /expressions:validate":                          true,
 	"POST /drivers:validate":                              true,

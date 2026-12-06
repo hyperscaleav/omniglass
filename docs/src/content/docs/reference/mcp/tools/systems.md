@@ -9,7 +9,7 @@ sidebar:
 
 What a client may assume of each tool, and its agent class, are explained on the [MCP tools overview](/reference/mcp/).
 
-19 tools.
+20 tools.
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
@@ -29,6 +29,7 @@ What a client may assume of each tool, and its agent class, are explained on the
 | [`list-system-metric-series`](#list-system-metric-series) | Read one metric series' samples | `system:read` | read-only, idempotent |
 | [`list-system-properties`](#list-system-properties) | List a system's properties and where each stands | `system:read` | read-only, idempotent |
 | [`list-system-property-series`](#list-system-property-series) | Read one property series' change history | `system:read` | read-only, idempotent |
+| [`list-system-system-calc-rules`](#list-system-system-calc-rules) | List the system calc rules bound to a system | `system:read` | read-only, idempotent |
 | [`list-system-system-event-rules`](#list-system-system-event-rules) | List the system event rules bound to a system | `system:read` | read-only, idempotent |
 | [`batch-create-systems`](#batch-create-systems) | Create many systems in one write | `system:create` | adds |
 | [`create-system-from-template`](#create-system-from-template) | Start a whole system from a template | `system:create` | adds |
@@ -308,6 +309,21 @@ The change history behind the effective value for one property series, newest fi
 | `name` | string | yes | The owner's name or uuid |
 | `property` | string | yes | The property_type name of the series |
 | `resolution` | integer | no | The bucket width in seconds, at most 30 days. Set, the read answers with every regular bucket of the window (buckets) instead of raw rows; unset, the raw samples. A window of more than 5000 buckets is refused |
+
+## `list-system-system-calc-rules`
+
+List the system calc rules bound to a system
+
+Lists every rule bound to the system (through its own binding or its standard's) as those bindings make it: each overridable field's value, and whether it is inherited from the rule or overridden by a binding, and which. The system is read within the caller's system read scope (out of scope is a 404). Gated by system:read.
+
+- Route: `GET /api/v1/systems/{name}/system-calc-rules`
+- Gate: `system:read`
+- Assume: read-only, idempotent
+- Agent class: read
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes | The component (for component calc rules) or system (for system calc rules), by name or dotted address |
 
 ## `list-system-system-event-rules`
 
