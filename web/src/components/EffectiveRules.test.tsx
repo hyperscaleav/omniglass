@@ -112,7 +112,7 @@ describe("an entity's effective rules (#3257)", () => {
     expect(within(a).getByText("1 overridden here")).toBeInTheDocument();
     const b = row("lamp-hours");
     expect(within(b).getByTestId("rule-via")).toHaveTextContent("through its product");
-    expect(within(b).getByText("events only")).toBeInTheDocument();
+    expect(within(b).getByText("informational")).toBeInTheDocument();
     expect(within(b).queryByText(/overridden here/)).toBeNull();
   });
 

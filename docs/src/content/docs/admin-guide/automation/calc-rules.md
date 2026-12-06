@@ -26,9 +26,10 @@ fleet-wide, so **New rule**, Edit, Disable and Delete are offered on an all-scop
 
 ## Read the list
 
-Each row is a rule: its name and label, what it derives **on** (a component, or a system: its catalog), what it
+Each row is a rule: its name and label, what it
 **reads** (each input's alias and key), its **reduce** (the expression, as code),
-what it **writes**, and its **live** state: owners holding a value it computed, owners **pending** (an
+what it **writes** (the key, and beneath it the tier it derives on, a component or a system, and the
+lane), and its **live** state: owners holding a value it computed, owners **pending** (an
 input changed and the server's tick, about once a second, has not computed yet), owners it wrote nothing
 for (**without inputs**: no value of an input, or a system with no members), and owners it **failed**
 on. A rule whose stored reduce no longer compiles (an input key retyped) says so on its row. **All**,

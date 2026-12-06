@@ -1,9 +1,9 @@
+import RuleSeverity from "./RuleSeverity";
 import { For, Show, createMemo, createSignal, createUniqueId, type JSX } from "solid-js";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
 import EntityLink from "./EntityLink";
-import SeverityBadge from "./SeverityBadge";
 import RuleFields, { RULE_FIELD_HINTS } from "./RuleFields";
 import RuleBindings, { invalidateRuleReads } from "./RuleBindings";
 import Picker from "./ui/Picker";
@@ -254,9 +254,7 @@ function RuleRow(
           </span>
         </span>
         <Show when={KINDS[p.kind].fields.some((f) => f.control === "severity")}>
-          <Show when={p.rule.severity} fallback={<span class="badge badge-sm badge-ghost shrink-0">events only</span>}>
-            {(s) => <SeverityBadge name={s()} />}
-          </Show>
+          <RuleSeverity severity={p.rule.severity} />
         </Show>
         <span class={`badge badge-sm shrink-0 ${p.rule.enabled ? "badge-healthy" : "badge-ghost"}`}>{p.rule.enabled ? "enabled" : "disabled"}</span>
         <Show when={overridden() > 0}>

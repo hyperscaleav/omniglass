@@ -46,7 +46,8 @@ import { createFieldFocus, formProblems } from "../lib/form_problems";
 import { fromEventPreview } from "../lib/rule_preview";
 import RulePreview, { pointBody } from "../components/RulePreview";
 import { RulesUiContext } from "../lib/rules_ui";
-import { SystemEventRuleForm, systemEventRuleBlade, systemSeverityCell } from "../components/SystemEventRule";
+import { SystemEventRuleForm, systemEventRuleBlade } from "../components/SystemEventRule";
+import RuleSeverity from "../components/RuleSeverity";
 import {
   SYSTEM_EVENT_RULES_KEY,
   isSystemAddress,
@@ -179,14 +180,16 @@ function useMetricUnit(): (r: EventRule) => string | undefined {
   return (r) => (r.sample_lane === "metric" ? byName().get(r.sample_key) || undefined : undefined);
 }
 
-function readsCell(r: EventRule, linked = false): JSX.Element {
+// tier, on a list row, names the rule's tier ahead of its lane: the list
+// carries no column of its own for it (#3329), so the identifier keeps its room.
+function readsCell(r: EventRule, linked = false, tier?: string): JSX.Element {
   return (
     <span class="flex min-w-0 flex-col leading-snug">
       {/* The drawer opens the metric or property the rule judges; a list row stays plain text, since a row click already opens this drawer. */}
-      <Show when={linked} fallback={<Tooltip as="span" class="block max-w-36 truncate font-data text-[12px]" content={r.sample_key}>{r.sample_key}</Tooltip>}>
+      <Show when={linked} fallback={<Tooltip as="span" class="block max-w-full truncate font-data text-[12px]" content={r.sample_key}>{r.sample_key}</Tooltip>}>
         <CatalogRef kind={r.sample_lane === "property" ? "property" : "metric"} name={r.sample_key} />
       </Show>
-      <span class="text-[11px] text-faint">{r.sample_lane}</span>
+      <span class="truncate text-[11px] text-faint"><Show when={tier}>{(t) => <><span>{t()}</span>{" · "}</>}</Show>{r.sample_lane}</span>
     </span>
   );
 }
@@ -200,9 +203,7 @@ function alarmWords(r: EventRule): string {
 // severityCell is a rule's level, or the quiet neutral chip an informational
 // rule (no severity) wears: it raises no alarm, so there is no level to show.
 function severityCell(severity: string | undefined): JSX.Element {
-  return severity
-    ? <SeverityBadge name={severity} />
-    : <Tooltip as="span" tabIndex={0} class="badge badge-ghost badge-sm" content="Records its events and raises no alarm">informational</Tooltip>;
+  return <RuleSeverity severity={severity} />;
 }
 
 // The live state at a glance, from the counts the server puts on either
@@ -261,19 +262,15 @@ function findRow(rows: Row[], id: string): Row | undefined {
   return findCatalogRow(rows.filter((r) => r.tier === "component"), id) ?? sys.find((r) => r.id === id);
 }
 
-function tierBadge(tier: Row["tier"]): JSX.Element {
-  return <span class="badge badge-ghost badge-sm">{tier}</span>;
-}
-
 // A system rule's slots, the keys on each a hover away: a fleet's reads run
 // long, and the slots are what a standard must declare.
 function slotsCell(r: SystemEventRule): JSX.Element {
   return (
     <span class="flex min-w-0 flex-col leading-snug">
-      <Tooltip as="span" tabIndex={0} class="block max-w-36 truncate font-data text-[12px]" content={readsSummary(r) || "no slot"}>
+      <Tooltip as="span" tabIndex={0} class="block max-w-full truncate font-data text-[12px]" content={readsSummary(r) || "no slot"}>
         {(r.slots ?? []).join(", ") || "no slot"}
       </Tooltip>
-      <span class="text-[11px] text-faint">{(r.slots ?? []).length === 1 ? "slot" : "slots"}</span>
+      <span class="truncate text-[11px] text-faint"><span>system</span>{" · "}{(r.slots ?? []).length === 1 ? "slot" : "slots"}</span>
     </span>
   );
 }
@@ -316,17 +313,18 @@ export default function Rules(): JSX.Element {
 
   const columns: FlatColumn<Row>[] = [
     identityColumn<Row>(),
-    { key: "tier", label: "On", width: "84px", sortVal: (r) => r.tier, cell: (r) => tierBadge(r.tier) },
-    { key: "reads", label: "Reads", width: "130px", sortVal: (r) => (r.tier === "system" ? (r.slots ?? []).join(",") : r.sample_key), cell: (r) => (r.tier === "system" ? slotsCell(r) : readsCell(r)) },
+    // The tier rides under what a rule reads ("component · metric", "system ·
+    // slot"), and the All / Component / System control above filters by it.
+    { key: "reads", label: "Reads", width: "140px", sortVal: (r) => `${r.tier} ${r.tier === "system" ? (r.slots ?? []).join(",") : r.sample_key}`, cell: (r) => (r.tier === "system" ? slotsCell(r) : readsCell(r, false, "component")) },
     {
       key: "criteria",
       label: "Criteria",
-      width: "165px",
+      width: "140px",
       cell: (r) => (r.tier === "system"
         ? (
           <Show
             when={r.criteria_error}
-            fallback={<Truncate as="code" class="block max-w-40 font-data text-[12px]" text={r.fire_criteria.expr} />}
+            fallback={<Truncate as="code" class="block max-w-full font-data text-[12px]" text={r.fire_criteria.expr} />}
           >
             {(e) => (
               <Tooltip as="span" tabIndex={0} data-criteria-error={r.name} class="text-[12px] leading-snug text-error" content={e().message}>
@@ -339,7 +337,7 @@ export default function Rules(): JSX.Element {
           <Show
             when={r.criteria_error}
             fallback={
-              <Tooltip as="span" tabIndex={0} class="flex min-w-0 max-w-44 flex-col text-[12px] leading-snug" content={`${fireWords(r, unit(r))}, ${clearWords(r, unit(r))}`}>
+              <Tooltip as="span" tabIndex={0} class="flex min-w-0 max-w-full flex-col text-[12px] leading-snug" content={`${fireWords(r, unit(r))}, ${clearWords(r, unit(r))}`}>
                 <span class="truncate">{fireWords(r, unit(r))}</span>
                 <span class="truncate text-faint">{clearWords(r, unit(r))}</span>
               </Tooltip>
@@ -353,12 +351,12 @@ export default function Rules(): JSX.Element {
           </Show>
         )),
     },
-    { key: "severity", label: "Severity", width: "92px", sortVal: (r) => r.severity ?? "", cell: (r) => (r.tier === "system" ? systemSeverityCell(r) : severityCell(r.severity)) },
+    { key: "severity", label: "Severity", width: "86px", sortVal: (r) => r.severity ?? "", cell: (r) => severityCell(r.severity) },
     {
-      key: "live", label: "Live", width: "100px",
+      key: "live", label: "Live", width: "116px",
       cell: (r) => <RuleLive rule={r} />,
     },
-    { key: "official", label: "Origin", width: "84px", sortVal: (r) => String(r.official), cell: (r) => originBadge(r.official) },
+    { key: "official", label: "Origin", width: "75px", sortVal: (r) => String(r.official), cell: (r) => originBadge(r.official) },
   ];
 
   return (

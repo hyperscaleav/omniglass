@@ -1,3 +1,4 @@
+import RuleSeverity from "./RuleSeverity";
 import { For, Show, createSignal, useContext, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
@@ -7,7 +8,6 @@ import KVStacked from "./KVStacked";
 import Eyebrow from "./Eyebrow";
 import InfoTip from "./InfoTip";
 import CatalogKey from "./CatalogKey";
-import SeverityBadge from "./SeverityBadge";
 import RuleBindings, { invalidateRuleReads } from "./RuleBindings";
 import { Pencil, Plus, Save, Trash } from "./icons";
 import { ErrorLine, draftOf, specOf, type RuleDraft } from "./SystemEventRuleDraft";
@@ -67,13 +67,6 @@ export function originBadge(official: boolean): JSX.Element {
   return official ? <span class="badge badge-ghost badge-sm">official</span> : <span class="badge badge-outline badge-sm">custom</span>;
 }
 
-export function systemSeverityCell(r: SystemEventRule): JSX.Element {
-  return (
-    <Show when={r.severity} fallback={<span class="text-[12px] text-faint">events only</span>}>
-      {(s) => <SeverityBadge name={s()} size="xs" />}
-    </Show>
-  );
-}
 
 export function statusCell(r: SystemEventRule): JSX.Element {
   return r.enabled ? <span class="badge badge-healthy badge-sm">enabled</span> : <span class="badge badge-ghost badge-sm">disabled</span>;
@@ -191,7 +184,7 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
             <KVStacked bind="name" value={<CatalogKey namespace={r().namespace} name={r().name} />} />
             <KVStacked label="Origin" value={<span class="inline-flex items-center gap-1.5">{originBadge(r().official)}<Show when={r().official}><InfoTip label="official rules" text={SYSTEM_RULE_HINTS.official} /></Show></span>} />
             <KVStacked label="Status" value={statusCell(r())} />
-            <KVStacked label="Severity" value={<span class="inline-flex items-center gap-1.5">{systemSeverityCell(r())}<InfoTip label="severity" text={SYSTEM_RULE_HINTS.severity} /></span>} />
+            <KVStacked label="Severity" value={<span class="inline-flex items-center gap-1.5"><RuleSeverity severity={r().severity} /><InfoTip label="severity" text={SYSTEM_RULE_HINTS.severity} /></span>} />
             <KVStacked label="Fires after" value={<span class="font-data text-[12px]">{r().fire_sustain === "0s" ? "at once" : r().fire_sustain}</span>} />
             <KVStacked label="Clears after" value={<span class="font-data text-[12px]">{r().clear_sustain === "0s" ? "at once" : r().clear_sustain}</span>} />
             <KVStacked label="Writes" value={<span class="font-data text-[12px]">{r().fire_event_type}{r().clear_event_type ? `, ${r().clear_event_type}` : ""}</span>} />

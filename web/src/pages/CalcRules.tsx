@@ -114,8 +114,14 @@ function originBadge(official: boolean): JSX.Element {
     : <span class="badge badge-outline badge-sm">custom</span>;
 }
 
-function ownerBadge(kind: OwnerKind): JSX.Element {
-  return <span class="badge badge-ghost badge-sm">{kind}</span>;
+// writesCell is the key a rule writes, its tier and lane beneath.
+function writesCell(r: CalcRule): JSX.Element {
+  return (
+    <span class="flex min-w-0 flex-col leading-snug">
+      <Tooltip as="span" class="block max-w-full truncate font-data text-[12px]" content={r.output_key}>{r.output_key}</Tooltip>
+      <span class="truncate text-[11px] text-faint"><span>{r.owner_kind}</span>{" · "}{r.output_lane}</span>
+    </span>
+  );
 }
 
 function inputsCell(r: CalcRule): JSX.Element {
@@ -203,12 +209,13 @@ export default function CalcRules(): JSX.Element {
 
   const columns: FlatColumn<CalcRule>[] = [
     identityColumn<CalcRule>(),
-    { key: "owner", label: "On", width: "90px", sortVal: (r) => r.owner_kind, cell: (r) => ownerBadge(r.owner_kind) },
-    { key: "inputs", label: "Reads", width: "160px", sortVal: (r) => r.inputs[0]?.key ?? "", cell: inputsCell },
-    { key: "reduce", label: "Reduce", width: "180px", cell: (r) => <ReduceCell rule={r} /> },
-    { key: "output", label: "Writes", width: "130px", sortVal: (r) => r.output_key, cell: (r) => <span class="truncate font-data text-[12px]">{r.output_key}</span> },
-    { key: "live", label: "Live", width: "150px", cell: (r) => <CalcLive rule={r} /> },
-    { key: "official", label: "Origin", width: "84px", sortVal: (r) => String(r.official), cell: (r) => originBadge(r.official) },
+    // The tier rides under what a rule writes ("system · metric"), and the
+    // All / Component / System control above filters by it (#3329).
+    { key: "inputs", label: "Reads", width: "132px", sortVal: (r) => r.inputs[0]?.key ?? "", cell: inputsCell },
+    { key: "reduce", label: "Reduce", width: "100px", cell: (r) => <ReduceCell rule={r} /> },
+    { key: "output", label: "Writes", width: "130px", sortVal: (r) => `${r.owner_kind} ${r.output_key}`, cell: writesCell },
+    { key: "live", label: "Live", width: "120px", cell: (r) => <CalcLive rule={r} /> },
+    { key: "official", label: "Origin", width: "75px", sortVal: (r) => String(r.official), cell: (r) => originBadge(r.official) },
   ];
 
   return (
@@ -217,6 +224,8 @@ export default function CalcRules(): JSX.Element {
         <FlatList<CalcRule>
           config={{
             entity: { name: "calc rule", plural: "calc rules" },
+            // The columns hold their widths, Name taking the rest above its floor.
+            fixedLayout: true,
             rows,
             loading: () => rules.isPending,
             error: () => rules.error,
@@ -476,7 +485,7 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
           <div class="grid grid-cols-2 gap-3 text-sm">
             <KVStacked bind="name" value={<CatalogKey namespace={r().namespace} name={r().name} />} />
             <KVStacked label="Origin" value={<span class="inline-flex items-center gap-1.5">{originBadge(r().official)}<Show when={r().official}><InfoTip label="official rules" text={CALC_HINTS.official} /></Show></span>} />
-            <KVStacked label="Derives on" value={<span class="inline-flex items-center gap-1.5">{ownerBadge(r().owner_kind)}<InfoTip label="owner kind" text={CALC_HINTS.owner} /></span>} />
+            <KVStacked label="Derives on" value={<span class="inline-flex items-center gap-1.5"><span class="badge badge-ghost badge-sm">{r().owner_kind}</span><InfoTip label="owner kind" text={CALC_HINTS.owner} /></span>} />
             <KVStacked
               label="Status"
               value={

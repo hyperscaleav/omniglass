@@ -116,6 +116,10 @@ describe("Event rules page, system tier", () => {
     expect(live("Quiet room").textContent).toContain("disabled");
     for (const l of ["No picture on the display", "Idle room", "Quiet room", "Too hot"]) expect(live(l).textContent).not.toContain("enabled");
     expect(live("Too hot").textContent).toContain("clear");
+    // One severity rendering for both tiers: a rule with none is informational.
+    const sev = (label: string) => screen.getByText(label).closest("tr")!.querySelectorAll("td")[3] as HTMLElement;
+    expect(sev("Quiet room").textContent).toBe("informational");
+    expect(sev("No picture on the display").querySelector("[data-severity]")!.className).toContain("badge-sm");
   });
 
   it("filters by tier with the All / Component / System control, in step with a typed tier chip", async () => {
