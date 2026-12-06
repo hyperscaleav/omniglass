@@ -561,6 +561,47 @@ test.describe("operator console", () => {
     expect((await page.request.delete(`/api/v1/notification-targets/${target}`)).ok()).toBeTruthy();
   });
 
+  // #3257: a rule binds where it applies and is overridden there, one model
+  // for every kind. A rule made bound nowhere says so on its blade and binds to
+  // a product from it; the product's blade then lists it, a field overridden
+  // there reads overridden here, and Inherit hands it back.
+  test("rules: bind a rule to a product from its blade, then override and inherit a field on the product", async ({ page }) => {
+    const trouble = watchTrouble(page);
+    const rule = `e2e-bind-${Date.now()}`;
+    const blade = page.locator("aside[data-blade]");
+    const created = await page.request.post("/api/v1/event-rules", {
+      data: { name: rule, sample_key: "endpoint-reachable", fire_criteria: { expr: 'value == "down"' }, fire_event_type: "rule-fired", severity: "warning" },
+    });
+    expect(created.ok()).toBeTruthy();
+    const products = (await (await page.request.get("/api/v1/products")).json()).products as { name: string; namespace: string; label?: string }[];
+    const product = products[0];
+    const productLabel = product.label || product.name;
+
+    await page.goto(`/web/event-rules?open=local/${rule}`);
+    const bindings = blade.getByTestId("rule-bindings");
+    await expect(bindings.getByTestId("bindings-empty")).toContainText("Bound nowhere");
+    await bindings.getByRole("button", { name: "Bind", exact: true }).click();
+    await bindings.getByLabel("Bind to product").fill(productLabel);
+    await page.getByRole("option").filter({ hasText: product.name }).first().click();
+    await bindings.getByTestId("bind-form").getByRole("button", { name: "Bind", exact: true }).click();
+    await expect(bindings.getByTestId(`binding-product:${product.name}`)).toBeVisible();
+
+    await page.goto(`/web/products?open=${product.namespace}/${product.name}`);
+    const row = blade.getByTestId(`effective-rule-${rule}`);
+    await expect(row.getByTestId("rule-via")).toHaveText("bound here");
+    await row.getByRole("button", { name: `Show how ${rule} applies here` }).click();
+    await row.getByRole("button", { name: `Override Severity for ${rule}` }).click();
+    await row.getByLabel(`Severity for ${rule}`).selectOption("high");
+    await row.getByRole("button", { name: `Save Severity for ${rule}` }).click();
+    const severity = row.locator('[data-field="severity"]');
+    await expect(severity).toHaveAttribute("data-origin", "overridden");
+    await row.getByRole("button", { name: `Inherit Severity for ${rule}` }).click();
+    await expect(severity).toHaveAttribute("data-origin", "inherited");
+
+    expect((await page.request.delete(`/api/v1/event-rules/local/${rule}`)).ok()).toBeTruthy();
+    expect(trouble).toEqual([]);
+  });
+
   test("platform health: the Home tile opens the page, which names the build, its verdict and a row per outpost", async ({ page }) => {
     await page.goto("/web/");
     const tile = page.getByTestId("home-platform");
