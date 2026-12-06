@@ -7,9 +7,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
 	"github.com/hyperscaleav/omniglass/internal/clock"
+	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
@@ -187,5 +189,54 @@ func TestCalcPassRecordsItsLastPass(t *testing.T) {
 	s.calcPass(context.Background())
 	if got := s.CalcLastPass(); got.Before(before) {
 		t.Errorf("last calc pass = %v, want at or after %v", got, before)
+	}
+}
+
+// changeStore announces worklist changes from a channel the test feeds, and
+// notes the context its listener was given so a test sees it end.
+type changeStore struct {
+	fakeStore
+	changes chan string
+	ctxDone chan struct{}
+}
+
+func (c *changeStore) WorklistChanges(ctx context.Context) (<-chan string, error) {
+	go func() { <-ctx.Done(); close(c.ctxDone) }()
+	return c.changes, nil
+}
+
+// The nudge forwarder is a long-running job on the clock (#3268): the server
+// holding its lease listens and forwards each change as a nudge to the outpost
+// it names, and the listener ends when the clock stops the job.
+func TestWorklistNudgeRunsOnTheClockAndEndsWithIt(t *testing.T) {
+	st := &changeStore{changes: make(chan string), ctxDone: make(chan struct{})}
+	srv, err := New(Config{Host: "127.0.0.1", Port: -1}, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan struct{}, 4)
+	sub, err := srv.nc.Subscribe(collection.WorklistChangedSubject("edge-a"), func(*nats.Msg) { got <- struct{}{} })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sub.Unsubscribe()
+	deadline := time.Now().Add(20 * time.Second)
+	for clockHolderOf(context.Background(), srv, "worklist-nudge") == "" && time.Now().Before(deadline) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if clockHolderOf(context.Background(), srv, "worklist-nudge") == "" {
+		t.Fatal("the nudge forwarder holds no lease on the clock")
+	}
+	st.changes <- "edge-a"
+	select {
+	case <-got:
+	case <-time.After(10 * time.Second):
+		t.Fatal("a worklist change was not forwarded to the outpost")
+	}
+	srv.Shutdown()
+	select {
+	case <-st.ctxDone:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the listener outlived the server")
 	}
 }

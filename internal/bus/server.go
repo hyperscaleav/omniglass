@@ -112,7 +112,6 @@ type Server struct {
 	stopDiscovery   context.CancelFunc        // ends the switch port discovery pass (#2875)
 	calcLastPass    atomic.Int64              // unix nanoseconds of the calc tick's last finished pass, zero before the first
 	stopCalc        context.CancelFunc        // ends the calc tick
-	stopNudge       context.CancelFunc        // ends the worklist nudge forwarder (#1945)
 	stopPeerSweep   context.CancelFunc        // ends the peer sweep age timer (#1986)
 	sweepClock      *sweepClock               // when the event rule sweep last completed (#1986)
 	clock           *clock.Clock              // runs the singleton jobs, one server at a time (ADR-0419)
@@ -325,9 +324,6 @@ func (s *Server) subscribe() error {
 	s.startInstanceEnd()
 	s.startDiscovery()
 	s.startCalcTick()
-	if err := s.startWorklistNudge(); err != nil {
-		return err
-	}
 
 	// The metric table holds a partition for today and the next three days
 	// before anything is ingested (#420, #1527): a sample whose day has none
@@ -369,7 +365,7 @@ func (s *Server) startClock() error {
 		return fmt.Errorf("bus: clock: %w", err)
 	}
 	s.clock = clock.New(clock.Config{JS: js, Holder: clockHolder(), Replicas: s.replicas})
-	for _, start := range []func() error{s.startSampleRetention, s.startReceiptPrune, s.startCheckinAge, s.startCommandHealth, s.startRuleReconcile} {
+	for _, start := range []func() error{s.startSampleRetention, s.startReceiptPrune, s.startCheckinAge, s.startCommandHealth, s.startRuleReconcile, s.startWorklistNudge} {
 		if err := start(); err != nil {
 			return fmt.Errorf("bus: clock: %w", err)
 		}
@@ -448,9 +444,6 @@ func (s *Server) Shutdown() {
 	}
 	if s.stopCalc != nil {
 		s.stopCalc()
-	}
-	if s.stopNudge != nil {
-		s.stopNudge()
 	}
 	if s.stopPeerSweep != nil {
 		s.stopPeerSweep()
