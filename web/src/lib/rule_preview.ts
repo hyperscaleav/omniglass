@@ -1,101 +1,191 @@
-import type { RulePreview } from "./expressions";
+import type { PreviewEventRuleOutputBody, PreviewSystemEventRuleOutputBody } from "../api/api.gen";
+import type { CalcPreview } from "./calc_rules";
+import { hiddenWords } from "./calc_rules";
 import { sustainWords } from "./event_rules";
 import { fmtCount } from "./format";
+import { fillOutcome, readingWords } from "./standard_rules";
 
-// What a rule preview says, in words (#2432): the pure function from the
-// server's answer (POST /event-rules:preview) and the draft's own words to the
-// sentences the panel shows. The server judges each sample alone and never
-// applies a sustain (it says so: sustains_ignored), so the sentences name that
-// plainly when the operator typed one, instead of a footnote contradicting the
-// form. When the server applies them (#2538), `sustains_ignored` goes false and the
-// note goes with it.
+// What a rule preview says (#2432, #3329): every rule kind's preview answers
+// in one shape, owner rows under one envelope (evaluated of total, the cap,
+// truncated), and the console renders that one shape (components/RulePreview).
+// Each kind's answer is read into it here, by a pure function: an event rule's
+// edges over the last day, a system event rule's fills as the systems read
+// now, a calc rule's value on each owner.
 
-export type PreviewContext = {
-  // The metric or property the rule reads, as the operator sees it.
-  reads: string;
-  // The condition in the operator's words ("Temperature above 40 °C"), as the
-  // form reads it back.
-  condition: string;
-  // The sustains as typed ("30s"); blank or zero says nothing.
-  fireSustain?: string;
-  clearSustain?: string;
+// The hue a row or a line reads in: fire and clear an event's edges, write a
+// calc's changed value, warn what could not evaluate, quiet nothing happening.
+export type PreviewTone = "fire" | "clear" | "hold" | "write" | "warn" | "quiet";
+
+// A line under an owner: an edge, a series in force, a fill, a note; badge is
+// its short verdict and at when it happened, both optional.
+export type PreviewLine = { text: string; badge?: string; tone?: PreviewTone; at?: string };
+
+export type PreviewOwner = {
+  owner: string;
+  href: string;
+  // What the rule would do there, in a few words, and its hue.
+  outcome: string;
+  tone: PreviewTone;
+  // Whether a binding reaches it, when the kind says ("bound here").
+  note?: string;
+  // Why it could not evaluate there.
+  error?: string;
+  // Where it sits, when the caller knows.
+  where?: string;
+  // A cap stopped the preview partway through the owner.
+  partial?: boolean;
+  lines: PreviewLine[];
 };
 
-export type PreviewWords = {
-  sentence: string;
-  // Why the typed sustain is not in the counts; null when none was typed.
-  sustain: string | null;
-  // The series whose state began unknown; null when none.
-  unknown: string | null;
-  // The row cap's effect; null when it did not bite.
+export type PreviewAnswer = {
+  // One line on what was evaluated, or why nothing was.
+  summary: string;
+  // The cap's effect; null when it did not bite.
   cap: string | null;
+  // What the preview could not apply that the draft asked for.
+  notes: string[];
+  owners: PreviewOwner[];
 };
 
-type Series = { component: string; instance?: string };
-
-// seriesLabel names a series by its owner and the metric: "Display 1 ·
-// Temperature", with the endpoint when it has one.
-export function seriesLabel(s: Series, reads: string): string {
-  return `${s.component} · ${reads}${s.instance ? ` (${s.instance})` : ""}`;
-}
+// PREVIEW_WINDOW is how far back an event rule's preview reads: the last day.
+export const PREVIEW_WINDOW = "24h";
 
 // windowWords: "24h0m0s" is 24h, as the rest of the console says a Go duration.
 export function windowWords(w: string | undefined): string {
   return w ? sustainWords(w) || w : "the window";
 }
 
-// PREVIEW_WINDOW is how far back the server evaluates: the last day.
-export const PREVIEW_WINDOW = "24h";
-
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const times = (n: number) => (n === 1 ? "once" : `${n} times`);
-const key = (s: Series) => `${s.component}\u0000${s.instance ?? ""}`;
-const who = (s: Series) => (s.instance ? `${s.component} ${s.instance}` : s.component);
-const names = (list: Series[], max = 3) => {
-  const seen = [...new Set(list.map(who))];
-  return seen.length > max ? `${seen.slice(0, max).join(", ")} and ${seen.length - max} more` : seen.join(", ");
+
+function capWords(r: { truncated: boolean; owners_judged: number; owners_total: number; owner_cap: number }, noun: string, also = ""): string | null {
+  return r.truncated
+    ? `Evaluated ${r.owners_judged} of ${plural(r.owners_total, noun)}: the rest are past the preview's cap of ${fmtCount(r.owner_cap)} ${noun}s${also}.`
+    : null;
+}
+
+export type EventPreviewContext = {
+  // The metric or property the rule reads, as the operator sees it.
+  reads: string;
+  // The sustains as typed ("30s"); blank or zero says nothing.
+  fireSustain?: string;
+  clearSustain?: string;
+  // Where a component sits, when the caller knows.
+  where?: (componentId: string) => string;
 };
 
-export function previewWords(r: RulePreview, c: PreviewContext): PreviewWords {
-  const win = PREVIEW_WINDOW;
-  const edges = r.edges ?? [];
-  const fires = edges.filter((e) => e.kind === "fire");
-  const clears = edges.filter((e) => e.kind === "clear");
-  const inForce = r.in_force_now ?? [];
-  const unknown = r.state_unknown ?? [];
-  let sentence: string;
-  if (r.owners_total === 0) {
-    sentence = `No component it reaches holds ${c.reads}, so there is nothing to evaluate it against.`;
-  } else if (fires.length === 0) {
-    sentence =
-      inForce.length > 0
-        ? `In the last ${win}, ${c.condition} would not have fired, but ${plural(inForce.length, "series", "series")} (${names(inForce)}) was already in force when the window began and stays so.`
-        : `In the last ${win}, no sample met ${c.condition} on the ${plural(r.owners_total, "component")} it watches, so it would not have fired.`;
-    if (inForce.length > 1) sentence = sentence.replace("was already", "were already");
-  } else {
-    const on = new Set(fires.map(key)).size;
-    sentence = `In the last ${win}, ${c.condition} would have fired ${times(fires.length)} on ${plural(on, "series", "series")} across ${plural(r.owners_judged, "component")} (${names(fires)})`;
-    if (clears.length > 0) sentence += ` and cleared ${times(clears.length)}`;
-    sentence += ".";
-    if (inForce.length > 0) sentence += ` Right now ${plural(inForce.length, "series", "series")} (${names(inForce)}) would be in force.`;
-  }
-
+// sustainNote: the server evaluates each sample alone and never applies a
+// sustain, so a sustain the operator typed is named as not applied rather than
+// left to contradict the form.
+function sustainNote(c: EventPreviewContext): string[] {
   const fs = sustainWords(c.fireSustain);
   const cs = sustainWords(c.clearSustain);
-  let sustain: string | null = null;
-  if (fs || cs) {
-    const held = [fs && `hold for at least ${fs} before firing`, cs && `hold for at least ${cs} before clearing`].filter(Boolean).join(" and ");
-    const worth = fs ? `a reading that passed within ${fs} would still show here as a firing` : `a reading that came back within ${cs} would still show here as a clearing`;
-    sustain = `You asked for it to ${held}. The preview cannot apply that: it judges each sample alone, so ${worth}. Read the counts as the most it would have done.`;
-  }
+  if (!fs && !cs) return [];
+  const held = [fs && `hold for at least ${fs} before firing`, cs && `hold for at least ${cs} before clearing`].filter(Boolean).join(" and ");
+  const worth = fs ? `a reading that passed within ${fs} would still show here as a firing` : `a reading that came back within ${cs} would still show here as a clearing`;
+  return [`You asked for it to ${held}. The preview cannot apply that: it evaluates each sample alone, so ${worth}. Read the counts as the most it would have done.`];
+}
 
+// fromEventPreview reads POST /event-rules:preview: each component, what the
+// rule would have done there over the last day, its edges and the series it
+// would hold in force now.
+export function fromEventPreview(r: PreviewEventRuleOutputBody, c: EventPreviewContext): PreviewAnswer {
+  const series = (instance?: string) => (instance ? `${c.reads} ${instance}` : c.reads);
+  const owners = (r.owners ?? []).map((o): PreviewOwner => {
+    const edges = o.edges ?? [];
+    const inForce = o.in_force ?? [];
+    const fires = edges.filter((e) => e.kind === "fire").length;
+    const clears = edges.length - fires;
+    let outcome: string;
+    if (fires > 0) outcome = [`would have fired ${times(fires)}`, clears > 0 && `cleared ${times(clears)}`, inForce.length > 0 && "in force now"].filter(Boolean).join(", ");
+    else if (inForce.length > 0) outcome = "in force since before the window";
+    else outcome = "would not have fired";
+    const lines: PreviewLine[] = [
+      ...inForce.map((s): PreviewLine => (s.since
+        ? { badge: "in force", tone: "fire", text: series(s.instance), at: s.since }
+        : { badge: "in force", tone: "fire", text: `${series(s.instance)}, since before the window` })),
+      ...edges.map((e): PreviewLine => ({ badge: e.kind, tone: e.kind === "fire" ? "fire" : "clear", text: series(e.instance), at: e.at })),
+      ...(o.state_unknown ?? []).map((s): PreviewLine => ({ tone: "quiet", text: `${series(s.instance)} had no sample in the week before the window: its first reading set its state and counted no firing` })),
+    ];
+    return {
+      owner: o.owner, href: `/components/${o.owner_id}`, outcome, tone: fires > 0 || inForce.length > 0 ? "fire" : "quiet",
+      where: c.where?.(o.owner_id) || undefined, partial: !o.evaluated || undefined, lines,
+    };
+  });
   return {
-    sentence,
-    sustain,
-    unknown:
-      unknown.length > 0
-        ? `${plural(unknown.length, "series", "series")} (${names(unknown)}) had no sample in the week before the window, so ${unknown.length === 1 ? "its first reading set its" : "their first reading set their"} state and counted no firing.`
-        : null,
-    cap: r.truncated ? `Evaluated ${r.owners_judged} of ${plural(r.owners_total, "component")}: the rest are past the preview's cap of ${fmtCount(r.owner_cap)} components or the samples it reads.` : null,
+    summary: r.owners_total === 0
+      ? `No component it reaches holds ${c.reads}, so there is nothing to evaluate it against.`
+      : `Evaluated ${plural(r.owners_total, "component")} over the last ${PREVIEW_WINDOW}.`,
+    cap: capWords(r, "component", " or the samples it reads"),
+    notes: sustainNote(c),
+    owners,
+  };
+}
+
+const VERDICT_TONE: Record<string, PreviewTone> = { fire: "fire", clear: "clear", hold: "hold" };
+
+// fromSystemEventPreview reads POST /system-event-rules:preview: each system,
+// whether a binding reaches it, and for each way its slots are filled what
+// each member reports and whether the rule would fire, clear or hold.
+export function fromSystemEventPreview(r: PreviewSystemEventRuleOutputBody, c: { atPoint: boolean }): PreviewAnswer {
+  const owners = (r.owners ?? []).map((o): PreviewOwner => {
+    const fills = o.fills ?? [];
+    const lines = fills.map((b): PreviewLine => ({
+      badge: fillOutcome(b),
+      tone: b.error ? "warn" : b.applies ? VERDICT_TONE[b.would] ?? "quiet" : "quiet",
+      text: (b.slots ?? []).map((s) => {
+        const w = readingWords(s);
+        return `${s.slot}: ${s.component || "no member in reach"}${w ? ` (${w})` : ""}`;
+      }).join("; "),
+    }));
+    const applying = fills.filter((b) => b.applies && !b.error);
+    const would = applying.some((b) => b.would === "fire") ? "fire" : applying.some((b) => b.would === "clear") ? "clear" : applying.length > 0 ? "hold" : "";
+    return {
+      owner: o.owner, href: `/systems/${o.owner_id}`,
+      note: o.bound ? "bound here" : "not bound here: the rule's own fields",
+      error: o.error,
+      outcome: o.error ? "does not evaluate here" : would ? `would ${would}` : "not applicable",
+      tone: o.error ? "warn" : VERDICT_TONE[would] ?? "quiet",
+      lines,
+    };
+  });
+  return {
+    summary: r.owners_total === 0
+      ? c.atPoint ? "No system there you can read is built to a standard." : "It is bound nowhere you can read, so it evaluates nothing. Pick a standard or system to preview it there."
+      : `Evaluated ${plural(r.owners_total, "system")} as they read now.`,
+    cap: capWords(r, "system"),
+    notes: [],
+    owners,
+  };
+}
+
+function valueText(v: unknown): string {
+  return v === undefined || v === null ? "" : typeof v === "string" ? v : JSON.stringify(v);
+}
+
+// fromCalcPreview reads POST /calc-rules:preview (or the system tier's): the
+// value the rule would write on each owner, whether that differs from what it
+// holds, and what it found no value of or skipped.
+export function fromCalcPreview(r: CalcPreview, kind: "component" | "system"): PreviewAnswer {
+  const owners = r.owners.map((o): PreviewOwner => {
+    const has = o.value !== undefined && o.value !== null;
+    const lines: PreviewLine[] = [];
+    if (has && o.differs && o.current !== undefined && o.current !== null) lines.push({ text: `now ${valueText(o.current)}` });
+    if (o.skipped.length + o.skipped_hidden > 0) {
+      lines.push({ tone: "quiet", text: `skipped ${[o.skipped.map((m) => m.component).join(", "), o.skipped_hidden > 0 ? hiddenWords(o.skipped_hidden, "member") : ""].filter(Boolean).join("; ")}` });
+    }
+    return {
+      owner: o.owner, href: `/${kind === "system" ? "systems" : "components"}/${o.owner_id}`,
+      outcome: has ? (o.differs ? `would write ${valueText(o.value)}` : `unchanged at ${valueText(o.value)}`)
+        : o.no_members ? "no members: writes nothing" : o.error ? o.error : `no value of ${o.missing.join(", ")}`,
+      tone: has ? (o.differs ? "write" : "quiet") : "warn",
+      lines,
+    };
+  });
+  return {
+    summary: r.owners_total === 0 ? `It reaches no ${kind} you can read.` : `Computed on ${plural(r.owners_total, kind)} as they read now.`,
+    cap: capWords(r, kind),
+    notes: [],
+    owners,
   };
 }

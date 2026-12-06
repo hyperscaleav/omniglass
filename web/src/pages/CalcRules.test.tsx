@@ -297,11 +297,14 @@ describe("Calc rules page", () => {
     const run = screen.getByRole("button", { name: "Preview" });
     await waitFor(() => expect((run as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(run);
-    const result = await screen.findByTestId("calc-preview-result");
-    const rows = [...result.querySelectorAll("li")].map((li) => li.querySelector("a")?.textContent);
+    // The one preview every rule kind renders (#3329): owner rows in the
+    // server's order, what each would do, and the cap that bit.
+    const result = await screen.findByTestId("preview-result");
+    const rows = within(result).getAllByTestId("preview-owner").map((o) => o.querySelector("a")?.textContent);
     expect(rows).toEqual(["codec-2", "codec-1"]);
-    expect(within(result).getByText("would write")).toBeTruthy();
-    expect(within(result).getByTestId("calc-preview-truncated").textContent).toContain("2 of 3");
+    expect(within(result).getByText("would write true")).toBeTruthy();
+    expect(within(result).getByText("no value of in-call")).toBeTruthy();
+    expect(within(result).getByTestId("preview-truncated").textContent).toContain("Evaluated 2 of 3 components");
     expect(reqs.some((r) => r.method === "POST" && r.url.endsWith("/calc-rules"))).toBe(false);
   });
 

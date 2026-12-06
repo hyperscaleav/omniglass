@@ -1,4 +1,4 @@
-import { For, Index, Show, createContext, createEffect, createMemo, createSignal, createUniqueId, on, useContext, type JSX } from "solid-js";
+import { For, Index, Show, createContext, createMemo, createSignal, createUniqueId, useContext, type JSX } from "solid-js";
 import { createStore } from "solid-js/store";
 import { A } from "@solidjs/router";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
@@ -27,7 +27,6 @@ import { METRICS_KEY, type MetricRow, createMetricType, listMetricTypes } from "
 import {
   type CalcDraft,
   type CalcOwnerState,
-  type CalcPreview,
   type CalcRule,
   type OwnerKind,
   CALC_RULES_KEY,
@@ -60,6 +59,8 @@ import Truncate from "../components/ui/Truncate";
 import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
 import CatalogKey from "../components/CatalogKey";
 import RuleBindings from "../components/RuleBindings";
+import RulePreview, { pointBody } from "../components/RulePreview";
+import { fromCalcPreview } from "../lib/rule_preview";
 
 // Calc rules (Catalog > Actions > Calc rules, #999, #1018; epic #525): the
 // calc rule catalog, a sibling of Rules and Severity in the catalog's Actions
@@ -89,6 +90,8 @@ export const CALC_HINTS = {
     "The property or metric the rule writes, on each owner, as a calculated sample naming the rule. Not one a collection writes, and not one another enabled rule writes; its type is the type the reduce must yield.",
   state:
     "What the rule last did on each owner you can read: the value it wrote, what it found no value of, the members it skipped, and whether the owner is waiting for the next tick (about a second).",
+  previewSaved:
+    "Computes the rule now, without writing anything: at the point you pick, else on the owners its bindings reach that you can read. For each, the value it would write and whether that differs from what the owner holds.",
   preview:
     "Computes this draft now on the owners you can read, with the same reduce the server runs, without saving or writing anything: the value it would write, and whether that differs from what the owner holds.",
   enabled: "A disabled rule computes nothing and keeps nothing pending; its last values stay on its owners. Enabling it recomputes every owner it is bound to.",
@@ -509,6 +512,14 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
 
           <RuleBindings kind={r().owner_kind === "system" ? "system-calc" : "component-calc"} rule={{ namespace: r().namespace, name: r().name }} label={entityLabel(r())} />
 
+          <RulePreview
+            tier={r().owner_kind}
+            hint={CALC_HINTS.previewSaved}
+            resetOn={() => catalogAddress(r())}
+            placeholder={`Where it is bound, or pick ${r().owner_kind === "system" ? "a standard or system" : "a product or component"}…`}
+            run={async (at) => fromCalcPreview(await previewCalcRule({ name: r().name, ...pointBody(at) }, r().owner_kind), r().owner_kind)}
+          />
+
           <section class="flex flex-col gap-2" aria-label="State">
             <Eyebrow
               label={`State${state.data ? ` (${state.data.total} owners, ${state.data.pending_depth} pending)` : ""}`}
@@ -919,90 +930,14 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
         <input type="checkbox" class="toggle toggle-sm" checked={d.enabled} onChange={(e) => setD("enabled", e.currentTarget.checked)} />
       </FieldRow>
 
-      <CalcPreviewPanel draft={d} editing={p.rule?.name} ready={valid()} />
-    </form>
-  );
-}
-
-// CalcPreviewPanel computes the draft now (POST /calc-rules:preview), on the
-// owners it selects that the caller can read: the value it would write on
-// each, whether that differs from what the owner holds, and what it found no
-// value of, in the server's order. It writes nothing. A draft the server
-// would refuse to save is refused here with the same reason.
-function CalcPreviewPanel(p: { draft: CalcDraft; editing?: string; ready: boolean }): JSX.Element {
-  const [result, setResult] = createSignal<CalcPreview | null>(null);
-  const [busy, setBusy] = createSignal(false);
-  const [failed, setFailed] = createSignal<string | null>(null);
-  let section: HTMLElement | undefined;
-  createEffect(on(() => JSON.stringify(previewCalcBody(p.draft, p.editing)), () => setResult(null), { defer: true }));
-  async function run() {
-    setBusy(true);
-    setFailed(null);
-    try {
-      setResult(await previewCalcRule(previewCalcBody(p.draft, p.editing), p.draft.ownerKind));
-      // The answer lands at the foot of a long drawer: bring it up to be read.
-      section?.scrollIntoView?.({ block: "start", behavior: "smooth" });
-    } catch (e) {
-      setResult(null);
-      setFailed(describeError(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <section ref={section} aria-label="Preview" class="flex flex-col gap-2 border-t border-base-300 pt-3">
-      <Eyebrow
-        label="Preview"
+      <RulePreview
+        tier={d.ownerKind}
         hint={CALC_HINTS.preview}
-        right={
-          <Button intent="quiet" size="xs" loading={busy()} disabled={!p.ready} onClick={() => void run()}>
-            Preview
-          </Button>
-        }
+        ready={valid()}
+        resetOn={() => JSON.stringify(previewCalcBody(d, p.rule?.name))}
+        placeholder={p.rule ? `Where it is bound, or pick ${d.ownerKind === "system" ? "a standard or system" : "a product or component"}…` : `Every ${d.ownerKind} you can read, or pick one…`}
+        run={async (at) => fromCalcPreview(await previewCalcRule({ ...previewCalcBody(d, p.rule?.name), ...pointBody(at) }, d.ownerKind), d.ownerKind)}
       />
-      <Show when={failed()}>{(m) => <div role="alert" class="alert alert-error alert-soft text-sm"><span>{m()}</span></div>}</Show>
-      <Show when={result()}>
-        {(r) => (
-          <div data-testid="calc-preview-result" class="flex flex-col gap-2 text-sm">
-            <Show when={r().truncated}>
-              <div data-testid="calc-preview-truncated" class="alert alert-warning alert-soft text-[12px]">
-                <span>Computed {r().owners_judged} of {r().owners_total} owners: a preview stops at {r().owner_cap}.</span>
-              </div>
-            </Show>
-            <Show when={r().owners.length > 0} fallback={<span class="text-[12px] text-faint">It selects no owner you can read.</span>}>
-              <ul class="flex max-h-60 flex-col gap-1 overflow-y-auto">
-                {/* In the server's order: owners holding a value or that the
-                    rule would write one on first, then by name. */}
-                <For each={r().owners}>
-                  {(o) => (
-                    <li class="flex flex-col gap-0.5 text-[12px]">
-                      <span class="flex items-center gap-2">
-                        <A href={`/${o.owner_kind === "system" ? "systems" : "components"}/${o.owner_id}`} class="link link-hover">{o.owner}</A>
-                        <Show
-                          when={o.value !== undefined && o.value !== null}
-                          fallback={<span class="text-warning">{o.no_members ? "no members: writes nothing" : o.error ? o.error : `no value of ${o.missing.join(", ")}`}</span>}
-                        >
-                          <span class="font-data">{stateValue(o.value)}</span>
-                          <span class={`badge badge-sm ${o.differs ? "badge-soft badge-info" : "badge-ghost"}`}>{o.differs ? "would write" : "unchanged"}</span>
-                        </Show>
-                        <Show when={o.current !== undefined && o.current !== null && o.differs}>
-                          <span class="ml-auto text-[11px] text-faint">now <span class="font-data">{stateValue(o.current)}</span></span>
-                        </Show>
-                      </span>
-                      <Show when={o.skipped.length + o.skipped_hidden > 0}>
-                        <span class="text-[11px] text-faint">
-                          skipped {o.skipped.map((m) => m.component).join(", ")}
-                          <Show when={o.skipped_hidden > 0}>{o.skipped.length ? "; " : ""}{hiddenWords(o.skipped_hidden, "member")}</Show>
-                        </span>
-                      </Show>
-                    </li>
-                  )}
-                </For>
-              </ul>
-            </Show>
-          </div>
-        )}
-      </Show>
-    </section>
+    </form>
   );
 }

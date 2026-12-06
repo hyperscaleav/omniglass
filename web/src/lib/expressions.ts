@@ -10,40 +10,18 @@ export type ValidateExpression = ValidateExpressionInputBody;
 export type ExpressionCheck = ValidateExpressionOutputBody;
 export type { ExpressionDiagnostic, ExpressionBinding } from "../api/api.gen";
 export type PreviewEventRule = PreviewEventRuleInputBody;
-// The answer every rule kind's preview gives is one row per owner (#3329);
-// the event rule panel reads it flattened to its series, each naming its
-// component.
-type PreviewSeries = { component: string; component_id: string; instance?: string; since?: string };
-type PreviewEdge = { component: string; component_id: string; instance?: string; at: string; kind: "fire" | "clear" };
-export type RulePreview = Pick<PreviewEventRuleOutputBody, "owners_judged" | "owners_total" | "owner_cap" | "truncated"> & {
-  in_force_now: PreviewSeries[];
-  edges: PreviewEdge[];
-  state_unknown: PreviewSeries[];
-};
-
-// flattenPreview reads the owner rows into the panel's series lists, in the
-// server's order.
-export function flattenPreview(r: PreviewEventRuleOutputBody): RulePreview {
-  const out: RulePreview = { owners_judged: r.owners_judged, owners_total: r.owners_total, owner_cap: r.owner_cap, truncated: r.truncated, in_force_now: [], edges: [], state_unknown: [] };
-  for (const o of r.owners ?? []) {
-    const who = { component: o.owner, component_id: o.owner_id };
-    for (const s of o.in_force ?? []) out.in_force_now.push({ ...who, instance: s.instance, since: s.since });
-    for (const e of o.edges ?? []) out.edges.push({ ...who, instance: e.instance, at: e.at, kind: e.kind });
-    for (const s of o.state_unknown ?? []) out.state_unknown.push({ ...who, instance: s.instance });
-  }
-  return out;
-}
-
 export async function validateExpression(body: ValidateExpression): Promise<ExpressionCheck> {
   const { data, error } = await api.POST("/expressions:validate", { body });
   if (error) throw error;
   return data as ExpressionCheck;
 }
 
-export async function previewEventRule(body: PreviewEventRule): Promise<RulePreview> {
+// previewEventRule asks what a candidate rule would have done: one row per
+// component (#3329), read into the one answer by lib/rule_preview.
+export async function previewEventRule(body: PreviewEventRule): Promise<PreviewEventRuleOutputBody> {
   const { data, error } = await api.POST("/event-rules:preview", { body });
   if (error) throw error;
-  return flattenPreview(data as PreviewEventRuleOutputBody);
+  return data as PreviewEventRuleOutputBody;
 }
 
 // caretOf is the offending line of a source and a caret under a diagnostic's

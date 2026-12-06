@@ -681,7 +681,7 @@ describe("the Why strip holds the system's own alarms", () => {
     expect(rows[1].getAttribute("data-nested")).toBe("true");
     expect(within(rows[1]).getByTestId("why-rule")).toHaveTextContent("No picture on the display");
     // The rule opens on its own catalog page, not the standard's (#3329).
-    expect(within(rows[1]).getByTestId("why-rule").getAttribute("href")).toMatch(/\/system-event-rules\?open=local%2Fno-picture$/);
+    expect(within(rows[1]).getByTestId("why-rule").getAttribute("href")).toMatch(/\/event-rules\?open=system%3Alocal%2Fno-picture$/);
     // The slots by name; their members ride the tooltip.
     expect(within(rows[1]).getByTestId("why-slots")).toHaveTextContent(/^display, source$/);
     // Nested under its root, it names no root: the indent says what explains it.

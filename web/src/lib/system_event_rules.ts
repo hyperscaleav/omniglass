@@ -1,12 +1,12 @@
 import { api } from "../api/client";
 import type { PreviewSystemEventOwnerBody, PreviewSystemEventRuleOutputBody, SystemEventRuleBody } from "../api/api.gen";
-import type { CatalogNameRef } from "./catalog_key";
-import { drawerHref } from "./drawer_address";
+import { catalogAddress, type CatalogNameRef } from "./catalog_key";
+import { DRAWER_ADDRESS_PREFIX, drawerHref } from "./drawer_address";
 import { wireOf, type StandardRuleSpec } from "./standard_rules";
 
 // The system event rule catalog (#3329): the evaluations over a standard's
-// slots together, each a catalog rule bound to standards and systems, with
-// its own page beside the event and calc rules. A thin typed layer over
+// slots together, each a catalog rule bound to standards and systems, listed
+// on the Event rules page beside the component tier. A thin typed layer over
 // /system-event-rules: the list, a rule's writes in the shape every rule kind
 // takes (an {expr} criterion, a duration sustain), and the preview every kind
 // shares (a point, else the rule's bindings).
@@ -16,9 +16,22 @@ export type SystemEventPreview = Omit<PreviewSystemEventRuleOutputBody, "owners"
 
 export const SYSTEM_EVENT_RULES_KEY = ["system_event_rules"] as const;
 
-// systemEventRuleHref is where a system event rule opens: its page, its blade
-// open. The ref is the rule's name or uuid (or namespace/name).
+// systemEventRuleHref is where a system event rule opens: the Event rules
+// page, which lists both tiers (#3329), its blade open. The ref is the rule's
+// name or uuid (or namespace/name); the address carries the tier's prefix
+// (system:), so a component rule of the same name never answers it.
 export const systemEventRuleHref = (ref: string) => drawerHref("system_event_rule", ref);
+
+const PREFIX = DRAWER_ADDRESS_PREFIX.system_event_rule!;
+
+// systemEventRuleRowId is a system rule's row address on the Event rules page.
+export const systemEventRuleRowId = (r: CatalogNameRef) => PREFIX + catalogAddress(r);
+
+// systemAddressOf strips the tier's prefix from a row address.
+export const systemAddressOf = (id: string) => (id.startsWith(PREFIX) ? id.slice(PREFIX.length) : id);
+
+// isSystemAddress is whether a row address names the system tier.
+export const isSystemAddress = (id: string) => id.startsWith(PREFIX);
 
 export async function listSystemEventRules(): Promise<SystemEventRule[]> {
   const { data, error } = await api.GET("/system-event-rules");
@@ -54,9 +67,14 @@ export async function deleteSystemEventRule(ref: CatalogNameRef): Promise<void> 
 export type SystemPreviewPoint = { kind: "standard" | "system"; ref: string };
 
 // previewSystemEventRule evaluates a saved rule at the point given, else where
-// its bindings reach (#3329), writing nothing: one row per system.
-export async function previewSystemEventRule(rule: string, at: SystemPreviewPoint | null): Promise<SystemEventPreview> {
-  const body = { name: rule, ...(at ? { [at.kind]: at.ref } : {}) };
+// its bindings reach (#3329), writing nothing: one row per system. A draft's
+// criteria stand in for the rule's own; with no rule they are a new one's.
+export async function previewSystemEventRule(rule: string | undefined, at: SystemPreviewPoint | null, draft?: { fire: string; clear: string }): Promise<SystemEventPreview> {
+  const body = {
+    ...(rule ? { name: rule } : {}),
+    ...(at ? { [at.kind]: at.ref } : {}),
+    ...(draft ? { fire_criteria: { expr: draft.fire }, ...(draft.clear.trim() ? { clear_criteria: { expr: draft.clear } } : {}) } : {}),
+  };
   const { data, error } = await api.POST("/system-event-rules:preview", { body });
   if (error) throw error;
   const d = data as PreviewSystemEventRuleOutputBody;

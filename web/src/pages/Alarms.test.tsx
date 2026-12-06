@@ -370,11 +370,11 @@ describe("Alarms page, a system's alarm", () => {
     for (const a of document.querySelectorAll("a")) expect(a.getAttribute("href") ?? "").not.toContain("/components//");
   });
 
-  it("opens each alarm's rule on its own catalog page: a system rule's on System event rules (#3329)", async () => {
+  it("opens each alarm's rule on its catalog page: a system rule's on Event rules, its tier in the address (#3329)", async () => {
     mount(me(OPERATOR), "/", rows);
     await screen.findByText("no picture on the display");
     expect(screen.getByRole("link", { name: "fan-slow-rule" })).toHaveAttribute("href", "/event-rules?open=fan-slow-rule");
-    expect(screen.getByRole("link", { name: "no-picture" })).toHaveAttribute("href", `/system-event-rules?open=${uuidFor("no-picture")}`);
+    expect(screen.getByRole("link", { name: "no-picture" })).toHaveAttribute("href", `/event-rules?open=${encodeURIComponent(`system:${uuidFor("no-picture")}`)}`);
   });
 
   it("acknowledges and snoozes a system's alarm on the system's routes", async () => {

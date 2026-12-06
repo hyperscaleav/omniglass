@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from "@solidjs/testing-lib
 import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import CatalogShell from "./CatalogShell";
-import { CATALOG_GROUPS } from "../lib/catalog";
+import { ALL_EVENT_RULES_KEY, CATALOG_GROUPS } from "../lib/catalog";
 import { ME_KEY, type Me } from "../lib/auth";
 import { PRODUCTS_KEY } from "../lib/products";
 import { VENDORS_KEY } from "../lib/vendors";
@@ -18,7 +18,6 @@ import { COMMAND_TYPES_KEY } from "../lib/command_types";
 import { NOTIFICATION_TYPES_KEY } from "../lib/notification_types";
 import { NOTIFICATION_TARGETS_KEY } from "../lib/notification_targets";
 import { ACTION_RULES_KEY } from "../lib/action_rules";
-import { EVENT_RULES_KEY } from "../lib/event_rules";
 import { CALC_RULES_KEY } from "../lib/calc_rules";
 import { severityLevelsKey } from "../lib/severity";
 import { TAGS_KEY } from "../lib/tags";
@@ -58,7 +57,7 @@ const PRIMED: [readonly string[], number][] = [
   [NOTIFICATION_TYPES_KEY, 2],
   [ACTION_RULES_KEY, 4],
   [NOTIFICATION_TARGETS_KEY, 3],
-  [EVENT_RULES_KEY, 3],
+  [ALL_EVENT_RULES_KEY, 3],
   [CALC_RULES_KEY, 2],
   [severityLevelsKey, 5],
   [TAGS_KEY, 9],
@@ -133,7 +132,7 @@ describe("CatalogShell", () => {
     expect(hrefs()).toEqual([
       "/catalog",
       "/metrics", "/properties", "/event-types",
-      "/command-types", "/event-rules", "/system-event-rules", "/calc-rules", "/severity-levels", "/notifications", "/action-rules", "/notification-targets",
+      "/command-types", "/event-rules", "/calc-rules", "/severity-levels", "/notifications", "/action-rules", "/notification-targets",
       "/vendors", "/products", "/drivers", "/component-types",
       "/standards", "/system-types", "/templates",
       "/location-types",
@@ -200,7 +199,7 @@ describe("CatalogShell", () => {
 
   it("keeps every entry for a *:read floor viewer but Targets, the one slot off the read floor (#1346)", () => {
     mount(viewer);
-    expect(hrefs()).toHaveLength(20);
+    expect(hrefs()).toHaveLength(19);
     expect(hrefs()).toContain("/action-rules");
     // notification_target is a sensitive resource: *:read does not reach it.
     expect(hrefs()).not.toContain("/notification-targets");

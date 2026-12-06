@@ -203,8 +203,8 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
     const r = (standardRules.data ?? []).find((x) => x.name === name);
     return r ? ruleLabel(r) : name;
   };
-  // A system alarm's rule opens on the System event rules page (#3329), by
-  // its namespace and name where the system's rules name it.
+  // A system alarm's rule opens on the Event rules page, on its system tier
+  // (#3329), by its namespace and name where the system's rules name it.
   const ruleHref = (name: string) => {
     const r = (standardRules.data ?? []).find((x) => x.name === name);
     return drawerHref("system_event_rule", r?.rule_namespace ? catalogAddress({ namespace: r.rule_namespace, name }) : name);

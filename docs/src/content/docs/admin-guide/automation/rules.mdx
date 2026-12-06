@@ -7,7 +7,7 @@ sidebar:
 
 import SeededSet from '../../../../components/SeededSet.astro';
 
-**Catalog, under Actions: Rules** (with `rule:read`) is where alarms come from when nobody raises
+**Catalog, under Actions: Event rules** (with `rule:read`) is where alarms come from when nobody raises
 them by hand, and where what happened is recorded when nobody needs paging. An **event rule** watches
 one property or metric on the components it is [bound](#bind-a-rule) to. When the value meets its **fire criteria** for
 long enough, the rule **fires** on that component: it writes an event and, when it
@@ -17,6 +17,14 @@ events and pages nobody. The alarm it opens is an ordinary alarm: its severity l
 declares what it does to the component's health (none, degraded or outage), a system slot the component
 fills stops counting it only while the level declares outage, and it can be acknowledged like any other ([alarms on a component](/user-guide/daily-work/alarms/#alarms-on-a-component)).
 How the evaluator works is on [alarms and actions](/concepts/health-and-alarms/alarms-actions/#the-component_event_rule).
+
+The page is **Catalog, under Actions: Event rules**, and it lists both tiers, as Calc rules lists both
+of its own: the component rules this page covers, and the
+[system event rules](/admin-guide/catalog/standards/#system-event-rules) that evaluate a standard's
+slots together. **On** says each row's tier (`component` or `system`, a filter as `tier:system`); a
+component rule's row shows the key it reads and a system rule's the slots it reads. Both open the same
+blade, whose fields switch with the tier while its bindings, preview and edit, disable and delete are
+shared, and **New rule** asks for the tier first.
 
 Beside it, **Catalog, under Actions: Severity** (with `severity_level:read`) lists the levels a rule
 raises at, and is where you add your own (with `severity_level:create` on an all-scope grant).
@@ -217,30 +225,30 @@ takes you to its field, with the reason beside it. A rule created is bound nowhe
 yet; when it is [bound](#bind-a-rule), it evaluates the newest sample of every series the binding reaches at
 once, so criteria that already hold start their sustain then rather than waiting for the next change.
 
-**Preview**, at the foot of the drawer, runs the draft against the last day of its key's samples on
-the components it reaches that you can read, without saving or writing anything. It opens with a
-sentence in the words you entered: *In the last 24h, Temperature above 40 °C would have fired 3 times
-on 2 series across 40 components (Display 1, Display 7) and cleared twice. Right now 1 series (Display
-7) would be in force.*
-Under it, where it would be firing (**in force now**) and the **edges** it would have written, fire and
-clear, newest last. Every series is named by its component and the metric, linked to the component,
-with where it sits.
+**Preview**, at the foot of the drawer (and on a saved rule's blade), runs the draft against the last
+day of its key's samples on the components it reaches that you can read, without saving or writing
+anything. It answers as every rule kind's preview does, in one panel: a line saying how many components
+it evaluated, then a row per component, linked, with where it sits and what the rule would have done
+there (*would have fired twice, cleared once, in force now*, or *would not have fired*), and under it
+the series it would hold **in force** and the **edges** it would have written, fire and clear, each with
+when.
 
-The preview judges each sample alone and cannot wait out a sustain. When you typed one (**For at
-least** or **Clears after at least**) it says so beside the sentence, in your words (*You asked for it to
+The preview evaluates each sample alone and cannot wait out a sustain. When you typed one (**For at
+least** or **Clears after at least**) it says so above the rows, in your words (*You asked for it to
 hold for at least 30s before firing. The preview cannot apply that...*), and the counts read as the
 most the rule would have done: a reading that passed within the sustain still shows as a firing. A
-series with nothing deciding in the week before the window started unknown, and the panel names those;
-on a fleet past the preview's caps (200 components, and a bound on the samples it reads) it evaluates
-whole components up to them and says how many of how many.
+series with nothing deciding in the week before the window started unknown, and its row says so; on a
+fleet past the preview's caps (200 components, and a bound on the samples it reads) it evaluates whole
+components up to them and says how many of how many.
 
-Every rule kind previews the same way ([calc rules](/admin-guide/automation/calc-rules/) and a
-standard's [system event rules](/admin-guide/catalog/standards/) too): each catalog's `:preview` takes a
-saved rule by `name` (any field the body gives standing in for its own) or a new one, and a point of
-its tier (`product` or `component`, `standard` or `system`); with no point a saved rule is evaluated where
-it is bound and a new one on every owner. The answer is one row per owner evaluated, by `owner` and
-`owner_id`, under `owners_judged`, `owners_total`, `owner_cap` and `truncated`; an event rule's row
-holds its `in_force`, `edges` and `state_unknown` series.
+Every rule kind previews the same way, in the same panel ([calc rules](/admin-guide/automation/calc-rules/)
+and [system event rules](/admin-guide/catalog/standards/#system-event-rules) too): each catalog's
+`:preview` takes a saved rule by `name` (any field the body gives standing in for its own) or a new
+one, and a point of its tier (`product` or `component`, `standard` or `system`); with no point a saved
+rule is evaluated where it is bound and a new one on every owner. The answer is one row per owner
+evaluated, by `owner` and `owner_id`, under `owners_judged`, `owners_total`, `owner_cap` and
+`truncated`; an event rule's row holds its `in_force`, `edges` and `state_unknown` series and whether it
+was `evaluated` whole.
 
 A preview refuses a [trend rule](#write-a-trend-rule)'s criteria (those that read `window` or `age`):
 it judges each sample alone, so it could only ever answer that a trend never fires.

@@ -5,6 +5,7 @@ import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Rules from "./Rules";
 import { EVENT_RULES_KEY, ruleStateKey, type EventRule } from "../lib/event_rules";
+import { SYSTEM_EVENT_RULES_KEY } from "../lib/system_event_rules";
 import { severityLevelsKey, type SeverityLevel } from "../lib/severity";
 import { PROPERTIES_KEY, type PropertyRow } from "../lib/properties";
 import { METRICS_KEY, type MetricRow } from "../lib/metric_types";
@@ -114,6 +115,7 @@ function json(body: unknown, status = 200) {
 function mount(me: Me = admin, rules: EventRule[] = [reach, hot], opts: { state?: boolean; components?: Component[]; own?: Record<string, { metrics: unknown[]; properties: unknown[] }> } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   qc.setQueryData([...EVENT_RULES_KEY], rules);
+  qc.setQueryData([...SYSTEM_EVENT_RULES_KEY], []);
   if (opts.state !== false) {
     qc.setQueryData([...ruleStateKey({ namespace: "builtin", name: "reachability-lost" })], reachState);
     for (const r of rules.filter((x) => x.name !== "reachability-lost")) qc.setQueryData([...ruleStateKey(r)], { firings: [], open: [], pending: [] });
@@ -365,7 +367,7 @@ describe("Rules page", () => {
 
   it("says only that there are no rules when the list is empty, whoever reads it", () => {
     mount(scoped, []);
-    expect(screen.getByText("No rules yet.")).toBeTruthy();
+    expect(screen.getByText("No event rules yet.")).toBeTruthy();
   });
 
   it("creates a property rule: eq/ne only, text value, the opposite as its clear", async () => {
@@ -506,14 +508,14 @@ describe("Rules page", () => {
     // One row per component, as every rule kind's preview answers (#3329).
     const reqs = exprRoutes({
       owners: [
-        { owner: "display-1", owner_id: display, judged: true,
+        { owner: "display-1", owner_id: display, evaluated: true,
           in_force: [{ instance: "tcp", since: new Date(Date.now() - 3_600_000).toISOString() }],
           edges: [
             { instance: "tcp", at: new Date(Date.now() - 7_200_000).toISOString(), kind: "fire" },
             { instance: "tcp", at: new Date(Date.now() - 5_400_000).toISOString(), kind: "clear" },
           ],
           state_unknown: [] },
-        { owner: "codec-1", owner_id: uuidFor("comp-codec-1"), judged: false, in_force: [], edges: [], state_unknown: [{ instance: "tcp" }] },
+        { owner: "codec-1", owner_id: uuidFor("comp-codec-1"), evaluated: false, in_force: [], edges: [], state_unknown: [{ instance: "tcp" }] },
       ],
       owners_judged: 1, owners_total: 3, owner_cap: 200, truncated: true,
     });
@@ -525,19 +527,22 @@ describe("Rules page", () => {
     fireEvent.input(screen.getByLabelText("For at least"), { target: { value: "15s" } });
     fireEvent.click(screen.getByRole("button", { name: "Preview" }));
     const panel = await screen.findByRole("region", { name: "Preview" });
-    await waitFor(() => expect(within(panel).getByText("In force now (1)")).toBeTruthy());
-    const link = within(panel).getAllByText("display-1").map((e) => e.closest("a")).find(Boolean)!;
-    expect(link.getAttribute("href")).toBe(`/components/${display}`);
-    expect(within(panel).getByText("Edges in the last 24h (2)")).toBeTruthy();
-    expect(within(panel).getAllByTestId("preview-edge").map((e) => e.textContent)).toEqual([
-      expect.stringContaining("fire"), expect.stringContaining("clear"),
+    // The one preview every rule kind renders (#3329): a row per component,
+    // what it would have done, its series in force and its edges.
+    const rows = await within(panel).findAllByTestId("preview-owner");
+    expect(rows.map((r) => r.querySelector("a")?.textContent)).toEqual(["display-1", "codec-1"]);
+    expect(rows[0].querySelector("a")!.getAttribute("href")).toBe(`/components/${display}`);
+    expect(within(rows[0]).getByTestId("preview-outcome").textContent).toBe("would have fired once, cleared once, in force now");
+    expect(within(rows[0]).getAllByTestId("preview-line").map((e) => e.textContent)).toEqual([
+      expect.stringContaining("in force"), expect.stringContaining("fire"), expect.stringContaining("clear"),
     ]);
     expect(within(panel).queryByText(/Sustains are ignored/)).toBeNull();
     // The 15s typed in the form is named, and why the preview cannot hold it.
-    expect(within(panel).getByTestId("preview-sustain").textContent).toContain("at least 15s");
-    expect(within(panel).getByTestId("preview-sustain").textContent).toContain("cannot apply");
+    expect(within(panel).getByTestId("preview-note").textContent).toContain("at least 15s");
+    expect(within(panel).getByTestId("preview-note").textContent).toContain("cannot apply");
     expect(within(panel).getByTestId("preview-truncated").textContent).toContain("Evaluated 1 of 3 components");
-    expect(within(panel).getByTestId("preview-unknown").textContent).toContain("had no sample in the week before the window");
+    expect(within(rows[1]).getByTestId("preview-line").textContent).toContain("had no sample in the week before the window");
+    expect(within(rows[1]).getByText("The cap stopped the preview partway through it.")).toBeTruthy();
     const sent = reqs.find((r) => r.url.endsWith("/event-rules:preview"))!;
     // A new rule with no point picked previews on every component: no selector.
     expect(sent.body).toEqual({ sample_key: "endpoint-reachable", fire_criteria: { op: "eq", value: "down" } });
@@ -968,7 +973,7 @@ describe("the rule form, found and explained (#2432)", () => {
 
   it("previews in words that match what was entered, naming the series and the sustain", async () => {
     exprRoutesFor({
-      owners: [{ owner: "display-1", owner_id: uuidFor("d1a"), judged: true,
+      owners: [{ owner: "display-1", owner_id: uuidFor("d1a"), evaluated: true,
         in_force: [{ since: new Date(Date.now() - 3_600_000).toISOString() }],
         edges: [{ at: new Date(Date.now() - 7_200_000).toISOString(), kind: "fire" }], state_unknown: [] }],
       owners_judged: 2, owners_total: 2, owner_cap: 200, truncated: false,
@@ -982,13 +987,14 @@ describe("the rule form, found and explained (#2432)", () => {
     fireEvent.input(screen.getByLabelText("For at least"), { target: { value: "30s" } });
     fireEvent.click(screen.getByRole("button", { name: "Preview" }));
     const panel = await screen.findByRole("region", { name: "Preview" });
-    const sentence = await within(panel).findByTestId("preview-sentence");
-    expect(sentence.textContent).toBe("In the last 24h, Temperature above 40 °C would have fired once on 1 series across 2 components (display-1). Right now 1 series (display-1) would be in force.");
-    expect(within(panel).getByTestId("preview-sustain").textContent).toContain("hold for at least 30s before firing");
+    const row = await within(panel).findByTestId("preview-owner");
+    expect(within(panel).getByTestId("preview-summary").textContent).toBe("Evaluated 2 components over the last 24h.");
+    expect(within(row).getByTestId("preview-outcome").textContent).toBe("would have fired once, in force now");
+    expect(within(panel).getByTestId("preview-note").textContent).toContain("hold for at least 30s before firing");
     expect(within(panel).queryByText(/Sustains are ignored/)).toBeNull();
-    expect(within(panel).getAllByTestId("preview-series").map((e) => e.textContent)).toEqual(
-      [expect.stringMatching(/display-1\s*· Temperature/)],
-    );
+    expect(within(row).getAllByTestId("preview-line").map((e) => e.textContent)).toEqual([
+      expect.stringContaining("Temperature"), expect.stringContaining("Temperature"),
+    ]);
   });
 
   // A rule on one component may name one instance of what it reads (#2889):

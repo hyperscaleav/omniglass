@@ -328,7 +328,7 @@ rules:
 ```
 
 **Preview before you bind.** `omniglass system-event-rule preview --name <rule> --system <room>` (or the
-standard's Rules panel, or the rule's blade on the **System event rules** page) evaluates the rule as the
+standard's Rules panel, or the rule's blade on the **Event rules** page) evaluates the rule as the
 systems read now, writing nothing: at the system or standard given, else on the systems its bindings
 reach, each as the bindings reaching it make the rule (its own fields when none does), or with draft
 criteria in their place: what each slot's member reports and whether the rule would fire, clear or
@@ -360,12 +360,14 @@ rule (it edits the catalog rule as the catalog holds it, before any binding's ov
 the fields you changed, so every standard it is bound to reads the change). An official standard's
 rules are read-only in the catalog.
 
-The catalog itself has its own page, **Catalog > System event rules**, beside **Event rules** and
-**Calc rules**: every system event rule with the slots and keys it reads, its severity (or **events
-only**), whether it is enabled, and its origin. A rule's blade states its criteria and sustains, the
-rules it explains, its bindings (the same **Bindings** panel every rule kind's blade carries, where you
-bind it to a standard or a system and override it there), and a **Preview** at a standard or system
-you pick, else where it is bound. **New rule** writes a rule bound nowhere; bind it from its blade. A
+The catalog is listed on **Catalog > Event rules**, the one page for both tiers (as **Calc rules** lists
+both calc tiers): a system event rule's row says **system** under **On** and shows the slots it reads
+where a component rule shows its key, with its severity (or **events only**), whether it is enabled,
+and its origin; filter with `tier:system`. A rule's blade states its criteria and sustains, the rules
+it explains, its bindings (the same **Bindings** panel every rule kind's blade carries, where you bind
+it to a standard or a system and override it there), and the same **Preview** every rule kind has,
+at a standard or system you pick, else where it is bound. **New rule** asks which tier first (**On
+systems**) and writes a rule bound nowhere; bind it from its blade. A
 system's alarm, in the queue, its drawer and the system's **Why** strip, links to its rule there.
 
 From the CLI:

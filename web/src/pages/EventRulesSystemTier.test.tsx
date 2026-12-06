@@ -2,7 +2,8 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
 import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import SystemEventRules from "./SystemEventRules";
+import Rules from "./Rules";
+import { EVENT_RULES_KEY, type EventRule } from "../lib/event_rules";
 import { SYSTEM_EVENT_RULES_KEY, type SystemEventRule } from "../lib/system_event_rules";
 import { STANDARDS_KEY } from "../lib/standards";
 import { SYSTEMS_KEY } from "../lib/systems";
@@ -12,11 +13,12 @@ import { uuidFor } from "../lib/testids";
 import { drawerHref } from "../lib/drawer_address";
 import { pickInPicker } from "../components/ui/Picker.testkit";
 
-// The System event rules page (#3329): the catalog of evaluations over a
-// standard's slots, a page of its own as the other rule kinds have. The list
-// reads the catalog; a rule's blade states its criteria, its bindings and a
-// preview at a point or at its bindings; a new rule is written in the shape
-// every rule kind takes. The cache is seeded; writes are caught at fetch.
+// The Event rules page serves both tiers (#3329, architect ruling), as Calc
+// rules does: a system event rule, an evaluation over a standard's slots, is a
+// row beside the component rules with its tier, its slots where a component
+// rule shows its key, a blade of its own fields sharing the bindings and the
+// preview, and the create drawer's tier choice. The cache is seeded; writes
+// are caught at fetch.
 
 const rule = (over: Partial<SystemEventRule>): SystemEventRule => ({
   id: uuidFor("ser-no-picture"), name: "no-picture", namespace: "local", official: false, label: "No picture on the display",
@@ -56,17 +58,22 @@ function routes() {
   });
 }
 
-function mount(me: Me = admin, url = "/system-event-rules") {
+const comp = { id: uuidFor("er-hot"), name: "too-hot", namespace: "local", official: false, label: "Too hot", sample_key: "temperature", sample_lane: "metric",
+  fire_criteria: { expr: "value > 40" }, fire_sustain: "0s", clear_sustain: "0s", severity: "high", fire_event_type: "rule-fired", enabled: true,
+  firing: 0, alarms_open: 0, streaks_pending: 0, variables: [], created_at: "", updated_at: "" } as unknown as EventRule;
+
+function mount(me: Me = admin, url = "/event-rules") {
   window.history.pushState({}, "", url);
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   qc.setQueryData([...SYSTEM_EVENT_RULES_KEY], rules);
+  qc.setQueryData([...EVENT_RULES_KEY], [comp]);
   qc.setQueryData([...STANDARDS_KEY], [{ id: uuidFor("std-mr"), namespace: "local", name: "meeting-room", label: "Meeting Room" }]);
   qc.setQueryData([...SYSTEMS_KEY], [{ id: uuidFor("sys-boardroom"), name: "boardroom", label: "Boardroom", path: "hq.boardroom", standard: "meeting-room", standard_id: uuidFor("std-mr") }]);
   qc.setQueryData([...ME_KEY], me);
   seedSeverityLevels(qc);
   return render(() => (
     <QueryClientProvider client={qc}>
-      <Router><Route path="*" component={SystemEventRules} /></Router>
+      <Router><Route path="*" component={Rules} /></Router>
     </QueryClientProvider>
   ));
 }
@@ -78,25 +85,39 @@ const blade = () =>
     return el as HTMLElement;
   });
 
-describe("System event rules page", () => {
+describe("Event rules page, system tier", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("is the drawer page a system event rule opens on", () => {
-    expect(drawerHref("system_event_rule", "local/no-picture")).toBe("/system-event-rules?open=local%2Fno-picture");
+  it("opens a system event rule on the Event rules page, its address naming the tier", () => {
+    expect(drawerHref("system_event_rule", "local/no-picture")).toBe("/event-rules?open=system%3Alocal%2Fno-picture");
   });
 
-  it("lists each rule with the slots it reads, its severity, status and origin", () => {
+  it("lists both tiers in one list: a tier column, a component rule's key, a system rule's slots", () => {
     routes();
     mount();
     expect(screen.getByText("No picture on the display")).toBeTruthy();
-    expect(screen.getAllByText("display").length).toBeGreaterThan(0);
-    expect(screen.getByText("events only")).toBeTruthy();
+    expect(screen.getByText("Too hot")).toBeTruthy();
+    const sys = screen.getByText("No picture on the display").closest("tr")!;
+    expect(within(sys).getByText("system")).toBeTruthy();
+    expect(within(sys).getAllByText("display").length).toBeGreaterThan(0);
+    const c = screen.getByText("Too hot").closest("tr")!;
+    expect(within(c).getByText("component")).toBeTruthy();
     expect(screen.getAllByText("disabled").length).toBeGreaterThan(0);
+  });
+
+  it("filters the list by tier", async () => {
+    routes();
+    mount();
+    const filter = screen.getByPlaceholderText(/^filter event rules/) as HTMLInputElement;
+    fireEvent.input(filter, { target: { value: "tier:system" } });
+    fireEvent.keyDown(filter, { key: "Enter" });
+    await waitFor(() => expect(screen.queryByText("Too hot")).toBeNull());
+    expect(screen.getByText("No picture on the display")).toBeTruthy();
   });
 
   it("opens a rule's blade from its address: its criteria, sustains and bindings", async () => {
     routes();
-    mount(admin, "/system-event-rules?open=local%2Fno-picture");
+    mount(admin, "/event-rules?open=system%3Alocal%2Fno-picture");
     const b = await blade();
     expect(within(b).getByTestId("system-rule-fire").textContent).toContain('slot.display["signal-state"] == "absent"');
     expect(within(b).getByText("15s")).toBeTruthy();
@@ -106,22 +127,26 @@ describe("System event rules page", () => {
 
   it("says why a rule's criteria do not compile, with where", async () => {
     routes();
-    mount(admin, "/system-event-rules?open=local%2Fquiet-room");
+    mount(admin, "/event-rules?open=system%3Alocal%2Fquiet-room");
     const b = await blade();
     expect(within(b).getByTestId("system-rule-criteria-error").textContent).toContain("fire criteria, line 1, column 5");
   });
 
   it("previews the rule where it is bound, or at a system picked: one row per system", async () => {
     routes();
-    mount(admin, "/system-event-rules?open=local%2Fno-picture");
+    mount(admin, "/event-rules?open=system%3Alocal%2Fno-picture");
     const b = await blade();
     const region = within(b).getByRole("region", { name: "Preview" });
     fireEvent.click(within(region).getByRole("button", { name: "Preview" }));
     await waitFor(() => expect(calls.some((c) => c.path.endsWith("/system-event-rules:preview"))).toBe(true));
     expect(calls.find((c) => c.path.endsWith(":preview"))!.body).toEqual({ name: "no-picture" });
-    const out = await within(region).findByTestId("system-rule-preview");
-    expect(within(out).getByText("boardroom")).toBeTruthy();
-    expect(within(out).getByTestId("rule-fill")).toHaveTextContent("would fire");
+    // The one preview every rule kind renders: a row per system, its verdict.
+    const out = await within(region).findByTestId("preview-result");
+    expect(within(out).getByTestId("preview-summary")).toHaveTextContent("Evaluated 1 system as they read now.");
+    const row = within(out).getByTestId("preview-owner");
+    expect(within(row).getByText("boardroom")).toBeTruthy();
+    expect(within(row).getByText("bound here")).toBeTruthy();
+    expect(within(row).getByTestId("preview-line")).toHaveTextContent("would fire");
     calls = [];
     await pickInPicker(within(region).getByLabelText("Preview at"), "Boardroom");
     fireEvent.click(within(region).getByRole("button", { name: "Preview" }));
@@ -133,6 +158,7 @@ describe("System event rules page", () => {
     routes();
     mount();
     fireEvent.click(screen.getByText("New rule"));
+    fireEvent.click(await screen.findByRole("radio", { name: "On systems" }));
     fireEvent.input(await screen.findByLabelText("Name"), { target: { value: "no-sound" } });
     fireEvent.input(screen.getByLabelText("Fires when"), { target: { value: 'slot.speaker["muted"] == "true"' } });
     fireEvent.input(screen.getByLabelText("Fire after"), { target: { value: "1m" } });

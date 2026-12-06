@@ -6,7 +6,7 @@ import type { StandardRuleSpec } from "../lib/standard_rules";
 import type { SystemEventRuleBody } from "../api/api.gen";
 
 // The authoring form a system event rule is written in (#3211, #3329), shared
-// by the standard's Rules panel and the System event rules page: its label,
+// by the standard's Rules panel and the Event rules page: its label,
 // criteria over the slots, sustains as durations, severity (or events only)
 // and message. specOf checks a draft and turns it into the fields a write
 // sends; a refusal reads as one sentence, before any write.

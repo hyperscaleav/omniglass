@@ -197,9 +197,9 @@ A [system event rule](/admin-guide/catalog/standards/#system-event-rules) evalua
 together, and the alarm it opens is **the system's**, not a component's. Its row in the queue wears a **system** chip and links
 to the system's page, and names the slots it is about with the member evaluated in each, for example
 **projection (proj-1), control-system (cp-1)** (a member you may not read leaves its slot named and the
-member unnamed). The rule that raised it is named and linked to its own catalog page: a component event
-rule's to **Event rules**, a system event rule's (**Raised by system rule** in the drawer) to
-**System event rules**, where its bindings and a preview sit. **Acknowledge** and **Snooze** act on the system's
+member unnamed). The rule that raised it is named and linked to **Event rules**, which lists both
+tiers: a component event rule, or a system event rule (**Raised by system rule** in the drawer), its
+blade open where its bindings and a preview sit. **Acknowledge** and **Snooze** act on the system's
 alarm; there is no omnibot or command button on it, since it has no component, and its drawer shows the
 system and the slots in place of a component timeline.
 
