@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/auth"
@@ -137,5 +138,82 @@ func TestAVariableInUseRefusalNamesOnlyReadableRules(t *testing.T) {
 	raw = c.do(ownerTok, http.MethodPost, "/variables", varReq("max-rtt", "string", "location", "east", "fast"), http.StatusConflict)
 	if !strings.Contains(string(raw), "catalog-reader") || !strings.Contains(string(raw), "hidden-reader") {
 		t.Fatalf("the owner's 409 = %s, want both rules named", raw)
+	}
+}
+
+// A calc rule's preview reads variables only for a caller whose variable read
+// covers the owner, at both tiers, as an event rule's preview does: a custom
+// role with rule, component and system read and no variable read sees each
+// owner's row withheld, never the value its variable put in the reduce
+// (#3333).
+func TestCalcPreviewsHoldVariableRead(t *testing.T) {
+	t.Parallel()
+	dsn := seededDSN(t)
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	insertRole(t, ctx, dsn, "rule-reader-no-vars", []string{"rule:read", "component:read", "system:read"})
+	ownerTok := bootstrapOwnerTok(t, ctx, gw)
+	srv := httptest.NewServer(api.NewHandler(gw))
+	defer srv.Close()
+	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
+	all := scope.Set{All: true}
+
+	c.do(ownerTok, http.MethodPost, "/metric-types", map[string]any{"name": "temp-margin", "data_type": "float"}, http.StatusCreated)
+	c.do(ownerTok, http.MethodPost, "/variables", varReq("secret-offset", "float", "platform", "", 1000), http.StatusCreated)
+	av := "av"
+	if _, err := gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "sys-v", SystemTypeID: &av}, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.SetSystemSlot(ctx, "", "system", "sys-v", storage.SystemSlotSpec{Name: "left", Label: "left", Quorum: 1, Impact: "none"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "v1"}, all, all, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	if err := gw.AssignSlot(ctx, "", "sys-v", "left", "v1", all, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	if err := gw.InsertMetricSamples(ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: "v1",
+		Key: "room-temperature", Value: 20, TS: time.Now()}}); err != nil {
+		t.Fatal(err)
+	}
+	reader := userWithGrants(t, ctx, dsn, "rule-reader-no-vars-svc", []grant{{role: "rule-reader-no-vars", scopeKind: "all"}})
+
+	rule := map[string]any{"inputs": []map[string]any{{"alias": "t", "key": "room-temperature"}},
+		"reduce": map[string]any{"expr": `avg(t) + var["secret-offset"]`}, "output_key": "temp-margin"}
+	type previewBody struct {
+		Owners []struct {
+			Owner string          `json:"owner"`
+			Value json.RawMessage `json:"value"`
+			Error string          `json:"error"`
+		} `json:"owners"`
+	}
+	for _, path := range []string{"/calc-rules:preview", "/system-calc-rules:preview"} {
+		var owner, scoped previewBody
+		if err := json.Unmarshal(c.do(ownerTok, http.MethodPost, path, rule, http.StatusOK), &owner); err != nil {
+			t.Fatal(err)
+		}
+		if len(owner.Owners) == 0 || string(owner.Owners[0].Value) != "1020" {
+			t.Fatalf("%s as the owner = %+v, want 1020 on the first owner", path, owner.Owners)
+		}
+		raw := c.do(reader, http.MethodPost, path, rule, http.StatusOK)
+		if err := json.Unmarshal(raw, &scoped); err != nil {
+			t.Fatal(err)
+		}
+		if len(scoped.Owners) == 0 {
+			t.Fatalf("%s without variable read listed no owner: %s", path, raw)
+		}
+		for _, o := range scoped.Owners {
+			if o.Value != nil || !strings.Contains(o.Error, "variable") {
+				t.Fatalf("%s without variable read on %s = value %s, error %q; want withheld naming the variable read", path, o.Owner, o.Value, o.Error)
+			}
+		}
+		if strings.Contains(string(raw), "1020") {
+			t.Fatalf("%s without variable read leaked the value: %s", path, raw)
+		}
 	}
 }

@@ -424,6 +424,23 @@ func (p *PG) PreviewCalcRule(ctx context.Context, spec CalcRuleSpec, components,
 				}
 			}
 		}
+		// A reduce reading variables previews only for a caller whose
+		// variable read covers the owner: the value would read them back
+		// (#3255), as an event rule's preview holds it (#3333).
+		if plan.prog.ReadsVariables() {
+			tbl := componentTable
+			if o.owner.kind == rules.OwnerSystem {
+				tbl = systemTable
+			}
+			if err := requireVariableRead(ctx, tx, true, spec.VariableRead, tbl, o.owner.id); err != nil {
+				if !errors.Is(err, ErrCriteriaVariableForbidden) {
+					return nil, err
+				}
+				all = append(all, computed{row: CalcPreviewOwner{OwnerKind: o.owner.kind, OwnerID: o.owner.id, OwnerName: o.name, Missing: []string{},
+					Error: "withheld: the reduce reads a variable outside your variable read here"}})
+				continue
+			}
+		}
 		if hidden > 0 {
 			// An expression that reads a member by position (members[1].value.t,
 			// .name, .id, or an input's list t[1]) could show, over a system
