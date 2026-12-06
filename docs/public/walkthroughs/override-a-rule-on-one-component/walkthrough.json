@@ -1,0 +1,56 @@
+{
+  "id": "override-a-rule-on-one-component",
+  "title": "Override a rule on one component",
+  "description": "Open a display's rules, raise one rule's severity on that display alone, and see the field marked overridden here while the rest still inherit.",
+  "steps": [
+    {
+      "n": 1,
+      "kind": "goto",
+      "caption": "The classroom's main display. Its Overview lists the rules that apply to it, and how each reaches it.",
+      "still": "step-01.png"
+    },
+    {
+      "n": 2,
+      "kind": "click",
+      "caption": "Display powered off reaches it through its product. Open it to see each field as it applies here.",
+      "still": "step-02.png"
+    },
+    {
+      "n": 3,
+      "kind": "click",
+      "caption": "Every field is inherited from the rule. Override the severity on this display alone.",
+      "still": "step-03.png"
+    },
+    {
+      "n": 4,
+      "kind": "select",
+      "caption": "This one is the classroom's only screen, so it matters more here. Raise it to high.",
+      "still": "step-04.png"
+    },
+    {
+      "n": 5,
+      "kind": "click",
+      "caption": "Save it. The override lands on this display's own binding; the product's other displays are untouched.",
+      "still": "step-05.png"
+    },
+    {
+      "n": 6,
+      "kind": "wait",
+      "caption": "Severity reads overridden here, and the rest still inherit from the rule. Inherit hands it back.",
+      "still": "step-06.png"
+    },
+    {
+      "n": 7,
+      "kind": "wait",
+      "caption": "The rule's bindings now name this display beside its products, with what it overrides.",
+      "still": "step-07.png"
+    }
+  ],
+  "poster": "step-06.png",
+  "preview": "preview.webp",
+  "budget": {
+    "seconds": 22,
+    "bytes": 375556,
+    "previewBytes": 291652
+  }
+}
