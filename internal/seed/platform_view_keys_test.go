@@ -186,8 +186,8 @@ func TestPlatformPipelineHopsAreSeeded(t *testing.T) {
 // rules that watch it.
 func shippedRuleKeys(t *testing.T) map[string][]string {
 	t.Helper()
-	var doc eventRulesDoc
-	if err := yaml.Unmarshal(eventRulesYAML, &doc); err != nil {
+	doc, err := parseEventRules(eventRulesYAML)
+	if err != nil {
 		t.Fatal(err)
 	}
 	out := map[string][]string{}

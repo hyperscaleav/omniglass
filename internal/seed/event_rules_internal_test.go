@@ -3,8 +3,6 @@ package seed
 import (
 	"testing"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/hyperscaleav/omniglass/internal/rules"
 )
 
@@ -17,8 +15,8 @@ func TestSeedRulesMeetTheBackfill(t *testing.T) {
 	was := map[string][2]rules.Criteria{
 		"reachability-lost": {{Op: "eq", Value: []byte(`"down"`)}, {Op: "eq", Value: []byte(`"up"`)}},
 	}
-	var doc eventRulesDoc
-	if err := yaml.Unmarshal(eventRulesYAML, &doc); err != nil {
+	doc, err := parseEventRules(eventRulesYAML)
+	if err != nil {
 		t.Fatal(err)
 	}
 	for _, r := range doc.Rules {
@@ -34,8 +32,38 @@ func TestSeedRulesMeetTheBackfill(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r.Fire != fire.Expr || r.Clear != clear.Expr {
-			t.Errorf("%s ships fire %q clear %q, want the backfill's %q and %q", r.Name, r.Fire, r.Clear, fire.Expr, clear.Expr)
+		if r.FireCriteria.Expr != fire.Expr || r.ClearCriteria == nil || r.ClearCriteria.Expr != clear.Expr {
+			t.Errorf("%s ships fire %+v clear %+v, want the backfill's %q and %q", r.Name, r.FireCriteria, r.ClearCriteria, fire.Expr, clear.Expr)
 		}
+	}
+}
+
+// The boot seed spells a rule as the API does (#3329, one model):
+// fire_criteria and clear_criteria objects with expr, sustains Go durations.
+// The old fire: and clear: strings are refused at load, naming the key.
+func TestSeedEventRulesTakeTheAPIShape(t *testing.T) {
+	doc, err := parseEventRules(eventRulesYAML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range doc.Rules {
+		if r.FireCriteria.Expr == "" {
+			t.Errorf("%s ships no fire_criteria expr", r.Name)
+		}
+	}
+	for _, old := range []string{
+		"rules:\n  - name: x\n    sample_key: k\n    fire: 'value > 1'\n    fire_event_type: rule-fired\n",
+		"rules:\n  - name: x\n    sample_key: k\n    fire_criteria: {expr: 'value > 1'}\n    clear: 'value < 1'\n    fire_event_type: rule-fired\n",
+	} {
+		if _, err := parseEventRules([]byte(old)); err == nil {
+			t.Errorf("parsed the old spelling %q, want it refused", old)
+		}
+	}
+	got, err := parseEventRules([]byte("rules:\n  - name: x\n    sample_key: k\n    fire_criteria: {expr: 'value > 1'}\n    clear_criteria: {expr: 'value < 1'}\n    fire_sustain: 15s\n    fire_event_type: rule-fired\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := got.Rules[0]; r.FireCriteria.Expr != "value > 1" || r.ClearCriteria == nil || r.ClearCriteria.Expr != "value < 1" || r.FireSustain != "15s" {
+		t.Fatalf("parsed %+v", r)
 	}
 }

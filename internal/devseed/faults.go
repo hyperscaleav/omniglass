@@ -11,6 +11,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/template"
 	"github.com/hyperscaleav/omniglass/sim/impair"
 )
 
@@ -84,13 +85,16 @@ type EventRule struct {
 	SampleKey   string `yaml:"sample_key"`
 	// Products are the products the rule is bound to (#3252); empty binds
 	// it to every product reporting its key (a probe key: every product).
-	Products       []string `yaml:"products"`
-	Fire           string   `yaml:"fire"`
-	FireSustain    string   `yaml:"fire_sustain"`
-	Clear          string   `yaml:"clear"`
-	Severity       string   `yaml:"severity"`
-	FireEventType  string   `yaml:"fire_event_type"`
-	ClearEventType string   `yaml:"clear_event_type"`
+	Products []string `yaml:"products"`
+	// FireCriteria and ClearCriteria are {expr} objects, the API's shape
+	// (#3329); no clear criteria clears on the negation of fire.
+	FireCriteria   template.Expr  `yaml:"fire_criteria"`
+	ClearCriteria  *template.Expr `yaml:"clear_criteria"`
+	FireSustain    string         `yaml:"fire_sustain"`
+	ClearSustain   string         `yaml:"clear_sustain"`
+	Severity       string         `yaml:"severity"`
+	FireEventType  string         `yaml:"fire_event_type"`
+	ClearEventType string         `yaml:"clear_event_type"`
 }
 
 // seedEventRules creates the fleet's own rules and binds them. One that
@@ -101,16 +105,22 @@ func seedEventRules(ctx context.Context, gw storage.Gateway, actorID string, doc
 	var products []string
 	for _, r := range doc.EventRules {
 		spec := storage.EventRuleSpec{Name: r.Name, Label: r.Label, Description: r.Description, SampleKey: r.SampleKey,
-			Fire: rules.Criteria{Expr: r.Fire}, Severity: r.Severity, FireEventType: r.FireEventType, ClearEventType: r.ClearEventType}
-		if r.Clear != "" {
-			spec.Clear = &rules.Criteria{Expr: r.Clear}
+			Fire: rules.Criteria{Expr: r.FireCriteria.Expr}, Severity: r.Severity, FireEventType: r.FireEventType, ClearEventType: r.ClearEventType}
+		if r.ClearCriteria != nil {
+			spec.Clear = &rules.Criteria{Expr: r.ClearCriteria.Expr}
 		}
-		if r.FireSustain != "" {
-			d, err := time.ParseDuration(r.FireSustain)
-			if err != nil {
-				return fmt.Errorf("devseed: event rule %s fire_sustain: %w", r.Name, err)
+		for _, s := range []struct {
+			field, v string
+			to       *time.Duration
+		}{{"fire_sustain", r.FireSustain, &spec.FireSustain}, {"clear_sustain", r.ClearSustain, &spec.ClearSustain}} {
+			if s.v == "" {
+				continue
 			}
-			spec.FireSustain = d
+			d, err := time.ParseDuration(s.v)
+			if err != nil {
+				return fmt.Errorf("devseed: event rule %s %s: %w", r.Name, s.field, err)
+			}
+			*s.to = d
 		}
 		if _, err := gw.CreateEventRule(ctx, actorID, spec, scope.Set{All: true}); err != nil && !errors.Is(err, storage.ErrEventRuleExists) {
 			return fmt.Errorf("devseed: create event rule %s: %w", r.Name, err)

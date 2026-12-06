@@ -5,8 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
@@ -59,8 +57,8 @@ func jitter(x float64) float64 {
 // fleet there from day one or onboarded on days 4 to 6. A rule that one of
 // those alarms ships disabled.
 func TestTheShippedTrendRulesFireOnASteadyRise(t *testing.T) {
-	var doc eventRulesDoc
-	if err := yaml.Unmarshal(eventRulesYAML, &doc); err != nil {
+	doc, err := parseEventRules(eventRulesYAML)
+	if err != nil {
 		t.Fatal(err)
 	}
 	windowed := map[string]bool{}
@@ -73,8 +71,8 @@ func TestTheShippedTrendRulesFireOnASteadyRise(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		clear := rules.Criteria{Expr: r.Clear}
-		j, err := rules.Compile(rules.LaneMetric, "int", rules.Criteria{Expr: r.Fire}, &clear)
+		clear := rules.Criteria{Expr: clearExpr(r.ClearCriteria)}
+		j, err := rules.Compile(rules.LaneMetric, "int", rules.Criteria{Expr: r.FireCriteria.Expr}, &clear)
 		if err != nil {
 			t.Fatalf("%s: %v", r.Name, err)
 		}

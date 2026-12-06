@@ -3,9 +3,12 @@
 # alongside. A rule names the event type it writes when it fires
 # (fire_event_type, required) and clears (clear_event_type, optional), and the
 # severity its alarm is raised at (absent: informational, no alarm) (#948).
-# Criteria are expressions over the sample (#957): value, key, instance,
-# source (its observer, ADR-2877), component.name and component.type; an
-# absent clear is !(fire). A rule with
+# A rule is spelled as POST /event-rules takes it (#3329): fire_criteria and
+# clear_criteria are {expr} objects, sustains and sample_window Go durations;
+# an old fire: or clear: string is refused at load. Criteria are expressions
+# over the sample (#957): value, key, instance, source (its observer,
+# ADR-2877), component.name and component.type; an absent clear_criteria is
+# !(fire). A rule with
 # a sample_window also reads window, the series' points over that span, oldest
 # first, so its criteria can judge a trend with slope, growth and span (#1985).
 rules:
@@ -18,9 +21,9 @@ rules:
     label: Reachability lost
     description: An endpoint stopped answering its reachability probe.
     sample_key: endpoint-reachable
-    fire: 'value == "down"'
+    fire_criteria: { expr: 'value == "down"' }
     fire_sustain: 15s
-    clear: 'value == "up"'
+    clear_criteria: { expr: 'value == "up"' }
     severity: high
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
@@ -38,9 +41,9 @@ rules:
     label: Port link down
     description: A switch port that a declared dependent is plugged into lost its link.
     sample_key: link-state
-    fire: 'value == "down" && instance in component.dependent_ports'
+    fire_criteria: { expr: 'value == "down" && instance in component.dependent_ports' }
     fire_sustain: 15s
-    clear: 'value == "up" || !(instance in component.dependent_ports)'
+    clear_criteria: { expr: 'value == "up" || !(instance in component.dependent_ports)' }
     severity: average
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
@@ -54,8 +57,8 @@ rules:
     label: Light source worn
     description: A projector's light source has less than a tenth of its rated life left, so its picture is dimming and a replacement is due.
     sample_key: light-source-life
-    fire: 'value < 0.1'
-    clear: 'value >= 0.1'
+    fire_criteria: { expr: 'value < 0.1' }
+    clear_criteria: { expr: 'value >= 0.1' }
     severity: warning
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
@@ -65,8 +68,8 @@ rules:
     label: Filter due
     description: A projector's air filter has run past its clean interval, so it runs hot until the filter is cleaned.
     sample_key: filter-state
-    fire: 'value == "due"'
-    clear: 'value == "clean"'
+    fire_criteria: { expr: 'value == "due"' }
+    clear_criteria: { expr: 'value == "clean"' }
     severity: warning
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
@@ -81,8 +84,8 @@ rules:
     label: Battery low
     description: A component's battery has less than a tenth of its charge left, so it dies in use unless it is charged or swapped.
     sample_key: battery-charge
-    fire: 'value < 0.1'
-    clear: 'value >= 0.2'
+    fire_criteria: { expr: 'value < 0.1' }
+    clear_criteria: { expr: 'value >= 0.2' }
     severity: warning
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
@@ -93,8 +96,8 @@ rules:
     label: Storage full
     description: A component's own storage is more than 95 percent full, so what it writes next has nowhere to go.
     sample_key: storage-utilization
-    fire: 'value > 0.95'
-    clear: 'value <= 0.9'
+    fire_criteria: { expr: 'value > 0.95' }
+    clear_criteria: { expr: 'value <= 0.9' }
     severity: average
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
@@ -106,8 +109,8 @@ rules:
     label: Recorder failed
     description: A capture appliance reports its recorder failed, so the class it was scheduled to record is not being captured.
     sample_key: recording-state
-    fire: 'value == "failed"'
-    clear: 'value != "failed"'
+    fire_criteria: { expr: 'value == "failed"' }
+    clear_criteria: { expr: 'value != "failed"' }
     severity: high
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
@@ -117,8 +120,8 @@ rules:
     label: Lamp out
     description: A component reports its own lamp failed, so what it shows is dark until the lamp is replaced.
     sample_key: lamp-state
-    fire: 'value == "failed"'
-    clear: 'value != "failed"'
+    fire_criteria: { expr: 'value == "failed"' }
+    clear_criteria: { expr: 'value != "failed"' }
     severity: average
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
@@ -129,8 +132,8 @@ rules:
     label: Agent stale
     description: A component's management agent has not completed its heartbeat for more than five minutes, so what it reports is stale.
     sample_key: heartbeat-age
-    fire: 'value > 300'
-    clear: 'value <= 300'
+    fire_criteria: { expr: 'value > 300' }
+    clear_criteria: { expr: 'value <= 300' }
     severity: warning
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
@@ -143,9 +146,9 @@ rules:
     label: Ingest lag high
     description: The server is landing telemetry more than 30 seconds behind its sample timestamps.
     sample_key: ingest-lag-max
-    fire: 'value > 30'
+    fire_criteria: { expr: 'value > 30' }
     fire_sustain: 2m
-    clear: 'value <= 30'
+    clear_criteria: { expr: 'value <= 30' }
     severity: warning
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
@@ -159,8 +162,8 @@ rules:
     label: Outpost silent
     description: A claimed outpost has not checked in for more than 90 seconds, three missed heartbeats.
     sample_key: checkin-age
-    fire: 'value > 90'
-    clear: 'value <= 90'
+    fire_criteria: { expr: 'value > 90' }
+    clear_criteria: { expr: 'value <= 90' }
     severity: high
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
@@ -178,8 +181,8 @@ rules:
     label: Rule sweep stalled
     description: The server's event rule sweep has not completed for more than 30 seconds, so rules that depend on time are not firing or clearing.
     sample_key: rule-sweep-age
-    fire: 'value > 30'
-    clear: 'value <= 30'
+    fire_criteria: { expr: 'value > 30' }
+    clear_criteria: { expr: 'value <= 30' }
     severity: high
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
@@ -192,9 +195,9 @@ rules:
     label: Worklist stale
     description: Every worklist pull the outpost made for two minutes was refused, so it is running its last worklist and misses every change since.
     sample_key: worklist-pull-loss-ratio
-    fire: 'value == 1'
+    fire_criteria: { expr: 'value == 1' }
     fire_sustain: 2m
-    clear: 'value < 1'
+    clear_criteria: { expr: 'value < 1' }
     severity: warning
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
@@ -207,9 +210,9 @@ rules:
     label: Disk nearly full
     description: The filesystem holding the server's data directory is more than 90 percent used.
     sample_key: data-dir-disk-used-ratio
-    fire: 'value > 0.9'
+    fire_criteria: { expr: 'value > 0.9' }
     fire_sustain: 2m
-    clear: 'value <= 0.85'
+    clear_criteria: { expr: 'value <= 0.85' }
     severity: warning
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
@@ -224,9 +227,9 @@ rules:
     label: Retention behind
     description: A retention lane or compaction stopped short of its window and stayed behind.
     sample_key: retention-behind
-    fire: 'value == 1'
+    fire_criteria: { expr: 'value == 1' }
     fire_sustain: 5m
-    clear: 'value == 0'
+    clear_criteria: { expr: 'value == 0' }
     severity: warning
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
@@ -247,9 +250,9 @@ rules:
     description: An Omniglass process's heap has grown steadily by more than a quarter over six hours.
     sample_key: process-heap-size
     sample_window: 6h
-    fire: 'age >= 86400 && span(window) >= 18000 && growth(window) > 0.25'
+    fire_criteria: { expr: 'age >= 86400 && span(window) >= 18000 && growth(window) > 0.25' }
     fire_sustain: 1h
-    clear: 'growth(window) <= 0.1'
+    clear_criteria: { expr: 'growth(window) <= 0.1' }
     severity: average
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
@@ -262,9 +265,9 @@ rules:
     description: An Omniglass process's goroutine count has grown steadily by more than a quarter over six hours.
     sample_key: process-goroutine-count
     sample_window: 6h
-    fire: 'age >= 86400 && span(window) >= 18000 && growth(window) > 0.25'
+    fire_criteria: { expr: 'age >= 86400 && span(window) >= 18000 && growth(window) > 0.25' }
     fire_sustain: 1h
-    clear: 'growth(window) <= 0.1'
+    clear_criteria: { expr: 'growth(window) <= 0.1' }
     severity: average
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
@@ -291,9 +294,9 @@ rules:
     sample_key: db-size
     sample_window: 24h
     enabled: false
-    fire: 'age >= 604800 && span(window) >= 72000 && growth(window) > 0.25'
+    fire_criteria: { expr: 'age >= 604800 && span(window) >= 72000 && growth(window) > 0.25' }
     fire_sustain: 6h
-    clear: 'growth(window) <= 0.1'
+    clear_criteria: { expr: 'growth(window) <= 0.1' }
     severity: average
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
