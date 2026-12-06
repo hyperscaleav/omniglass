@@ -165,8 +165,9 @@ func slotGuardNames(ctx context.Context, q querier, slotID string) ([]string, []
 	return types, products, nil
 }
 
-// ListSystemSlots returns the slots one owner declares itself, ordered by
-// name, each with its typed-slot requirement. This is the declaration read,
+// ListSystemSlots returns the slots one owner declares itself, in the order
+// they were declared (a standard template's own order, then any added after),
+// each with its typed-slot requirement. This is the declaration read,
 // not the resolution: a system's list carries only its ad-hoc slots, never
 // the ones it inherits from its standard (EffectiveSlots is what merges the
 // two arcs).
@@ -202,7 +203,7 @@ func (p *PG) ListSystemSlots(ctx context.Context, ownerKind, ownerID string) ([]
 		left join product pr on pr.id = rp.product_id
 		where r.owner_kind = $1 and r.%s = %s
 		group by r.id
-		order by r.name`, col, slotOwnerExpr(ownerKind))
+		order by r.created_at, r.id`, col, slotOwnerExpr(ownerKind))
 
 	rows, err := p.pool.Query(ctx, q, ownerKind, ownerArg)
 	if err != nil {

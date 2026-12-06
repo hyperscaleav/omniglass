@@ -71,7 +71,6 @@ function mount(me: Me = admin, path = "/standards") {
   qc.setQueryData([...ME_KEY], me);
   qc.setQueryData([...TEMPLATES_KEY], [
     { kind: "standard_template", name: "huddle", label: "Huddle space template", standard: { slots: [{ name: "bar", label: "Bar", quorum: 1 }] } },
-    { kind: "system_template", name: "huddle-system", label: "Huddle system", system: { standard: "huddle", slots: {} } },
   ]);
   window.history.pushState({}, "", path);
   return render(() => (

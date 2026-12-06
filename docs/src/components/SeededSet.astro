@@ -6,8 +6,9 @@
 // the binary actually seeds, so the claim cannot drift.
 //
 // Usage: <SeededSet kind="property_types" />, kind one of the seed.json keys.
-// The template catalog (ADR-0827) is one key, `templates`, narrowed to one
-// template kind with `of`: <SeededSet kind="templates" of="standard_template" />.
+// The template catalog (ADR-0827) is one key, `templates`, all standard
+// templates (the one kind, ADR-3287); `of="standard_template"` renders the
+// slots view: <SeededSet kind="templates" of="standard_template" />.
 // The transports key has a second view, `of="probes"`: the registry's probe
 // facts (params read, keys landed) for each transport a node dials, which
 // internal/node binds to the probes themselves (#1087).
@@ -33,11 +34,6 @@ if (kind === 'templates' && of && rows.length === 0) {
 }
 if (probes && rows.length === 0) {
   throw new Error('SeededSet: no transport declares probe keys (docs/src/generated/seed.json lacks them: run make gen)');
-}
-// A location template's subtree, flattened depth-first for its row.
-function locationLines(p, depth = 0) {
-  const here = `${'  '.repeat(depth)}${p.type}${p.name ? ` ${p.name}` : ''}${(p.systems ?? []).length ? `: ${p.systems.map((s) => s.template).join(', ')}` : ''}`;
-  return [here, ...(p.locations ?? []).flatMap((c) => locationLines(c, depth + 1))];
 }
 
 // The inheriting catalogs (component_type, system_type) are nested by
@@ -154,18 +150,12 @@ if (nested && tree.length !== rows.length) {
     </table>
   ) : kind === 'templates' ? (
     <table class="seeded-set">
-      <thead><tr><th>Template</th><th>Kind</th><th>What it creates</th></tr></thead>
+      <thead><tr><th>Template</th><th>What it creates</th></tr></thead>
       <tbody>
         {rows.map((t) => (
           <tr>
             <td><code>{t.name}</code> ({t.label})</td>
-            <td><code>{t.kind}</code></td>
-            <td>
-              {t.standard ? <>a standard{t.standard.parent ? <>, a variant of <code>{t.standard.parent}</code></> : ''}, with {t.standard.slots.length} slots</> : null}
-              {t.component ? <>a <code>{t.component.product}</code> component{Object.keys(t.component.attach?.inputs ?? {}).length ? <>, its driver preset with {Object.keys(t.component.attach.inputs).map((k) => <code>{k} </code>)}</> : ''}</> : null}
-              {t.system ? <>a system on <code>{t.system.standard}</code>, filling {Object.entries(t.system.slots).map(([slot, f]) => <span><code>{slot}</code> with <code>{f.component ?? f.product}</code> </span>)}</> : null}
-              {t.location ? <pre>{locationLines(t.location).join('\n')}</pre> : null}
-            </td>
+            <td>a standard{t.standard.parent ? <>, a variant of <code>{t.standard.parent}</code></> : ''}, with {t.standard.slots.length} slots</td>
           </tr>
         ))}
       </tbody>

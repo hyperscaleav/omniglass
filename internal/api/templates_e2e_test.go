@@ -73,6 +73,10 @@ func TestTemplatesAPI(t *testing.T) {
 		}
 	}
 	c.do(viewer, http.MethodGet, "/templates?kind=room_template", nil, http.StatusUnprocessableEntity)
+	// The retired kinds are not kinds any more (ADR-3287): a 422, as any unknown kind.
+	for _, kind := range []string{"system_template", "component_template"} {
+		c.do(viewer, http.MethodGet, "/templates?kind="+kind, nil, http.StatusUnprocessableEntity)
+	}
 
 	var one body
 	if err := json.Unmarshal(c.do(viewer, http.MethodGet, "/templates/mr55", nil, http.StatusOK), &one); err != nil {
@@ -224,13 +228,12 @@ func TestANonLabServerOffersNoLabTemplate(t *testing.T) {
 		}
 	}
 	c.do(owner, http.MethodGet, "/templates/mr55", nil, http.StatusNotFound)
-	c.do(owner, http.MethodGet, "/templates/mr55-system", nil, http.StatusNotFound)
 	c.do(owner, http.MethodPost, "/standards:createFromTemplate", map[string]any{"template": "ds55"}, http.StatusNotFound)
 
 	labSrv := httptest.NewServer(api.NewHandler(gw, api.WithLab(true)))
 	defer labSrv.Close()
 	lc := &apiClient{t: t, ctx: ctx, base: labSrv.URL}
-	lc.do(owner, http.MethodGet, "/templates/mr55-system", nil, http.StatusOK)
+	lc.do(owner, http.MethodGet, "/templates/mr55", nil, http.StatusOK)
 }
 
 // Every install ships the Simple Meeting Room standard template (#3284): a

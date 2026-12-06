@@ -490,7 +490,6 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 	}
 	registerTemplateRoutes(api, a, templates)
 	registerStandardFromTemplate(api, a, gw, templates)
-	registerCreateFromTemplateRoutes(api, a, gw, templates)
 	registerComponentRoutes(api, a, gw)
 	registerBatchCreateRoutes(api, a, gw)
 	registerVendorRoutes(api, a, gw)

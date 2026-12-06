@@ -477,7 +477,8 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
     refetchOnWindowFocus: false,
   }));
 
-  const rows = createMemo<DeclaredSlot[]>(() => [...(q.data ?? [])].sort((a, b) => a.name.localeCompare(b.name)));
+  // In the standard's own declared order, as the API lists them (#3287).
+  const rows = createMemo<DeclaredSlot[]>(() => [...(q.data ?? [])]);
 
   // The hosting blade's edit slot, read from the ambient context: the panel's
   // controls are edit-state affordances, rendered only while the blade is in

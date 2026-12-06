@@ -1,39 +1,23 @@
-import { For, Match, Show, Switch, type JSX } from "solid-js";
+import { For, Show, type JSX } from "solid-js";
 import Eyebrow from "./Eyebrow";
-import KVStacked from "./KVStacked";
-import { Box, MapPin } from "./icons";
 import { entityLabel } from "../lib/entities";
 import {
   type Template,
   type TemplateSlot,
-  locationTreeRows,
   quorumText,
-  systemSlotFills,
   valueText,
 } from "../lib/templates";
 
-// TemplatePreview (#1329): what a template creates, rendered from the template
-// body itself, never a description of it. Each kind reads its own body: a
-// standard its slots (quorum, accepted types, pins) and choices, a system the
-// fill of each slot, a place its subtree as an indented tree with the systems
-// that land in it, a component its product, preset inputs and declared values.
-// `all` is the catalog, so a system's fills read as the component templates'
-// labels and its slot counts come from its standard template.
+// TemplatePreview (#1329): what a standard template creates, rendered from the
+// template body itself, never a description of it: its slots (quorum, accepted
+// types, pins), its choices and its contract lines. The standard template is
+// the one kind (ADR-3287).
 
 const CHIP = "badge badge-ghost badge-sm whitespace-nowrap font-data";
 
-// heldSlots: the slots of the fleet's own standard a system template builds to,
-// when it holds one; the counts come from those, else from the standard template.
-type HeldSlot = { name: string; label?: string; quorum: number };
-
-export default function TemplatePreview(props: { template: Template; all: Template[]; heldSlots?: HeldSlot[] }): JSX.Element {
+export default function TemplatePreview(props: { template: Template }): JSX.Element {
   return (
-    <Switch>
-      <Match when={props.template.standard}>{(s) => <StandardPreview standard={s()} />}</Match>
-      <Match when={props.template.system && props.template}>{(t) => <SystemPreview template={t()} all={props.all} heldSlots={props.heldSlots} />}</Match>
-      <Match when={props.template.location}>{(p) => <LocationPreview template={props.template} all={props.all} location={p()} />}</Match>
-      <Match when={props.template.component}>{(c) => <ComponentPreview component={c()} />}</Match>
-    </Switch>
+    <Show when={props.template.standard}>{(s) => <StandardPreview standard={s()} />}</Show>
   );
 }
 
@@ -141,105 +125,3 @@ function Contract(props: { label: string; lines?: NonNullable<Template["standard
   );
 }
 
-function SystemPreview(props: { template: Template; all: Template[]; heldSlots?: HeldSlot[] }): JSX.Element {
-  const sys = () => props.template.system!;
-  const slots = () => systemSlotFills(props.template, props.all, props.heldSlots);
-  return (
-    <div class="flex flex-col gap-4" data-testid="preview-system">
-      <div class="grid grid-cols-2 gap-3">
-        <KVStacked label="Standard" mono hint="The standard the system is built to: yours of that name when you hold one, else created from its template in the same write." value={<span data-testid="preview-standard-source">{sys().standard} <span class="font-sans text-xs text-muted">{props.heldSlots ? "(yours)" : "(created from its template)"}</span></span>} />
-        <KVStacked label="System type" mono value={sys().system_type || "none"} />
-      </div>
-      <section class="flex flex-col gap-1.5">
-        <Eyebrow label="Slot fills" hint="A component for each slot, as many as the quorum of the standard it is built to (yours of that name when you hold one), each assigned to its slot. They land unattached unless you give an address." />
-        <ul class="flex flex-col divide-y divide-base-300 rounded-box border border-base-300 text-sm">
-          <For each={slots()}>
-            {(s) => (
-              <li data-slot={s.slot} class="flex items-center gap-3 px-3 py-2">
-                <span class="flex-1">{s.label}</span>
-                <span class="text-base-content/70">{s.fill}</span>
-                <span class="font-data tabular-nums text-xs text-faint">x{s.count}</span>
-              </li>
-            )}
-          </For>
-        </ul>
-      </section>
-      <Values label="Declared values" values={sys().properties} />
-    </div>
-  );
-}
-
-function LocationPreview(props: { template: Template; all: Template[]; location: NonNullable<Template["location"]> }): JSX.Element {
-  const rows = () => locationTreeRows(props.location);
-  const systemLabel = (name: string) => {
-    const t = props.all.find((x) => x.kind === "system_template" && x.name === name);
-    return t ? entityLabel(t) : name;
-  };
-  return (
-    <section class="flex flex-col gap-1.5" data-testid="preview-location">
-      <Eyebrow label="Locations" hint="The subtree it creates, each location of a type this fleet holds, under a parent you choose, with the systems each template puts in it. Each location's type has to be allowed under its parent's." />
-      <ul class="flex flex-col rounded-box border border-base-300 py-1 text-sm" role="tree" aria-label="Places it creates">
-        <For each={rows()}>
-          {(r) => (
-            <li role="treeitem" class="flex items-center gap-2 py-1 pr-3" style={{ "padding-left": `${12 + r.depth * 20}px` }} data-depth={r.depth}>
-              <Show
-                when={r.kind === "location" && r}
-                fallback={
-                  <>
-                    <span class="flex-none text-faint"><Box size={14} /></span>
-                    <span>{entityLabel({ name: systemLabel((r as { template: string }).template), label: (r as { label?: string }).label })}</span>
-                    <span class="badge badge-ghost badge-sm">system</span>
-                  </>
-                }
-              >
-                {(p) => (
-                  <>
-                    <span class="flex-none text-faint"><MapPin size={14} /></span>
-                    <span>{entityLabel({ name: p().name ?? "", label: p().label }) || "(named by its type)"}</span>
-                    <Show when={p().name}><span class="font-data text-xs text-faint">{p().name}</span></Show>
-                    <span class="ml-auto font-data text-xs text-muted">{p().type}</span>
-                  </>
-                )}
-              </Show>
-            </li>
-          )}
-        </For>
-      </ul>
-    </section>
-  );
-}
-
-function ComponentPreview(props: { component: NonNullable<Template["component"]> }): JSX.Element {
-  const inputs = () => Object.entries(props.component.inputs ?? {}).sort(([a], [b]) => a.localeCompare(b));
-  return (
-    <div class="flex flex-col gap-4" data-testid="preview-component">
-      <div class="grid grid-cols-2 gap-3">
-        <KVStacked label="Product" mono value={props.component.product} />
-        <KVStacked label="Driver" mono={!!props.component.driver} hint="The driver the preset is for; the product's own when the template names none." value={props.component.driver || "the product's own"} />
-      </div>
-      <section class="flex flex-col gap-1.5">
-        <Eyebrow label="Preset inputs" hint="Every driver input but the address, which is a fact about one install and so is yours to give. A secret input names a secret; the template carries none." />
-        <Show when={inputs().length > 0} fallback={<span class="text-sm text-faint">none</span>}>
-          <ul class="flex flex-wrap gap-1.5">
-            <For each={inputs()}>{([k, v]) => <li class={CHIP}>{k} = {v}</li>}</For>
-          </ul>
-        </Show>
-      </section>
-      <Values label="Declared values" values={props.component.properties} />
-    </div>
-  );
-}
-
-function Values(props: { label: string; values?: Record<string, unknown> }): JSX.Element {
-  const entries = () => Object.entries(props.values ?? {}).sort(([a], [b]) => a.localeCompare(b));
-  return (
-    <Show when={entries().length > 0}>
-      <section class="flex flex-col gap-1.5">
-        <Eyebrow label={props.label} hint="Property values written on the created row, yours to change afterwards like any other." />
-        <ul class="flex flex-wrap gap-1.5">
-          <For each={entries()}>{([k, v]) => <li class={CHIP}>{k} = {valueText(v)}</li>}</For>
-        </ul>
-      </section>
-    </Show>
-  );
-}

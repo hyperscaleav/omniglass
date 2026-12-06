@@ -1,5 +1,5 @@
 import { Show, createContext, createMemo, createSignal, useContext, type JSX } from "solid-js";
-import { useNavigate, useSearchParams } from "@solidjs/router";
+import { useNavigate } from "@solidjs/router";
 import { useQuery } from "@tanstack/solid-query";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import Drawer from "../components/Drawer";
@@ -8,7 +8,7 @@ import KVStacked from "../components/KVStacked";
 import Eyebrow from "../components/Eyebrow";
 import InfoTip from "../components/InfoTip";
 import TemplatePreview from "../components/TemplatePreview";
-import StartFromTemplateForm, { useHeldSlots, useHeldStandards } from "../components/StartFromTemplateForm";
+import StartFromTemplateForm from "../components/StartFromTemplateForm";
 import { identityColumn } from "../components/IdentityCell";
 import { Plus } from "../components/icons";
 import { useMe, can } from "../lib/auth";
@@ -17,61 +17,40 @@ import { type Chip } from "../lib/predicate";
 import { type BladeDef, createBladeController, useBladeEdit } from "../lib/blades";
 import {
   type Template,
-  KIND_FACET,
-  KIND_WORD,
   TEMPLATES_KEY,
   TEMPLATE_HINT,
-  TEMPLATE_KINDS,
-  kindChip,
   listTemplates,
   missingNeeds,
-  parseKinds,
   permText,
-  splitKindChip,
   startNeeds,
   templateSummary,
 } from "../lib/templates";
 
-// Templates (Catalog, #1329): the catalog of examples the binary ships, one
-// list across the four kinds, filtered by kind from the URL (`?kind=`, which is
-// where the Catalog's Templates slots and the create flows' "Start from a
-// template" land). A row opens a blade that renders what the template creates
-// from its own body, and "Start from this template" (gated by the create
-// permission of what it makes) opens the kind's form in a Drawer. A template is
+// Templates (Catalog, #1329): the catalog of example standards the binary
+// ships, the one template kind (ADR-3287). A row opens a blade that renders
+// what the template creates from its own body, and "Start from this template"
+// (gated by standard:create) opens the standard form in a Drawer. A template is
 // read-only and is never a row: what starts from one is the operator's own, and
 // nothing points back (ADR-0071), which is what the rail's (i) teaches.
 
 export { TEMPLATE_HINT };
 
-const kindCell = (t: Template): JSX.Element => <span class="badge badge-ghost badge-sm">{KIND_WORD[t.kind]}</span>;
-
-const columns: FlatColumn<Template>[] = [
+// The Creates cell names a variant's parent by its label, read from the whole catalog.
+const columnsOf = (all: () => Template[]): FlatColumn<Template>[] => [
   identityColumn<Template>(),
-  { key: "kind", label: "Kind", width: "120px", sortVal: (t) => TEMPLATE_KINDS.indexOf(t.kind), cell: kindCell },
-  { key: "creates", label: "Creates", width: "300px", cell: (t) => <span class="text-sm text-base-content/70">{templateSummary(t)}</span> },
+  { key: "creates", label: "Creates", width: "300px", cell: (t) => <span class="text-sm text-base-content/70">{templateSummary(t, all())}</span> },
 ];
 
 type TemplatesUi = { openStart: (name: string) => void };
 const TemplatesUiContext = createContext<TemplatesUi>();
 
-const param = (v: string | string[] | undefined): string | undefined => (Array.isArray(v) ? v[0] : v) || undefined;
-
 export default function Templates(): JSX.Element {
   const navigate = useNavigate();
-  const [params, setParams] = useSearchParams();
   const templates = useQuery(() => ({ queryKey: TEMPLATES_KEY, queryFn: listTemplates }));
   const rows = createMemo(() => templates.data ?? []);
   const blades = createBladeController();
 
-  // The kind facet lives in the URL; every other chip is the page's own.
-  const kinds = createMemo(() => parseKinds(params.kind));
-  const [rest, setRest] = createSignal<Chip[]>([]);
-  const chips = () => [...kindChip(kinds()), ...rest()];
-  const onChips = (next: Chip[]) => {
-    const s = splitKindChip(next);
-    setRest(s.rest);
-    setParams({ kind: s.kinds.length ? s.kinds.join(",") : undefined }, { replace: true });
-  };
+  const [chips, setChips] = createSignal<Chip[]>([]);
 
   const [starting, setStarting] = createSignal<string | null>(null);
   const startRow = () => rows().find((t) => t.name === starting());
@@ -86,15 +65,14 @@ export default function Templates(): JSX.Element {
           error: () => templates.error,
           filterKeys: [
             { key: "name", type: "string", hint: "substring", get: (t) => `${entityLabel(t)} ${t.name}`, values: () => [] },
-            { key: KIND_FACET, type: "string", hint: "exact", get: (t) => t.kind, values: () => [...TEMPLATE_KINDS], valueLabel: (v) => KIND_WORD[v as Template["kind"]] ?? v },
           ],
-          filterPlaceholder: "filter templates by name or kind…",
-          columns,
+          filterPlaceholder: "filter templates by name…",
+          columns: columnsOf(rows),
           empty: "No templates in this catalog.",
           rowId: (t) => t.name,
           blades: { registry: { template: templateBlade }, rootKind: "template", controller: blades },
           chips,
-          onChips,
+          onChips: setChips,
           railExtra: () => (
             <span class="mr-1 inline-flex items-center gap-1.5 text-[12px] text-muted" data-testid="template-teach">
               An example you clone, then own
@@ -106,7 +84,7 @@ export default function Templates(): JSX.Element {
       <Show when={starting() ? startRow() : undefined}>
         {(t) => (
           <Drawer open={true} onClose={() => setStarting(null)} title={<span>Start from {entityLabel(t())}</span>}>
-            <StartFromTemplateForm template={t()} all={rows()} location={param(params.location)} onDone={(href) => { setStarting(null); navigate(href); }} />
+            <StartFromTemplateForm template={t()} all={rows()} onDone={(href) => { setStarting(null); navigate(href); }} />
           </Drawer>
         )}
       </Show>
@@ -134,16 +112,17 @@ function TemplateBladeBody(p: { name: string }): JSX.Element {
   const ui = useContext(TemplatesUiContext);
   const templates = useQuery(() => ({ queryKey: TEMPLATES_KEY, queryFn: listTemplates }));
   const row = () => (templates.data ?? []).find((t) => t.name === p.name);
-  const { held, byName } = useHeldStandards();
-  // Everything the route asks of a start as the form opens (no address, the
-  // template's own standard), not only the create permission it is gated by.
+  // The parent named as the Creates column names it: its template's label.
+  const parentLabel = (name: string) => {
+    const t = (templates.data ?? []).find((x) => x.name === name);
+    return t ? entityLabel(t) : name;
+  };
+  // What the route asks of a start: standard:create.
   const missing = createMemo(() => {
     const t = row();
-    return t ? missingNeeds(startNeeds(t, { all: templates.data ?? [], held }), (r, a) => can(me.data, r, a)) : [];
+    return t ? missingNeeds(startNeeds(t), (r, a) => can(me.data, r, a)) : [];
   });
   const mayStart = () => !!row() && missing().length === 0;
-  // A system template is staffed to the fleet's standard of that name when it holds one.
-  const heldSlots = useHeldSlots(byName, () => row()?.system?.standard ?? "");
 
   useBladeEdit().bind({
     primary: () => (row() && mayStart() && ui ? { label: "Start from this template", icon: <Plus size={15} />, onClick: () => ui.openStart(p.name) } : undefined),
@@ -158,16 +137,15 @@ function TemplateBladeBody(p: { name: string }): JSX.Element {
           </Show>
           <div class="grid grid-cols-2 gap-3 text-sm">
             <KVStacked bind="name" value={<span class="font-data">{t().name}</span>} />
-            <KVStacked label="Kind" hint={TEMPLATE_HINT} value={kindCell(t())} />
             <Show when={t().standard?.parent}>
-              <KVStacked label="Variant of" mono hint="A variant is created only once you hold the standard it hangs off." value={t().standard!.parent!} />
+              <KVStacked label="Variant of" hint="A variant is created only once you hold the standard it hangs off." value={parentLabel(t().standard!.parent!)} />
             </Show>
             <Show when={!mayStart()}>
               <KVStacked label="To start one" hint="Starting one writes every piece as you, so it needs each permission those writes need." value={<span data-testid="start-needs" class="font-data text-xs text-muted">needs {permText(missing())}</span>} />
             </Show>
           </div>
-          <Eyebrow label="What it creates" hint="Read from the template itself. A system is staffed to the slots of the standard it is built to: yours of that name when you hold one, which may differ from the template's copy." />
-          <TemplatePreview template={t()} all={templates.data ?? []} heldSlots={heldSlots()} />
+          <Eyebrow label="What it creates" hint="Read from the template itself." />
+          <TemplatePreview template={t()} />
         </div>
       )}
     </Show>

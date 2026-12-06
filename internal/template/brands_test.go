@@ -77,12 +77,6 @@ func TestShippedTemplatesNameNoLabBrand(t *testing.T) {
 			for _, s := range tm.Standard.Slots {
 				named = append(named, s.PinnedProducts...)
 			}
-		case tm.Component != nil:
-			named = append(named, tm.Component.Product)
-		case tm.System != nil:
-			for _, f := range tm.System.Slots {
-				named = append(named, f.Product)
-			}
 		}
 		for _, n := range named {
 			if product[n] {

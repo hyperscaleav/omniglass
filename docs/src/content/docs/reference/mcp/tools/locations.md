@@ -9,7 +9,7 @@ sidebar:
 
 What a client may assume of each tool, and its agent class, are explained on the [MCP tools overview](/reference/mcp/).
 
-9 tools.
+8 tools.
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
@@ -21,7 +21,6 @@ What a client may assume of each tool, and its agent class, are explained on the
 | [`list-location-metrics`](#list-location-metrics) | List a location's effective metrics | `location:read` | read-only, idempotent |
 | [`list-location-properties`](#list-location-properties) | List a location's effective properties | `location:read` | read-only, idempotent |
 | [`batch-create-locations`](#batch-create-locations) | Create many locations in one write | `location:create` | adds |
-| [`create-locations-from-template`](#create-locations-from-template) | Start a subtree of locations from a template | `location:create` | adds |
 
 ## `list-locations`
 
@@ -148,21 +147,3 @@ Creates locations in one transaction: each request is the body POST /locations t
 |---|---|---|---|
 | `requests` | array | yes | The locations to create, each the body POST /locations takes, in order: a parent before its children, which then name it as their parent |
 | `validate_only` | boolean | no | Run every request in the transaction and roll it back: the response is what the write would create (names minted, ids empty), or the row that would refuse it, and nothing is written |
-
-## `create-locations-from-template`
-
-Start a subtree of locations from a template
-
-Creates a subtree of locations from a location template under a parent location (or as a new top), each location's type checked against its parent type's allowed parents as this fleet has them (your fork of a shipped type included), each named by the template, the request (the root) or its type's name rule, and the systems the template puts in them, staffed as a system template is, unattached. One transaction: all of it or none, every piece in your own scope with its own audit row carrying from_template. Gated by location:create; when the subtree carries systems it also needs system:create, system:read, system:update, component:create and component:update, and standard:create when a standard is created from its template. A type this fleet does not hold, or a placement its types refuse, is a 422 naming the type or the pair.
-
-- Route: `POST /api/v1/locations:createFromTemplate`
-- Gate: `location:create`
-- Assume: adds
-- Agent class: write
-
-| Argument | Type | Required | Description |
-|---|---|---|---|
-| `label` | string | no | The subtree root's label |
-| `name` | string | no | The subtree root's name; omitted takes the template's, else its type's name rule mints one |
-| `parent` | string | no | The location the subtree sits under, by name or dotted path; omitted makes it a new top |
-| `template` | string | yes | The location template, by name (a lab offers its own, ADR-3250) |

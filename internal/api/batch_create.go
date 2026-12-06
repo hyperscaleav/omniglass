@@ -61,7 +61,7 @@ type batchCreateLocationsOutput struct {
 type batchCreateSystemsOutput struct {
 	Status int
 	Body   struct {
-		Systems      []systemBody `json:"systems" doc:"The systems created, each as POST /systems answers it, in request order"`
+		Systems      []systemBody `json:"systems" doc:"The systems created, each as POST /systems answers it (with the components of its slots when given slots), in request order"`
 		BatchID      string       `json:"batch_id,omitempty" doc:"The batch id every audit row of this call carries as from_batch; omitted on a dry run"`
 		ValidateOnly bool         `json:"validate_only" doc:"Whether this was a dry run that wrote nothing"`
 	}
@@ -169,7 +169,7 @@ func registerBatchCreateRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 		return out, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.conditionalGated(a.gated(huma.Operation{
 		OperationID:   "batch-create-systems",
 		Extensions:    mcpExposed(),
 		Method:        http.MethodPost,
@@ -178,16 +178,18 @@ func registerBatchCreateRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 		Summary:       "Create many systems in one write",
 		Description: "Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. " +
 			fmt.Sprintf("A batch carries at most %d requests; more is a 413 naming the limit, so split a bigger import (by building). ", batchRowLimit) +
-			"Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is.",
-	}, "system", "create"), func(ctx context.Context, in *batchCreateSystemsInput) (*batchCreateSystemsOutput, error) {
+			"Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs component:create, component:update, system:read and system:update (endpoint:create when a slot attaches, and secret:bind on any secret an attach input names).",
+	}, "system", "create"), "secret", "bind"), func(ctx context.Context, in *batchCreateSystemsInput) (*batchCreateSystemsOutput, error) {
 		ctx, id, status, err := batchStart(ctx, len(in.Body.Requests), in.Body.ValidateOnly)
 		if err != nil {
 			return nil, err
 		}
+		if needs := slotsNeeds(in.Body.Requests...); len(needs) > 0 {
+			return batchCreateSystemsWithSlots(ctx, a, gw, in.Body.Requests, in.Body.ValidateOnly, id, status, needs)
+		}
 		specs := make([]storage.SystemSpec, len(in.Body.Requests))
 		for i, r := range in.Body.Requests {
-			specs[i] = storage.SystemSpec{Name: r.Name, Label: r.Label, StandardID: ptrOrNil(r.StandardID), SystemTypeID: ptrOrNil(r.SystemTypeID),
-				ParentName: r.Parent, LocationName: r.Location, ExpectedName: r.ExpectedName}
+			specs[i] = systemSpecOf(r)
 		}
 		made, err := gw.BatchCreateSystems(ctx, actorID(ctx), specs, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "create"), a.scopeFor(ctx, "location", "read"), in.Body.ValidateOnly)
 		if err != nil {

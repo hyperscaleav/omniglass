@@ -435,9 +435,9 @@
       ]
     },
     {
-      "id": "start-from-template",
-      "title": "Start a system from a template",
-      "description": "From a location, create a new system from a template instead of from scratch, read what the template creates, and land on the new system.",
+      "id": "start-a-system-from-a-standard",
+      "title": "Start a system from a standard",
+      "description": "From a location, create a new system from a standard instead of from scratch, choose a product for each slot you want filled now, and land on the system with those components assigned and the other slots waiting.",
       "lab": [],
       "setup": []
     },

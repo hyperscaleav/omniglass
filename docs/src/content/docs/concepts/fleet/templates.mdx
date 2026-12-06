@@ -7,7 +7,7 @@ sidebar:
 
 import SeededSet from '../../../../components/SeededSet.astro';
 
-A **template** is an example you clone to start a standard, a component, a system or a set of locations,
+A **template** is an example you clone to start a standard of your own,
 then own what you get. Templates ship inside the binary as a menu, never as data: nothing is inserted
 until somebody picks one, and what they pick lands as ordinary rows. **Nothing points back at the
 template**: creating from one is one-time, with no inheritance and no back-pointer, so a template can be
@@ -37,36 +37,38 @@ freezes the defaults; a pinned version means persuading every install to re-poin
 release updates and the thing the operator owns are never the same object, a template change needs no
 migration.
 
-## The four kinds
+## One kind: the standard template
 
-- **Standard template**: a [standard](/concepts/fleet/core-entities/)'s attributes, its
-  [system slots](/concepts/fleet/core-entities/#system-slots-what-a-system-needs-filled) (accepted types,
-  pinned products, quorum, capacity, choices) and its property and metric contract lines. "Start from a
-  meeting room" yields the slots the room needs filled, not only a name.
-- **Component template**: a product, a driver attach preset (every driver input except the address,
-  secret inputs as references) and declared property values.
-- **System template**: a standard (a standard template by name, or an existing standard), a component
-  template or product per slot, and declared system property values.
-- **Location template**: a nested tree of locations, each naming a location type, an optional label,
-  and optional nested locations and system templates.
+A **standard template** carries a [standard](/concepts/fleet/core-entities/)'s attributes, its
+[system slots](/concepts/fleet/core-entities/#system-slots-what-a-system-needs-filled) (accepted types,
+pinned products, quorum, capacity, choices) and its property and metric contract lines. "Start from a
+meeting room" yields the slots the room needs filled, not only a name. It is the only kind the catalog
+holds ([ADR-3287](/developer/architecture/decisions/adr-3287/)):
 
-A location type is not a template kind: it is an official row an operator reshapes through the catalog
-fork ([ADR-0106](/developer/architecture/decisions/adr-0106/)).
-A location template only builds a subtree whose types its parents allow, with no logic keyed on any
-particular type.
+- A **system** has no template: a standard already names what each slot accepts and can pin the
+  products that fill it, so a system is created with its components by `POST /systems`, below, given a
+  product for each slot it fills.
+- A **component** has no template: a product already carries its driver and its defaults, and settings
+  shared across components come from variables and secrets, so a component is created from its product
+  (`POST /components`) and attached through its driver.
+- **Locations** have no template: location types are the fleet's own vocabulary, customer data, so a
+  shipped subtree of locations would assume a layout many fleets lack. Copying a subtree you already
+  have is [#1330](https://github.com/hyperscaleav/omniglass/issues/1330)'s.
+
+A location type is not a template either: it is an official row an operator reshapes through the
+catalog fork ([ADR-0106](/developer/architecture/decisions/adr-0106/)).
 
 ## How a template ships
 
 Templates are authored as kind-tagged YAML in the repo and embedded into the binary (`internal/template`),
 like the seed files; the difference is the loader. A **seed** inserts rows unasked; a **template** inserts
-nothing. The loader exposes a read-only catalog, validated at load: an unknown field, a slot naming half a
-choice, a system template leaving a slot unfilled or answering a choice two ways, or a component preset
-setting the address is refused, naming the template.
+nothing. The loader exposes a read-only catalog, validated at load: an unknown field, an unknown kind, a
+slot naming half a choice, or a variant whose parent the catalog lacks is refused, naming the template.
 
 A build test dry-runs every shipped template against the boot seed alone, and every lab template
-against the boot seed and the lab catalog: each product, type, driver input,
-property, metric and location type a template names must exist, and each nested location's type must
-allow its parent's. A template naming a row a release withdrew fails the build, not an operator.
+against the boot seed and the lab catalog: each product, component type, property and metric a template
+names must exist, and each pinned product must be one its slot accepts. A template naming a row a
+release withdrew fails the build, not an operator.
 
 There is no template versioning: a template is addressed by its name and replaced by the next release.
 The standards boot seed is retired (#1324): a fresh install starts with no standards, and the catalog
@@ -74,7 +76,7 @@ offers them. What this release ships, rendered from the catalog itself:
 
 <SeededSet kind="templates" />
 
-A lab offers its own templates beside these: every one that pins or fills with a product of the
+A lab offers its own templates beside these: every one that pins a product of the
 lab's fictional brand universe, which a production install does not hold
 ([ADR-3250](/developer/architecture/decisions/adr-3250/)). A server in lab mode serves the shipped
 catalog and the lab's as one, validated together, so a lab variant hangs off a shipped parent
@@ -84,67 +86,62 @@ catalog and the lab's as one, validated together, so a lab variant hangs off a s
 
 ## Reading a template
 
-`GET /templates` (optionally filtered by `kind`) and `GET /templates/{template}`, gated `template:read`,
+`GET /templates` and `GET /templates/{template}`, gated `template:read`,
 which the viewer's read floor grants (#1323). A catalog read has no owner and no scope injection. The CLI
 is `omniglass template list` and `omniglass template get <template>`.
 
 ## Creating from a template
 
-One custom method, `:createFromTemplate`, creates from a template on each of the four collections, so the
-one verb means one thing everywhere. Each is gated by that resource's own create permission and turns the
-template into one **plan**, landed through the [plan primitive](#one-primitive-lands-a-plan): every piece
-is the ordinary create, checked as its own route checks it, in the caller's own scope, with its own audit
-row, in **one transaction**. A refused piece is answered as its own route answers it, and nothing lands.
+**`POST /standards:createFromTemplate`** (`standard:create`) creates one operator-owned standard with
+the template's slots, choices and contract lines, under a name the operator chooses (the template's by
+default; a taken name is a 409), audited as a create whose detail names the template. A variant is
+created only once the operator holds the standard it hangs off; otherwise a 422 names the template to
+create first. The CLI is `omniglass standard createFromTemplate`.
 
-- **`POST /standards:createFromTemplate`** (`standard:create`): one operator-owned standard with the
-  template's slots, choices and contract lines, under a name the operator chooses (the template's by
-  default; a taken name is a 409). A variant is created only once the operator holds the standard it
-  hangs off; otherwise a 422 names the template to create first.
-- **`POST /components:createFromTemplate`** (`component:create`): one component at a location with its
-  product and declared values. When the request's `inputs` carry the address and an `outpost`, its
-  endpoint attaches through the driver with the template's preset (which also needs `endpoint:create`);
-  a secret input resolves exactly as an attach resolves it, so one the caller cannot use is refused
-  indistinguishably from one that does not exist.
-- **`POST /systems:createFromTemplate`** (`system:create`, plus the component permissions it uses): a
-  whole system at a location, built to the standard the caller names, else the template's own (theirs
-  when they hold it, otherwise created from its standard template in the same write, ancestors first). A
-  component is created for each slot, filled to its quorum and assigned, so the system's staffing reads
-  complete. Slots given an address in `attach` land attached; the rest land unattached and are listed in
-  `to_attach`. A standard the template cannot staff is a 422 naming the slots.
-- **`POST /locations:createFromTemplate`** (`location:create`, plus the system permissions when the
-  subtree carries systems): a subtree of locations under a parent, or as a new top. Each location's type
-  must be one the fleet holds and must allow its parent's, read from the fleet's own effective
-  `allowed_parent_types`, a fork of a shipped type included. A missing type or a refused pairing is a 422
-  naming it.
+**A system is created with its components.** `POST /systems` (and each request of `POST
+/systems:batchCreate`) takes an optional `slots`, a product per slot of the standard the system is built
+to: each slot given a product gets a component of it, filled to the slot's quorum and assigned, in the
+same transaction as the system, every piece in the caller's own scope with its own audit row. The
+product must be one the slot takes: one of its pinned products when it pins any (a slot may pin
+several), else a product of a type it accepts; anything else is a 422 naming the slot, as are products
+chosen in two alternates of one choice. Any slot may be left out: it lands empty and understaffed,
+listed in `empty_slots`, and the system reads short on it until it is filled, as any understaffed
+system does. Nothing is chosen for the caller. The standard must already be held; one the fleet lacks is
+the create's own 422. Given slots, the create also needs `component:create`, `component:update`,
+`system:read` and `system:update`, and `endpoint:create` when a slot attaches (an `outpost` and an
+address per component); without slots it is the plain create, gated by `system:create` alone. It is the
+same planned create the simulator uses, its candidates the products chosen
+([ADR-3287](/developer/architecture/decisions/adr-3287/)). The CLI is `omniglass system create --slots`.
+System, component and location templates retired with a hard cut: no collection but the standards has
+a `:createFromTemplate` any more.
 
-A location outside the caller's read scope is a non-disclosing 404, as is an unknown template. The CLI is
-`omniglass standard createFromTemplate`, `omniglass component createFromTemplate`,
-`omniglass system createFromTemplate` and `omniglass location createFromTemplate`.
-
-**Provenance lives in the audit trail only.** Every row created from a template is audited as a create
+**Provenance lives in the audit trail only.** A standard created from a template is audited as a create
 whose detail names the template as `from_template`. There is no column and no back-pointer, which keeps
 the copy severed while still answering "where did this come from"; removing a template from the catalog
 leaves every row created from it reading identically.
 
 ## One primitive lands a plan
 
-The simulator's "add a simulated system" and every create from a template share one primitive in two
-halves (#1325). The pure planner, `internal/systemplan`, staffs a standard's slots from each slot's
-candidate products (the products the simulator serves, or the one a template names), filling each to its
+The simulator's "add a simulated system" and a system created with its slots share one primitive in
+two halves (#1325). The pure planner, `internal/systemplan`, staffs a
+standard's slots from each slot's candidate products (the products the simulator serves, or the one
+product chosen for a slot), filling each to its
 quorum, capped by its capacity, and taking one alternate per choice. The planned create,
-`storage.CreatePlan`, lands the standards to create, the locations parents first, each system with its
-components, endpoints, declared values and slot assignments, in one transaction, with one health
-recompute before commit ([health](/concepts/health-and-alarms/health/)).
+`storage.CreatePlan` (and its batch of systems), lands each system with its components, endpoints,
+declared values and slot assignments, in one transaction, with one health recompute before commit ([health](/concepts/health-and-alarms/health/)).
 
 ## In the console
 
-**Catalog > Templates** lists the catalog by kind. Each template's blade renders what it creates (a
-standard's slots and choices, a system's slot fills, a location subtree with its systems, a component's
-preset), and **Start from this template** opens the form that calls the matching route. The standard,
-system, location and component create flows each offer **Start from a template**, and a row a template
-created opens with a notice that it is the operator's own and nothing follows the template (#1329).
+**Catalog > Templates** lists the example standards. Each template's blade renders what it creates (its
+slots, choices and contract lines), and **Start from this template** opens the standard form. The **New
+standard** drawer offers **From a template** too, and a standard a template created opens with a notice
+that it is the operator's own and nothing follows the template (#1329). The system create flow offers **From a
+standard** instead: choose a standard you hold, walk its slots choosing a product for each (a slot
+pinning one product comes chosen; that pre-selection is the console's, the API chooses nothing) or
+leaving it empty, and create the system with them (`POST /systems` given slots). The location and
+component create flows have the scratch form alone (ADR-3287).
 
 ## Limits today
 
-- **Shipped templates only.** An operator cannot author a template of their own or save an existing standard, system or location subtree as one. Tracked in [#1330](https://github.com/hyperscaleav/omniglass/issues/1330).
+- **Shipped templates only.** An operator cannot author a template of their own, save an existing standard as one, or copy a subtree of locations. Tracked in [#1330](https://github.com/hyperscaleav/omniglass/issues/1330).
 - **No template trust.** Templates come only from the release, so there is no author signature or capability manifest to show what a template will do before it is created from. Tracked in [#2610](https://github.com/hyperscaleav/omniglass/issues/2610).

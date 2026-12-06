@@ -499,7 +499,7 @@ terms:
     nav: /settings
   - word: template
     plural: templates
-    definition: An example you clone to start a standard, a component, a system or a set of locations, then own what you get.
+    definition: An example standard you clone to start a standard of your own, then own what you get. A system is created from a standard instead, a component from its product.
     audience: operator
     collection: templates
     schema: TemplateBody

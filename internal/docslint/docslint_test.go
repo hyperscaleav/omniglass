@@ -74,11 +74,9 @@ func TestBannedPatternsStaySane(t *testing.T) {
 		"value_type on the variable", // a live column, distinct from the retired data-type usage
 		// ADR-0071 redefines "template" rather than retiring the word, so the prose
 		// form must stay legal: an operator really does start from a template.
-		"system templates you can import",
-		"a component template to clone",
 		"start from a template",
 		// ADR-0827 reclaims the bare kind names for the template catalog.
-		"component_template", "system_template", "standard_template", "location_template",
+		"standard_template",
 		"POST /standards:createFromTemplate", "an operator forks a shipped row",
 	}
 	for _, s := range current {
@@ -95,7 +93,9 @@ func TestBannedPatternsStaySane(t *testing.T) {
 // versioned-shape tables ADR-0071 retired still trip the lint, so a typo in
 // either pattern cannot silently switch the ban off.
 func TestTemplateRetirementStillBans(t *testing.T) {
-	for _, retired := range []string{"component_template_version", "system_template_version", "system_template_member", "POST /standards:fork", "POST /systems:instantiate"} {
+	for _, retired := range []string{"component_template_version", "system_template_version", "system_template_member", "POST /standards:fork", "POST /systems:instantiate",
+		"system_template", "component_template", "a system template", "POST /systems:createFromTemplate", "POST /components:createFromTemplate",
+		"location_template", "a location template", "POST /locations:createFromTemplate"} {
 		hit := false
 		for _, term := range Banned {
 			if term.Pattern.FindString(retired) != "" {

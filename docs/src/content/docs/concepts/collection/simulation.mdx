@@ -1045,7 +1045,7 @@ A simulated system is built to a **standard**, the platform's own archetype.
 fits, and lists any slot none fits, which is what the catalog still lacks.
 `POST /outposts/{name}/simulation/systems` creates the system, its components and endpoints and its
 slot assignments in one transaction, through the **planned-system primitive** (`internal/systemplan`,
-`storage.CreatePlan`) a [system template](/concepts/fleet/templates/) also builds on. Every piece is the
+`storage.CreatePlan`) a [system created from a standard](/concepts/fleet/templates/) also builds on. Every piece is the
 ordinary create, with the caller's scope and an audit row.
 
 The console's **Simulation** page, shown while a simulator is connected, lists the simulated components,

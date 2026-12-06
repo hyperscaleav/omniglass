@@ -9,7 +9,7 @@ sidebar:
 
 What a client may assume of each tool, and its agent class, are explained on the [MCP tools overview](/reference/mcp/).
 
-33 tools.
+32 tools.
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
@@ -45,7 +45,6 @@ What a client may assume of each tool, and its agent class, are explained on the
 | [`remove-component-tag`](#remove-component-tag) | Remove a tag value from a component | `component:update` | destructive |
 | [`set-component-tag`](#set-component-tag) | Set a tag value on a component | `component:update` | adds |
 | [`batch-create-components`](#batch-create-components) | Create many components in one write | `component:create` | adds |
-| [`create-component-from-template`](#create-component-from-template) | Start a component from a template | `component:create` | adds |
 
 ## `list-components`
 
@@ -601,23 +600,3 @@ Creates components in one transaction: each request is the body POST /components
 |---|---|---|---|
 | `requests` | array | yes | The components to create, each the body POST /components takes, in order: a parent before its children |
 | `validate_only` | boolean | no | Run every request in the transaction and roll it back: the response is what the write would create (names minted, ids empty), or the row that would refuse it, and nothing is written |
-
-## `create-component-from-template`
-
-Start a component from a template
-
-Creates one component from a component template at a location: its product and the template's declared values, and, when the inputs carry an address (host), its endpoint attached through the driver with the template's preset under your inputs. A secret input names a secret you may bind (secret:bind), resolved as an attach resolves it. One transaction, every piece in your own scope with its own audit row carrying from_template; nothing points back at the template. Gated by component:create; declared values also need component:update and an attach endpoint:create. A location outside your location scope is a 404, an unknown template a 404, inputs with no address or an attach with no outpost a 422.
-
-- Route: `POST /api/v1/components:createFromTemplate`
-- Gate: `component:create`
-- Assume: adds
-- Agent class: credential_destination
-
-| Argument | Type | Required | Description |
-|---|---|---|---|
-| `inputs` | object | no | Driver inputs laid over the template's preset: the address (host) attaches the endpoint, a secret input names a secret you may bind (secret:bind) |
-| `label` | string | no | The component's label |
-| `location` | string | no | The location the component sits in, by name or dotted path |
-| `name` | string | no | The component's name; minted as an unnamed create mints it when empty |
-| `outpost` | string | no | The outpost the endpoint is placed on; needed when inputs carry an address |
-| `template` | string | yes | The component template, by name (a lab offers its own, ADR-3250) |

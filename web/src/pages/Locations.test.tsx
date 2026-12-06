@@ -132,20 +132,15 @@ describe("Locations create-as-route", () => {
     expect(await screen.findByTestId("explore-page")).toBeTruthy();
   });
 
-  // The other way in (#1329): the create page itself offers a template beside
-  // from scratch (the flow is pinned in components/CreatePage.test.tsx).
-  it("offers From a template beside From scratch, scratch the default", async () => {
+  // Location templates retired (ADR-3287): the create page offers the scratch
+  // form alone (the ways in are pinned in components/CreatePage.test.tsx).
+  it("offers the scratch form alone: location templates retired (ADR-3287)", async () => {
     mount(`/locations/create?under=${hq.id}`);
     await screen.findByText("New location");
-    expect(screen.getByRole("radio", { name: "From scratch" })).toBeChecked();
-    expect(screen.getByRole("radio", { name: "From a template" })).not.toBeChecked();
+    expect(screen.queryByRole("radio", { name: "From a template" })).toBeNull();
+    expect(screen.queryByTestId("create-mode")).toBeNull();
   });
 
-  it("hides the template choice from a caller who may not read templates", async () => {
-    mount("/locations/create", [], { ...me, permissions: ["location:read", "location:create", "location_type:read"] });
-    await screen.findByText("New location");
-    expect(screen.queryByRole("radio", { name: "From a template" })).toBeNull();
-  });
 
   it("posts the location_type handle, never the uuid, on create (#466)", async () => {
     let captured: unknown;

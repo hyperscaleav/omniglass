@@ -1,7 +1,7 @@
 screenshots:
   - id: templates
-    path: /web/templates?kind=standard_template,system_template
-    alt: "The Templates page filtered to the Systems group's kinds: every standard and system template, each row naming its kind and what it creates, with the rail's note that a template is an example you clone, then own."
+    path: /web/templates
+    alt: "The Templates page: the example standards, each row naming what it creates, with the rail's note that a template is an example you clone, then own."
   - id: templates-dialog
     path: /web/standards
     steps:
@@ -19,8 +19,8 @@ screenshots:
         value: Enter
     alt: "The New standard drawer on From a template: the standard templates to choose from, what the chosen one creates read from the template, and only the name and label it needs."
   - id: templates-system
-    path: /web/templates?kind=system_template
+    path: /web/systems/create
     steps:
       - action: click
-        selector: 'text="Meeting Room 55"'
-    alt: "A system template's panel: the standard it is built to, its system type, and a component for each slot with the component template that fills it, above the Start from this template action."
+        selector: "role=radio[name='From a standard']"
+    alt: "New system on From a standard: the standards you hold to choose from, then the location, system type, name and label it asks for."

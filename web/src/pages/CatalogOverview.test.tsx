@@ -31,8 +31,7 @@ import { TEMPLATES_KEY } from "../lib/templates";
 // query keys (learning-tool doctrine: real rows, not decoration); each catalog
 // is its own query, so one failing fetch marks its own row and nothing else
 // (#598). No slot is soon any more: Notifications went live (#618), and the
-// Templates slots link to the one Templates page filtered to their kinds, each
-// counting its own (#1329).
+// Templates slot links to the Templates page, counting the catalog (#1329).
 
 const owner: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
 const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username: "view" }, permissions: ["*:read"], grants: [] };
@@ -69,10 +68,9 @@ function mount(me: Me = owner, opts: { skip?: (readonly string[])[] } = {}) {
     qc.setQueryData([...key], rows(n));
   }
   qc.setQueryData([...TEMPLATES_KEY], [
-    { name: "c-0", kind: "component_template" },
-    { name: "c-1", kind: "component_template" },
-    { name: "sy-0", kind: "system_template" },
-    { name: "p-0", kind: "location_template" },
+    { name: "st-0", kind: "standard_template" },
+    { name: "st-1", kind: "standard_template" },
+    { name: "st-2", kind: "standard_template" },
   ]);
   const result = render(() => (
     <QueryClientProvider client={qc}>
@@ -161,13 +159,12 @@ describe("CatalogOverview page", () => {
     expect(entry(act, "Action rules").textContent).toContain("4");
     expect(entry(act, "Notification targets").getAttribute("href")).toBe("/notification-targets");
     expect(entry(act, "Notification targets").textContent).toContain("3");
-    // The Templates slots went live (#1329): filtered links, their own counts.
-    const templates = entry(card("Components")!, "Templates");
+    // The Templates slot (#1329): a plain link with the standards, counting the catalog.
+    const templates = entry(card("Systems")!, "Templates");
     expect(templates.tagName).toBe("A");
-    expect(templates.getAttribute("href")).toBe("/templates?kind=component_template");
-    expect(templates.textContent).toContain("2");
+    expect(templates.getAttribute("href")).toBe("/templates");
+    expect(templates.textContent).toContain("3");
     expect(templates.textContent).not.toContain("soon");
-    expect(entry(card("Systems")!, "Templates").textContent).toContain("1");
   });
 
   it("keeps every card for a *:read floor viewer", () => {

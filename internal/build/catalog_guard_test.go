@@ -54,10 +54,11 @@ func TestTestsDoNotBorrowTheSeedCatalog(t *testing.T) {
 		// The template dry-run holds the catalog's templates to the seeded
 		// catalogs, so naming a seeded SKU is what it tests (#1323).
 		"internal/template/check_test.go": true,
-		// Instantiating the shipped templates is what these drive, and a
-		// shipped template names shipped products (#1326 to #1328).
-		"internal/template/from_template_test.go": true,
-		"internal/api/from_template_e2e_test.go":  true,
+		// A system created with its slots builds to the lab's standards, whose
+		// pins name the lab's products, so naming them is what these test
+		// (#3289, ADR-3287).
+		"internal/template/from_template_test.go":      true,
+		"internal/api/system_slots_create_e2e_test.go": true,
 		// Pins the shipped UCC drivers to the simulated platform's own
 		// answer, so naming the shipped product is what it tests (#1282).
 		"internal/seed/ucc_drivers_test.go": true,

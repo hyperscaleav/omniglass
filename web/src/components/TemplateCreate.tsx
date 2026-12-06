@@ -6,30 +6,36 @@ import FieldRow from "./FieldRow";
 import InfoTip from "./InfoTip";
 import SegmentedControl from "./ui/SegmentedControl";
 import TemplatePreview from "./TemplatePreview";
-import StartFromTemplateForm, { useHeldSlots, useHeldStandards } from "./StartFromTemplateForm";
+import StartFromTemplateForm from "./StartFromTemplateForm";
 import { RotateCcw } from "./icons";
 import { byLabel, entityLabel } from "../lib/entities";
 import { describeError } from "../lib/format";
 import { useMe, can } from "../lib/auth";
-import { TEMPLATES_KEY, TEMPLATE_HINT, type TemplateKind, listTemplates, ofKinds, templateSummary } from "../lib/templates";
+import { TEMPLATES_KEY, TEMPLATE_HINT, listTemplates, templateSummary } from "../lib/templates";
 
 // The create dialogs' two ways in (#1329): from scratch (the kind's own form) or
-// from a template. CreateModeChoice is the choice, offered only to a caller who
-// may read templates; TemplateCreate is the template face: a picker of the
-// kind's templates, what the chosen one creates (TemplatePreview, the same render
-// the Templates panel shows), and only the inputs it needs (StartFromTemplateForm,
-// the same form the Templates page opens), which binds the host's action rail.
+// a second way, From a template on the New standard drawer and From a standard
+// on New system (ADR-3287). CreateModeChoice is the choice; TemplateCreate is
+// the template face: a picker of the standard templates, what the chosen one
+// creates (TemplatePreview, the same render the Templates panel shows), and the
+// standard form (StartFromTemplateForm, the same form the Templates page opens),
+// which binds the host's action rail.
 
-export type CreateMode = "scratch" | "template";
+export type CreateMode = "scratch" | "template" | "standard";
 
-export function useTemplateChoice() {
+// The second way in: a template for a standard, a standard for a system, none
+// for a location or a component (ADR-3287). A template is
+// offered to a caller who may read templates, a standard to one who may read
+// standards.
+export function useTemplateChoice(second?: "template" | "standard") {
   const me = useMe();
   const [mode, setMode] = createSignal<CreateMode>("scratch");
-  const offered = () => can(me.data, "template", "read");
-  return { mode: () => (offered() ? mode() : "scratch"), setMode, offered };
+  // A kind with no second way in (a component, created from its product) offers none.
+  const offered = () => !!second && can(me.data, second, "read");
+  return { mode: () => (offered() ? mode() : "scratch"), setMode, offered, second };
 }
 
-export function CreateModeChoice(props: { mode: CreateMode; onChange: (m: CreateMode) => void }): JSX.Element {
+export function CreateModeChoice(props: { mode: CreateMode; onChange: (m: CreateMode) => void; second?: "template" | "standard" }): JSX.Element {
   // A segmented choice, not two buttons: the form below owns the one primary
   // action, so the choice wears the tab chrome rather than an action intent.
   return (
@@ -40,31 +46,23 @@ export function CreateModeChoice(props: { mode: CreateMode; onChange: (m: Create
         onChange={(v) => props.onChange(v as CreateMode)}
         options={[
           { value: "scratch", label: "From scratch" },
-          { value: "template", label: "From a template" },
+          props.second === "standard" ? { value: "standard", label: "From a standard" } : { value: "template", label: "From a template" },
         ]}
       />
-      <InfoTip label="templates" text={TEMPLATE_HINT} />
+      <Show when={props.second !== "standard"}>
+        <InfoTip label="templates" text={TEMPLATE_HINT} />
+      </Show>
     </div>
   );
 }
 
-export default function TemplateCreate(props: { kind: TemplateKind; location?: string; onDone: (href: string) => void; onCancel?: () => void }): JSX.Element {
+export default function TemplateCreate(props: { onDone: (href: string) => void; onCancel?: () => void }): JSX.Element {
   const templates = useQuery(() => ({ queryKey: TEMPLATES_KEY, queryFn: listTemplates }));
-  // byLabel stays here (#757): the template catalog is served by kind then name
-  // from the binary, not by the SQL label rule, so the order is composed here.
-  const options = createMemo(() => [...ofKinds(templates.data ?? [], [props.kind])].sort(byLabel));
+  // byLabel stays here (#757): the template catalog is served by name from the
+  // binary, not by the SQL label rule, so the order is composed here.
+  const options = createMemo(() => [...(templates.data ?? [])].sort(byLabel));
   const [chosen, setChosen] = createSignal("");
   const picked = () => options().find((t) => t.name === chosen());
-  const { byName, standards } = useHeldStandards();
-  // A system template is a system built to ONE standard, so only a standard that
-  // ships one is offered; the rest are not hidden, they just have no example yet.
-  const standardScope = () => {
-    if (props.kind !== "system_template" || !standards.data) return null;
-    const covered = new Set(options().map((t) => t.system?.standard).filter(Boolean)).size;
-    const total = standards.data.length;
-    return total > covered ? { covered, total } : null;
-  };
-  const heldSlots = useHeldSlots(byName, () => picked()?.system?.standard ?? "");
   return (
     <div class="flex flex-col gap-4" data-testid="template-create">
       <Show when={templates.error && !templates.data}>
@@ -75,30 +73,23 @@ export default function TemplateCreate(props: { kind: TemplateKind; location?: s
       </Show>
       <FieldRow
         label="Template"
-        info="The examples this release ships for this kind. What the chosen one creates shows below, read from the template itself."
-        hint={templates.data && options().length === 0 ? "This release ships no templates of this kind." : undefined}
+        info="The example standards this release ships. What the chosen one creates shows below, read from the template itself."
+        hint={templates.data && options().length === 0 ? "This release ships no templates." : undefined}
       >
         <select class="select select-bordered w-full" value={chosen()} onChange={(e) => setChosen(e.currentTarget.value)} disabled={templates.isPending}>
           <option value="" disabled>{templates.isPending ? "Loading templates..." : "Choose a template..."}</option>
-          <For each={options()}>{(t) => <option value={t.name}>{entityLabel(t)} ({templateSummary(t)})</option>}</For>
+          <For each={options()}>{(t) => <option value={t.name}>{entityLabel(t)} ({templateSummary(t, templates.data ?? [])})</option>}</For>
         </select>
       </FieldRow>
-      <Show when={standardScope()}>
-        {(sc) => (
-          <p class="-mt-2 text-[11px] text-faint" data-testid="template-scope">
-            {sc().covered} of the {sc().total} standards ship a system template. A standard with none has no system template yet: start from scratch and choose that standard.
-          </p>
-        )}
-      </Show>
       <Show when={picked()} keyed>
         {(t) => (
           <>
             <section class="flex flex-col gap-2 rounded-box border border-base-300 bg-base-200 p-3" data-testid="template-create-preview">
-              <Eyebrow label="What it creates" hint="Read from the template itself. A system is staffed to the slots of the standard it is built to: yours of that name when you hold one." />
+              <Eyebrow label="What it creates" hint="Read from the template itself." />
               <Show when={t.description}><p class="text-sm text-base-content/70">{t.description}</p></Show>
-              <TemplatePreview template={t} all={templates.data ?? []} heldSlots={heldSlots()} />
+              <TemplatePreview template={t} />
             </section>
-            <StartFromTemplateForm template={t} all={templates.data ?? []} location={props.location} onDone={props.onDone} onCancel={props.onCancel} />
+            <StartFromTemplateForm template={t} all={templates.data ?? []} onDone={props.onDone} onCancel={props.onCancel} />
           </>
         )}
       </Show>

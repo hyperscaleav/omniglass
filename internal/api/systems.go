@@ -36,6 +36,9 @@ type systemBody struct {
 	Renders        *renderBody       `json:"renders,omitempty" doc:"Two display-only compact forms of path, dash and bare. Neither is accepted back by the resolver: stripping/compacting is lossy."`
 	Actions        []string          `json:"actions,omitempty" doc:"The scope-aware actions the caller may perform on this row (create a child, update, delete); a UI hint, the server still enforces."`
 	EffectiveTags  map[string]string `json:"effective_tags,omitempty" doc:"The resolved effective tags (key -> winning value) that cascade onto this system (platform, its location, its system tree); for the Tags column."`
+	// Set only on a create given slots (#3289): system_slots_create.go.
+	Components []createdComponentBody `json:"components,omitempty" doc:"On a create given slots: the components it made, one per component of each slot given a product, each assigned to its slot. Absent on every other answer"`
+	EmptySlots []string               `json:"empty_slots,omitempty" doc:"On a create given slots: the standard's slots it left empty and understaffed, those given no product and every slot of a choice's alternate not chosen. Absent on every other answer"`
 }
 
 func toSystemBody(s *storage.System) systemBody {
@@ -151,6 +154,10 @@ type createSystemInputBody struct {
 	// The create form's ordinal precondition (#702); see
 	// createComponentInput for why it is a number and never a name.
 	ExpectedName *string `json:"expected_name,omitempty" minLength:"1" maxLength:"100" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The name a create form previewed (POST /systems:renderLabel returns it). The create is refused with a 409 naming what it would produce instead, rather than silently landing a different name, if the number was taken or the system_type's stem moved while the form was open. It does not name the row (the platform still does, and the row is still name_generated): it only asserts what that name will be. Applies only when the platform names the row: sending it beside a name is a 422."`
+	// Slots and Outpost create the system's components with it (#3289,
+	// ADR-3287): system_slots_create.go.
+	Slots   map[string]slotChoiceBody `json:"slots,omitempty" doc:"A product per slot of the standard the system is built to, by slot name: each slot named gets a component of its product, filled to the slot's quorum and assigned, in the same transaction; a slot left out lands empty and understaffed. The product must be one of the slot's pinned products when it pins any, else a product of a type it accepts (a 422 naming the slot otherwise). Needs standard_id naming a standard you hold, and component:create, component:update, system:read and system:update beside system:create"`
+	Outpost string                    `json:"outpost,omitempty" doc:"The outpost the endpoints of the slots' components are placed on; needed when any slot attaches"`
 }
 
 type createSystemInput struct {
@@ -299,27 +306,27 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		return a.systemOut(ctx, gw, s)
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.conditionalGated(a.gated(huma.Operation{
 		OperationID:   "create-system",
+		Extensions:    mcpExposed(),
 		Method:        http.MethodPost,
 		Path:          "/systems",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create a system",
-		Description:   "Creates a system, optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it.",
-	}, "system", "create"), func(ctx context.Context, in *createSystemInput) (*systemOutput, error) {
-		s, err := gw.CreateSystem(ctx, actorID(ctx), storage.SystemSpec{
-			Name:         in.Body.Name,
-			Label:        in.Body.Label,
-			StandardID:   ptrOrNil(in.Body.StandardID),
-			SystemTypeID: ptrOrNil(in.Body.SystemTypeID),
-			ParentName:   in.Body.Parent,
-			LocationName: in.Body.Location,
-			ExpectedName: in.Body.ExpectedName,
-		}, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "create"), a.scopeFor(ctx, "location", "read"))
+		Description:   "Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs component:create, component:update, system:read and system:update, endpoint:create when a slot attaches, and secret:bind on any secret an attach input names, resolved as an endpoint attach resolves it), optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it.",
+	}, "system", "create"), "secret", "bind"), func(ctx context.Context, in *createSystemInput) (*createSystemOutput, error) {
+		if len(in.Body.Slots) > 0 {
+			return createSystemWithSlots(ctx, a, gw, in.Body)
+		}
+		s, err := gw.CreateSystem(ctx, actorID(ctx), systemSpecOf(in.Body), a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "create"), a.scopeFor(ctx, "location", "read"))
 		if err != nil {
 			return nil, mapSystemErr(err)
 		}
-		return a.systemOut(ctx, gw, s)
+		so, err := a.systemOut(ctx, gw, s)
+		if err != nil {
+			return nil, err
+		}
+		return &createSystemOutput{Body: so.Body}, nil
 	})
 
 	huma.Register(api, a.gated(huma.Operation{

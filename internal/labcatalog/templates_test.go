@@ -41,13 +41,10 @@ func TestTheLabOffersItsTemplatesBesideTheShippedOnes(t *testing.T) {
 	for _, tm := range own {
 		names = append(names, tm.Name)
 	}
-	for _, want := range []string{"mr55", "mr98", "ds55", "ds75", "training-room", "mr55-system", "meeting-floor"} {
+	for _, want := range []string{"mr55", "mr98", "ds55", "ds75", "training-room"} {
 		if !slices.Contains(names, want) {
 			t.Errorf("the lab's own templates %v lack %s", names, want)
 		}
-	}
-	if len(lab.List(template.KindComponent)) == 0 {
-		t.Error("the lab offers no component template")
 	}
 	mr55, err := lab.GetKind("mr55", template.KindStandard)
 	if err != nil {

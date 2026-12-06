@@ -2,7 +2,8 @@
 // (#827, ADR-0827): it staffs a standard's slots from a set of candidate
 // products and says which alternate each choice takes, touching nothing.
 // The simulator plans with the products it serves (sim/simfleet), a
-// system template with the product it names per slot; the transactional
+// system created from a standard with the product each slot pins alone
+// (ADR-3287); the transactional
 // half is storage.CreatePlan, which lands what a plan says.
 package systemplan
 
