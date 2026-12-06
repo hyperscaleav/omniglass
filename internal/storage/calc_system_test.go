@@ -401,3 +401,47 @@ func TestAnOverridingReduceIsHeldToTheMembersItReads(t *testing.T) {
 		t.Errorf("a standard binding's reduce with an all-scope component read = %v, want allowed", err)
 	}
 }
+
+// A serve that read the bindings reaching its owner before an unbind
+// committed writes nothing there after it (#3256 review): the unbind settled
+// the owner (its state and fold hours gone), so the serve's state and output
+// writes re-check that a binding still reaches the owner, in the statement
+// that writes, and write nothing for an owner no binding reaches.
+func TestCalcUnbindAfterTheServeReadItsBindings(t *testing.T) {
+	t.Parallel()
+	r := newSystemRig(t)
+	r.assign("sys-1", "left", "m1")
+	r.temp("m1", "", 20)
+	r.systemRule("kind-mean", []string{"sys-1"}, rules.CalcReduce{Expr: "avg(t)"})
+	bindingAt := scalar(t, r.conn, `select b.id::text from system_calc_rule_binding b where b.system_id = '`+r.ids["sys-1"]+`'`)
+	read, resume := make(chan struct{}), make(chan struct{})
+	r.gw.SetCalcServeHook(func(stage string) error {
+		if stage == "levels" {
+			close(read)
+			<-resume
+		}
+		return nil
+	})
+	drained := make(chan error, 1)
+	go func() { _, err := r.gw.DrainCalcPending(r.ctx, 1); drained <- err }()
+	select {
+	case <-read:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the serve has no stage after it reads the bindings")
+	}
+	r.gw.SetCalcServeHook(nil)
+	if err := r.gw.DeleteCalcRuleBinding(r.ctx, "", rules.OwnerSystem, "kind-mean", bindingAt, r.all, r.all); err != nil {
+		close(resume)
+		t.Fatalf("the binding delete: %v", err)
+	}
+	close(resume)
+	if err := <-drained; err != nil {
+		t.Fatal(err)
+	}
+	if got := r.systemOutput("sys-1"); got != "" {
+		t.Fatalf("sys-1 got output %q from a serve that lost its binding", got)
+	}
+	if n := count(t, r.conn, `select count(*) from system_calc_rule_state where system_id = '`+r.ids["sys-1"]+`'`); n != 0 {
+		t.Fatalf("sys-1 holds %d state rows from a serve that lost its binding", n)
+	}
+}

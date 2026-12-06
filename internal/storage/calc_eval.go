@@ -66,8 +66,11 @@ import (
 // bindings', so neither a move nor a binding write waits on a held serve
 // (TestCalcComponentRetypeWhileServing, TestCalcUnbindWhileServing); it
 // reads the bindings reaching the owner when it computes, so one resumed
-// after a move or an unbind committed computes nothing there and leaves no
-// state.
+// after a move or an unbind committed computes nothing there, and its state
+// write re-checks that a binding still reaches the owner in the statement
+// that writes, its output written only after that row is, so one that read
+// the bindings before the move or unbind committed leaves no state and no
+// output either (TestCalcUnbindAfterTheServeReadItsBindings).
 
 // calcMarks is a write's owners and the keys each sample on them carried,
 // each key as lane:name (a property and a metric may share a name):
@@ -477,6 +480,11 @@ func (p *PG) computeServed(ctx context.Context, tx pgx.Tx, r CalcRule, owner cal
 	if err != nil {
 		return err
 	}
+	if p.calcHook != nil {
+		if err := p.calcHook("levels"); err != nil {
+			return err
+		}
+	}
 	e, on := effectiveCalc(r, levels)
 	if !on {
 		return dropCalcWorkOn(ctx, tx, r.OwnerKind, owner.id, r.ID)
@@ -515,7 +523,7 @@ func (p *PG) deferCalcMark(ctx context.Context, r CalcRule, owner calcOwner, cau
 		r.ID, owner.kind, owner.id, calcRetryBackoff.Seconds()); err != nil {
 		return fmt.Errorf("storage: defer calc mark: %w", err)
 	}
-	if err := recordCalcState(ctx, tx, r, owner, calcOutcome{err: cause.Error()}); err != nil {
+	if _, err := recordCalcState(ctx, tx, r, owner, calcOutcome{err: cause.Error()}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -566,17 +574,26 @@ func (p *PG) computeCalc(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcO
 	if err != nil {
 		return err
 	}
+	// The state first, written only where a binding still reaches the owner
+	// (recordCalcState): a serve that read its bindings before an unbind or a
+	// move committed writes nothing, its output included, on an owner the
+	// write settled.
+	reached, err := recordCalcState(ctx, tx, r, owner, out)
+	if err != nil || !reached {
+		return err
+	}
 	if out.value != nil && out.err == "" && len(out.missing) == 0 {
 		err := p.writeCalcOutput(ctx, tx, r, owner, out.value)
 		var refused *calcOutputRefusal
 		if errors.As(err, &refused) {
 			// A rule outcome: nothing was written, and a retry cannot succeed.
 			out.value, out.err = nil, refused.Error()
-		} else if err != nil {
+			_, err = recordCalcState(ctx, tx, r, owner, out)
 			return err
 		}
+		return err
 	}
-	return recordCalcState(ctx, tx, r, owner, out)
+	return nil
 }
 
 // calcMember is a component an input is read from: the owner itself for a
@@ -1150,8 +1167,10 @@ func metricOutputFresh(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwn
 // source_rule.
 const calcSource = "calc"
 
-// recordCalcState upserts a rule's last outcome on an owner.
-func recordCalcState(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner, out calcOutcome) error {
+// recordCalcState upserts a rule's last outcome on an owner, only where a
+// binding of the rule still reaches it (one statement), and reports whether it
+// wrote: an owner no binding reaches gets no state.
+func recordCalcState(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner, out calcOutcome) (bool, error) {
 	jsonList := func(v any, n int) []byte {
 		if n == 0 {
 			return []byte("[]")
@@ -1174,20 +1193,22 @@ func recordCalcState(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner
 		}
 	}
 	t := calcTierOf(r.OwnerKind)
-	if _, err := tx.Exec(ctx, `insert into `+t.state+` (rule_id, owner_kind, `+owner.col()+`, computed_at, rule_version, value, missing, stale, skipped, error,
+	tag, err := tx.Exec(ctx, `insert into `+t.state+` (rule_id, owner_kind, `+owner.col()+`, computed_at, rule_version, value, missing, stale, skipped, error,
 			no_members_since, window_due_at, window_start, window_end, covered_from, covered_through)
-		values ($1::uuid, $2, $3::uuid, now(), $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9, case when $10::bool then now() end, $11,
-			$12, $13, $14, $15)
+		select $1::uuid, $2, $3::uuid, now(), $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9, case when $10::bool then now() end, $11::timestamptz,
+			$12::timestamptz, $13::timestamptz, $14::timestamptz, $15::timestamptz
+		from `+string(t.ownerTable)+` o where o.id = $3::uuid and `+t.boundSQL("$1::uuid", "o")+`
 		on conflict on constraint `+t.state+`_key do update set computed_at = excluded.computed_at, rule_version = excluded.rule_version,
 			value = excluded.value, missing = excluded.missing, stale = excluded.stale, skipped = excluded.skipped, error = excluded.error,
 			no_members_since = case when $10::bool then coalesce(`+t.state+`.no_members_since, excluded.no_members_since) end,
 			window_due_at = excluded.window_due_at, window_start = excluded.window_start, window_end = excluded.window_end,
 			covered_from = excluded.covered_from, covered_through = excluded.covered_through`,
 		r.ID, owner.kind, owner.id, r.Version, value, jsonList(out.missing, len(out.missing)), jsonList(out.stale, len(out.stale)),
-		jsonList(out.skipped, len(out.skipped)), out.err, out.noMembers, out.windowDue, spanStart, spanEnd, coveredFrom, coveredThrough); err != nil {
-		return fmt.Errorf("storage: record calc state: %w", err)
+		jsonList(out.skipped, len(out.skipped)), out.err, out.noMembers, out.windowDue, spanStart, spanEnd, coveredFrom, coveredThrough)
+	if err != nil {
+		return false, fmt.Errorf("storage: record calc state: %w", err)
 	}
-	return nil
+	return tag.RowsAffected() > 0, nil
 }
 
 // resetCalcRuleWork brings a rule's pending work and state in line with a
