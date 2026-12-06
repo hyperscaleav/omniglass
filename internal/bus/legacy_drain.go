@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
@@ -50,17 +53,72 @@ var legacyDrainPoll = 200 * time.Millisecond
 // sets it (export_test.go) to leave a stream behind as the old release did.
 var jetStreamForced bool
 
+// legacyStreamDirs is the directory of the telemetry stream an earlier
+// release left under storeDir, one per account that holds it. The store dir is
+// a path, never a pattern: it is walked with os.ReadDir and os.Stat, so a name
+// with a bracket, star or question mark in it reads as itself (a glob would read
+// it as syntax, find nothing and strand the stream's batches). An empty storeDir
+// or one with no JetStream directory holds none; a directory that exists and
+// cannot be read is an error, never read as empty.
+func legacyStreamDirs(storeDir string) ([]string, error) {
+	if storeDir == "" {
+		return nil, nil
+	}
+	accounts, err := os.ReadDir(filepath.Join(storeDir, "jetstream"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var dirs []string
+	for _, a := range accounts {
+		d := filepath.Join(storeDir, "jetstream", a.Name(), "streams", telemetryStream)
+		if fi, err := os.Stat(d); err == nil && fi.IsDir() {
+			dirs = append(dirs, d)
+		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return dirs, err
+		}
+	}
+	return dirs, nil
+}
+
 // holdsLegacyStream is whether the JetStream store under storeDir holds the
 // telemetry stream an earlier release left: the stream's directory under any
 // account. JetStream runs only for a store that does, and a store the drain
 // has emptied (it deletes the stream, directory and all) runs none the next
-// boot. An empty storeDir holds nothing.
+// boot. An empty storeDir holds nothing. A store that cannot be read is logged
+// and read as holding the stream: JetStream then runs and the drain finds out,
+// where reading it as empty would strand the batches in silence.
 func holdsLegacyStream(storeDir string) bool {
-	if storeDir == "" {
-		return false
+	dirs, err := legacyStreamDirs(storeDir)
+	if err != nil {
+		slog.Error("the bus store cannot be read for a telemetry stream from an earlier release", "facility", "ingest", "store", storeDir, "error", err.Error())
+		return true
 	}
-	found, err := filepath.Glob(filepath.Join(storeDir, "jetstream", "*", "streams", telemetryStream))
-	return err == nil && len(found) > 0
+	return len(dirs) > 0
+}
+
+// legacyStreamHoldsMessages is whether any of the streams in dirs has bytes in
+// a message block (msgs/*.blk): a stream that holds batches the drain has not
+// landed. A stream with no blocks, or empty ones, holds none. A block that
+// cannot be read counts as holding messages.
+func legacyStreamHoldsMessages(dirs []string) bool {
+	for _, d := range dirs {
+		blocks, err := os.ReadDir(filepath.Join(d, "msgs"))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return true
+		}
+		for _, b := range blocks {
+			if !strings.HasSuffix(b.Name(), ".blk") {
+				continue
+			}
+			if fi, err := b.Info(); err != nil || fi.Size() > 0 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // drainLegacyTelemetry runs the drain, under the cluster-wide lock when the
