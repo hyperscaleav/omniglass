@@ -11,8 +11,8 @@ import (
 )
 
 // Creating from a template (#827, ADR-0827): a subtree of locations written
-// from a template, a system written from a standard and a component from a
-// product (ADR-3287), each as one storage.Plan the planned create lands
+// from a template, and a system written with a product per slot of its
+// standard (ADR-3287), each as one storage.Plan the planned create lands
 // whole. This file only reads (the catalog, and the fleet's own
 // standards, products, types and drivers) and turns a template plus the
 // caller's request into that plan; the write, the scope checks and the audit
@@ -74,30 +74,6 @@ func componentPiece(ctx context.Context, gw storage.Gateway, product string, inp
 	pc.Endpoints = []storage.EndpointSpec{{Driver: &driver, Inputs: merged, Outpost: &n}}
 	piece.Attached = true
 	return pc, piece, nil
-}
-
-// ProductComponentRequest is one standalone component of a product: what the
-// deprecated POST /components:createFromTemplate answers with now that
-// component templates retired into products (ADR-3287).
-type ProductComponentRequest struct {
-	Product  string
-	Name     string
-	Label    string
-	Location *string
-	// Outpost places the endpoint; required when Inputs carries an address.
-	Outpost string
-	Inputs  Inputs
-}
-
-// PlanProductComponent plans one standalone component of a product, attached
-// through the product's driver when the inputs carry an address.
-func PlanProductComponent(ctx context.Context, gw storage.Gateway, req ProductComponentRequest) (storage.Plan, PlannedPiece, error) {
-	pc, piece, err := componentPiece(ctx, gw, req.Product, req.Inputs, req.Outpost)
-	if err != nil {
-		return storage.Plan{}, piece, err
-	}
-	pc.Component.Name, pc.Component.Label, pc.Component.LocationName = req.Name, req.Label, req.Location
-	return storage.Plan{Components: []storage.PlannedComponent{pc}}, piece, nil
 }
 
 // SystemPlan is a system's plan from a standard: what CreatePlan lands, the
@@ -380,8 +356,9 @@ type LocationRequest struct {
 // LocationPlan is a location template's plan: what CreatePlan lands, and a piece
 // per component of the systems it carries (none attached: a location template
 // attaches nothing, so every component is listed as still to attach). Each
-// system is built to the standard the template names, with a component for
-// every slot pinning exactly one product (ADR-3287).
+// system is built to the standard the template names, a component of the
+// product it names for each slot; a slot it names none for lands empty
+// (ADR-3287).
 type LocationPlan struct {
 	Plan   storage.Plan
 	Pieces []PlannedPiece

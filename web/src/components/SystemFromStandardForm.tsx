@@ -74,7 +74,8 @@ export default function SystemFromStandardForm(props: { location?: string; onDon
   // Only a slot holding a product posts its addresses, so only those count.
   const liveAddresses = () => Object.fromEntries(staffed().map((r) => [r.name, d().addresses[r.name] ?? []]));
   const anyAddress = () => Object.values(liveAddresses()).some((l) => l.some((a) => !!a.trim()));
-  const missing = createMemo(() => missingNeeds([...standardSystemNeeds(anyAddress())], (r, a) => can(me.data, r, a)));
+  // The component permissions are asked only when a slot is given a product.
+  const missing = createMemo(() => missingNeeds([...standardSystemNeeds(staffed().length > 0, anyAddress())], (r, a) => can(me.data, r, a)));
   const noOutpost = () => needsOutpost({ outpost: d().outpost, addresses: liveAddresses() });
   const setAddress = (slot: string, i: number, count: number, v: string) => {
     const list = [...(d().addresses[slot] ?? Array.from({ length: count }, () => ""))];
@@ -82,6 +83,7 @@ export default function SystemFromStandardForm(props: { location?: string; onDon
     set("addresses", { ...d().addresses, [slot]: list });
   };
   const { busy, err, submit } = useSubmit(async () => {
+    const slotCount = (slots() ?? []).length; // read before the refetches below
     const made = await createSystemFromStandard(systemFromStandardBody({ ...d(), products: chosen(), location: location.value() }));
     await Promise.all([
       qc.invalidateQueries({ queryKey: SYSTEMS_KEY }),
@@ -89,7 +91,7 @@ export default function SystemFromStandardForm(props: { location?: string; onDon
       qc.invalidateQueries({ queryKey: STANDARDS_KEY }),
       qc.invalidateQueries({ queryKey: FLEET_VIEW_KEY }),
     ]);
-    pushToast({ tone: "success", title: createdNote(made) });
+    pushToast({ tone: "success", title: createdNote(made, slotCount) });
     return `/systems/${encodeURIComponent(made.id)}`;
   }, props.onDone);
   useFormActions().bind({

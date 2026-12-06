@@ -142,6 +142,14 @@ func batchCreateSystemsWithSlots(ctx context.Context, a *authenticator, gw stora
 		}
 		ps, sp, err := plannedSystemOf(ctx, gw, r)
 		if err != nil {
+			// The batch refuses at its first refusing row: an earlier row the
+			// transaction would refuse is named before this planning refusal,
+			// found by a dry run of the rows before it.
+			if i > 0 {
+				if _, earlier := gw.BatchCreatePlannedSystems(ctx, actorID(ctx), planned[:i], planScopes(ctx, a), true); earlier != nil {
+					return nil, batchErr(earlier, mapSlotsCreateErr)
+				}
+			}
 			return nil, atRow(i, mapSlotsCreateErr(err))
 		}
 		planned[i], plans[i] = ps, sp

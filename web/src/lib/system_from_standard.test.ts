@@ -66,15 +66,18 @@ describe("what the create posts", () => {
     expect(systemFromStandardBody({ standard: "mr55", systemType: "", location: "", name: "", label: "", outpost: "", products: {}, addresses: {} }).slots).toBeUndefined();
   });
 
-  it("asks for the system set, and endpoint:create when an address is given", () => {
+  it("asks the component set only when a slot is given a product, and endpoint:create when an address is given", () => {
     const set = [["system", "create"], ["system", "read"], ["system", "update"], ["component", "create"], ["component", "update"]];
-    expect(standardSystemNeeds(false)).toEqual(set);
-    expect(standardSystemNeeds(true)).toEqual([...set, ["endpoint", "create"]]);
+    expect(standardSystemNeeds(false, false)).toEqual([["system", "create"]]);
+    expect(standardSystemNeeds(true, false)).toEqual(set);
+    expect(standardSystemNeeds(true, true)).toEqual([...set, ["endpoint", "create"]]);
   });
 
   it("says what landed in plain words", () => {
     expect(createdNote({ components: [{}], empty_slots: ["a", "b", "c"] })).toBe("System created with 1 component. 3 slots have no component yet.");
     expect(createdNote({ components: [{}, {}], empty_slots: [] })).toBe("System created with 2 components.");
     expect(createdNote({ components: [], empty_slots: ["a"] })).toBe("System created. 1 slot has no component yet.");
+    // A create given no slots answers no empty_slots; the walk knows every slot is empty.
+    expect(createdNote({}, 4)).toBe("System created. 4 slots have no component yet.");
   });
 });

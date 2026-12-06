@@ -243,7 +243,8 @@ describe("CreatePage's From a standard (#3289, #3291)", () => {
   });
 
   it("posts no product for a slot the operator leaves empty, even a pinned one", async () => {
-    const posts = api({ "/systems": { id: uuidFor("sys-c"), name: "room-c", standard: "mr55", empty_slots: ["main-display", "video-bar"] } });
+    // The plain create answers no components and no empty_slots: nothing was given slots.
+    const posts = api({ "/systems": { id: uuidFor("sys-c"), name: "room-c", standard: "mr55" } });
     mount("/systems/create", admin, [mr55]);
     fireEvent.change(await fromStandard(), { target: { value: "mr55" } });
     const walk = await screen.findByTestId("standard-create-slots");
@@ -272,5 +273,8 @@ describe("CreatePage's From a standard (#3289, #3291)", () => {
     fireEvent.change(await fromStandard(), { target: { value: "mr55" } });
     expect(await screen.findByTestId("start-missing")).toHaveTextContent("component:create, component:update");
     expect(screen.getByRole("button", { name: "Create system" })).toBeDisabled();
+    // With every slot left empty it is the plain create, which system:create alone admits.
+    fireEvent.change(within(screen.getByTestId("standard-create-slots")).getByLabelText("Product for Main Display"), { target: { value: "" } });
+    await waitFor(() => expect(screen.queryByTestId("start-missing")).toBeNull());
   });
 });

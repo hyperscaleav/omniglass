@@ -353,6 +353,15 @@ func TestBatchCreateSystemsWithSlotsAPI(t *testing.T) {
 	if !strings.Contains(detail, "requests[1]") || f.count(`select count(*) from system`) != before {
 		t.Fatalf("a refused batch item = %s, want requests[1] named and nothing landed", detail)
 	}
+	// The batch refuses at its first refusing row: an earlier plain row the
+	// transaction refuses is named before a later row's slot refusal.
+	detail = string(f.c.do(f.owner, http.MethodPost, "/systems:batchCreate", map[string]any{"requests": []map[string]any{
+		{"name": "ord-a", "standard_id": "mr55", "parent": "no-such-parent"},
+		{"name": "ord-b", "standard_id": "mr55", "location": "hq", "slots": map[string]any{"main-display": map[string]any{"product": "boreal-edge-65"}}},
+	}}, http.StatusNotFound))
+	if !strings.Contains(detail, "requests[0]") {
+		t.Fatalf("an earlier refusing row = %s, want requests[0] named", detail)
+	}
 	// The component permissions are asked of a batch only when an item gives slots.
 	noComp := f.user("sys-only", grant{scopeKind: "all"})
 	f.c.do(noComp, http.MethodPost, "/systems:batchCreate", map[string]any{"requests": []map[string]any{{"name": "bare-1", "standard_id": "mr55", "location": "hq"}}}, http.StatusCreated)

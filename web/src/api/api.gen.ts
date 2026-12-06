@@ -6924,10 +6924,17 @@ export const TemplateBodyKind = {
   location_template: 'location_template',
 } as const;
 
+/**
+ * The product each slot is filled with, by slot name; a slot not named lands empty
+ */
+export type TemplateLocationSystemBodySlots = {[key: string]: string};
+
 export type TemplateLocationSystemBody = {
   /** The system's label */
   label?: string;
-  /** The standard the system is built to: created with a component for every slot pinning exactly one product */
+  /** The product each slot is filled with, by slot name; a slot not named lands empty */
+  slots?: TemplateLocationSystemBodySlots;
+  /** The standard the system is built to */
   standard: string;
   /** The system_type it is classified as */
   system_type?: string;
@@ -20524,7 +20531,7 @@ export const getCreateLocationsFromTemplateUrl = () => {
 }
 
 /**
- * Creates a subtree of locations from a location template under a parent location (or as a new top), each location's type checked against its parent type's allowed parents as this fleet has them (your fork of a shipped type included), each named by the template, the request (the root) or its type's name rule, and the systems the template puts in them, each built to the standard it names with a component for every slot pinning exactly one product, unattached (the rest of its slots land empty and are listed per system in empty_slots). One transaction: all of it or none, every piece in your own scope with its own audit row carrying from_template. Gated by location:create; when the subtree carries systems it also needs system:create, system:read, system:update, component:create and component:update, and standard:create when a standard is created from its template. A type this fleet does not hold, or a placement its types refuse, is a 422 naming the type or the pair.
+ * Creates a subtree of locations from a location template under a parent location (or as a new top), each location's type checked against its parent type's allowed parents as this fleet has them (your fork of a shipped type included), each named by the template, the request (the root) or its type's name rule, and the systems the template puts in them, each built to the standard it names with a component of the product the template names for each slot, unattached (a slot the template names no product for lands empty, listed per system in empty_slots). One transaction: all of it or none, every piece in your own scope with its own audit row carrying from_template. Gated by location:create; when the subtree carries systems it also needs system:create, system:read, system:update, component:create and component:update, and standard:create when a standard is created from its template. A type this fleet does not hold, or a placement its types refuse, is a 422 naming the type or the pair.
  * @summary Start a subtree of locations from a template
  */
 export const createLocationsFromTemplate = async (createLocationsFromTemplateInputBody: NonReadonly<CreateLocationsFromTemplateInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createLocationsFromTemplateResponse> => {

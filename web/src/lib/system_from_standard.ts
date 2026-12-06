@@ -150,7 +150,8 @@ export function systemFromStandardBody(d: StandardSystemDraft): SystemFromStanda
 
 // The permissions the route asks for beyond its gate: every piece it writes
 // is written as the caller.
-export function standardSystemNeeds(address: boolean): (readonly [string, string])[] {
+export function standardSystemNeeds(anyChosen: boolean, address: boolean): (readonly [string, string])[] {
+  if (!anyChosen) return [["system", "create"]];
   const set: (readonly [string, string])[] = [["system", "create"], ["system", "read"], ["system", "update"], ["component", "create"], ["component", "update"]];
   return address ? [...set, ["endpoint", "create"]] : set;
 }
@@ -158,10 +159,11 @@ export function standardSystemNeeds(address: boolean): (readonly [string, string
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 // The note a success leaves: how many components landed and how many slots
-// still need one.
-export function createdNote(made: { components?: unknown[] | null; empty_slots?: string[] | null }): string {
+// still need one. A create given no slots answers no empty_slots, so the walk
+// passes the count it knows (every slot of the standard).
+export function createdNote(made: { components?: unknown[] | null; empty_slots?: string[] | null }, emptyWhenNone = 0): string {
   const n = made.components?.length ?? 0;
-  const empty = made.empty_slots?.length ?? 0;
+  const empty = made.empty_slots?.length ?? (n === 0 ? emptyWhenNone : 0);
   const head = n ? `System created with ${plural(n, "component", "components")}.` : "System created.";
   return empty ? `${head} ${plural(empty, "slot has", "slots have")} no component yet.` : head;
 }
