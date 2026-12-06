@@ -182,8 +182,9 @@ func (s *Sender) WithLiveness(check func(ctx context.Context) error) *Sender {
 // Step is one pass of the heartbeat: it reads the settings, and when they name
 // a target and the liveness gate passes, sends one beat. It returns how long to
 // wait before the next: the interval the settings name, re-read each pass so a
-// change takes without a restart, or idleEvery with no target. A beat that
-// fails, or is skipped, is logged and the next goes on schedule.
+// change takes without a restart, or idleEvery with no target. A skipped beat
+// retries after livenessRetry (never past the interval). A beat that
+// fails is logged and the next goes on schedule.
 func (s *Sender) Step(ctx context.Context) time.Duration {
 	hb, err := s.store.HeartbeatSettings(ctx)
 	if err != nil || hb.Target == "" {
@@ -194,7 +195,9 @@ func (s *Sender) Step(ctx context.Context) time.Duration {
 			if ctx.Err() == nil {
 				slog.Warn("heartbeat skipped: the liveness check failed", "facility", "heartbeat", "error", err.Error())
 			}
-			return time.Duration(hb.IntervalSeconds) * s.unit
+			// TODO(#3268): return clock.Release once the clock supports it,
+			// so a healthier server takes the beat instead of this one retrying.
+			return min(livenessRetry, time.Duration(hb.IntervalSeconds)*s.unit)
 		}
 	}
 	if err := s.Beat(ctx); err != nil && ctx.Err() == nil {
@@ -202,6 +205,10 @@ func (s *Sender) Step(ctx context.Context) time.Duration {
 	}
 	return time.Duration(hb.IntervalSeconds) * s.unit
 }
+
+// livenessRetry is how soon a beat the liveness gate skipped is tried again,
+// so one blip at the due time costs seconds, not a whole interval.
+const livenessRetry = 15 * time.Second
 
 // JobName is the clock's name for the heartbeat.
 const JobName = "heartbeat"
