@@ -3,10 +3,10 @@ package bus
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/collection"
-	"github.com/hyperscaleav/omniglass/internal/delivery"
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
 	"github.com/nats-io/nats.go/jetstream"
 )
@@ -38,144 +38,10 @@ func SetLaneLogEvery(every time.Duration) (restore func()) {
 	return func() { laneLogEvery = prior }
 }
 
-// UseTelemetryLanes puts the server on the JetStream lanes the outposts and
-// the push path used before #3300: the request subscription is dropped (the
-// stream and the subscription both answer the outpost's subject) and the
-// stream and its durables are created, as a boot did. For the tests that drive
-// the lane path itself, which stays until #3302 removes it.
-func (s *Server) UseTelemetryLanes() error {
-	for _, sub := range s.subs {
-		if sub.Subject == collection.TelemetryWildcard {
-			_ = sub.Unsubscribe()
-		}
-	}
-	return s.startTelemetryConsumer()
-}
-
-// PublishTelemetryOnLane is the push path as it was before #3300: the batch,
-// stamped with the push ledger, is published to the stream and acked when the
-// stream has stored it, landing later on a lane. It needs UseTelemetryLanes.
-func (s *Server) PublishTelemetryOnLane(ctx context.Context, b *ogv1.TelemetryBatch) error {
-	return s.push.Publish(ctx, delivery.BatchItems(b), func(st delivery.Stamp) error {
-		b.Ledger = st.Proto()
-		_, err := s.publishTelemetry(ctx, b, collection.NewBatchID())
-		return err
-	})
-}
-
-// PublishTelemetryAs publishes b on the lane push path under the given id, and
-// reports whether the stream held it as a duplicate of a copy it had already
-// stored: what a publisher's retry looks like to the stream. It needs
-// UseTelemetryLanes.
-func (s *Server) PublishTelemetryAs(ctx context.Context, b *ogv1.TelemetryBatch, id string) (bool, error) {
-	return s.publishTelemetry(ctx, b, id)
-}
-
 // LandPushAs lands b on the push path under the given id, as PublishTelemetry
 // does under a fresh one: what a pusher's retry looks like to the receipt.
 func (s *Server) LandPushAs(ctx context.Context, b *ogv1.TelemetryBatch, id string) error {
 	return s.landPush(ctx, b, id)
-}
-
-// DeleteTelemetryStream deletes OG_TELEMETRY (its consumer with it), so a
-// publish has no stream to store it.
-func (s *Server) DeleteTelemetryStream(ctx context.Context) error {
-	s.stopLanes()
-	js, err := jetstream.New(s.nc)
-	if err != nil {
-		return err
-	}
-	return js.DeleteStream(ctx, telemetryStream)
-}
-
-// StopTelemetryLanes stops every lane's pull loop and leaves the stream and
-// its durables as they are, as a server that stops does.
-func (s *Server) StopTelemetryLanes() { s.stopLanes() }
-
-// StopTelemetryLanesCountingLive stops the lanes as StopTelemetryLanes does
-// and returns how many of their pull loops still held their subscription at
-// the instant the stop returned: a loop that does can still take a batch.
-func (s *Server) StopTelemetryLanesCountingLive() int {
-	s.lanesMu.Lock()
-	lanes := append([]*ingestLane(nil), s.lanes...)
-	s.lanesMu.Unlock()
-	s.stopLanes()
-	live := 0
-	for _, l := range lanes {
-		select {
-		case <-l.cc.Closed():
-		default:
-			live++
-		}
-	}
-	return live
-}
-
-// DeletePartitionDurables deletes every partition's durable and leaves the
-// batches filed under them, as a durable lost while its batches stay.
-func (s *Server) DeletePartitionDurables(ctx context.Context) error {
-	for i := range s.partitions {
-		if err := s.telemetry.DeleteConsumer(ctx, partitionDurable(i)); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// UnpartitionTelemetryStream stores outpost batches under the outpost's own subject
-// again, as the stream did before it filed them by partition.
-func (s *Server) UnpartitionTelemetryStream(ctx context.Context) error {
-	js, err := jetstream.New(s.nc)
-	if err != nil {
-		return err
-	}
-	stream, err := js.Stream(ctx, telemetryStream)
-	if err != nil {
-		return err
-	}
-	cfg := stream.CachedInfo().Config
-	cfg.SubjectTransform = nil
-	_, err = js.UpdateStream(ctx, cfg)
-	return err
-}
-
-// RestartTelemetryConsumer creates the stream and its consumer again, as the
-// server does at start.
-func (s *Server) RestartTelemetryConsumer() error {
-	return s.startTelemetryConsumer()
-}
-
-// TelemetryBacklog is how many batches OG_TELEMETRY still holds. The stream
-// is a work queue, so a batch leaves it only when the consumer acks it: zero
-// means every batch published so far, a redelivery included, was taken and
-// acked.
-func (s *Server) TelemetryBacklog(ctx context.Context) (uint64, error) {
-	if s.js == nil {
-		return 0, nil // no stream: the lanes are not in use (UseTelemetryLanes)
-	}
-	stream, err := s.js.Stream(ctx, telemetryStream)
-	if err != nil {
-		return 0, err
-	}
-	info, err := stream.Info(ctx)
-	if err != nil {
-		return 0, err
-	}
-	return info.State.Msgs, nil
-}
-
-// TelemetryDuplicateWindow is how long OG_TELEMETRY, as the server created
-// it, remembers a batch's Nats-Msg-Id.
-func (s *Server) TelemetryDuplicateWindow(ctx context.Context) (time.Duration, error) {
-	stream, err := s.js.Stream(ctx, telemetryStream)
-	if err != nil {
-		return 0, err
-	}
-	info, err := stream.Info(ctx)
-	if err != nil {
-		return 0, err
-	}
-	return info.Config.Duplicates, nil
 }
 
 // SetTelemetryNakDelay sets the base of the backoff a transiently failed
@@ -211,23 +77,6 @@ func (s *Server) InternalToken() string { return s.internalToken }
 
 // RouteAddr is where the bus node listens for its peers' routes (#3267).
 func (s *Server) RouteAddr() string { return s.ns.ClusterAddr().String() }
-
-// PrepareTelemetryLanes creates the lane durables as a boot attempt does and
-// reports how many it made, without starting any of them (#3267).
-func (s *Server) PrepareTelemetryLanes() (int, error) {
-	pending, err := s.prepareTelemetryLanes(s.telemetry, 0)
-	return len(pending), err
-}
-
-// NumLanes is how many ingest lanes are consuming.
-func (s *Server) NumLanes() int {
-	s.lanesMu.Lock()
-	defer s.lanesMu.Unlock()
-	return len(s.lanes)
-}
-
-// Partitions is the lane count the server runs.
-func (s *Server) Partitions() int { return s.partitions }
 
 // SetClockLease shortens the clock's lease for servers built after it, so a
 // test sees a lease move to a survivor in seconds; it returns the restore.
@@ -292,8 +141,10 @@ func (s *Server) TelemetryStreamState(ctx context.Context) (exists bool, subject
 // CreateLegacyTelemetryStream makes this server look like one an earlier
 // release left behind: the request subscription is dropped (the stream is what
 // answers the outpost's subject then) and OG_TELEMETRY and its durables are
-// created as that release did, with nothing consuming them. A batch published
-// to the subject is then stored, to wait for the next boot's drain.
+// created as that release did (a work queue filing each outpost's batches
+// under one of four partitions, a durable for each), with nothing consuming
+// them. A batch published to the subject is then stored, to wait for the next
+// boot's drain.
 func (s *Server) CreateLegacyTelemetryStream() error {
 	for _, sub := range s.subs {
 		if sub.Subject == collection.TelemetryWildcard {
@@ -304,13 +155,29 @@ func (s *Server) CreateLegacyTelemetryStream() error {
 	if err != nil {
 		return err
 	}
-	s.js = js
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	stream, prior, err := s.ensureTelemetryStream(ctx, js)
+	const partitions = 4
+	stream, err := js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
+		Name:       telemetryStream,
+		Subjects:   []string{collection.TelemetryWildcard, telemetryPrefix + "*.*", collection.APITelemetrySubject},
+		Retention:  jetstream.WorkQueuePolicy,
+		Duplicates: 5 * time.Minute,
+		SubjectTransform: &jetstream.SubjectTransformConfig{
+			Source:      collection.TelemetryWildcard,
+			Destination: fmt.Sprintf("%s{{partition(%d,1)}}.{{wildcard(1)}}", telemetryPrefix, partitions),
+		},
+	})
 	if err != nil {
 		return err
 	}
-	_, err = s.prepareTelemetryLanes(stream, prior)
-	return err
+	if _, err := stream.CreateOrUpdateConsumer(ctx, laneConfig("og-telemetry-worker", []string{collection.TelemetryWildcard, collection.APITelemetrySubject})); err != nil {
+		return err
+	}
+	for i := range partitions {
+		if _, err := stream.CreateOrUpdateConsumer(ctx, laneConfig(fmt.Sprintf("og-telemetry-worker-%d", i), []string{fmt.Sprintf("%s%d.*", telemetryPrefix, i)})); err != nil {
+			return err
+		}
+	}
+	return nil
 }

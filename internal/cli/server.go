@@ -201,14 +201,11 @@ func runServer(ctx context.Context, version string, lab bool, presentation strin
 	}
 
 	// The embedded NATS server carries the outpost-server protocol (worklist,
-	// heartbeat, and the checkpoint-3 telemetry stream). It is hosted in-process
-	// and shut down with the server.
-	partitions, err := resolveIngestPartitions(ctx, gw, c, log)
-	if err != nil {
-		return err
-	}
+	// heartbeat and the telemetry request path). It is hosted in-process and
+	// shut down with the server.
+	warnIgnoredIngestPartitions(c, log)
 	notif := notifier.New(gw, egress.Options{})
-	busSrv, err := startBus(c, gw, partitions, serverComponentID, self.rec, log, version, notif)
+	busSrv, err := startBus(c, gw, serverComponentID, self.rec, log, version, notif)
 	if err != nil {
 		return err
 	}
@@ -342,7 +339,7 @@ func serverComponent(ctx context.Context, gw serverComponenter, identity string,
 // nothing) and its pipeline figures recorded on rec. A "host:" or bare port
 // resolves through net.SplitHostPort; a parse failure is a config error
 // surfaced at boot.
-func startBus(c config.Config, gw *storage.PG, partitions int, componentID string, rec *platformmetric.Recorder, log *slog.Logger, version string, notif *notifier.Notifier) (*bus.Server, error) {
+func startBus(c config.Config, gw *storage.PG, componentID string, rec *platformmetric.Recorder, log *slog.Logger, version string, notif *notifier.Notifier) (*bus.Server, error) {
 	host, portStr, err := net.SplitHostPort(c.NatsAddr)
 	if err != nil {
 		return nil, err
@@ -362,10 +359,10 @@ func startBus(c config.Config, gw *storage.PG, partitions int, componentID strin
 	if cluster.Clustered() {
 		nodeName = c.ServerName
 	}
-	// The worklist pool and the ingest lanes are held under the database
-	// pool, keeping one connection spare (#1577, #1896).
+	// The worklist pool and the landing pool are held under the database
+	// pool, keeping one connection spare (#1577, #3302).
 	return bus.New(bus.Config{
-		Host: host, Port: port, StoreDir: c.NatsStoreDir, IngestPartitions: partitions,
+		Host: host, Port: port, StoreDir: c.NatsStoreDir,
 		DBPoolSize: gw.PoolSize(), PlatformComponentID: componentID, Metrics: rec,
 		NodeName: nodeName, Cluster: cluster, ClientAdvertise: c.BusClientAdvertise, Replicas: replicas,
 		ClockJobs: clockJobs(gw, log, c.ServerName, version, notif),
@@ -418,66 +415,18 @@ func clockJobs(gw *storage.PG, log *slog.Logger, serverName, version string, not
 	}
 }
 
-// ingestPartitionSeeder is the gateway as resolveIngestPartitions uses it.
-type ingestPartitionSeeder interface {
-	SeedSettingKey(ctx context.Context, scope, namespace, key string, value any) (bool, error)
-	Settings() *settings.Service
-}
-
-// resolveIngestPartitions is the deployment's ingest lane count (#3267): the
-// stored ingest.partitions setting, one value every replica reads. The first
-// server to boot against a database stores it, from OMNIGLASS_INGEST_PARTITIONS
-// when set (deprecated, so it warns), else from the settings the process
-// resolves (default, file, environment); the stored value then wins on every
-// later boot, so replicas cannot disagree. A change is made to the setting and
-// applies at the next restart.
-func resolveIngestPartitions(ctx context.Context, gw ingestPartitionSeeder, c config.Config, log *slog.Logger) (int, error) {
-	seed, legacy := 0, strings.TrimSpace(c.IngestPartitions) != ""
-	if legacy {
-		n, err := bus.ParseIngestPartitions(c.IngestPartitions)
-		if err != nil {
-			return 0, fmt.Errorf("OMNIGLASS_INGEST_PARTITIONS: %w", err)
-		}
-		seed = n
-	} else {
-		s, err := gw.Settings().EffectiveTyped(ctx)
-		if err != nil {
-			return 0, fmt.Errorf("server: resolve ingest partitions: %w", err)
-		}
-		seed = s.Ingest.Partitions
-		if _, err := bus.ParseIngestPartitions(strconv.Itoa(seed)); err != nil {
-			return 0, fmt.Errorf("setting ingest.partitions: %w", err)
-		}
+// warnIgnoredIngestPartitions says, on every boot it is set, that
+// OMNIGLASS_INGEST_PARTITIONS does nothing (#3302). It sized the ingest lanes,
+// which are gone: a server now lands as many batches at once as its database
+// pool holds less one connection, so the pool (pool_max_conns in the DSN) is
+// the knob. A value is not parsed, so one that once failed the boot is ignored
+// too.
+func warnIgnoredIngestPartitions(c config.Config, log *slog.Logger) {
+	v := strings.TrimSpace(c.IngestPartitions)
+	if v == "" {
+		return
 	}
-	stored, err := gw.SeedSettingKey(ctx, "platform", "ingest", "partitions", seed)
-	if err != nil {
-		return 0, fmt.Errorf("server: seed ingest partitions: %w", err)
-	}
-	s, err := gw.Settings().EffectiveTyped(ctx)
-	if err != nil {
-		return 0, fmt.Errorf("server: resolve ingest partitions: %w", err)
-	}
-	if legacy {
-		log.Warn(legacyPartitionsNotice(seed, stored, s.Ingest.Partitions))
-	}
-	if _, err := bus.ParseIngestPartitions(strconv.Itoa(s.Ingest.Partitions)); err != nil {
-		return 0, fmt.Errorf("setting ingest.partitions (stored value %d): %w", s.Ingest.Partitions, err)
-	}
-	return s.Ingest.Partitions, nil
-}
-
-// legacyPartitionsNotice is the warning for a set OMNIGLASS_INGEST_PARTITIONS:
-// it only seeds ingest.partitions on the first boot, so a later boot says the
-// variable was ignored when the stored value differs.
-func legacyPartitionsNotice(env int, seeded bool, effective int) string {
-	const deprecated = "OMNIGLASS_INGEST_PARTITIONS is deprecated: the ingest lane count is now the ingest.partitions setting, one value for the deployment"
-	switch {
-	case seeded:
-		return fmt.Sprintf("%s; OMNIGLASS_INGEST_PARTITIONS=%d seeded it on this first boot", deprecated, env)
-	case env != effective:
-		return fmt.Sprintf("%s; OMNIGLASS_INGEST_PARTITIONS=%d is ignored and the stored ingest.partitions value %d is used (change it through the settings API)", deprecated, env, effective)
-	}
-	return deprecated + "; the variable only seeds it on first boot and can be removed"
+	log.Warn(fmt.Sprintf("OMNIGLASS_INGEST_PARTITIONS=%s is deprecated and ignored: the server lands as many batches at once as its database pool holds less one connection; size the pool with pool_max_conns in the DSN and remove the variable", v))
 }
 
 // busClusterFromConfig reads the bus cluster settings (#3267): the route

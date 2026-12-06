@@ -93,10 +93,11 @@ flight ends the wait at once; a request the queue group handed to a server that 
 outpost's own connection is up, is answered by no one, and the outpost waits out its 30-second ack timeout
 before it sends the batch again.
 
-**A bounded landing pool, and `busy`.** Each server lands at most as many batches at once as the
-`ingest.partitions` platform setting says, 4 by default, 1 to 64: one value in Postgres for the whole
-deployment, which every replica reads at boot, held under the database pool less one connection (a
-clustered server refuses to start otherwise, so every member runs the same count). A request that finds
+**A bounded landing pool, and `busy`.** Each server lands at most as many batches at once as its
+database pool holds less one connection (four when the pool's size is unknown, never fewer than one),
+sized per process, so servers on one database each size their own; `pool_max_conns` in the DSN is the
+knob ([ADR-3302](/developer/architecture/decisions/adr-3302/)). The retired `OMNIGLASS_INGEST_PARTITIONS`
+is ignored and warned about on every boot it is set. A request that finds
 every slot taken is answered `busy` at once and queued nowhere, so a database that stalls backs the
 batches up into the outposts' spools, not into the server's memory or the bus. A push waits for a slot
 up to five seconds, and a landing that fails is tried again under the push's one id, three attempts in

@@ -47,16 +47,6 @@ type Settings struct {
 	// platform domain and not client-visible; the sign-in page learns only
 	// whether guest sign-in is on, from /auth/status.
 	Auth AuthSettings `json:"auth" settings:"platform"`
-	// Ingest is how the telemetry lanes are cut (#3267): platform domain and
-	// not client-visible. Every replica of a deployment must read one value,
-	// so the server seeds it into the stored (platform) layer at boot and the
-	// stored value wins over the file and environment layers.
-	Ingest IngestSettings `json:"ingest" settings:"platform"`
-}
-
-// IngestSettings is the ingest namespace (#3267).
-type IngestSettings struct {
-	Partitions int `json:"partitions" minimum:"1" maximum:"64" default:"4" doc:"How many batches each server lands at once, the size of its landing pool; a request that finds every slot taken is answered busy and the outpost sends it again later. One value for the whole deployment, read by every server replica at boot; a change applies at the next restart of all servers. 1 to 64. Each server needs a database pool of at least one more connection than this: a single server holds the pool under its connections and logs it, and a clustered server refuses to start"`
 }
 
 // AuthSettings is the auth namespace (#3226).

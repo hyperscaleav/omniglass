@@ -85,10 +85,9 @@ type Config struct {
 	// and the outpost cadence the server assumes. The server parses them at boot
 	// (closedloop.ParseSettings), so a bad value fails the boot, not this Load.
 	ClosedLoopBracket, ClosedLoopHeartbeat, ClosedLoopProbeEvery string
-	// IngestPartitions is the raw ingest lane count (#1896): how many
-	// partitions of the telemetry stream land side by side. The server parses
-	// it at boot (bus.ParseIngestPartitions), so a bad value fails the boot,
-	// not this Load. Set OMNIGLASS_INGEST_PARTITIONS.
+	// IngestPartitions is the raw value of OMNIGLASS_INGEST_PARTITIONS, which
+	// sized the ingest lanes until #3302. It is deprecated and ignored: the
+	// server only warns that it is set, and does not parse it.
 	IngestPartitions string
 	// The bus cluster (#3267), all raw: the server parses them at boot
 	// (busClusterFromConfig), so a bad value fails the boot, not this Load.

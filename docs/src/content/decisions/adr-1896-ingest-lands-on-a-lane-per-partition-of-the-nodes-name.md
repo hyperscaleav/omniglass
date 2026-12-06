@@ -1,12 +1,12 @@
 ---
 title: "Ingest lands on a lane per partition of the node's name, in order per node"
 date: 2026-11-14
-status: "Accepted"
+status: "Accepted; superseded in part by [ADR-3302](/developer/architecture/decisions/adr-3302/) (the lanes, the partition count and the lanes' busy accounting; a stored batch is still drained once at boot)"
 summary: "The telemetry stream files each node's batches under a partition of its name (FNV-1a modulo K, the stream's own subject transform), and each partition has a durable of its own with one batch in flight, so the lanes land side by side while a node's batches still land in the order it sent them. K is OMNIGLASS_INGEST_PARTITIONS, 4 by default, 1 to 64 and held under the database pool less one. The order ADR-0311 point 3 holds is per node, not across the fleet. The lab's drain reads every live node's newest sample rather than the newest sample anywhere"
 refs: [1896, 311, 1585, 1623]
 ---
 
-- **Date:** 2026-11-14 | **Status:** Accepted; the drain's live node amended by [ADR-2008](/developer/architecture/decisions/adr-2008/) | **Pages:** [messaging](/developer/architecture/messaging/#ingest-a-batch-is-a-request), [workers](/developer/architecture/workers/)
+- **Date:** 2026-11-14 | **Status:** Accepted; the drain's live node amended by [ADR-2008](/developer/architecture/decisions/adr-2008/); superseded in part by [ADR-3302](/developer/architecture/decisions/adr-3302/) | **Pages:** [messaging](/developer/architecture/messaging/#ingest-a-batch-is-a-request), [workers](/developer/architecture/workers/)
 - **Decision:** (#1896, amending [ADR-0311](/developer/architecture/decisions/adr-0311/) point 3.)
   1. **A lane per partition.** `OG_TELEMETRY` stores a node's batch published on
      `og.v1.telemetry.<node>` as `og.v1.telemetry.<p>.<node>`, where `p` is the stream's

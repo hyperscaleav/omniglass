@@ -76,7 +76,6 @@ func (f deliveryFixture) waitPushReceipts(t *testing.T, srv *bus.Server, n int) 
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	f.waitDrained(t, srv)
 }
 
 // pushWindow publishes in-window batches through the server's push lane,
@@ -86,13 +85,13 @@ func pushWindow(t *testing.T, f deliveryFixture, srv *bus.Server, in []*ogv1.Tel
 	t.Helper()
 	from := time.Now().UTC().Add(-time.Millisecond)
 	for _, b := range in {
-		if err := srv.PublishTelemetryOnLane(f.ctx, b); err != nil {
+		if err := srv.PublishTelemetry(f.ctx, b); err != nil {
 			t.Fatalf("publish: %v", err)
 		}
 	}
 	to := time.Now().UTC()
 	time.Sleep(5 * time.Millisecond)
-	if err := srv.PublishTelemetryOnLane(f.ctx, pushBatch("push-settle")); err != nil {
+	if err := srv.PublishTelemetry(f.ctx, pushBatch("push-settle")); err != nil {
 		t.Fatalf("publish the settling batch: %v", err)
 	}
 	return delivery.Window{From: from, To: to}
@@ -126,11 +125,8 @@ func TestPushedBatchCarriesItsLedger(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
 	}
-	if err := srv.UseTelemetryLanes(); err != nil {
-		t.Fatalf("use the telemetry lanes: %v", err)
-	}
 	defer srv.Shutdown()
-	if _, err := srv.PublishTelemetryAs(f.ctx, pushBatch("push-bare"), collection.NewBatchID()); err != nil {
+	if err := srv.LandPushAs(f.ctx, pushBatch("push-bare"), collection.NewBatchID()); err != nil {
 		t.Fatalf("publish a batch with no ledger: %v", err)
 	}
 	w := pushWindow(t, f, srv, []*ogv1.TelemetryBatch{pushBatch("push-a"), pushBatch("push-b")})
@@ -179,9 +175,6 @@ func TestPushedBatchWithheldReadsMissing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
 	}
-	if err := srv.UseTelemetryLanes(); err != nil {
-		t.Fatalf("use the telemetry lanes: %v", err)
-	}
 	defer srv.Shutdown()
 	termed := pushBatch("push-termed")
 	termed.Owner = &ogv1.Owner{Kind: "system", Ref: "no-such-system"}
@@ -214,9 +207,6 @@ func TestPushAndOutpostLanesReadApart(t *testing.T) {
 	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, r.gw)
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
-	}
-	if err := srv.UseTelemetryLanes(); err != nil {
-		t.Fatalf("use the telemetry lanes: %v", err)
 	}
 	defer srv.Shutdown()
 	nc := r.connect(t, srv)
@@ -255,9 +245,6 @@ func TestPushedBatchShortOfItsLedgerReadsMissing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
 	}
-	if err := srv.UseTelemetryLanes(); err != nil {
-		t.Fatalf("use the telemetry lanes: %v", err)
-	}
 	defer srv.Shutdown()
 	now := time.Now().UTC()
 	w := delivery.Window{From: now.Add(-time.Minute), To: now}
@@ -273,7 +260,7 @@ func TestPushedBatchShortOfItsLedgerReadsMissing(t *testing.T) {
 		return b
 	}
 	for _, b := range []*ogv1.TelemetryBatch{stamped("push-short", 1, now.Add(-time.Second), 2), stamped("push-after", 2, now.Add(time.Second), 1)} {
-		if _, err := srv.PublishTelemetryAs(f.ctx, b, collection.NewBatchID()); err != nil {
+		if err := srv.LandPushAs(f.ctx, b, collection.NewBatchID()); err != nil {
 			t.Fatalf("publish: %v", err)
 		}
 	}

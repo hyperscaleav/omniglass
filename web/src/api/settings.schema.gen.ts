@@ -112,15 +112,6 @@ export const settingsSchema = {
       "type": "string"
     }
   },
-  "ingest": {
-    "partitions": {
-      "description": "How many batches each server lands at once, the size of its landing pool; a request that finds every slot taken is answered busy and the outpost sends it again later. One value for the whole deployment, read by every server replica at boot; a change applies at the next restart of all servers. 1 to 64. Each server needs a database pool of at least one more connection than this: a single server holds the pool under its connections and logs it, and a clustered server refuses to start",
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 64,
-      "format": "int64"
-    }
-  },
   "keybindings": {
     "close_blade": {
       "description": "Close the top blade",

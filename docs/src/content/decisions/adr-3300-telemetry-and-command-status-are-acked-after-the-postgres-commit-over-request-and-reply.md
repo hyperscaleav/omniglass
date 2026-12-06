@@ -33,9 +33,9 @@ refs: [3300, 3218, 311, 1641, 1896]
      own subscriber, so this is any outpost's case when any server dies with its batch. A server that
      restarts does not meet every outpost's backlog in one burst. A busy or failed landing holds the spool as a lost reply does, and the outpost keeps the
      batch until it is acked.
-  4. **A bounded landing pool, and `busy`.** A server lands at most `ingest.partitions` batches at once
-     (the setting keeps its name and its value, 4 by default, now the pool's size), held under the
-     database pool less one connection as the lanes were. A request that finds every slot taken is
+  4. **A bounded landing pool, and `busy`.** A server lands at most as many batches at once as its
+     database pool holds less one connection (**amended by [ADR-3302](/developer/architecture/decisions/adr-3302/):**
+     it was the `ingest.partitions` setting, 4 by default, held under that pool). A request that finds every slot taken is
      answered `busy` at once, queued nowhere, so a database stall backs up into the outposts' spools and
      not into the server or the bus. The callback of the subscription never lands: its callbacks run one
      at a time, so it takes a slot and hands the batch to a goroutine.

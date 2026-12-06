@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -185,5 +186,70 @@ func TestARequestDuringTheDrainGetsTheServersAnswerNotTheStreams(t *testing.T) {
 	}
 	if !streamGone(t, srv) {
 		t.Fatal("OG_TELEMETRY is still there after the boot")
+	}
+}
+
+// The receipt a stored batch leaves is keyed by the outpost's own subject and
+// the batch's id, not the partition the old stream filed it under, so the
+// drain's landing and a resend of the same batch meet one receipt.
+func TestADrainedBatchsReceiptNamesItsOutpostsOwnSubject(t *testing.T) {
+	r := newLedgerRig(t)
+	dir := t.TempDir()
+	legacyInstall(t, r, dir, 1)
+
+	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir}, r.gw)
+	if err != nil {
+		t.Fatalf("boot over the legacy stream: %v", err)
+	}
+	defer srv.Shutdown()
+	want := collection.TelemetrySubject(ledgerOutpost) + " old-1"
+	var n int
+	if err := r.conn.QueryRow(r.ctx, `select count(*) from telemetry_receipt where batch_id = $1`, want).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("%d receipts keyed %q, want the drained batch's one", n, want)
+	}
+}
+
+// A stored batch with no Nats-Msg-Id is keyed under the old stream's creation
+// epoch and its sequence, so it lands once with a receipt.
+func TestADrainedBatchWithNoIDIsKeyedByTheStreamsEpochAndSequence(t *testing.T) {
+	r := newLedgerRig(t)
+	dir := t.TempDir()
+	old, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir}, r.gw)
+	if err != nil {
+		t.Fatalf("start the old release's bus: %v", err)
+	}
+	if err := old.CreateLegacyTelemetryStream(); err != nil {
+		old.Shutdown()
+		t.Fatalf("create the legacy stream: %v", err)
+	}
+	nc := r.connect(t, old)
+	js, err := jetstream.New(nc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := proto.Marshal(r.ledgered(1, 0))
+	if _, err := js.Publish(r.ctx, collection.TelemetrySubject(ledgerOutpost), b); err != nil {
+		old.Shutdown()
+		t.Fatalf("store a batch with no id: %v", err)
+	}
+	nc.Close()
+	old.Shutdown()
+
+	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir}, r.gw)
+	if err != nil {
+		t.Fatalf("boot over the legacy stream: %v", err)
+	}
+	defer srv.Shutdown()
+	var id string
+	if err := r.conn.QueryRow(r.ctx, `select batch_id from telemetry_receipt where boot = $1`, ledgerBoot).Scan(&id); err != nil {
+		t.Fatalf("read the receipt: %v", err)
+	}
+	prefix := collection.TelemetrySubject(ledgerOutpost) + " seq:"
+	rest, ok := strings.CutPrefix(id, prefix)
+	if !ok || strings.HasPrefix(rest, "/") || !strings.HasSuffix(rest, "/1") {
+		t.Fatalf("receipt keyed %q, want %q<the stream's creation time>/1", id, prefix)
 	}
 }

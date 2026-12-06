@@ -6961,19 +6961,6 @@ components:
         - target_id
         - expires_at
       type: object
-    IngestSettings:
-      additionalProperties: false
-      properties:
-        partitions:
-          default: 4
-          description: "How many batches each server lands at once, the size of its landing pool; a request that finds every slot taken is answered busy and the outpost sends it again later. One value for the whole deployment, read by every server replica at boot; a change applies at the next restart of all servers. 1 to 64. Each server needs a database pool of at least one more connection than this: a single server holds the pool under its connections and logs it, and a clustered server refuses to start"
-          format: int64
-          maximum: 64
-          minimum: 1
-          type: integer
-      required:
-        - partitions
-      type: object
     InstanceTableBody:
       additionalProperties: false
       properties:
@@ -13518,8 +13505,6 @@ components:
           $ref: "#/components/schemas/DatabaseSettings"
         heartbeat:
           $ref: "#/components/schemas/HeartbeatSettings"
-        ingest:
-          $ref: "#/components/schemas/IngestSettings"
         keybindings:
           $ref: "#/components/schemas/Keybindings"
         label:
@@ -13545,7 +13530,6 @@ components:
         - heartbeat
         - sso
         - auth
-        - ingest
       type: object
     SettingsMeOutputBody:
       additionalProperties: false

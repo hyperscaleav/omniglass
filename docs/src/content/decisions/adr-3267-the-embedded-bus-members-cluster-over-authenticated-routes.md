@@ -1,12 +1,12 @@
 ---
 title: "The embedded bus members cluster over authenticated routes, and the partition count is one stored setting"
 date: 2026-12-05
-status: Accepted
+status: "Accepted; superseded in part by [ADR-3302](/developer/architecture/decisions/adr-3302/) (point 7, the stored partition count)"
 summary: "Each server's embedded NATS member joins the others as one cluster over routes, secured by a shared cluster secret (TLS on routes is deferred), with streams and buckets at 1, 3 or 5 replicas and a boot that waits for JetStream to elect a leader. Outposts learn the other members from the cluster's gossip, or are handed one load-balanced address. The ingest partition count is the `ingest.partitions` setting, one value in Postgres for the deployment. An external NATS cluster is a later option, not built."
 refs: [3267, 3218, 3260]
 ---
 
-- **Date:** 2026-12-05 | **Status:** Accepted | **Pages:** [messaging](/developer/architecture/messaging/), [scaling](/developer/architecture/scaling/), [where state lives](/developer/architecture/state-placement/), [production](/deployment/production/)
+- **Date:** 2026-12-05 | **Status:** Accepted; superseded in part by [ADR-3302](/developer/architecture/decisions/adr-3302/) (point 7) | **Pages:** [messaging](/developer/architecture/messaging/), [scaling](/developer/architecture/scaling/), [where state lives](/developer/architecture/state-placement/), [production](/deployment/production/)
 - **Decision:**
   1. **The embedded members cluster.** Setting `OMNIGLASS_BUS_CLUSTER_ADDR` makes a server's embedded
      NATS member listen for routes and join the members named in `OMNIGLASS_BUS_ROUTES` (the others, or one
@@ -23,7 +23,7 @@ refs: [3267, 3218, 3260]
   4. **The replica count is 1, 3 or 5, and above 1 only in a cluster.** JetStream replication needs a
      majority, so two members tolerate no failure and a replica count above one on a single member would
      promise what it cannot give: `OMNIGLASS_BUS_REPLICAS` outside 1, 3 and 5, or above 1 without a
-     cluster, fails the boot. `OG_TELEMETRY` and the clock's `OG_CLOCK` bucket take the count.
+     cluster, fails the boot. `OG_TELEMETRY` takes the count.
   5. **A clustered boot waits for JetStream.** A member booting ahead of its peers cannot elect a leader
      yet, so a clustered member retries with backoff for up to two minutes rather than refusing to start;
      a single member tries once, as before.
@@ -36,6 +36,8 @@ refs: [3267, 3218, 3260]
      `ingest.partitions` platform setting, one value in Postgres for the deployment, seeded by the
      first server to boot from the now deprecated `OMNIGLASS_INGEST_PARTITIONS`; a change applies at the
      next restart of every server. Every server therefore agrees on how outposts map to lanes.
+     **Superseded by [ADR-3302](/developer/architecture/decisions/adr-3302/):** the lanes are gone, the
+     setting is removed, and each server sizes its own landing pool from its database pool.
 - **Context:** the first slice of decision 1 of #3218 (#3267), after #3260 settled that the bus is
   where non-durable state lives ([ADR-3216](/developer/architecture/decisions/adr-3216/)) and so
   must survive a member. Two servers computing the lane count from their own environment could disagree

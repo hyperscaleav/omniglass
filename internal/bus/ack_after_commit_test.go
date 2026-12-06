@@ -170,7 +170,7 @@ func TestAFullLandingPoolAnswersBusy(t *testing.T) {
 			return ctx.Err()
 		}
 	}}
-	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, IngestPartitions: 1}, store)
+	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, DBPoolSize: 2}, store)
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
 	}

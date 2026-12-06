@@ -48,12 +48,10 @@ type Config struct {
 	// (#1577); zero means DefaultWorklistWorkers. It is held under DBPoolSize
 	// less one, so a pull never takes the whole pool.
 	WorklistWorkers int
-	// IngestPartitions is how many ingest lanes land telemetry side by side
-	// (#1896); zero means DefaultIngestPartitions. It is held under
-	// DBPoolSize less one, like WorklistWorkers.
-	IngestPartitions int
-	// DBPoolSize is the database pool's size, the cap on WorklistWorkers and
-	// IngestPartitions; zero means no cap.
+	// DBPoolSize is the database pool's size: the cap on WorklistWorkers, and
+	// the size of the landing pool, which is the pool less one connection
+	// (#3302); zero means no cap on the workers and DefaultIngestSlots
+	// landings.
 	DBPoolSize int
 	// Metrics is the process's platform metric recorder (#1627), which the
 	// pipeline records into (#1628); nil means a recorder of the Server's own,
@@ -101,7 +99,6 @@ type Server struct {
 	nc              *nats.Conn
 	store           Store
 	subs            []*nats.Subscription
-	js              jetstream.JetStream // the internal client's JetStream, the push lane's publisher
 	push            *delivery.Publisher // the push lane's ledger, one boot per server process (#1696)
 	streamEpoch     string              // OG_TELEMETRY's creation time, keying a batch with no id (batchID)
 	internalToken   string
@@ -119,11 +116,9 @@ type Server struct {
 	unboundWarn     unboundWarner             // a conduit's unbound identities, warned once per window (#1282)
 	catalog         catalogCache              // the ingest sample catalog, kept until a catalog changes (#1279)
 	stopOrphanFlush context.CancelFunc        // ends the orphan count's flush
-	partitions      int                       // how many ingest lanes the stream files outpost batches under (#1896)
 	lanesMu         sync.Mutex                // guards lanes
-	lanes           []*ingestLane             // the telemetry durables being consumed
-	tallies         []*laneTally              // each partition's batches and busy time, then the other lanes' (#1517)
-	stopLaneLog     context.CancelFunc        // ends the lane tally's log line
+	lanes           []*ingestLane             // the legacy drain's durable while it runs (#3300)
+	stopLaneLog     context.CancelFunc        // ends the landing pool tally's log line
 	sweepStop       sync.Once
 	sweepDone       sync.WaitGroup
 	worklistSizes   worklistSizes      // each outpost's latest worklist reply size, warned near the limit (#1579)
@@ -136,7 +131,6 @@ type Server struct {
 	ownStoreDir     string             // non-empty when the Server created (and must clean) it
 	metrics         pipelineMetrics    // the pipeline's platform metrics (#1628)
 	flow            delivery.Flow      // the server hop's delivery, per window (#1659)
-	telemetry       jetstream.Stream   // OG_TELEMETRY, read for its last sequence
 	replicas        int                // copies of each stream and bucket (#3267)
 	jetStreamWait   time.Duration      // how long boot waits for JetStream (#3267)
 	heartbeatFail   failOnce           // the outposts whose heartbeat write is failing, warned once a run
@@ -166,15 +160,8 @@ func New(cfg Config, store Store) (*Server, error) {
 		s.metrics.rec = platformmetric.NewRecorder(time.Now)
 	}
 	s.push.Observe(s.metrics.pushTurn)
-	var reason string
-	var err error
-	s.partitions, reason, err = ingestPartitions(cfg.IngestPartitions, cfg.DBPoolSize, cfg.Cluster.Clustered())
-	if err != nil {
-		return nil, fmt.Errorf("bus: %w", err)
-	}
-	s.tallies = newTallies(s.partitions)
-	s.landSlots = make(chan struct{}, s.partitions)
-	slog.Info("ingest partitions", "facility", "ingest", "partitions", s.partitions, "reason", reason)
+	s.landSlots = make(chan struct{}, ingestSlots(cfg.DBPoolSize))
+	slog.Info("ingest landing pool", "facility", "ingest", "slots", cap(s.landSlots), "database_pool", cfg.DBPoolSize)
 
 	storeDir := cfg.StoreDir
 	if storeDir == "" {
@@ -628,34 +615,6 @@ func (s *Server) landPushOnce(ctx context.Context, raw []byte, id string, attemp
 // change.
 var ErrIngestRetry = errors.New("bus: telemetry could not be landed, retry")
 
-// publishTelemetry publishes one batch on the JetStream push lane under id,
-// retrying a failed attempt up to publishAttempts, and reports whether the
-// stream held it as a duplicate of a copy it had already stored. Nothing
-// serves a push through it now; it is the lane path's publisher, kept until
-// the lanes are removed (#3302) so the lane's own tests still drive it.
-func (s *Server) publishTelemetry(ctx context.Context, b *ogv1.TelemetryBatch, id string) (bool, error) {
-	raw, err := proto.Marshal(b)
-	if err != nil {
-		return false, fmt.Errorf("bus: marshal telemetry batch: %w", err)
-	}
-	wait := publishRetryWait
-	for attempt := 1; ; attempt++ {
-		ack, err := collection.PublishBatch(ctx, s.js, collection.APITelemetrySubject, raw, id, pushTurnWait)
-		if err == nil {
-			return ack.Duplicate, nil
-		}
-		if attempt == publishAttempts || ctx.Err() != nil {
-			return false, fmt.Errorf("bus: publish telemetry: %w", err)
-		}
-		select {
-		case <-ctx.Done():
-			return false, fmt.Errorf("bus: publish telemetry: %w", ctx.Err())
-		case <-time.After(wait):
-		}
-		wait *= 2
-	}
-}
-
 // partitionBootTimeout bounds the boot's check of the metric partitions.
 const partitionBootTimeout = time.Minute
 
@@ -1025,20 +984,25 @@ func (s *Server) CalcLastPass() time.Time {
 	return time.Unix(0, ns)
 }
 
-// BusRoundTrip asks the bus's JetStream for its account, a request the bus
-// must answer through its meta layer, so it fails when the connection is
-// closed, JetStream is down, or a clustered bus has lost its quorum. The
-// heartbeat's liveness gate runs it (#3268).
+// BusRoundTrip is a core NATS round trip on the server's own connection to its
+// bus member: a PING the member must answer with a PONG, so it fails when the
+// connection is closed or cut, or the member does not answer in time. The
+// heartbeat's liveness gate runs it (#3268). A ctx with no deadline is given
+// busRoundTripWait.
 func (s *Server) BusRoundTrip(ctx context.Context) error {
-	js, err := jetstream.New(s.nc)
-	if err != nil {
-		return err
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, busRoundTripWait)
+		defer cancel()
 	}
-	if _, err := js.AccountInfo(ctx); err != nil {
+	if err := s.nc.FlushWithContext(ctx); err != nil {
 		return fmt.Errorf("bus round trip: %w", err)
 	}
 	return nil
 }
+
+// busRoundTripWait bounds a round trip whose caller gave no deadline.
+const busRoundTripWait = 5 * time.Second
 
 // calcBacklogInfo is the pending depth at which a pass that served nothing
 // still logs at Info: a backlog that large is news, a mark waiting out its

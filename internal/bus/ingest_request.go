@@ -56,6 +56,23 @@ func (s *Server) awaitLandSlot(ctx context.Context) (release func(), err error) 
 	}
 }
 
+// DefaultIngestSlots is the landing pool's size when the database pool's is
+// not known.
+const DefaultIngestSlots = 4
+
+// ingestSlots is the landing pool's size: the database pool less one
+// connection, never under one (#3302). Each landing holds a connection for as
+// long as it runs, so a larger pool would only queue on the database pool, and
+// the spare connection keeps the rest of the server (worklist pulls, sweeps,
+// the API) from starving behind a full intake. The pool is per process, so
+// servers on one database each size their own.
+func ingestSlots(dbPool int) int {
+	if dbPool <= 0 {
+		return DefaultIngestSlots
+	}
+	return max(dbPool-1, 1)
+}
+
 // IngestSlots is how many batches the server lands at once.
 func (s *Server) IngestSlots() int { return cap(s.landSlots) }
 

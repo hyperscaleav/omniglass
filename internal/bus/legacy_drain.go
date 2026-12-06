@@ -79,6 +79,9 @@ func (s *Server) drainLegacyStream(ctx context.Context, js jetstream.JetStream) 
 	if stream == nil {
 		return nil
 	}
+	// A stored batch with no Nats-Msg-Id is keyed under the stream's creation
+	// epoch and its sequence (batchID), as the release that stored it keyed it.
+	s.streamEpoch = stream.CachedInfo().Created.UTC().Format(time.RFC3339Nano)
 	held := stream.CachedInfo().State.Msgs
 	slog.Warn("a telemetry stream from an earlier release holds batches: landing them, then deleting it", "facility", "ingest", "stream", telemetryStream, "held", held)
 
@@ -158,7 +161,7 @@ func (s *Server) consumeLegacy(ctx context.Context, stream jetstream.Stream) err
 	if err != nil {
 		return fmt.Errorf("bus: legacy drain durable: %w", err)
 	}
-	return s.consume(legacyDrainDurable, cons, s.tallies[s.partitions])
+	return s.consume(legacyDrainDurable, cons)
 }
 
 // waitStreamEmpty polls until the stream holds no message (a work queue

@@ -6,9 +6,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/collection"
@@ -23,38 +23,27 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// telemetryStream is the JetStream stream capturing every outpost's telemetry
-// publish; telemetryConsumer is the server's durable, at-least-once worker over
-// it. The durable consumer IS the ingest worklist (no separate Postgres queue in
-// this checkpoint): its handler derives, confines, writes, and acks inline.
+// telemetryStream is the JetStream stream an earlier release captured every
+// outpost's telemetry publish in. This release keeps only the boot drain of
+// it (legacy_drain.go), which lands what it still holds through the handler
+// below and deletes it.
 //
-// maxTelemetryDeliveries bounds how many times a single TelemetryBatch is
-// redelivered before nakOrTerm gives up on it: without a bound, a
-// permanently-failing message (a row the handler will never manage to write)
-// would redeliver forever, the mirror problem to the stream's own retention
-// (see startTelemetryConsumer).
+// maxTelemetryDeliveries bounds how many times a stored batch is redelivered
+// to the drain before nakOrTerm gives up on it: without a bound, a
+// permanently-failing message would redeliver forever.
 //
-// telemetryDuplicateWindow is how long the stream remembers a batch's
-// Nats-Msg-Id (#453): a publisher retrying inside it (an outpost's next tick, the
-// push route's bounded retry) is answered with the first copy's ack and
-// nothing is stored twice. A retry past it is stored again, and the receipt
-// (#311, LandBatch) keeps it from landing twice, so the window saves work and
-// the receipt is the guarantee. ReceiptHorizon is how long a receipt is kept
-// far past the stream's redelivery (maxTelemetryDeliveries acks) and a
-// outpost's retry of a batch it could not ship, ADR-0311.
+// ReceiptHorizon is how long a receipt is kept, far past an outpost's retry of
+// a batch it could not ship, ADR-0311.
 const (
-	telemetryStream          = "OG_TELEMETRY"
-	telemetryConsumer        = "og-telemetry-worker"
-	maxTelemetryDeliveries   = 5
-	telemetryDuplicateWindow = 5 * time.Minute
-	ReceiptHorizon           = 24 * time.Hour
+	telemetryStream        = "OG_TELEMETRY"
+	maxTelemetryDeliveries = 5
+	ReceiptHorizon         = 24 * time.Hour
 )
 
-// telemetryAckWait is how long the stream waits for the consumer's ack
-// before it redelivers: a consumer that died with a batch unacked hands it
-// to the next one after this. A landing that outlasts it keeps the wait
-// reset by sending InProgress (landing), so only a consumer that has gone
-// silent is waited out. A var so a test can shorten it.
+// telemetryAckWait is how long the drain's durable waits for an ack before it
+// redelivers a stored batch. A landing that outlasts it keeps the wait reset by
+// sending InProgress (landing), so only a landing gone silent is waited out. A
+// var so a test can shorten it.
 var telemetryAckWait = 30 * time.Second
 
 // heartbeatEvery is how often a landing tells the stream it is still at
@@ -66,140 +55,6 @@ func heartbeatEvery(ackWait time.Duration) time.Duration { return ackWait / 3 }
 // redelivered after (the delay grows with each delivery). A var so a test can
 // shorten it.
 var telemetryNakDelay = 500 * time.Millisecond
-
-// startTelemetryConsumer creates (idempotently) the telemetry stream and its
-// durables over the full-permission internal client and begins consuming. The
-// stream persists a TelemetryBatch the instant an outpost publishes it, and (WorkQueuePolicy)
-// deletes it the instant it is acked, so disk stays bounded to the current
-// backlog rather than growing forever; each durable redelivers a transient
-// failure up to maxTelemetryDeliveries (nakOrTerm), so a DB hiccup never loses a
-// sample but a permanently-failing one still leaves the queue.
-//
-// The stream files each outpost's batches under the outpost's partition among
-// s.partitions (#1896, partitionTransform), and each partition has a durable
-// of its own; the durable named telemetryConsumer keeps the push lane's
-// subject and any batch stored under an outpost's own subject before the stream
-// filed by partition. A partition past the count, filed under by a server
-// that ran more lanes or left with a durable, is drained until empty and its
-// durable then deleted. A count changed over a held backlog is logged: a
-// outpost's batches filed before and after the change are on different lanes
-// and may land out of order (reorderRisk).
-//
-// The stream keeps a duplicate window over each batch's Nats-Msg-Id (#453),
-// and the stream's creation time is recorded as the epoch a batch with no id
-// is keyed under (batchID).
-func (s *Server) startTelemetryConsumer() error {
-	js, err := jetstream.New(s.nc)
-	if err != nil {
-		return err
-	}
-	s.js = js
-	// In a cluster still forming, JetStream answers only once a quorum of
-	// nodes has elected a leader, so the stream is retried until it is taken
-	// or the boot's wait runs out (#3267). On a single node the first
-	// attempt answers.
-	var stream jetstream.Stream
-	var prior int
-	err = untilJetStream(s.jetStreamWait, func(ctx context.Context) error {
-		var err error
-		stream, prior, err = s.ensureTelemetryStream(ctx, js)
-		return err
-	})
-	if err != nil {
-		return err
-	}
-	s.streamEpoch = stream.CachedInfo().Created.UTC().Format(time.RFC3339Nano)
-	s.telemetry = stream
-
-	pending, err := s.prepareTelemetryLanes(stream, prior)
-	if err != nil {
-		return err
-	}
-	// The consume loops start only once every durable exists, so a retried
-	// creation attempt never leaves a second loop on a lane.
-	for _, l := range pending {
-		if err := s.consume(l.name, l.cons, l.tally); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// pendingLane is a created durable not yet consumed.
-type pendingLane struct {
-	name  string
-	cons  jetstream.Consumer
-	tally *laneTally
-}
-
-// prepareTelemetryLanes creates (or updates) every lane's durable, and the
-// drain's, and returns those to consume. In a cluster each durable needs a
-// raft group, so many lanes can outlast one short deadline: the whole creation
-// is retried under untilJetStream, each attempt with a fresh deadline, and it
-// is idempotent. It starts no consume loop.
-func (s *Server) prepareTelemetryLanes(stream jetstream.Stream, prior int) ([]pendingLane, error) {
-	var pending []pendingLane
-	err := untilJetStream(s.jetStreamWait, func(ctx context.Context) error {
-		pending = pending[:0]
-		// The durable that keeps the unpartitioned subjects is filtered first: a
-		// work queue refuses two durables whose filters overlap, and one an older
-		// server created takes every subject.
-		other := s.tallies[s.partitions]
-		l, err := s.createLane(ctx, stream, telemetryConsumer, []string{collection.TelemetryWildcard, collection.APITelemetrySubject}, other)
-		if err != nil {
-			return err
-		}
-		pending = append(pending, l)
-		for i := range s.partitions {
-			l, err := s.createLane(ctx, stream, partitionDurable(i), []string{partitionFilter(i)}, s.tallies[i])
-			if err != nil {
-				return err
-			}
-			pending = append(pending, l)
-		}
-		draining, err := s.drainPastPartitions(ctx, stream, prior, other)
-		if err != nil {
-			return err
-		}
-		pending = append(pending, draining...)
-		return nil
-	})
-	return pending, err
-}
-
-// ensureTelemetryStream creates or updates OG_TELEMETRY at this server's
-// partition count and replica count, warning first when the count changed
-// over a held backlog. It returns the stream and the partition count it
-// filed by before.
-func (s *Server) ensureTelemetryStream(ctx context.Context, js jetstream.JetStream) (jetstream.Stream, int, error) {
-	transform := partitionTransform(s.partitions)
-	prior, held, err := priorPartitions(ctx, js)
-	if err != nil {
-		return nil, 0, err
-	}
-	if reorderRisk(prior, s.partitions, held) {
-		slog.Warn("ingest partitions changed over a held backlog: an outpost's batches filed before and after may land out of order",
-			"facility", "ingest", "prior", prior, "partitions", s.partitions, "held", held)
-	}
-	// The stream also names the partitioned form among its subjects, so the
-	// durable that keeps the unpartitioned subjects is filtered to a strict
-	// subset of them. A durable whose filters equal the stream's subjects
-	// counts as unfiltered, and the work queue then holds every partition
-	// batch for it after its own partition acknowledged it. No outpost can
-	// publish the partitioned form: an outpost's grant is its own subject alone.
-	stream, err := js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
-		Name:             telemetryStream,
-		Subjects:         []string{collection.TelemetryWildcard, telemetryPrefix + "*.*", collection.APITelemetrySubject},
-		Retention:        jetstream.WorkQueuePolicy,
-		Duplicates:       telemetryDuplicateWindow,
-		SubjectTransform: &transform,
-		Replicas:         s.replicas,
-	})
-	if err != nil {
-		return nil, 0, err
-	}
-	return stream, prior, nil
-}
 
 // untilJetStream runs try, each attempt under its own short deadline, until it
 // succeeds or wait runs out, backing off between attempts: a clustered
@@ -225,32 +80,9 @@ func untilJetStream(wait time.Duration, try func(ctx context.Context) error) err
 	}
 }
 
-// priorPartitions is the partition count the telemetry stream filed by
-// before this start, 0 for none, and how many batches it holds; -1 when
-// there is no stream yet.
-func priorPartitions(ctx context.Context, js jetstream.JetStream) (int, uint64, error) {
-	stream, err := js.Stream(ctx, telemetryStream)
-	if errors.Is(err, jetstream.ErrStreamNotFound) {
-		return -1, 0, nil
-	}
-	if err != nil {
-		return 0, 0, fmt.Errorf("read the telemetry stream: %w", err)
-	}
-	info := stream.CachedInfo()
-	return transformPartitions(info.Config.SubjectTransform), info.State.Msgs, nil
-}
-
-// createLane creates (or updates) the durable name over filters, each batch's
-// time in the handler to be kept in tally once it is consumed.
-func (s *Server) createLane(ctx context.Context, stream jetstream.Stream, name string, filters []string, tally *laneTally) (pendingLane, error) {
-	cons, err := stream.CreateOrUpdateConsumer(ctx, laneConfig(name, filters))
-	if err != nil {
-		return pendingLane{}, fmt.Errorf("durable %s: %w", name, err)
-	}
-	return pendingLane{name: name, cons: cons, tally: tally}, nil
-}
-
-// laneConfig is a lane's durable name over filters.
+// laneConfig is the drain durable's config over filters: one batch in flight,
+// so an outpost's stored batches land in the order the stream stored them,
+// which the property lane's transition guard relies on (ADR-0311).
 func laneConfig(name string, filters []string) jetstream.ConsumerConfig {
 	return jetstream.ConsumerConfig{
 		Durable:        name,
@@ -258,24 +90,20 @@ func laneConfig(name string, filters []string) jetstream.ConsumerConfig {
 		AckPolicy:      jetstream.AckExplicitPolicy,
 		AckWait:        telemetryAckWait,
 		MaxDeliver:     maxTelemetryDeliveries,
-		// One batch in flight: nothing is delivered past a batch the
-		// durable has not acked or dropped, a redelivery included, so each
-		// publisher's batches land in the order the stream stored them, and
-		// an outpost's batches all share one durable. The property lane's
-		// transition guard (a value equal to its series' latest is not
-		// written) is right only in that order (ADR-0311, ADR-1896).
-		MaxAckPending: 1,
+		MaxAckPending:  1,
 	}
 }
 
-// consume runs cons's pull loop into the handler, as one of the server's
-// lanes.
-func (s *Server) consume(name string, cons jetstream.Consumer, tally *laneTally) error {
-	cc, err := cons.Consume(func(msg jetstream.Msg) {
-		start := time.Now()
-		s.handleTelemetry(msg)
-		tally.observe(time.Since(start))
-	})
+// ingestLane is one durable the drain consumes.
+type ingestLane struct {
+	name string
+	cons jetstream.Consumer
+	cc   jetstream.ConsumeContext
+}
+
+// consume runs cons's pull loop into the handler.
+func (s *Server) consume(name string, cons jetstream.Consumer) error {
+	cc, err := cons.Consume(func(msg jetstream.Msg) { s.handleTelemetry(msg) })
 	if err != nil {
 		return fmt.Errorf("consume %s: %w", name, err)
 	}
@@ -285,52 +113,13 @@ func (s *Server) consume(name string, cons jetstream.Consumer, tally *laneTally)
 	return nil
 }
 
-// drainPastPartitions drains each partition past the count (pastPartitions:
-// every one the prior count filed under, and every durable left past it):
-// its durable, created again if it is gone, is deleted when it holds nothing
-// and returned to be consumed while it still does, so a server started with fewer lanes
-// lands what one with more left behind. The stream files no new batch under
-// it, so it empties and a later start deletes it.
-func (s *Server) drainPastPartitions(ctx context.Context, stream jetstream.Stream, prior int, tally *laneTally) ([]pendingLane, error) {
-	names := stream.ConsumerNames(ctx)
-	var durables []string
-	var draining []pendingLane
-	for name := range names.Name() {
-		durables = append(durables, name)
-	}
-	if err := names.Err(); err != nil {
-		return nil, fmt.Errorf("list telemetry durables: %w", err)
-	}
-	for _, i := range pastPartitions(s.partitions, prior, durables) {
-		name := partitionDurable(i)
-		cons, err := stream.CreateOrUpdateConsumer(ctx, laneConfig(name, []string{partitionFilter(i)}))
-		if err != nil {
-			return nil, fmt.Errorf("durable %s: %w", name, err)
-		}
-		info, err := cons.Info(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("durable %s: %w", name, err)
-		}
-		if info.NumPending+uint64(info.NumAckPending) == 0 {
-			if err := stream.DeleteConsumer(ctx, name); err != nil {
-				return nil, fmt.Errorf("delete durable %s: %w", name, err)
-			}
-			continue
-		}
-		slog.Info("ingest partition draining", "facility", "ingest", "durable", name,
-			"pending", info.NumPending, "partitions", s.partitions)
-		draining = append(draining, pendingLane{name: name, cons: cons, tally: tally})
-	}
-	return draining, nil
-}
-
-// laneStopWait bounds how long stopLanes waits for the pull loops to let go
-// of their subscriptions.
+// laneStopWait bounds how long stopLanes, and the shutdown's wait for
+// landings, wait.
 const laneStopWait = 10 * time.Second
 
-// stopLanes stops every lane's pull loop and returns once each has let go of
-// its subscription, so no batch lands after it returns. ConsumeContext.Stop
-// only signals the loop, which unsubscribes on its own goroutine; a batch the
+// stopLanes stops the drain's pull loop and returns once it has let go of its
+// subscription, so no batch lands after it returns. ConsumeContext.Stop only
+// signals the loop, which unsubscribes on its own goroutine; a batch the
 // stream delivered in that gap landed after the stop had returned (#2947).
 func (s *Server) stopLanes() {
 	s.lanesMu.Lock()
@@ -345,10 +134,28 @@ func (s *Server) stopLanes() {
 		select {
 		case <-l.cc.Closed():
 		case <-expired:
-			slog.Warn("ingest lane still consuming after its stop", "facility", "ingest", "durable", l.name)
+			slog.Warn("legacy drain still consuming after its stop", "facility", "ingest", "durable", l.name)
 		}
 	}
 	s.lanes = nil
+}
+
+// telemetryPrefix is the outpost telemetry subjects' common prefix.
+var telemetryPrefix = strings.TrimSuffix(collection.TelemetryWildcard, "*")
+
+// canonicalSubject is the subject an outpost published a batch on, whichever
+// partition an earlier release's stream filed it under:
+// og.v1.telemetry.<p>.<outpost> reads as og.v1.telemetry.<outpost>; any other
+// subject is its own.
+func canonicalSubject(subject string) string {
+	rest, ok := strings.CutPrefix(subject, telemetryPrefix)
+	if !ok {
+		return subject
+	}
+	if _, outpost, ok := strings.Cut(rest, "."); ok {
+		return collection.TelemetrySubject(outpost)
+	}
+	return subject
 }
 
 // maxBatchIDLen bounds a Nats-Msg-Id the receipt keys verbatim; a longer one

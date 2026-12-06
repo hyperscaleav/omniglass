@@ -158,7 +158,7 @@
   {
    "key": "OMNIGLASS_INGEST_PARTITIONS",
    "scope": "server",
-   "doc": "deprecated: the ingest lane count is now the ingest.partitions platform setting, one value stored in Postgres for the whole deployment; change it through the settings API or console, where the stored value outranks every per-process layer; this variable only seeds it, read by the first server to boot against an empty setting and ignored once a value is stored, and warns on every boot it is set; 1 to 64, and a value outside that range fails the boot"
+   "doc": "deprecated and ignored: it sized the ingest lanes, which no longer exist; a server now lands as many batches at once as its database pool holds less one connection, so size the pool with pool_max_conns in the DSN; a set value logs a warning on every boot and is otherwise not read, so even a malformed one does not fail the boot"
   },
   {
    "key": "OMNIGLASS_SERVER",
@@ -499,13 +499,6 @@
    "default": "false",
    "scope": "server",
    "doc": "Guest sign-in: the sign-in page offers Sign in as guest, which starts a session for the platform guest, read-only on every route, with no password. Enabling it exposes everything a viewer can read to anyone who can reach the console, anonymously: every location, system, component, alarm, event and log, with no login. Off by default; turning it off ends every guest session at its next request",
-   "family": "OMNIGLASS_SETTING__"
-  },
-  {
-   "key": "OMNIGLASS_SETTING__INGEST__PARTITIONS",
-   "default": "4",
-   "scope": "server",
-   "doc": "How many batches each server lands at once, the size of its landing pool; a request that finds every slot taken is answered busy and the outpost sends it again later. One value for the whole deployment, read by every server replica at boot; a change applies at the next restart of all servers. 1 to 64. Each server needs a database pool of at least one more connection than this: a single server holds the pool under its connections and logs it, and a clustered server refuses to start",
    "family": "OMNIGLASS_SETTING__"
   },
   {

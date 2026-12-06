@@ -110,7 +110,7 @@ func NewHARig(t *testing.T, servers, pool int) *HARig {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			cfg := bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: t.TempDir(), IngestPartitions: pool}
+			cfg := bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: t.TempDir(), DBPoolSize: pool + 1}
 			if servers > 1 {
 				cfg.NodeName = fmt.Sprintf("node-%d", i)
 				cfg.Cluster = bus.ClusterConfig{Name: name, Host: "127.0.0.1", Port: ports[i], Routes: routes, Secret: name}

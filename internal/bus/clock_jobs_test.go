@@ -164,6 +164,30 @@ func TestBusRoundTripAnswersOnAWorkingBusAndFailsWithoutOne(t *testing.T) {
 	}
 }
 
+// A bus member that goes down under a live connection fails the round trip
+// inside the caller's deadline (a core NATS flush), and one asked with no
+// deadline is given its own (#3302).
+func TestBusRoundTripFailsWhenTheMemberIsDownAndBoundsItself(t *testing.T) {
+	srv, err := New(Config{Host: "127.0.0.1", Port: -1}, fakeStore{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Shutdown()
+	if err := srv.BusRoundTrip(context.Background()); err != nil {
+		t.Fatalf("round trip with no deadline on a working bus: %v", err)
+	}
+	srv.Abort()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	start := time.Now()
+	if err := srv.BusRoundTrip(ctx); err == nil {
+		t.Fatal("round trip answered with the bus member down")
+	}
+	if took := time.Since(start); took > 3*time.Second {
+		t.Fatalf("the failed round trip took %s, want it inside the 2s deadline", took)
+	}
+}
+
 func TestCalcPassRecordsItsLastPass(t *testing.T) {
 	s := &Server{store: fakeStore{}}
 	if !s.CalcLastPass().IsZero() {

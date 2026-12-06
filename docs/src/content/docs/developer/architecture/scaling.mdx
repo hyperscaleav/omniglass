@@ -45,8 +45,9 @@ its batches land in the order it sent them, while different outposts' batches la
 request that finds every slot taken is answered busy and sent again later
 ([ADR-3300](/developer/architecture/decisions/adr-3300/), which replaced the lanes of
 [ADR-1896](/developer/architecture/decisions/adr-1896/)).
-There are four slots by default, the `ingest.partitions` setting sets from 1 to 64, one value for every
-replica, and each landing confines and persists inline.
+A server has as many slots as its database pool holds less one connection (four when the pool's size
+is unknown), so the pool, `pool_max_conns` in the DSN, is the knob, per server
+([ADR-3302](/developer/architecture/decisions/adr-3302/)); each landing confines and persists inline.
 
 ## Ingest: one batch per tick
 
@@ -157,7 +158,7 @@ expected cost
 Configuration comes in two tiers:
 
 - **Bootstrap**, from the environment: what the process needs before the database exists, such as
-  the Postgres DSN, the listen address, the encryption key and the ingest partitions. The
+  the Postgres DSN, the listen address and the encryption key. The
   [server variables reference](/deployment/container-image/#configuration) is generated from the
   code.
 - **Everything else** is a [setting](/concepts/values/settings/): one typed declaration, resolved from
