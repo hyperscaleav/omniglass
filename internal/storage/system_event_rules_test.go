@@ -146,8 +146,8 @@ func TestASystemEventRuleIsPreviewedAgainstASystem(t *testing.T) {
 	if s := hidden.Owners[0].Fills[0].Slots[1]; s.Component != "" || s.Values != nil {
 		t.Fatalf("a member outside component read reads %+v, want unnamed and its values withheld", s)
 	}
-	if _, err := f.gw.PreviewSystemEventRule(f.ctx, draft, scope.Set{}, f.all, f.all); !errors.Is(err, storage.ErrSystemNotFound) {
-		t.Fatalf("a preview outside system read = %v, want not found", err)
+	if _, err := f.gw.PreviewSystemEventRule(f.ctx, draft, scope.Set{}, f.all, f.all); !errors.Is(err, storage.ErrSystemEventRuleInvalid) {
+		t.Fatalf("a preview outside system read = %v, want the invalid point a missing one is (#3333)", err)
 	}
 	// With no point it judges where the rule is bound: nowhere yet (#3329).
 	draft.System = ""

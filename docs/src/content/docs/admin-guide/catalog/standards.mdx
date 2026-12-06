@@ -389,11 +389,11 @@ omniglass system-event-rule binding create display-dark --system hq-mr86-1 --sev
 omniglass system-event-rule binding update display-dark system:hq-mr86-1 --fire-sustain 1m
 omniglass standard system-event-rule list meeting-room
 omniglass system system-event-rule list hq-mr86-1
-omniglass system-event-rule state display-dark
+omniglass system-event-rule state list display-dark
 omniglass system-event-rule rename display-dark --name display-dark-main
 ```
 
-`state` lists what a rule holds now, as every rule kind's state does: its firings, its open alarms and
+`state list` lists what a rule holds now, as it does for every rule kind: its firings, its open alarms and
 its streaks waiting out a sustain, each on a system with the fill's members by slot (a member you may
 not read is listed by its slot alone). `rename` moves only the rule's address: its bindings, firings,
 alarms and streaks hold its uuid and stay, and another rule's `explains` follows the new name. A rule

@@ -59,7 +59,7 @@ var dynamicTableWriters = map[string]string{
 	"markCalcRuleOwners":      "a calc tier's pending table (component_calc_rule_pending, system_calc_rule_pending, #3256), never a sample table",
 	"settleCalcOwnersOf":      "a calc tier's pending table (component_calc_rule_pending, system_calc_rule_pending, #3256), never a sample table",
 	"foldFillSQL":             "a calc tier's fold hour table (component_calc_rule_fold_hour, system_calc_rule_fold_hour, #3256), never a sample table",
-	"createCalcBinding":       "a calc tier's binding and variable read tables (component_calc_rule_binding, system_calc_rule_binding, #3256), never a sample table",
+	"createCalcBindingTx":     "a calc tier's binding and variable read tables (component_calc_rule_binding, system_calc_rule_binding, #3256), never a sample table",
 	"CreateCalcRule":          "a calc tier's rule and input tables (component_calc_rule, system_calc_rule and their inputs, #3256), never a sample table",
 	"UpdateCalcRule":          "a calc tier's rule and input tables (component_calc_rule, system_calc_rule and their inputs, #3256), never a sample table",
 	"RenameCalcRule":          "a calc tier's rule table (component_calc_rule, system_calc_rule, #3256), never a sample table",
