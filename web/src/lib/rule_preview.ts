@@ -3,7 +3,7 @@ import type { CalcPreview } from "./calc_rules";
 import { hiddenWords } from "./calc_rules";
 import { sustainWords } from "./event_rules";
 import { fmtCount } from "./format";
-import { fillOutcome, readingWords } from "./standard_rules";
+import { fillOutcome, readingParts } from "./standard_rules";
 
 // What a rule preview says (#2432, #3329): every rule kind's preview answers
 // in one shape, owner rows under one envelope (evaluated of total, the cap,
@@ -20,7 +20,9 @@ export type PreviewTone = "fire" | "clear" | "hold" | "write" | "warn" | "quiet"
 // its short verdict and at when it happened, both optional.
 // stacked puts a long text under its badge rather than beside it. family names
 // a note many rows can share: liftShared says those once, under the totals.
-export type PreviewLine = { text: string; badge?: string; tone?: PreviewTone; at?: string; stacked?: boolean; family?: NoteFamily };
+// parts are the line's readings, each kept whole, so a long line wraps
+// between them, never inside one.
+export type PreviewLine = { text: string; badge?: string; tone?: PreviewTone; at?: string; stacked?: boolean; family?: NoteFamily; parts?: string[] };
 
 // The notes a preview can say once for every row that carries one, each with
 // the line that says it for n of them.
@@ -140,6 +142,9 @@ export function fromEventPreview(r: PreviewEventRuleOutputBody, c: EventPreviewC
     };
   });
   const active = owners.filter((o) => o.tone === "fire").length;
+  // The summary counts the rows where it would act, so the quiet outcome many
+  // rows share is not badged on each of them.
+  if (owners.length - active > 1) for (const o of owners) if (o.tone === "quiet") o.outcome = "";
   const lifted = liftShared(owners);
   return {
     summary: r.owners_total === 0
@@ -168,15 +173,18 @@ const UNBOUND = "not bound here: the rule's own fields";
 export function fromSystemEventPreview(r: PreviewSystemEventRuleOutputBody, c: { atPoint: boolean }): PreviewAnswer {
   const owners = (r.owners ?? []).map((o): PreviewOwner => {
     const fills = o.fills ?? [];
-    const lines = fills.map((b): PreviewLine => ({
-      badge: fillOutcome(b),
-      tone: b.error ? "warn" : b.applies ? VERDICT_TONE[b.would] ?? "quiet" : "quiet",
-      stacked: true,
-      text: (b.slots ?? []).map((s) => {
-        const w = readingWords(s);
-        return `${s.slot}: ${s.component || "no member in reach"}${w ? ` (${w})` : ""}`;
-      }).join("; "),
-    }));
+    const lines = fills.map((b): PreviewLine => {
+      const slots = b.slots ?? [];
+      // With more than one slot, each reading names the slot it is on.
+      const parts = slots.flatMap((s) => readingParts(s).map((w) => (slots.length > 1 ? `${s.slot}.${w}` : w)));
+      return {
+        badge: fillOutcome(b),
+        tone: b.error ? "warn" : b.applies ? VERDICT_TONE[b.would] ?? "quiet" : "quiet",
+        stacked: true,
+        text: slots.map((s) => `${s.slot}: ${s.component || "no member in reach"}`).join("; "),
+        ...(parts.length > 0 ? { parts } : {}),
+      };
+    });
     const applying = fills.filter((b) => b.applies && !b.error);
     const would = applying.some((b) => b.would === "fire") ? "fire" : applying.some((b) => b.would === "clear") ? "clear" : applying.length > 0 ? "hold" : "";
     // One fill says what the row's outcome already says: its badge goes.

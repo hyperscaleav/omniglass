@@ -143,12 +143,22 @@ export function PreviewAnswerView(p: { answer: PreviewAnswer }): JSX.Element {
           <For each={p.answer.owners}>
             {(o) => (
               <div data-testid="preview-owner" class="flex flex-col gap-1 px-3 py-2">
-                <span class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                  <A href={o.href} class="link link-hover font-medium">{o.owner}</A>
-                  <Show when={o.where}><span class="text-[11px] text-faint">in {o.where}</span></Show>
-                  <Show when={o.note}><span class="text-[11px] text-faint">{o.note}</span></Show>
-                  <span data-testid="preview-outcome" class={`badge badge-sm ml-auto h-auto min-h-5 whitespace-normal ${TONE[o.tone]}`}>{o.outcome}</span>
+                {/* The owner and its outcome hold one line (a long name is cut, the whole of it
+                    a hover away); where it sits and whether it is bound go beneath. */}
+                <span class="flex min-w-0 items-center gap-2">
+                  <Tooltip as="span" class="min-w-0 truncate" content={o.owner}>
+                    <A href={o.href} class="link link-hover font-medium">{o.owner}</A>
+                  </Tooltip>
+                  <Show when={o.outcome}>
+                    <span data-testid="preview-outcome" class={`badge badge-sm ml-auto flex-none whitespace-nowrap ${TONE[o.tone]}`}>{o.outcome}</span>
+                  </Show>
                 </span>
+                <Show when={o.where || o.note}>
+                  <span class="flex flex-wrap gap-x-2 text-[11px] text-faint">
+                    <Show when={o.where}><span>in {o.where}</span></Show>
+                    <Show when={o.note}><span>{o.note}</span></Show>
+                  </span>
+                </Show>
                 <Show when={o.error}>{(e) => <span class="text-xs text-warning">{e()}</span>}</Show>
                 <Show when={o.partial}><span class="text-[11px] text-faint">The cap stopped the preview partway through it.</span></Show>
                 <Show when={o.lines.length > 0}>
@@ -160,6 +170,13 @@ export function PreviewAnswerView(p: { answer: PreviewAnswer }): JSX.Element {
                             <span class={`badge badge-xs h-auto min-h-4 flex-none whitespace-normal ${TONE[l.tone ?? "quiet"]}`}>{l.badge}</span>
                           </Show>
                           <span class={`min-w-0 break-words ${l.tone === "quiet" && !l.badge ? "text-faint" : "font-data"}`}>{l.text}</span>
+                          <Show when={l.parts}>
+                            {(parts) => (
+                              <span class="flex flex-wrap gap-x-3 gap-y-0.5 font-data text-[11px] text-muted">
+                                <For each={parts()}>{(w) => <span data-testid="preview-part" class="max-w-full overflow-hidden text-ellipsis whitespace-nowrap" title={w}>{w}</span>}</For>
+                              </span>
+                            )}
+                          </Show>
                           <Show when={l.at}>
                             {(at) => <Tooltip as="span" tabIndex={0} class="ml-auto flex-none text-[11px] text-faint" content={fmtTime(at())}>{rel(at())}</Tooltip>}
                           </Show>

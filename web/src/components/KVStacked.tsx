@@ -42,7 +42,7 @@ export type KVStackedProps =
 export default function KVStacked(props: KVStackedProps): JSX.Element {
   const label = () => (props.bind ? IDENTITY_LABELS[props.bind] : props.label!);
   return (
-    <div>
+    <div class="min-w-0">
       <div class="eyebrow mb-1.5 flex items-center gap-1.5">
         {label()}
         <Show when={props.hint}>

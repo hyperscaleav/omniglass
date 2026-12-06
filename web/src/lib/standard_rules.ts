@@ -147,6 +147,11 @@ export function fillOutcome(b: Pick<StandardRuleFill, "applies" | "missing" | "w
 // the slot has none the reader may see), and each value read, an instanced
 // key one value per instance.
 export function readingWords(s: StandardRuleSlotReading): string {
+  return readingParts(s).join(", ");
+}
+
+// readingParts is each reading a member reports on its slot, one per entry.
+export function readingParts(s: StandardRuleSlotReading): string[] {
   const parts: string[] = [];
   for (const [k, v] of Object.entries(s.values ?? {})) parts.push(`${k} = ${v}`);
   for (const [k, by] of Object.entries(s.instances ?? {})) {
@@ -154,5 +159,5 @@ export function readingWords(s: StandardRuleSlotReading): string {
   }
   if (s.expected_input) parts.push(`expected_input = ${s.expected_input}`);
   if (s.route_instance) parts.push(`route_instance = ${s.route_instance}`);
-  return parts.join(", ");
+  return parts;
 }

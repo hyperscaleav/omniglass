@@ -13,6 +13,15 @@ const owner = (name: string, o: Partial<PreviewEventOwnerBody> = {}): PreviewEve
 });
 
 describe("PreviewAnswerView", () => {
+  it("keeps each reading of a line whole, wrapping between readings", () => {
+    const answer = { summary: "s", cap: null, notes: [], shared: [], owners: [{ owner: "room-1", href: "/systems/r1", outcome: "would fire", tone: "fire" as const,
+      lines: [{ text: "display: proj-1", stacked: true, parts: ["power-state = on", "video-input = hdmi1"] }] }] };
+    render(() => <Router><Route path="*" component={() => <PreviewAnswerView answer={answer} />} /></Router>);
+    const parts = screen.getAllByTestId("preview-part");
+    expect(parts.map((e) => e.textContent)).toEqual(["power-state = on", "video-input = hdmi1"]);
+    for (const e of parts) expect(e).toHaveClass("whitespace-nowrap");
+  });
+
   it("says a note many rows share once under the totals, not on every row", () => {
     const owners = Array.from({ length: 12 }, (_, i) => owner(`display-${i + 1}`));
     owners.push(owner("display-13", { state_unknown: [], edges: [{ kind: "fire", at: "2026-12-06T10:00:00Z" }] }));

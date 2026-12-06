@@ -483,7 +483,7 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
           </Show>
           <ExpressionNotes testid="calc-warnings" notes={r().calc_warnings} where={(n) => (n.line ? `${n.field}, line ${n.line}, column ${n.column}` : n.field ?? "")} />
           <div class="grid grid-cols-2 gap-3 text-sm">
-            <KVStacked bind="name" value={<CatalogKey namespace={r().namespace} name={r().name} />} />
+            <KVStacked bind="name" value={<CatalogKey namespace={r().namespace} name={r().name} oneLine />} />
             <KVStacked label="Origin" value={<span class="inline-flex items-center gap-1.5">{originBadge(r().official)}<Show when={r().official}><InfoTip label="official rules" text={CALC_HINTS.official} /></Show></span>} />
             <KVStacked label="Derives on" value={<span class="inline-flex items-center gap-1.5"><span class="badge badge-ghost badge-sm">{r().owner_kind}</span><InfoTip label="owner kind" text={CALC_HINTS.owner} /></span>} />
             <KVStacked

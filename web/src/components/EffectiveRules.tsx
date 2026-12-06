@@ -101,6 +101,12 @@ function RuleGroup(
   // (the read's actions, the writes' own checks); the group never works it out.
   const canEdit = () => !!q.data?.actions.includes("bind");
   const keys = createMemo(() => rows().map((r) => `${r.namespace}/${r.rule}`));
+  // How a rule reaches here, when every row reaches the same way, is said once
+  // under the list rather than on each row.
+  const sharedVia = createMemo(() => {
+    const ws = rows().map((r) => viaWords(r.boundVia, p.entity.kind));
+    return ws.length > 1 && ws.every((w) => w === ws[0]) ? ws[0] : "";
+  });
   const byKey = createMemo(() => new Map(rows().map((r) => [`${r.namespace}/${r.rule}`, r])));
 
   const [adding, setAdding] = createSignal(false);
@@ -163,11 +169,14 @@ function RuleGroup(
           <For each={keys()}>
             {(k) => (
               <Show when={byKey().get(k)}>
-                {(r) => <RuleRow rule={r()} label={labelOf(r())} canEdit={canEdit()} {...p} />}
+                {(r) => <RuleRow rule={r()} label={labelOf(r())} canEdit={canEdit()} viaShared={!!sharedVia()} {...p} />}
               </Show>
             )}
           </For>
         </ul>
+        <Show when={sharedVia()}>
+          {(w) => <span data-testid="rule-via-shared" class="text-[11px] text-faint">Each {w()}.</span>}
+        </Show>
       </Show>
       <Show when={adding()}>
         <div class="flex flex-col gap-2 rounded-box border border-base-300 p-2.5" data-testid={`bind-here-${p.kind}`}>
@@ -192,7 +201,7 @@ function RuleGroup(
 }
 
 function RuleRow(
-  p: { kind: RuleKind; rule: EffectiveRule; label?: string; entity: EntityRef; parent?: string; canEdit: boolean } & EffectiveRulesSlots,
+  p: { kind: RuleKind; rule: EffectiveRule; label?: string; entity: EntityRef; parent?: string; canEdit: boolean; viaShared?: boolean } & EffectiveRulesSlots,
 ): JSX.Element {
   const qc = useQueryClient();
   const [open, setOpen] = createSignal(false);
@@ -200,6 +209,7 @@ function RuleRow(
   const panelId = createUniqueId();
   const ref = () => ({ namespace: p.rule.namespace, name: p.rule.rule });
   const here = () => p.entity.kind;
+  const subjectParts = () => (p.rule.subject ? p.rule.subject.split(", ") : ["its slots"]);
   // The binding at this entity's point is the read's own here_binding_id:
   // the editor writes to it (or makes it), and Unbind here removes it. Never
   // a point name, which another placement may share.
@@ -249,14 +259,25 @@ function RuleRow(
           <span class="text-sm">{ruleLink()}</span>
           <span class="flex min-w-0 flex-wrap items-baseline gap-x-2 text-[11px] text-faint">
             <span class="truncate font-data">{p.rule.rule}</span>
-            <span>{KINDS[p.kind].subjectVerb} <span class="font-data text-muted">{p.rule.subject || "its slots"}</span></span>
-            <span data-testid="rule-via">{viaWords(p.rule.boundVia, here())}</span>
+            {/* Each key it reads is kept whole, so a long list wraps between keys. */}
+            <span class="inline-flex min-w-0 flex-wrap items-baseline gap-x-1">
+              {KINDS[p.kind].subjectVerb}
+              <For each={subjectParts()}>
+                {(k, i) => <span data-testid="rule-read" class="whitespace-nowrap font-data text-muted">{k}{i() < subjectParts().length - 1 ? "," : ""}</span>}
+              </For>
+            </span>
+            <Show when={!p.viaShared}>
+              <span data-testid="rule-via">{viaWords(p.rule.boundVia, here())}</span>
+            </Show>
           </span>
         </span>
         <Show when={KINDS[p.kind].fields.some((f) => f.control === "severity")}>
           <RuleSeverity severity={p.rule.severity} />
         </Show>
-        <span class={`badge badge-sm shrink-0 ${p.rule.enabled ? "badge-healthy" : "badge-ghost"}`}>{p.rule.enabled ? "enabled" : "disabled"}</span>
+        {/* Enabled is the quiet state and takes no space: only disabled says so. */}
+        <Show when={!p.rule.enabled}>
+          <span class="badge badge-sm badge-ghost shrink-0">disabled</span>
+        </Show>
         <Show when={overridden() > 0}>
           <Tooltip as="span" tabIndex={0} class="badge badge-sm badge-soft badge-info shrink-0" content="Fields set by this entity's own binding, not inherited">
             {overridden()} overridden here

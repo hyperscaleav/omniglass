@@ -82,11 +82,20 @@ describe("a rule's bindings (#3257)", () => {
     mount();
     const product = screen.getByTestId("binding-product:kestrel");
     expect(within(product).getByText("product")).toBeInTheDocument();
-    expect(within(product).getByText("inherits every field")).toBeInTheDocument();
+    // A binding that overrides nothing takes no line: only what differs shows.
+    expect(product.textContent).not.toContain("inherits");
     const comp = screen.getByTestId("binding-component:display-1");
     expect(within(comp).getByText("Display 1")).toBeInTheDocument();
     expect(within(comp).getByText("severity high, fire after 1m0s")).toBeInTheDocument();
     expect(within(screen.getByTestId("binding-transport:icmp")).getByText("shipped")).toBeInTheDocument();
+  });
+
+  it("says once that every binding shipped with the platform, not on each row", () => {
+    stub();
+    const shipped = ["http", "https", "icmp"].map((n, i): RuleBinding => ({ id: uuidFor(`s${i}`), address: `transport:${n}`, point: "transport", name: n, official: true, overrides: {}, actions: [] }));
+    mount({ bindings: shipped });
+    for (const n of ["http", "https", "icmp"]) expect(within(screen.getByTestId(`binding-transport:${n}`)).queryByText("shipped")).toBeNull();
+    expect(screen.getByTestId("bindings-shipped")).toHaveTextContent("Each shipped with the platform.");
   });
 
   it("offers to unbind only the bindings the server says the caller may delete", () => {

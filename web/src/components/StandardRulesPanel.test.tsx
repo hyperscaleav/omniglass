@@ -109,8 +109,14 @@ describe("a standard's rules (#3211)", () => {
     const a = row("no-picture");
     expect(within(a).getByText("No picture on the display")).toBeInTheDocument();
     expect(within(a).getByText("High")).toBeInTheDocument();
-    expect(within(a).getByText("enabled")).toBeInTheDocument();
-    expect(a).toHaveTextContent("reads display.power, display.input-signal");
+    // Enabled is the quiet state: only a disabled rule says so.
+    expect(within(a).queryByText("enabled")).toBeNull();
+    // It reads each key, kept whole, wrapping between keys.
+    expect(a).toHaveTextContent("reads");
+    expect(within(a).getAllByTestId("rule-read").map((e) => e.textContent)).toEqual(["display.power,", "display.input-signal"]);
+    // Bound here on every row is said once, under the list.
+    expect(within(a).queryByTestId("rule-via")).toBeNull();
+    expect(screen.getByTestId("rule-via-shared")).toHaveTextContent("Each bound here.");
     const b = row("routing-mismatch");
     expect(within(b).getByText("disabled")).toBeInTheDocument();
     expect(within(b).getByRole("alert")).toHaveTextContent("slot switcher is not declared");

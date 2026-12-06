@@ -25,9 +25,8 @@ up short is a cue to load older and look deeper. The rows scroll inside the list
 The **resource** facet groups a kind by the name it goes by now, so a rule's rows read together across
 the release that renamed its kind: an event rule's rows written before then keep the name they were
 written under in the **Resource** column and still come up under `resource:component_event_rule`.
-Typing the old name finds the same rows: `resource:event_rule`, `resource:standard_rule` and
-`resource:calc_rule` (both calc tiers) match as the API's `resource` filter does, from the list of
-retired names the server sends with each page.
+Typing a kind's old name finds the same rows (the shared calc rule name finds both calc tiers), as
+the API's `resource` filter does, from the list of retired names the server sends with each page.
 
 The **Id** column shows the resource's **name** (a user's username), resolved from the row's own
 change images; hovering it reveals the stable uuid the trail actually stores, which is what keeps a row

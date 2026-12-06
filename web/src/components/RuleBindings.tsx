@@ -196,6 +196,8 @@ export default function RuleBindings(p: { kind: RuleKind; rule: CatalogNameRef; 
     }
   }
   const canUnbind = (b: RuleBinding) => b.actions.includes("delete");
+  // Shipped on every row is said once, under the list, not row by row.
+  const allShipped = () => rows().length > 1 && rows().every((b) => b.official);
 
   return (
     <section class="flex flex-col gap-2" aria-label="Bindings" data-testid="rule-bindings">
@@ -231,9 +233,9 @@ export default function RuleBindings(p: { kind: RuleKind; rule: CatalogNameRef; 
                 <span class="badge badge-ghost badge-sm w-20 shrink-0 justify-center">{POINT_WORDS[b.point]}</span>
                 <span class="flex min-w-0 flex-1 flex-col">
                   <span class="truncate"><PointRef point={b.point} id={b.pointId} name={b.name} /></span>
-                  <span class="truncate text-[11px] text-faint" classList={{ "text-muted": Object.keys(b.overrides).length > 0 }}>{bindingWords(b.overrides)}</span>
+                  <Show when={bindingWords(b.overrides)}>{(w) => <span class="truncate text-[11px] text-muted">{w()}</span>}</Show>
                 </span>
-                <Show when={b.official}>
+                <Show when={b.official && !allShipped()}>
                   <Tooltip as="span" tabIndex={0} class="badge badge-ghost badge-sm shrink-0" content={BINDING_HINTS.shipped}>shipped</Tooltip>
                 </Show>
                 <Show when={canUnbind(b)}>
@@ -243,6 +245,9 @@ export default function RuleBindings(p: { kind: RuleKind; rule: CatalogNameRef; 
             )}
           </For>
         </ul>
+        <Show when={allShipped()}>
+          <Tooltip as="span" tabIndex={0} data-testid="bindings-shipped" class="self-start text-[11px] text-faint" content={BINDING_HINTS.shipped}>Each shipped with the platform.</Tooltip>
+        </Show>
       </Show>
       <Show when={open()}>
         <div class="flex flex-col gap-2 rounded-box border border-base-300 p-2.5" data-testid="bind-form">

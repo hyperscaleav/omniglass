@@ -81,6 +81,11 @@ describe("one answer for every rule kind", () => {
     expect(mixed.owners.map((o) => o.note)).toEqual([undefined, "not bound here: the rule's own fields", undefined]);
   });
 
+  it("an event rule: the quiet outcome many rows share is left to the summary, not badged on each", () => {
+    const a = fromEventPreview(event([owner("Display 1", { edges: [{ kind: "fire", at: "2026-11-22T10:00:00Z" }] }), owner("Display 2"), owner("Display 3")]), ctx);
+    expect(a.owners.map((o) => [o.owner, o.outcome])).toEqual([["Display 1", "would have fired once"], ["Display 2", ""], ["Display 3", ""]]);
+  });
+
   it("an event rule: a typed sustain is named as not applied, and nothing reached says so", () => {
     expect(fromEventPreview(event([]), { ...ctx, fireSustain: "30s" }).notes).toEqual([
       "You asked for it to hold for at least 30s before firing. The preview cannot apply that: it evaluates each sample alone, so a reading that passed within 30s would still show here as a firing. Read the counts as the most it would have done.",
@@ -117,7 +122,8 @@ describe("one answer for every rule kind", () => {
     expect(a.owners[0]).toMatchObject({ owner: "hq-huddle-1", href: "/systems/s1", outcome: "would fire", tone: "fire" });
     expect(a.owners[0].note).toBeUndefined();
         // One fill's verdict is the row's: it is said once, on the row.
-    expect(a.owners[0].lines).toEqual([{ tone: "fire", stacked: true, text: "display: disp-1 (power-state = on)" }]);
+    // Each reading is its own part, so a long one wraps between readings, never inside one.
+    expect(a.owners[0].lines).toEqual([{ tone: "fire", stacked: true, text: "display: disp-1", parts: ["power-state = on"] }]);
     expect(a.owners[1]).toMatchObject({ note: "not bound here: the rule's own fields", outcome: "does not evaluate here", tone: "warn", error: "slot display is not declared" });
     expect(fromSystemEventPreview({ ...r, owners: [], owners_total: 0 }, { atPoint: false }).summary).toBe("It is bound nowhere you can read, so it evaluates nothing. Pick a standard or system to preview it there.");
     expect(fromSystemEventPreview({ ...r, owners: [], owners_total: 0 }, { atPoint: true }).summary).toBe("No system there you can read is built to a standard.");

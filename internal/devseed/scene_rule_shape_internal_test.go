@@ -9,6 +9,7 @@ import (
 // fire_criteria and clear_criteria objects with expr. The old fire: and
 // clear: strings are refused at load, naming the key.
 func TestASceneEventRuleTakesTheAPIShape(t *testing.T) {
+	t.Parallel()
 	k, err := parseScene([]byte("event_rules:\n  - name: x\n    sample_key: k\n    fire_criteria: {expr: 'value > 1'}\n    clear_criteria: {expr: 'value < 1'}\n    fire_sustain: 15s\n"))
 	if err != nil {
 		t.Fatal(err)

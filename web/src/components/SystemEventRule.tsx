@@ -181,7 +181,7 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
             )}
           </Show>
           <div class="grid grid-cols-2 gap-3 text-sm">
-            <KVStacked bind="name" value={<CatalogKey namespace={r().namespace} name={r().name} />} />
+            <KVStacked bind="name" value={<CatalogKey namespace={r().namespace} name={r().name} oneLine />} />
             <KVStacked label="Origin" value={<span class="inline-flex items-center gap-1.5">{originBadge(r().official)}<Show when={r().official}><InfoTip label="official rules" text={SYSTEM_RULE_HINTS.official} /></Show></span>} />
             <KVStacked label="Status" value={statusCell(r())} />
             <KVStacked label="Severity" value={<span class="inline-flex items-center gap-1.5"><RuleSeverity severity={r().severity} /><InfoTip label="severity" text={SYSTEM_RULE_HINTS.severity} /></span>} />

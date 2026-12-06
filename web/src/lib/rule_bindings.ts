@@ -284,7 +284,8 @@ export function bindingWords(o: Partial<Record<FieldKey, string>>): string {
   if (o.clear_criteria) parts.push(`clears when ${o.clear_criteria}`);
   if (o.clear_sustain) parts.push(`clear after ${sustain("clear_sustain")}`);
   if (o.reduce) parts.push(`reduce ${o.reduce}`);
-  return parts.length ? parts.join(", ") : "inherits every field";
+  // A binding that overrides nothing says nothing: the quiet state takes no space.
+  return parts.join(", ");
 }
 
 // ---- writes, as each kind's wire shape --------------------------------------------

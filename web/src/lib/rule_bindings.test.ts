@@ -208,8 +208,8 @@ describe("words", () => {
     expect(viaWords(["product"], "product")).toBe("bound here");
   });
 
-  it("summarizes a binding's overrides, or says it inherits everything", () => {
-    expect(bindingWords({})).toBe("inherits every field");
+  it("summarizes a binding's overrides, and says nothing for one that overrides none", () => {
+    expect(bindingWords({})).toBe("");
     expect(bindingWords({ enabled: "false" })).toBe("disabled here");
     expect(bindingWords({ severity: "high", fire_sustain: "1m0s" })).toBe("severity high, fire after 1m0s");
     expect(bindingWords({ clear_sustain: "1m0s" })).toBe("clear after 1m0s");

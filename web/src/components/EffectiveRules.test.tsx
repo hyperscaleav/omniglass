@@ -108,7 +108,9 @@ describe("an entity's effective rules (#3257)", () => {
     expect(within(a).getByText("Too hot")).toBeInTheDocument();
     expect(within(a).getByTestId("rule-via")).toHaveTextContent("bound here and through its product");
     expect(within(a).getByText("High")).toBeInTheDocument();
-    expect(within(a).getByText("enabled")).toBeInTheDocument();
+    expect(within(a).queryByText("enabled")).toBeNull();
+    // How each reaches differs, so each row says its own.
+    expect(screen.queryByTestId("rule-via-shared")).toBeNull();
     expect(within(a).getByText("1 overridden here")).toBeInTheDocument();
     const b = row("lamp-hours");
     expect(within(b).getByTestId("rule-via")).toHaveTextContent("through its product");
