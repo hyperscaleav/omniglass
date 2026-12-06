@@ -190,6 +190,10 @@ The outpost sends **at-least-once** and the platform lands each batch **once**
   The 12-hour cap sits inside the receipt's 24-hour horizon. A batch the bus can never take (over its
   payload limit, which the cut leaves only to a single oversized sample, or one a server refuses for
   good) is dropped and told rather than blocking every batch behind it.
+  One edge sits at the caps: a batch in flight when the age or overflow cap drops it may still be
+  committed by a server that stalled rather than died, and the batch after it, sent next, can then land
+  before it. The caps are not changed for this; the edge is reachable only when a backlog has outlasted
+  them.
 
 Every batch carries a **delivery ledger**: the spool's boot id, a dense `seq`, the items of each kind
 it carries and the items minted before it, and the highest seq below which nothing is still queued. A

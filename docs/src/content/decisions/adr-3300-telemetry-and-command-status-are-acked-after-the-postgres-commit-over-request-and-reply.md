@@ -16,7 +16,9 @@ refs: [3300, 3218, 311, 1641, 1896]
      `busy`, `retry`, or `refused` (no batch id). The outpost drops the batch on `ok` or `refused` and
      sends it again on anything else. A server killed before its commit leaves the batch in the spool; one
      killed after it and before the reply leaves a copy the receipt holds to a no-op. Either way the batch
-     lands once, on whichever server takes the retry.
+     lands once, on whichever server takes the retry. One known edge, reachable only at the spool's caps
+     (12 hours or 10,000 batches): a batch the spool drops by age or overflow while a stalled server may
+     still commit it can land after the batch sent next. The caps are unchanged.
   2. **One batch in flight per outpost.** The spool sends its head and waits for its word, so an
      outpost's batches land in the order it sent them across servers and retries, as the one batch in
      flight of a lane held (ADR-1896), and the 32-batch window is gone. Throughput per outpost is one

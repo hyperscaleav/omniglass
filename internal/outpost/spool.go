@@ -207,6 +207,10 @@ type spooledBatch struct {
 // burst), and the tick's retry is held to it; with none, the tick's retry
 // ships the queue again from its head.
 //
+// Known edge, reachable only at the caps (age, count): a head batch the spool
+// drops while a stalled server may still commit it can land after the batch
+// sent next. The caps are unchanged (ADR-3300).
+//
 // A task's samples arrive as a group (add), held until the flush: on the
 // timer flushEvery after the first group, once the groups pending reach
 // flushBytes, ahead of a whole batch sent, and at a drain. The flush mints the
