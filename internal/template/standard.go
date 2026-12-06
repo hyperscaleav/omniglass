@@ -61,11 +61,22 @@ func StandardSpec(t *Template, opt StandardOptions) (storage.StandardFromTemplat
 	}
 	for _, r := range s.Rules {
 		spec := storage.SystemEventRuleSpec{Name: r.Name, Label: ptr(r.Label), Description: ptr(r.Description),
-			FireCriteria: ptr(r.Fire), ClearCriteria: ptr(r.Clear), Severity: ptr(r.Severity), Explains: r.Explains,
+			FireCriteria: ptr(r.FireCriteria.Expr), Severity: ptr(r.Severity), Explains: r.Explains,
 			FireEventType: ptr(orDefault(r.FireEventType, "rule-fired")), ClearEventType: ptr(orDefault(r.ClearEventType, "rule-cleared"))}
-		if r.FireSustain > 0 {
-			d := time.Duration(r.FireSustain) * time.Second
-			spec.FireSustain = &d
+		if r.ClearCriteria != nil {
+			spec.ClearCriteria = ptr(r.ClearCriteria.Expr)
+		}
+		for _, s := range []struct {
+			field, v string
+			to       **time.Duration
+		}{{"fire_sustain", r.FireSustain, &spec.FireSustain}, {"clear_sustain", r.ClearSustain, &spec.ClearSustain}} {
+			d, err := sustain(s.field, s.v)
+			if err != nil {
+				return storage.StandardFromTemplate{}, fmt.Errorf("template: %s rule %s: %w", t.Name, r.Name, err)
+			}
+			if d > 0 {
+				*s.to = &d
+			}
 		}
 		f.Rules = append(f.Rules, spec)
 	}

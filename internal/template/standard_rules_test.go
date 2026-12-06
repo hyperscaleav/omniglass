@@ -37,10 +37,10 @@ func TestTheShippedStandardsCarryTheRoomRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string][]string{
-		// The classroom's wording (its slot is the Projector) differs from the
-		// auditorium's (the Projection), created first: each keeps its own
-		// rule, the second named for the standard that wrote it.
-		"medium-classroom": {"classroom-no-picture-projection", "classroom-routing-projection"},
+		// The classroom ships the auditorium's projection rules word for word
+		// (#3329): one catalog rule each, bound to both, so the list never
+		// shows two rules under one label.
+		"medium-classroom": {"no-picture-projection", "routing-projection"},
 		"training-room":    {"no-picture-front-display", "routing-front-display"},
 		"meeting-room":     {"no-picture-main-display"},
 		"lecture-hall":     {"no-picture-confidence-display", "no-picture-projection", "routing-confidence-display", "routing-projection"},
@@ -77,8 +77,8 @@ func TestTheShippedStandardsCarryTheRoomRules(t *testing.T) {
 	if !slices.Equal(r.Explains, []string{"no-picture-projection"}) {
 		t.Errorf("routing explains %v, want the slot's no-picture", r.Explains)
 	}
-	// Creating renamed the classroom's rules in the catalog it wrote, never in
-	// the shipped templates every later creation reads.
+	// A creation that renames a template's rule renames it in the catalog it
+	// writes, never in the shipped templates every later creation reads.
 	shipped, err := template.Shipped().GetKind("medium-classroom", template.KindStandard)
 	if err != nil {
 		t.Fatal(err)

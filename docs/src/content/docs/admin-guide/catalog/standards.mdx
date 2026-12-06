@@ -309,9 +309,23 @@ projector slot that shows the room's content (`projection`, `main-display`, `cla
 the standard has a `control-system` slot, declared to explain the no-picture on the same slot. Each such
 slot expects `hdmi1`; a room cabled otherwise overrides it. Both hold fire for 15 seconds and clear at
 once, writing `rule-fired` and `rule-cleared`; a confidence monitor's rules raise at `average`, the rest
-at `high`. Two templates that ship the same rule share one catalog rule bound to both; a template whose
-rule of that name differs (its wording names the slot differently) gets its own, named for the standard
-that first wrote it (`classroom-no-picture-projection`).
+at `high`. Two templates that ship the same rule share one catalog rule bound to both, so every room
+with a `projection` slot carries one `no-picture-projection`; a template whose rule of that name differs
+in any field gets its own, named for the standard that first wrote it (`<standard>-<rule>`).
+
+A template writes each rule in the shape the API takes, so a rule reads the same in a template, a
+`POST /system-event-rules` body and `omniglass system-event-rule get`: criteria are `{expr}` objects and
+sustains are durations. A shipped rule, its criteria abridged:
+
+```yaml
+rules:
+  - name: no-picture-projection
+    label: No picture on the Projector
+    fire_criteria: { expr: 'slot.projection["power-state"] == "on" && slot.projection["signal-state"] == "absent"' }
+    clear_criteria: { expr: 'slot.projection["signal-state"] == "present"' }
+    fire_sustain: 15s
+    severity: high
+```
 
 **Preview before you bind.** `omniglass system-event-rule preview --name <rule> --system <room>` (or the
 standard's Rules panel, or the rule's blade on the **System event rules** page) evaluates the rule as the
