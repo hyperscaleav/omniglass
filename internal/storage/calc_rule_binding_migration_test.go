@@ -14,10 +14,11 @@ import (
 // and satellites (inputs, marks, state) with it, to system_calc_rule, so an
 // output naming its producer by id still names it. Each selector becomes
 // bindings: a component list component bindings, a type its products, an
-// empty selector the points it fits by the fit a bind checks (a product
-// reporting every input; a standard, or a system built to none, declaring
-// slots), else the owners already holding its output, else nothing; a
-// system list system bindings, a system type that type's systems.
+// empty selector each point it fits by the fit a bind checks (a product
+// reporting every input; a standard declaring slots, or a system no standard
+// binding reaches with slots of its own) or whose owners already hold its
+// output, else nothing; a system list system bindings, a system type that
+// type's systems.
 
 const calcRuleBindingVersion = "20261205234211"
 
@@ -92,6 +93,31 @@ func TestCalcRulesSplitByTierAndBound(t *testing.T) {
 		values ($1::uuid, 0, 't', 'metric', (select id from metric_type where name = 'cm-pushed'))`, held)
 	mustExec(t, conn, `insert into property (owner_kind, component_id, property_type_id, value, provenance, source_rule, ts)
 		values ('component', (select id from component where name = 'cm-two'), (select id from property_type where name = 'cm-held-flag'), 'true', 'calculated', 'cm-held', now())`)
+	// A rule that fits one product and already computed on another's
+	// component (its key reaching that one through a push, which no contract
+	// declares) is bound at both: fit or evidence, per point.
+	mustExec(t, conn, `insert into product (name, kind, component_type_id) values
+		('rv-fits', 'device', (select id from component_type where name = 'cm-display')),
+		('rv-other', 'device', (select id from component_type where name = 'cm-display'))`)
+	mustExec(t, conn, `insert into product_metric (product_id, metric_type_id)
+		select p.id, m.id from product p, metric_type m where p.name = 'rv-fits' and m.name = 'cm-temp'`)
+	mustExec(t, conn, `insert into component (name, product_id) values ('rv-c', (select id from product where name = 'rv-other'))`)
+	mustExec(t, conn, `insert into property_type (name, data_type) values ('rv-flag', 'bool')`)
+	var rv string
+	if err := conn.QueryRow(ctx, `insert into calc_rule (name, owner_kind, selector, reduce, output_lane, output_property_type_id)
+		values ('rv-rule', 'component', '{}', '{"expr": "max(t) > 0"}', 'property', (select id from property_type where name = 'rv-flag'))
+		returning id::text`).Scan(&rv); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, conn, `insert into calc_rule_input (rule_id, position, alias, lane, metric_type_id)
+		values ($1::uuid, 0, 't', 'metric', (select id from metric_type where name = 'cm-temp'))`, rv)
+	mustExec(t, conn, `insert into property (owner_kind, component_id, property_type_id, value, provenance, source_rule, ts)
+		values ('component', (select id from component where name = 'rv-c'), (select id from property_type where name = 'rv-flag'), 'true', 'calculated', 'rv-rule', now())`)
+	// A system built to a slotless standard with slots of its own fits an
+	// empty-selector system rule by its own slots, though the rule binds
+	// other standards.
+	mustExec(t, conn, `insert into system (name, standard_id) values ('cm-sys-c', (select id from standard where name = 'cm-bare'))`)
+	mustExec(t, conn, `insert into system_slot (owner_kind, name, system_id) values ('system', 'cm-own', (select id from system where name = 'cm-sys-c'))`)
 	// Live work on each tier, which the split carries.
 	mustExec(t, conn, `insert into calc_rule_state (rule_id, owner_kind, component_id, computed_at, rule_version, value)
 		values ($1::uuid, 'component', $2::uuid, now(), 1, '21')`, listed, one)
@@ -109,14 +135,20 @@ func TestCalcRulesSplitByTierAndBound(t *testing.T) {
 	if got, want := rows(`select r.name || ' ' || coalesce(p.name, c.name) from component_calc_rule r
 			join component_calc_rule_binding b on b.rule_id = r.id
 			left join product p on p.id = b.product_id left join component c on c.id = b.component_id
-			where r.name like 'cm-%'`), strings.Join([]string{
+			where r.name like 'cm-%' or r.name like 'rv-%'`), strings.Join([]string{
 		"cm-every cm-thermo-p",
+		"cm-every rv-fits",
 		"cm-held cm-other-p",
 		"cm-listed cm-one",
 		"cm-typed cm-display-p",
 		"cm-typed cm-other-p",
 		"cm-typed cm-panel-p",
 		"cm-typed cm-thermo-p",
+		"cm-typed rv-fits",
+		"cm-typed rv-other",
+		"rv-rule cm-thermo-p",
+		"rv-rule rv-fits",
+		"rv-rule rv-other",
 	}, "\n"); got != want {
 		t.Errorf("component bindings after the migration:\n%s\nwant:\n%s", got, want)
 	}
@@ -125,6 +157,7 @@ func TestCalcRulesSplitByTierAndBound(t *testing.T) {
 			left join standard st on st.id = b.standard_id left join system s on s.id = b.system_id
 			where r.name like 'cm-%' and coalesce(st.name, s.name) like 'cm-%'`), strings.Join([]string{
 		"cm-sys-every cm-std",
+		"cm-sys-every cm-sys-c",
 		"cm-sys-listed cm-sys-a",
 		"cm-sys-typed cm-sys-a",
 	}, "\n"); got != want {

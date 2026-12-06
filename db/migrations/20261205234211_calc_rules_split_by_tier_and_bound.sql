@@ -395,38 +395,14 @@ BEGIN
             'process-uptime', 'schedule-gap-excess', 'schedule-lateness', 'schedule-skip-count', 'session-held-count', 'spool-batch-count',
             'tick-duration', 'tick-overrun-count', 'worker-busy-fraction', 'worklist-pull-loss-ratio', 'worklist-task-count']) k;
 
-    INSERT INTO public.component_calc_rule_binding (rule_id, product_id)
-    SELECT r.id, p.id
-      FROM public.component_calc_rule r CROSS JOIN public.product p
-     WHERE r.owner_kind = 'component'
-       AND coalesce(jsonb_array_length(r.selector->'components'), 0) = 0
-       AND coalesce(jsonb_array_length(r.selector->'component_types'), 0) = 0
-       AND NOT EXISTS (
-         SELECT 1 FROM public.component_calc_rule_input i
-           LEFT JOIN public.property_type ipt ON ipt.id = i.property_type_id
-           LEFT JOIN public.metric_type imt ON imt.id = i.metric_type_id
-          WHERE i.rule_id = r.id AND NOT (
-                EXISTS (SELECT 1 FROM calc_fit_key f WHERE f.scope = 'probe' AND f.key = coalesce(ipt.name, imt.name))
-             OR (p.namespace = 'builtin' AND EXISTS (SELECT 1 FROM calc_fit_key f WHERE f.scope = p.name AND f.key = coalesce(ipt.name, imt.name)))
-             OR EXISTS (SELECT 1 FROM public.product_property pp JOIN public.property_type t ON t.id = pp.property_type_id
-                         WHERE pp.product_id = p.id AND t.name = coalesce(ipt.name, imt.name))
-             OR EXISTS (SELECT 1 FROM public.product_metric pm JOIN public.metric_type t ON t.id = pm.metric_type_id
-                         WHERE pm.product_id = p.id AND t.name = coalesce(ipt.name, imt.name))
-             OR EXISTS (SELECT 1 FROM public.driver d
-                          CROSS JOIN LATERAL jsonb_array_elements(coalesce(d.spec->'polls', '[]'::jsonb) || coalesce(d.spec->'listeners', '[]'::jsonb)) f
-                          CROSS JOIN LATERAL jsonb_array_elements(coalesce(f->'emits', '[]'::jsonb)) e
-                         WHERE d.id = p.driver_id AND (e->>'name' = coalesce(ipt.name, imt.name)
-                           OR left(e->>'name', length(coalesce(ipt.name, imt.name)) + 1) = coalesce(ipt.name, imt.name) || '['))
-             OR EXISTS (SELECT 1 FROM public.component_calc_rule o
-                          LEFT JOIN public.property_type opt ON opt.id = o.output_property_type_id
-                          LEFT JOIN public.metric_type omt ON omt.id = o.output_metric_type_id
-                         WHERE o.owner_kind = 'component' AND coalesce(opt.name, omt.name) = coalesce(ipt.name, imt.name))))
-    ON CONFLICT (rule_id, product_id) WHERE product_id IS NOT NULL DO NOTHING;
-
-    -- A component rule that fits no product keeps the owners it computed on:
-    -- the products whose components hold its output (the metric series read
-    -- only where the narrow metric lane stands). With no output anywhere it
-    -- stays unbound.
+    -- Each point binds where the rule fits it, or where its owners already
+    -- hold the rule's output (what it computed there before: a key reaching
+    -- a product through a push or an endpoint's driver that no contract
+    -- declares), one insert per point, so no owner it computed on stops at
+    -- the upgrade: the shape the event rule backfill keeps (a product whose
+    -- components hold its key). A rule that neither fits nor computed
+    -- anywhere stays unbound. The metric series are read only where the
+    -- narrow metric lane stands.
     held := '';
     IF to_regclass('public.metric_series') IS NOT NULL THEN
       held := $h$ OR EXISTS (SELECT 1 FROM public.metric_series s
@@ -434,53 +410,73 @@ BEGIN
     END IF;
     EXECUTE $q$
     INSERT INTO public.component_calc_rule_binding (rule_id, product_id)
-    SELECT DISTINCT r.id, c.product_id
-      FROM public.component_calc_rule r JOIN public.component c ON (
-            EXISTS (SELECT 1 FROM public.property s WHERE s.component_id = c.id AND s.property_type_id = r.output_property_type_id)$q$
-            || held || $q$)
+    SELECT r.id, p.id
+      FROM public.component_calc_rule r CROSS JOIN public.product p
      WHERE r.owner_kind = 'component'
        AND coalesce(jsonb_array_length(r.selector->'components'), 0) = 0
        AND coalesce(jsonb_array_length(r.selector->'component_types'), 0) = 0
-       AND NOT EXISTS (SELECT 1 FROM public.component_calc_rule_binding b WHERE b.rule_id = r.id)
+       AND (NOT EXISTS (
+           SELECT 1 FROM public.component_calc_rule_input i
+             LEFT JOIN public.property_type ipt ON ipt.id = i.property_type_id
+             LEFT JOIN public.metric_type imt ON imt.id = i.metric_type_id
+            WHERE i.rule_id = r.id AND NOT (
+                  EXISTS (SELECT 1 FROM calc_fit_key f WHERE f.scope = 'probe' AND f.key = coalesce(ipt.name, imt.name))
+               OR (p.namespace = 'builtin' AND EXISTS (SELECT 1 FROM calc_fit_key f WHERE f.scope = p.name AND f.key = coalesce(ipt.name, imt.name)))
+               OR EXISTS (SELECT 1 FROM public.product_property pp JOIN public.property_type t ON t.id = pp.property_type_id
+                           WHERE pp.product_id = p.id AND t.name = coalesce(ipt.name, imt.name))
+               OR EXISTS (SELECT 1 FROM public.product_metric pm JOIN public.metric_type t ON t.id = pm.metric_type_id
+                           WHERE pm.product_id = p.id AND t.name = coalesce(ipt.name, imt.name))
+               OR EXISTS (SELECT 1 FROM public.driver d
+                            CROSS JOIN LATERAL jsonb_array_elements(coalesce(d.spec->'polls', '[]'::jsonb) || coalesce(d.spec->'listeners', '[]'::jsonb)) f
+                            CROSS JOIN LATERAL jsonb_array_elements(coalesce(f->'emits', '[]'::jsonb)) e
+                           WHERE d.id = p.driver_id AND (e->>'name' = coalesce(ipt.name, imt.name)
+                             OR left(e->>'name', length(coalesce(ipt.name, imt.name)) + 1) = coalesce(ipt.name, imt.name) || '['))
+               OR EXISTS (SELECT 1 FROM public.component_calc_rule o
+                            LEFT JOIN public.property_type opt ON opt.id = o.output_property_type_id
+                            LEFT JOIN public.metric_type omt ON omt.id = o.output_metric_type_id
+                           WHERE o.owner_kind = 'component' AND coalesce(opt.name, omt.name) = coalesce(ipt.name, imt.name))))
+         OR EXISTS (SELECT 1 FROM public.component c
+                     WHERE c.product_id = p.id
+                       AND (EXISTS (SELECT 1 FROM public.property s WHERE s.component_id = c.id AND s.property_type_id = r.output_property_type_id)$q$
+                            || held || $q$)))
     ON CONFLICT (rule_id, product_id) WHERE product_id IS NOT NULL DO NOTHING$q$;
 
-    -- A system rule fits a standard, or a system built to none, with slots
-    -- for its members to fill; a rule reading only its own series (every
-    -- input a fold) fits any.
-    INSERT INTO public.system_calc_rule_binding (rule_id, standard_id)
-    SELECT r.id, st.id FROM public.component_calc_rule r CROSS JOIN public.standard st
-     WHERE r.owner_kind = 'system'
-       AND coalesce(jsonb_array_length(r.selector->'systems'), 0) = 0
-       AND coalesce(jsonb_array_length(r.selector->'system_types'), 0) = 0
-       AND (NOT EXISTS (SELECT 1 FROM public.component_calc_rule_input i WHERE i.rule_id = r.id AND i.fold IS NULL)
-            OR EXISTS (SELECT 1 FROM public.system_slot sl WHERE sl.owner_kind = 'standard' AND sl.standard_id = st.id))
-    ON CONFLICT (rule_id, standard_id) WHERE standard_id IS NOT NULL DO NOTHING;
-    INSERT INTO public.system_calc_rule_binding (rule_id, system_id)
-    SELECT r.id, s.id FROM public.component_calc_rule r CROSS JOIN public.system s
-     WHERE r.owner_kind = 'system' AND s.standard_id IS NULL
-       AND coalesce(jsonb_array_length(r.selector->'systems'), 0) = 0
-       AND coalesce(jsonb_array_length(r.selector->'system_types'), 0) = 0
-       AND (NOT EXISTS (SELECT 1 FROM public.component_calc_rule_input i WHERE i.rule_id = r.id AND i.fold IS NULL)
-            OR EXISTS (SELECT 1 FROM public.system_slot sl WHERE sl.owner_kind = 'system' AND sl.system_id = s.id))
-    ON CONFLICT (rule_id, system_id) WHERE system_id IS NOT NULL DO NOTHING;
-
-    -- A system rule that fits nowhere keeps the systems holding its output;
-    -- with no output anywhere it stays unbound.
+    -- A system rule fits a standard, or a system (on it or its standard),
+    -- with slots for its members to fill; a rule reading only its own series
+    -- (every input a fold) fits any. A standard binds where the rule fits it
+    -- or a system built to it holds the rule's output; a system binds where
+    -- no standard binding of the rule already reaches it and the rule fits it
+    -- by its own slots or the system holds the output, so a system built to a
+    -- slotless standard with slots of its own keeps computing.
     held := '';
     IF to_regclass('public.metric_series') IS NOT NULL THEN
       held := $h$ OR EXISTS (SELECT 1 FROM public.metric_series x
                              WHERE x.owner_kind = 'system' AND x.owner_id = s.id AND x.metric_type_id = r.output_metric_type_id)$h$;
     END IF;
     EXECUTE $q$
-    INSERT INTO public.system_calc_rule_binding (rule_id, system_id)
-    SELECT DISTINCT r.id, s.id
-      FROM public.component_calc_rule r JOIN public.system s ON (
-            EXISTS (SELECT 1 FROM public.property x WHERE x.system_id = s.id AND x.property_type_id = r.output_property_type_id)$q$
-            || held || $q$)
+    INSERT INTO public.system_calc_rule_binding (rule_id, standard_id)
+    SELECT r.id, st.id FROM public.component_calc_rule r CROSS JOIN public.standard st
      WHERE r.owner_kind = 'system'
        AND coalesce(jsonb_array_length(r.selector->'systems'), 0) = 0
        AND coalesce(jsonb_array_length(r.selector->'system_types'), 0) = 0
-       AND NOT EXISTS (SELECT 1 FROM public.system_calc_rule_binding b WHERE b.rule_id = r.id)
+       AND (NOT EXISTS (SELECT 1 FROM public.component_calc_rule_input i WHERE i.rule_id = r.id AND i.fold IS NULL)
+            OR EXISTS (SELECT 1 FROM public.system_slot sl WHERE sl.owner_kind = 'standard' AND sl.standard_id = st.id)
+            OR EXISTS (SELECT 1 FROM public.system s
+                        WHERE s.standard_id = st.id
+                          AND (EXISTS (SELECT 1 FROM public.property x WHERE x.system_id = s.id AND x.property_type_id = r.output_property_type_id)$q$
+                               || held || $q$)))
+    ON CONFLICT (rule_id, standard_id) WHERE standard_id IS NOT NULL DO NOTHING$q$;
+    EXECUTE $q$
+    INSERT INTO public.system_calc_rule_binding (rule_id, system_id)
+    SELECT r.id, s.id FROM public.component_calc_rule r CROSS JOIN public.system s
+     WHERE r.owner_kind = 'system'
+       AND coalesce(jsonb_array_length(r.selector->'systems'), 0) = 0
+       AND coalesce(jsonb_array_length(r.selector->'system_types'), 0) = 0
+       AND NOT EXISTS (SELECT 1 FROM public.system_calc_rule_binding b WHERE b.rule_id = r.id AND b.standard_id = s.standard_id)
+       AND (NOT EXISTS (SELECT 1 FROM public.component_calc_rule_input i WHERE i.rule_id = r.id AND i.fold IS NULL)
+            OR EXISTS (SELECT 1 FROM public.system_slot sl WHERE sl.owner_kind = 'system' AND sl.system_id = s.id)
+            OR EXISTS (SELECT 1 FROM public.property x WHERE x.system_id = s.id AND x.property_type_id = r.output_property_type_id)$q$
+            || held || $q$)
     ON CONFLICT (rule_id, system_id) WHERE system_id IS NOT NULL DO NOTHING$q$;
 
     DELETE FROM public.component_calc_rule WHERE owner_kind = 'system';
