@@ -235,7 +235,7 @@ on a fleet past the preview's caps (200 components, and a bound on the samples i
 whole components up to them and says how many of how many.
 
 Every rule kind previews the same way ([calc rules](/admin-guide/automation/calc-rules/) and a
-standard's [system event rules](/admin-guide/catalog/standards/) too): `POST /<catalog>:preview` takes a
+standard's [system event rules](/admin-guide/catalog/standards/) too): each catalog's `:preview` takes a
 saved rule by `name` (any field the body gives standing in for its own) or a new one, and a point of
 its tier (`product` or `component`, `standard` or `system`); with no point a saved rule is judged where
 it is bound and a new one on every owner. The answer is one row per owner judged, by `owner` and
