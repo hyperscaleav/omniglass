@@ -134,7 +134,7 @@ func TestPipelineMetricsZeroValueRecordsNothing(t *testing.T) {
 	m.count(writerclass.IngestBatchCount, "", 1)
 	m.mean(writerclass.IngestLag, "", 1)
 	m.max(writerclass.IngestLagMax, "", 1)
-	m.gauge(writerclass.BusConsumerPending, "", 1)
+	m.gauge(writerclass.IngestLaneBusy, "", 1)
 	m.failure(writerclass.SweepFailureCount, "", true)
 }
 

@@ -124,7 +124,7 @@ new, instance by instance: an ingest lag from before the fleet went quiet is not
 today's. The gauges the server samples every window, and the retention facts its hourly pass
 writes, read their latest however old. A pair
 that only reads against its bound (a pool's connections in use against its size, the oldest
-partition's age against the retention window, the ack floor against the stream head) reads `a / b`, and byte sizes read in KB, MB or GB.
+partition's age against the retention window) reads `a / b`, and byte sizes read in KB, MB or GB.
 
 A panel turns amber, and names the alarm, only while an alarm is open on one of its keys. The seeded
 rules on the server's keys raise those alarms; the page adds no threshold of its own, so an amber
@@ -195,23 +195,24 @@ the [publish row](/developer/contributing/lab/measuring/#reading-the-push-lanes-
 
 ### Queues
 
-What is waiting. The telemetry batches not yet delivered to the server's consumer and those
-delivered but not yet acknowledged, the calculations waiting to run, the outbox's queued effects
-and how long the oldest due one has waited, and the share of the window the telemetry lane spent
-busy. A lane near fully busy with a backlog that only grows is a server that cannot keep up,
-usually before any figure elsewhere moves.
+What is waiting. The share of the window the landing pool spent busy and how many telemetry requests it
+turned away, the calculations waiting to run, the outbox's queued effects and how long the oldest due
+one has waited. Telemetry lands on a request the server answers after the commit, so there is no queue
+of batches on the server: when every landing slot is taken a request is answered **Ingest Busy Replies**
+(a count of the window's) and the outpost keeps the batch in its spool and sends it again. A pool near
+fully busy with busy replies that rise at every window is a server that cannot keep up, usually before
+any figure elsewhere moves; the batches it turned away wait in the outposts' spools, which each outpost
+reports as the batches it holds.
 
 The server's own sweeps (settling commands an outpost never reported, evaluating event rules) read the
 same way: **Sweep Failures** against **Sweeps**, `a / b`, a row per sweep, `0 / n` when every pass in
 the window succeeded. **Telemetry Ack Failures** counts the batches the server landed but could not
-confirm to the bus, which the bus redelivers; it reads 0 in any window the consumer acked, so a
-figure above 0 is the only one that needs reading.
+reply to after the commit, which the outpost sends again; it reads 0 in any window every reply went
+out, so a figure above 0 is the only one that needs reading.
 
-**Telemetry Ack Floor** reads against the **Telemetry Stream Head**, `a / b`: the sequence at and
-below which the consumer has answered every batch, beside the newest batch the stream stored. The
-gap between them is the backlog in sequences, healthy small and not growing. A floor that reaches a
-head read earlier means every batch stored by then has landed or been dropped, even while later
-ones are in flight; the lab's delivery read settles on exactly that before it counts loss.
+The lab's delivery read does not settle on the server's queues: it settles on each outpost's ledger,
+which says every batch of a boot landed once a later batch of it has (see
+[measuring](/developer/contributing/lab/measuring/)).
 
 ### Retention
 

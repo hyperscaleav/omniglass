@@ -824,7 +824,6 @@ var platformKeysOffPage = map[string]string{
 	writerclass.HTTPRequestDuration:      offServerDetail,
 	writerclass.DBPoolIdle:               offServerDetail,
 	writerclass.DBPoolTotal:              offServerDetail,
-	writerclass.BusConsumerRedelivered:   offServerDetail,
 	writerclass.BusWorklistPullCount:     offServerDetail,
 	writerclass.BusWorklistReplyBytesMax: offServerDetail,
 	writerclass.CalcServedCount:          offServerDetail,

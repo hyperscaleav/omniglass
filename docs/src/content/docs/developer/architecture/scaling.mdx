@@ -92,9 +92,10 @@ A running server reports these on its own platform component every report window
 [workers](/developer/architecture/workers/#measuring-the-ticks)), so the evidence is the fleet's own history.
 Read them together:
 
-- **A lane is the ceiling.** `ingest-lane-busy` near 1, `bus-consumer-pending` growing window over
-  window and `ingest-lag-max` climbing: the busiest lane is saturated. A bigger box helps only as far
-  as it shortens each landing; past that, more partitions spread the outposts across more lanes.
+- **The landing pool is the ceiling.** `ingest-lane-busy` near 1, `ingest-busy-reply-count` rising
+  window over window and `ingest-lag-max` climbing: the pool is saturated and the outposts hold the
+  rest in their spools. A bigger box helps as far as it shortens each landing; past that, a larger
+  database pool lands more at once, and more servers each land their own.
 - **The database or the process is the ceiling.** `db-pool-wait-count` a nonzero share of
   `db-pool-acquire-count` with `db-pool-acquired` at `db-pool-max`, or `process-cpu-seconds` over the
   window near the server's cores, while no lane is saturated: scale up (more cores, a larger pool, a

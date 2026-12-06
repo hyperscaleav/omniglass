@@ -358,7 +358,7 @@ func TestServerKeysAreTheProcesssAlone(t *testing.T) {
 // its outpost-self lane is refused.
 func TestServerPipelineKeysAreTheProcesssAlone(t *testing.T) {
 	keys := []string{IngestLag, IngestLagMax, IngestBatchCount, IngestSampleCount, IngestLaneBusy, IngestBusyReplyCount,
-		BusConsumerPending, BusConsumerAckPending, BusConsumerRedelivered, BusTelemetryAckFailureCount,
+		BusTelemetryAckFailureCount,
 		BusWorklistPullCount, BusWorklistReplyBytesMax, BusRequestCount,
 		BusRequestFailureCount, CalcPendingDepth, CalcServedCount, CalcPassDuration, CalcFoldCount, CalcFoldRows, CalcFoldDuration, OutboxQueuedDepth,
 		OutboxDueAge, SweepDuration, SweepCount, SweepFailureCount}
@@ -472,5 +472,20 @@ func TestTheDeliveryKeysAreEveryHopsOwn(t *testing.T) {
 		if _, ok := Reserved(key); ok {
 			t.Errorf("%s is still declared; the delivery keys fold it", key)
 		}
+	}
+}
+
+// The telemetry stream's gauges are retired (#3302): nothing publishes to the
+// stream or reads a consumer of it on the request path, so no key names them
+// and a metric written under one is not a platform key.
+func TestTheStreamGaugesAreRetired(t *testing.T) {
+	for _, key := range []string{"bus-consumer-pending", "bus-consumer-ack-pending", "bus-consumer-redelivered",
+		"bus-consumer-ack-floor", "bus-stream-last-seq"} {
+		if c, ok := Reserved(key); ok {
+			t.Errorf("%s is still a reserved key (%q)", key, c)
+		}
+	}
+	if _, ok := Reserved(BusTelemetryAckFailureCount); !ok {
+		t.Errorf("%s is the drain's and the reply's failure count and stays reserved", BusTelemetryAckFailureCount)
 	}
 }

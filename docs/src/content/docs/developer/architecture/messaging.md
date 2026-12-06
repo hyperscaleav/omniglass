@@ -348,10 +348,11 @@ failure count sits beside its attempts, so a loss reads as a ratio where 0 is he
 - **`ingest-lane-busy`**: the share of the landing pool's capacity the window's landings held (the
   time they took, over the window times the pool's slots). Near 1, the pool is the ceiling and
   servers answer `busy`; low with a high lag, the lag is upstream of it.
-- **`bus-consumer-pending`, `bus-consumer-ack-pending`, `bus-consumer-redelivered`,
-  `bus-stream-last-seq`, `bus-consumer-ack-floor`**: read from a telemetry stream's durables. Telemetry
-  rides requests and there is no stream, so no window reports them; a backlog is the outposts' spools,
-  which each outpost reports as the batches it holds.
+- **`ingest-busy-reply-count`**: the requests the window's pool answered busy because every landing
+  slot was taken, written every window, 0 when none. The outpost keeps the batch and sends it again,
+  so it counts push-back, not loss; a count that rises at every report is the pool behind its
+  arrivals, and the batches it turned away wait in the outposts' spools, which each outpost reports as
+  the batches it holds. There is no stream on the request path, so no stream position is reported.
 - **`bus-telemetry-ack-failure-count`**: batches whose reply could not be sent after the commit. The
   receipt holds the outpost's copy to a no-op, so this costs work, not rows.
 - **`bus-worklist-pull-count`**, per outcome (`served`, `read-failed`, `oversize`, `respond-failed`,

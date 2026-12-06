@@ -107,8 +107,6 @@ var platformHistory = func() map[string][]historySeries {
 		writerclass.DBConnectionLimit:                  count(97, 0),
 		writerclass.DBConnectionIdleInTransactionCount: zero(),
 		writerclass.DBTransactionOldestAge:             {{base: 0.2, swing: 0.5}},
-		writerclass.BusConsumerPending:                 zero(),
-		writerclass.BusConsumerAckPending:              zero(),
 		writerclass.CalcPendingDepth:                   zero(),
 		writerclass.OutboxQueuedDepth:                  zero(),
 		writerclass.OutboxDueAge:                       zero(),
@@ -155,14 +153,9 @@ var platformHistoryMeasured = map[string]bool{
 // history it has, so a seeded hour of it would never draw.
 const windowUnwritten = "a window key no capture lab writes: it reads not reported once its newest sample is two report windows old, so a seeded hour would never draw"
 
-// streamPosition is why a stream position is left to the server.
-const streamPosition = "a stream position: the lab's stream starts over, so a seeded hour would draw a cliff into the live head"
-
 // platformHistoryExempt is each server panel key the history leaves to the
 // server, and why.
 var platformHistoryExempt = map[string]string{
-	writerclass.BusConsumerAckFloor:  streamPosition,
-	writerclass.BusStreamLastSeq:     streamPosition,
 	writerclass.DBSlowQueryCount:     windowUnwritten,
 	writerclass.IngestLag:            windowUnwritten,
 	writerclass.IngestLagMax:         windowUnwritten,
