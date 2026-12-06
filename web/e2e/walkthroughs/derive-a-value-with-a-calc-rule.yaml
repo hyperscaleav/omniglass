@@ -37,3 +37,5 @@ steps:
     poster: true
   - click: { role: button, name: Create rule }
     caption: Save it. The rule computes on the products and components it is bound to.
+  - wait: { selector: '[data-testid=calc-expr]', timeout: 15000 }
+    caption: The saved rule opens on its reduce. It computes nothing until a binding says where.
