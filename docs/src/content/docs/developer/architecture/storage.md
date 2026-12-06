@@ -259,12 +259,17 @@ The blocks are written beside the raw rows, which no pass drops.
 
 ## Ingest lands a batch in one transaction
 
-An outpost publishes one batch a tick, a group per task. The ingest consumer lands every lane of it
+An outpost sends one batch a tick, a group per task, as a request. The landing lands every lane of it
 (`metric`, `property`, `event`, `log_line`, `outpost_log`) in **one transaction** whose first
 statement inserts the batch's receipt (`telemetry_receipt`), keyed by the subject and the batch's
-`Nats-Msg-Id`. A batch that already landed lands nothing and counts one more delivery, so a
-redelivery lands each row once
-([ADR-0311](/developer/architecture/decisions/adr-0311/)).
+`Nats-Msg-Id`, and the server **replies to the outpost only after that transaction has committed**: the
+outpost keeps the batch until then, and sends it again if no reply comes. A batch that already landed
+lands nothing and counts one more delivery, and is answered all the same, so a retry, to this server or
+another, lands each row once
+([ADR-0311](/developer/architecture/decisions/adr-0311/),
+[ADR-3300](/developer/architecture/decisions/adr-3300/)). Each server runs this in a bounded pool of
+landings, sized under the database pool, and answers `busy` when it is full
+([messaging](/developer/architecture/messaging/#ingest-a-batch-is-a-request)).
 The receipt also carries the batch's accounting, what became of every item, which is how a loss is
 read ([accounting](/developer/architecture/messaging/#accounting-every-item-the-loss-ratio)). Receipts are
 pruned past a day.
@@ -285,7 +290,8 @@ a lock whose holder waits on it. Then come the event rule rows reading its keys 
 calc marks, the property series' transition locks, and the series and health locks its judging
 takes. A deadlock abort still retries the whole batch.
 
-The ingest lanes confine and persist inline.
+The server's landing pool confines and persists inline, and answers the outpost only after the commit
+([messaging](/developer/architecture/messaging/#ingest-a-batch-is-a-request)).
 
 ## Retention: what is kept, and for how long
 
@@ -355,6 +361,6 @@ pass that did nothing writes nothing
 - **One blob backend.** Blobs live in Postgres only; there is no S3-compatible or disk backend. Tracked in [#248](https://github.com/hyperscaleav/omniglass/issues/248).
 - **No cold tier.** Aged metric and log partitions stay in Postgres; nothing tiers out to a columnar or object store, and SQL is hand-written rather than built by a generated type-safe builder. Tracked in [#529](https://github.com/hyperscaleav/omniglass/issues/529).
 - **Raw rows are kept after the fold.** The folded blocks sit beside the raw metric rows, which no pass drops early, so raw rows live for the whole metric window. Tracked in [#1574](https://github.com/hyperscaleav/omniglass/issues/1574).
-- **Ingest persists inline.** The ingest lanes confine and persist inline; the samples tables are not an asynchronous sink behind a persistence consumer. Tracked in [#2611](https://github.com/hyperscaleav/omniglass/issues/2611).
+- **Ingest persists inline.** The landing pool confines and persists inline; the samples tables are not an asynchronous sink behind a persistence consumer. Tracked in [#2611](https://github.com/hyperscaleav/omniglass/issues/2611).
 - **Other tables retain by delete.** `event`, `log_line` and `outpost_log` are not partitioned by `ts`, so their retention is row deletes rather than dropped partitions. Tracked in [#1417](https://github.com/hyperscaleav/omniglass/issues/1417).
 - **Log windows are install-wide.** An outpost has no log window of its own: each band has one install-wide value. Tracked in [#1351](https://github.com/hyperscaleav/omniglass/issues/1351).

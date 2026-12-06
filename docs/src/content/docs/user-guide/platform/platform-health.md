@@ -59,10 +59,10 @@ windowed figure no one writes goes unreported after two report windows, however 
 Open **Where work is lost** to see it draw the path a collected item takes from the run that
 produced it to the store, one hop at a time, in the order an item crosses them:
 
-- **Outpost**: the outpost's spool, from a run's output to the stream. An item is out when the stream
-  acks its batch, and lost when the spool drops it at a cap, the bus refuses it, it never encodes,
+- **Outpost**: the outpost's spool, from a run's output to a server's ack. An item is out when a server
+  acks its batch, after the commit, and lost when the spool drops it at a cap, the bus refuses it, it never encodes,
   or (one of the outpost's own log lines) its bounded log buffer drops it.
-- **Ingest**: the server's ingest, from the stream to the store. An item is out when it is stored,
+- **Ingest**: the server's ingest, from the request to the store. An item is out when it is stored,
   coalesced or had already landed (a replay is not a loss), and lost when it is refused, orphaned,
   or its batch is terminated whole.
 

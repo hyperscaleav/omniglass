@@ -37,3 +37,4 @@ refs: [3266, 3218, 81]
   guarantee and the queue group the economy. A queue group for the sim hits was rejected because it would
   leave all but one server's registry without them, and the console on that server would read a simulator
   as silent.
+- **Amended (#3303):** the command status no longer drops with a stopping server. [ADR-3300](/developer/architecture/decisions/adr-3300/) makes it a request the server answers after it has recorded it, in this queue group, and the outpost sends it again until it is answered; the queue group and the claim stand.

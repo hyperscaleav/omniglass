@@ -442,7 +442,7 @@ outposts' and the server's own figures, is on [self-monitoring](/developer/archi
 ## Parsing at the edge
 
 The outpost parses, extracts and types every value before it leaves the site, and publishes typed
-samples on per-lane arrays (metrics, properties, events, logs) of a protobuf batch over JetStream
+samples on per-lane arrays (metrics, properties, events, logs) of a protobuf batch over NATS
 ([ADR-0037](/developer/architecture/decisions/adr-0037/),
 [ADR-0079](/developer/architecture/decisions/adr-0079/)).
 The server never re-parses, and no raw payload is stored: a failed parse lands a `collection-failed`

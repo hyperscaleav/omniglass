@@ -21,7 +21,7 @@ The binary is a modular monolith: one codebase, modules behind clean seams (the
 database, outposts talk to the server only over the bus). It runs two ways:
 
 - **`omniglass server`**: the API, the console (embedded in the binary, not a separate service), an
-  embedded NATS member with JetStream (the members of several servers can [cluster](/developer/architecture/messaging/#a-clustered-bus)), the ingest consumers, and the background loops (calc, rule
+  embedded NATS member with JetStream (the members of several servers can [cluster](/developer/architecture/messaging/#a-clustered-bus)), the landing pool, and the background loops (calc, rule
   reconcile, settlement, retention). It runs against a Postgres the install brings
   ([storage](/developer/architecture/storage/)).
 - **`omniglass outpost run`**: collection, at a site or centrally for cloud and SaaS sources. It
@@ -37,15 +37,16 @@ is a place to learn, not a deployment: its data is disposable and its sign-in we
 ## Coordination: the bus moves, Postgres remembers
 
 Postgres is the system of record. NATS JetStream is how work moves: an outpost's worklist and
-heartbeat ride request-reply on its own subjects, its telemetry rides the `OG_TELEMETRY` stream, and
-commands are queued to it. Postgres is never used as a message bus.
+heartbeat ride request-reply on its own subjects, its telemetry rides request-reply too, answered after
+the Postgres commit, and commands are queued to it. Postgres is never used as a message bus.
 
-The ingest stream is consumed in **lanes**: each outpost's batches are filed under a partition of its
-name, and each partition is a durable consumer with one batch in flight, so an outpost's batches land
-in the order it sent them while the partitions land side by side
-([ADR-1896](/developer/architecture/decisions/adr-1896/)).
-There are four by default, the `ingest.partitions` setting sets from 1 to 64, one value for every replica, and each lane confines
-and persists inline.
+Each server lands telemetry through a **pool** of landing slots: an outpost has one batch in flight, so
+its batches land in the order it sent them, while different outposts' batches land side by side, and a
+request that finds every slot taken is answered busy and sent again later
+([ADR-3300](/developer/architecture/decisions/adr-3300/), which replaced the lanes of
+[ADR-1896](/developer/architecture/decisions/adr-1896/)).
+There are four slots by default, the `ingest.partitions` setting sets from 1 to 64, one value for every
+replica, and each landing confines and persists inline.
 
 ## Ingest: one batch per tick
 

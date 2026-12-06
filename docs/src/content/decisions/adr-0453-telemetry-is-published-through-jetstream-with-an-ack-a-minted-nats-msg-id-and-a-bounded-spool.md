@@ -60,3 +60,4 @@ refs: [453, 454, 430, 426]
   could not deliver, silently (#454). The spool is memory, as the nodes page designed (not durable at
   the edge): a node restart loses what it held, and the cascade-resolved buffer knobs and a
   `node.buffer` sample stay design.
+- **Amended (#3300):** the publish no longer goes through JetStream. [ADR-3300](/developer/architecture/decisions/adr-3300/) sends each batch as a core NATS request answered after the Postgres commit, with one batch in flight (the window of 32 is gone) and the push route landing in the request. The minted `Nats-Msg-Id`, kept across every retry, the bounded spool and the receipt stand; the stream's duplicate window has no part, so the receipt alone keeps a retry from landing twice.

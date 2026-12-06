@@ -132,9 +132,9 @@ subject carrying its own name, which its credential alone is permitted:
 | `og.v1.worklist.<outpost>` | request-reply | the worklist pull |
 | `og.v1.worklist-changed.<outpost>` | server to outpost | the change nudge |
 | `og.v1.heartbeat.<outpost>` | outpost to server | liveness; the server stamps `last_heartbeat_at` |
-| `og.v1.telemetry.<outpost>` | JetStream publish | telemetry batches, [below](#delivery-a-batch-lands-once) |
+| `og.v1.telemetry.<outpost>` | request-reply | telemetry batches, answered after the commit, [below](#delivery-a-batch-lands-once) |
 | `og.v1.command.<outpost>` | request-reply | the command queue pull |
-| `og.v1.commandstatus.<outpost>` | outpost to server | a command's outcome |
+| `og.v1.commandstatus.<outpost>` | request-reply | a command's outcome, answered once the server has recorded it |
 | `og.v1.run.<outpost>` | server to outpost, request-reply | an on-demand run, [below](#on-demand-runs-asked-answered-once) |
 
 The credential is a shared secret: the enrollment token is exchanged for the outpost's bus password.
@@ -152,11 +152,11 @@ dispatched, and one never reported is redelivered or expires, so a restarted out
 
 ### Delivery: a batch lands once
 
-The outpost publishes **at-least-once** and the platform lands each batch **once**
+The outpost sends **at-least-once** and the platform lands each batch **once**
 ([ADR-0453](/developer/architecture/decisions/adr-0453/),
 [ADR-0311](/developer/architecture/decisions/adr-0311/)).
 
-- **One spool.** Every telemetry publish (a task's samples, a collection failure, a session
+- **One spool.** Every telemetry send (a task's samples, a collection failure, a session
   transition, the self-logs) goes through one spool. A task's result joins as a **group**, and the
   spool coalesces pending groups into one batch: it flushes after a second, or sooner when the next
   group would pass the batch's 512 KiB budget (half the bus's `max_payload` on a bus configured below
@@ -169,22 +169,27 @@ The outpost publishes **at-least-once** and the platform lands each batch **once
   still leaves each part half the budget of samples, so it rides a few times, not once per sample).
   Only one sample larger than the budget, which no cut makes smaller, still rides alone.
 - **Fixed at the flush.** The flush marshals the batch once and mints its `Nats-Msg-Id` (a UUIDv7), so
-  every retry ships the same bytes under the same id. A batch counts as sent only once the stream
-  acks it.
-- **In order, never blocking.** One shipper keeps up to 32 batches in flight with the stream, in
-  order, so no caller waits on the stream. A batch not acked stays at the spool's head and ships on the
-  next tick under the same id. A duplicate inside the stream's five-minute window is stored once, and
-  past it the server's batch **receipt** keeps it from landing twice
-  ([messaging](/developer/architecture/messaging/#delivery-a-batch-lands-once)). The connection buffers nothing
-  across a reconnect and reconnects without limit, so order holds, which the property lane's
-  transition guard depends on.
+  every retry sends the same bytes under the same id. A batch counts as sent only once a server has
+  committed it to Postgres and replied: the send is a request, and the reply follows the commit
+  ([messaging](/developer/architecture/messaging/#ingest-a-batch-is-a-request)).
+- **In order, never blocking.** One shipper keeps **one batch in flight**, the head of the spool, and
+  sends the next only once the head is acked, so no caller waits on the server and the batches land in
+  the order they were sent, across servers and retries, which the property lane's transition guard
+  depends on. A batch not acked, because a server was busy, failed to land it or died, stays at the
+  spool's head and is sent again under the same id after a wait that doubles from a quarter second to
+  15 seconds, jittered so a restarted server does not meet every outpost at once; a connection that
+  drops with the request in flight ends the wait at once. A copy of a batch a server already committed
+  is held to a no-op by the server's batch **receipt**, whichever server takes it
+  ([messaging](/developer/architecture/messaging/#delivery-a-batch-lands-once)). The connection buffers
+  nothing across a reconnect and reconnects without limit. At shutdown the outpost keeps sending until the
+  spool is empty or its bound ends.
 - **Bounded, and told.** The spool is memory, capped at 10,000 batches, 16 MiB or 12 hours. Past a cap
   it drops the oldest batch not in flight, says so once when it starts and once with the count when it
   drains, and makes the next tick resend current state (each held session's state and auth result,
   each listener's faults), so the server never keeps showing a session up that went down meanwhile.
   The 12-hour cap sits inside the receipt's 24-hour horizon. A batch the bus can never take (over its
-  payload limit, which the cut leaves only to a single oversized sample) is dropped and told rather
-  than blocking every batch behind it.
+  payload limit, which the cut leaves only to a single oversized sample, or one a server refuses for
+  good) is dropped and told rather than blocking every batch behind it.
 
 Every batch carries a **delivery ledger**: the spool's boot id, a dense `seq`, the items of each kind
 it carries and the items minted before it, and the highest seq below which nothing is still queued. A
@@ -397,7 +402,7 @@ telemetry subject: a **task group** per task it ran (the task, its observed time
 property, event and log lanes), the outpost's own self-log lines, and its
 [outpost-self block](/developer/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself).
 The outpost stamps no component identity: the server binds each group's owner from its task's endpoint
-and lands it under the outpost's confinement. Batches are held and retried until the stream acks them
+and lands it under the outpost's confinement. Batches are held and sent again until a server acks them
 ([delivery](#delivery-a-batch-lands-once)).
 
 ## Scheduling, concurrency, and self-observability

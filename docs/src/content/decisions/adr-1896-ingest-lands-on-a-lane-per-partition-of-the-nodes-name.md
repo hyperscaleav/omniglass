@@ -6,7 +6,7 @@ summary: "The telemetry stream files each node's batches under a partition of it
 refs: [1896, 311, 1585, 1623]
 ---
 
-- **Date:** 2026-11-14 | **Status:** Accepted; the drain's live node amended by [ADR-2008](/developer/architecture/decisions/adr-2008/) | **Pages:** [messaging](/developer/architecture/messaging/#streams-and-consumers), [workers](/developer/architecture/workers/)
+- **Date:** 2026-11-14 | **Status:** Accepted; the drain's live node amended by [ADR-2008](/developer/architecture/decisions/adr-2008/) | **Pages:** [messaging](/developer/architecture/messaging/#ingest-a-batch-is-a-request), [workers](/developer/architecture/workers/)
 - **Decision:** (#1896, amending [ADR-0311](/developer/architecture/decisions/adr-0311/) point 3.)
   1. **A lane per partition.** `OG_TELEMETRY` stores a node's batch published on
      `og.v1.telemetry.<node>` as `og.v1.telemetry.<p>.<node>`, where `p` is the stream's
@@ -59,3 +59,4 @@ refs: [1896, 311, 1585, 1623]
     a few partitions already give.
   - **Cheaper batches alone.** They raise one lane's ceiling but keep throughput tied to one landing's
     latency; the cheaper landing ships alongside (#1928) rather than instead.
+- **Amended (#3300):** the lanes no longer carry an outpost's batches or the push path. [ADR-3300](/developer/architecture/decisions/adr-3300/) replaces the stream, its partitioned durables and their one batch in flight with a request answered after the commit, one batch in flight per outpost in the spool, and a bounded landing pool a server sizes by this setting. The order guarantee this entry states holds on the new path; the lane code stays until #3302.

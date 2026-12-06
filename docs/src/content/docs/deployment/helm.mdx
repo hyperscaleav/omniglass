@@ -116,11 +116,11 @@ layout as the [lab](/developer/contributing/lab/). With `persistence.enabled` (t
 `helm.sh/resource-policy: keep`. The Deployment uses the `Recreate` strategy: one server owns one
 bus and one volume, so the old pod stops before the new one starts.
 
-The guarantee this buys: **a batch the stream acknowledged before a restart lands after it.** An outpost
-drops a batch from its spool once the `OG_TELEMETRY` stream acknowledges it
-([messaging](/developer/architecture/messaging/#delivery-a-batch-lands-once)); the stream's store is on the
-volume, so a batch acknowledged and not yet written to Postgres by `og-telemetry-worker` is still
-there when the server comes back, and lands then.
+A batch is acknowledged only after Postgres has committed it. An outpost drops a batch from its spool once
+a server has replied after the commit
+([messaging](/developer/architecture/messaging/#delivery-a-batch-lands-once)); a batch the server had not
+yet committed when it stopped is still in the outpost's spool and lands when the server is back. The
+volume holds the bus's own store, not telemetry.
 
 `persistence.enabled=false` swaps the claim for an `emptyDir`, which a pod restart loses, along with
 any telemetry the bus held. That suits a disposable preview and nothing else.

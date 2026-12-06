@@ -110,14 +110,12 @@ How to read each row:
   the server's log since the window began. A redelivery that succeeds the second time logs nothing, so
   this is a floor: zero means none was logged, not none happened. Anything above zero in a quiet lab
   is worth a look.
-- **consumer lane busy**: how much of the window the busiest ingest lane spent inside its handler,
-  landing batches. The telemetry stream is a work queue filed by a partition of each outpost's name, with
-  one durable and one message in flight a partition (the `ingest.partitions` setting, 4 by default), so
-  each partition is one lane and an outpost's batches always share one. The busiest lane bounds ingest, not
-  the lanes' sum: at 100 % every batch on it waits for the one before it and its outposts' lag grows
-  without bound; at 25 % it could carry four times the load before it saturates. The push lane and any
-  partition left draining share a tally of their own, which is no one lane's and is left out. The row
-  also gives the service time a batch (busy time over batches) and the batches every lane counted over
+- **consumer lane busy**: how much of the window the server's landing pool spent landing batches. The
+  pool has as many slots as the `ingest.partitions` setting says (4 by default) and an outpost has one
+  batch in flight, so the pool is one lane to this read: its busy time is the slots' summed time over the
+  slot count. At 100 % every slot is landing, the server answers `busy` and its outposts' lag grows
+  without bound; at 25 % it could carry four times the load before it saturates. The row
+  also gives the service time a batch (busy time over batches) and the batches the pool counted over
   its span. The server tallies every batch's handler time and logs each lane's cumulative count and
   busy milliseconds every 30 s (`msg="ingest lane"`, a line a lane naming its `partition`, only when
   the count moved, so an idle server is quiet); the harness reads each lane's first and last tally

@@ -8,7 +8,7 @@ sidebar:
 The server's background work is everything that happens without a request waiting on it: landing
 telemetry, computing calc rules, sending notifications, settling commands, holding event rule streaks
 for their sustain, and pruning what has aged out. Two shapes carry it today. Telemetry arrives on the
-bus, so a **JetStream consumer** lands it. Everything else is born as a Postgres row, so a **server
+bus, so a server's **landing pool** lands it, answering the outpost after the commit. Everything else is born as a Postgres row, so a **server
 tick** drains it: a loop on a fixed interval. The ticks that claim work rows (calc marks,
 notifications, snoozes) claim them with `FOR UPDATE SKIP LOCKED`, so two servers against one
 database share the work, and a restart resumes where the last pass stopped.

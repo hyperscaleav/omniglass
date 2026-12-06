@@ -71,7 +71,7 @@ The figures that matter most:
   [ADR-1686](/developer/architecture/decisions/adr-1686/)).
 - **Delivery, per hop.** `delivery-in-count`, `delivery-out-count` and `delivery-loss-ratio`
   (`(in - out) / in`, 0 when nothing came in), per item kind as the instance. On the outpost hop an
-  item is in when it settles at the spool and out when the stream acks its batch; a batch dropped at a
+  item is in when it settles at the spool and out when a server acks its batch, after the commit; a batch dropped at a
   spool cap, refused by the bus or never encoded, or a self-log line the bounded buffer dropped, is in
   and not out. The **schedule hop** writes the same three keys at the instance `schedule/{kind}`: runs
   due in, runs made out, so a skipped due is that hop's loss. Every hop reads as the same ratio
