@@ -152,3 +152,21 @@ func TestRuleSweepStalledOpensFromAPeersRead(t *testing.T) {
 		t.Error("a server that stopped cleanly still holds a sweep age")
 	}
 }
+
+// TestProbeWriteSucceedsOnAWritablePrimary (#3268): the write probe needs no
+// row and no component, only a primary that assigns transaction ids.
+func TestProbeWriteSucceedsOnAWritablePrimary(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	gw, ctx, _ := platformGatewayDSN(t)
+	if err := gw.ProbeWrite(ctx); err != nil {
+		t.Fatalf("ProbeWrite on a writable database: %v", err)
+	}
+	cctx, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := gw.ProbeWrite(cctx); err == nil {
+		t.Fatal("ProbeWrite on a cancelled context succeeded")
+	}
+}

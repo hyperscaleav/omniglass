@@ -377,6 +377,17 @@ func startBus(c config.Config, gw *storage.PG, partitions int, componentID strin
 // one second and the notification tick's two, and past a pass's own deadline.
 const tickMaxAge = time.Minute
 
+// writeProber is a database that can prove it accepts writes.
+type writeProber interface{ ProbeWrite(ctx context.Context) error }
+
+// databaseWriteProbe is the liveness gate's database probe: a write the
+// database must be a writable primary to accept, depending on no row and no
+// server component, so a boot that warned and went on without one still
+// passes a healthy database (#3268).
+func databaseWriteProbe(db writeProber) heartbeat.Probe {
+	return heartbeat.Probe{Name: "database write", Check: db.ProbeWrite}
+}
+
 // clockJobs is the periodic jobs outside the bus that run on one server at a
 // time, on the clock the bus holds (ADR-0419, #3268).
 func clockJobs(gw *storage.PG, log *slog.Logger, serverComponentID, serverName, version string, notif *notifier.Notifier) func(*bus.Server) []clock.Job {
@@ -388,7 +399,7 @@ func clockJobs(gw *storage.PG, log *slog.Logger, serverComponentID, serverName, 
 		// only while this server can write its database, reach its bus and
 		// see the shared ticks advance.
 		hb := heartbeat.New(gw, egress.Options{}, serverName, version).WithLiveness(heartbeat.Liveness(
-			heartbeat.Probe{Name: "database write", Check: func(ctx context.Context) error { return gw.MarkServerSeen(ctx, serverComponentID) }},
+			databaseWriteProbe(gw),
 			heartbeat.Probe{Name: "bus round trip", Check: b.BusRoundTrip},
 			heartbeat.TickProbe("calc tick", b.CalcLastPass, started, tickMaxAge, time.Now),
 			heartbeat.TickProbe("notification tick", notif.LastPass, started, tickMaxAge, time.Now),
