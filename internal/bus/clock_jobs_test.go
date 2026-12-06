@@ -99,3 +99,18 @@ func TestCheckinAgeRunsOnTheClock(t *testing.T) {
 	st := &checkinStore{}
 	runsOnTheClock(t, st, "checkin-age", func() bool { return st.wrote.Load() > 0 })
 }
+
+type healthReadStore struct {
+	fakeStore
+	reads atomic.Int64
+}
+
+func (h *healthReadStore) CommandQueueHealth(context.Context, time.Time) (storage.CommandQueueRead, error) {
+	h.reads.Add(1)
+	return storage.CommandQueueRead{}, nil
+}
+
+func TestCommandHealthRunsOnTheClock(t *testing.T) {
+	st := &healthReadStore{}
+	runsOnTheClock(t, st, "command-health", func() bool { return st.reads.Load() > 0 })
+}

@@ -90,50 +90,49 @@ const defaultJetStreamWait = 2 * time.Minute
 
 // Server is the embedded NATS server plus the server-side control-plane handlers.
 type Server struct {
-	ns                *server.Server
-	nc                *nats.Conn
-	store             Store
-	subs              []*nats.Subscription
-	js                jetstream.JetStream // the internal client's JetStream, the push lane's publisher
-	push              *delivery.Publisher // the push lane's ledger, one boot per server process (#1696)
-	streamEpoch       string              // OG_TELEMETRY's creation time, keying a batch with no id (batchID)
-	internalToken     string
-	sims              *simhub.Registry   // the simulators beside this server's outposts
-	stopSweep         chan struct{}      // ends the settlement sweep
-	stopReconcile     context.CancelFunc // ends the rule reconcile loop
-	stopInstanceEnd   context.CancelFunc // ends the table row expiry sweep (#2887)
-	stopDiscovery     context.CancelFunc // ends the switch port discovery pass (#2875)
-	stopCalc          context.CancelFunc // ends the calc tick
-	stopNudge         context.CancelFunc // ends the worklist nudge forwarder (#1945)
-	stopPeerSweep     context.CancelFunc // ends the peer sweep age timer (#1986)
-	sweepClock        *sweepClock        // when the event rule sweep last completed (#1986)
-	stopCommandHealth context.CancelFunc // ends the command queue health timer (#1626)
-	clock             *clock.Clock       // runs the singleton jobs, one server at a time (ADR-0419)
-	orphans           *orphanTally       // the outpost lane's orphaned batches, warned and counted (#1200)
-	unboundWarn       unboundWarner      // a conduit's unbound identities, warned once per window (#1282)
-	catalog           catalogCache       // the ingest sample catalog, kept until a catalog changes (#1279)
-	stopOrphanFlush   context.CancelFunc // ends the orphan count's flush
-	partitions        int                // how many ingest lanes the stream files outpost batches under (#1896)
-	lanesMu           sync.Mutex         // guards lanes
-	lanes             []*ingestLane      // the telemetry durables being consumed
-	tallies           []*laneTally       // each partition's batches and busy time, then the other lanes' (#1517)
-	stopLaneLog       context.CancelFunc // ends the lane tally's log line
-	sweepStop         sync.Once
-	sweepDone         sync.WaitGroup
-	worklistSizes     worklistSizes      // each outpost's latest worklist reply size, warned near the limit (#1579)
-	worklistCounts    worklistCounts     // how worklist pulls ended (#1577)
-	worklistWorkers   int                // how many pulls the pool builds at once (#1577)
-	worklistQueue     chan worklistPull  // pulls waiting for a worker
-	worklistCtx       context.Context    // the pool's life; a pull's build runs under it
-	stopWorklist      context.CancelFunc // ends the pool and cancels builds in flight
-	worklistDone      sync.WaitGroup     // the pool's workers
-	ownStoreDir       string             // non-empty when the Server created (and must clean) it
-	metrics           pipelineMetrics    // the pipeline's platform metrics (#1628)
-	flow              delivery.Flow      // the server hop's delivery, per window (#1659)
-	telemetry         jetstream.Stream   // OG_TELEMETRY, read for its last sequence
-	replicas          int                // copies of each stream and bucket (#3267)
-	jetStreamWait     time.Duration      // how long boot waits for JetStream (#3267)
-	heartbeatFail     failOnce           // the outposts whose heartbeat write is failing, warned once a run
+	ns              *server.Server
+	nc              *nats.Conn
+	store           Store
+	subs            []*nats.Subscription
+	js              jetstream.JetStream // the internal client's JetStream, the push lane's publisher
+	push            *delivery.Publisher // the push lane's ledger, one boot per server process (#1696)
+	streamEpoch     string              // OG_TELEMETRY's creation time, keying a batch with no id (batchID)
+	internalToken   string
+	sims            *simhub.Registry   // the simulators beside this server's outposts
+	stopSweep       chan struct{}      // ends the settlement sweep
+	stopReconcile   context.CancelFunc // ends the rule reconcile loop
+	stopInstanceEnd context.CancelFunc // ends the table row expiry sweep (#2887)
+	stopDiscovery   context.CancelFunc // ends the switch port discovery pass (#2875)
+	stopCalc        context.CancelFunc // ends the calc tick
+	stopNudge       context.CancelFunc // ends the worklist nudge forwarder (#1945)
+	stopPeerSweep   context.CancelFunc // ends the peer sweep age timer (#1986)
+	sweepClock      *sweepClock        // when the event rule sweep last completed (#1986)
+	clock           *clock.Clock       // runs the singleton jobs, one server at a time (ADR-0419)
+	orphans         *orphanTally       // the outpost lane's orphaned batches, warned and counted (#1200)
+	unboundWarn     unboundWarner      // a conduit's unbound identities, warned once per window (#1282)
+	catalog         catalogCache       // the ingest sample catalog, kept until a catalog changes (#1279)
+	stopOrphanFlush context.CancelFunc // ends the orphan count's flush
+	partitions      int                // how many ingest lanes the stream files outpost batches under (#1896)
+	lanesMu         sync.Mutex         // guards lanes
+	lanes           []*ingestLane      // the telemetry durables being consumed
+	tallies         []*laneTally       // each partition's batches and busy time, then the other lanes' (#1517)
+	stopLaneLog     context.CancelFunc // ends the lane tally's log line
+	sweepStop       sync.Once
+	sweepDone       sync.WaitGroup
+	worklistSizes   worklistSizes      // each outpost's latest worklist reply size, warned near the limit (#1579)
+	worklistCounts  worklistCounts     // how worklist pulls ended (#1577)
+	worklistWorkers int                // how many pulls the pool builds at once (#1577)
+	worklistQueue   chan worklistPull  // pulls waiting for a worker
+	worklistCtx     context.Context    // the pool's life; a pull's build runs under it
+	stopWorklist    context.CancelFunc // ends the pool and cancels builds in flight
+	worklistDone    sync.WaitGroup     // the pool's workers
+	ownStoreDir     string             // non-empty when the Server created (and must clean) it
+	metrics         pipelineMetrics    // the pipeline's platform metrics (#1628)
+	flow            delivery.Flow      // the server hop's delivery, per window (#1659)
+	telemetry       jetstream.Stream   // OG_TELEMETRY, read for its last sequence
+	replicas        int                // copies of each stream and bucket (#3267)
+	jetStreamWait   time.Duration      // how long boot waits for JetStream (#3267)
+	heartbeatFail   failOnce           // the outposts whose heartbeat write is failing, warned once a run
 	// platformComponentID is the server's own platform component, where the
 	// retention pass lands its figures (#1629); empty writes none.
 	platformComponentID string
@@ -314,7 +313,6 @@ func (s *Server) subscribe() error {
 	}
 	s.startSettlementSweep()
 	s.startPeerSweepAges()
-	s.startCommandHealth()
 	s.startRuleReconcile()
 	s.startInstanceEnd()
 	s.startDiscovery()
@@ -363,7 +361,7 @@ func (s *Server) startClock() error {
 		return fmt.Errorf("bus: clock: %w", err)
 	}
 	s.clock = clock.New(clock.Config{JS: js, Holder: clockHolder(), Replicas: s.replicas})
-	for _, start := range []func() error{s.startSampleRetention, s.startReceiptPrune, s.startCheckinAge} {
+	for _, start := range []func() error{s.startSampleRetention, s.startReceiptPrune, s.startCheckinAge, s.startCommandHealth} {
 		if err := start(); err != nil {
 			return fmt.Errorf("bus: clock: %w", err)
 		}
@@ -444,9 +442,6 @@ func (s *Server) Shutdown() {
 	}
 	if s.stopPeerSweep != nil {
 		s.stopPeerSweep()
-	}
-	if s.stopCommandHealth != nil {
-		s.stopCommandHealth()
 	}
 	if s.clock != nil {
 		s.clock.Stop()
