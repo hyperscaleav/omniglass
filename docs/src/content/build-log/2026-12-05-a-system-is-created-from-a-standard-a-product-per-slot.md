@@ -1,17 +1,17 @@
 ---
-title: "A system is created from a standard, a product chosen per slot (#3289)"
+title: "A system is created with the components of its slots (#3289)"
 date: 2026-12-05
 refs: [3289, 3287]
 ---
 
-`POST /systems:createFromStandard` creates a system built to a standard by walking its slots (the
-architect's ruling of 2026-12-05): each slot given a product in `slots` gets a component of it, filled
-to the slot's quorum and assigned, in one transaction under the caller's scope. The product must be
-one of the slot's pins when it pins any, else of a type it accepts, or the create is a 422 naming the
-slot. A slot left out lands empty and understaffed and is listed in `empty_slots`. The planner is the one the system templates
-used: the template package's slot resolution and staffing split into shared helpers, with the
-operator's product as each slot's candidate, landed through `storage.CreatePlan`. A location
-template's systems take the console's pre-selection, each single pin chosen. The route is
-gated as a system template create is, and the standard is created from its template in the same write
-when the caller holds none of that name. `TestCreateSystemFromStandardAPI` and
+`POST /systems` and each request of `POST /systems:batchCreate` take an optional `slots`, a product per
+slot of the standard the system is built to (with an `outpost` for attaching): each slot given a product
+gets a component of it, filled to the slot's quorum and assigned, in the same transaction as the
+system, a batch staying one transaction. The product must be one of the slot's pins when it pins any,
+else of a type it accepts, or the create is a 422 naming the slot; a slot left out lands empty and is
+listed in `empty_slots`. The standard must already be held, and nothing is chosen for the caller. The
+component permissions are asked only when `slots` is given. The planner is the one system templates
+used, split into shared helpers, with the operator's product as each slot's candidate, landed through
+`storage.CreatePlan`'s per-system step (a new `BatchCreatePlannedSystems` runs it per request).
+`TestCreateSystemWithSlotsAPI`, `TestBatchCreateSystemsWithSlotsAPI` and
 `TestPlanSystemFromStandardStaffsTheChosenProducts` pin it (ADR-3287).

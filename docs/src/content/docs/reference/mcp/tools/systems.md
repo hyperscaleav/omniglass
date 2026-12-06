@@ -9,7 +9,7 @@ sidebar:
 
 What a client may assume of each tool, and its agent class, are explained on the [MCP tools overview](/reference/mcp/).
 
-19 tools.
+17 tools.
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
@@ -30,8 +30,6 @@ What a client may assume of each tool, and its agent class, are explained on the
 | [`list-system-properties`](#list-system-properties) | List a system's properties and where each stands | `system:read` | read-only, idempotent |
 | [`list-system-property-series`](#list-system-property-series) | Read one property series' change history | `system:read` | read-only, idempotent |
 | [`batch-create-systems`](#batch-create-systems) | Create many systems in one write | `system:create` | adds |
-| [`create-system-from-standard`](#create-system-from-standard) | Create a system from a standard, a product chosen per slot | `system:create` | adds |
-| [`create-system-from-template`](#create-system-from-template) | Start a system from a standard (deprecated alias) | `system:create` | adds |
 
 ## `list-systems`
 
@@ -313,7 +311,7 @@ The change history behind the effective value for one property series, newest fi
 
 Create many systems in one write
 
-Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is.
+Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs component:create, component:update, system:read and system:update (endpoint:create when a slot attaches).
 
 - Route: `POST /api/v1/systems:batchCreate`
 - Gate: `system:create`
@@ -324,45 +322,3 @@ Creates systems in one transaction: each request is the body POST /systems takes
 |---|---|---|---|
 | `requests` | array | yes | The systems to create, each the body POST /systems takes, in order: a parent before its children |
 | `validate_only` | boolean | no | Run every request in the transaction and roll it back: the response is what the write would create (names minted, ids empty), or the row that would refuse it, and nothing is written |
-
-## `create-system-from-standard`
-
-Create a system from a standard, a product chosen per slot
-
-Creates a system built to a standard at a location, walking its slots: for each slot you give a product, a component of that product filled to the slot's quorum and assigned. The product must be one the slot takes, one of its pinned products when it pins any, else a product of a type it accepts; anything else is a 422 naming the slot. A slot you leave out lands empty and understaffed, listed in empty_slots, the system reading short on it until it is filled; products chosen in two alternates of one choice are a 422. The standard is yours of that name, else created from the standard template of that name, with any parent it hangs off, in the same write. A component given an address in its slot's attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row. Gated by system:create, and also needs system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template. A location outside your location scope is a 404, an unknown standard a 404.
-
-- Route: `POST /api/v1/systems:createFromStandard`
-- Gate: `system:create`
-- Assume: adds
-- Agent class: credential_destination
-
-| Argument | Type | Required | Description |
-|---|---|---|---|
-| `label` | string | no | The system's label |
-| `location` | string | no | The location the system and its components sit in, by name or dotted path |
-| `name` | string | no | The system's name; minted from its system_type when empty |
-| `outpost` | string | no | The outpost the endpoints are placed on; needed when any component attaches |
-| `slots` | object | no | Your product per slot, by slot name: a slot you name gets a component of that product filled to its quorum and assigned; a slot you leave out lands empty, the system reading short on it until it is filled |
-| `standard` | string | yes | The standard to build to, by name: yours when you hold one, else created from the standard template of that name (with any parent it hangs off) in the same write |
-| `system_type` | string | no | The system_type it is classified as (what it is for), by name; needed when the name is minted |
-
-## `create-system-from-template`
-
-Start a system from a standard (deprecated alias)
-
-Deprecated: system templates retired into standards (ADR-3287); use POST /systems:createFromStandard. This alias stays for released clients and answers from that route: it builds to the standard you name, else to the standard (yours, or a standard template) named as template was, choosing for you each slot's product where the slot pins exactly one, as the console pre-selects; the rest of the slots land empty, listed in empty_slots, and an attach on one of those is a 422. The two system templates this release retired (mr55-system, ds55-system) answer from the standard, system type and slot products they carried; any other template naming no standard is a 404 naming the replacement. Gated as POST /systems:createFromStandard is: system:create, and also system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template.
-
-- Route: `POST /api/v1/systems:createFromTemplate`
-- Gate: `system:create`
-- Assume: adds
-- Agent class: credential_destination
-
-| Argument | Type | Required | Description |
-|---|---|---|---|
-| `attach` | object | no | Driver inputs per slot, one object per component of the slot in order; an object with an address (host) attaches that component, the rest land unattached |
-| `label` | string | no | The system's label |
-| `location` | string | no | The location the system and its components sit in, by name or dotted path |
-| `name` | string | no | The system's name; this alias takes no system_type, so name it |
-| `outpost` | string | no | The outpost the endpoints are placed on; needed when any component attaches |
-| `standard` | string | no | The standard to build to, by name: yours when you hold one, else created from the standard template of that name in the same write |
-| `template` | string | yes | Read as the standard to build to when standard is omitted; system templates retired into standards (ADR-3287) |

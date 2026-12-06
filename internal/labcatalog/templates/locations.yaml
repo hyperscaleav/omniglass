@@ -1,6 +1,6 @@
 # The lab's location templates: a subtree whose systems are named by the lab
-# standards they are built to, each created with a component for every slot
-# that pins exactly one product (ADR-3287), offered only on a lab (ADR-3250).
+# standards they are built to, each slot's product named explicitly (a slot
+# not named lands empty, ADR-3287), offered only on a lab (ADR-3250).
 # Everything the shipped locations.yaml says holds here.
 templates:
   - kind: location_template
@@ -13,15 +13,26 @@ templates:
       type: floor
       label: Meeting floor
       systems:
-        - { standard: ds55, system_type: sign, label: Lift lobby sign }
+        - standard: ds55
+          system_type: sign
+          label: Lift lobby sign
+          slots: { panel: boreal-edge-55, player: boreal-cast-m1 }
       locations:
         - type: room
           name: mr-1
           label: Meeting room 1
           systems:
-            - { standard: mr55, system_type: meeting }
+            - standard: mr55
+              system_type: meeting
+              slots: &mr55-slots
+                video-bar: kestrel-vroom
+                main-display: boreal-edge-55
+                touch-control: newtron-panel-7
+                scheduling-panel: newtron-slate-5
         - type: room
           name: mr-2
           label: Meeting room 2
           systems:
-            - { standard: mr55, system_type: meeting }
+            - standard: mr55
+              system_type: meeting
+              slots: *mr55-slots

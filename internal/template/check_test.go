@@ -68,7 +68,7 @@ func TestDryRunNamesTheTemplateAndTheWithdrawnRow(t *testing.T) {
   - kind: location_template
     name: odd-places
     label: Odd
-    location: { type: floor, systems: [{ standard: display-only, system_type: no-such-type }], locations: [{ type: campus, name: c }, { type: annex, name: x }] }
+    location: { type: floor, systems: [{ standard: display-only, system_type: no-such-type, slots: { panel: boreal-cast-m1 } }], locations: [{ type: campus, name: c }, { type: annex, name: x }] }
 `)})
 	if err != nil {
 		t.Fatalf("Load: %v", err)
@@ -86,6 +86,7 @@ func TestDryRunNamesTheTemplateAndTheWithdrawnRow(t *testing.T) {
 		`standard_template display-only: slot panel pins product "boreal-cast-m1": a media-player`,
 		`location_template odd-places: names location type "annex"`,
 		`location_template odd-places: a system names system type "no-such-type"`,
+		`location_template odd-places: a system fills slot panel with product "boreal-cast-m1": a media-player`,
 	} {
 		if !strings.Contains(all, want) {
 			t.Errorf("dry run missed %q; got:\n%s", want, all)

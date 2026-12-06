@@ -35,11 +35,11 @@ List templates
 omniglass template list [flags]
 ```
 
-Lists the template catalog this binary ships, ordered by kind then name, optionally one kind. A template is an example an operator clones: creating from one (POST /standards:createFromTemplate, and the same method on locations) writes ordinary rows the operator owns, and nothing points back at the template. A system is created from a standard (POST /systems:createFromStandard), a component from a product. Gated by template:read.
+Lists the template catalog this binary ships, ordered by kind then name, optionally one kind. A template is an example an operator clones: creating from one (POST /standards:createFromTemplate, and the same method on locations) writes ordinary rows the operator owns, and nothing points back at the template. A system is created with the components of its slots by POST /systems given slots, a component from its product. Gated by template:read.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--kind` | string | (none) | Only templates of this kind; omitted lists every kind. system_template and component_template retired into the standard and the product (ADR-3287) and list nothing; they are accepted for released clients |
+| `--kind` | string | (none) | Only templates of this kind; omitted lists every kind |
 
 Example:
 

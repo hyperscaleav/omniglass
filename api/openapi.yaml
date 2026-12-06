@@ -1342,7 +1342,7 @@ components:
           description: The batch id every audit row of this call carries as from_batch; omitted on a dry run
           type: string
         systems:
-          description: The systems created, each as POST /systems answers it, in request order
+          description: The systems created, each as POST /systems answers it (with the components of its slots when given slots), in request order
           items:
             $ref: "#/components/schemas/SystemBody"
           type:
@@ -3011,72 +3011,6 @@ components:
         - upstream
         - kind
       type: object
-    CreateComponentFromTemplateInputBody:
-      additionalProperties: false
-      properties:
-        $schema:
-          description: A URL to the JSON Schema for this object.
-          examples:
-            - /api/v1/schemas/CreateComponentFromTemplateInputBody.json
-          format: uri
-          readOnly: true
-          type: string
-        inputs:
-          additionalProperties:
-            type: string
-          description: "Driver inputs for the product's driver: the address (host) attaches the endpoint, a secret input names a secret you may bind (secret:bind)"
-          type: object
-        label:
-          description: The component's label
-          type: string
-        location:
-          description: The location the component sits in, by name or dotted path
-          type: string
-        name:
-          description: The component's name; minted as an unnamed create mints it when empty
-          type: string
-        outpost:
-          description: The outpost the endpoint is placed on; needed when inputs carry an address
-          type: string
-        template:
-          description: Read as the product to create a component of; component templates retired into products (ADR-3287)
-          minLength: 1
-          type: string
-      required:
-        - template
-      type: object
-    CreateComponentFromTemplateOutputBody:
-      additionalProperties: false
-      properties:
-        $schema:
-          description: A URL to the JSON Schema for this object.
-          examples:
-            - /api/v1/schemas/CreateComponentFromTemplateOutputBody.json
-          format: uri
-          readOnly: true
-          type: string
-        attached:
-          description: Whether its endpoint attached from the inputs given; false means it is still to attach
-          type: boolean
-        component:
-          description: The component's name
-          type: string
-        component_id:
-          description: The component's id, the stable address a link to it uses
-          type: string
-        product:
-          description: Its product
-          type: string
-        template:
-          description: The template named in the request, echoed
-          type: string
-      required:
-        - template
-        - component
-        - component_id
-        - product
-        - attached
-      type: object
     CreateComponentInputBody:
       additionalProperties: false
       properties:
@@ -4270,202 +4204,6 @@ components:
       required:
         - name
       type: object
-    CreateSystemFromStandardInputBody:
-      additionalProperties: false
-      properties:
-        $schema:
-          description: A URL to the JSON Schema for this object.
-          examples:
-            - /api/v1/schemas/CreateSystemFromStandardInputBody.json
-          format: uri
-          readOnly: true
-          type: string
-        label:
-          description: The system's label
-          type: string
-        location:
-          description: The location the system and its components sit in, by name or dotted path
-          type: string
-        name:
-          description: The system's name; minted from its system_type when empty
-          type: string
-        outpost:
-          description: The outpost the endpoints are placed on; needed when any component attaches
-          type: string
-        slots:
-          additionalProperties:
-            $ref: "#/components/schemas/SlotChoiceBody"
-          description: "Your product per slot, by slot name: a slot you name gets a component of that product filled to its quorum and assigned; a slot you leave out lands empty, the system reading short on it until it is filled"
-          type: object
-        standard:
-          description: "The standard to build to, by name: yours when you hold one, else created from the standard template of that name (with any parent it hangs off) in the same write"
-          minLength: 1
-          type: string
-        system_type:
-          description: The system_type it is classified as (what it is for), by name; needed when the name is minted
-          type: string
-      required:
-        - standard
-      type: object
-    CreateSystemFromStandardOutputBody:
-      additionalProperties: false
-      properties:
-        $schema:
-          description: A URL to the JSON Schema for this object.
-          examples:
-            - /api/v1/schemas/CreateSystemFromStandardOutputBody.json
-          format: uri
-          readOnly: true
-          type: string
-        components:
-          description: A component for each slot given a product, filled to its quorum and assigned
-          items:
-            $ref: "#/components/schemas/CreatedComponentBody"
-          type:
-            - array
-            - "null"
-        empty_slots:
-          description: "The slots left empty and understaffed: those you chose no product for, and every slot of a choice's alternate not chosen"
-          items:
-            type: string
-          type:
-            - array
-            - "null"
-        standard:
-          description: The standard it is built to
-          type: string
-        standards_created:
-          description: The standards this write created from their templates (parents first); empty when you held them
-          items:
-            type: string
-          type:
-            - array
-            - "null"
-        system:
-          description: The system's name
-          type: string
-        system_id:
-          description: The system's id, the stable address a link to it uses
-          type: string
-        to_attach:
-          description: The components that landed with no endpoint, still to attach
-          items:
-            type: string
-          type:
-            - array
-            - "null"
-      required:
-        - system
-        - system_id
-        - standard
-        - standards_created
-        - components
-        - to_attach
-        - empty_slots
-      type: object
-    CreateSystemFromTemplateInputBody:
-      additionalProperties: false
-      properties:
-        $schema:
-          description: A URL to the JSON Schema for this object.
-          examples:
-            - /api/v1/schemas/CreateSystemFromTemplateInputBody.json
-          format: uri
-          readOnly: true
-          type: string
-        attach:
-          additionalProperties:
-            items:
-              additionalProperties:
-                type: string
-              type: object
-            type:
-              - array
-              - "null"
-          description: Driver inputs per slot, one object per component of the slot in order; an object with an address (host) attaches that component, the rest land unattached
-          type: object
-        label:
-          description: The system's label
-          type: string
-        location:
-          description: The location the system and its components sit in, by name or dotted path
-          type: string
-        name:
-          description: The system's name; this alias takes no system_type, so name it
-          type: string
-        outpost:
-          description: The outpost the endpoints are placed on; needed when any component attaches
-          type: string
-        standard:
-          description: "The standard to build to, by name: yours when you hold one, else created from the standard template of that name in the same write"
-          type: string
-        template:
-          description: Read as the standard to build to when standard is omitted; system templates retired into standards (ADR-3287)
-          minLength: 1
-          type: string
-      required:
-        - template
-      type: object
-    CreateSystemFromTemplateOutputBody:
-      additionalProperties: false
-      properties:
-        $schema:
-          description: A URL to the JSON Schema for this object.
-          examples:
-            - /api/v1/schemas/CreateSystemFromTemplateOutputBody.json
-          format: uri
-          readOnly: true
-          type: string
-        components:
-          description: A component for each slot pinning exactly one product, filled to its quorum and assigned
-          items:
-            $ref: "#/components/schemas/CreatedComponentBody"
-          type:
-            - array
-            - "null"
-        empty_slots:
-          description: The slots left empty and understaffed, as POST /systems:createFromStandard lists them
-          items:
-            type: string
-          type:
-            - array
-            - "null"
-        standard:
-          description: The standard it is built to
-          type: string
-        standards_created:
-          description: The standards this write created from their templates (parents first); empty when you held them
-          items:
-            type: string
-          type:
-            - array
-            - "null"
-        system:
-          description: The system's name
-          type: string
-        system_id:
-          description: The system's id, the stable address a link to it uses
-          type: string
-        template:
-          description: The template named in the request, echoed
-          type: string
-        to_attach:
-          description: The components that landed with no endpoint, still to attach
-          items:
-            type: string
-          type:
-            - array
-            - "null"
-      required:
-        - template
-        - system
-        - system_id
-        - standard
-        - standards_created
-        - components
-        - to_attach
-        - empty_slots
-      type: object
     CreateSystemInputBody:
       additionalProperties: false
       properties:
@@ -4494,9 +4232,17 @@ components:
           minLength: 1
           pattern: ^[a-z0-9][a-z0-9-]*$
           type: string
+        outpost:
+          description: The outpost the endpoints of the slots' components are placed on; needed when any slot attaches
+          type: string
         parent:
           description: Parent system name; omit for a root system
           type: string
+        slots:
+          additionalProperties:
+            $ref: "#/components/schemas/SlotChoiceBody"
+          description: "A product per slot of the standard the system is built to, by slot name: each slot named gets a component of its product, filled to the slot's quorum and assigned, in the same transaction; a slot left out lands empty and understaffed. The product must be one of the slot's pinned products when it pins any, else a product of a type it accepts (a 422 naming the slot otherwise). Needs standard_id naming a standard you hold, and component:create, component:update, system:read and system:update beside system:create"
+          type: object
         standard_id:
           description: The standard it conforms to, by handle or uuid; omit for a one-off system
           type: string
@@ -4764,7 +4510,7 @@ components:
       additionalProperties: false
       properties:
         empty_slots:
-          description: "The slots left empty and understaffed: those pinning no single product to pre-select, and every slot of a choice's alternate not taken"
+          description: "The slots left empty and understaffed: those the template names no product for, and every slot of a choice's alternate not filled"
           items:
             type: string
           type:
@@ -14879,11 +14625,25 @@ components:
           type:
             - array
             - "null"
+        components:
+          description: "On a create given slots: the components it made, one per component of each slot given a product, each assigned to its slot. Absent on every other answer"
+          items:
+            $ref: "#/components/schemas/CreatedComponentBody"
+          type:
+            - array
+            - "null"
         effective_tags:
           additionalProperties:
             type: string
           description: The resolved effective tags (key -> winning value) that cascade onto this system (platform, its location, its system tree); for the Tags column.
           type: object
+        empty_slots:
+          description: "On a create given slots: the standard's slots it left empty and understaffed, those given no product and every slot of a choice's alternate not chosen. Absent on every other answer"
+          items:
+            type: string
+          type:
+            - array
+            - "null"
         id:
           type: string
         label:
@@ -21985,35 +21745,6 @@ paths:
           description: Error
       summary: Check a component name
       x-omniglass-permission: component:update
-  /components:createFromTemplate:
-    post:
-      deprecated: true
-      description: "Deprecated: component templates retired into products (ADR-3287); create a component with POST /components and attach it with POST /endpoints, its driver and defaults the product's. This alias stays for released clients: it creates one component of the product named as template was, at a location, and, when the inputs carry an address (host), its endpoint attached through the product's driver with your inputs. A secret input names a secret you may bind (secret:bind), resolved as an attach resolves it. One transaction, every piece in your own scope with its own audit row. A template naming no product (a retired component template) is a 404 naming the replacement. Gated by component:create; an attach also needs endpoint:create. A location outside your location scope is a 404, inputs with no address or an attach with no outpost a 422."
-      operationId: create-component-from-template
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CreateComponentFromTemplateInputBody"
-        required: true
-      responses:
-        "201":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/CreateComponentFromTemplateOutputBody"
-          description: Created
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Error
-      summary: Start a component from a product (deprecated alias)
-      x-omniglass-conditional-permission: secret:bind
-      x-omniglass-mcp: {}
-      x-omniglass-permission: component:create
-      x-replaced-by: POST /components
   /components:previewLabels:
     post:
       description: "Lists exactly the rows a recompute would change, and leaves the fleet as it found it. Use it before :recomputeLabels to see the blast radius of a rule edit. Every generated label in the caller's read and update scope is re-rendered from its current rules and compared with what is stored; a label an operator typed by hand is never a candidate. Bounded by the same two scopes the apply is, so it never lists a row the apply would then refuse to touch. A location preview also lists the components and systems placed at every location whose label would move, because those go stale the moment it does. Gated by component:update, the same permission the apply needs: a preview is half of an edit rather than a report, and an operator who cannot apply has no use for it."
@@ -27916,7 +27647,7 @@ paths:
       x-omniglass-mcp: {}
       x-omniglass-permission: system:read
     post:
-      description: "Creates a system, optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it."
+      description: "Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs component:create, component:update, system:read and system:update, and endpoint:create when a slot attaches), optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it."
       operationId: create-system
       requestBody:
         content:
@@ -27938,6 +27669,7 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Create a system
+      x-omniglass-conditional-permission: component:create
       x-omniglass-permission: system:create
   /systems/{name}:
     delete:
@@ -29275,7 +29007,7 @@ paths:
       x-omniglass-permission: system:update
   /systems:batchCreate:
     post:
-      description: "Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is."
+      description: "Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs component:create, component:update, system:read and system:update (endpoint:create when a slot attaches)."
       operationId: batch-create-systems
       requestBody:
         content:
@@ -29303,6 +29035,7 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Create many systems in one write
+      x-omniglass-conditional-permission: component:create
       x-omniglass-mcp: {}
       x-omniglass-permission: system:create
   /systems:checkName:
@@ -29330,62 +29063,6 @@ paths:
           description: Error
       summary: Check a system name
       x-omniglass-permission: system:update
-  /systems:createFromStandard:
-    post:
-      description: "Creates a system built to a standard at a location, walking its slots: for each slot you give a product, a component of that product filled to the slot's quorum and assigned. The product must be one the slot takes, one of its pinned products when it pins any, else a product of a type it accepts; anything else is a 422 naming the slot. A slot you leave out lands empty and understaffed, listed in empty_slots, the system reading short on it until it is filled; products chosen in two alternates of one choice are a 422. The standard is yours of that name, else created from the standard template of that name, with any parent it hangs off, in the same write. A component given an address in its slot's attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row. Gated by system:create, and also needs system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template. A location outside your location scope is a 404, an unknown standard a 404."
-      operationId: create-system-from-standard
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CreateSystemFromStandardInputBody"
-        required: true
-      responses:
-        "201":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/CreateSystemFromStandardOutputBody"
-          description: Created
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Error
-      summary: Create a system from a standard, a product chosen per slot
-      x-omniglass-conditional-permission: secret:bind
-      x-omniglass-mcp: {}
-      x-omniglass-permission: system:create
-  /systems:createFromTemplate:
-    post:
-      deprecated: true
-      description: "Deprecated: system templates retired into standards (ADR-3287); use POST /systems:createFromStandard. This alias stays for released clients and answers from that route: it builds to the standard you name, else to the standard (yours, or a standard template) named as template was, choosing for you each slot's product where the slot pins exactly one, as the console pre-selects; the rest of the slots land empty, listed in empty_slots, and an attach on one of those is a 422. The two system templates this release retired (mr55-system, ds55-system) answer from the standard, system type and slot products they carried; any other template naming no standard is a 404 naming the replacement. Gated as POST /systems:createFromStandard is: system:create, and also system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template."
-      operationId: create-system-from-template
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CreateSystemFromTemplateInputBody"
-        required: true
-      responses:
-        "201":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/CreateSystemFromTemplateOutputBody"
-          description: Created
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Error
-      summary: Start a system from a standard (deprecated alias)
-      x-omniglass-conditional-permission: secret:bind
-      x-omniglass-mcp: {}
-      x-omniglass-permission: system:create
-      x-replaced-by: POST /systems:createFromStandard
   /systems:health:
     get:
       description: "The current health for every system in the caller's read scope, in one call: the bulk counterpart of the per-system health read, carrying the one fact a list's health column renders and none of the explanation. A console painting a page of systems reads this once instead of resolving every slot, occupant, alarm and transition per row. A system that has never been recomputed reads healthy. Gated by system:read; an empty scope is an empty list, not a 403."
@@ -29726,20 +29403,18 @@ paths:
       x-omniglass-permission: telemetry:push
   /templates:
     get:
-      description: "Lists the template catalog this binary ships, ordered by kind then name, optionally one kind. A template is an example an operator clones: creating from one (POST /standards:createFromTemplate, and the same method on locations) writes ordinary rows the operator owns, and nothing points back at the template. A system is created from a standard (POST /systems:createFromStandard), a component from a product. Gated by template:read."
+      description: "Lists the template catalog this binary ships, ordered by kind then name, optionally one kind. A template is an example an operator clones: creating from one (POST /standards:createFromTemplate, and the same method on locations) writes ordinary rows the operator owns, and nothing points back at the template. A system is created with the components of its slots by POST /systems given slots, a component from its product. Gated by template:read."
       operationId: list-templates
       parameters:
-        - description: Only templates of this kind; omitted lists every kind. system_template and component_template retired into the standard and the product (ADR-3287) and list nothing; they are accepted for released clients
+        - description: Only templates of this kind; omitted lists every kind
           explode: false
           in: query
           name: kind
           schema:
-            description: Only templates of this kind; omitted lists every kind. system_template and component_template retired into the standard and the product (ADR-3287) and list nothing; they are accepted for released clients
+            description: Only templates of this kind; omitted lists every kind
             enum:
               - standard_template
-              - system_template
               - location_template
-              - component_template
             type: string
       responses:
         "200":

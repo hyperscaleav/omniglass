@@ -25,7 +25,7 @@ describe("what a slot offers", () => {
     expect(slotProducts(slot("a", { pinned_products: ["edge-55"] }), [], types).map((p) => p.name)).toEqual(["edge-55"]);
   });
 
-  it("pre-selects one alternate per choice, a complete one first, as the server does", () => {
+  it("pre-selects one alternate per choice, a complete one first", () => {
     const kiosk = [
       slot("screen", { pinned_products: ["edge-55"], alternate: "face/panel" }),
       slot("tile-a", { pinned_products: ["edge-65"], alternate: "face/wall" }),
@@ -58,7 +58,7 @@ describe("what a slot offers", () => {
 describe("what the create posts", () => {
   it("posts the product per slot chosen, and only the addresses given", () => {
     expect(systemFromStandardBody({ standard: "mr55", systemType: "meeting", location: "hq.f2", name: " ", label: "Room B", outpost: "", products: { "main-display": "edge-55", "video-bar": "" }, addresses: {} })).toEqual({
-      standard: "mr55", system_type: "meeting", location: "hq.f2", name: undefined, label: "Room B", outpost: undefined, slots: { "main-display": { product: "edge-55" } },
+      standard_id: "mr55", system_type_id: "meeting", location: "hq.f2", name: undefined, label: "Room B", outpost: undefined, slots: { "main-display": { product: "edge-55" } },
     });
     expect(systemFromStandardBody({ standard: "mr55", systemType: "", location: "", name: "", label: "", outpost: "edge", products: { "main-display": "edge-55" }, addresses: { "main-display": ["", "10.0.0.2"], "video-bar": ["10.0.0.3"] } }).slots).toEqual({
       "main-display": { product: "edge-55", attach: [{}, { host: "10.0.0.2" }] },

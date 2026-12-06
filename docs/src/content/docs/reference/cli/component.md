@@ -311,31 +311,6 @@ Example:
 omniglass component create
 ```
 
-### `omniglass component createFromTemplate`
-
-Start a component from a product (deprecated alias)
-
-```
-omniglass component createFromTemplate [flags]
-```
-
-Deprecated: component templates retired into products (ADR-3287); create a component with POST /components and attach it with POST /endpoints, its driver and defaults the product's. This alias stays for released clients: it creates one component of the product named as template was, at a location, and, when the inputs carry an address (host), its endpoint attached through the product's driver with your inputs. A secret input names a secret you may bind (secret:bind), resolved as an attach resolves it. One transaction, every piece in your own scope with its own audit row. A template naming no product (a retired component template) is a 404 naming the replacement. Gated by component:create; an attach also needs endpoint:create. A location outside your location scope is a 404, inputs with no address or an attach with no outpost a 422.
-
-| Flag | Type | Default | Description |
-|---|---|---|---|
-| `--inputs` | string | (none) | Driver inputs for the product's driver: the address (host) attaches the endpoint, a secret input names a secret you may bind (secret:bind) |
-| `--label` | string | (none) | The component's label |
-| `--location` | string | (none) | The location the component sits in, by name or dotted path |
-| `--name` | string | (none) | The component's name; minted as an unnamed create mints it when empty |
-| `--outpost` | string | (none) | The outpost the endpoint is placed on; needed when inputs carry an address |
-| `--template` | string | (none) | Read as the product to create a component of; component templates retired into products (ADR-3287) |
-
-Example:
-
-```sh
-omniglass component createFromTemplate --template template
-```
-
 ### `omniglass component delete`
 
 Delete a component

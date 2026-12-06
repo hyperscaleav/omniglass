@@ -1,18 +1,17 @@
 import { api } from "../api/client";
-import type { CreateSystemFromStandardInputBody, CreateSystemFromStandardOutputBody } from "../api/api.gen";
+import type { CreateSystemInputBody, SystemBody } from "../api/api.gen";
 
 // Creating a system from a standard (#3289, #3291, ADR-3287): the system,
 // built to a standard the fleet holds, and a component of the product the
-// operator chose for each slot, assigned, in one write (POST
-// /systems:createFromStandard). A slot left without a product lands empty.
-// Everything below the fetch is pure, so the form's rules are unit-tested
-// without a server.
+// operator chose for each slot, assigned, in one write (POST /systems given
+// slots). A slot left without a product lands empty. Everything below the
+// fetch is pure, so the form's rules are unit-tested without a server.
 
-export type SystemFromStandardBody = CreateSystemFromStandardInputBody;
-export type SystemFromStandardResult = CreateSystemFromStandardOutputBody;
+export type SystemFromStandardBody = CreateSystemInputBody;
+export type SystemFromStandardResult = SystemBody;
 
 export async function createSystemFromStandard(body: SystemFromStandardBody): Promise<SystemFromStandardResult> {
-  const { data, error } = await api.POST("/systems:createFromStandard", { body });
+  const { data, error } = await api.POST("/systems", { body });
   if (error) throw error;
   return data as SystemFromStandardResult;
 }
@@ -46,11 +45,12 @@ export function slotProducts<P extends ProductLike>(slot: SlotLike & { accepted_
   return products.filter((p) => accepted.some((a) => within(p.component_type, a, types)));
 }
 
-// preselect is the walk's starting choice, the server's own pre-selection
-// (preselectPins in internal/template/from_template.go): each slot pinning
-// exactly one product takes it, every unconditional slot and, of each choice,
-// the slots of one alternate only: the first by name whose slots all pin one
-// product, else the one with the most single pins (the first by name on a tie).
+// preselect is the walk's starting choice, the console's alone (the server
+// chooses nothing, ADR-3287): each slot pinning exactly one product takes it,
+// every unconditional slot and, of each choice, the slots of one alternate
+// only, so the walk never starts out answering a choice two ways: the first by
+// name whose slots all pin one product, else the one with the most single pins
+// (the first by name on a tie).
 export function preselect(slots: SlotLike[]): Record<string, string> {
   const sizes = new Map<string, Map<string, number>>();
   const pins = new Map<string, Map<string, number>>();
@@ -87,8 +87,8 @@ export function preselect(slots: SlotLike[]): Record<string, string> {
 
 // pick sets one slot's product. A product chosen in one alternate of a choice
 // answers it: the slots of its other alternates clear, and each empty slot of
-// the chosen alternate that pins exactly one product takes it, as the server's
-// pre-selection fills an answered alternate.
+// the chosen alternate that pins exactly one product takes it, as the walk's
+// pre-selection fills an alternate.
 export function pick(slots: SlotLike[], current: Record<string, string>, slot: string, product: string): Record<string, string> {
   const next = { ...current, [slot]: product };
   const alt = slots.find((r) => r.name === slot)?.alternate;
@@ -138,8 +138,8 @@ export function systemFromStandardBody(d: StandardSystemDraft): SystemFromStanda
     slots[slot] = attach.length ? { product, attach } : { product };
   }
   return {
-    standard: d.standard,
-    system_type: opt(d.systemType),
+    standard_id: d.standard,
+    system_type_id: opt(d.systemType),
     location: opt(d.location),
     name: opt(d.name),
     label: opt(d.label),

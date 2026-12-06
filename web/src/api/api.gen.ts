@@ -1302,6 +1302,26 @@ export type BatchCreateLocationsOutputBody = {
   validate_only: boolean;
 };
 
+export type SlotChoiceBodyAttachItem = {[key: string]: string};
+
+export type SlotChoiceBody = {
+  /**
+     * Driver inputs per component of the slot, in order; an object with an address (host) attaches that component, the rest land unattached
+     * @nullable
+     */
+  attach?: SlotChoiceBodyAttachItem[] | null;
+  /**
+     * The product that fills the slot: one of its pinned products when it pins any, else a product of a type it accepts
+     * @minLength 1
+     */
+  product: string;
+};
+
+/**
+ * A product per slot of the standard the system is built to, by slot name: each slot named gets a component of its product, filled to the slot's quorum and assigned, in the same transaction; a slot left out lands empty and understaffed. The product must be one of the slot's pinned products when it pins any, else a product of a type it accepts (a 422 naming the slot otherwise). Needs standard_id naming a standard you hold, and component:create, component:update, system:read and system:update beside system:create
+ */
+export type CreateSystemInputBodySlots = {[key: string]: SlotChoiceBody};
+
 export type CreateSystemInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -1323,8 +1343,12 @@ export type CreateSystemInputBody = {
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   name?: string;
+  /** The outpost the endpoints of the slots' components are placed on; needed when any slot attaches */
+  outpost?: string;
   /** Parent system name; omit for a root system */
   parent?: string;
+  /** A product per slot of the standard the system is built to, by slot name: each slot named gets a component of its product, filled to the slot's quorum and assigned, in the same transaction; a slot left out lands empty and understaffed. The product must be one of the slot's pinned products when it pins any, else a product of a type it accepts (a 422 naming the slot otherwise). Needs standard_id naming a standard you hold, and component:create, component:update, system:read and system:update beside system:create */
+  slots?: CreateSystemInputBodySlots;
   /** The standard it conforms to, by handle or uuid; omit for a one-off system */
   standard_id?: string;
   /** The system_type it is classified as (what it is for), by name or uuid; omit to leave it unclassified */
@@ -1344,6 +1368,19 @@ export type BatchCreateSystemsInputBody = {
   validate_only?: boolean;
 };
 
+export type CreatedComponentBody = {
+  /** Whether its endpoint attached from the inputs given; false lists it as still to attach */
+  attached: boolean;
+  /** The component's name */
+  component: string;
+  /** The component's id, the stable address a link to it uses */
+  component_id: string;
+  /** Its product */
+  product: string;
+  /** The slot it fills in its system */
+  slot?: string;
+};
+
 /**
  * The resolved effective tags (key -> winning value) that cascade onto this system (platform, its location, its system tree); for the Tags column.
  */
@@ -1360,8 +1397,18 @@ export type SystemBody = {
      * @nullable
      */
   actions?: string[] | null;
+  /**
+     * On a create given slots: the components it made, one per component of each slot given a product, each assigned to its slot. Absent on every other answer
+     * @nullable
+     */
+  components?: CreatedComponentBody[] | null;
   /** The resolved effective tags (key -> winning value) that cascade onto this system (platform, its location, its system tree); for the Tags column. */
   effective_tags?: SystemBodyEffectiveTags;
+  /**
+     * On a create given slots: the standard's slots it left empty and understaffed, those given no product and every slot of a choice's alternate not chosen. Absent on every other answer
+     * @nullable
+     */
+  empty_slots?: string[] | null;
   id: string;
   label?: string;
   /** Whether the platform rendered this label from a label rule rather than an operator typing it. Read-only: write label to claim it, write an empty label to hand it back. */
@@ -1404,7 +1451,7 @@ export type BatchCreateSystemsOutputBody = {
   /** The batch id every audit row of this call carries as from_batch; omitted on a dry run */
   batch_id?: string;
   /**
-     * The systems created, each as POST /systems answers it, in request order
+     * The systems created, each as POST /systems answers it (with the components of its slots when given slots), in request order
      * @nullable
      */
   systems: SystemBody[] | null;
@@ -3001,46 +3048,6 @@ export type CreateComponentDependencyInputBody = {
   upstream: string;
 };
 
-/**
- * Driver inputs for the product's driver: the address (host) attaches the endpoint, a secret input names a secret you may bind (secret:bind)
- */
-export type CreateComponentFromTemplateInputBodyInputs = {[key: string]: string};
-
-export type CreateComponentFromTemplateInputBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** Driver inputs for the product's driver: the address (host) attaches the endpoint, a secret input names a secret you may bind (secret:bind) */
-  inputs?: CreateComponentFromTemplateInputBodyInputs;
-  /** The component's label */
-  label?: string;
-  /** The location the component sits in, by name or dotted path */
-  location?: string;
-  /** The component's name; minted as an unnamed create mints it when empty */
-  name?: string;
-  /** The outpost the endpoint is placed on; needed when inputs carry an address */
-  outpost?: string;
-  /**
-     * Read as the product to create a component of; component templates retired into products (ADR-3287)
-     * @minLength 1
-     */
-  template: string;
-};
-
-export type CreateComponentFromTemplateOutputBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** Whether its endpoint attached from the inputs given; false means it is still to attach */
-  attached: boolean;
-  /** The component's name */
-  component: string;
-  /** The component's id, the stable address a link to it uses */
-  component_id: string;
-  /** Its product */
-  product: string;
-  /** The template named in the request, echoed */
-  template: string;
-};
-
 export type CreateComponentTypeInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -3468,7 +3475,7 @@ export type CreatedLocationBody = {
 
 export type CreatedSystemBody = {
   /**
-     * The slots left empty and understaffed: those pinning no single product to pre-select, and every slot of a choice's alternate not taken
+     * The slots left empty and understaffed: those the template names no product for, and every slot of a choice's alternate not filled
      * @nullable
      */
   empty_slots: string[] | null;
@@ -3984,154 +3991,6 @@ export type CreateStandardRuleInputBody = {
   name: string;
   /** The severity level the alarm is raised at, by name (required on create) */
   severity?: string;
-};
-
-export type SlotChoiceBodyAttachItem = {[key: string]: string};
-
-export type SlotChoiceBody = {
-  /**
-     * Driver inputs per component of the slot, in order; an object with an address (host) attaches that component, the rest land unattached
-     * @nullable
-     */
-  attach?: SlotChoiceBodyAttachItem[] | null;
-  /**
-     * The product that fills the slot: one of its pinned products when it pins any, else a product of a type it accepts
-     * @minLength 1
-     */
-  product: string;
-};
-
-/**
- * Your product per slot, by slot name: a slot you name gets a component of that product filled to its quorum and assigned; a slot you leave out lands empty, the system reading short on it until it is filled
- */
-export type CreateSystemFromStandardInputBodySlots = {[key: string]: SlotChoiceBody};
-
-export type CreateSystemFromStandardInputBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** The system's label */
-  label?: string;
-  /** The location the system and its components sit in, by name or dotted path */
-  location?: string;
-  /** The system's name; minted from its system_type when empty */
-  name?: string;
-  /** The outpost the endpoints are placed on; needed when any component attaches */
-  outpost?: string;
-  /** Your product per slot, by slot name: a slot you name gets a component of that product filled to its quorum and assigned; a slot you leave out lands empty, the system reading short on it until it is filled */
-  slots?: CreateSystemFromStandardInputBodySlots;
-  /**
-     * The standard to build to, by name: yours when you hold one, else created from the standard template of that name (with any parent it hangs off) in the same write
-     * @minLength 1
-     */
-  standard: string;
-  /** The system_type it is classified as (what it is for), by name; needed when the name is minted */
-  system_type?: string;
-};
-
-export type CreatedComponentBody = {
-  /** Whether its endpoint attached from the inputs given; false lists it as still to attach */
-  attached: boolean;
-  /** The component's name */
-  component: string;
-  /** The component's id, the stable address a link to it uses */
-  component_id: string;
-  /** Its product */
-  product: string;
-  /** The slot it fills in its system */
-  slot?: string;
-};
-
-export type CreateSystemFromStandardOutputBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /**
-     * A component for each slot given a product, filled to its quorum and assigned
-     * @nullable
-     */
-  components: CreatedComponentBody[] | null;
-  /**
-     * The slots left empty and understaffed: those you chose no product for, and every slot of a choice's alternate not chosen
-     * @nullable
-     */
-  empty_slots: string[] | null;
-  /** The standard it is built to */
-  standard: string;
-  /**
-     * The standards this write created from their templates (parents first); empty when you held them
-     * @nullable
-     */
-  standards_created: string[] | null;
-  /** The system's name */
-  system: string;
-  /** The system's id, the stable address a link to it uses */
-  system_id: string;
-  /**
-     * The components that landed with no endpoint, still to attach
-     * @nullable
-     */
-  to_attach: string[] | null;
-};
-
-export type CreateSystemFromTemplateInputBodyAttachItem = {[key: string]: string};
-
-/**
- * Driver inputs per slot, one object per component of the slot in order; an object with an address (host) attaches that component, the rest land unattached
- */
-export type CreateSystemFromTemplateInputBodyAttach = {[key: string]: CreateSystemFromTemplateInputBodyAttachItem[] | null};
-
-export type CreateSystemFromTemplateInputBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** Driver inputs per slot, one object per component of the slot in order; an object with an address (host) attaches that component, the rest land unattached */
-  attach?: CreateSystemFromTemplateInputBodyAttach;
-  /** The system's label */
-  label?: string;
-  /** The location the system and its components sit in, by name or dotted path */
-  location?: string;
-  /** The system's name; this alias takes no system_type, so name it */
-  name?: string;
-  /** The outpost the endpoints are placed on; needed when any component attaches */
-  outpost?: string;
-  /** The standard to build to, by name: yours when you hold one, else created from the standard template of that name in the same write */
-  standard?: string;
-  /**
-     * Read as the standard to build to when standard is omitted; system templates retired into standards (ADR-3287)
-     * @minLength 1
-     */
-  template: string;
-};
-
-export type CreateSystemFromTemplateOutputBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /**
-     * A component for each slot pinning exactly one product, filled to its quorum and assigned
-     * @nullable
-     */
-  components: CreatedComponentBody[] | null;
-  /**
-     * The slots left empty and understaffed, as POST /systems:createFromStandard lists them
-     * @nullable
-     */
-  empty_slots: string[] | null;
-  /** The standard it is built to */
-  standard: string;
-  /**
-     * The standards this write created from their templates (parents first); empty when you held them
-     * @nullable
-     */
-  standards_created: string[] | null;
-  /** The system's name */
-  system: string;
-  /** The system's id, the stable address a link to it uses */
-  system_id: string;
-  /** The template named in the request, echoed */
-  template: string;
-  /**
-     * The components that landed with no endpoint, still to attach
-     * @nullable
-     */
-  to_attach: string[] | null;
 };
 
 export type CreateSystemTypeInputBody = {
@@ -11706,7 +11565,7 @@ export type ListSystemPropertySeriesParams = {
 };
 
 export type ListTemplatesParams = {
-  /** Only templates of this kind; omitted lists every kind. system_template and component_template retired into the standard and the product (ADR-3287) and list nothing; they are accepted for released clients */
+  /** Only templates of this kind; omitted lists every kind */
   kind?: ListTemplatesKind;
 };
 
@@ -11715,9 +11574,7 @@ export type ListTemplatesKind = typeof ListTemplatesKind[keyof typeof ListTempla
 
 export const ListTemplatesKind = {
   standard_template: 'standard_template',
-  system_template: 'system_template',
   location_template: 'location_template',
-  component_template: 'component_template',
 } as const;
 
 export type ListUsersParams = {
@@ -17250,51 +17107,6 @@ export const checkComponentName = async (checkNameInputBody: NonReadonly<CheckNa
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(checkNameInputBody)
-  }
-);}
-
-
-
-export type createComponentFromTemplateResponse201 = {
-  data: CreateComponentFromTemplateOutputBody
-  status: 201
-}
-
-export type createComponentFromTemplateResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 201>
-}
-
-export type createComponentFromTemplateResponseSuccess = (createComponentFromTemplateResponse201) & {
-  headers: Headers;
-};
-export type createComponentFromTemplateResponseError = (createComponentFromTemplateResponseDefault) & {
-  headers: Headers;
-};
-
-export type createComponentFromTemplateResponse = (createComponentFromTemplateResponseSuccess | createComponentFromTemplateResponseError)
-
-export const getCreateComponentFromTemplateUrl = () => {
-
-
-
-
-  return `/components:createFromTemplate`
-}
-
-/**
- * Deprecated: component templates retired into products (ADR-3287); create a component with POST /components and attach it with POST /endpoints, its driver and defaults the product's. This alias stays for released clients: it creates one component of the product named as template was, at a location, and, when the inputs carry an address (host), its endpoint attached through the product's driver with your inputs. A secret input names a secret you may bind (secret:bind), resolved as an attach resolves it. One transaction, every piece in your own scope with its own audit row. A template naming no product (a retired component template) is a 404 naming the replacement. Gated by component:create; an attach also needs endpoint:create. A location outside your location scope is a 404, inputs with no address or an attach with no outpost a 422.
- * @deprecated
- * @summary Start a component from a product (deprecated alias)
- */
-export const createComponentFromTemplate = async (createComponentFromTemplateInputBody: NonReadonly<CreateComponentFromTemplateInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createComponentFromTemplateResponse> => {
-
-  return ogFetch<createComponentFromTemplateResponse>(getCreateComponentFromTemplateUrl(),
-  {
-    ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createComponentFromTemplateInputBody)
   }
 );}
 
@@ -25764,7 +25576,7 @@ export const getCreateSystemUrl = () => {
 }
 
 /**
- * Creates a system, optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it.
+ * Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs component:create, component:update, system:read and system:update, and endpoint:create when a slot attaches), optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it.
  * @summary Create a system
  */
 export const createSystem = async (createSystemInputBody: NonReadonly<CreateSystemInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createSystemResponse> => {
@@ -27419,7 +27231,7 @@ export const getBatchCreateSystemsUrl = () => {
 }
 
 /**
- * Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is.
+ * Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs component:create, component:update, system:read and system:update (endpoint:create when a slot attaches).
  * @summary Create many systems in one write
  */
 export const batchCreateSystems = async (batchCreateSystemsInputBody: NonReadonly<BatchCreateSystemsInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<batchCreateSystemsResponse> => {
@@ -27474,95 +27286,6 @@ export const checkSystemName = async (checkNameInputBody: NonReadonly<CheckNameI
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(checkNameInputBody)
-  }
-);}
-
-
-
-export type createSystemFromStandardResponse201 = {
-  data: CreateSystemFromStandardOutputBody
-  status: 201
-}
-
-export type createSystemFromStandardResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 201>
-}
-
-export type createSystemFromStandardResponseSuccess = (createSystemFromStandardResponse201) & {
-  headers: Headers;
-};
-export type createSystemFromStandardResponseError = (createSystemFromStandardResponseDefault) & {
-  headers: Headers;
-};
-
-export type createSystemFromStandardResponse = (createSystemFromStandardResponseSuccess | createSystemFromStandardResponseError)
-
-export const getCreateSystemFromStandardUrl = () => {
-
-
-
-
-  return `/systems:createFromStandard`
-}
-
-/**
- * Creates a system built to a standard at a location, walking its slots: for each slot you give a product, a component of that product filled to the slot's quorum and assigned. The product must be one the slot takes, one of its pinned products when it pins any, else a product of a type it accepts; anything else is a 422 naming the slot. A slot you leave out lands empty and understaffed, listed in empty_slots, the system reading short on it until it is filled; products chosen in two alternates of one choice are a 422. The standard is yours of that name, else created from the standard template of that name, with any parent it hangs off, in the same write. A component given an address in its slot's attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row. Gated by system:create, and also needs system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template. A location outside your location scope is a 404, an unknown standard a 404.
- * @summary Create a system from a standard, a product chosen per slot
- */
-export const createSystemFromStandard = async (createSystemFromStandardInputBody: NonReadonly<CreateSystemFromStandardInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createSystemFromStandardResponse> => {
-
-  return ogFetch<createSystemFromStandardResponse>(getCreateSystemFromStandardUrl(),
-  {
-    ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createSystemFromStandardInputBody)
-  }
-);}
-
-
-
-export type createSystemFromTemplateResponse201 = {
-  data: CreateSystemFromTemplateOutputBody
-  status: 201
-}
-
-export type createSystemFromTemplateResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 201>
-}
-
-export type createSystemFromTemplateResponseSuccess = (createSystemFromTemplateResponse201) & {
-  headers: Headers;
-};
-export type createSystemFromTemplateResponseError = (createSystemFromTemplateResponseDefault) & {
-  headers: Headers;
-};
-
-export type createSystemFromTemplateResponse = (createSystemFromTemplateResponseSuccess | createSystemFromTemplateResponseError)
-
-export const getCreateSystemFromTemplateUrl = () => {
-
-
-
-
-  return `/systems:createFromTemplate`
-}
-
-/**
- * Deprecated: system templates retired into standards (ADR-3287); use POST /systems:createFromStandard. This alias stays for released clients and answers from that route: it builds to the standard you name, else to the standard (yours, or a standard template) named as template was, choosing for you each slot's product where the slot pins exactly one, as the console pre-selects; the rest of the slots land empty, listed in empty_slots, and an attach on one of those is a 422. The two system templates this release retired (mr55-system, ds55-system) answer from the standard, system type and slot products they carried; any other template naming no standard is a 404 naming the replacement. Gated as POST /systems:createFromStandard is: system:create, and also system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template.
- * @deprecated
- * @summary Start a system from a standard (deprecated alias)
- */
-export const createSystemFromTemplate = async (createSystemFromTemplateInputBody: NonReadonly<CreateSystemFromTemplateInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createSystemFromTemplateResponse> => {
-
-  return ogFetch<createSystemFromTemplateResponse>(getCreateSystemFromTemplateUrl(),
-  {
-    ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createSystemFromTemplateInputBody)
   }
 );}
 
@@ -28221,7 +27944,7 @@ export const getListTemplatesUrl = (params?: ListTemplatesParams,) => {
 }
 
 /**
- * Lists the template catalog this binary ships, ordered by kind then name, optionally one kind. A template is an example an operator clones: creating from one (POST /standards:createFromTemplate, and the same method on locations) writes ordinary rows the operator owns, and nothing points back at the template. A system is created from a standard (POST /systems:createFromStandard), a component from a product. Gated by template:read.
+ * Lists the template catalog this binary ships, ordered by kind then name, optionally one kind. A template is an example an operator clones: creating from one (POST /standards:createFromTemplate, and the same method on locations) writes ordinary rows the operator owns, and nothing points back at the template. A system is created with the components of its slots by POST /systems given slots, a component from its product. Gated by template:read.
  * @summary List templates
  */
 export const listTemplates = async (params?: ListTemplatesParams, options?: Parameters<typeof ogFetch>[1]): Promise<listTemplatesResponse> => {

@@ -48,7 +48,7 @@ import {
 // the products it takes (its pins, else every product of a type it accepts),
 // a single pin pre-selected, and may be left with no component, to staff
 // afterwards. The system, its components and their assignments land in one
-// write (POST /systems:createFromStandard). A refusal shows the API's own
+// write (POST /systems given slots). A refusal shows the API's own
 // detail.
 export default function SystemFromStandardForm(props: { location?: string; onDone: (href: string) => void; onCancel?: () => void }): JSX.Element {
   const qc = useQueryClient();
@@ -90,7 +90,7 @@ export default function SystemFromStandardForm(props: { location?: string; onDon
       qc.invalidateQueries({ queryKey: FLEET_VIEW_KEY }),
     ]);
     pushToast({ tone: "success", title: createdNote(made) });
-    return `/systems/${encodeURIComponent(made.system_id)}`;
+    return `/systems/${encodeURIComponent(made.id)}`;
   }, props.onDone);
   useFormActions().bind({
     submitLabel: "Create system",

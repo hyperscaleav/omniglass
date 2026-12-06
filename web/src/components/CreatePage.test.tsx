@@ -30,7 +30,7 @@ import { treeValue } from "../components/TreeSelect.testkit";
 // creates, asks only what it needs, posts the kind's :createFromTemplate, and
 // lands on the created row's id with the notice. ?under= is the default location.
 // A system's second way in is from a standard (ADR-3287): the slots it pins to
-// one product get that component, posted as POST /systems:createFromStandard.
+// one product get that component, posted as POST /systems given slots.
 
 const catalog: Template[] = [
   { kind: "standard_template", name: "mr55", label: "Meeting Room 55", standard: { slots: [{ name: "main-display", label: "Main display", quorum: 1 }] } },
@@ -213,7 +213,7 @@ describe("CreatePage's From a standard (#3289, #3291)", () => {
   });
 
   it("walks the standard's slots: a single pin comes chosen, a type-only slot offers its type's products, any slot may stay empty", async () => {
-    const posts = api({ "/systems:createFromStandard": { system: "room-b", system_id: uuidFor("sys-b"), standard: "mr55", standards_created: [], components: [{ component: "display-1", component_id: uuidFor("c-d1"), slot: "main-display", product: "boreal-edge-55", attached: true }, { component: "bar-1", component_id: uuidFor("c-b1"), slot: "video-bar", product: "kestrel-vroom-x", attached: false }], to_attach: ["bar-1"], empty_slots: [] } });
+    const posts = api({ "/systems": { id: uuidFor("sys-b"), name: "room-b", standard: "mr55", components: [{ component: "display-1", component_id: uuidFor("c-d1"), slot: "main-display", product: "boreal-edge-55", attached: true }, { component: "bar-1", component_id: uuidFor("c-b1"), slot: "video-bar", product: "kestrel-vroom-x", attached: false }], empty_slots: [] } });
     mount(`/systems/create?under=${west.id}`, admin, [mr55]);
     fireEvent.change(await fromStandard(), { target: { value: "mr55" } });
     const walk = await screen.findByTestId("standard-create-slots");
@@ -235,15 +235,15 @@ describe("CreatePage's From a standard (#3289, #3291)", () => {
     fireEvent.change(within(form).getByLabelText("Outpost"), { target: { value: "lab-outpost" } });
     fireEvent.click(screen.getByRole("button", { name: "Create system" }));
     await waitFor(() => expect(landed).toBe(`/systems/${uuidFor("sys-b")}`));
-    expect(posts.filter((p) => p.url.includes("FromStandard"))).toEqual([{
-      url: expect.stringMatching(/\/systems:createFromStandard$/),
-      body: { standard: "mr55", location: "hq.west", name: "room-b", outpost: "lab-outpost", slots: { "main-display": { product: "boreal-edge-55", attach: [{ host: "10.0.0.5" }] }, "video-bar": { product: "kestrel-vroom-x" } } },
+    expect(posts.filter((p) => /\/systems$/.test(p.url))).toEqual([{
+      url: expect.stringMatching(/\/systems$/),
+      body: { standard_id: "mr55", location: "hq.west", name: "room-b", outpost: "lab-outpost", slots: { "main-display": { product: "boreal-edge-55", attach: [{ host: "10.0.0.5" }] }, "video-bar": { product: "kestrel-vroom-x" } } },
     }]);
     expect(toasts().map((t) => t.title)).toEqual(["System created with 2 components."]);
   });
 
   it("posts no product for a slot the operator leaves empty, even a pinned one", async () => {
-    const posts = api({ "/systems:createFromStandard": { system: "room-c", system_id: uuidFor("sys-c"), standard: "mr55", standards_created: [], components: [], to_attach: [], empty_slots: ["main-display", "video-bar"] } });
+    const posts = api({ "/systems": { id: uuidFor("sys-c"), name: "room-c", standard: "mr55", empty_slots: ["main-display", "video-bar"] } });
     mount("/systems/create", admin, [mr55]);
     fireEvent.change(await fromStandard(), { target: { value: "mr55" } });
     const walk = await screen.findByTestId("standard-create-slots");
@@ -251,7 +251,7 @@ describe("CreatePage's From a standard (#3289, #3291)", () => {
     fireEvent.input(within(screen.getByTestId("create-from-standard")).getByLabelText("Name"), { target: { value: "room-c" } });
     fireEvent.click(screen.getByRole("button", { name: "Create system" }));
     await waitFor(() => expect(landed).toBe(`/systems/${uuidFor("sys-c")}`));
-    expect(posts.find((p) => p.url.includes("FromStandard"))?.body).toEqual({ standard: "mr55", name: "room-c" });
+    expect(posts.find((p) => /\/systems$/.test(p.url))?.body).toEqual({ standard_id: "mr55", name: "room-c" });
     expect(toasts().map((t) => t.title)).toEqual(["System created. 2 slots have no component yet."]);
   });
 

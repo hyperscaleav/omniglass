@@ -54,8 +54,8 @@ address) needs more.
 - **A location template** asks for the **parent location** the subtree sits under (or none, for a new top) and
   the root's **name** and **label**. Each location's type must be allowed under its parent's, as your
   fleet has the location types; a placement your types refuse is refused, naming the pair. Each system
-  in the subtree is created from its standard, each slot pinning exactly one product filled with it;
-  its other slots land empty, to staff afterwards.
+  in the subtree is built to its standard with the products the template names per slot; a slot it
+  names no product for lands empty, to staff afterwards.
 
 On success the console lands on what you
 created, the new standard's panel or the new root location, with a note that
@@ -103,8 +103,8 @@ and lands on the new system with a note saying how many components it got and ho
 empty. Those slots read understaffed until you assign a component. It needs `system:create`,
 `system:read`, `system:update`, `component:create` and `component:update`, and names what you lack
 before you submit. Products chosen in two alternates of one choice are refused, naming the choice. The
-same create is `POST /systems:createFromStandard`, or `omniglass system createFromStandard --standard
-<standard> --slots <product per slot>` from the CLI.
+same create is `POST /systems` given `slots`, or `omniglass system create --standard-id <standard>
+--slots <product per slot>` from the CLI.
 
 ## What ships
 

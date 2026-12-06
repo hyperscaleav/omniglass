@@ -3,14 +3,14 @@
 # One call turns a location template into one plan and lands it whole, every
 # piece the ordinary create in the caller's scope with its own audit row, and
 # nothing points back at the template (#1328). The floor's systems are named
-# by their standard, each single pin chosen for it, the rest of the slots
-# empty (ADR-3287); a single system comes from a standard
-# (create-system-from-standard).
+# by their standard with the product of each slot named in the template
+# (ADR-3287); a single system is created with its slots by POST /systems
+# (create-system-with-slots).
 
 Type "# A floor of meeting rooms under the headquarters tower, systems and all"
 Enter
 Wait
-Type `omniglass location createFromTemplate --template meeting-floor --parent hq.hq-tower --name hq-tower-35 --label 'Tower 35' | jq -c '{locations: [.locations[] | "\(.parent)/\(.location) (\(.type))"], systems: [.systems[] | "\(.location): \(.standard), empty \(.empty_slots | join(","))"]}'`
+Type `omniglass location createFromTemplate --template meeting-floor --parent hq.hq-tower --name hq-tower-35 --label 'Tower 35' | jq -c '{locations: [.locations[] | "\(.parent)/\(.location) (\(.type))"], systems: [.systems[] | "\(.location): \(.standard)"], to_attach: (.to_attach | length)}'`
 Enter
 Wait
 

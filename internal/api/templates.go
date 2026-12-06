@@ -145,7 +145,7 @@ func toTemplateLocationBody(p *template.Location) templateLocationBody {
 }
 
 type listTemplatesInput struct {
-	Kind string `query:"kind" enum:"standard_template,system_template,location_template,component_template" doc:"Only templates of this kind; omitted lists every kind. system_template and component_template retired into the standard and the product (ADR-3287) and list nothing; they are accepted for released clients"`
+	Kind string `query:"kind" enum:"standard_template,location_template" doc:"Only templates of this kind; omitted lists every kind"`
 }
 
 type listTemplatesOutput struct {
@@ -171,7 +171,7 @@ func registerTemplateRoutes(api huma.API, a *authenticator, cat *template.Catalo
 		Method:      http.MethodGet,
 		Path:        "/templates",
 		Summary:     "List templates",
-		Description: "Lists the template catalog this binary ships, ordered by kind then name, optionally one kind. A template is an example an operator clones: creating from one (POST /standards:createFromTemplate, and the same method on locations) writes ordinary rows the operator owns, and nothing points back at the template. A system is created from a standard (POST /systems:createFromStandard), a component from a product. Gated by template:read.",
+		Description: "Lists the template catalog this binary ships, ordered by kind then name, optionally one kind. A template is an example an operator clones: creating from one (POST /standards:createFromTemplate, and the same method on locations) writes ordinary rows the operator owns, and nothing points back at the template. A system is created with the components of its slots by POST /systems given slots, a component from its product. Gated by template:read.",
 	}, "template", "read"), func(_ context.Context, in *listTemplatesInput) (*listTemplatesOutput, error) {
 		out := &listTemplatesOutput{}
 		list := cat.List(template.Kind(in.Kind))

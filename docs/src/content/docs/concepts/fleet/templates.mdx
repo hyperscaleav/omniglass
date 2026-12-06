@@ -45,15 +45,15 @@ migration.
   meeting room" yields the slots the room needs filled, not only a name.
 - **Location template**: a nested tree of locations, each naming a location type, an optional label,
   optional nested locations, and the systems that land in it, each named by the **standard** it is built
-  to (with its system type and label) and created from that standard, each slot pinning exactly one
-  product filled with it.
+  to (with its system type and label) and the product each of its slots is filled with, named
+  explicitly; a slot the template names no product for lands empty.
 
 A location type is not a template kind: it is an official row an operator reshapes through the catalog
 fork ([ADR-0106](/developer/architecture/decisions/adr-0106/)).
 Nor is a system, nor a component ([ADR-3287](/developer/architecture/decisions/adr-3287/)). The system
 template retired into the standard: a standard already names what each slot accepts and can pin the
-products that fill it, so a system is created **from a standard**, below, walking its slots and
-choosing a product for each. The component template retired into the product: a product already carries
+products that fill it, so a system is created with its components by `POST /systems`, below, given a
+product for each slot it fills. The component template retired into the product: a product already carries
 its driver and its defaults, and settings shared across components come from variables and secrets, so
 a component is created from its product (`POST /components`) and attached through its driver.
 A location template only builds a subtree whose types its parents allow, with no logic keyed on any
@@ -108,34 +108,31 @@ row, in **one transaction**. A refused piece is answered as its own route answer
   subtree carries systems): a subtree of locations under a parent, or as a new top. Each location's type
   must be one the fleet holds and must allow its parent's, read from the fleet's own effective
   `allowed_parent_types`, a fork of a shipped type included. A missing type or a refused pairing is a 422
-  naming it. Each system the subtree carries is created from the standard it names, exactly as
-  `:createFromStandard` creates one, below, with the console's pre-selection made for it: each slot
-  pinning exactly one product gets that product, one alternate per choice, and the rest of its slots
-  land empty, listed per system in `empty_slots`.
+  naming it. Each system the subtree carries is created as `POST /systems` given slots creates one,
+  below, with the products the template names per slot (nothing is chosen for it: a slot the template
+  names no product for lands empty, listed per system in `empty_slots`). A standard the fleet does not
+  hold is created from its standard template in the same write, which needs `standard:create`.
 
-**A system is created from a standard, a product chosen per slot.** `POST
-/systems:createFromStandard` (`system:create`, plus the component permissions it uses) creates a system
-built to a standard at a location by walking its slots: each slot given a product in `slots` gets a
-component of that product, filled to the slot's quorum and assigned. The product must be one the slot
-takes: one of its pinned products when it pins any (a slot may pin several), else a product of a type it
-accepts; anything else is a 422 naming the slot, as are products chosen in two alternates of one choice.
-Any slot may be left out: it lands empty and understaffed, listed in `empty_slots`, and the system reads
-short on it until it is filled, as any understaffed system does. The standard is the caller's own of that
-name, else created from the standard template of that name in the same write, ancestors first. It is the
+**A system is created with its components.** `POST /systems` (and each request of `POST
+/systems:batchCreate`) takes an optional `slots`, a product per slot of the standard the system is built
+to: each slot given a product gets a component of it, filled to the slot's quorum and assigned, in the
+same transaction as the system, every piece in the caller's own scope with its own audit row. The
+product must be one the slot takes: one of its pinned products when it pins any (a slot may pin
+several), else a product of a type it accepts; anything else is a 422 naming the slot, as are products
+chosen in two alternates of one choice. Any slot may be left out: it lands empty and understaffed,
+listed in `empty_slots`, and the system reads short on it until it is filled, as any understaffed
+system does. Nothing is chosen for the caller. The standard must already be held; one the fleet lacks is
+the create's own 422. Given slots, the create also needs `component:create`, `component:update`,
+`system:read` and `system:update`, and `endpoint:create` when a slot attaches (an `outpost` and an
+address per component); without slots it is the plain create, gated by `system:create` alone. It is the
 same plan and the same planned create every template uses, its candidates the products chosen
-([ADR-3287](/developer/architecture/decisions/adr-3287/)). `POST /systems:createFromTemplate`, released
-before system templates retired, stays as a **deprecated alias** for a deprecation period: it answers
-from `:createFromStandard`, reading the standard named, else its `template` as a standard's name, with
-each single pin chosen for it. The two system templates v0.1.0 shipped (`mr55-system`, `ds55-system`)
-answer with the standard, system type and slot products they carried; any other name that is no
-standard is a 404 that names the replacement.
+([ADR-3287](/developer/architecture/decisions/adr-3287/)). System and component templates retired with
+a hard cut: the systems and components collections have no `:createFromTemplate` any more, and a
+component is created from its product by `POST /components`.
 
 A location outside the caller's read scope is a non-disclosing 404, as is an unknown template. The CLI is
-`omniglass standard createFromTemplate`, `omniglass location createFromTemplate` and
-`omniglass system createFromStandard`. `POST /components:createFromTemplate`, released before component
-templates retired, stays as a **deprecated alias** for a deprecation period: it creates a component of
-the product named as its `template` (attached through the product's driver when its inputs carry an
-address), and a name that is no product is a 404 naming `POST /components`.
+`omniglass standard createFromTemplate`, `omniglass location createFromTemplate` and `omniglass system
+create --slots`.
 
 **Provenance lives in the audit trail only.** Every row created from a template is audited as a create
 whose detail names the template as `from_template`. There is no column and no back-pointer, which keeps
@@ -144,10 +141,10 @@ leaves every row created from it reading identically.
 
 ## One primitive lands a plan
 
-The simulator's "add a simulated system", a system created from a standard and every create from a
+The simulator's "add a simulated system", a system created with its slots and every create from a
 template share one primitive in two halves (#1325). The pure planner, `internal/systemplan`, staffs a
 standard's slots from each slot's candidate products (the products the simulator serves, or the one
-product a slot pins alone), filling each to its
+product chosen for a slot), filling each to its
 quorum, capped by its capacity, and taking one alternate per choice. The planned create,
 `storage.CreatePlan`, lands the standards to create, the locations parents first, each system with its
 components, endpoints, declared values and slot assignments, in one transaction, with one health
@@ -160,8 +157,9 @@ standard's slots and choices, a location subtree with its systems), and **Start
 from this template** opens the form that calls the matching route. The standard and location create
 flows each offer **From a template**, and a row a template created opens with a notice that it is the
 operator's own and nothing follows the template (#1329). The system create flow offers **From a
-standard** instead: choose a standard you hold, walk its slots choosing a product for each (a single pin
-comes chosen) or leaving it empty, and create the system with them. The component create flow starts
+standard** instead: choose a standard you hold, walk its slots choosing a product for each (a slot
+pinning one product comes chosen; that pre-selection is the console's, the API chooses nothing) or
+leaving it empty, and create the system with them (`POST /systems` given slots). The component create flow starts
 from its product alone (ADR-3287).
 
 ## Limits today

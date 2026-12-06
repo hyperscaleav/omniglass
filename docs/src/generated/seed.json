@@ -5750,7 +5750,11 @@
      {
       "standard": "ds55",
       "system_type": "sign",
-      "label": "Lift lobby sign"
+      "label": "Lift lobby sign",
+      "slots": {
+       "panel": "boreal-edge-55",
+       "player": "boreal-cast-m1"
+      }
      }
     ],
     "locations": [
@@ -5761,7 +5765,13 @@
       "systems": [
        {
         "standard": "mr55",
-        "system_type": "meeting"
+        "system_type": "meeting",
+        "slots": {
+         "main-display": "boreal-edge-55",
+         "scheduling-panel": "newtron-slate-5",
+         "touch-control": "newtron-panel-7",
+         "video-bar": "kestrel-vroom"
+        }
        }
       ]
      },
@@ -5772,7 +5782,13 @@
       "systems": [
        {
         "standard": "mr55",
-        "system_type": "meeting"
+        "system_type": "meeting",
+        "slots": {
+         "main-display": "boreal-edge-55",
+         "scheduling-panel": "newtron-slate-5",
+         "touch-control": "newtron-panel-7",
+         "video-bar": "kestrel-vroom"
+        }
        }
       ]
      }

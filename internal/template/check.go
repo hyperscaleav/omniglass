@@ -30,7 +30,7 @@ func checkOne(ctx context.Context, c *Catalog, gw storage.Gateway, t *Template) 
 	case KindStandard:
 		return checkStandard(ctx, gw, t.Standard)
 	case KindLocation:
-		return checkLocation(ctx, gw, t.Location, "")
+		return checkLocation(ctx, c, gw, t.Location, "")
 	}
 	return nil
 }
@@ -94,10 +94,11 @@ func checkAccepts(ctx context.Context, gw storage.Gateway, r Slot, prod *storage
 
 // checkLocation holds each location's type to the shipped location types: the
 // type must exist, and a nested location's type must allow its parent's; a
-// system's type, when named, must exist too. The
+// system's type, when named, must exist too, and each product it fills a slot
+// with must exist and be one the slot accepts. The
 // root's placement is the caller's to choose, so it is checked when the
 // template is created from.
-func checkLocation(ctx context.Context, gw storage.Gateway, p *Location, parentType string) []error {
+func checkLocation(ctx context.Context, c *Catalog, gw storage.Gateway, p *Location, parentType string) []error {
 	var errs []error
 	lt, err := gw.GetLocationType(ctx, p.Type)
 	switch {
@@ -116,8 +117,28 @@ func checkLocation(ctx context.Context, gw storage.Gateway, p *Location, parentT
 			errs = append(errs, fmt.Errorf("a system names system type %q: %w", s.SystemType, err))
 		}
 	}
+	for _, s := range p.Systems {
+		st, err := c.GetKind(s.Standard, KindStandard)
+		if err != nil {
+			continue // the load refused it already
+		}
+		for _, r := range st.Standard.Slots {
+			product, ok := s.Slots[r.Name]
+			if !ok {
+				continue
+			}
+			prod, err := gw.GetProduct(ctx, product)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("a system fills slot %s with product %q: %w", r.Name, product, err))
+				continue
+			}
+			if err := checkAccepts(ctx, gw, r, prod); err != nil {
+				errs = append(errs, fmt.Errorf("a system fills slot %s with product %q: %w", r.Name, product, err))
+			}
+		}
+	}
 	for i := range p.Locations {
-		errs = append(errs, checkLocation(ctx, gw, &p.Locations[i], p.Type)...)
+		errs = append(errs, checkLocation(ctx, c, gw, &p.Locations[i], p.Type)...)
 	}
 	return errs
 }

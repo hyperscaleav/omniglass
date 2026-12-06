@@ -587,6 +587,10 @@ func (UnimplementedGateway) CreateSimSystem(context.Context, string, SimSystemSp
 func (UnimplementedGateway) CreatePlan(context.Context, string, Plan, PlanScopes) (*Planned, error) {
 	return nil, nil
 }
+
+func (UnimplementedGateway) BatchCreatePlannedSystems(context.Context, string, []PlannedSystem, PlanScopes, bool) ([]PlannedSystemResult, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) BatchCreateLocations(context.Context, string, []LocationSpec, scope.Set, scope.Set, bool) ([]*Location, error) {
 	return nil, nil
 }

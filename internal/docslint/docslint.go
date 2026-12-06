@@ -224,10 +224,11 @@ var retiredIdentifiers = []BannedTerm{
 	// The template retirement (ADR-0071). Scoped to the versioned-shape TABLES on
 	// purpose: the word "template" is not retired, it is redefined. A clonable
 	// example is exactly what an operator means by "start from a template", so
-	// prose like "system templates you can import" is correct and must not trip
-	// the lint. What died is the versioned shape an instance pins, its _version
-	// rows and its member table; the bare kind names component_template and
-	// system_template are the catalog's kinds again (ADR-0827).
+	// prose like "start from a template" is correct and must not trip the lint.
+	// What died is the versioned shape an instance pins, its _version rows and
+	// its member table. (The bare kind names component_template and
+	// system_template were the catalog's kinds again under ADR-0827, until
+	// ADR-3287 retired both, below.)
 	{
 		Pattern:     regexp.MustCompile(`\bcomponent_template_version\b`),
 		Replacement: "product (the device shape) with its product_property contract",
@@ -237,6 +238,25 @@ var retiredIdentifiers = []BannedTerm{
 		Pattern:     regexp.MustCompile(`\bsystem_template_(version|member)\b`),
 		Replacement: "standard (the composition shape) and system_slot (the slots)",
 		Origin:      "ADR-0071",
+	},
+
+	// System and component templates retired with a hard cut (ADR-3287): a
+	// system is created with a product per slot by POST /systems, a component
+	// from its product. The kind names, the prose and the removed routes go.
+	{
+		Pattern:     regexp.MustCompile(`(?i)\bsystem[ _]templates?\b`),
+		Replacement: "a standard, and POST /systems given slots (a product per slot)",
+		Origin:      "ADR-3287",
+	},
+	{
+		Pattern:     regexp.MustCompile(`(?i)\bcomponent[ _]templates?\b`),
+		Replacement: "the component's product (POST /components)",
+		Origin:      "ADR-3287",
+	},
+	{
+		Pattern:     regexp.MustCompile(`/(systems|components):createFromTemplate\b`),
+		Replacement: "POST /systems given slots, or POST /components",
+		Origin:      "ADR-3287",
 	},
 
 	// The template layer's custom methods were :fork (a standard) and

@@ -122,16 +122,13 @@ type SlotChoice struct {
 	Attach  []Inputs
 }
 
-// SystemFromStandardRequest is POST /systems:createFromStandard's input:
-// the standard to build to, by name, the system's own fields, and the
+// SystemFromStandardRequest is one system create given slots (POST /systems
+// and each request of POST /systems:batchCreate, #3289): the system as the
+// create spells it, built to the standard its StandardID names, and the
 // operator's product per slot.
 type SystemFromStandardRequest struct {
-	Standard   string
-	SystemType string
-	Name       string
-	Label      string
-	Location   *string
-	Outpost    string
+	System  storage.SystemSpec
+	Outpost string
 	// Slots are the operator's choices by slot name; a slot not named lands
 	// empty.
 	Slots map[string]SlotChoice
@@ -144,41 +141,36 @@ type SystemFromStandardRequest struct {
 // pins any, else of a type it accepts; anything else is refused naming the
 // slot. A slot with no choice lands empty and understaffed, listed in the
 // plan's EmptySlots, as does every slot of a choice's alternate not chosen.
-// The standard is the fleet's own of that name, else created from the
-// catalog's standard template of that name (with any parent the fleet lacks)
-// in the same write.
+// The standard must be one the fleet holds (storage.ErrUnknownStandard
+// otherwise); nothing is chosen for the caller.
 func PlanSystemFromStandard(ctx context.Context, gw storage.Gateway, c *Catalog, req SystemFromStandardRequest) (SystemPlan, error) {
-	ps, out, err := plannedStandardSystem(ctx, gw, c, req.Standard, req.SystemType, req.Slots, false, req.Outpost)
+	if req.System.StandardID == nil || *req.System.StandardID == "" {
+		return SystemPlan{}, invalid("slots need a standard: name the standard_id whose slots they fill")
+	}
+	systemType := ""
+	if req.System.SystemTypeID != nil {
+		systemType = *req.System.SystemTypeID
+	}
+	ps, out, err := plannedStandardSystem(ctx, gw, c, *req.System.StandardID, systemType, req.Slots, false, req.Outpost)
 	if err != nil {
 		return out, err
 	}
-	ps.System.Name, ps.System.Label, ps.System.LocationName = req.Name, req.Label, req.Location
-	out.Plan.Systems = []storage.PlannedSystem{ps}
-	return out, nil
-}
-
-// PlanSystemFromStandardPreselected is PlanSystemFromStandard with the
-// console's pre-selection made for the caller: a slot pinning exactly one
-// product, given no product, takes that product. It serves the creates that
-// have no operator to walk the slots (a location template's systems, and
-// the deprecated POST /systems:createFromTemplate).
-func PlanSystemFromStandardPreselected(ctx context.Context, gw storage.Gateway, c *Catalog, req SystemFromStandardRequest) (SystemPlan, error) {
-	ps, out, err := plannedStandardSystem(ctx, gw, c, req.Standard, req.SystemType, req.Slots, true, req.Outpost)
-	if err != nil {
-		return out, err
-	}
-	ps.System.Name, ps.System.Label, ps.System.LocationName = req.Name, req.Label, req.Location
+	spec := req.System
+	spec.StandardID, spec.SystemTypeID = ps.System.StandardID, ps.System.SystemTypeID
+	ps.System = spec
 	out.Plan.Systems = []storage.PlannedSystem{ps}
 	return out, nil
 }
 
 // plannedStandardSystem plans one system built to a standard, staffing each
-// slot with the product chosen for it (with preselect, a slot pinning one
-// product and given none takes it). It sets everything but the system's own
-// name, label and location.
-func plannedStandardSystem(ctx context.Context, gw storage.Gateway, c *Catalog, standard, systemType string, choices map[string]SlotChoice, preselect bool, outpost string) (storage.PlannedSystem, SystemPlan, error) {
+// slot with the product chosen for it; nothing is chosen for the caller
+// (ADR-3287). fromTemplate lets a standard the fleet does not hold be created
+// from the catalog's standard template of that name in the same write, which
+// only a location template does; a system create needs the standard held. It
+// sets everything but the system's own name, label and location.
+func plannedStandardSystem(ctx context.Context, gw storage.Gateway, c *Catalog, standard, systemType string, choices map[string]SlotChoice, fromTemplate bool, outpost string) (storage.PlannedSystem, SystemPlan, error) {
 	out := SystemPlan{Standard: standard}
-	slots, err := standardSlots(ctx, gw, c, &out)
+	slots, err := standardSlots(ctx, gw, c, &out, fromTemplate)
 	if err != nil {
 		return storage.PlannedSystem{}, out, err
 	}
@@ -194,9 +186,6 @@ func plannedStandardSystem(ctx context.Context, gw storage.Gateway, c *Catalog, 
 		if !ok {
 			return storage.PlannedSystem{}, out, invalid("slot %s is not a slot of standard %s", slot, out.Standard)
 		}
-		if ch.Product == "" && preselect && len(r.PinnedProducts) == 1 {
-			ch.Product = r.PinnedProducts[0]
-		}
 		if ch.Product == "" {
 			if len(ch.Attach) > 0 {
 				return storage.PlannedSystem{}, out, invalid("the request attaches slot %s, which it leaves empty: choose a product for it", slot)
@@ -208,9 +197,6 @@ func plannedStandardSystem(ctx context.Context, gw storage.Gateway, c *Catalog, 
 		}
 		fills[slot] = ch.Product
 		attach[slot] = ch.Attach
-	}
-	if preselect {
-		preselectPins(slots, choices, fills)
 	}
 	// A choice is answered one way: products chosen in two of its
 	// alternates are refused, naming both.
@@ -253,80 +239,13 @@ func plannedStandardSystem(ctx context.Context, gw storage.Gateway, c *Catalog, 
 	return ps, out, err
 }
 
-// preselectPins fills each slot pinning exactly one product, and given no
-// choice, with that product: every unconditional slot, and of each choice
-// the slots of one alternate only, so the pre-selection never answers a
-// choice two ways. The alternate is the one the explicit choices answered,
-// else the first by name whose slots all pin one product (it lands
-// complete), else the one with the most single pins (the first by name on a
-// tie). The console's walk pre-selects by the same rule
-// (web/src/lib/system_from_standard.ts).
-func preselectPins(slots []systemplan.Slot, choices map[string]SlotChoice, fills map[string]string) {
-	answered := map[string]string{}
-	for slot := range fills {
-		for _, r := range slots {
-			if r.Name == slot && r.Alternate != "" {
-				choice, name, _ := strings.Cut(r.Alternate, "/")
-				answered[choice] = name
-			}
-		}
-	}
-	pins := map[string]map[string]int{}
-	sizes := map[string]map[string]int{}
-	for _, r := range slots {
-		if r.Alternate == "" {
-			continue
-		}
-		choice, name, _ := strings.Cut(r.Alternate, "/")
-		if sizes[choice] == nil {
-			sizes[choice], pins[choice] = map[string]int{}, map[string]int{}
-		}
-		sizes[choice][name]++
-		if len(r.PinnedProducts) == 1 {
-			pins[choice][name]++
-		}
-	}
-	for choice, alts := range sizes {
-		if _, ok := answered[choice]; ok {
-			continue
-		}
-		best, most := "", 0
-		for _, name := range sortedKeys(alts) {
-			if pins[choice][name] > 0 && pins[choice][name] == alts[name] {
-				best = name
-				break
-			}
-		}
-		if best == "" {
-			for _, name := range sortedKeys(alts) {
-				if pins[choice][name] > most {
-					best, most = name, pins[choice][name]
-				}
-			}
-		}
-		if best != "" {
-			answered[choice] = best
-		}
-	}
-	for _, r := range slots {
-		if _, chosen := choices[r.Name]; chosen || len(r.PinnedProducts) != 1 {
-			continue
-		}
-		if r.Alternate != "" {
-			choice, name, _ := strings.Cut(r.Alternate, "/")
-			if answered[choice] != name {
-				continue
-			}
-		}
-		fills[r.Name] = r.PinnedProducts[0]
-	}
-}
-
 // standardSlots resolves the standard a system builds to, out.Standard by
-// name: the fleet's own when it holds one, else the catalog's standard
-// template of that name, whose chain the plan creates in the same write. It
-// returns the standard's slots as the planner reads them.
-func standardSlots(ctx context.Context, gw storage.Gateway, c *Catalog, out *SystemPlan) ([]systemplan.Slot, error) {
+// name: the fleet's own when it holds one, else, when fromTemplate allows,
+// the catalog's standard template of that name, whose chain the plan creates
+// in the same write. A standard neither held nor allowed is
+// storage.ErrUnknownStandard, the system create's own refusal. It returns the
+// standard's slots as the planner reads them.
+func standardSlots(ctx context.Context, gw storage.Gateway, c *Catalog, out *SystemPlan, fromTemplate bool) ([]systemplan.Slot, error) {
 	var slots []systemplan.Slot
 	held, err := gw.GetStandard(ctx, out.Standard)
 	switch {
@@ -340,6 +259,8 @@ func standardSlots(ctx context.Context, gw storage.Gateway, c *Catalog, out *Sys
 			slots = append(slots, systemplan.Slot{Name: r.Name, Quorum: r.Quorum, Capacity: r.Capacity,
 				AcceptedTypes: r.AcceptedTypes, PinnedProducts: r.PinnedProducts, Alternate: r.Alternate})
 		}
+	case errors.Is(err, storage.ErrTypeNotFound) && !fromTemplate:
+		return nil, fmt.Errorf("template: standard %q: %w", out.Standard, storage.ErrUnknownStandard)
 	case errors.Is(err, storage.ErrTypeNotFound):
 		st, err := c.GetKind(out.Standard, KindStandard)
 		if err != nil {
@@ -512,7 +433,11 @@ func PlanLocations(ctx context.Context, gw storage.Gateway, c *Catalog, req Loca
 		}
 		out.Plan.Locations = append(out.Plan.Locations, storage.PlannedLocation{Key: key, ParentKey: parentKey, Location: spec})
 		for _, s := range p.Systems {
-			ps, sp, err := plannedStandardSystem(ctx, gw, c, s.Standard, s.SystemType, nil, true, "")
+			choices := map[string]SlotChoice{}
+			for slot, product := range s.Slots {
+				choices[slot] = SlotChoice{Product: product}
+			}
+			ps, sp, err := plannedStandardSystem(ctx, gw, c, s.Standard, s.SystemType, choices, true, "")
 			if err != nil {
 				return err
 			}

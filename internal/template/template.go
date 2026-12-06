@@ -30,6 +30,7 @@ import (
 	"io"
 	"io/fs"
 	"regexp"
+	"slices"
 	"sort"
 	"sync"
 
@@ -198,12 +199,14 @@ type Location struct {
 
 // LocationSystem is a system landing in a location, named by the standard it
 // is built to (a standard template's name, or the fleet's own standard of
-// that name): created from the standard, each slot pinning exactly one
-// product filled with it (#3290, ADR-3287). SystemType classifies it, and mints its name.
+// that name), with the product each of its slots is filled with, named
+// explicitly; a slot not named lands empty (#3290, ADR-3287). SystemType
+// classifies it, and mints its name.
 type LocationSystem struct {
-	Standard   string `yaml:"standard" json:"standard"`
-	SystemType string `yaml:"system_type,omitempty" json:"system_type,omitempty"`
-	Label      string `yaml:"label,omitempty" json:"label,omitempty"`
+	Standard   string            `yaml:"standard" json:"standard"`
+	SystemType string            `yaml:"system_type,omitempty" json:"system_type,omitempty"`
+	Label      string            `yaml:"label,omitempty" json:"label,omitempty"`
+	Slots      map[string]string `yaml:"slots,omitempty" json:"slots,omitempty"`
 }
 
 // Catalog is the loaded, validated template set.
@@ -555,6 +558,14 @@ func (p *Location) validate(root bool) error {
 				return err
 			}
 		}
+		for _, slot := range sortedKeys(s.Slots) {
+			if err := checkName("a system's slot", slot); err != nil {
+				return err
+			}
+			if err := checkName("the product of slot "+slot, s.Slots[slot]); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -637,8 +648,29 @@ func StaffedSlots(st *Standard, standard string, filled []string) ([]Slot, error
 
 func (c *Catalog) validateLocationRefs(p *Location) error {
 	for _, s := range p.Systems {
-		if _, err := c.GetKind(s.Standard, KindStandard); err != nil {
+		st, err := c.GetKind(s.Standard, KindStandard)
+		if err != nil {
 			return fmt.Errorf("a system builds to %w", err)
+		}
+		declared := map[string]Slot{}
+		for _, r := range st.Standard.Slots {
+			declared[r.Name] = r
+		}
+		answered := map[string]string{}
+		for _, slot := range sortedKeys(s.Slots) {
+			r, ok := declared[slot]
+			if !ok {
+				return fmt.Errorf("a system built to %s fills slot %q, which it does not declare", s.Standard, slot)
+			}
+			if len(r.PinnedProducts) > 0 && !slices.Contains(r.PinnedProducts, s.Slots[slot]) {
+				return fmt.Errorf("a system built to %s fills slot %q with %s, which it does not pin", s.Standard, slot, s.Slots[slot])
+			}
+			if r.Choice != "" {
+				if prev, ok := answered[r.Choice]; ok && prev != r.Alternate {
+					return fmt.Errorf("a system built to %s answers choice %q with both %s and %s", s.Standard, r.Choice, prev, r.Alternate)
+				}
+				answered[r.Choice] = r.Alternate
+			}
 		}
 	}
 	for i := range p.Locations {

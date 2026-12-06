@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"strings"
 	"testing"
 
@@ -121,155 +122,6 @@ func (f *instFixture) locationID(name string) string {
 	return id
 }
 
-// TestCreateComponentFromTemplateIsADeprecatedAliasAPI (#3295): component
-// templates retired into products, and the released route stays for a
-// deprecation period, creating a component of the product named as the
-// template, attached through the product's driver when given an address.
-func TestCreateComponentFromTemplateIsADeprecatedAliasAPI(t *testing.T) {
-	t.Parallel()
-	f := newInstFixture(t)
-	type out struct {
-		Template  string `json:"template"`
-		Component string `json:"component"`
-		Product   string `json:"product"`
-		Attached  bool   `json:"attached"`
-	}
-	var got out
-	// Without an address it lands unattached, a component of the product named.
-	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/components:createFromTemplate",
-		map[string]any{"template": "newtron-panel-7", "location": "hq"}, http.StatusCreated), &got); err != nil {
-		t.Fatal(err)
-	}
-	if got.Attached || got.Product != "newtron-panel-7" || got.Component == "" {
-		t.Fatalf("unattached create = %+v", got)
-	}
-
-	// With an address and an outpost it attaches through the product's driver.
-	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/components:createFromTemplate",
-		map[string]any{"template": "newtron-panel-7", "location": "hq", "outpost": "edge-1", "inputs": map[string]string{"host": "10.20.0.7"}}, http.StatusCreated), &got); err != nil {
-		t.Fatal(err)
-	}
-	if !got.Attached {
-		t.Fatalf("attached instantiate = %+v", got)
-	}
-	var inputs []byte
-	if err := f.conn.QueryRow(f.ctx, `select e.inputs from endpoint e join component c on c.id = e.component where c.name = $1 and c.location_id = $2`,
-		got.Component, f.locationID("hq")).Scan(&inputs); err != nil {
-		t.Fatalf("read the attached endpoint: %v", err)
-	}
-	if !strings.Contains(string(inputs), `"host": "10.20.0.7"`) {
-		t.Fatalf("endpoint inputs = %s, want the address given", inputs)
-	}
-
-	// A secret reference the caller cannot use is refused as attach refuses it, and nothing lands.
-	before := f.count(`select count(*) from component`)
-	detail := string(f.c.do(f.owner, http.MethodPost, "/components:createFromTemplate",
-		map[string]any{"template": "boreal-edge-55", "location": "hq", "outpost": "edge-1", "inputs": map[string]string{"host": "10.20.0.8", "community": "nobody-has-this"}}, http.StatusUnprocessableEntity))
-	if !strings.Contains(detail, "does not exist or is not yours to use") {
-		t.Fatalf("secret refusal = %s", detail)
-	}
-	// Inputs with no address, and an attach with no outpost, are 422s.
-	f.c.do(f.owner, http.MethodPost, "/components:createFromTemplate", map[string]any{"template": "newtron-panel-7", "location": "hq", "inputs": map[string]string{"port": "1"}}, http.StatusUnprocessableEntity)
-	f.c.do(f.owner, http.MethodPost, "/components:createFromTemplate", map[string]any{"template": "newtron-panel-7", "location": "hq", "inputs": map[string]string{"host": "10.20.0.9"}}, http.StatusUnprocessableEntity)
-	if detail := string(f.c.do(f.owner, http.MethodPost, "/components:createFromTemplate", map[string]any{"template": "meeting-floor", "location": "hq"}, http.StatusNotFound)); !strings.Contains(detail, "POST /components") {
-		t.Fatalf("a name that is no product = %s, want the replacement named", detail)
-	}
-	if n := f.count(`select count(*) from component`); n != before {
-		t.Fatalf("refused instantiates left %d components", n-before)
-	}
-
-	// Scope: a caller whose component:create reaches only annex is refused at hq,
-	// and a caller who cannot read hq gets a non-disclosing 404.
-	annexReader := f.split("annex-builder", "annex")
-	f.c.do(annexReader, http.MethodPost, "/components:createFromTemplate", map[string]any{"template": "newtron-panel-7", "location": "hq"}, http.StatusNotFound)
-	annexBuilder := f.split("annex-placer", "annex")
-	f.c.do(annexBuilder, http.MethodPost, "/components:createFromTemplate", map[string]any{"template": "newtron-panel-7", "location": "hq"}, http.StatusForbidden)
-	if n := f.count(`select count(*) from component`); n != before {
-		t.Fatalf("scope-refused instantiates left %d components", n-before)
-	}
-	viewer := userWithGrants(t, f.ctx, f.dsn, "inst-viewer", []grant{{role: "viewer", scopeKind: "all"}})
-	f.c.do(viewer, http.MethodPost, "/components:createFromTemplate", map[string]any{"template": "newtron-panel-7", "location": "hq"}, http.StatusForbidden)
-
-	var spec struct {
-		Paths map[string]map[string]struct {
-			Deprecated bool   `json:"deprecated"`
-			ReplacedBy string `json:"x-replaced-by"`
-		} `json:"paths"`
-	}
-	if err := json.Unmarshal(f.c.do("", http.MethodGet, "/openapi.json", nil, http.StatusOK), &spec); err != nil {
-		t.Fatal(err)
-	}
-	if op := spec.Paths["/components:createFromTemplate"]["post"]; !op.Deprecated || op.ReplacedBy != "POST /components" {
-		t.Fatalf("the alias's operation = %+v, want deprecated and replaced by POST /components", op)
-	}
-}
-
-// TestCreateSystemFromTemplateIsADeprecatedAliasAPI (#3291): system templates
-// retired into standards, and the released route stays for a deprecation
-// period, answering from POST /systems:createFromStandard: it builds to the
-// standard named, else to the standard named as the template, and a retired
-// system template's name is a 404 naming the replacement. Gated as the new
-// route is.
-func TestCreateSystemFromTemplateIsADeprecatedAliasAPI(t *testing.T) {
-	t.Parallel()
-	f := newInstFixture(t)
-	type out struct {
-		Template   string `json:"template"`
-		System     string `json:"system"`
-		Standard   string `json:"standard"`
-		Components []struct {
-			Slot string `json:"slot"`
-		} `json:"components"`
-		EmptySlots []string `json:"empty_slots"`
-	}
-	var got out
-	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "mr55", "location": "hq", "name": "room-a"}, http.StatusCreated), &got); err != nil {
-		t.Fatal(err)
-	}
-	if got.Template != "mr55" || got.Standard != "mr55" || len(got.Components) != 1 || got.Components[0].Slot != "main-display" || len(got.EmptySlots) != 3 {
-		t.Fatalf("alias by template name = %+v, want mr55 with its pinned main display", got)
-	}
-	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "anything", "standard": "ds55", "location": "hq", "name": "sign-a"}, http.StatusCreated), &got); err != nil {
-		t.Fatal(err)
-	}
-	if got.Standard != "ds55" || len(got.Components) != 1 {
-		t.Fatalf("alias with a standard = %+v, want ds55 with its pinned panel", got)
-	}
-	// A system template v0.1.0 shipped answers from its standard and system
-	// type, the name minted as it was; any other name is a 404 naming the replacement.
-	// v0.1.0's own call: every slot filled as the template filled it, one attached.
-	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/systems:createFromTemplate", map[string]any{
-		"template": "mr55-system", "location": "hq", "outpost": "edge-1",
-		"attach": map[string][]map[string]string{"touch-control": {{"host": "10.30.0.5"}}},
-	}, http.StatusCreated), &got); err != nil {
-		t.Fatal(err)
-	}
-	if got.Standard != "mr55" || got.System == "" || len(got.Components) != 4 || len(got.EmptySlots) != 0 {
-		t.Fatalf("a retired system template's name = %+v, want mr55 with its four slots filled", got)
-	}
-	detail := string(f.c.do(f.owner, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "boardroom-system", "location": "hq", "name": "room-b"}, http.StatusNotFound))
-	if !strings.Contains(detail, "systems:createFromStandard") {
-		t.Fatalf("a name that is no standard = %s, want the replacement named", detail)
-	}
-	noComp := f.user("sys-only", grant{scopeKind: "all"})
-	f.c.do(noComp, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "mr55", "location": "hq", "name": "room-c"}, http.StatusForbidden)
-	viewer := userWithGrants(t, f.ctx, f.dsn, "sys-viewer", []grant{{role: "viewer", scopeKind: "all"}})
-	f.c.do(viewer, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "mr55", "location": "hq"}, http.StatusForbidden)
-
-	var spec struct {
-		Paths map[string]map[string]struct {
-			Deprecated bool   `json:"deprecated"`
-			ReplacedBy string `json:"x-replaced-by"`
-		} `json:"paths"`
-	}
-	if err := json.Unmarshal(f.c.do("", http.MethodGet, "/openapi.json", nil, http.StatusOK), &spec); err != nil {
-		t.Fatal(err)
-	}
-	if op := spec.Paths["/systems:createFromTemplate"]["post"]; !op.Deprecated || op.ReplacedBy != "POST /systems:createFromStandard" {
-		t.Fatalf("the alias's operation = %+v, want deprecated and replaced by createFromStandard", op)
-	}
-}
-
 func TestCreateLocationsFromTemplateAPI(t *testing.T) {
 	t.Parallel()
 	f := newInstFixture(t)
@@ -295,17 +147,14 @@ func TestCreateLocationsFromTemplateAPI(t *testing.T) {
 	if len(got.Locations) != 3 || got.Locations[0].Location != "f3" || got.Locations[0].Parent != "hq" || got.Locations[1].Parent != "f3" {
 		t.Fatalf("places = %+v, want f3 under hq with two rooms under it", got.Locations)
 	}
-	// Each system is built to the standard the template names, with a
-	// component for each slot pinning one product (#3290): the sign's panel
-	// and each room's main display, every one to attach; the rest land empty.
-	if len(got.Systems) != 3 || len(got.ToAttach) != 3 {
-		t.Fatalf("systems = %+v to_attach %d, want three systems, a pinned component each to attach", got.Systems, len(got.ToAttach))
+	// Each system is built to the standard the template names, each slot
+	// filled with the product the template names for it (#3290, ADR-3287):
+	// every component to attach, no slot left empty.
+	if len(got.Systems) != 3 || len(got.ToAttach) != 10 {
+		t.Fatalf("systems = %+v to_attach %d, want three systems and ten components to attach", got.Systems, len(got.ToAttach))
 	}
-	if s := got.Systems[0]; s.Standard != "ds55" || strings.Join(s.EmptySlots, ",") != "player" {
-		t.Fatalf("lobby sign = %+v, want ds55 with its player slot empty", s)
-	}
-	if s := got.Systems[1]; s.Standard != "mr55" || len(s.EmptySlots) != 3 {
-		t.Fatalf("meeting room = %+v, want mr55 with its three unpinned slots empty", s)
+	if s := got.Systems[0]; s.Standard != "ds55" || len(s.EmptySlots) != 0 {
+		t.Fatalf("lobby sign = %+v, want ds55 with both slots filled", s)
 	}
 
 	// The root's type must allow the parent's: a floor under a room is refused, naming the pair.
@@ -334,61 +183,69 @@ func TestCreateLocationsFromTemplateAPI(t *testing.T) {
 	f.c.do(locOnly, http.MethodPost, "/locations:createFromTemplate", map[string]any{"template": "meeting-floor", "parent": "annex", "name": "f1"}, http.StatusForbidden)
 }
 
-// TestCreateSystemFromStandardAPI (#3289): creating a system built to a standard
-// walks its slots: each slot given a product gets a component of it, assigned,
-// in one transaction under the caller's scope, and a slot left out lands empty
-// and understaffed. A product the slot does not take is a 422 naming the slot.
-// Gated as a system template create was.
-func TestCreateSystemFromStandardAPI(t *testing.T) {
+// standardsHeld creates mr55 (and its parent) and ds55 (and its parent) from
+// their templates: a system is built only to a standard the fleet holds.
+func (f *instFixture) standardsHeld() {
+	f.t.Helper()
+	for _, tm := range []string{"meeting-room", "mr55", "digital-sign", "ds55"} {
+		f.c.do(f.owner, http.MethodPost, "/standards:createFromTemplate", map[string]any{"template": tm}, http.StatusCreated)
+	}
+}
+
+type slotsCreatedComponent struct {
+	Component string `json:"component"`
+	Slot      string `json:"slot"`
+	Product   string `json:"product"`
+	Attached  bool   `json:"attached"`
+}
+
+type slotsCreatedSystem struct {
+	ID         string                  `json:"id"`
+	Name       string                  `json:"name"`
+	Standard   string                  `json:"standard"`
+	Components []slotsCreatedComponent `json:"components"`
+	EmptySlots []string                `json:"empty_slots"`
+}
+
+// TestCreateSystemWithSlotsAPI (#3289, ruled 2026-12-05): POST /systems takes
+// an optional product per slot; given one, the create lands the system and a
+// component of each chosen product, assigned, in one transaction under the
+// caller's scope, and a slot left out lands empty. The component permissions
+// are asked only when slots are given. The standard must already be held.
+func TestCreateSystemWithSlotsAPI(t *testing.T) {
 	t.Parallel()
 	f := newInstFixture(t)
-	type comp struct {
-		Component string `json:"component"`
-		Slot      string `json:"slot"`
-		Product   string `json:"product"`
-		Attached  bool   `json:"attached"`
-	}
-	type out struct {
-		System           string   `json:"system"`
-		Standard         string   `json:"standard"`
-		StandardsCreated []string `json:"standards_created"`
-		Components       []comp   `json:"components"`
-		ToAttach         []string `json:"to_attach"`
-		EmptySlots       []string `json:"empty_slots"`
-	}
+	f.standardsHeld()
 	rows := func() int {
-		return f.count(`select count(*) from system where name <> 'platform'`) + f.count(`select count(*) from standard`) +
+		return f.count(`select count(*) from system where name <> 'platform'`) +
 			f.count(`select count(*) from component where id not in (select platform_component_id from outpost where platform_component_id is not null)`)
 	}
 	display := map[string]any{"main-display": map[string]any{"product": "boreal-edge-55"}}
 
-	// A caller lacking component:create is refused before anything is read, and
-	// one whose component:create reaches only annex is refused at the chosen
-	// component: nothing lands either way.
+	// A caller with system:create but not component:create creates a bare
+	// system, and is refused (403) only when it gives slots; one whose
+	// component:create reaches only annex is refused at the component.
 	noComp := f.user("sys-only", grant{scopeKind: "all"})
-	f.c.do(noComp, http.MethodPost, "/systems:createFromStandard", map[string]any{"standard": "mr55", "location": "hq", "system_type": "meeting", "slots": display}, http.StatusForbidden)
+	f.c.do(noComp, http.MethodPost, "/systems", map[string]any{"standard_id": "mr55", "location": "hq", "system_type_id": "meeting"}, http.StatusCreated)
+	before := rows()
+	f.c.do(noComp, http.MethodPost, "/systems", map[string]any{"standard_id": "mr55", "location": "hq", "system_type_id": "meeting", "slots": display}, http.StatusForbidden)
 	annexComp := f.split("annex-comp", "annex")
-	f.c.do(annexComp, http.MethodPost, "/systems:createFromStandard", map[string]any{"standard": "mr55", "location": "hq", "system_type": "meeting", "slots": display}, http.StatusForbidden)
-	if n := rows(); n != 0 {
-		t.Fatalf("a refused create left %d rows", n)
+	f.c.do(annexComp, http.MethodPost, "/systems", map[string]any{"standard_id": "mr55", "location": "hq", "system_type_id": "meeting", "slots": display}, http.StatusForbidden)
+	if n := rows(); n != before {
+		t.Fatalf("refused creates left %d rows", n-before)
 	}
 
-	// The owner lands the system on a fresh fleet: the standard and its parent
-	// created from their templates, a component for each slot given a product
-	// (the single pin, and a video bar of the type the slot accepts), the
-	// other two slots empty.
-	var got out
-	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/systems:createFromStandard", map[string]any{
-		"standard": "mr55", "location": "hq", "system_type": "meeting",
+	// The owner lands the system with a component of each chosen product; the
+	// other slots land empty and read understaffed.
+	var got slotsCreatedSystem
+	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/systems", map[string]any{
+		"standard_id": "mr55", "location": "hq", "system_type_id": "meeting",
 		"slots": map[string]any{"main-display": map[string]any{"product": "boreal-edge-55"}, "video-bar": map[string]any{"product": "kestrel-vroom"}},
 	}, http.StatusCreated), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Standard != "mr55" || strings.Join(got.StandardsCreated, ",") != "meeting-room,mr55" {
-		t.Fatalf("standard = %s created %v, want mr55 with its parent", got.Standard, got.StandardsCreated)
-	}
-	if len(got.Components) != 2 || len(got.ToAttach) != 2 || len(got.EmptySlots) != 2 {
-		t.Fatalf("components = %+v to_attach %v empty %v, want two to attach and two slots empty", got.Components, got.ToAttach, got.EmptySlots)
+	if got.Standard != "mr55" || len(got.Components) != 2 || strings.Join(sortedStrings(got.EmptySlots), ",") != "scheduling-panel,touch-control" {
+		t.Fatalf("create with slots = %+v, want two components and two slots empty", got)
 	}
 	var slots struct {
 		Slots []struct {
@@ -396,7 +253,7 @@ func TestCreateSystemFromStandardAPI(t *testing.T) {
 			Understaffed int    `json:"understaffed"`
 		} `json:"slots"`
 	}
-	if err := json.Unmarshal(f.c.do(f.owner, http.MethodGet, "/systems/"+got.System+"/slots", nil, http.StatusOK), &slots); err != nil {
+	if err := json.Unmarshal(f.c.do(f.owner, http.MethodGet, "/systems/"+got.ID+"/slots", nil, http.StatusOK), &slots); err != nil {
 		t.Fatal(err)
 	}
 	for _, r := range slots.Slots {
@@ -406,48 +263,89 @@ func TestCreateSystemFromStandardAPI(t *testing.T) {
 		}
 	}
 
-	// A standard of the operator's own builds as it is held, and a component
-	// whose slot is given an address attaches on the outpost. Nothing chosen
-	// is nothing created: the slot lands empty.
+	// An address on a chosen slot attaches its component on the outpost.
 	f.c.do(f.owner, http.MethodPost, "/standards", map[string]any{"name": "huddle", "label": "Huddle"}, http.StatusCreated)
 	f.c.do(f.owner, http.MethodPatch, "/standards/local/huddle/slots/touch", map[string]any{
 		"label": "Touch", "quorum": 1, "accepted_types": []string{"touch-panel"}, "pinned_products": []string{"newtron-panel-7"},
 	}, http.StatusOK)
-	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/systems:createFromStandard", map[string]any{"standard": "huddle", "location": "annex", "system_type": "meeting",
+	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/systems", map[string]any{"standard_id": "huddle", "location": "annex", "system_type_id": "meeting",
 		"outpost": "edge-1", "slots": map[string]any{"touch": map[string]any{"product": "newtron-panel-7", "attach": []map[string]string{{"host": "10.30.0.5"}}}}}, http.StatusCreated), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.StandardsCreated) != 0 || len(got.Components) != 1 || !got.Components[0].Attached || len(got.ToAttach) != 0 || len(got.EmptySlots) != 0 {
-		t.Fatalf("create to a held standard = %+v, want one attached component and no empty slot", got)
-	}
-	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/systems:createFromStandard", map[string]any{"standard": "huddle", "location": "annex", "system_type": "meeting"}, http.StatusCreated), &got); err != nil {
-		t.Fatal(err)
-	}
-	if len(got.Components) != 0 || strings.Join(got.EmptySlots, ",") != "touch" {
-		t.Fatalf("nothing chosen = %+v, want no component and touch empty", got)
+	if len(got.Components) != 1 || !got.Components[0].Attached {
+		t.Fatalf("attached create = %+v, want one attached component", got)
 	}
 
-	// A product the slot does not take is a 422 naming the slot, and nothing lands.
-	before := rows()
+	// Refusals, nothing landing: a product the slot does not take (422 naming
+	// the slot), slots on a standard the fleet does not hold (the create's own
+	// 422), slots with no standard (422).
+	before = rows()
 	for _, bad := range []map[string]any{
-		{"main-display": map[string]any{"product": "boreal-edge-65"}},
-		{"video-bar": map[string]any{"product": "boreal-cast-m1"}},
+		{"standard_id": "mr55", "location": "hq", "system_type_id": "meeting", "slots": map[string]any{"main-display": map[string]any{"product": "boreal-edge-65"}}},
+		{"standard_id": "mr55", "location": "hq", "system_type_id": "meeting", "slots": map[string]any{"video-bar": map[string]any{"product": "boreal-cast-m1"}}},
+		{"standard_id": "mr65", "location": "hq", "system_type_id": "meeting", "slots": display},
+		{"location": "hq", "system_type_id": "meeting", "slots": display},
 	} {
-		detail := string(f.c.do(f.owner, http.MethodPost, "/systems:createFromStandard", map[string]any{"standard": "mr55", "location": "hq", "system_type": "meeting", "slots": bad}, http.StatusUnprocessableEntity))
-		if !strings.Contains(detail, "slot ") {
-			t.Fatalf("a product the slot does not take = %s", detail)
-		}
+		f.c.do(f.owner, http.MethodPost, "/systems", bad, http.StatusUnprocessableEntity)
 	}
-	// A caller who cannot create a standard, on one the fleet lacks, is refused.
-	noFork := f.user("no-fork", grant{scopeKind: "all"})
-	f.c.do(noFork, http.MethodPost, "/systems:createFromStandard", map[string]any{"standard": "ds55", "location": "hq", "system_type": "sign"}, http.StatusForbidden)
 	if n := rows(); n != before {
 		t.Fatalf("refused creates left %d rows", n-before)
 	}
-	// A location the caller cannot read is a 404; an unknown standard a 404.
+	// A location the caller cannot read is the create's own refusal, before anything lands.
 	hqOnly := f.split("annex-reader", "annex")
-	f.c.do(hqOnly, http.MethodPost, "/systems:createFromStandard", map[string]any{"standard": "mr55", "location": "hq", "system_type": "meeting"}, http.StatusNotFound)
-	f.c.do(f.owner, http.MethodPost, "/systems:createFromStandard", map[string]any{"standard": "nope", "location": "hq", "system_type": "meeting"}, http.StatusNotFound)
-	viewer := userWithGrants(t, f.ctx, f.dsn, "std-viewer", []grant{{role: "viewer", scopeKind: "all"}})
-	f.c.do(viewer, http.MethodPost, "/systems:createFromStandard", map[string]any{"standard": "mr55", "location": "hq", "system_type": "meeting"}, http.StatusForbidden)
+	f.c.do(hqOnly, http.MethodPost, "/systems", map[string]any{"standard_id": "mr55", "location": "hq", "system_type_id": "meeting", "slots": display}, http.StatusUnprocessableEntity)
+	if n := rows(); n != before {
+		t.Fatalf("a create outside location scope left %d rows", n-before)
+	}
+}
+
+// TestBatchCreateSystemsWithSlotsAPI: each batch request may carry slots;
+// the batch stays one transaction, so a refused request lands nothing, named
+// by its position.
+func TestBatchCreateSystemsWithSlotsAPI(t *testing.T) {
+	t.Parallel()
+	f := newInstFixture(t)
+	f.standardsHeld()
+	var out struct {
+		Systems []slotsCreatedSystem `json:"systems"`
+	}
+	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/systems:batchCreate", map[string]any{"requests": []map[string]any{
+		{"name": "room-a", "standard_id": "mr55", "location": "hq", "slots": map[string]any{"main-display": map[string]any{"product": "boreal-edge-55"}}},
+		{"name": "sign-a", "standard_id": "ds55", "location": "hq"},
+	}}, http.StatusCreated), &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Systems) != 2 || len(out.Systems[0].Components) != 1 || len(out.Systems[1].Components) != 0 {
+		t.Fatalf("batch = %+v, want room-a with one component and sign-a bare", out.Systems)
+	}
+	before := f.count(`select count(*) from system`)
+	detail := string(f.c.do(f.owner, http.MethodPost, "/systems:batchCreate", map[string]any{"requests": []map[string]any{
+		{"name": "room-b", "standard_id": "mr55", "location": "hq", "slots": map[string]any{"main-display": map[string]any{"product": "boreal-edge-55"}}},
+		{"name": "room-c", "standard_id": "mr55", "location": "hq", "slots": map[string]any{"main-display": map[string]any{"product": "boreal-edge-65"}}},
+	}}, http.StatusUnprocessableEntity))
+	if !strings.Contains(detail, "requests[1]") || f.count(`select count(*) from system`) != before {
+		t.Fatalf("a refused batch item = %s, want requests[1] named and nothing landed", detail)
+	}
+	// The component permissions are asked of a batch only when an item gives slots.
+	noComp := f.user("sys-only", grant{scopeKind: "all"})
+	f.c.do(noComp, http.MethodPost, "/systems:batchCreate", map[string]any{"requests": []map[string]any{{"name": "bare-1", "standard_id": "mr55", "location": "hq"}}}, http.StatusCreated)
+	f.c.do(noComp, http.MethodPost, "/systems:batchCreate", map[string]any{"requests": []map[string]any{{"name": "full-1", "standard_id": "mr55", "location": "hq", "slots": map[string]any{"main-display": map[string]any{"product": "boreal-edge-55"}}}}}, http.StatusForbidden)
+}
+
+// TestTheRetiredTemplateRoutesAreGone: system and component templates
+// retired with a hard cut (ADR-3287): their create routes are not served.
+func TestTheRetiredTemplateRoutesAreGone(t *testing.T) {
+	t.Parallel()
+	f := newInstFixture(t)
+	f.c.do(f.owner, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "mr55-system", "location": "hq"}, http.StatusNotFound)
+	f.c.do(f.owner, http.MethodPost, "/components:createFromTemplate", map[string]any{"template": "boreal-edge-55", "location": "hq"}, http.StatusNotFound)
+	f.c.do(f.owner, http.MethodPost, "/systems:createFromStandard", map[string]any{"standard": "mr55", "location": "hq"}, http.StatusNotFound)
+	f.c.do(f.owner, http.MethodGet, "/templates?kind=system_template", nil, http.StatusUnprocessableEntity)
+	f.c.do(f.owner, http.MethodGet, "/templates?kind=component_template", nil, http.StatusUnprocessableEntity)
+}
+
+func sortedStrings(xs []string) []string {
+	out := append([]string(nil), xs...)
+	sort.Strings(out)
+	return out
 }

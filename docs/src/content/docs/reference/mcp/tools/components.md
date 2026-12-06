@@ -9,7 +9,7 @@ sidebar:
 
 What a client may assume of each tool, and its agent class, are explained on the [MCP tools overview](/reference/mcp/).
 
-33 tools.
+32 tools.
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
@@ -45,7 +45,6 @@ What a client may assume of each tool, and its agent class, are explained on the
 | [`remove-component-tag`](#remove-component-tag) | Remove a tag value from a component | `component:update` | destructive |
 | [`set-component-tag`](#set-component-tag) | Set a tag value on a component | `component:update` | adds |
 | [`batch-create-components`](#batch-create-components) | Create many components in one write | `component:create` | adds |
-| [`create-component-from-template`](#create-component-from-template) | Start a component from a product (deprecated alias) | `component:create` | adds |
 
 ## `list-components`
 
@@ -601,23 +600,3 @@ Creates components in one transaction: each request is the body POST /components
 |---|---|---|---|
 | `requests` | array | yes | The components to create, each the body POST /components takes, in order: a parent before its children |
 | `validate_only` | boolean | no | Run every request in the transaction and roll it back: the response is what the write would create (names minted, ids empty), or the row that would refuse it, and nothing is written |
-
-## `create-component-from-template`
-
-Start a component from a product (deprecated alias)
-
-Deprecated: component templates retired into products (ADR-3287); create a component with POST /components and attach it with POST /endpoints, its driver and defaults the product's. This alias stays for released clients: it creates one component of the product named as template was, at a location, and, when the inputs carry an address (host), its endpoint attached through the product's driver with your inputs. A secret input names a secret you may bind (secret:bind), resolved as an attach resolves it. One transaction, every piece in your own scope with its own audit row. A template naming no product (a retired component template) is a 404 naming the replacement. Gated by component:create; an attach also needs endpoint:create. A location outside your location scope is a 404, inputs with no address or an attach with no outpost a 422.
-
-- Route: `POST /api/v1/components:createFromTemplate`
-- Gate: `component:create`
-- Assume: adds
-- Agent class: credential_destination
-
-| Argument | Type | Required | Description |
-|---|---|---|---|
-| `inputs` | object | no | Driver inputs for the product's driver: the address (host) attaches the endpoint, a secret input names a secret you may bind (secret:bind) |
-| `label` | string | no | The component's label |
-| `location` | string | no | The location the component sits in, by name or dotted path |
-| `name` | string | no | The component's name; minted as an unnamed create mints it when empty |
-| `outpost` | string | no | The outpost the endpoint is placed on; needed when inputs carry an address |
-| `template` | string | yes | Read as the product to create a component of; component templates retired into products (ADR-3287) |

@@ -179,6 +179,16 @@ func TestLoadRefuses(t *testing.T) {
     name: p
     label: P
     location: { type: floor, systems: [{ standard: c }] }`, "is a location_template, not a standard_template"},
+		{"place fills a slot its standard lacks", stdOK + `
+  - kind: location_template
+    name: p
+    label: P
+    location: { type: floor, systems: [{ standard: base, slots: { mixer: p } }] }`, `fills slot "mixer", which it does not declare`},
+		{"place answers a choice both ways", stdOK + `
+  - kind: location_template
+    name: p
+    label: P
+    location: { type: floor, systems: [{ standard: base, slots: { codec: p, bar: p } }] }`, "answers choice"},
 		{"component template retired", `
   - kind: component_template
     name: x

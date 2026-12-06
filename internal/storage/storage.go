@@ -890,6 +890,9 @@ type Gateway interface {
 	// in one transaction, each piece the ordinary create in the caller's
 	// scope with its own audit row (#827).
 	CreatePlan(ctx context.Context, actorID string, plan Plan, sc PlanScopes) (*Planned, error)
+	// BatchCreatePlannedSystems lands planned systems (each with the
+	// components of its slots) in order, in one transaction (#3289).
+	BatchCreatePlannedSystems(ctx context.Context, actorID string, systems []PlannedSystem, sc PlanScopes, validateOnly bool) ([]PlannedSystemResult, error)
 	// BatchCreateLocations, BatchCreateSystems and BatchCreateComponents run
 	// the single create for each row, in order, in one transaction (#2368): a
 	// refused row refuses the batch as a BatchError naming it, and

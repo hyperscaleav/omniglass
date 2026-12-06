@@ -108,7 +108,7 @@ Create many systems in one write
 omniglass system batchCreate [flags]
 ```
 
-Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is.
+Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs component:create, component:update, system:read and system:update (endpoint:create when a slot attaches).
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -151,7 +151,7 @@ Create a system
 omniglass system create [flags]
 ```
 
-Creates a system, optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it.
+Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs component:create, component:update, system:read and system:update, and endpoint:create when a slot attaches), optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -159,7 +159,9 @@ Creates a system, optionally under a parent (a root needs an all-scoped grant, o
 | `--label` | string | (none) | What an operator reads; the name is the address |
 | `--location` | string | (none) | Location name this system is placed at |
 | `--name` | string | (none) | Name, unique within its placement (the address; lowercase letters, digits, hyphens). Omit to have the platform generate one from the system_type's stem. |
+| `--outpost` | string | (none) | The outpost the endpoints of the slots' components are placed on; needed when any slot attaches |
 | `--parent` | string | (none) | Parent system name; omit for a root system |
+| `--slots` | string | (none) | A product per slot of the standard the system is built to, by slot name: each slot named gets a component of its product, filled to the slot's quorum and assigned, in the same transaction; a slot left out lands empty and understaffed. The product must be one of the slot's pinned products when it pins any, else a product of a type it accepts (a 422 naming the slot otherwise). Needs standard_id naming a standard you hold, and component:create, component:update, system:read and system:update beside system:create |
 | `--standard-id` | string | (none) | The standard it conforms to, by handle or uuid; omit for a one-off system |
 | `--system-type-id` | string | (none) | The system_type it is classified as (what it is for), by name or uuid; omit to leave it unclassified |
 
@@ -167,58 +169,6 @@ Example:
 
 ```sh
 omniglass system create
-```
-
-### `omniglass system createFromStandard`
-
-Create a system from a standard, a product chosen per slot
-
-```
-omniglass system createFromStandard [flags]
-```
-
-Creates a system built to a standard at a location, walking its slots: for each slot you give a product, a component of that product filled to the slot's quorum and assigned. The product must be one the slot takes, one of its pinned products when it pins any, else a product of a type it accepts; anything else is a 422 naming the slot. A slot you leave out lands empty and understaffed, listed in empty_slots, the system reading short on it until it is filled; products chosen in two alternates of one choice are a 422. The standard is yours of that name, else created from the standard template of that name, with any parent it hangs off, in the same write. A component given an address in its slot's attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row. Gated by system:create, and also needs system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template. A location outside your location scope is a 404, an unknown standard a 404.
-
-| Flag | Type | Default | Description |
-|---|---|---|---|
-| `--label` | string | (none) | The system's label |
-| `--location` | string | (none) | The location the system and its components sit in, by name or dotted path |
-| `--name` | string | (none) | The system's name; minted from its system_type when empty |
-| `--outpost` | string | (none) | The outpost the endpoints are placed on; needed when any component attaches |
-| `--slots` | string | (none) | Your product per slot, by slot name: a slot you name gets a component of that product filled to its quorum and assigned; a slot you leave out lands empty, the system reading short on it until it is filled |
-| `--standard` | string | (none) | The standard to build to, by name: yours when you hold one, else created from the standard template of that name (with any parent it hangs off) in the same write |
-| `--system-type` | string | (none) | The system_type it is classified as (what it is for), by name; needed when the name is minted |
-
-Example:
-
-```sh
-omniglass system createFromStandard --standard standard
-```
-
-### `omniglass system createFromTemplate`
-
-Start a system from a standard (deprecated alias)
-
-```
-omniglass system createFromTemplate [flags]
-```
-
-Deprecated: system templates retired into standards (ADR-3287); use POST /systems:createFromStandard. This alias stays for released clients and answers from that route: it builds to the standard you name, else to the standard (yours, or a standard template) named as template was, choosing for you each slot's product where the slot pins exactly one, as the console pre-selects; the rest of the slots land empty, listed in empty_slots, and an attach on one of those is a 422. The two system templates this release retired (mr55-system, ds55-system) answer from the standard, system type and slot products they carried; any other template naming no standard is a 404 naming the replacement. Gated as POST /systems:createFromStandard is: system:create, and also system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template.
-
-| Flag | Type | Default | Description |
-|---|---|---|---|
-| `--attach` | string | (none) | Driver inputs per slot, one object per component of the slot in order; an object with an address (host) attaches that component, the rest land unattached |
-| `--label` | string | (none) | The system's label |
-| `--location` | string | (none) | The location the system and its components sit in, by name or dotted path |
-| `--name` | string | (none) | The system's name; this alias takes no system_type, so name it |
-| `--outpost` | string | (none) | The outpost the endpoints are placed on; needed when any component attaches |
-| `--standard` | string | (none) | The standard to build to, by name: yours when you hold one, else created from the standard template of that name in the same write |
-| `--template` | string | (none) | Read as the standard to build to when standard is omitted; system templates retired into standards (ADR-3287) |
-
-Example:
-
-```sh
-omniglass system createFromTemplate --template template
 ```
 
 ### `omniglass system delete`

@@ -1,13 +1,14 @@
 ---
-title: "A location template places systems by the standard they are built to (#3290)"
+title: "A location template places systems by their standard and products (#3290)"
 date: 2026-12-05
 refs: [3290, 3287]
 ---
 
-A location template's systems name a **standard** (with a system type and a label) instead of a system
-template, and creating from the template builds each one through the standard's create path from
-#3289: a component for every slot pinning exactly one product, the other slots empty. The answer
-lists each system's `empty_slots`, `GET /templates` shows each system's `standard` and `system_type`,
-and the build's dry-run holds a named system type to the boot seed. The lab's `meeting-floor` now
-lands a Digital Sign 55 with its pinned panel and two Meeting Room 55 spaces with their pinned main
-displays. `TestCreateLocationsFromTemplateAPI` pins it (ADR-3287).
+A location template's systems name a **standard**, a system type, a label and the **product of each
+slot**, explicitly, instead of a system template; a slot named no product lands empty, and nothing is
+inferred. Creating from the template builds each one through the same planner as `POST /systems` given
+slots. The answer lists each system's `empty_slots`, `GET /templates` shows each system's `standard`,
+`system_type` and `slots`, the load refuses a slot the standard does not declare, a product it does not
+pin or a choice answered two ways, and the build's dry run holds each named product to a type its slot
+accepts and a named system type to the boot seed. The lab's `meeting-floor` names every slot's product.
+`TestCreateLocationsFromTemplateAPI` pins it (ADR-3287).
