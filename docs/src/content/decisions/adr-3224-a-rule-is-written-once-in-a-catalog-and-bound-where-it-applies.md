@@ -24,6 +24,9 @@ refs: [3224, 3251, 3252, 3253, 3254, 3255, 3256, 3257, 3258, 3311, 3249, 2977]
      shipped products that report its key and a probe rule to every transport whose probe lands it. A
      transport is a point like the others, for any rule whose key its probe lands (#3258); a calc rule
      takes no transport, since it writes one value per component and a transport reaches endpoints.
+     A product an operator adds is bound to no official rule until the operator binds one: nothing binds
+     on its own when a product is created or its contract changes (architect, 2026-12-06). The bind
+     picker lists the products a rule fits, so binding a shipped rule is one choice.
   4. **Overrides, field by field.** A binding may override the fields its rule kind allows (an event
      rule's enabled, severity, criteria and sustains; a calc rule's enabled and reduce). The most specific
      binding wins per field: component over product or transport, system over standard, either over the
