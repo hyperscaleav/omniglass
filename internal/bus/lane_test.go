@@ -26,17 +26,20 @@ func TestIngestLaneTallyAndLogLine(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
 	}
+	if err := srv.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
+	}
 	defer srv.Shutdown()
 	if got := srv.LaneTally(); got.Batches != 0 || got.Busy != 0 {
 		t.Fatalf("a fresh lane tallied %+v", got)
 	}
 
-	if err := srv.PublishTelemetry(f.ctx, pushBatch("lane-1")); err != nil {
+	if err := srv.PublishTelemetryOnLane(f.ctx, pushBatch("lane-1")); err != nil {
 		t.Fatalf("publish: %v", err)
 	}
 	f.waitLanded(t, "lane-1")
 	f.waitDrained(t, srv)
-	if err := srv.PublishTelemetry(f.ctx, pushBatch("lane-2")); err != nil {
+	if err := srv.PublishTelemetryOnLane(f.ctx, pushBatch("lane-2")); err != nil {
 		t.Fatalf("publish: %v", err)
 	}
 	f.waitLanded(t, "lane-2")

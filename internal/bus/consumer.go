@@ -1107,7 +1107,11 @@ func (s *Server) nakOrTerm(msg jetstream.Msg, b termed, items map[delivery.Kind]
 		slog.Warn("telemetry message dropped: could not read delivery metadata", "subject", msg.Subject(), "error", err)
 		return
 	}
-	if meta.NumDelivered >= maxTelemetryDeliveries {
+	bound := uint64(maxTelemetryDeliveries)
+	if m, ok := msg.(interface{ maxAttempts() uint64 }); ok {
+		bound = m.maxAttempts() // a request's own bound (ingest_request.go)
+	}
+	if meta.NumDelivered >= bound {
 		s.term(msg, b, delivery.Abandoned, items)
 		slog.Warn("telemetry message dropped after repeated failures", "subject", msg.Subject(), "delivered", meta.NumDelivered)
 		return

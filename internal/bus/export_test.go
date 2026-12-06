@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/collection"
+	"github.com/hyperscaleav/omniglass/internal/delivery"
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
 	"github.com/nats-io/nats.go/jetstream"
 )
@@ -35,11 +37,43 @@ func SetLaneLogEvery(every time.Duration) (restore func()) {
 	return func() { laneLogEvery = prior }
 }
 
-// PublishTelemetryAs publishes b on the push lane under the given id, as
-// PublishTelemetry does under a fresh one, and reports whether the stream
-// held it as a duplicate: what a publisher's retry looks like to the stream.
+// UseTelemetryLanes puts the server on the JetStream lanes the outposts and
+// the push path used before #3300: the request subscription is dropped (the
+// stream and the subscription both answer the outpost's subject) and the
+// stream and its durables are created, as a boot did. For the tests that drive
+// the lane path itself, which stays until #3302 removes it.
+func (s *Server) UseTelemetryLanes() error {
+	for _, sub := range s.subs {
+		if sub.Subject == collection.TelemetryWildcard {
+			_ = sub.Unsubscribe()
+		}
+	}
+	return s.startTelemetryConsumer()
+}
+
+// PublishTelemetryOnLane is the push path as it was before #3300: the batch,
+// stamped with the push ledger, is published to the stream and acked when the
+// stream has stored it, landing later on a lane. It needs UseTelemetryLanes.
+func (s *Server) PublishTelemetryOnLane(ctx context.Context, b *ogv1.TelemetryBatch) error {
+	return s.push.Publish(ctx, delivery.BatchItems(b), func(st delivery.Stamp) error {
+		b.Ledger = st.Proto()
+		_, err := s.publishTelemetry(ctx, b, collection.NewBatchID())
+		return err
+	})
+}
+
+// PublishTelemetryAs publishes b on the lane push path under the given id, and
+// reports whether the stream held it as a duplicate of a copy it had already
+// stored: what a publisher's retry looks like to the stream. It needs
+// UseTelemetryLanes.
 func (s *Server) PublishTelemetryAs(ctx context.Context, b *ogv1.TelemetryBatch, id string) (bool, error) {
 	return s.publishTelemetry(ctx, b, id)
+}
+
+// LandPushAs lands b on the push path under the given id, as PublishTelemetry
+// does under a fresh one: what a pusher's retry looks like to the receipt.
+func (s *Server) LandPushAs(ctx context.Context, b *ogv1.TelemetryBatch, id string) error {
+	return s.landPush(ctx, b, id)
 }
 
 // DeleteTelemetryStream deletes OG_TELEMETRY (its consumer with it), so a
@@ -115,6 +149,9 @@ func (s *Server) RestartTelemetryConsumer() error {
 // means every batch published so far, a redelivery included, was taken and
 // acked.
 func (s *Server) TelemetryBacklog(ctx context.Context) (uint64, error) {
+	if s.js == nil {
+		return 0, nil // no stream: the lanes are not in use (UseTelemetryLanes)
+	}
 	stream, err := s.js.Stream(ctx, telemetryStream)
 	if err != nil {
 		return 0, err

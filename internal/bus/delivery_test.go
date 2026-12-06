@@ -173,9 +173,12 @@ func TestRedeliveredBatchLandsOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
 	}
+	if err := srv.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
+	}
 	defer srv.Shutdown()
 
-	if err := srv.PublishTelemetry(f.ctx, pushBatch("redelivered")); err != nil {
+	if err := srv.PublishTelemetryOnLane(f.ctx, pushBatch("redelivered")); err != nil {
 		t.Fatalf("publish: %v", err)
 	}
 	f.waitLanded(t, "redelivered")
@@ -238,7 +241,10 @@ func TestCrashedConsumerReplaysCleanly(t *testing.T) {
 			if err != nil {
 				t.Fatalf("start the first bus: %v", err)
 			}
-			if err := first.PublishTelemetry(f.ctx, pushBatch("crashed")); err != nil {
+			if err := first.UseTelemetryLanes(); err != nil {
+				t.Fatalf("use the telemetry lanes: %v", err)
+			}
+			if err := first.PublishTelemetryOnLane(f.ctx, pushBatch("crashed")); err != nil {
 				t.Fatalf("publish: %v", err)
 			}
 			select {
@@ -256,13 +262,16 @@ func TestCrashedConsumerReplaysCleanly(t *testing.T) {
 			if err != nil {
 				t.Fatalf("restart the bus: %v", err)
 			}
+			if err := second.UseTelemetryLanes(); err != nil {
+				t.Fatalf("use the telemetry lanes: %v", err)
+			}
 			defer second.Shutdown()
 			f.waitLanded(t, "crashed")
 			// The batch the dead consumer held leaves the stream only when the
 			// new one acks its redelivery, so a drained stream means the replay
 			// has landed, or been held by its receipt.
 			f.waitDrained(t, second)
-			if err := second.PublishTelemetry(f.ctx, pushBatch("watermark")); err != nil {
+			if err := second.PublishTelemetryOnLane(f.ctx, pushBatch("watermark")); err != nil {
 				t.Fatalf("publish the watermark: %v", err)
 			}
 			f.waitLanded(t, "watermark")
@@ -281,6 +290,9 @@ func TestTelemetryStreamKeepsItsDuplicateWindow(t *testing.T) {
 	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, f.gw)
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
+	}
+	if err := srv.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
 	}
 	defer srv.Shutdown()
 	got, err := srv.TelemetryDuplicateWindow(f.ctx)
@@ -301,6 +313,9 @@ func TestReplayedBatchInsideTheWindowCollapses(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
 	}
+	if err := srv.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
+	}
 	defer srv.Shutdown()
 
 	first, err := srv.PublishTelemetryAs(f.ctx, pushBatch("replayed"), "replay-1")
@@ -315,7 +330,7 @@ func TestReplayedBatchInsideTheWindowCollapses(t *testing.T) {
 		t.Fatalf("stream duplicates: first=%v second=%v, want the replay alone reported as a duplicate", first, second)
 	}
 	f.waitLanded(t, "replayed")
-	if err := srv.PublishTelemetry(f.ctx, pushBatch("watermark")); err != nil {
+	if err := srv.PublishTelemetryOnLane(f.ctx, pushBatch("watermark")); err != nil {
 		t.Fatalf("publish the watermark: %v", err)
 	}
 	f.waitLanded(t, "watermark")
@@ -333,6 +348,9 @@ func TestReplayedBatchPastTheWindowLandsOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
 	}
+	if err := first.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
+	}
 	if _, err := first.PublishTelemetryAs(f.ctx, pushBatch("forgotten"), "forgotten-1"); err != nil {
 		t.Fatalf("publish: %v", err)
 	}
@@ -344,6 +362,9 @@ func TestReplayedBatchPastTheWindowLandsOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("restart bus: %v", err)
 	}
+	if err := second.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
+	}
 	defer second.Shutdown()
 	dup, err := second.PublishTelemetryAs(f.ctx, pushBatch("forgotten"), "forgotten-1")
 	if err != nil {
@@ -352,7 +373,7 @@ func TestReplayedBatchPastTheWindowLandsOnce(t *testing.T) {
 	if dup {
 		t.Fatal("a fresh stream reported the replay a duplicate: it has no memory of the id, so the receipt is what this proves")
 	}
-	if err := second.PublishTelemetry(f.ctx, pushBatch("watermark")); err != nil {
+	if err := second.PublishTelemetryOnLane(f.ctx, pushBatch("watermark")); err != nil {
 		t.Fatalf("publish the watermark: %v", err)
 	}
 	f.waitLanded(t, "watermark")
@@ -360,11 +381,11 @@ func TestReplayedBatchPastTheWindowLandsOnce(t *testing.T) {
 	f.assertOnce(t, "forgotten", 2)
 }
 
-// TestPushAnswers503WhenTheStreamCannotStore drives the push route end to
-// end with no stream to store the batch: the route answers 503, never a 202
-// it cannot stand behind (#453). The same route answers 202 once the stream
-// is back.
-func TestPushAnswers503WhenTheStreamCannotStore(t *testing.T) {
+// TestPushAnswers503WhenNoLandingCommits: a push whose batch no landing
+// commits (the database away) answers 503, never a 202 it cannot stand behind
+// (#453, #3300). The same route answers 202 once the database is back, after
+// the commit.
+func TestPushAnswers503WhenNoLandingCommits(t *testing.T) {
 	f := newDeliveryFixture(t)
 	tok, hash, prefix, err := auth.NewBearerToken()
 	if err != nil {
@@ -373,7 +394,17 @@ func TestPushAnswers503WhenTheStreamCannotStore(t *testing.T) {
 	if _, err := f.gw.BootstrapOwner(f.ctx, storage.OwnerSpec{Username: "root", SecretHash: hash, Prefix: prefix}); err != nil {
 		t.Fatalf("bootstrap: %v", err)
 	}
-	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, f.gw)
+	var mu sync.Mutex
+	away := true
+	store := &hookStore{PG: f.gw, before: func(context.Context, storage.IngestBatch) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if away {
+			return errors.New("the database is away")
+		}
+		return nil
+	}}
+	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, store)
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
 	}
@@ -397,17 +428,18 @@ func TestPushAnswers503WhenTheStreamCannotStore(t *testing.T) {
 		return resp.StatusCode
 	}
 
-	if err := srv.DeleteTelemetryStream(f.ctx); err != nil {
-		t.Fatalf("delete the stream: %v", err)
-	}
 	if got := push("unstored"); got != http.StatusServiceUnavailable {
-		t.Fatalf("push with no stream to store it: status %d, want 503", got)
+		t.Fatalf("push with no landing to commit it: status %d, want 503", got)
 	}
-	if err := srv.RestartTelemetryConsumer(); err != nil {
-		t.Fatalf("restore the stream: %v", err)
-	}
+	mu.Lock()
+	away = false
+	mu.Unlock()
 	if got := push("stored"); got != http.StatusAccepted {
-		t.Fatalf("push once the stream is back: status %d, want 202", got)
+		t.Fatalf("push once the database is back: status %d, want 202", got)
+	}
+	var n int
+	if err := f.conn.QueryRow(f.ctx, `select count(*) from property where value = to_jsonb($1::text)`, "stored").Scan(&n); err != nil || n != 1 {
+		t.Fatalf("the accepted push's property: %d rows, %v; want it committed by the time of the 202", n, err)
 	}
 }
 
@@ -422,6 +454,9 @@ func TestServerPrunesReceiptsPastTheHorizon(t *testing.T) {
 	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, f.gw)
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
+	}
+	if err := srv.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
 	}
 	defer srv.Shutdown()
 	deadline := time.Now().Add(10 * time.Second)
@@ -454,10 +489,13 @@ func TestAPushedNULLandsTheBatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
 	}
+	if err := srv.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
+	}
 	defer srv.Shutdown()
 	b := pushBatch("nul")
 	b.Properties = append(b.Properties, &ogv1.PropertySample{Name: "serial-number", ValueJson: `"SN\u00001"`})
-	if err := srv.PublishTelemetry(f.ctx, b); err != nil {
+	if err := srv.PublishTelemetryOnLane(f.ctx, b); err != nil {
 		t.Fatalf("publish: %v", err)
 	}
 	f.waitLanded(t, "nul")
@@ -508,21 +546,24 @@ func TestATransientFailureKeepsASeriesInOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
 	}
+	if err := srv.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
+	}
 	defer srv.Shutdown()
 	t0 := time.Now().UTC().Add(-10 * time.Minute)
 	firmware := func(v string, at time.Time) *ogv1.TelemetryBatch {
 		return &ogv1.TelemetryBatch{Owner: &ogv1.Owner{Kind: "component", Ref: "bar-1"}, Source: "order-test",
 			Properties: []*ogv1.PropertySample{{Name: "firmware-version", ValueJson: `"` + v + `"`, Ts: timestamppb.New(at)}}}
 	}
-	if err := srv.PublishTelemetry(f.ctx, firmware("1.0", t0)); err != nil {
+	if err := srv.PublishTelemetryOnLane(f.ctx, firmware("1.0", t0)); err != nil {
 		t.Fatalf("publish 1.0: %v", err)
 	}
-	if err := srv.PublishTelemetry(f.ctx, firmware("2.0", t0.Add(time.Minute))); err != nil {
+	if err := srv.PublishTelemetryOnLane(f.ctx, firmware("2.0", t0.Add(time.Minute))); err != nil {
 		t.Fatalf("publish 2.0: %v", err)
 	}
 	<-store.entered
 	// Published while 2.0 is inside its failing landing: back to 1.0.
-	if err := srv.PublishTelemetry(f.ctx, firmware("1.0", t0.Add(2*time.Minute))); err != nil {
+	if err := srv.PublishTelemetryOnLane(f.ctx, firmware("1.0", t0.Add(2*time.Minute))); err != nil {
 		t.Fatalf("publish 1.0 again: %v", err)
 	}
 	time.Sleep(200 * time.Millisecond)
@@ -577,13 +618,16 @@ func TestARefusedBatchIsDroppedAtOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
 	}
+	if err := srv.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
+	}
 	defer srv.Shutdown()
 	refused := pushBatch("refused-tag")
 	refused.Properties = []*ogv1.PropertySample{{Name: "firmware-version", ValueJson: `"refused"`}}
-	if err := srv.PublishTelemetry(f.ctx, refused); err != nil {
+	if err := srv.PublishTelemetryOnLane(f.ctx, refused); err != nil {
 		t.Fatalf("publish the refused batch: %v", err)
 	}
-	if err := srv.PublishTelemetry(f.ctx, pushBatch("behind")); err != nil {
+	if err := srv.PublishTelemetryOnLane(f.ctx, pushBatch("behind")); err != nil {
 		t.Fatalf("publish the batch behind it: %v", err)
 	}
 	start := time.Now()
@@ -772,6 +816,9 @@ func TestWithheldBatchReadsAsMissing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
 	}
+	if err := srv.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
+	}
 	defer srv.Shutdown()
 	nc := r.connect(t, srv)
 	r.publish(t, nc, r.ledgered(1, 0), r.ledgered(2, 1), r.ledgered(4, 3), r.ledgered(5, 4), r.ledgered(6, 5))
@@ -804,6 +851,9 @@ func TestLowerNeighborLongBeforeTheWindowOwnsItsGap(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
 	}
+	if err := srv.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
+	}
 	defer srv.Shutdown()
 	nc := r.connect(t, srv)
 	first := r.ledgered(1, 0)
@@ -829,6 +879,9 @@ func TestHeldBatchLandsLateAndReadsWhole(t *testing.T) {
 	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, r.gw)
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
+	}
+	if err := srv.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
 	}
 	defer srv.Shutdown()
 	nc := r.connect(t, srv)
@@ -888,6 +941,9 @@ func TestMaxDeliveredBatchReadsAsAbandoned(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
 	}
+	if err := srv.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
+	}
 	defer srv.Shutdown()
 	nc := r.connect(t, srv)
 	r.publish(t, nc, r.ledgered(1, 0), r.ledgered(2, 1), r.ledgered(3, 2), r.ledgered(4, 3), r.ledgered(5, 4), r.ledgered(6, 5))
@@ -920,6 +976,9 @@ func TestTermedBatchLandsALaterCopy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
 	}
+	if err := first.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
+	}
 	nc := r.connect(t, first)
 	r.publish(t, nc, r.ledgered(1, 0), r.ledgered(2, 1))
 	publishBatchID(t, nc, third, id)
@@ -934,6 +993,9 @@ func TestTermedBatchLandsALaterCopy(t *testing.T) {
 	second, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, r.gw)
 	if err != nil {
 		t.Fatalf("start the second bus: %v", err)
+	}
+	if err := second.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
 	}
 	defer second.Shutdown()
 	publishBatchID(t, r.connect(t, second), third, id)
@@ -994,6 +1056,9 @@ func TestRedeliveredBatchReadsAsDeduplicated(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
 	}
+	if err := srv.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
+	}
 	defer srv.Shutdown()
 	nc := r.connect(t, srv)
 	r.publish(t, nc, r.ledgered(1, 0), r.ledgered(2, 1), r.ledgered(3, 2), r.ledgered(4, 3), r.ledgered(5, 4), r.ledgered(6, 5))
@@ -1016,6 +1081,9 @@ func TestPreparingTheLanesStartsNoConsumeLoop(t *testing.T) {
 	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, f.gw)
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
+	}
+	if err := srv.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
 	}
 	defer srv.Shutdown()
 	started := srv.NumLanes()

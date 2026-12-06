@@ -311,18 +311,30 @@ func laneBusy(prev, cur []LaneTally, k int, wall time.Duration) float64 {
 	return platformmetric.BusyFraction(busiest, wall)
 }
 
+// poolBusy is the fraction of the landing pool's capacity (slots landings at
+// once, over wall) the landings held between two readings of its tally
+// (#3300). Pure.
+func poolBusy(prev, cur LaneTally, slots int, wall time.Duration) float64 {
+	if slots < 1 {
+		return 0
+	}
+	return platformmetric.BusyFraction(max(cur.Busy-prev.Busy, 0), wall*time.Duration(slots))
+}
+
 // Sampler is the bus's window-close reading for a platformmetric.Reporter:
 // the telemetry consumer's backlog, the busiest ingest lane's busy fraction, the
 // window's worklist pulls by outcome and its largest worklist reply.
 func (s *Server) Sampler() platformmetric.Sampler {
 	worklist := worklistSampler(s.WorklistCounts)
-	prevLane, prevAt := s.PartitionTallies(), time.Now()
+	prevLane, prevPool, prevAt := s.PartitionTallies(), s.landBusy.read(), time.Now()
 	return func(ctx context.Context, r *platformmetric.Recorder) {
 		m := pipelineMetrics{r}
 		worklist(m)
 		now, lane := time.Now(), s.PartitionTallies()
-		m.gauge(writerclass.IngestLaneBusy, "", laneBusy(prevLane, lane, s.partitions, now.Sub(prevAt)))
-		prevLane, prevAt = lane, now
+		pool := s.landBusy.read()
+		busy := max(laneBusy(prevLane, lane, s.partitions, now.Sub(prevAt)), poolBusy(prevPool, pool, s.IngestSlots(), now.Sub(prevAt)))
+		m.gauge(writerclass.IngestLaneBusy, "", busy)
+		prevLane, prevPool, prevAt = lane, pool, now
 		for _, b := range s.WorklistReplyBytes() {
 			m.max(writerclass.BusWorklistReplyBytesMax, "", float64(b))
 		}

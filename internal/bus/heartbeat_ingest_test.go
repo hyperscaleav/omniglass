@@ -65,6 +65,9 @@ func TestALateBatchBehindAFoldIsHeldByItsHeartbeat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
 	}
+	if err := srv.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
+	}
 	defer srv.Shutdown()
 
 	fold, err := f.conn.Begin(f.ctx)
@@ -77,7 +80,7 @@ func TestALateBatchBehindAFoldIsHeldByItsHeartbeat(t *testing.T) {
 	}
 	start := time.Now()
 	for _, tag := range []string{"held", "next"} {
-		if err := srv.PublishTelemetry(f.ctx, pushBatch(tag)); err != nil {
+		if err := srv.PublishTelemetryOnLane(f.ctx, pushBatch(tag)); err != nil {
 			t.Fatalf("publish %s: %v", tag, err)
 		}
 	}

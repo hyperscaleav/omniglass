@@ -1,7 +1,6 @@
 package bus_test
 
 import (
-	"context"
 	"fmt"
 	"net"
 	"sync"
@@ -10,8 +9,6 @@ import (
 
 	"github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
-	"github.com/nats-io/nats.go/jetstream"
-	"google.golang.org/protobuf/proto"
 
 	"github.com/hyperscaleav/omniglass/internal/bus"
 	"github.com/hyperscaleav/omniglass/internal/collection"
@@ -75,13 +72,46 @@ func startClusterAdvertising(t *testing.T, store bus.Store, n int, advertise str
 			t.Fatalf("start node %d: %v", i, err)
 		}
 	}
+	settleRoutes(t, srvs)
 	return srvs
 }
 
-// Three servers share one bus (#3267): the telemetry stream is kept on all
-// three; an outpost connected through one node keeps landing every batch,
-// once each, when that node dies, by reconnecting to a node it learned from
-// the cluster.
+// settleRoutes waits until every node holds routes to its peers and the count
+// has stopped growing. A node's boot no longer waits on JetStream's quorum, so
+// bus.New returns before the routes are all up; a test that counts routes, or
+// needs an outpost to learn its peers from gossip, waits for them here.
+func settleRoutes(t *testing.T, srvs []*bus.Server) {
+	t.Helper()
+	count := func() (total int, all bool) {
+		all = true
+		for _, s := range srvs {
+			n := s.NumRoutes()
+			total += n
+			if n == 0 {
+				all = false
+			}
+		}
+		return total, all
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	last, stableSince := -1, time.Now()
+	for time.Now().Before(deadline) {
+		total, all := count()
+		if total != last {
+			last, stableSince = total, time.Now()
+		}
+		if all && time.Since(stableSince) > time.Second {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("the cluster's routes never settled: %d routes", last)
+}
+
+// Three servers share one bus (#3267): an outpost connected through one
+// member keeps landing every batch, once each, when that member dies, by
+// reconnecting to a member it learned from the cluster and sending the batch it
+// had in flight again (#3300).
 func TestThreeServersShareOneBusAndSurviveLosingANode(t *testing.T) {
 	r := newLedgerRig(t)
 	srvs := startCluster(t, r.gw, 3)
@@ -95,21 +125,11 @@ func TestThreeServersShareOneBusAndSurviveLosingANode(t *testing.T) {
 	first := srvs[0].ClientURL()
 	nc, err := nats.Connect(first, nats.UserInfo(ledgerOutpost, r.token),
 		nats.CustomInboxPrefix(collection.InboxPrefix(ledgerOutpost)),
-		nats.MaxReconnects(-1), nats.ReconnectWait(100*time.Millisecond))
+		nats.MaxReconnects(-1), nats.ReconnectWait(100*time.Millisecond), nats.ReconnectBufSize(-1))
 	if err != nil {
 		t.Fatalf("outpost connect: %v", err)
 	}
 	defer nc.Close()
-	js, err := jetstream.New(nc)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// The stream is replicated on every node.
-	info := streamInfo(t, srvs[1])
-	if info.Config.Replicas != 3 || len(info.Cluster.Replicas) != 2 {
-		t.Fatalf("OG_TELEMETRY replicas %d with %d followers, want 3 with 2", info.Config.Replicas, len(info.Cluster.Replicas))
-	}
 
 	// The outpost learned the other nodes from the cluster, not from its
 	// configuration: it was given one URL.
@@ -118,14 +138,14 @@ func TestThreeServersShareOneBusAndSurviveLosingANode(t *testing.T) {
 	}
 
 	for seq := uint64(1); seq <= 5; seq++ {
-		publishUntilAcked(t, js, r.ledgered(seq, seq-1), fmt.Sprintf("cluster-%d", seq))
+		requestUntilAcked(t, nc, r.ledgered(seq, seq-1), fmt.Sprintf("cluster-%d", seq))
 	}
 	waitReceipts(t, r, 5)
 
 	// Lose the node the outpost is connected through.
 	srvs[0].Shutdown()
 	for seq := uint64(6); seq <= 10; seq++ {
-		publishUntilAcked(t, js, r.ledgered(seq, seq-1), fmt.Sprintf("cluster-%d", seq))
+		requestUntilAcked(t, nc, r.ledgered(seq, seq-1), fmt.Sprintf("cluster-%d", seq))
 	}
 	waitReceipts(t, r, 10)
 	if nc.ConnectedUrl() == first {
@@ -159,43 +179,18 @@ func TestANodeWithoutTheSecretCannotJoin(t *testing.T) {
 	}
 }
 
-func streamInfo(t *testing.T, srv *bus.Server) *jetstream.StreamInfo {
+// requestUntilAcked sends a batch under its id until a server answers ok, as
+// an outpost's spool sends a batch whose answer it never saw.
+func requestUntilAcked(t *testing.T, nc *nats.Conn, ev *ogv1.TelemetryBatch, id string) {
 	t.Helper()
-	nc, err := nats.Connect(srv.ClientURL(), nats.Token(srv.InternalToken()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer nc.Close()
-	js, _ := jetstream.New(nc)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	s, err := js.Stream(ctx, "OG_TELEMETRY")
-	if err != nil {
-		t.Fatal(err)
-	}
-	info, err := s.Info(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return info
-}
-
-// publishUntilAcked publishes a batch under its id until the stream acks it,
-// as an outpost's spool retries a batch whose ack it never saw.
-func publishUntilAcked(t *testing.T, js jetstream.JetStream, ev *ogv1.TelemetryBatch, id string) {
-	t.Helper()
-	b, err := proto.Marshal(ev)
-	if err != nil {
-		t.Fatal(err)
-	}
 	deadline := time.Now().Add(30 * time.Second)
 	for {
-		_, err := collection.PublishBatch(context.Background(), js, collection.TelemetrySubject(ledgerOutpost), b, id, 2*time.Second)
-		if err == nil {
+		word, err := requestBatch(nc, ev, id, 2*time.Second)
+		if err == nil && word == collection.AckOK {
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("batch %s never acked: %v", id, err)
+			t.Fatalf("batch %s never acked: %q, %v", id, word, err)
 		}
 		time.Sleep(200 * time.Millisecond)
 	}

@@ -28,8 +28,11 @@ import (
 var laneLogEvery = 30 * time.Second
 
 // otherLane names the tally of the durables outside the partitions in the
-// lane log line.
-const otherLane = "other"
+// lane log line, and poolLane the landing pool's (#3300).
+const (
+	otherLane = "other"
+	poolLane  = "pool"
+)
 
 // ingestLane is one telemetry durable the server consumes.
 type ingestLane struct {
@@ -115,6 +118,7 @@ func (s *Server) startLaneLog() {
 		t := time.NewTicker(laneLogEvery)
 		defer t.Stop()
 		logged := make([]int64, len(s.tallies))
+		var loggedPool int64
 		for {
 			select {
 			case <-ctx.Done():
@@ -127,6 +131,14 @@ func (s *Server) startLaneLog() {
 					logged[i] = tally.Batches
 					slog.Info("ingest lane", "facility", "ingest", "partition", laneName(i, s.partitions),
 						"batches", tally.Batches, "busy_ms", tally.Busy.Milliseconds())
+				}
+				// The landing pool is one lane to the lab's read: its busy time
+				// is the slots' summed time over the slot count, so 1 is every
+				// slot busy for the whole span.
+				if pool := s.landBusy.read(); pool.Batches != loggedPool {
+					loggedPool = pool.Batches
+					slog.Info("ingest lane", "facility", "ingest", "partition", poolLane,
+						"batches", pool.Batches, "busy_ms", (pool.Busy / time.Duration(max(s.IngestSlots(), 1))).Milliseconds())
 				}
 			}
 		}

@@ -152,6 +152,9 @@ func TestOneOutpostsSlowLandingHoldsOnlyItsOwnPartition(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
 	}
+	if err := srv.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
+	}
 	defer srv.Shutdown()
 
 	publishAs(t, l.connect(t, srv, l.a), l.a, selfLog(l.a, "held-a"), "held-a")
@@ -203,6 +206,9 @@ func TestEachOutpostsBatchesLandInTheOrderItSentThem(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
 	}
+	if err := srv.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
+	}
 	defer srv.Shutdown()
 	conns := map[string]*nats.Conn{l.a: l.connect(t, srv, l.a), l.b: l.connect(t, srv, l.b)}
 	const n = 20
@@ -240,6 +246,9 @@ func TestABatchsReceiptNamesItsOutpostsOwnSubject(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
 	}
+	if err := srv.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
+	}
 	defer srv.Shutdown()
 	publishAs(t, l.connect(t, srv, l.a), l.a, selfLog(l.a, "keyed"), "keyed-1")
 	l.waitLog(t, "keyed")
@@ -275,6 +284,9 @@ func TestStoppedLanesTakeNoBatchAfterTheStopReturns(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start the bus: %v", err)
 	}
+	if err := srv.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
+	}
 	defer srv.Shutdown()
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
 	if live := srv.StopTelemetryLanesCountingLive(); live != 0 {
@@ -292,6 +304,9 @@ func TestFewerPartitionsDrainWhatMoreLeftBehind(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start the first bus: %v", err)
 	}
+	if err := first.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
+	}
 	first.StopTelemetryLanes()
 	for _, outpost := range []string{l.a, l.b} {
 		publishAs(t, l.connect(t, first, outpost), outpost, selfLog(outpost, "left-"+outpost), "left-"+outpost)
@@ -304,6 +319,9 @@ func TestFewerPartitionsDrainWhatMoreLeftBehind(t *testing.T) {
 	second, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: storeDir, IngestPartitions: 1}, l.f.gw)
 	if err != nil {
 		t.Fatalf("restart the bus with one partition: %v", err)
+	}
+	if err := second.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
 	}
 	defer second.Shutdown()
 	l.waitLog(t, "left-"+l.a)
@@ -322,6 +340,9 @@ func TestABatchUnderAPastPartitionWithNoDurableLands(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start the first bus: %v", err)
 	}
+	if err := first.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
+	}
 	first.StopTelemetryLanes()
 	for _, outpost := range []string{l.a, l.b} {
 		publishAs(t, l.connect(t, first, outpost), outpost, selfLog(outpost, "orphan-"+outpost), "orphan-"+outpost)
@@ -334,6 +355,9 @@ func TestABatchUnderAPastPartitionWithNoDurableLands(t *testing.T) {
 	second, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: storeDir, IngestPartitions: 1}, l.f.gw)
 	if err != nil {
 		t.Fatalf("restart the bus with one partition: %v", err)
+	}
+	if err := second.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
 	}
 	defer second.Shutdown()
 	l.waitLog(t, "orphan-"+l.a)
@@ -352,6 +376,9 @@ func TestABatchStoredBeforeThePartitionsLands(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start the first bus: %v", err)
 	}
+	if err := first.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
+	}
 	first.StopTelemetryLanes()
 	if err := first.UnpartitionTelemetryStream(l.f.ctx); err != nil {
 		t.Fatalf("drop the stream's partition transform: %v", err)
@@ -362,6 +389,9 @@ func TestABatchStoredBeforeThePartitionsLands(t *testing.T) {
 	second, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: storeDir}, l.f.gw)
 	if err != nil {
 		t.Fatalf("restart the bus: %v", err)
+	}
+	if err := second.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
 	}
 	defer second.Shutdown()
 	l.waitLog(t, "residue")
@@ -376,8 +406,11 @@ func TestThePushedLaneLandsBesideThePartitions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
 	}
+	if err := srv.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
+	}
 	defer srv.Shutdown()
-	if err := srv.PublishTelemetry(f.ctx, pushBatch("pushed-beside")); err != nil {
+	if err := srv.PublishTelemetryOnLane(f.ctx, pushBatch("pushed-beside")); err != nil {
 		t.Fatalf("publish: %v", err)
 	}
 	f.waitLanded(t, "pushed-beside")

@@ -140,6 +140,11 @@ type Server struct {
 	replicas        int                // copies of each stream and bucket (#3267)
 	jetStreamWait   time.Duration      // how long boot waits for JetStream (#3267)
 	heartbeatFail   failOnce           // the outposts whose heartbeat write is failing, warned once a run
+	landSlots       chan struct{}      // the landing pool: one slot per batch being landed (#3300)
+	landWG          sync.WaitGroup     // the landings in flight, waited for at shutdown
+	landBusy        laneTally          // the landing pool's batches and busy time (#3300)
+	busyReplies     atomic.Int64       // requests answered busy because the pool was full
+	landClosed      atomic.Bool        // set when the server is told to stop: it takes no more batches
 	// platformComponentID is the server's own platform component, where the
 	// retention pass lands its figures (#1629); empty writes none.
 	platformComponentID string
@@ -167,6 +172,7 @@ func New(cfg Config, store Store) (*Server, error) {
 		return nil, fmt.Errorf("bus: %w", err)
 	}
 	s.tallies = newTallies(s.partitions)
+	s.landSlots = make(chan struct{}, s.partitions)
 	slog.Info("ingest partitions", "facility", "ingest", "partitions", s.partitions, "reason", reason)
 
 	storeDir := cfg.StoreDir
@@ -338,16 +344,16 @@ func (s *Server) subscribe() error {
 	// too (#1708); a failed write is logged and never refuses the boot.
 	tellHousekeeping(context.Background(), s.store, s.platformComponentID, partitionNotes(created), time.Now(), partitionBootTimeout)
 
-	// The telemetry ingest path: a JetStream stream + durable consumer over the
-	// same internal client. It carries the outpost -> server sample flow.
-	if err := s.startTelemetryConsumer(); err != nil {
-		// The lanes started before the failure stop with it, so a boot
-		// refused here leaves no pull loop landing batches.
-		s.stopLanes()
-		return fmt.Errorf("bus: start telemetry consumer: %w", err)
+	// The telemetry ingest path (#3300): each outpost's batch is a request a
+	// server in the queue group lands and answers after the commit. It opens
+	// only once the partitions above exist, so no batch is taken that has
+	// nowhere to land.
+	ts, err := s.subscribeTelemetry()
+	if err != nil {
+		return err
 	}
+	s.subs = append(s.subs, ts)
 	if err := s.startClock(); err != nil {
-		s.stopLanes()
 		return err
 	}
 	s.startOrphanFlush()
@@ -459,6 +465,7 @@ func (s *Server) Shutdown() {
 		// not alarm on a server that was told to stop (#1986).
 		s.releaseRuleSweep()
 	}
+	s.landClosed.Store(true)
 	for _, sub := range s.subs {
 		_ = sub.Unsubscribe()
 	}
@@ -468,8 +475,10 @@ func (s *Server) Shutdown() {
 		s.stopWorklist()
 		s.worklistDone.Wait()
 	}
-	// Stop the telemetry lanes' pull loops before closing the client they run on.
+	// Stop the telemetry lanes' pull loops, and let the landings in flight
+	// finish and reply, before closing the client they run on.
 	s.stopLanes()
+	s.waitLandings()
 	// The lanes have stopped, so no orphan is counted after this: write the
 	// last of the counts rather than lose them with the process.
 	if s.orphans != nil && s.stopOrphanFlush != nil {
@@ -487,6 +496,16 @@ func (s *Server) Shutdown() {
 	s.cleanupStoreDir()
 }
 
+// Abort takes the bus node down as a dying process does: its connections are
+// cut where they stand, so a landing in flight can no longer reply, and
+// nothing is drained. Shutdown after it only releases what is left. It is the
+// tests' crash, for the claim that a server killed between a batch's commit and
+// its reply, or before its commit, loses nothing (#3300).
+func (s *Server) Abort() {
+	s.ns.Shutdown()
+	s.ns.WaitForShutdown()
+}
+
 func (s *Server) cleanupStoreDir() {
 	if s.ownStoreDir != "" {
 		_ = os.RemoveAll(s.ownStoreDir)
@@ -494,54 +513,107 @@ func (s *Server) cleanupStoreDir() {
 	}
 }
 
-// The push lane's publish (#453): publishAckTimeout bounds one attempt's wait
-// for the stream's ack, and publishAttempts is how many attempts one batch
-// gets, publishRetryWait apart (doubling), before the route answers 503. Every
-// attempt carries the batch's one Nats-Msg-Id, so an attempt the stream stored
-// but whose ack was lost makes the next attempt a duplicate the stream answers
-// with the first copy's ack, never a second copy.
+// The push path's landing (#3300). The API's push and webhook routes land a
+// batch in the request, through the same handler and landing pool an
+// outpost's request does, and answer after the commit: a 202 is the word that
+// the batch is stored. A landing that fails for a reason a retry may change is
+// tried again, up to publishAttempts, publishRetryWait apart (doubling), under
+// the batch's one id, so the receipt keeps an attempt that committed but whose
+// answer was lost from landing twice; past them the route answers 503.
 const (
-	publishAckTimeout = 5 * time.Second
-	publishAttempts   = 3
-	publishRetryWait  = 100 * time.Millisecond
+	publishAttempts  = 3
+	publishRetryWait = 100 * time.Millisecond
 )
 
-// pushTurnWait bounds a push lane publish's wait for its turn (#1696): one
-// stream ack is milliseconds on the embedded stream, so a healthy queue
-// clears well inside it, while a publish stalled through every attempt
-// (about publishAttempts times publishAckTimeout) answers the callers behind
-// it 503 in this time, not in that stall times their place in the queue.
-const pushTurnWait = publishAckTimeout
+// pushTurnWait bounds a push's wait for its turn on the push ledger (#1696),
+// and for a landing slot: a push waits for neither longer than this, and the
+// callers behind a stalled landing answer 503 in this time, not in that stall
+// times their place in the queue.
+const pushTurnWait = 5 * time.Second
 
-// PublishTelemetry puts an already-authorized batch on the API telemetry lane. It
+// PublishTelemetry lands an already-authorized batch, the API's push lane. It
 // satisfies the API's TelemetryPublisher seam, so the HTTP handler never holds a
-// NATS connection of its own. Publishing uses the server's internal credential, the
-// only one whose grant reaches this subject, which is what makes the consumer's
-// "believe the owner on this subject" rule safe.
+// NATS connection of its own. The batch lands under the server's own credential
+// as the owner the route authorized, which is what makes the consumer's "believe
+// the owner on this subject" rule safe: only this call reaches that subject.
 //
-// It returns only once the stream has acked the batch (#453): a nil error is the
-// stream's word that OG_TELEMETRY persisted it, which is what lets the route
-// answer 202. A store the stream refuses, or never answers, is an error after a
-// bounded retry, and the route answers 503.
+// It returns only once the batch has committed (#3300): a nil error is the
+// transaction's word that the batch is stored, which is what lets the route
+// answer 202. A landing that fails, or a pool that stays full, is an error
+// after a bounded retry, and the route answers 503. A batch refused for good
+// (a malformed owner, a write the gateway refuses) is recorded as refused,
+// as it was on the lanes, and is not an error: no retry would land it.
 //
 // Every batch carries the push lane's ledger (#1696), minted here under the
 // server's own boot as an outpost's spool mints its own: a dense seq and each
-// kind's running offset, so a batch the stream stored and the ingest Termed
-// reads as missing. Publishes take their turn one at a time, so the seq
-// follows the order the stream stored them in, and a refused publish takes
-// its items back off the offsets (the pusher was answered 503 and still
-// holds them) while its seq stays spent.
+// kind's running offset, so a batch that was refused reads under its cause.
+// Pushes take their turn one at a time, so the seq follows the order they
+// committed in, and a push that failed takes its items back off the offsets
+// (the pusher was answered 503 and still holds them) while its seq stays
+// spent.
 func (s *Server) PublishTelemetry(ctx context.Context, b *ogv1.TelemetryBatch) error {
 	return s.push.Publish(ctx, delivery.BatchItems(b), func(st delivery.Stamp) error {
 		b.Ledger = st.Proto()
-		_, err := s.publishTelemetry(ctx, b, collection.NewBatchID())
-		return err
+		return s.landPush(ctx, b, collection.NewBatchID())
 	})
 }
 
-// publishTelemetry publishes one batch under id, retrying a failed attempt up to
-// publishAttempts, and reports whether the stream held it as a duplicate of a
-// copy it had already stored.
+// landPush lands one push under id, retrying a failed landing up to
+// publishAttempts.
+func (s *Server) landPush(ctx context.Context, b *ogv1.TelemetryBatch, id string) error {
+	raw, err := proto.Marshal(b)
+	if err != nil {
+		return fmt.Errorf("bus: marshal telemetry batch: %w", err)
+	}
+	wait := publishRetryWait
+	for attempt := 1; ; attempt++ {
+		err := s.landPushOnce(ctx, raw, id, attempt)
+		if err == nil {
+			return nil
+		}
+		if attempt == publishAttempts || ctx.Err() != nil {
+			return fmt.Errorf("bus: land telemetry: %w", err)
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("bus: land telemetry: %w", ctx.Err())
+		case <-time.After(wait):
+		}
+		wait *= 2
+	}
+}
+
+// landPushOnce is one attempt: a landing slot, the handler, and its word.
+func (s *Server) landPushOnce(ctx context.Context, raw []byte, id string, attempt int) error {
+	sctx, cancel := context.WithTimeout(ctx, pushTurnWait)
+	release, err := s.awaitLandSlot(sctx)
+	cancel()
+	if err != nil {
+		return fmt.Errorf("no landing slot: %w", err)
+	}
+	defer release()
+	start := time.Now()
+	defer func() { s.landBusy.observe(time.Since(start)) }()
+	var word string
+	m := newAckMsg(collection.APITelemetrySubject, raw, nats.Header{jetstream.MsgIDHeader: []string{id}}, uint64(attempt),
+		func(w string) error { word = w; return nil })
+	s.handleTelemetry(m)
+	m.finish()
+	if word != collection.AckOK {
+		return ErrIngestRetry
+	}
+	return nil
+}
+
+// ErrIngestRetry is a push whose landing failed for a reason a retry may
+// change.
+var ErrIngestRetry = errors.New("bus: telemetry could not be landed, retry")
+
+// publishTelemetry publishes one batch on the JetStream push lane under id,
+// retrying a failed attempt up to publishAttempts, and reports whether the
+// stream held it as a duplicate of a copy it had already stored. Nothing
+// serves a push through it now; it is the lane path's publisher, kept until
+// the lanes are removed (#3302) so the lane's own tests still drive it.
 func (s *Server) publishTelemetry(ctx context.Context, b *ogv1.TelemetryBatch, id string) (bool, error) {
 	raw, err := proto.Marshal(b)
 	if err != nil {
@@ -549,7 +621,7 @@ func (s *Server) publishTelemetry(ctx context.Context, b *ogv1.TelemetryBatch, i
 	}
 	wait := publishRetryWait
 	for attempt := 1; ; attempt++ {
-		ack, err := collection.PublishBatch(ctx, s.js, collection.APITelemetrySubject, raw, id, publishAckTimeout)
+		ack, err := collection.PublishBatch(ctx, s.js, collection.APITelemetrySubject, raw, id, pushTurnWait)
 		if err == nil {
 			return ack.Duplicate, nil
 		}

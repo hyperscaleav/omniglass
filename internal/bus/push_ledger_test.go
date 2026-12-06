@@ -86,13 +86,13 @@ func pushWindow(t *testing.T, f deliveryFixture, srv *bus.Server, in []*ogv1.Tel
 	t.Helper()
 	from := time.Now().UTC().Add(-time.Millisecond)
 	for _, b := range in {
-		if err := srv.PublishTelemetry(f.ctx, b); err != nil {
+		if err := srv.PublishTelemetryOnLane(f.ctx, b); err != nil {
 			t.Fatalf("publish: %v", err)
 		}
 	}
 	to := time.Now().UTC()
 	time.Sleep(5 * time.Millisecond)
-	if err := srv.PublishTelemetry(f.ctx, pushBatch("push-settle")); err != nil {
+	if err := srv.PublishTelemetryOnLane(f.ctx, pushBatch("push-settle")); err != nil {
 		t.Fatalf("publish the settling batch: %v", err)
 	}
 	return delivery.Window{From: from, To: to}
@@ -125,6 +125,9 @@ func TestPushedBatchCarriesItsLedger(t *testing.T) {
 	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, f.gw)
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
+	}
+	if err := srv.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
 	}
 	defer srv.Shutdown()
 	if _, err := srv.PublishTelemetryAs(f.ctx, pushBatch("push-bare"), collection.NewBatchID()); err != nil {
@@ -176,6 +179,9 @@ func TestPushedBatchWithheldReadsMissing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
 	}
+	if err := srv.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
+	}
 	defer srv.Shutdown()
 	termed := pushBatch("push-termed")
 	termed.Owner = &ogv1.Owner{Kind: "system", Ref: "no-such-system"}
@@ -208,6 +214,9 @@ func TestPushAndOutpostLanesReadApart(t *testing.T) {
 	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, r.gw)
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
+	}
+	if err := srv.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
 	}
 	defer srv.Shutdown()
 	nc := r.connect(t, srv)
@@ -245,6 +254,9 @@ func TestPushedBatchShortOfItsLedgerReadsMissing(t *testing.T) {
 	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, f.gw)
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
+	}
+	if err := srv.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
 	}
 	defer srv.Shutdown()
 	now := time.Now().UTC()

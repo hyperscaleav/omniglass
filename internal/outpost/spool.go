@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/collection"
@@ -20,26 +22,23 @@ import (
 )
 
 // The spool's caps (#454): how many batches, how many encoded bytes, and how
-// long, an outpost holds while the stream will not take them. Past any of them
+// long, an outpost holds while no server will commit them. Past any of them
 // the oldest batch is dropped, so an outpost behind a long outage keeps the newest
 // stretch of what it collected, and says how much it dropped. The age cap sits
-// well inside the server's receipt horizon (24 hours, ADR-0311): a batch the
-// stream stored but whose ack was lost cannot come back after its receipt is
-// pruned and land twice.
+// well inside the server's receipt horizon (24 hours, ADR-0311): a batch a
+// server committed but whose ack was lost cannot come back after its receipt
+// is pruned and land twice.
 const (
 	maxSpoolBatches = 10000
 	maxSpoolBytes   = 16 << 20
 	maxSpoolAge     = 12 * time.Hour
 )
 
-// spoolWindow is how many batches the spool keeps with the stream at once:
-// it ships about spoolWindow batches per round trip rather than one, in
-// order, since one connection delivers its publishes in the order they were
-// made. spoolPublishTimeout bounds the wait for one batch's ack.
-const (
-	spoolWindow         = 32
-	spoolPublishTimeout = 5 * time.Second
-)
+// spoolPublishTimeout bounds the wait for one batch's ack: a request a server
+// answers after the commit, so it is longer than a bus round trip. A landing
+// can wait on the block lock behind a fold chunk (ADR-1529); one that outlasts
+// it is sent again, and the receipt keeps the two from landing twice.
+const spoolPublishTimeout = 30 * time.Second
 
 // An outpost's tick lands as one batch (#1582): the spool gathers the task groups
 // added within defaultFlushEvery and flushes them as one TelemetryBatch, or
@@ -76,43 +75,103 @@ type stopper interface{ Stop() bool }
 // timeAfterFunc is the spool's default flush timer.
 func timeAfterFunc(d time.Duration, f func()) stopper { return time.AfterFunc(d, f) }
 
-// ackWait blocks until the stream has answered one batch: nil is its word
-// that it stored the batch, or already held a copy under its id.
+// ackWait blocks until a server has answered one batch: nil is its word that
+// it committed the batch, or had already committed a copy under its id.
 type ackWait func(ctx context.Context) error
 
-// publishFunc starts publishing one encoded batch to subject under id and
-// returns at once, the ackWait being the stream's answer: so the spool can
-// keep a window of batches with the stream. An error from starting is the
-// publish's own (a batch too large for the bus, a connection that is gone).
+// publishFunc starts sending one encoded batch to subject under id and
+// returns, the ackWait being the server's answer. An error from starting is
+// the send's own (a batch too large for the bus, a connection that is gone).
 type publishFunc func(subject string, data []byte, id string) (ackWait, error)
 
-// jetStreamPublish is the outpost's publishFunc: a JetStream publish under the
-// batch's id whose ack the spool waits on (collection.StartBatch).
-func jetStreamPublish(js jetstream.JetStream) publishFunc {
-	return func(subject string, data []byte, id string) (ackWait, error) {
-		f, err := collection.StartBatch(js, subject, data, id)
-		if err != nil {
-			return nil, err
-		}
-		return func(ctx context.Context) error {
-			select {
-			case <-f.Ok():
-				return nil
-			case err := <-f.Err():
-				return err
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		}, nil
-	}
+// maxFailedIDs bounds the batches a requestPublisher remembers failures of; a
+// batch dropped from the spool is never told to it, so the memory is capped
+// rather than pruned.
+const maxFailedIDs = 4096
+
+// requestPublisher is the outpost's publishFunc (#3300): each batch is a core
+// NATS request on the outpost's telemetry subject, under its id, answered by a
+// server only after the Postgres commit. It counts, per batch, the replies that
+// said a landing failed (collection.ErrAckRetry) and sends the count as the
+// request's attempt header, so the server can stop a batch that never lands;
+// a busy server, a lost reply and a dead server count nothing.
+type requestPublisher struct {
+	nc *nats.Conn
+
+	mu     sync.Mutex
+	failed map[string]uint64
 }
 
-// refused reports whether a publish failed for a reason no retry changes:
-// the batch is larger than the bus takes, or its subject is malformed. Such
-// a batch is dropped and told, never held: held at the head, it would block
-// every batch behind it until an overflow pushed it out.
+// requestPublish is the publishFunc that sends each batch to a server over nc
+// and waits for its commit's reply (collection.AckResult).
+func requestPublish(nc *nats.Conn) publishFunc {
+	p := &requestPublisher{nc: nc, failed: map[string]uint64{}}
+	return p.publish
+}
+
+func (p *requestPublisher) publish(subject string, data []byte, id string) (ackWait, error) {
+	return func(ctx context.Context) error {
+		msg := nats.NewMsg(subject)
+		msg.Data = data
+		msg.Header.Set(jetstream.MsgIDHeader, id)
+		p.mu.Lock()
+		attempt := p.failed[id] + 1
+		p.mu.Unlock()
+		msg.Header.Set(collection.AttemptHeader, strconv.FormatUint(attempt, 10))
+		reply, err := requestUnlessDropped(ctx, p.nc, msg)
+		if err != nil {
+			return err
+		}
+		err = collection.AckResult(reply.Data)
+		p.mu.Lock()
+		switch {
+		case err == nil:
+			delete(p.failed, id)
+		case errors.Is(err, collection.ErrAckRetry):
+			if len(p.failed) >= maxFailedIDs {
+				p.failed = map[string]uint64{}
+			}
+			p.failed[id]++
+		}
+		p.mu.Unlock()
+		return err
+	}, nil
+}
+
+// requestUnlessDropped sends msg as a request and waits for the reply, until
+// ctx ends. A connection that drops with the request in flight never answers
+// it: the request would wait out its whole timeout on a server that is gone.
+// The drop ends the wait at once, with an error wrapping nats.ErrDisconnected,
+// and the caller sends again, under the same id, once the connection is back
+// on a server that is up.
+func requestUnlessDropped(ctx context.Context, nc *nats.Conn, msg *nats.Msg) (*nats.Msg, error) {
+	lost := nc.StatusChanged(nats.DISCONNECTED, nats.RECONNECTING, nats.CLOSED)
+	defer nc.RemoveStatusListener(lost)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var dropped atomic.Bool
+	go func() {
+		select {
+		case <-lost:
+			dropped.Store(true)
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	reply, err := nc.RequestMsgWithContext(ctx, msg)
+	if err != nil && dropped.Load() {
+		return nil, fmt.Errorf("the bus connection dropped with the request unanswered: %w", nats.ErrDisconnected)
+	}
+	return reply, err
+}
+
+// refused reports whether a send failed for a reason no retry changes: the
+// batch is larger than the bus takes, its subject is malformed, or a server
+// said it will never take it. Such a batch is dropped and told, never held:
+// held at the head, it would block every batch behind it until an overflow
+// pushed it out.
 func refused(err error) bool {
-	return errors.Is(err, nats.ErrMaxPayload) || errors.Is(err, nats.ErrBadSubject)
+	return errors.Is(err, nats.ErrMaxPayload) || errors.Is(err, nats.ErrBadSubject) || errors.Is(err, collection.ErrAckRefused)
 }
 
 // spooledBatch is one encoded batch, the Nats-Msg-Id it was minted with, its
@@ -125,24 +184,25 @@ type spooledBatch struct {
 	queued time.Time
 }
 
-// telemetrySpool is the outpost's every telemetry publish (#453, #454): a batch
-// is minted an id and queued, and a shipper ships the queue in order, keeping
-// up to spoolWindow batches with the stream and removing each once acked. A
-// batch the stream has not acked stays queued and ships on the next tick
-// under the same id, so a retry of a batch the stream stored but whose ack was
-// lost is a duplicate (the stream's window, then the server's receipt, keeps
-// it from landing twice). It is bounded by count, bytes and age, dropping the
-// oldest batch past any of them and telling the drop once, the self-log
-// buffer's shape (logs.go).
+// telemetrySpool is the outpost's every telemetry send (#453, #454, #3300): a
+// batch is minted an id and queued, and a shipper ships the queue in order, one
+// batch in flight at a time, removing each once a server has committed it and
+// said so. A batch no server has acked stays queued and ships again under the
+// same id, so a retry of a batch a server committed but whose reply was lost is
+// held to a no-op by the server's receipt. One in flight keeps the batches
+// landing in the order they were sent, across servers and retries, which the
+// property lane's transition guard relies on (ADR-0311). It is bounded by
+// count, bytes and age, dropping the oldest batch past any of them and telling
+// the drop once, the self-log buffer's shape (logs.go).
 //
 // A send only queues and returns: no caller (a session's goroutine, the
-// tick) ever waits on the stream. The shipper is a goroutine that runs while
-// there is something to ship. After a failed publish the spool holds: sends
-// only queue, so an outpost that cannot reach the bus pays one failed attempt per
-// tick rather than one per batch, and the tick's retry ships the queue again
-// from its head. The batches that were with the stream behind the failure are
-// sent again under their ids, so any copy the stream already stored is a
-// duplicate.
+// tick) ever waits on a server. The shipper is a goroutine that runs while
+// there is something to ship. After a failed send the spool holds: sends only
+// queue, so an outpost that cannot reach the bus pays one failed attempt, not
+// one per batch. With a backoff set, the retry comes by itself after a
+// jittered, growing wait (a busy or restarted server meets no synchronized
+// burst), and the tick's retry is held to it; with none, the tick's retry
+// ships the queue again from its head.
 //
 // A task's samples arrive as a group (add), held until the flush: on the
 // timer flushEvery after the first group, once the groups pending reach
@@ -162,8 +222,8 @@ type telemetrySpool struct {
 	maxBatches int
 	maxBytes   int
 	maxAge     time.Duration
-	window     int
 	now        func() time.Time
+	backoff    func(attempt int) time.Duration     // the wait before the attempt-th retry of a failed send; nil retries at each tick
 	flushEvery time.Duration                       // the longest a group waits for its batch
 	flushBytes int                                 // the pending group bytes that flush at once
 	afterFunc  func(time.Duration, func()) stopper // the flush timer, a test's to fake
@@ -172,13 +232,15 @@ type telemetrySpool struct {
 	mu         sync.Mutex
 	masks      map[string][]string // each task's secrets, masked out of its groups (setMasks)
 	keeps      map[string][]string // each task's names a secret must not mask part of (setMasks)
-	queue      []spooledBatch      // queue[:sent] are with the stream: never dropped
+	queue      []spooledBatch      // queue[:sent] is the batch with a server: never dropped
 	sent       int
 	bytes      int
 	shipping   bool                  // a shipper goroutine is running
 	idle       chan struct{}         // closed when the running shipper stops
-	held       bool                  // a publish failed since the last tick: sends only queue
-	lastErr    error                 // the publish error that held the spool
+	held       bool                  // a send failed since the last retry: sends only queue
+	lastErr    error                 // the send error that held the spool
+	failures   int                   // sends failed in a row, the backoff's attempt
+	retryAt    time.Time             // the earliest the backoff lets the spool send again
 	dropped    int                   // batches dropped since the last notice
 	dropping   bool                  // the current overflow has been told at its start
 	overflowed bool                  // batches dropped since the run loop last asked
@@ -195,7 +257,7 @@ type telemetrySpool struct {
 // the default caps and flush.
 func newTelemetrySpool(subject, outpost string, publish publishFunc) *telemetrySpool {
 	return &telemetrySpool{subject: subject, outpost: outpost, publish: publish, maxBatches: maxSpoolBatches, maxBytes: maxSpoolBytes,
-		maxAge: maxSpoolAge, window: spoolWindow, now: time.Now,
+		maxAge: maxSpoolAge, now: time.Now,
 		flushEvery: defaultFlushEvery, flushBytes: defaultFlushBytes, afterFunc: timeAfterFunc,
 		ledger: delivery.NewLedger(collection.NewBatchID())}
 }
@@ -552,34 +614,14 @@ func (s *telemetrySpool) shipLocked() {
 	go s.ship()
 }
 
-// flight is one batch with the stream: the ackWait to its answer, or the
-// error that kept it from starting.
-type flight struct {
-	wait ackWait
-	err  error
-}
-
-// ship is the shipper: it keeps up to window batches with the stream, in
-// queue order, and removes the head as each is acked. A batch the bus
-// refuses outright is dropped and told; any other failure holds the spool
-// until the next tick, and the batches with the stream behind it are sent
-// again then, under their ids.
+// ship is the shipper: it sends the queue's head, waits for a server's word
+// that it committed it, and removes it, one batch at a time, in queue order. A
+// batch the bus refuses outright is dropped and told; any other failure holds
+// the spool until its retry, and the batch is sent again then under its id.
 func (s *telemetrySpool) ship() {
-	var inflight []flight
 	for {
 		s.mu.Lock()
-		for !s.held && len(inflight) < s.window && s.sent < len(s.queue) {
-			b := s.queue[s.sent]
-			s.sent++
-			s.mu.Unlock()
-			wait, err := s.publish(s.subject, b.data, b.id)
-			s.mu.Lock()
-			inflight = append(inflight, flight{wait: wait, err: err})
-			if err != nil {
-				break
-			}
-		}
-		if len(inflight) == 0 {
+		if s.held || s.sent >= len(s.queue) {
 			// Tell the drops before the shipper stops: stopping wakes drain, and
 			// an outpost that drains then exits must not lose the notice. The lock
 			// is released to log, so a batch queued meanwhile is shipped by the
@@ -593,20 +635,20 @@ func (s *telemetrySpool) ship() {
 			s.mu.Unlock()
 			return
 		}
+		b := s.queue[s.sent]
+		s.sent++
 		s.mu.Unlock()
 
-		f := inflight[0]
-		inflight = inflight[1:]
-		err := f.err
+		wait, err := s.publish(s.subject, b.data, b.id)
 		if err == nil {
 			ctx, cancel := context.WithTimeout(context.Background(), spoolPublishTimeout)
-			err = f.wait(ctx)
+			err = wait(ctx)
 			cancel()
 		}
 
 		s.mu.Lock()
 		if err == nil || refused(err) {
-			// The head was with the stream, so nothing dropped it: it is
+			// The head was with a server, so nothing dropped it: it is
 			// still queue[0].
 			s.bytes -= len(s.queue[0].data)
 			if err == nil {
@@ -620,6 +662,7 @@ func (s *telemetrySpool) ship() {
 			s.queue[0] = spooledBatch{}
 			s.queue = s.queue[1:]
 			s.sent--
+			s.failures = 0
 			if err != nil {
 				s.dropped++
 				s.overflowed = true
@@ -637,13 +680,29 @@ func (s *telemetrySpool) ship() {
 		s.held = true
 		s.lastErr = err
 		n := len(s.queue)
+		wait2 := s.scheduleRetryLocked()
 		s.stopLocked()
 		s.mu.Unlock()
 		if !wasHeld {
-			slog.Warn("telemetry publish not acked, holding batches for the next tick", "facility", "delivery", "held", n, "error", err.Error())
+			slog.Warn("telemetry batch not acked, holding batches for the retry", "facility", "delivery", "held", n, "retry_in", wait2.String(), "error", err.Error())
 		}
 		return
 	}
+}
+
+// scheduleRetryLocked is called when a send has failed: with a backoff set it
+// counts the failure, fixes the earliest the spool may send again and arms a
+// timer that retries then, returning the wait; with none it returns zero and
+// leaves the retry to the tick.
+func (s *telemetrySpool) scheduleRetryLocked() time.Duration {
+	if s.backoff == nil {
+		return 0
+	}
+	s.failures++
+	d := s.backoff(s.failures)
+	s.retryAt = s.now().Add(d)
+	s.afterFunc(d, s.retry)
+	return d
 }
 
 // stopLocked marks the shipper stopped: what was with the stream is queued
@@ -665,10 +724,17 @@ func (s *telemetrySpool) takeNoticeLocked() int {
 	return dropped
 }
 
-// retry is the tick's call: clear the hold, drop what has aged out, and ship
-// the queue from its head. It does not wait on the stream.
+// retry is the tick's call, and the backoff timer's: clear the hold (once the
+// backoff has run out), drop what has aged out, and ship the queue from its
+// head. It does not wait on a server.
 func (s *telemetrySpool) retry() {
 	s.mu.Lock()
+	if s.held && s.backoff != nil && s.now().Before(s.retryAt) {
+		// The backoff's own timer ships the queue when it is time; the tick
+		// does not cut it short.
+		s.mu.Unlock()
+		return
+	}
 	s.held = false
 	started := s.expireLocked()
 	s.shipLocked()
@@ -680,7 +746,10 @@ func (s *telemetrySpool) retry() {
 
 // drain flushes the pending groups, ships the queue and waits until it is
 // empty, the one-shot run's last word and a stopping outpost's: a batch still
-// held when the stream will not take it, or when ctx ends, is an error.
+// held when no server will take it, or when ctx ends, is an error. With a
+// backoff set drain keeps sending, a failed send waited out as the shipper
+// would, until ctx ends: a busy server at shutdown is waited for, not given up
+// on, since the spool is memory and a batch left in it is gone.
 func (s *telemetrySpool) drain(ctx context.Context) error {
 	s.flush()
 	for {
@@ -697,17 +766,25 @@ func (s *telemetrySpool) drain(ctx context.Context) error {
 		s.mu.Unlock()
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("outpost: %d telemetry batches not acked by the stream: %w", s.pending(), ctx.Err())
+			return fmt.Errorf("outpost: %d telemetry batches not acked by a server: %w", s.pending(), ctx.Err())
 		case <-idle:
 		}
 		s.mu.Lock()
-		held, n, err := s.held, len(s.queue), s.lastErr
+		held, n, err, retryAt := s.held, len(s.queue), s.lastErr, s.retryAt
+		backoff := s.backoff != nil
 		s.mu.Unlock()
 		if n == 0 {
 			return nil
 		}
 		if held {
-			return fmt.Errorf("outpost: %d telemetry batches not acked by the stream: %w", n, err)
+			if !backoff {
+				return fmt.Errorf("outpost: %d telemetry batches not acked by a server: %w", n, err)
+			}
+			select {
+			case <-ctx.Done():
+				return fmt.Errorf("outpost: %d telemetry batches not acked by a server: %w", n, err)
+			case <-time.After(time.Until(retryAt)):
+			}
 		}
 	}
 }

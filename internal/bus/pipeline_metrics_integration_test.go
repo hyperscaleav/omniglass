@@ -50,6 +50,9 @@ func (r pipelineRig) start(t *testing.T, store bus.Store) *bus.Server {
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
 	}
+	if err := srv.UseTelemetryLanes(); err != nil {
+		t.Fatalf("use the telemetry lanes: %v", err)
+	}
 	t.Cleanup(srv.Shutdown)
 	return srv
 }
@@ -201,10 +204,10 @@ func TestMaxDeliverCountsOneDrop(t *testing.T) {
 	srv := r.start(t, store)
 	doomed := pushBatch("doomed-tag")
 	doomed.Properties = []*ogv1.PropertySample{{Name: "firmware-version", ValueJson: `"doomed"`}}
-	if err := srv.PublishTelemetry(r.ctx, doomed); err != nil {
+	if err := srv.PublishTelemetryOnLane(r.ctx, doomed); err != nil {
 		t.Fatalf("publish the doomed batch: %v", err)
 	}
-	if err := srv.PublishTelemetry(r.ctx, pushBatch("landed")); err != nil {
+	if err := srv.PublishTelemetryOnLane(r.ctx, pushBatch("landed")); err != nil {
 		t.Fatalf("publish the batch behind it: %v", err)
 	}
 	r.waitLanded(t, "landed")
@@ -259,10 +262,10 @@ func TestAHeldRedeliveryCountsNoLanding(t *testing.T) {
 	srv := r.start(t, store)
 	held := pushBatch("held")
 	held.Ts = timestamppb.New(time.Now().UTC().Add(-time.Hour))
-	if err := srv.PublishTelemetry(r.ctx, held); err != nil {
+	if err := srv.PublishTelemetryOnLane(r.ctx, held); err != nil {
 		t.Fatalf("publish the held batch: %v", err)
 	}
-	if err := srv.PublishTelemetry(r.ctx, pushBatch("landed")); err != nil {
+	if err := srv.PublishTelemetryOnLane(r.ctx, pushBatch("landed")); err != nil {
 		t.Fatalf("publish the batch behind it: %v", err)
 	}
 	r.waitLanded(t, "landed")
@@ -295,7 +298,7 @@ func TestAPushsRefusedSampleReadsAsTheServersLoss(t *testing.T) {
 	srv := r.start(t, r.gw)
 	push := pushBatch("refused")
 	push.Metrics = append(push.Metrics, &ogv1.MetricSample{Name: "no-such-metric", Value: 1})
-	if err := srv.PublishTelemetry(r.ctx, push); err != nil {
+	if err := srv.PublishTelemetryOnLane(r.ctx, push); err != nil {
 		t.Fatalf("publish the push: %v", err)
 	}
 	r.waitLanded(t, "refused")
@@ -451,7 +454,7 @@ func TestRequestFailuresAreCounted(t *testing.T) {
 func TestAPushLandsItsTurnOnTheServerComponent(t *testing.T) {
 	r := newPipelineRig(t)
 	srv := r.start(t, r.gw)
-	if err := srv.PublishTelemetry(r.ctx, pushBatch("turn")); err != nil {
+	if err := srv.PublishTelemetryOnLane(r.ctx, pushBatch("turn")); err != nil {
 		t.Fatalf("publish the push: %v", err)
 	}
 	r.report(t, srv)
