@@ -324,3 +324,45 @@ func TestACommandStatusSurvivesAServerKilledMidReport(t *testing.T) {
 		t.Fatalf("the survivor took the report %d times, want once: %v", recorded[survivor], recorded)
 	}
 }
+
+// With two landing slots the server could take a batch's successor while the
+// batch's own landing is failing, and the property transition guard (ADR-0311)
+// reads each batch against the one before it. It cannot: the outpost has one
+// batch in flight and sends the next only after the commit's reply, so a batch
+// whose landing fails and is retried still lands before the next one, however
+// slow its failure is.
+func TestAFailedLandingIsRetriedBeforeTheNextBatchWithTwoSlots(t *testing.T) {
+	t.Parallel()
+	r := outpost.NewHARig(t, 1, 2)
+	var mu sync.Mutex
+	failed := map[uint64]int{}
+	r.SetBefore(func(server int, seq uint64) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if seq == 3 && failed[seq] < 2 {
+			failed[seq]++
+			// Long enough that a second batch in flight would land inside it.
+			time.Sleep(300 * time.Millisecond)
+			return errors.New("the database blinked")
+		}
+		return nil
+	})
+	for i := 1; i <= 6; i++ {
+		r.SendLog(t, fmt.Sprintf("retried-%d", i))
+	}
+	r.WaitPending(t, 0, 60*time.Second)
+	got := r.Landed()
+	if len(got) != 6 {
+		t.Fatalf("%d batches landed, want 6: %v", len(got), got)
+	}
+	for i, seq := range got {
+		if seq != uint64(i+1) {
+			t.Fatalf("batch %d landed in place %d, ahead of or behind a retried batch: %v", seq, i+1, got)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if failed[3] != 2 {
+		t.Fatalf("batch 3 failed %d times, want the 2 the test planted", failed[3])
+	}
+}

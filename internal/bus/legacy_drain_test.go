@@ -256,3 +256,43 @@ func TestADrainedBatchWithNoIDIsKeyedByTheStreamsEpochAndSequence(t *testing.T) 
 		t.Fatalf("receipt keyed %q, want %q<the stream's creation time>/1", id, prefix)
 	}
 }
+
+// The drain stops its pull loop and returns only once the loop has let go: a
+// drain that runs out its bound with batches still stored takes none after the
+// boot returns, so the stream and the store agree on what is left for the next
+// boot (#2947, #3302). Landings here are slow enough that the bound falls
+// inside the stored batches, and the count of landed batches is read at the
+// boot's return and again a while later.
+func TestADrainThatRunsOutItsBoundTakesNoBatchAfterTheBootReturns(t *testing.T) {
+	r := newLedgerRig(t)
+	dir := t.TempDir()
+	const stored = 60
+	seqs := make([]uint64, stored)
+	for i := range seqs {
+		seqs[i] = uint64(i + 1)
+	}
+	legacyInstall(t, r, dir, seqs...)
+	defer bus.SetLegacyDrainWait(600 * time.Millisecond)()
+
+	store := &hookStore{PG: r.gw, before: func(ctx context.Context, _ storage.IngestBatch) error {
+		time.Sleep(30 * time.Millisecond)
+		return nil
+	}}
+	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir}, store)
+	if err != nil {
+		t.Fatalf("boot over the legacy stream: %v", err)
+	}
+	defer srv.Shutdown()
+	atReturn := r.receipts(t)
+	if atReturn == 0 || atReturn >= stored {
+		t.Fatalf("%d of %d stored batches landed inside the bound, want some and not all (the test needs a drain cut short)", atReturn, stored)
+	}
+	time.Sleep(time.Second)
+	if later := r.receipts(t); later != atReturn {
+		t.Fatalf("%d batches landed after the boot returned (%d at the return, %d later): the stop did not hold", later-atReturn, atReturn, later)
+	}
+	exists, _, msgs, err := srv.TelemetryStreamState(context.Background())
+	if err != nil || !exists || msgs != uint64(stored-atReturn) {
+		t.Fatalf("stream state exists=%v msgs=%d err=%v, want the stream kept with the %d batches not landed", exists, msgs, err, stored-atReturn)
+	}
+}
