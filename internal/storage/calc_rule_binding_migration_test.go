@@ -20,7 +20,7 @@ import (
 // output, else nothing; a system list system bindings, a system type that
 // type's systems.
 
-const calcRuleBindingVersion = "20261205234211"
+const calcRuleBindingVersion = "20261206184110"
 
 func TestCalcRulesSplitByTierAndBound(t *testing.T) {
 	t.Parallel()

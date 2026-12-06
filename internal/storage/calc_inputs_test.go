@@ -72,7 +72,7 @@ func TestCalcInputsHeldByID(t *testing.T) {
 }
 
 // calcTierSplitVersion is the migration that split calc_rule by tier (#3256).
-const calcTierSplitVersion = "20261205234211"
+const calcTierSplitVersion = "20261206184110"
 
 // execBelowCalcSplit runs an old backfill's SQL again at the schema it was
 // written for: the backfills name calc_rule, which the tier split renamed, so
@@ -479,7 +479,7 @@ func TestKeyWrittenByCalcRule(t *testing.T) {
 }
 
 // calcVarAliasFile reserves var, the cascaded variables a reduce reads (#3256).
-const calcVarAliasFile = "20261206013410_calc_rule_alias_reserved_var.sql"
+const calcVarAliasFile = "20261206184111_calc_rule_alias_reserved_var.sql"
 
 // TestCalcRuleVarAliasBackfill proves the var reservation's migration (#3256):
 // a reduce reads the owner's variables as var, so a rule of either tier whose

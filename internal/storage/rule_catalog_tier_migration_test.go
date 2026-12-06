@@ -16,7 +16,7 @@ import (
 // every rule, streak, firing, read, due mark and alarm keeps its row and its
 // links.
 
-const ruleCatalogTierVersion = "20261205180045"
+const ruleCatalogTierVersion = "20261206184103"
 
 // schemaOldRuleNames lists every table, column, constraint or index still
 // spelling a retired rule catalog name.

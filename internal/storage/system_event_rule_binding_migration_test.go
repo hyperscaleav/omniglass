@@ -17,7 +17,7 @@ import (
 // pair, rule-fired and rule-cleared, its severity kept, and an open alarm
 // becomes the rule's firing on its system.
 
-const systemRuleBindingVersion = "20261205202129"
+const systemRuleBindingVersion = "20261206184107"
 
 func TestStandardRulesBecomeBoundCatalogRules(t *testing.T) {
 	t.Parallel()

@@ -17,7 +17,7 @@ import (
 // contract, its driver's emits). Rolled back, the selector returns, rebuilt
 // from the component bindings.
 
-const ruleBindingVersion = "20261205183258"
+const ruleBindingVersion = "20261206184105"
 
 func TestEventRuleSelectorsBecomeBindings(t *testing.T) {
 	t.Parallel()
