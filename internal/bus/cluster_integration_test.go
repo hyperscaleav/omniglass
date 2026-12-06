@@ -33,8 +33,8 @@ func routePorts(t *testing.T, n int) []int {
 }
 
 // startCluster starts n servers whose bus nodes cluster with each other over
-// store, all at once: a clustered node's boot waits for a JetStream quorum, so
-// they cannot start one after another.
+// store, all at once: each node dials the others' route addresses, so the
+// ports are fixed before any of them starts.
 func startCluster(t *testing.T, store bus.Store, n int) []*bus.Server {
 	t.Helper()
 	return startClusterAdvertising(t, store, n, "")
@@ -57,7 +57,7 @@ func startClusterAdvertising(t *testing.T, store bus.Store, n int, advertise str
 		go func() {
 			defer wg.Done()
 			srvs[i], errs[i] = bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: t.TempDir(),
-				NodeName: fmt.Sprintf("node-%d", i), Replicas: 3, JetStreamWait: time.Minute, ClientAdvertise: advertise,
+				NodeName: fmt.Sprintf("node-%d", i), ClientAdvertise: advertise,
 				Cluster: bus.ClusterConfig{Name: "og-test", Host: "127.0.0.1", Port: ports[i], Routes: routes, Secret: clusterSecret}}, store)
 		}()
 	}
@@ -77,9 +77,9 @@ func startClusterAdvertising(t *testing.T, store bus.Store, n int, advertise str
 }
 
 // settleRoutes waits until every node holds routes to its peers and the count
-// has stopped growing. A node's boot no longer waits on JetStream's quorum, so
-// bus.New returns before the routes are all up; a test that counts routes, or
-// needs an outpost to learn its peers from gossip, waits for them here.
+// has stopped growing. A node's boot does not wait for its peers, so bus.New
+// returns before the routes are all up; a test that counts routes, or needs an
+// outpost to learn its peers from gossip, waits for them here.
 func settleRoutes(t *testing.T, srvs []*bus.Server) {
 	t.Helper()
 	count := func() (total int, all bool) {
@@ -108,13 +108,14 @@ func settleRoutes(t *testing.T, srvs []*bus.Server) {
 	t.Fatalf("the cluster's routes never settled: %d routes", last)
 }
 
-// Three servers share one bus (#3267): an outpost connected through one
+// Two servers share one bus (#3267, #3302): an outpost connected through one
 // member keeps landing every batch, once each, when that member dies, by
-// reconnecting to a member it learned from the cluster and sending the batch it
-// had in flight again (#3300).
-func TestThreeServersShareOneBusAndSurviveLosingANode(t *testing.T) {
+// reconnecting to the other, which it learned from the cluster, and sending the
+// batch it had in flight again (#3300). Core NATS needs no majority, so two
+// servers are a cluster that survives losing either.
+func TestTwoServersShareOneBusAndSurviveLosingOne(t *testing.T) {
 	r := newLedgerRig(t)
-	srvs := startCluster(t, r.gw, 3)
+	srvs := startCluster(t, r.gw, 2)
 	alive := srvs[1:]
 	t.Cleanup(func() {
 		for _, s := range alive {
@@ -133,8 +134,11 @@ func TestThreeServersShareOneBusAndSurviveLosingANode(t *testing.T) {
 
 	// The outpost learned the other nodes from the cluster, not from its
 	// configuration: it was given one URL.
-	if len(nc.DiscoveredServers()) < 2 {
-		t.Fatalf("outpost discovered %v, want the two other nodes", nc.DiscoveredServers())
+	// The gossip reaches it a moment after it connects.
+	for deadline := time.Now().Add(15 * time.Second); len(nc.DiscoveredServers()) < 1; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("outpost discovered %v, want the other node", nc.DiscoveredServers())
+		}
 	}
 
 	for seq := uint64(1); seq <= 5; seq++ {
@@ -156,13 +160,20 @@ func TestThreeServersShareOneBusAndSurviveLosingANode(t *testing.T) {
 // A node that presents the wrong cluster secret cannot join the bus.
 func TestANodeWithoutTheSecretCannotJoin(t *testing.T) {
 	r := newLedgerRig(t)
-	srvs := startCluster(t, r.gw, 3)
+	srvs := startCluster(t, r.gw, 2)
 	t.Cleanup(func() {
 		for _, s := range srvs {
 			s.Shutdown()
 		}
 	})
+	// A peer's routes are a pool that fills a moment after the first one is up,
+	// so the count to hold the rogue against is read once it has stood still.
 	before := srvs[0].NumRoutes()
+	for stable := time.Now(); time.Since(stable) < 4*time.Second; time.Sleep(100 * time.Millisecond) {
+		if n := srvs[0].NumRoutes(); n != before {
+			before, stable = n, time.Now()
+		}
+	}
 
 	port := routePorts(t, 1)[0]
 	rogue, err := server.NewServer(&server.Options{ServerName: "rogue", Host: "127.0.0.1", Port: -1, NoLog: true, NoSigs: true,
@@ -221,7 +232,7 @@ func waitReceipts(t *testing.T, r ledgerRig, want int) {
 // a load balancer must.
 func TestANodeAdvertisingNoneGossipsNoAddresses(t *testing.T) {
 	r := newLedgerRig(t)
-	srvs := startClusterAdvertising(t, r.gw, 3, bus.NoClientAdvertise)
+	srvs := startClusterAdvertising(t, r.gw, 2, bus.NoClientAdvertise)
 	t.Cleanup(func() {
 		for _, s := range srvs {
 			s.Shutdown()

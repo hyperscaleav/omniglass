@@ -1,12 +1,12 @@
 ---
 title: "The embedded bus members cluster over authenticated routes, and the partition count is one stored setting"
 date: 2026-12-05
-status: "Accepted; superseded in part by [ADR-3302](/developer/architecture/decisions/adr-3302/) (point 7, the stored partition count)"
+status: "Accepted; superseded in part by [ADR-3302](/developer/architecture/decisions/adr-3302/) (point 7, the stored partition count) and [ADR-3302.2](/developer/architecture/decisions/adr-3302-2/) (points 4 and 5, the replica count and the wait for JetStream)"
 summary: "Each server's embedded NATS member joins the others as one cluster over routes, secured by a shared cluster secret (TLS on routes is deferred), with streams and buckets at 1, 3 or 5 replicas and a boot that waits for JetStream to elect a leader. Outposts learn the other members from the cluster's gossip, or are handed one load-balanced address. The ingest partition count is the `ingest.partitions` setting, one value in Postgres for the deployment. An external NATS cluster is a later option, not built."
 refs: [3267, 3218, 3260]
 ---
 
-- **Date:** 2026-12-05 | **Status:** Accepted; superseded in part by [ADR-3302](/developer/architecture/decisions/adr-3302/) (point 7) | **Pages:** [messaging](/developer/architecture/messaging/), [scaling](/developer/architecture/scaling/), [where state lives](/developer/architecture/state-placement/), [production](/deployment/production/)
+- **Date:** 2026-12-05 | **Status:** Accepted; superseded in part by [ADR-3302](/developer/architecture/decisions/adr-3302/) (point 7) and [ADR-3302.2](/developer/architecture/decisions/adr-3302-2/) (points 4 and 5) | **Pages:** [messaging](/developer/architecture/messaging/), [scaling](/developer/architecture/scaling/), [where state lives](/developer/architecture/state-placement/), [production](/deployment/production/)
 - **Decision:**
   1. **The embedded members cluster.** Setting `OMNIGLASS_BUS_CLUSTER_ADDR` makes a server's embedded
      NATS member listen for routes and join the members named in `OMNIGLASS_BUS_ROUTES` (the others, or one
@@ -24,9 +24,13 @@ refs: [3267, 3218, 3260]
      majority, so two members tolerate no failure and a replica count above one on a single member would
      promise what it cannot give: `OMNIGLASS_BUS_REPLICAS` outside 1, 3 and 5, or above 1 without a
      cluster, fails the boot. `OG_TELEMETRY` takes the count.
+     **Superseded by [ADR-3302.2](/developer/architecture/decisions/adr-3302-2/):** the cluster is core
+     NATS, the replica count is removed, and two servers suffice.
   5. **A clustered boot waits for JetStream.** A member booting ahead of its peers cannot elect a leader
      yet, so a clustered member retries with backoff for up to two minutes rather than refusing to start;
      a single member tries once, as before.
+     **Superseded by [ADR-3302.2](/developer/architecture/decisions/adr-3302-2/):** a clustered member
+     runs no JetStream, so its boot waits for no one.
   6. **Outposts discover the cluster.** The claim exchange still hands an outpost one URL; the outpost
      learns the other members from the cluster's own server gossip and reconnects through another when
      its member dies, its spool's batches landing once each. `OMNIGLASS_BUS_CLIENT_ADVERTISE=none` gossips

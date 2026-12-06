@@ -88,8 +88,8 @@ func startCountedCluster(t *testing.T, store bus.Store, n int) *countedCluster {
 		go func() {
 			defer wg.Done()
 			cc.srvs[i], errs[i] = bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: t.TempDir(),
-				NodeName: fmt.Sprintf("node-%d", i), Replicas: 3, JetStreamWait: time.Minute,
-				Cluster: bus.ClusterConfig{Name: "og-test", Host: "127.0.0.1", Port: ports[i], Routes: routes, Secret: clusterSecret},
+				NodeName: fmt.Sprintf("node-%d", i),
+				Cluster:  bus.ClusterConfig{Name: "og-test", Host: "127.0.0.1", Port: ports[i], Routes: routes, Secret: clusterSecret},
 				ClockJobs: func(*bus.Server) []clock.Job {
 					return []clock.Job{{Name: "extra-job", Every: time.Second, Run: func(context.Context, clock.Fire) time.Duration {
 						cc.counts[i].extra.Add(1)

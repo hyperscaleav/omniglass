@@ -102,7 +102,7 @@ var Registry = []Var{
 	{Key: "OMNIGLASS_SERVER_NAME", Default: "the hostname", Scope: "server",
 		Doc: "the server's identity: the name its own platform component, which carries its request and query timing, is ensured under at boot, and the name of its bus member in a cluster; set it when servers share a hostname or a server moves hosts, and keep it stable and unique across restarts (the pod name under a StatefulSet), since a restarted bus member rejoins the cluster by it"},
 	// The clustered bus (#3267): each server's embedded NATS member joins the
-	// others over authenticated routes, so servers share one JetStream.
+	// others over authenticated routes, so servers share one core NATS bus.
 	{Key: "OMNIGLASS_BUS_CLUSTER_ADDR", Default: "none, a single bus member", Scope: "server",
 		Doc: "the host:port this server's bus member listens on for routes from the other members; empty runs a single bus member, as one server does; setting it joins the cluster and needs OMNIGLASS_BUS_ROUTES and OMNIGLASS_BUS_CLUSTER_SECRET"},
 	{Key: "OMNIGLASS_BUS_ROUTES", Scope: "server",
@@ -111,8 +111,6 @@ var Registry = []Var{
 		Doc: "the route host:port this bus member gives its peers to dial back; set it when the listen address is not one the others can reach"},
 	{Key: "OMNIGLASS_BUS_CLIENT_ADVERTISE", Default: "the bound client address", Scope: "server",
 		Doc: "the client host:port this bus member gossips to connected clients, so an outpost that connected through one member can reconnect through another; set it when the listen address is not one outposts can reach, or to none when outposts reach the bus only through one load-balanced address, so the member gossips no address they could not reach"},
-	{Key: "OMNIGLASS_BUS_REPLICAS", Default: "1", Scope: "server",
-		Doc: "how many copies of each stream and bucket the bus keeps: 1, 3 or 5; above 1 needs a cluster (OMNIGLASS_BUS_CLUSTER_ADDR), and any other value fails the boot"},
 	{Key: "OMNIGLASS_BUS_CLUSTER_NAME", Default: "omniglass", Scope: "server",
 		Doc: "the bus cluster's name; every member of one cluster sets the same"},
 	{Key: "OMNIGLASS_BUS_CLUSTER_SECRET", Scope: "server",

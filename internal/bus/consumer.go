@@ -56,30 +56,6 @@ func heartbeatEvery(ackWait time.Duration) time.Duration { return ackWait / 3 }
 // shorten it.
 var telemetryNakDelay = 500 * time.Millisecond
 
-// untilJetStream runs try, each attempt under its own short deadline, until it
-// succeeds or wait runs out, backing off between attempts: a clustered
-// JetStream answers only once a quorum of nodes has elected a leader, so a
-// node booting ahead of its peers waits for them rather than refusing to
-// start. The last error is returned when the wait runs out.
-func untilJetStream(wait time.Duration, try func(ctx context.Context) error) error {
-	deadline := time.Now().Add(wait)
-	backoff := 250 * time.Millisecond
-	for attempt := 1; ; attempt++ {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		err := try(ctx)
-		cancel()
-		if err == nil {
-			return nil
-		}
-		if time.Now().Add(backoff).After(deadline) {
-			return fmt.Errorf("jetstream not ready after %s: %w", wait, err)
-		}
-		slog.Warn("jetstream not ready, retrying", "facility", "ingest", "attempt", attempt, "error", err.Error())
-		time.Sleep(backoff)
-		backoff = min(backoff*2, 5*time.Second)
-	}
-}
-
 // laneConfig is the drain durable's config over filters: one batch in flight,
 // so an outpost's stored batches land in the order the stream stored them,
 // which the property lane's transition guard relies on (ADR-0311).

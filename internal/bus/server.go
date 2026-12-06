@@ -36,7 +36,8 @@ import (
 // ephemeral port, as port 0 does for net.Listen; Addr reports the one the
 // kernel handed out. (nats-server alone reads 0 as its default 4222, the one
 // port every other bus on the host wants.) StoreDir holds the JetStream
-// state; empty means a fresh temp dir owned and cleaned by the Server.
+// state, which the bus keeps only for an earlier release's telemetry stream
+// to drain (#3302): a store without it runs no JetStream. Empty holds nothing.
 type Config struct {
 	Host     string
 	Port     int
@@ -61,7 +62,7 @@ type Config struct {
 	// system, where its retention figures land (#1629); empty writes none.
 	PlatformComponentID string
 	// NodeName is the bus node's stable, unique name, so a restarted node
-	// rejoins the JetStream cluster as the same peer (#3267); required when
+	// rejoins the cluster as the same peer (#3267); required when
 	// Cluster is set, and empty on a single node lets NATS pick one.
 	NodeName string
 	// Cluster is how the node joins the other servers' bus nodes; zero means
@@ -73,14 +74,6 @@ type Config struct {
 	// outposts that reach the bus only through one load-balanced address
 	// (#3267).
 	ClientAdvertise string
-	// Replicas is how many copies of each stream and bucket the bus keeps: 1,
-	// 3 or 5, and above 1 only in a cluster; zero means 1 (#3267).
-	Replicas int
-	// JetStreamWait bounds how long the boot waits for JetStream to take the
-	// telemetry stream, which in a cluster still forming waits for a quorum
-	// of nodes; zero means defaultJetStreamWait in a cluster and a single
-	// attempt on a single node.
-	JetStreamWait time.Duration
 	// ClockJobs, when set, is called once with the server as its clock is
 	// set up, and returns the jobs other packages run on the clock beside the
 	// bus's own (the single sign-on re-check, the outbound heartbeat). They
@@ -88,10 +81,6 @@ type Config struct {
 	// a time.
 	ClockJobs func(*Server) []clock.Job
 }
-
-// defaultJetStreamWait is how long a booting server waits for a clustered
-// JetStream to answer before it refuses to start.
-const defaultJetStreamWait = 2 * time.Minute
 
 // Server is the embedded NATS server plus the server-side control-plane handlers.
 type Server struct {
@@ -131,8 +120,7 @@ type Server struct {
 	ownStoreDir     string             // non-empty when the Server created (and must clean) it
 	metrics         pipelineMetrics    // the pipeline's platform metrics (#1628)
 	flow            delivery.Flow      // the server hop's delivery, per window (#1659)
-	replicas        int                // copies of each stream and bucket (#3267)
-	jetStreamWait   time.Duration      // how long boot waits for JetStream (#3267)
+	jetStream       bool               // whether the member runs JetStream: only to drain an earlier release's stream (#3302)
 	heartbeatFail   failOnce           // the outposts whose heartbeat write is failing, warned once a run
 	landSlots       chan struct{}      // the landing pool: one slot per batch being landed (#3300)
 	landWG          sync.WaitGroup     // the landings in flight, waited for at shutdown
@@ -145,8 +133,8 @@ type Server struct {
 	platformComponentID string
 }
 
-// New starts an in-process NATS server (JetStream on) with the per-outpost auth
-// callback, then opens the server's own internal client and subscribes the
+// New starts an in-process NATS server (core NATS; JetStream only to drain an
+// earlier release's stream, #3302) with the per-outpost auth callback, then opens the server's own internal client and subscribes the
 // worklist and heartbeat handlers. It returns ready to serve outposts.
 func New(cfg Config, store Store) (*Server, error) {
 	tok := make([]byte, 32)
@@ -164,14 +152,7 @@ func New(cfg Config, store Store) (*Server, error) {
 	slog.Info("ingest landing pool", "facility", "ingest", "slots", cap(s.landSlots), "database_pool", cfg.DBPoolSize)
 
 	storeDir := cfg.StoreDir
-	if storeDir == "" {
-		d, err := os.MkdirTemp("", "omniglass-nats-")
-		if err != nil {
-			return nil, fmt.Errorf("bus: jetstream store dir: %w", err)
-		}
-		storeDir = d
-		s.ownStoreDir = d
-	}
+	storeHoldsStream := holdsLegacyStream(storeDir)
 
 	port := cfg.Port
 	if port == 0 {
@@ -181,17 +162,25 @@ func New(cfg Config, store Store) (*Server, error) {
 	if maxPayload == 0 {
 		maxPayload = DefaultMaxPayload
 	}
-	if err := cfg.Cluster.validate(cfg.NodeName, cfg.Replicas); err != nil {
+	if err := cfg.Cluster.validate(cfg.NodeName); err != nil {
 		s.cleanupStoreDir()
 		return nil, fmt.Errorf("bus: %w", err)
 	}
-	s.replicas = max(cfg.Replicas, 1)
-	// Only a clustered JetStream can be not yet ready at boot; a single node
-	// answers at once, so its stream is tried once and a failure refuses the
-	// boot as before.
-	s.jetStreamWait = cfg.JetStreamWait
-	if s.jetStreamWait == 0 && cfg.Cluster.Clustered() {
-		s.jetStreamWait = defaultJetStreamWait
+	// JetStream runs only to drain the stream an earlier release left in the
+	// store, and only on a single member: that stream is in the store of the
+	// one member that held it, and carrying it into a cluster is #3273's.
+	s.jetStream = jetStreamForced || (storeHoldsStream && !cfg.Cluster.Clustered())
+	if storeHoldsStream && cfg.Cluster.Clustered() {
+		slog.Warn("the store holds a telemetry stream from an earlier release, and a clustered bus member runs no JetStream to drain it: the stream and its batches stay on disk, undrained",
+			"facility", "ingest", "stream", telemetryStream, "store", storeDir)
+	}
+	if s.jetStream && storeDir == "" {
+		d, err := os.MkdirTemp("", "omniglass-nats-")
+		if err != nil {
+			return nil, fmt.Errorf("bus: jetstream store dir: %w", err)
+		}
+		storeDir = d
+		s.ownStoreDir = d
 	}
 	opts := &server.Options{
 		ServerName:                 cfg.NodeName,
@@ -199,7 +188,7 @@ func New(cfg Config, store Store) (*Server, error) {
 		Host:                       cfg.Host,
 		MaxPayload:                 maxPayload,
 		Port:                       port,
-		JetStream:                  true,
+		JetStream:                  s.jetStream,
 		StoreDir:                   storeDir,
 		NoLog:                      true,
 		NoSigs:                     true,

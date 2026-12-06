@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -45,9 +46,32 @@ var legacyDrainHook func(clientURL string)
 // legacyDrainPoll is how often the drain looks at what the stream still holds.
 var legacyDrainPoll = 200 * time.Millisecond
 
+// jetStreamForced makes a server run JetStream whatever its store holds; a test
+// sets it (export_test.go) to leave a stream behind as the old release did.
+var jetStreamForced bool
+
+// holdsLegacyStream is whether the JetStream store under storeDir holds the
+// telemetry stream an earlier release left: the stream's directory under any
+// account. JetStream runs only for a store that does, and a store the drain
+// has emptied (it deletes the stream, directory and all) runs none the next
+// boot. An empty storeDir holds nothing.
+func holdsLegacyStream(storeDir string) bool {
+	if storeDir == "" {
+		return false
+	}
+	found, err := filepath.Glob(filepath.Join(storeDir, "jetstream", "*", "streams", telemetryStream))
+	return err == nil && len(found) > 0
+}
+
 // drainLegacyTelemetry runs the drain, under the cluster-wide lock when the
-// store has one, so one bus member does it and the others find it done.
+// store has one. A member that runs no JetStream has no stream to drain. The
+// lock stays for a deployment of several servers on one database: each one
+// has its own store, so each may hold a stream of its own, and the lock keeps
+// their landings from overlapping.
 func (s *Server) drainLegacyTelemetry() error {
+	if !s.jetStream {
+		return nil
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), legacyDrainWait)
 	defer cancel()
 	js, err := jetstream.New(s.nc)
@@ -64,20 +88,12 @@ func (s *Server) drainLegacyTelemetry() error {
 }
 
 func (s *Server) drainLegacyStream(ctx context.Context, js jetstream.JetStream) error {
-	var stream jetstream.Stream
-	err := untilJetStream(s.jetStreamWait, func(c context.Context) error {
-		var err error
-		stream, err = js.Stream(c, telemetryStream)
-		if errors.Is(err, jetstream.ErrStreamNotFound) {
-			stream, err = nil, nil
-		}
-		return err
-	})
+	stream, err := js.Stream(ctx, telemetryStream)
+	if errors.Is(err, jetstream.ErrStreamNotFound) {
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("bus: read the legacy telemetry stream: %w", err)
-	}
-	if stream == nil {
-		return nil
 	}
 	// A stored batch with no Nats-Msg-Id is keyed under the stream's creation
 	// epoch and its sequence (batchID), as the release that stored it keyed it.
@@ -91,15 +107,11 @@ func (s *Server) drainLegacyStream(ctx context.Context, js jetstream.JetStream) 
 	if !slices.Equal(cfg.Subjects, []string{legacyTelemetrySubject}) || cfg.SubjectTransform != nil {
 		cfg.Subjects = []string{legacyTelemetrySubject}
 		cfg.SubjectTransform = nil
-		if err := untilJetStream(s.jetStreamWait, func(c context.Context) error {
-			updated, err := js.UpdateStream(c, cfg)
-			if err == nil {
-				stream = updated
-			}
-			return err
-		}); err != nil {
+		updated, err := js.UpdateStream(ctx, cfg)
+		if err != nil {
 			return fmt.Errorf("bus: retire the legacy telemetry stream's subjects: %w", err)
 		}
+		stream = updated
 	}
 
 	if legacyDrainHook != nil {

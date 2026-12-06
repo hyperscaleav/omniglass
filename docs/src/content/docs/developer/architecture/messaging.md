@@ -110,8 +110,10 @@ server's word, and the batches it held would never land. So the boot, before it 
 subscription, moves the stream off every subject a publisher uses (to `og.v1.legacy-telemetry.>`, keeping
 what it stores), lands its stored batches through the same landing function (each held to a no-op by its
 receipt if it had already landed), and deletes the stream and its durables once it is empty. One server
-does this under a Postgres advisory lock; the others wait for it and find nothing to do. JetStream stays
-enabled in this release only for that drain. An outpost also ignores any reply that is not one of the four
+does this under a Postgres advisory lock; the others wait for it and find nothing to do. JetStream
+stays enabled in this release only for that drain, and only on a single member whose store holds the
+stream: a store without it, such as a fresh install's or one the drain has emptied, boots with no
+JetStream, and so does every clustered member. An outpost also ignores any reply that is not one of the four
 words above, so a stray reply is never read as a failed landing: it waits on for the server's word or its
 timeout.
 
@@ -145,9 +147,11 @@ and changes nothing, so a copy sent to a second server is harmless. A second ser
 
 ## A clustered bus
 
-Each server's embedded member can join the others as one NATS cluster over routes
-([ADR-3267](/developer/architecture/decisions/adr-3267/)); an external NATS cluster is a later option and
-is not built. The variables are in the
+Each server's embedded member can join the others as one core NATS cluster over routes
+([ADR-3267](/developer/architecture/decisions/adr-3267/), reshaped by
+[ADR-3302.2](/developer/architecture/decisions/adr-3302-2/)); an external NATS cluster is a later
+option and is not built. The cluster runs no JetStream, so it elects no leader and needs no quorum: two
+servers are a cluster that survives losing either, and nothing in it is replicated. The variables are in the
 [server reference](/deployment/container-image/#configuration):
 
 - `OMNIGLASS_BUS_CLUSTER_ADDR` is the route listener; empty keeps a single member, as one server runs.
@@ -156,9 +160,13 @@ is not built. The variables are in the
 - `OMNIGLASS_SERVER_NAME` is the member's name and must be unique and stable when clustered.
 - `OMNIGLASS_BUS_CLUSTER_SECRET` is required when clustered: every route presents it and every member
   demands it, so a member with the wrong secret cannot join.
-- `OMNIGLASS_BUS_REPLICAS` is 1, 3 or 5, and above 1 only in a cluster (the boot refuses otherwise):
-  the copies of any stream or bucket the bus keeps. Telemetry keeps none, so a batch survives a
-  member's loss in the outpost's spool, not by replication.
+
+A batch survives a member's loss in the outpost's spool, not by replication: the bus holds no batch
+between a send and its commit. A member that boots ahead of its peers serves its own clients at once and
+gains the routes as the peers come up, so a boot never waits on the others. An upgraded install that
+still holds the earlier release's stream in a member's store, and starts that member clustered, leaves
+the stream on disk undrained and says so in the log; carrying a single member's store into a cluster is
+tracked in [#3273](https://github.com/hyperscaleav/omniglass/issues/3273).
 
 An outpost is still handed one URL by the claim exchange and learns the other members from the
 cluster's own gossip, so an outpost connected through a member that dies reconnects through another and

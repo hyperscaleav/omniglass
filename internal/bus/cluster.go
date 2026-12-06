@@ -34,20 +34,10 @@ const defaultClusterName = "omniglass"
 // Clustered reports whether the node joins a cluster.
 func (c ClusterConfig) Clustered() bool { return c.Port != 0 }
 
-// validate checks the cluster settings against the node name and the replica
-// count the bus's streams and buckets are created with. Replicas zero means
-// one.
-func (c ClusterConfig) validate(node string, replicas int) error {
-	if replicas == 0 {
-		replicas = 1
-	}
-	if replicas != 1 && replicas != 3 && replicas != 5 {
-		return fmt.Errorf("bus replicas %d: must be 1, 3 or 5 (JetStream needs a majority of an odd count)", replicas)
-	}
+// validate checks the cluster settings against the node name. A single node
+// has nothing to check.
+func (c ClusterConfig) validate(node string) error {
 	if !c.Clustered() {
-		if replicas > 1 {
-			return fmt.Errorf("bus replicas %d on a single bus member: replicas above 1 need a cluster", replicas)
-		}
 		return nil
 	}
 	var errs []error

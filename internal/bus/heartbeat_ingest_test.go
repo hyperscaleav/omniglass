@@ -66,7 +66,9 @@ func TestALateStoredBatchBehindAFoldIsHeldByItsHeartbeat(t *testing.T) {
 
 	// The earlier release's stream holds both batches, on the push subject.
 	dir := t.TempDir()
+	restore2 := bus.ForceJetStream() // the old release ran JetStream on every boot
 	old, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir}, f.gw)
+	restore2()
 	if err != nil {
 		t.Fatalf("start the old release's bus: %v", err)
 	}

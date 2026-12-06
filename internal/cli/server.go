@@ -348,7 +348,7 @@ func startBus(c config.Config, gw *storage.PG, componentID string, rec *platform
 	if err != nil {
 		return nil, err
 	}
-	cluster, replicas, err := busClusterFromConfig(c)
+	cluster, err := busClusterFromConfig(c)
 	if err != nil {
 		return nil, err
 	}
@@ -364,7 +364,7 @@ func startBus(c config.Config, gw *storage.PG, componentID string, rec *platform
 	return bus.New(bus.Config{
 		Host: host, Port: port, StoreDir: c.NatsStoreDir,
 		DBPoolSize: gw.PoolSize(), PlatformComponentID: componentID, Metrics: rec,
-		NodeName: nodeName, Cluster: cluster, ClientAdvertise: c.BusClientAdvertise, Replicas: replicas,
+		NodeName: nodeName, Cluster: cluster, ClientAdvertise: c.BusClientAdvertise,
 		ClockJobs: clockJobs(gw, log, c.ServerName, version, notif),
 	}, gw)
 }
@@ -430,19 +430,10 @@ func warnIgnoredIngestPartitions(c config.Config, log *slog.Logger) {
 }
 
 // busClusterFromConfig reads the bus cluster settings (#3267): the route
-// listen address split to host and port, the comma-separated routes, and the
-// replica count (1 when unset). Each parse failure names its variable. It
-// judges only the shape; the bus refuses an inconsistent set (a cluster with
-// no secret, replicas above 1 on a single node) when it starts.
-func busClusterFromConfig(c config.Config) (bus.ClusterConfig, int, error) {
-	replicas := 1
-	if r := strings.TrimSpace(c.BusReplicas); r != "" {
-		n, err := strconv.Atoi(r)
-		if err != nil {
-			return bus.ClusterConfig{}, 0, fmt.Errorf("OMNIGLASS_BUS_REPLICAS %q: want 1, 3 or 5", c.BusReplicas)
-		}
-		replicas = n
-	}
+// listen address split to host and port, and the comma-separated routes. Each
+// parse failure names its variable. It judges only the shape; the bus refuses
+// an inconsistent set (a cluster with no secret) when it starts.
+func busClusterFromConfig(c config.Config) (bus.ClusterConfig, error) {
 	cc := bus.ClusterConfig{
 		Name:      strings.TrimSpace(c.BusClusterName),
 		Advertise: strings.TrimSpace(c.BusClusterAdvertise),
@@ -456,11 +447,11 @@ func busClusterFromConfig(c config.Config) (bus.ClusterConfig, int, error) {
 	if addr := strings.TrimSpace(c.BusClusterAddr); addr != "" {
 		host, portStr, err := net.SplitHostPort(addr)
 		if err != nil {
-			return bus.ClusterConfig{}, 0, fmt.Errorf("OMNIGLASS_BUS_CLUSTER_ADDR %q: want host:port", addr)
+			return bus.ClusterConfig{}, fmt.Errorf("OMNIGLASS_BUS_CLUSTER_ADDR %q: want host:port", addr)
 		}
 		port, err := strconv.Atoi(portStr)
 		if err != nil || port < 1 || port > 65535 {
-			return bus.ClusterConfig{}, 0, fmt.Errorf("OMNIGLASS_BUS_CLUSTER_ADDR %q: port must be 1 to 65535", addr)
+			return bus.ClusterConfig{}, fmt.Errorf("OMNIGLASS_BUS_CLUSTER_ADDR %q: port must be 1 to 65535", addr)
 		}
 		cc.Host, cc.Port = host, port
 	}
@@ -476,10 +467,10 @@ func busClusterFromConfig(c config.Config) (bus.ClusterConfig, int, error) {
 			set = append(set, "OMNIGLASS_BUS_CLUSTER_ADVERTISE")
 		}
 		if len(set) > 0 {
-			return bus.ClusterConfig{}, 0, fmt.Errorf("OMNIGLASS_BUS_CLUSTER_ADDR is empty but %s set: without it this server would boot as its own bus beside the others; set the route listen address (host:port) or unset them", strings.Join(set, ", "))
+			return bus.ClusterConfig{}, fmt.Errorf("OMNIGLASS_BUS_CLUSTER_ADDR is empty but %s set: without it this server would boot as its own bus beside the others; set the route listen address (host:port) or unset them", strings.Join(set, ", "))
 		}
 	}
-	return cc, replicas, nil
+	return cc, nil
 }
 
 // auditWriterRuling holds, once at boot, what was stored before the

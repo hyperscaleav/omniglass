@@ -181,3 +181,15 @@ func (s *Server) CreateLegacyTelemetryStream() error {
 	}
 	return nil
 }
+
+// ForceJetStream makes servers built after it run JetStream whatever their
+// store holds, as the release before #3302 did on every boot, so a test can
+// leave an old install's stream behind; it returns the restore.
+func ForceJetStream() (restore func()) {
+	prior := jetStreamForced
+	jetStreamForced = true
+	return func() { jetStreamForced = prior }
+}
+
+// JetStreamEnabled is whether the bus member runs JetStream.
+func (s *Server) JetStreamEnabled() bool { return s.ns.JetStreamEnabled() }

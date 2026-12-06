@@ -110,7 +110,8 @@ renders a fresh key each time; there, supply the key with `encryptionKey.existin
 ### The data volume
 
 The server's data directory is `/var/lib/omniglass` (`OMNIGLASS_DATA_DIR`), and the embedded
-JetStream store sits under it at `/var/lib/omniglass/nats` (`OMNIGLASS_NATS_STORE_DIR`), the same
+bus's store sits under it at `/var/lib/omniglass/nats` (`OMNIGLASS_NATS_STORE_DIR`), which holds
+something only on an install upgraded from a release that stored telemetry there, the same
 layout as the [lab](/developer/contributing/lab/). With `persistence.enabled` (the default) the chart mounts a
 `ReadWriteOnce` PersistentVolumeClaim there, `<release>-data`, also marked
 `helm.sh/resource-policy: keep`. The Deployment uses the `Recreate` strategy: one server owns one
@@ -247,4 +248,4 @@ uuid form is unaffected.
 
 ## Limits today
 
-- **One server replica.** The chart fails to render with `server.replicas` above 1: each server embeds its own bus and JetStream store, so a second replica would share the one store on the data volume and corrupt it. The servers' bus members can cluster ([a clustered bus](/developer/architecture/messaging/#a-clustered-bus)), but the chart does not wire it: a per-pod store, the route service and the cluster secret. Tracked in [#3274](https://github.com/hyperscaleav/omniglass/issues/3274) and [#3218](https://github.com/hyperscaleav/omniglass/issues/3218).
+- **One server replica.** The chart fails to render with `server.replicas` above 1: each server embeds its own bus and its own store, so a second replica would share the one store on the data volume and corrupt it. The servers' bus members can cluster ([a clustered bus](/developer/architecture/messaging/#a-clustered-bus)), but the chart does not wire it: a per-pod store, the route service and the cluster secret. Tracked in [#3274](https://github.com/hyperscaleav/omniglass/issues/3274) and [#3218](https://github.com/hyperscaleav/omniglass/issues/3218).

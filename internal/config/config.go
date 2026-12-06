@@ -94,10 +94,10 @@ type Config struct {
 	// BusClusterAddr is the route listen address, empty for a single bus node;
 	// BusRoutes the other nodes' route addresses or one seed; BusClusterAdvertise
 	// and BusClientAdvertise the addresses this node gives peers and clients;
-	// BusReplicas the copies of each stream and bucket; BusClusterName the
+	// BusClusterName the
 	// cluster's name. BusClusterSecret is the shared route secret: never log it.
 	BusClusterAddr, BusRoutes, BusClusterAdvertise, BusClientAdvertise string
-	BusReplicas, BusClusterName, BusClusterSecret                      string
+	BusClusterName, BusClusterSecret                                   string
 	// OmnibotReplay is the path of a recorded model the server's omnibot
 	// plays (#2121): a demo or a test, never a live model. Empty means the
 	// server has no model and a run is refused. Set OMNIGLASS_OMNIBOT_REPLAY.
@@ -136,7 +136,6 @@ func Load() Config {
 		BusRoutes:           Get("OMNIGLASS_BUS_ROUTES"),
 		BusClusterAdvertise: Get("OMNIGLASS_BUS_CLUSTER_ADVERTISE"),
 		BusClientAdvertise:  Get("OMNIGLASS_BUS_CLIENT_ADVERTISE"),
-		BusReplicas:         Get("OMNIGLASS_BUS_REPLICAS"),
 		BusClusterName:      Get("OMNIGLASS_BUS_CLUSTER_NAME"),
 		BusClusterSecret:    Get("OMNIGLASS_BUS_CLUSTER_SECRET"),
 

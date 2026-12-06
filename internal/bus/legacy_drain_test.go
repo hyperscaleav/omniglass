@@ -29,6 +29,7 @@ import (
 // the batches stored in it, and stops it, as the old release's last run did.
 func legacyInstall(t *testing.T, r ledgerRig, dir string, seqs ...uint64) {
 	t.Helper()
+	defer bus.ForceJetStream()() // the old release ran JetStream on every boot
 	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir}, r.gw)
 	if err != nil {
 		t.Fatalf("start the old release's bus: %v", err)
@@ -217,7 +218,9 @@ func TestADrainedBatchsReceiptNamesItsOutpostsOwnSubject(t *testing.T) {
 func TestADrainedBatchWithNoIDIsKeyedByTheStreamsEpochAndSequence(t *testing.T) {
 	r := newLedgerRig(t)
 	dir := t.TempDir()
+	restore := bus.ForceJetStream() // the old release ran JetStream on every boot
 	old, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir}, r.gw)
+	restore()
 	if err != nil {
 		t.Fatalf("start the old release's bus: %v", err)
 	}

@@ -121,12 +121,6 @@
    "doc": "the client host:port this bus member gossips to connected clients, so an outpost that connected through one member can reconnect through another; set it when the listen address is not one outposts can reach, or to none when outposts reach the bus only through one load-balanced address, so the member gossips no address they could not reach"
   },
   {
-   "key": "OMNIGLASS_BUS_REPLICAS",
-   "default": "1",
-   "scope": "server",
-   "doc": "how many copies of each stream and bucket the bus keeps: 1, 3 or 5; above 1 needs a cluster (OMNIGLASS_BUS_CLUSTER_ADDR), and any other value fails the boot"
-  },
-  {
    "key": "OMNIGLASS_BUS_CLUSTER_NAME",
    "default": "omniglass",
    "scope": "server",

@@ -42,9 +42,10 @@ second replica a deployment change rather than a rewrite; see [Limits today](#li
 | JetStream | shared hot-path state that need not be durable: caches, input fingerprints, coalesced work marks, ownership and epochs | a key-value bucket (history 1, a TTL where entries age) or a stream with `MaxMsgsPerSubject`; [messaging](/developer/architecture/messaging/#non-durable-hot-path-state) |
 | Process memory | what one replica derives for itself, safe to lose and rebuilt on a miss | a Go structure owned by one component, keyed by an ownership epoch where ownership matters |
 
-JetStream state is **available as NATS is**: a NATS cluster replicates a bucket across its servers, so
-the state outlives any one server without costing the database a write; a single-server install holds
-one replica, which is enough because the state is rebuildable.
+JetStream state would be **available as NATS is**, and the embedded members cluster as core NATS with
+no JetStream and no replica count ([ADR-3302.2](/developer/architecture/decisions/adr-3302-2/)): no
+bucket is replicated across servers today, and nothing uses one. A home for shared hot-path state
+across servers is a decision this page does not make; its figures below price the choices.
 
 ## Choosing a home
 
@@ -161,7 +162,8 @@ lane costs.
 - **Batching is how Postgres stays cheap.** One commit carrying a batch spreads its flush across the
   rows; that is why ingest lands a batch per transaction, and why a mark that rides an existing write
   (the calc pending set) costs little.
-- **Replication costs a quorum round.** R3 waits for two of three NATS servers before it acknowledges. Here
+- **Replication costs a quorum round.** R3 waits for two of three NATS servers before it acknowledges
+  (the bench runs servers of its own, not the bus's members, which replicate nothing). Here
   the three servers share one process and talk over loopback, so the figure is the protocol's cost, not
   a network's.
 - **A real cluster adds a network hop** to every Postgres and JetStream operation, and none to process
@@ -184,8 +186,8 @@ renders whatever run is committed.
 
 - **One server.** A single server process owns every background loop, and its bus member is embedded in
   it, so on a single server a restart is also a NATS restart and JetStream state shares the server's
-  fate; clustering the members ([messaging](/developer/architecture/messaging/#a-clustered-bus)) replicates
-  the state. Several replicas against one database and one bus are tracked in
+  fate; clustering the members ([messaging](/developer/architecture/messaging/#a-clustered-bus)) keeps
+  outposts connected through a survivor, and replicates no state. Several replicas against one database and one bus are tracked in
   [#2617](https://github.com/hyperscaleav/omniglass/issues/2617) and the HA epic
   [#3218](https://github.com/hyperscaleav/omniglass/issues/3218); the clock's leases
   ([ADR-0419](/developer/architecture/decisions/adr-0419/)) are Postgres rows, one per job on the clock.

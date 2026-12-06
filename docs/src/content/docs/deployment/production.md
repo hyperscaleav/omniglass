@@ -35,16 +35,17 @@ Two things hold the state, and a restore needs both:
   with no recovery. Read it out after the first install and keep it outside the cluster
   ([the encryption key](/deployment/helm/#the-encryption-key)).
 
-The server's data volume holds the embedded bus's store, so a batch acknowledged before a restart lands
-after it ([durable state](/deployment/helm/#the-data-volume)). It is not the system of record.
+The server's data volume holds the embedded bus's store, which a current release keeps nothing in: a
+batch is acknowledged only after its commit, and the outpost holds it until then
+([durable state](/deployment/helm/#the-data-volume)). It is not the system of record.
 
 ## Running more than one server
 
-The servers' embedded bus members can join as one NATS cluster, so the stream survives losing a member
-([a clustered bus](/developer/architecture/messaging/#a-clustered-bus)). Give each server its own
-store directory and a unique `OMNIGLASS_SERVER_NAME`, point `OMNIGLASS_BUS_CLUSTER_ADDR` and
-`OMNIGLASS_BUS_ROUTES` at each other, share one `OMNIGLASS_BUS_CLUSTER_SECRET`, and run three members with
-`OMNIGLASS_BUS_REPLICAS=3`. Keep the route network private: routes carry the secret but are not
+The servers' embedded bus members can join as one core NATS cluster, so outposts reconnect through
+another member when one is lost ([a clustered bus](/developer/architecture/messaging/#a-clustered-bus)).
+Core NATS needs no quorum, so two servers suffice. Give each server a unique `OMNIGLASS_SERVER_NAME`,
+point `OMNIGLASS_BUS_CLUSTER_ADDR` and `OMNIGLASS_BUS_ROUTES` at each other, and share one
+`OMNIGLASS_BUS_CLUSTER_SECRET`. Keep the route network private: routes carry the secret but are not
 encrypted yet (#3293). The Helm chart does not do this yet (#3274), and several servers are not
 supported until the [high-availability epic](https://github.com/hyperscaleav/omniglass/issues/3218) lands.
 

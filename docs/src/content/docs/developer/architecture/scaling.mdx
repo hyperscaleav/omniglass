@@ -21,7 +21,7 @@ The binary is a modular monolith: one codebase, modules behind clean seams (the
 database, outposts talk to the server only over the bus). It runs two ways:
 
 - **`omniglass server`**: the API, the console (embedded in the binary, not a separate service), an
-  embedded NATS member with JetStream (the members of several servers can [cluster](/developer/architecture/messaging/#a-clustered-bus)), the landing pool, and the background loops (calc, rule
+  embedded NATS member, core NATS with no JetStream except to drain an upgraded install's old stream (the members of several servers can [cluster](/developer/architecture/messaging/#a-clustered-bus)), the landing pool, and the background loops (calc, rule
   reconcile, settlement, retention). It runs against a Postgres the install brings
   ([storage](/developer/architecture/storage/)).
 - **`omniglass outpost run`**: collection, at a site or centrally for cloud and SaaS sources. It
@@ -168,8 +168,8 @@ Configuration comes in two tiers:
 ## Horizontal scale and high availability
 
 One server process owns the background loops: the Helm chart runs it with the
-`Recreate` strategy so two never share the JetStream store. The bus itself can now run as a cluster of
-the servers' embedded members with replicated streams
+`Recreate` strategy so two never share the bus's store. The bus itself can now run as a cluster of
+the servers' embedded members, core NATS with no replica count and no quorum, so two servers suffice
 ([a clustered bus](/developer/architecture/messaging/#a-clustered-bus)), but the loops and the control
 plane are not yet safe on several servers, and the chart does not deploy it (#3274). The outposts scale out freely, one or
 many per site, and the edge rides out a WAN outage on its own spool. Postgres high availability is the
