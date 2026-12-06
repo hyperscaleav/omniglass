@@ -243,3 +243,12 @@ func SetLandDeadline(d time.Duration) (restore func()) {
 	landDeadline = d
 	return func() { landDeadline = prior }
 }
+
+// SetLandTakeHook runs fn where a landing is about to be counted, for a test
+// that holds a request there while the server shuts down; it returns the
+// restore.
+func SetLandTakeHook(fn func()) (restore func()) {
+	prior := landTakeHook
+	landTakeHook = fn
+	return func() { landTakeHook = prior }
+}

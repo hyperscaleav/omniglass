@@ -144,7 +144,8 @@ type Server struct {
 	landWG          sync.WaitGroup     // the landings in flight, waited for at shutdown
 	landBusy        laneTally          // the landing pool's batches and busy time (#3300)
 	busyReplies     atomic.Int64       // requests answered busy because the pool was full
-	landClosed      atomic.Bool        // set when the server is told to stop: it takes no more batches
+	landMu          sync.Mutex         // orders landClosed with landWG.Add (#3300)
+	landClosed      bool               // set when the server is told to stop: it takes no more batches, guarded by landMu
 	// platformComponentID is the server's own platform component, where the
 	// retention pass lands its figures (#1629); empty writes none.
 	platformComponentID string
@@ -477,7 +478,7 @@ func (s *Server) Shutdown() {
 		// not alarm on a server that was told to stop (#1986).
 		s.releaseRuleSweep()
 	}
-	s.landClosed.Store(true)
+	s.closeLandings()
 	for _, sub := range s.subs {
 		_ = sub.Unsubscribe()
 	}

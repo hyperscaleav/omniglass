@@ -94,20 +94,19 @@ func (s *Server) onTelemetryRequest(msg *nats.Msg) {
 		_ = respond(collection.AckRefused)
 		return
 	}
-	if s.landClosed.Load() {
+	release, ok, closed := s.takeLanding()
+	if closed {
 		// Told to stop: the outpost sends it to a server that is up, and the
 		// stop is no failure of the batch to count.
 		_ = respond(collection.AckBusy)
 		return
 	}
-	release, ok := s.landSlot()
 	if !ok {
 		s.busyReplies.Add(1)
 		slog.Debug("telemetry request answered busy, every landing slot is taken", "facility", "ingest", "outpost", outpost)
 		_ = respond(collection.AckBusy)
 		return
 	}
-	s.landWG.Add(1)
 	go func() {
 		defer s.landWG.Done()
 		start := time.Now()
@@ -118,6 +117,39 @@ func (s *Server) onTelemetryRequest(msg *nats.Msg) {
 		release()
 	}()
 }
+
+// takeLanding takes a landing slot and counts the landing in flight, as one
+// step under landMu, or reports the server closed to landings. The close and
+// the count are ordered by the same lock, so the wait for the landings
+// (waitLandings) never begins while one is being counted.
+func (s *Server) takeLanding() (release func(), ok, closed bool) {
+	s.landMu.Lock()
+	defer s.landMu.Unlock()
+	if landTakeHook != nil {
+		landTakeHook()
+	}
+	if s.landClosed {
+		return nil, false, true
+	}
+	release, ok = s.landSlot()
+	if !ok {
+		return nil, false, false
+	}
+	s.landWG.Add(1)
+	return release, true, false
+}
+
+// closeLandings stops the server taking landings; those counted so far are
+// the ones waitLandings waits for.
+func (s *Server) closeLandings() {
+	s.landMu.Lock()
+	s.landClosed = true
+	s.landMu.Unlock()
+}
+
+// landTakeHook is a test seam: run inside takeLanding's lock, where a landing
+// is about to be counted.
+var landTakeHook func()
 
 // waitLandings waits, for at most laneStopWait, for the landings in flight to
 // finish and reply: a server that is told to stop answers the batches it took,
