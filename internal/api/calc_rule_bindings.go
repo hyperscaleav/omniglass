@@ -191,7 +191,7 @@ func (c calcCatalog) registerBindings(api huma.API, a *authenticator, gw storage
 	reduceRead := ""
 	if c.kind == rules.OwnerSystem {
 		fit = "a rule reading its members' keys needs slots for members to fill, declared by the standard (for a system, on it or its standard)"
-		reduceRead = " An overriding reduce on a system binding reads every member's keys, so it also takes component:read over every member of the system, else a 403."
+		reduceRead = " An overriding reduce reads every member's keys, so it also takes component:read over the members it reads, else a 403: every member of the system on a system binding, an all-scope grant on a standard binding (every member of every system built to it, now and later)."
 	}
 	huma.Register(api, a.gatedEither(huma.Operation{
 		OperationID:   "create-" + c.op + "-binding",
@@ -370,7 +370,7 @@ func mapCalcRuleBindingErr(err error) error {
 	case errors.Is(err, storage.ErrSystemForbidden):
 		return huma.Error403Forbidden("binding a calc rule to this system takes system:update over it")
 	case errors.Is(err, storage.ErrCalcRuleReduceForbidden):
-		return huma.Error403Forbidden("an overriding reduce on a system reads every member's keys, so it takes component:read over every member")
+		return huma.Error403Forbidden("an overriding reduce reads every member's keys, so it takes component:read over every member: an all-scope grant on a standard binding")
 	case errors.Is(err, storage.ErrCriteriaVariableForbidden):
 		return huma.Error403Forbidden("a reduce that reads a variable takes variable:read over every owner it computes on: all-scope for a product or standard binding")
 	case errors.Is(err, storage.ErrCalcRuleBindingExists):

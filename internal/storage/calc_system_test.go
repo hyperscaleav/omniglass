@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -352,5 +353,51 @@ func TestCalcSystemNoMembers(t *testing.T) {
 	r.drain()
 	if got := scalar(t, r.conn, `select coalesce(no_members_since::text, 'null') from system_calc_rule_state where system_id = '`+r.ids["sys-1"]+`'`); got != "null" {
 		t.Fatalf("no_members_since %s with a member back, want null", got)
+	}
+}
+
+// An overriding reduce is an evaluation over members' keys, so writing one is
+// reading them (#3256 review, one guard with system event rules' criteria): on
+// a standard binding it reaches every member of every system built to the
+// standard, so it takes an all-scope component read; on a system binding a
+// component read over the members of the slots it reads, which for a reduce
+// is every slot (its inputs are every member's).
+func TestAnOverridingReduceIsHeldToTheMembersItReads(t *testing.T) {
+	t.Parallel()
+	r := newSystemRig(t)
+	if err := r.gw.UpsertStandard(r.ctx, storage.Standard{Name: "reduce-std"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.gw.SetSystemSlot(r.ctx, "", "standard", "reduce-std", storage.SystemSlotSpec{Name: "seat", Quorum: 1, Impact: "none"}); err != nil {
+		t.Fatal(err)
+	}
+	std := "reduce-std"
+	if _, err := r.gw.CreateSystem(r.ctx, "", storage.SystemSpec{Name: "sys-std", StandardID: &std}, r.all, r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	r.assign("sys-std", "seat", "m3")
+	r.assign("sys-1", "left", "m1")
+	r.assign("sys-1", "right", "m2")
+	if _, err := r.gw.CreateCalcRule(r.ctx, "", storage.CalcRuleSpec{Name: "held-mean", OwnerKind: rules.OwnerSystem,
+		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"}, OutputKey: "avg-temp"}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	over := storage.CalcRuleOverrides{Reduce: &rules.CalcReduce{Expr: "max(t)"}}
+	bind := func(pt storage.CalcRulePoint, compRead scope.Set) error {
+		_, err := r.gw.CreateCalcRuleBinding(r.ctx, "", rules.OwnerSystem, "held-mean",
+			storage.CalcRuleBindingSpec{CalcRulePoint: pt, Overrides: over, VariableRead: r.all}, r.all, r.all, compRead)
+		return err
+	}
+	if err := bind(storage.CalcRulePoint{Standard: "reduce-std"}, self(r.ids["m3"])); !errors.Is(err, storage.ErrCalcRuleReduceForbidden) {
+		t.Errorf("a standard binding's reduce with a scoped component read = %v, want forbidden", err)
+	}
+	if err := bind(storage.CalcRulePoint{System: "sys-1"}, self(r.ids["m1"])); !errors.Is(err, storage.ErrCalcRuleReduceForbidden) {
+		t.Errorf("a system binding's reduce with a member outside the component read = %v, want forbidden", err)
+	}
+	if err := bind(storage.CalcRulePoint{System: "sys-1"}, self(r.ids["m1"], r.ids["m2"])); err != nil {
+		t.Errorf("a system binding's reduce over members the caller reads = %v, want allowed", err)
+	}
+	if err := bind(storage.CalcRulePoint{Standard: "reduce-std"}, r.all); err != nil {
+		t.Errorf("a standard binding's reduce with an all-scope component read = %v, want allowed", err)
 	}
 }

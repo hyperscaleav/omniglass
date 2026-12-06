@@ -322,3 +322,34 @@ func TestAFiringFromAnUpgradedAlarmClearsWithNoEvent(t *testing.T) {
 		t.Fatalf("events = %v, want no clear event for a firing the upgrade recorded", got)
 	}
 }
+
+// An overriding criteria is an evaluation over members' keys, so writing one
+// is reading them (#3256 review, one guard with calc's reduce): on a standard
+// binding it reaches every member of every system built to the standard, so
+// it takes an all-scope component read; on a system binding a component read
+// over the members of the slots it reads, and no others.
+func TestAnOverridingCriteriaIsHeldToTheMembersItReads(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	f.catalogRule(t, storage.SystemEventRuleSpec{Name: "dark", FireCriteria: sp(darkFire)})
+	conn := connectDSN(t, f.dsn)
+	projector := self(f.projector)
+	core := self(scalar(t, conn, `select id::text from component where name = 'core-1'`))
+	over := storage.SystemEventRuleOverrides{FireCriteria: sp(`slot.projection["signal-state"] == "unknown"`)}
+	if _, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "dark", storage.SystemEventRuleBindingSpec{Standard: "classroom-std", Overrides: over},
+		f.all, f.all, projector); !errors.Is(err, storage.ErrSystemEventRuleCriteriaForbidden) {
+		t.Errorf("a standard binding's criteria with a scoped component read = %v, want forbidden", err)
+	}
+	if _, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "dark", storage.SystemEventRuleBindingSpec{System: "room-101", Overrides: over},
+		f.all, f.all, core); !errors.Is(err, storage.ErrSystemEventRuleCriteriaForbidden) {
+		t.Errorf("a system binding's criteria over a slot the caller does not read = %v, want forbidden", err)
+	}
+	if _, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "dark", storage.SystemEventRuleBindingSpec{System: "room-101", Overrides: over},
+		f.all, f.all, projector); err != nil {
+		t.Errorf("a system binding's criteria over the one slot the caller reads = %v, want allowed", err)
+	}
+	if _, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "dark", storage.SystemEventRuleBindingSpec{Standard: "classroom-std", Overrides: over},
+		f.all, f.all, f.all); err != nil {
+		t.Errorf("a standard binding's criteria with an all-scope component read = %v, want allowed", err)
+	}
+}

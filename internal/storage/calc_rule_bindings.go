@@ -475,25 +475,14 @@ func prepareCalcOverrides(r CalcRule, ov CalcRuleOverrides) error {
 	return nil
 }
 
-// holdReduceToMemberRead refuses an overriding reduce on a system binding
-// unless compRead covers every member of the system: the reduce is an
-// evaluation over every member's keys, so writing one is reading them
-// (ErrCalcRuleReduceForbidden, naming nothing outside the scope).
+// holdReduceToMemberRead holds an overriding reduce on a system rule's
+// binding to the members it reads (holdOverrideToMemberRead): a reduce reads
+// every member's inputs, so every slot (ErrCalcRuleReduceForbidden).
 func holdReduceToMemberRead(ctx context.Context, q querier, pt calcPoint, ov CalcRuleOverrides, compRead scope.Set) error {
-	if pt.kind != bindSystem || ov.Reduce == nil || compRead.All {
+	if (pt.kind != bindSystem && pt.kind != bindStandard) || ov.Reduce == nil {
 		return nil
 	}
-	cf := newReadFilter(componentTable, compRead, 2)
-	var outside bool
-	if err := q.QueryRow(ctx, cf.With+`select exists (select 1 from system_slot_assignment a
-		where a.system_id = $1::uuid and not `+cf.Pred("a.component_id")+`)`,
-		append([]any{pt.narrowID}, cf.Args...)...).Scan(&outside); err != nil {
-		return fmt.Errorf("storage: members an override reads: %w", err)
-	}
-	if outside {
-		return ErrCalcRuleReduceForbidden
-	}
-	return nil
+	return holdOverrideToMemberRead(ctx, q, pt.kind == bindStandard, pt.narrowID, nil, compRead, ErrCalcRuleReduceForbidden)
 }
 
 // calcBindingVariables holds the variables an overriding reduce reads to the

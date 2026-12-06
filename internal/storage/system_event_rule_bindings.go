@@ -456,30 +456,21 @@ func standardDisplay(ctx context.Context, q querier, standardID, system string) 
 	return "standard " + name + " (system " + system + "'s)", nil
 }
 
-// holdCriteriaToMemberRead refuses overriding criteria on a system binding
-// unless compRead covers every member filling a slot they read: a criteria
-// is an evaluation over those members' keys, so writing one is reading them
-// (ErrSystemEventRuleCriteriaForbidden, naming nothing outside the scope).
+// holdCriteriaToMemberRead holds overriding criteria to the members they read
+// (holdOverrideToMemberRead): those filling the slots the criteria name
+// (ErrSystemEventRuleCriteriaForbidden).
 func holdCriteriaToMemberRead(ctx context.Context, q querier, pt systemPoint, ov SystemEventRuleOverrides, compRead scope.Set) error {
-	if pt.kind != bindSystem || (ov.FireCriteria == nil && ov.ClearCriteria == nil) || compRead.All {
+	if ov.FireCriteria == nil && ov.ClearCriteria == nil {
 		return nil
 	}
 	slots, err := rules.SlotsNamed(overrideValue("", ov.FireCriteria), overrideValue("", ov.ClearCriteria))
 	if err != nil {
 		return criteriaRefusal(ErrSystemEventRuleBindingInvalid, err)
 	}
-	cf := newReadFilter(componentTable, compRead, 3)
-	var outside bool
-	if err := q.QueryRow(ctx, cf.With+`select exists (select 1 from system_slot_assignment a
-		join system_slot sl on sl.id = a.slot_id
-		where a.system_id = $1::uuid and sl.name = any($2::text[]) and not `+cf.Pred("a.component_id")+`)`,
-		append([]any{pt.systemID, slots}, cf.Args...)...).Scan(&outside); err != nil {
-		return fmt.Errorf("storage: members an override reads: %w", err)
+	if slots == nil {
+		slots = []string{}
 	}
-	if outside {
-		return ErrSystemEventRuleCriteriaForbidden
-	}
-	return nil
+	return holdOverrideToMemberRead(ctx, q, pt.kind == bindStandard, pt.systemID, slots, compRead, ErrSystemEventRuleCriteriaForbidden)
 }
 
 // systemsReached is the systems a point reaches, in id order.

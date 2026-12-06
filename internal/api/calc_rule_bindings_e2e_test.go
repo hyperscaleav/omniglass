@@ -738,3 +738,63 @@ func TestSystemCalcRuleEditComputesAgain(t *testing.T) {
 		t.Errorf("after the edit it computes %v, want 40 on ce-room", got)
 	}
 }
+
+// An override that evaluates over a system's members (a system calc rule's
+// reduce, a system event rule's criteria) is a read of them, held by one
+// guard for both kinds (#3256 review): on a standard binding it reaches every
+// member of every system built to the standard, now and later, so it takes
+// an all-scope component read. A caller who may bind the standard (an
+// all-scope standard:update) but reads no component is refused the override
+// on both kinds, a 403, and binds without it.
+func TestAStandardOverrideTakesAnAllScopeMemberRead(t *testing.T) {
+	t.Parallel()
+	f := newStaffingFixture(t)
+	c, owner, gw := f.c, f.owner, f.gw
+	all := scope.Set{All: true}
+	// The role goes in before the server's first request, which reads the
+	// role index once.
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(f.ctx)
+	if _, err := conn.Exec(f.ctx, `insert into role (name, official, permissions, inherits)
+		values ('standard-binder', false, '{"rule:read","standard:read,update","system:read,update"}', '{}')`); err != nil {
+		t.Fatal(err)
+	}
+	c.do(owner, http.MethodPost, "/metric-types", map[string]any{"name": "so-max-temp", "data_type": "float"}, http.StatusCreated)
+	if err := gw.UpsertStandard(f.ctx, storage.Standard{Name: "so-std"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.SetSystemSlot(f.ctx, "", "standard", "so-std", storage.SystemSlotSpec{Name: "sensor", Quorum: 1}); err != nil {
+		t.Fatal(err)
+	}
+	std := "so-std"
+	if _, err := gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "so-room", StandardID: &std}, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "so-sensor"}, all, all, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	if err := gw.AssignSlot(f.ctx, "", "so-room", "sensor", "so-sensor", all, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	binder := userWithGrants(t, f.ctx, f.dsn, "so-binder", []grant{{role: "standard-binder", scopeKind: "all"}})
+
+	c.do(owner, http.MethodPost, "/system-calc-rules", map[string]any{"name": "so-max", "inputs": []map[string]any{{"alias": "t", "key": "room-temperature"}},
+		"reduce": map[string]any{"expr": "max(t)"}, "output_key": "so-max-temp"}, http.StatusCreated)
+	c.do(owner, http.MethodPost, "/system-event-rules", map[string]any{"name": "so-dark", "fire_criteria": `slot.sensor["signal-state"] == "absent"`,
+		"fire_event_type": "rule-fired"}, http.StatusCreated)
+
+	const calcBindings, eventBindings = "/system-calc-rules/local/so-max/bindings", "/system-event-rules/local/so-dark/bindings"
+	c.do(binder, http.MethodPost, calcBindings, map[string]any{"standard": "so-std", "reduce": map[string]any{"expr": "avg(t)"}}, http.StatusForbidden)
+	c.do(binder, http.MethodPost, eventBindings, map[string]any{"standard": "so-std", "fire_criteria": `slot.sensor["signal-state"] == "unknown"`}, http.StatusForbidden)
+	// Without the override it binds, and an override patched on later is held the same.
+	c.do(binder, http.MethodPost, calcBindings, map[string]any{"standard": "so-std"}, http.StatusCreated)
+	c.do(binder, http.MethodPost, eventBindings, map[string]any{"standard": "so-std"}, http.StatusCreated)
+	c.do(binder, http.MethodPatch, calcBindings+"/standard:so-std", map[string]any{"reduce": map[string]any{"expr": "avg(t)"}}, http.StatusForbidden)
+	c.do(binder, http.MethodPatch, eventBindings+"/standard:so-std", map[string]any{"fire_criteria": `slot.sensor["signal-state"] == "unknown"`}, http.StatusForbidden)
+	// The owner, with an all-scope component read, sets both.
+	c.do(owner, http.MethodPatch, calcBindings+"/standard:so-std", map[string]any{"reduce": map[string]any{"expr": "avg(t)"}}, http.StatusOK)
+	c.do(owner, http.MethodPatch, eventBindings+"/standard:so-std", map[string]any{"fire_criteria": `slot.sensor["signal-state"] == "unknown"`}, http.StatusOK)
+}

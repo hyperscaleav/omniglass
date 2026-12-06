@@ -154,3 +154,32 @@ func lockSystemPoint(ctx context.Context, tx pgx.Tx, standard, system string, re
 	}
 	return systemPoint{kind: bindSystem, standardID: *std, systemID: s.ID, display: display}, nil
 }
+
+// holdOverrideToMemberRead holds a binding's override that evaluates over a
+// system's members' keys (a system event rule's criteria, a system calc
+// rule's reduce) to the caller's component read: writing one is reading
+// them. On a standard binding it reaches every member of every system built
+// to the standard, now and later, so it takes an all-scope component read; on
+// a system binding, a read over the members filling the slots it reads
+// (every slot when slots is nil). A refusal is forbidden, naming nothing
+// outside the scope. The one guard both rule kinds hold their overrides to.
+func holdOverrideToMemberRead(ctx context.Context, q querier, standard bool, systemID string, slots []string, compRead scope.Set, forbidden error) error {
+	if compRead.All {
+		return nil
+	}
+	if standard {
+		return forbidden
+	}
+	cf := newReadFilter(componentTable, compRead, 3)
+	var outside bool
+	if err := q.QueryRow(ctx, cf.With+`select exists (select 1 from system_slot_assignment a
+		join system_slot sl on sl.id = a.slot_id
+		where a.system_id = $1::uuid and ($2::text[] is null or sl.name = any($2::text[])) and not `+cf.Pred("a.component_id")+`)`,
+		append([]any{systemID, slots}, cf.Args...)...).Scan(&outside); err != nil {
+		return fmt.Errorf("storage: members an override reads: %w", err)
+	}
+	if outside {
+		return forbidden
+	}
+	return nil
+}
