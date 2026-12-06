@@ -42,8 +42,9 @@ func Seed(ctx context.Context, gw storage.Gateway, actorID string) error {
 	}
 	// The official event rules on a device key fit no shipped product, so
 	// they bind to the lab's own products that report their keys (#3224), by
-	// the boot seed's function: insert only, an override on one stands.
-	if err := gw.BindOfficialEventRules(ctx, storage.NamespaceLocal); err != nil {
+	// the boot seed's function: insert only, an override on one stands. Only
+	// the lab's: an operator's local product is bound by hand (#3329).
+	if err := gw.BindOfficialEventRules(ctx, storage.NamespaceLocal, ProductNames()); err != nil {
 		return fmt.Errorf("labcatalog: bind official event rules: %w", err)
 	}
 	return nil

@@ -166,7 +166,8 @@ came from.
 The boot seed binds each **official** rule to the shipped products that report its key, and a rule on a
 probe key (`reachability-lost` on `endpoint-reachable`) to every transport whose probe lands that key,
 udp included; the lab binds its own
-products the same way. Those bindings are inserted only when absent, never deleted, and their overrides
+products the same way. A product you add yourself is never bound officially: bind an official rule to
+it by hand, as any binding. Those bindings are inserted only when absent, never deleted, and their overrides
 are never touched: an official rule is overridden (a binding with `enabled` false turns it off there),
 never edited. How to bind and override is on [rules](/admin-guide/automation/rules/#bind-a-rule).
 

@@ -149,3 +149,43 @@ func TestEventRuleSelectorsBecomeBindings(t *testing.T) {
 		t.Errorf("rolled back, the probe rule keeps %d bindings (%v), want its transports gone", transports, err)
 	}
 }
+
+// An official rule that watched every component binds officially only the
+// shipped (builtin) products reporting its key on upgrade: an operator's
+// local product reporting it is bound too, so it keeps judging, but as an
+// ordinary binding the operator may lift (#3329).
+func TestAnOfficialRuleBindsAnOperatorsProductUnofficiallyOnUpgrade(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	ctx := context.Background()
+	dsn := storagetest.NewDSN(t)
+	if err := migrate.RollbackBelow(dsn, ruleBindingVersion); err != nil {
+		t.Fatalf("roll back below the bindings: %v", err)
+	}
+	conn := connectDSN(t, dsn)
+	mustExec(t, conn, `insert into event_type (name) values ('bo-up')`)
+	mustExec(t, conn, `insert into component_type (name) values ('bo-type')`)
+	mustExec(t, conn, `insert into property_type (name, data_type) values ('bo-lamp', 'string')`)
+	mustExec(t, conn, `insert into product (namespace, name, kind, component_type_id, official) values
+		('builtin', 'bo-shipped', 'device', (select id from component_type where name = 'bo-type'), true),
+		('local', 'bo-mine', 'device', (select id from component_type where name = 'bo-type'), false)`)
+	mustExec(t, conn, `insert into product_property (product_id, property_type_id)
+		select p.id, t.id from product p, property_type t where p.name in ('bo-shipped', 'bo-mine') and t.name = 'bo-lamp'`)
+	mustExec(t, conn, `insert into component_event_rule (namespace, name, sample_key, sample_lane, fire_criteria, fire_event_type_id, selector, official)
+		values ('builtin', 'bo-rule', 'bo-lamp', 'property', '{"expr":"true"}', (select id from event_type where name = 'bo-up'), '{}'::jsonb, true)`)
+	if err := migrate.Run(dsn); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	for product, want := range map[string]bool{"bo-shipped": true, "bo-mine": false} {
+		var official bool
+		if err := conn.QueryRow(ctx, `select b.official from component_event_rule_binding b join product p on p.id = b.product_id
+			where p.name = $1 and b.rule_id = (select id from component_event_rule where name = 'bo-rule')`, product).Scan(&official); err != nil {
+			t.Fatalf("%s: %v", product, err)
+		}
+		if official != want {
+			t.Errorf("%s's binding official = %v, want %v", product, official, want)
+		}
+	}
+}

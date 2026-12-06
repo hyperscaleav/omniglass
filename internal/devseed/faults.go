@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
+	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -134,7 +135,7 @@ func seedEventRules(ctx context.Context, gw storage.Gateway, actorID string, doc
 			return fmt.Errorf("devseed: bind event rule %s: %w", r.Name, err)
 		}
 	}
-	if err := gw.BindOfficialEventRules(ctx, storage.NamespaceLocal); err != nil {
+	if err := gw.BindOfficialEventRules(ctx, storage.NamespaceLocal, labcatalog.ProductNames()); err != nil {
 		return fmt.Errorf("devseed: bind official event rules: %w", err)
 	}
 	return nil

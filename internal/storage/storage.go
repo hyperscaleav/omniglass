@@ -595,9 +595,10 @@ type Gateway interface {
 	EffectiveEventRulesForProduct(ctx context.Context, product string) ([]EffectiveEventRule, error)
 	EffectiveEventRulesForComponent(ctx context.Context, component string, read scope.Set) ([]EffectiveEventRule, error)
 	// BindOfficialEventRules binds each official rule to the products of a
-	// namespace reporting its key, or a probe rule to every dialed
-	// transport, insert only: the boot seed (builtin) and the lab (local).
-	BindOfficialEventRules(ctx context.Context, namespace string) error
+	// namespace reporting its key (nil products: every builtin one; else only
+	// those named), or a probe rule to every dialed transport, insert only:
+	// the boot seed (builtin) and the lab (its own local products).
+	BindOfficialEventRules(ctx context.Context, namespace string, products []string) error
 	// UnboundOfficialEventRules names the official rules no binding reaches.
 	UnboundOfficialEventRules(ctx context.Context) ([]string, error)
 	// Calc rules (#995, #3256): two catalogs by the tier they compute on

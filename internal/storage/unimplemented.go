@@ -1244,7 +1244,9 @@ func (UnimplementedGateway) EffectiveEventRulesForProduct(context.Context, strin
 func (UnimplementedGateway) EffectiveEventRulesForComponent(context.Context, string, scope.Set) ([]EffectiveEventRule, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) BindOfficialEventRules(context.Context, string) error { return nil }
+func (UnimplementedGateway) BindOfficialEventRules(context.Context, string, []string) error {
+	return nil
+}
 func (UnimplementedGateway) UnboundOfficialEventRules(context.Context) ([]string, error) {
 	return nil, nil
 }

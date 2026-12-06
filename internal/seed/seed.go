@@ -298,7 +298,7 @@ func Run(ctx context.Context, gw storage.Gateway) error {
 	// a probe rule to every transport whose probe lands its key (#3252,
 	// #3254), after the rules, the drivers and the products' contracts they
 	// read. Insert only: an override on a shipped binding stands.
-	if err := gw.BindOfficialEventRules(ctx, storage.NamespaceBuiltin); err != nil {
+	if err := gw.BindOfficialEventRules(ctx, storage.NamespaceBuiltin, nil); err != nil {
 		return fmt.Errorf("seed: bind official event rules: %w", err)
 	}
 	// The platform system last: it is of a seeded system type, and the outpost

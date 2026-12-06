@@ -1006,12 +1006,19 @@ func (p *PG) EffectiveEventRulesForComponent(ctx context.Context, component stri
 // emits it), and an official rule on a probe key to every transport whose
 // probe lands it (transport.Probing, udp included):
 // the boot seed's shipped bindings (builtin), and the lab's on its own
-// products (local). Insert only: a binding already there, and every
+// products (local). products names the products it may bind: nil is every
+// product of the builtin namespace (the boot seed's), and a local call binds
+// only the products it names, so an operator's own product is never bound
+// officially (the lab passes its catalog's; an operator binds theirs by
+// hand, #3329). Insert only: a binding already there, and every
 // override on it, is left exactly as it is, and an operator's deleted
 // binding of an official rule comes back only for an official binding (which
 // cannot be deleted). Each rule's new bindings rebind the components they
 // reach in the rule's transaction, unaudited, as the seed's writes are.
-func (p *PG) BindOfficialEventRules(ctx context.Context, namespace string) error {
+func (p *PG) BindOfficialEventRules(ctx context.Context, namespace string, products []string) error {
+	if namespace != NamespaceBuiltin && products == nil {
+		products = []string{}
+	}
 	rows, err := p.pool.Query(ctx, `select id::text from component_event_rule where official order by name`)
 	if err != nil {
 		return fmt.Errorf("storage: official event rules: %w", err)
@@ -1021,14 +1028,14 @@ func (p *PG) BindOfficialEventRules(ctx context.Context, namespace string) error
 		return fmt.Errorf("storage: official event rules: %w", err)
 	}
 	for _, id := range ids {
-		if err := p.bindOfficialRule(ctx, id, namespace); err != nil {
+		if err := p.bindOfficialRule(ctx, id, namespace, products); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (p *PG) bindOfficialRule(ctx context.Context, rule, namespace string) error {
+func (p *PG) bindOfficialRule(ctx context.Context, rule, namespace string, products []string) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin bind official rule: %w", err)
@@ -1040,8 +1047,9 @@ func (p *PG) bindOfficialRule(ctx context.Context, rule, namespace string) error
 		return fmt.Errorf("storage: read official rule %s: %w", rule, err)
 	}
 	if len(transport.Probing(key)) == 0 {
-		if _, err := tx.Exec(ctx, `select 1 from product p where p.namespace = $1 and `+reportedBySQL("$2")+` order by p.id for update`,
-			namespace, key); err != nil {
+		if _, err := tx.Exec(ctx, `select 1 from product p where p.namespace = $1 and ($3::text[] is null or p.name = any($3))
+			and `+reportedBySQL("$2")+` order by p.id for update`,
+			namespace, key, products); err != nil {
 			return fmt.Errorf("storage: lock the products %s binds: %w", rule, err)
 		}
 	}
@@ -1059,10 +1067,11 @@ func (p *PG) bindOfficialRule(ctx context.Context, rule, namespace string) error
 			returning id::text, 'transport', '', transport`, r.ID, probing)
 	} else {
 		q, err = tx.Query(ctx, `insert into component_event_rule_binding (rule_id, product_id, official)
-			select $1::uuid, p.id, true from product p where p.namespace = $2 and `+reportedBySQL("$3")+`
+			select $1::uuid, p.id, true from product p where p.namespace = $2 and ($4::text[] is null or p.name = any($4))
+			and `+reportedBySQL("$3")+`
 			order by p.id
 			on conflict (rule_id, product_id) where product_id is not null do nothing
-			returning id::text, 'product', product_id::text, ''`, r.ID, namespace, r.SampleKey)
+			returning id::text, 'product', product_id::text, ''`, r.ID, namespace, r.SampleKey, products)
 	}
 	if err != nil {
 		return fmt.Errorf("storage: bind official rule %s: %w", r.Name, err)

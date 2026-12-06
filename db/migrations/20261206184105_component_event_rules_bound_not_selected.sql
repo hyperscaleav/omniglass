@@ -87,7 +87,9 @@ BEGIN
     -- its key, and every product for an operator's rule on an observation
     -- every endpoint carries. A sample a component already holds counts as
     -- reporting; the metric series are read only where the narrow metric
-    -- lane stands.
+    -- lane stands. An official rule binds officially only a shipped
+    -- (builtin) product: an operator's own product is bound as an ordinary
+    -- binding, one the operator may lift.
     held := '';
     IF to_regclass('public.metric_series') IS NOT NULL THEN
       held := $h$ OR EXISTS (SELECT 1 FROM public.metric_series s JOIN public.metric_type t ON t.id = s.metric_type_id
@@ -95,7 +97,7 @@ BEGIN
     END IF;
     EXECUTE $q$
     INSERT INTO public.component_event_rule_binding (rule_id, product_id, official)
-    SELECT r.id, p.id, r.official
+    SELECT r.id, p.id, r.official AND p.namespace = 'builtin'
       FROM public.component_event_rule r
       JOIN public.product p ON (
             (NOT r.official AND r.sample_key = ANY (ARRAY['collection-failed', 'endpoint-rejection', 'endpoint-rejection-reason', 'hold-expiry-count', 'poll-cpu-time', 'poll-due-count', 'poll-duration', 'poll-failure-count', 'poll-held-count', 'poll-skipped-count', 'push-message-count', 'push-unclaimed-count', 'session-reason', 'session-state', 'ssh-host-key', 'tls-certificate']))
