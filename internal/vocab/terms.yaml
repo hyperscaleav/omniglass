@@ -347,7 +347,6 @@ terms:
     collection: system-event-rules
     schema: SystemEventRuleBody
     permission: rule
-    nav: /system-event-rules
   # What a rule holds between its fire and its clear (ADR-2038). Condition is
   # banned only in the rule's sense (a condition a rule held, an alarm's
   # condition, the condition-started type); the English condition (a
