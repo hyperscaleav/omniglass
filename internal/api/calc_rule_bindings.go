@@ -20,6 +20,13 @@ type calcOverridesBody struct {
 	Reduce  *calcReduceBody `json:"reduce,omitempty" required:"false" doc:"The reduce here, the rule's whole expression over its own inputs for these owners; absent inherits"`
 }
 
+// calcReduceInput is an overriding reduce as a binding body gives it: {expr},
+// or, on a patch, an empty object {} that inherits the rule's again (the
+// shape an event rule binding's criteria take).
+type calcReduceInput struct {
+	Expr string `json:"expr,omitempty" required:"false" doc:"An expression over the rule's inputs by alias yielding its output key's type; absent, on a patch, inherits the rule's reduce again"`
+}
+
 type calcRuleBindingBody struct {
 	ID            string            `json:"id" doc:"The binding's uuid"`
 	Rule          string            `json:"rule" doc:"The rule it binds, by name"`
@@ -58,12 +65,12 @@ type calcRuleBindingPathInput struct {
 type createCalcRuleBindingInput struct {
 	Name string `path:"name" doc:"The rule's name"`
 	Body struct {
-		Product   string          `json:"product,omitempty" required:"false" doc:"A component rule: bind every component built from this product, by name or uuid; give exactly one point"`
-		Component string          `json:"component,omitempty" required:"false" doc:"A component rule: bind this component, by name"`
-		Standard  string          `json:"standard,omitempty" required:"false" doc:"A system rule: bind every system built to this standard, by name or uuid"`
-		System    string          `json:"system,omitempty" required:"false" doc:"A system rule: bind this system, by name"`
-		Enabled   *bool           `json:"enabled,omitempty" required:"false" doc:"Override whether the rule computes here"`
-		Reduce    *calcReduceBody `json:"reduce,omitempty" required:"false" doc:"Override the reduce here: an expression over the rule's own inputs yielding its output's type"`
+		Product   string           `json:"product,omitempty" required:"false" doc:"A component rule: bind every component built from this product, by name or uuid; give exactly one point"`
+		Component string           `json:"component,omitempty" required:"false" doc:"A component rule: bind this component, by name"`
+		Standard  string           `json:"standard,omitempty" required:"false" doc:"A system rule: bind every system built to this standard, by name or uuid"`
+		System    string           `json:"system,omitempty" required:"false" doc:"A system rule: bind this system, by name"`
+		Enabled   *bool            `json:"enabled,omitempty" required:"false" doc:"Override whether the rule computes here"`
+		Reduce    *calcReduceInput `json:"reduce,omitempty" required:"false" doc:"Override the reduce here: an expression over the rule's own inputs yielding its output's type"`
 	}
 }
 
@@ -71,8 +78,8 @@ type updateCalcRuleBindingInput struct {
 	Name    string `path:"name" doc:"The rule's name"`
 	Binding string `path:"binding" example:"product:generic-device" doc:"The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid"`
 	Body    struct {
-		Enabled *bool           `json:"enabled,omitempty" required:"false" nullable:"true" doc:"Whether the rule computes here; null inherits again"`
-		Reduce  *calcReduceBody `json:"reduce,omitempty" required:"false" doc:"The reduce here; an empty object {} inherits again"`
+		Enabled *bool            `json:"enabled,omitempty" required:"false" nullable:"true" doc:"Whether the rule computes here; null inherits again"`
+		Reduce  *calcReduceInput `json:"reduce,omitempty" required:"false" doc:"The reduce here, {expr}; an empty object {} or null inherits again"`
 	}
 	RawBody []byte
 }

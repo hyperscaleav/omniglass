@@ -304,6 +304,13 @@ func TestCalcRuleBindingAPI(t *testing.T) {
 	if got := f.auditCount("component_calc_rule_binding", "update"); got != updates {
 		t.Errorf("a patch that changed nothing wrote %d audit rows", got-updates)
 	}
+	// An empty reduce object inherits again, as an event rule's {} criteria
+	// does; set once more, null inherits it too.
+	cleared := sendJSON[calcBindingResp](t, c, operator, http.MethodPatch, a1, map[string]any{"reduce": map[string]any{}}, http.StatusOK)
+	if cleared.Overrides.Reduce != nil || cleared.Overrides.Enabled == nil {
+		t.Fatalf("patched %+v, want the reduce inherited by {} and enabled still overridden", cleared)
+	}
+	c.do(operator, http.MethodPatch, a1, map[string]any{"reduce": map[string]any{"expr": "max(t) + 1.0"}}, http.StatusOK)
 	inherited := sendJSON[calcBindingResp](t, c, operator, http.MethodPatch, a1, map[string]any{"enabled": nil, "reduce": nil}, http.StatusOK)
 	if inherited.Overrides.Enabled != nil || inherited.Overrides.Reduce != nil {
 		t.Fatalf("patched %+v, want both inherited again", inherited)
@@ -344,9 +351,10 @@ func TestCalcRuleBindingAPI(t *testing.T) {
 		t.Errorf("cb-a2 still has %+v after its product was unbound", got.CalcRules)
 	}
 
-	// Every write is audited under its own resource: three creates, three
-	// overrides (the reduce, the enabled, both inherited again), two deletes.
-	for verb, want := range map[string]int{"create": 3, "update": 3, "delete": 2} {
+	// Every write is audited under its own resource: three creates, five
+	// overrides (the reduce, the enabled, the reduce inherited by {}, the
+	// reduce again, both inherited by null), two deletes.
+	for verb, want := range map[string]int{"create": 3, "update": 5, "delete": 2} {
 		if got := f.auditCount("component_calc_rule_binding", verb); got != want {
 			t.Errorf("%d component_calc_rule_binding %s audit rows, want %d", got, verb, want)
 		}
