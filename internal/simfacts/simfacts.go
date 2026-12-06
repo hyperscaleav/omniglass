@@ -104,7 +104,7 @@ type Account struct {
 }
 
 // Of reads the shipped catalog: every family and the coverage accounting,
-// joined to the seed's products for driver and component type.
+// joined to the seed's and the lab's products for driver and component type.
 func Of() (Facts, error) {
 	raw, err := seed.FactsJSON()
 	if err != nil {
@@ -116,13 +116,19 @@ func Of() (Facts, error) {
 			DriverID      string `json:"driver_id"`
 			ComponentType string `json:"component_type"`
 		} `json:"products"`
+		LabProducts []struct {
+			ID            string `json:"id"`
+			DriverID      string `json:"driver_id"`
+			ComponentType string `json:"component_type"`
+		} `json:"lab_products"`
 	}
 	if err := json.Unmarshal(raw, &seeded); err != nil {
 		return Facts{}, fmt.Errorf("simfacts: read the seed's products: %w", err)
 	}
 	type product struct{ driver, componentType string }
 	byID := map[string]product{}
-	for _, p := range seeded.Products {
+	// A family simulates a lab product (ADR-3250) or a shipped one.
+	for _, p := range append(seeded.Products, seeded.LabProducts...) {
 		byID[p.ID] = product{p.DriverID, p.ComponentType}
 	}
 

@@ -30,7 +30,8 @@ failure is redelivered after a growing delay, up to five deliveries; the consume
 up and records why ([accounting](/developer/architecture/messaging/#accounting-every-item-the-loss-ratio)).
 
 The rest runs on ticks, each a goroutine of its own in `internal/bus` or `internal/notifier`, so a slow
-pass of one never delays another:
+pass of one never delays another. Each runs on every server, except sample retention, which runs on
+[the clock](/developer/architecture/decisions/adr-0419/), on one server at a time:
 
 | Tick | Every | What it drains |
 | --- | --- | --- |
@@ -41,7 +42,7 @@ pass of one never delays another:
 | check-in age | 15 s | every claimed outpost's `checkin-age` |
 | orphan flush | 1 min | the orphaned-batch counts on each outpost row |
 | receipt prune | 1 h | telemetry receipts older than a day |
-| sample retention | 1 h | samples past their retention window ([storage](/developer/architecture/storage/#what-a-retention-pass-reports)) |
+| sample retention, on the clock | 1 h, or 1 min while a lane is behind | samples past their retention window ([storage](/developer/architecture/storage/#what-a-retention-pass-reports)) |
 
 A silent outpost produces no message, so its liveness is read rather than drained: the check-in age
 timer writes the seconds since each outpost last spoke, and the seeded `outpost-silent` rule reads that
@@ -100,6 +101,6 @@ The rules that alarm on the server itself, `rule-sweep-stalled` among them, are 
 
 ## Limits today
 
-- **Independent tick loops.** Each tick is its own loop, with no shared firing engine, singleton lease or missed-fire policy. Tracked in [#419](https://github.com/hyperscaleav/omniglass/issues/419).
+- **Most tick loops are independent.** The clock ([ADR-0419](/developer/architecture/decisions/adr-0419/)) gives a job a lease in JetStream KV and a coalescing missed-fire policy, but only sample retention runs on it. Every other tick is its own loop on each server, and they move in [#3268](https://github.com/hyperscaleav/omniglass/issues/3268).
 - **No consumers on the bus for derivation, actions or persistence.** Ingest, rules and notifications run inline or on ticks, not as competing consumers on the bus. Tracked in [#2611](https://github.com/hyperscaleav/omniglass/issues/2611).
 - **No backtest or reconcile.** A changed calc or event rule cannot be re-run over retained samples and diffed against its old output, and no loop compares declared values with observed ones and acts on drift. Tracked in [#526](https://github.com/hyperscaleav/omniglass/issues/526).

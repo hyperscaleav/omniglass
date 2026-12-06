@@ -301,7 +301,7 @@ it was sent, which the component replays after), so nothing is lost or counted t
 reads **rejected** with the reason, and holds the endpoint's polls beneath the same refusal until you
 fix the secret ([a server-sent events stream](/concepts/collection/transports/#a-server-sent-events-stream)).
 
-A **websocket** or **wss** endpoint (the seeded Kestrel control socket driver is one) holds one
+A **websocket** or **wss** endpoint (the lab's Kestrel control socket driver is one) holds one
 socket that carries everything: its session pill reads **up** while the socket is open, a change the
 component pushes lands the moment it happens, and its polls and commands ride the same socket, each
 answered by the reply that carries back the id the outpost gave it. A dropped socket, or one whose

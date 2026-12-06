@@ -364,8 +364,8 @@ and a reduce of `avail * 100`.
   rolls over. Each computation sets `window_due_at` to the sooner of the window's next boundary and a
   minute on, and the tick re-marks the owner then, as it does for an aging window, so a figure reads its
   new period within a minute of the boundary. A `previous(...)` calendar window's span is closed, so it is
-  due at its boundary alone. It rides the calc tick ahead of the shared schedule
-  ([#419](https://github.com/hyperscaleav/omniglass/issues/419),
+  due at its boundary alone. It rides the calc tick, since the clock has no schedule register yet
+  ([ADR-0419](/developer/architecture/decisions/adr-0419/),
   [ADR-3174](/developer/architecture/decisions/adr-3174/); [time](/developer/architecture/time/#calendar-rollover)).
 - **Tiers.** A fold reads one tier of history, and a rule is refused at write (a 422 on
   `inputs[i].window`) only when its window reaches further back than that tier keeps, naming the fold and

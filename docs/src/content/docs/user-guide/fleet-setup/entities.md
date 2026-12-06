@@ -130,9 +130,10 @@ row; anything that waits for the entity to exist (its tags) appears on the detai
 
 - A **component** is added through its own flow, from its product to an endpoint that has answered
   ([add a component](/user-guide/fleet-setup/add-a-component/)); the plain form below is its **advanced** link.
-- **New** opens a **draft** at the entity's own `/create` address, **From scratch** by default; **From a
-  template** instead starts from one of the examples Omniglass ships
-  ([starting from a template](/user-guide/fleet-setup/templates/)). From scratch, it asks **what** and **where**
+- **New** opens a **draft** at the entity's own `/create` address, **From scratch**; a system also offers
+  **From a standard**, walking its slots with a product for each
+  ([a system from a standard](/user-guide/fleet-setup/templates/#a-system-from-a-standard)), and a location
+  and a component start from scratch alone. From scratch, it asks **what** and **where**
   before it asks what to call it, because those are what the naming and labelling rules read.
   **Classification** comes first: a component picks its [product](/admin-guide/catalog/products/), a system
   its type and the [standard](/admin-guide/catalog/standards/) it conforms to, a location its

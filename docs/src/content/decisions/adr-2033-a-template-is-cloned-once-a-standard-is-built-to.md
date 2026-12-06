@@ -1,7 +1,7 @@
 ---
 title: "A template is cloned once, a standard is built to, and the label string is a rule"
 date: 2026-11-16
-status: "Accepted"
+status: "Accepted, amended by ADR-3287"
 summary: "Template keeps one meaning, the catalog entry the binary ships and an operator clones once; standard keeps its meaning, the operator's live contract a system is built to; the Go text/template string a label or notification renders from is a rule, never a template"
 refs: [2033, 2028, 2065, 2034]
 ---
@@ -36,3 +36,4 @@ refs: [2033, 2028, 2065, 2034]
   (vendor-authored). Considered for the label string: **pattern**, which would add a second noun
   beside the `label_rule` already on the wire. The overlap a standard does have, with **system
   type** (both nest, both classify systems), is #2034's to settle.
+- **Amended (#3287):** the catalog holds one kind, not four, the `standard_template`: `system_template` retires into the standard (a system is created by `POST /systems`, a product per slot), `component_template` into the product, and `location_template` outright ([ADR-3287](/developer/architecture/decisions/adr-3287/)).

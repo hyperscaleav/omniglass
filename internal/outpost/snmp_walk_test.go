@@ -52,6 +52,7 @@ func TestAnSNMPWalkLandsOneInstancePerRowAndFollowsTheTable(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatal(err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	all := scope.Set{All: true}
 
 	const nameCol, speedCol = "1.3.6.1.4.1.55555.1.2.1.2", "1.3.6.1.4.1.55555.1.2.1.3"

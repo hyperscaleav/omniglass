@@ -50,12 +50,21 @@ func allScopes() storage.PlanScopes {
 	all := scope.Set{All: true}
 	return storage.PlanScopes{LocationCreate: all, LocationRead: all, SystemCreate: all, SystemRead: all, SystemUpdate: all,
 		ComponentCreate: all, ComponentRead: all, ComponentUpdate: all, EndpointCreate: all, SecretRead: all, SecretBind: all,
-		CanAdmin: true, CanCreateStandard: true}
+		CanAdmin: true}
 }
 
-// TestCreatePlanLandsWhole: a plan with a fork, a subtree of places, a system
-// staffed by two components, declared values and a standalone component lands
-// in one write, every audit row naming the template; the same plan with one
+// holdStandard creates a standard the plan's systems build to: a plan builds
+// only to a standard the fleet holds (ADR-3287).
+func holdStandard(t *testing.T, gw storage.Gateway, f storage.StandardFromTemplate) {
+	t.Helper()
+	if _, err := gw.CreateStandardFromTemplate(context.Background(), "", f); err != nil {
+		t.Fatalf("hold standard %s: %v", f.Name, err)
+	}
+}
+
+// TestCreatePlanLandsWhole: a plan with a subtree of places, a system staffed
+// by two components, declared values and a standalone component lands in one
+// write, every audit row naming the plan's template; the same plan with one
 // bad piece at the end lands nothing at all.
 func TestCreatePlanLandsWhole(t *testing.T) {
 	t.Parallel()
@@ -65,13 +74,13 @@ func TestCreatePlanLandsWhole(t *testing.T) {
 	disp := storagetest.MintProduct(t, ctx, gw, "display")
 	std := "plan-room"
 	sysType := "meeting"
+	holdStandard(t, gw, storage.StandardFromTemplate{Template: "plan-room-template", Name: std, Label: "Plan Room", Slots: []storage.TemplateSlot{
+		{SystemSlotSpec: storage.SystemSlotSpec{Name: "bar", AcceptedTypes: []string{"video-bar"}}},
+		{SystemSlotSpec: storage.SystemSlotSpec{Name: "screen", AcceptedTypes: []string{"display"}}},
+	}})
 	plan := func(lastProduct string) storage.Plan {
 		return storage.Plan{
 			Template: "plan-fixture",
-			Standards: []storage.StandardFromTemplate{{Template: "plan-room-template", Name: std, Label: "Plan Room", Slots: []storage.TemplateSlot{
-				{SystemSlotSpec: storage.SystemSlotSpec{Name: "bar", AcceptedTypes: []string{"video-bar"}}},
-				{SystemSlotSpec: storage.SystemSlotSpec{Name: "screen", AcceptedTypes: []string{"display"}}},
-			}}},
 			Locations: []storage.PlannedLocation{
 				{Key: "b", Location: storage.LocationSpec{Name: "plan-hq", LocationType: "building"}},
 				{Key: "f", ParentKey: "b", Location: storage.LocationSpec{Name: "f1", LocationType: "floor"}},
@@ -90,7 +99,7 @@ func TestCreatePlanLandsWhole(t *testing.T) {
 	if _, err := gw.CreatePlan(ctx, "", plan("no-such-product"), allScopes()); err == nil {
 		t.Fatal("a plan with an unknown product landed")
 	}
-	if n := count(`select count(*) from location`) + count(`select count(*) from system where name <> 'platform'`) + count(`select count(*) from component`) + count(`select count(*) from standard`); n != 0 {
+	if n := count(`select count(*) from location`) + count(`select count(*) from system where name <> 'platform'`) + count(`select count(*) from component`); n != 0 {
 		t.Fatalf("a refused plan left %d rows behind", n)
 	}
 	if n := count(`select count(*) from audit_log`); n != before {
@@ -101,8 +110,8 @@ func TestCreatePlanLandsWhole(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create plan: %v", err)
 	}
-	if len(made.CreatedStandards) != 1 || len(made.Locations) != 2 || len(made.Systems) != 1 || len(made.Systems[0].Components) != 2 || len(made.Components) != 1 {
-		t.Fatalf("made = %+v, want one fork, two places, one system of two, one standalone", made)
+	if len(made.Locations) != 2 || len(made.Systems) != 1 || len(made.Systems[0].Components) != 2 || len(made.Components) != 1 {
+		t.Fatalf("made = %+v, want two places, one system of two, one standalone", made)
 	}
 	if made.Locations[1].ParentID == nil || *made.Locations[1].ParentID != made.Locations[0].ID {
 		t.Fatalf("the floor's parent is %v, want the building", made.Locations[1].ParentID)
@@ -113,27 +122,16 @@ func TestCreatePlanLandsWhole(t *testing.T) {
 	if got := count(`select count(*) from property where provenance = 'declared' and component_id is not null`); got != 1 {
 		t.Fatalf("declared component values = %d, want 1", got)
 	}
-	// Every audit row the plan wrote names a template under from_template: the
-	// standard its own standard template, every other row the plan's.
+	// Every audit row the plan wrote names the plan's template under from_template.
 	wrote := count(`select count(*) from audit_log`) - before
 	named := count(`select count(*) from audit_log where new->>'from_template' = 'plan-fixture'`)
-	own := count(`select count(*) from audit_log where resource = 'standard' and new->>'from_template' = 'plan-room-template'`)
-	if wrote == 0 || own != 1 || named+own != wrote {
-		t.Fatalf("the plan wrote %d audit rows: %d name the plan's template and %d the standard's own, want all", wrote, named, own)
-	}
-
-	// A second plan naming the standard uses it as it is: no second fork.
-	again := plan(disp.Name)
-	again.Locations = []storage.PlannedLocation{{Key: "b", Location: storage.LocationSpec{Name: "plan-annex", LocationType: "building"}},
-		{Key: "f", ParentKey: "b", Location: storage.LocationSpec{Name: "f1", LocationType: "floor"}}}
-	if made, err := gw.CreatePlan(ctx, "", again, allScopes()); err != nil || len(made.CreatedStandards) != 0 {
-		t.Fatalf("a plan on a held standard forked %v (%v), want none", made, err)
+	if wrote == 0 || named != wrote {
+		t.Fatalf("the plan wrote %d audit rows and %d name its template, want all", wrote, named)
 	}
 }
 
 // TestCreatePlanChecksEveryPieceInScope: a caller who may create systems but
-// not components, or who may not fork a standard the plan needs, is refused
-// at that piece, and nothing lands.
+// not components is refused at that piece, and nothing lands.
 func TestCreatePlanChecksEveryPieceInScope(t *testing.T) {
 	t.Parallel()
 	gw, count := planFixture(t)
@@ -141,24 +139,19 @@ func TestCreatePlanChecksEveryPieceInScope(t *testing.T) {
 	disp := storagetest.MintProduct(t, ctx, gw, "display")
 	sysType := "meeting"
 	std := "scoped-room"
+	holdStandard(t, gw, storage.StandardFromTemplate{Name: std, Slots: []storage.TemplateSlot{{SystemSlotSpec: storage.SystemSlotSpec{Name: "screen", AcceptedTypes: []string{"display"}}}}})
 	plan := storage.Plan{
-		Standards: []storage.StandardFromTemplate{{Name: std, Slots: []storage.TemplateSlot{{SystemSlotSpec: storage.SystemSlotSpec{Name: "screen", AcceptedTypes: []string{"display"}}}}}},
 		Locations: []storage.PlannedLocation{{Key: "b", Location: storage.LocationSpec{Name: "scoped-hq", LocationType: "building"}}},
 		Systems: []storage.PlannedSystem{{LocationKey: "b", System: storage.SystemSpec{SystemTypeID: &sysType, StandardID: &std},
 			Components: []storage.PlannedComponent{{Slot: "screen", Component: storage.ComponentSpec{ProductName: &disp.Name}}}}},
 	}
 
-	noFork := allScopes()
-	noFork.CanCreateStandard = false
-	if _, err := gw.CreatePlan(ctx, "", plan, noFork); !isStage(err, "standard") {
-		t.Fatalf("a plan needing a fork without standard:create = %v, want a standard-stage refusal", err)
-	}
 	noComponent := allScopes()
 	noComponent.ComponentCreate = scope.Set{}
 	if _, err := gw.CreatePlan(ctx, "", plan, noComponent); !isStage(err, "component") {
 		t.Fatalf("a plan without component:create = %v, want a component-stage refusal", err)
 	}
-	if n := count(`select count(*) from location`) + count(`select count(*) from system where name <> 'platform'`) + count(`select count(*) from standard`); n != 0 {
+	if n := count(`select count(*) from location`) + count(`select count(*) from system where name <> 'platform'`); n != 0 {
 		t.Fatalf("refused plans left %d rows behind", n)
 	}
 }
@@ -169,10 +162,10 @@ func isStage(err error, stage string) bool {
 }
 
 // slotPlan is a plan for one system of n staffed slots under a building and a
-// floor, on a standard of its own, so the system is healthy the moment its
-// last slot is filled and impaired before. The names carry tag so two plans can
-// share a database.
-func slotPlan(tag string, n int, product string) storage.Plan {
+// floor, on a standard of its own (held first), so the system is healthy the
+// moment its last slot is filled and impaired before. The names carry tag so
+// two plans can share a database.
+func slotPlan(t *testing.T, gw storage.Gateway, tag string, n int, product string) storage.Plan {
 	std, sysType := tag+"-room", "meeting"
 	var slots []storage.TemplateSlot
 	var fills []storage.PlannedComponent
@@ -181,9 +174,9 @@ func slotPlan(tag string, n int, product string) storage.Plan {
 		slots = append(slots, storage.TemplateSlot{SystemSlotSpec: storage.SystemSlotSpec{Name: slot, AcceptedTypes: []string{"display"}}})
 		fills = append(fills, storage.PlannedComponent{Slot: slot, Component: storage.ComponentSpec{ProductName: &product}})
 	}
+	holdStandard(t, gw, storage.StandardFromTemplate{Template: tag + "-room-template", Name: std, Label: tag, Slots: slots})
 	return storage.Plan{
-		Template:  tag + "-template",
-		Standards: []storage.StandardFromTemplate{{Template: tag + "-room-template", Name: std, Label: tag, Slots: slots}},
+		Template: tag + "-template",
 		Locations: []storage.PlannedLocation{
 			{Key: "b", Location: storage.LocationSpec{Name: tag + "-hq", LocationType: "building"}},
 			{Key: "f", ParentKey: "b", Location: storage.LocationSpec{Name: tag + "-f1", LocationType: "floor"}},
@@ -204,7 +197,7 @@ func TestCreatePlanRecordsOneHealthEdgePerOwner(t *testing.T) {
 	ctx := context.Background()
 	disp := storagetest.MintProduct(t, ctx, gw, "display")
 
-	made, err := gw.CreatePlan(ctx, "", slotPlan("edge", 3, disp.Name), allScopes())
+	made, err := gw.CreatePlan(ctx, "", slotPlan(t, gw, "edge", 3, disp.Name), allScopes())
 	if err != nil {
 		t.Fatalf("create plan: %v", err)
 	}
@@ -279,8 +272,9 @@ func TestCreatePlanHealthRecomputeCostIsFlatInSlotCount(t *testing.T) {
 
 	ownerRecords := func(tag string, slots int) (records, total int) {
 		t.Helper()
+		plan := slotPlan(t, gw, tag, slots, disp.Name)
 		counter.Reset()
-		if _, err := gw.CreatePlan(ctx, "", slotPlan(tag, slots, disp.Name), allScopes()); err != nil {
+		if _, err := gw.CreatePlan(ctx, "", plan, allScopes()); err != nil {
 			t.Fatalf("create plan of %d: %v", slots, err)
 		}
 		for _, c := range counter.Calls() {

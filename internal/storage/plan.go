@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
@@ -26,9 +25,6 @@ type Plan struct {
 	// Template is the template the plan came from, written into every audit
 	// row the plan writes as from_template (WithTemplate); empty for none.
 	Template string
-	// Standards are created from their templates, in order, unless a standard of that name
-	// already exists (then the existing one is used as it is).
-	Standards []StandardFromTemplate
 	// Locations are created in order; a location's ParentKey names an earlier
 	// place of the plan, else its Location.ParentName is used as given.
 	Locations  []PlannedLocation
@@ -84,20 +80,12 @@ type PlanScopes struct {
 	ComponentCreate, ComponentRead, ComponentUpdate scope.Set
 	EndpointCreate, SecretRead, SecretBind          scope.Set
 	CanAdmin                                        bool
-	// CanCreateStandard says the caller holds standard:create, which creating a
-	// standard the plan needs requires; without it that create is ErrPlanStandardForbidden.
-	CanCreateStandard bool
 }
 
-// ErrPlanStandardForbidden is a plan whose standard must be created from its template, by a caller
-// who may not create a standard.
-var ErrPlanStandardForbidden = errors.New("storage: creating the standard from its template needs standard:create")
-
 // PlanError says which piece of a plan failed, so a caller maps the cause
-// the way that piece's own route maps it. Stage is standard, location, system,
+// the way that piece's own route maps it. Stage is location, system,
 // component, endpoint, slot, property (a component's declared value) or
-// system-property; Ref names the piece (a slot, a
-// location key, a standard, a property).
+// system-property; Ref names the piece (a slot, a location key, a property).
 type PlanError struct {
 	Stage string
 	Slot  string
@@ -119,10 +107,9 @@ func (e *PlanError) Unwrap() error { return e.Err }
 
 // Planned is what CreatePlan made, in plan order.
 type Planned struct {
-	CreatedStandards []*Standard
-	Locations        []*Location
-	Systems          []PlannedSystemResult
-	Components       []*Component
+	Locations  []*Location
+	Systems    []PlannedSystemResult
+	Components []*Component
 }
 
 // PlannedSystemResult is one system CreatePlan made and its components, in
@@ -132,8 +119,7 @@ type PlannedSystemResult struct {
 	Components []*Component
 }
 
-// CreatePlan lands a plan whole, in one transaction: the standards it creates from templates,
-// its locations parents first, each system then each of its components (with
+// CreatePlan lands a plan whole, in one transaction: its locations parents first, each system then each of its components (with
 // their endpoints, their declared values and their slot assignment) and the
 // system's declared values, then the standalone components. Every piece is
 // the ordinary create with the caller's own scope and its own audit row, so
@@ -161,24 +147,6 @@ func (p *PG) createPlanTx(ctx context.Context, tx pgx.Tx, actorID string, plan P
 	// Health is recomputed once, after the last piece, over everything the
 	// plan staffed (#915): see healthDeferral.
 	deferred := newHealthDeferral()
-	for _, f := range plan.Standards {
-		var exists bool
-		if err := tx.QueryRow(ctx, `select exists (select 1 from standard_in_effect() standard where name = $1)`, f.Name).Scan(&exists); err != nil {
-			return nil, fmt.Errorf("storage: plan standard %s: %w", f.Name, err)
-		}
-		if exists {
-			continue
-		}
-		if !sc.CanCreateStandard {
-			return nil, &PlanError{Stage: "standard", Ref: f.Name, Err: ErrPlanStandardForbidden}
-		}
-		st, err := p.createStandardFromTemplateTx(ctx, tx, actorID, f)
-		if err != nil {
-			return nil, &PlanError{Stage: "standard", Ref: f.Name, Err: err}
-		}
-		out.CreatedStandards = append(out.CreatedStandards, st)
-	}
-
 	locations := map[string]*Location{}
 	for _, pl := range plan.Locations {
 		spec := pl.Location
@@ -210,39 +178,14 @@ func (p *PG) createPlanTx(ctx context.Context, tx pgx.Tx, actorID string, plan P
 	}
 
 	for _, ps := range plan.Systems {
-		spec := ps.System
-		loc, err := placeOf(ps.LocationKey, spec.LocationName)
+		loc, err := placeOf(ps.LocationKey, ps.System.LocationName)
 		if err != nil {
 			return nil, &PlanError{Stage: "system", Err: err}
 		}
-		spec.LocationName = loc
-		sys, err := p.createSystemTx(ctx, tx, actorID, spec, sc.SystemRead, sc.SystemCreate, sc.LocationRead, deferred)
+		ps.System.LocationName = loc
+		res, err := p.createPlannedSystemTx(ctx, tx, actorID, ps, sc, deferred)
 		if err != nil {
-			return nil, &PlanError{Stage: "system", Err: err}
-		}
-		res := PlannedSystemResult{System: sys}
-		for _, pc := range ps.Components {
-			// A system's component sits where the system sits.
-			pc.Component.LocationName = spec.LocationName
-			c, err := p.createPlannedComponentTx(ctx, tx, actorID, pc, sc)
-			if err != nil {
-				return nil, err
-			}
-			if pc.Slot != "" {
-				var route *string
-				if pc.RouteInstance != "" {
-					route = &pc.RouteInstance
-				}
-				if err := p.assignSlotTx(ctx, tx, actorID, sys.ID, pc.Slot, c.ID, route, sc.SystemRead, sc.SystemUpdate, sc.ComponentRead, sc.ComponentUpdate, deferred); err != nil {
-					return nil, &PlanError{Stage: "slot", Slot: pc.Slot, Err: err}
-				}
-			}
-			res.Components = append(res.Components, c)
-		}
-		for _, v := range ps.Properties {
-			if _, err := p.setPropertyTx(ctx, tx, actorID, "system", sys.ID, v.Name, "", v.Value, sc.SystemRead, sc.SystemUpdate); err != nil {
-				return nil, &PlanError{Stage: "system-property", Ref: v.Name, Err: err}
-			}
+			return nil, err
 		}
 		out.Systems = append(out.Systems, res)
 	}
@@ -263,6 +206,61 @@ func (p *PG) createPlanTx(ctx context.Context, tx pgx.Tx, actorID string, plan P
 		return nil, err
 	}
 	return out, nil
+}
+
+// createPlannedSystemTx creates one planned system (its location already
+// resolved), then each of its components with their endpoints, declared
+// values and slot assignment, then the system's declared values: the plan's
+// per-system step, which a batch of systems runs once per request.
+func (p *PG) createPlannedSystemTx(ctx context.Context, tx pgx.Tx, actorID string, ps PlannedSystem, sc PlanScopes, deferred *healthDeferral) (PlannedSystemResult, error) {
+	spec := ps.System
+	sys, err := p.createSystemTx(ctx, tx, actorID, spec, sc.SystemRead, sc.SystemCreate, sc.LocationRead, deferred)
+	if err != nil {
+		return PlannedSystemResult{}, &PlanError{Stage: "system", Err: err}
+	}
+	res := PlannedSystemResult{System: sys}
+	for _, pc := range ps.Components {
+		// A system's component sits where the system sits.
+		pc.Component.LocationName = spec.LocationName
+		c, err := p.createPlannedComponentTx(ctx, tx, actorID, pc, sc)
+		if err != nil {
+			return PlannedSystemResult{}, err
+		}
+		if pc.Slot != "" {
+			var route *string
+			if pc.RouteInstance != "" {
+				route = &pc.RouteInstance
+			}
+			if err := p.assignSlotTx(ctx, tx, actorID, sys.ID, pc.Slot, c.ID, route, sc.SystemRead, sc.SystemUpdate, sc.ComponentRead, sc.ComponentUpdate, deferred); err != nil {
+				return PlannedSystemResult{}, &PlanError{Stage: "slot", Slot: pc.Slot, Err: err}
+			}
+		}
+		res.Components = append(res.Components, c)
+	}
+	for _, v := range ps.Properties {
+		if _, err := p.setPropertyTx(ctx, tx, actorID, "system", sys.ID, v.Name, "", v.Value, sc.SystemRead, sc.SystemUpdate); err != nil {
+			return PlannedSystemResult{}, &PlanError{Stage: "system-property", Ref: v.Name, Err: err}
+		}
+	}
+	return res, nil
+}
+
+// BatchCreatePlannedSystems is the planned create of each system, in order,
+// in one transaction (#3289): a batch of systems some of whose requests carry
+// components for their slots. Each request is CreatePlan's per-system step
+// under the caller's own scopes, a refused one a BatchError at its index
+// (wrapping the PlanError that names the piece), and nothing lands unless all
+// do. Health is recomputed once, after the last request.
+func (p *PG) BatchCreatePlannedSystems(ctx context.Context, actorID string, systems []PlannedSystem, sc PlanScopes, validateOnly bool) ([]PlannedSystemResult, error) {
+	deferred := newHealthDeferral()
+	return batchCreate(ctx, p, "systems", systems, validateOnly, func(ctx context.Context, tx pgx.Tx, ps PlannedSystem) (PlannedSystemResult, error) {
+		return p.createPlannedSystemTx(ctx, tx, actorID, ps, sc, deferred)
+	}, func(ctx context.Context, tx pgx.Tx) error {
+		if err := deferred.flush(ctx, p, tx); err != nil {
+			return fmt.Errorf("storage: batch create systems health: %w", err)
+		}
+		return nil
+	})
 }
 
 // createPlannedComponentTx creates one planned component, its endpoints and

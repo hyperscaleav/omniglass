@@ -1,7 +1,7 @@
 ---
 title: "The template layer owns the clone model, and the ComponentTemplate authoring model is superseded by the driver spec"
 date: 2026-10-28
-status: "Accepted, amended 2026-10-28 (one verb, createFromTemplate)"
+status: "Accepted, amended 2026-10-28 (one verb, createFromTemplate), amended by ADR-3287"
 summary: "#827 owns only ADR-0071's clone model: standard, component, system and place templates shipped in the binary, read over `GET /templates` (`template:read`) and created through `POST /standards:fork` and `:instantiate` custom methods gated by each resource's own create permission and scope, provenance in the audit detail only. The ComponentTemplate collection-authoring model (functions, a step DAG, `inputs`, `:apply`) is superseded by the driver spec; its remainders move to #1331 and #318, the registry scope ladder's template rung retires, and `:apply` retires."
 refs: [827, 1322, 1331, 318, 1330, 1348]
 ---
@@ -58,3 +58,8 @@ refs: [827, 1322, 1331, 318, 1330, 1348]
   `instantiated_from` and the fork image's `template` field. The registry fork of a shipped row
   ([ADR-0095](/developer/architecture/decisions/adr-0095/))
   is a different operation and keeps its word.
+- **Amended (#3287):** the four kinds are one, the `standard_template`, and the four
+  `:createFromTemplate` methods are one, `POST /standards:createFromTemplate`. A system is created
+  built to a standard with a product per slot by `POST /systems`, a component from its product, and
+  a location by its own create
+  ([ADR-3287](/developer/architecture/decisions/adr-3287/)).

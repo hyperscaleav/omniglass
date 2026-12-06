@@ -10,8 +10,8 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/driver"
+	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/internal/scope"
-	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -28,7 +28,7 @@ import (
 // records and paging, no identity, each room named by its id.
 func tableRoomsFunction(t *testing.T) (*driver.BakedFunction, *driver.SessionSpec) {
 	t.Helper()
-	sp, err := seed.ShippedDriverSpec("ucc-rooms")
+	sp, err := labcatalog.DriverSpec("ucc-rooms")
 	if err != nil {
 		t.Fatal(err)
 	}

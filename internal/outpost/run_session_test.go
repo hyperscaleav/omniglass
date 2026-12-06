@@ -56,6 +56,7 @@ func TestOutpostHoldsASessionThroughADeviceOutage(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	all := scope.Set{All: true}
 
 	// The device: the simulator's panel, its NVP listener on the port the
@@ -224,6 +225,7 @@ func TestOutpostLandsPushedSamplesThroughARecover(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	all := scope.Set{All: true}
 
 	panelIP := simtest.ClaimLoopback(t)
@@ -355,10 +357,16 @@ func nvpProfile(t *testing.T, store *fleetShape) string {
 			ID       string `json:"id"`
 			DriverID string `json:"driver_id"`
 		} `json:"products"`
+		LabProducts []struct {
+			ID       string `json:"id"`
+			DriverID string `json:"driver_id"`
+		} `json:"lab_products"`
 	}
 	if err := json.Unmarshal(raw, &facts); err != nil {
 		t.Fatal(err)
 	}
+	// A lab's products are the lab catalog's (ADR-3250).
+	facts.Products = append(facts.Products, facts.LabProducts...)
 	var names []string
 	for _, p := range facts.Products {
 		if p.DriverID != "newtron-panel-nvp" {
@@ -490,6 +498,7 @@ func TestOutpostRestartHoldsFiftySessionsAndIsolatesAPanic(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	all := scope.Set{All: true}
 
 	store := newFleetShape()

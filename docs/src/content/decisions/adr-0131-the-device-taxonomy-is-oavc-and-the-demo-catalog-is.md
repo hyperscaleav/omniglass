@@ -21,6 +21,10 @@ summary: "The component_type tree mirrors the OpenAVCloud AV Device Taxonomy v1.
   conferencing appliance at the front of a room, never a microphone and never shared;
   the divisible pair's shared component is its DSP and amplifier rack, which replaces
   the physically impossible shared-bar teaching case.
+- **Amended (#3250, [ADR-3250](/developer/architecture/decisions/adr-3250/)):** the fictional catalog no longer ships in
+  the boot seed. Its vendors, products and drivers, and the templates that pin them (mr55..mr98, ds55/ds75,
+  training-room), live in `internal/labcatalog` and are written by a lab as its own `local/` rows; an install
+  that is not a lab carries none of them.
 - **Context:** The architect's review of the #796 seed caught video bars filling
   microphone roles across the fleet and a "shared bar" serving two rooms, both
   domain-impossible; the ruling (in chat, 2026-08-24) adopted the OAVC taxonomy for

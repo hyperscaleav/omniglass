@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/solid-query";
 import Page from "../components/Page";
 import BladeStack from "../components/BladeStack";
 import DetailGate from "../components/DetailGate";
-import TemplateNotice from "../components/TemplateNotice";
 import ComponentDetail from "../components/ComponentDetail";
 import { BladesContext, createBladeController } from "../lib/blades";
 import { fleetRegistry } from "../lib/fleetBlades";
@@ -85,8 +84,6 @@ export default function ComponentLeaf() {
   return (
     <BladesContext.Provider value={blades}>
     <Page title={component() ? entityLabel(component()!) : "Component"} name={component()?.name} trail={crumbs()} kind={{ key: "components", label: "Components", href: "/components" }} system={primarySystem()}>
-      {/* A create from a template lands here with ?from= (#1329). */}
-      <TemplateNotice />
       <DetailGate
         noun="component"
         missing={missing()}

@@ -42,6 +42,7 @@ func TestATablePollLandsOneInstancePerRow(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatal(err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	all := scope.Set{All: true}
 
 	dev := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

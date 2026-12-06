@@ -40,6 +40,7 @@ func TestDriverFixReachesTheNextPoll(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatal(err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	all := scope.Set{All: true}
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -174,6 +175,7 @@ func TestOutpostHonorsThePollSchedule(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatal(err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	all := scope.Set{All: true}
 	if _, err := gw.CreateDriver(ctx, "", storage.Driver{Name: "panel-sched", Label: "Panel", Version: "1.0.0", Spec: []byte(`{"version": 1, "transport": "tcp",
 		"inputs": [{"name": "host", "kind": "string", "required": true}, {"name": "port", "kind": "number", "default": "4998"}],

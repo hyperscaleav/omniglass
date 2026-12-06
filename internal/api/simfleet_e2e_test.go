@@ -115,7 +115,7 @@ type componentSimBody struct {
 // fire and add are simulation:update.
 func TestSimulationFleetAPI(t *testing.T) {
 	t.Parallel()
-	dsn := seededDSN(t)
+	dsn := labSeededDSN(t)
 	ctx := context.Background()
 	gw, err := storage.NewPG(ctx, dsn)
 	if err != nil {
@@ -590,7 +590,7 @@ func lineProtocolProduct(t *testing.T, ctx context.Context, gw *storage.PG) (str
 // the component's own simulation read is the device's, naming it.
 func TestComponentAimedAtASimulatedDeviceIsServedByIt(t *testing.T) {
 	t.Parallel()
-	dsn := seededDSN(t)
+	dsn := labSeededDSN(t)
 	ctx := context.Background()
 	gw, err := storage.NewPG(ctx, dsn)
 	if err != nil {

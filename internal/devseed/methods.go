@@ -6,7 +6,6 @@ import (
 	"sort"
 
 	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
-	"github.com/hyperscaleav/omniglass/internal/seed"
 )
 
 // MethodGap is a collection method no healthy lab component exercises yet,
@@ -115,7 +114,7 @@ func BuildMethodFacts() (MethodFacts, error) {
 		row := MethodRow{Component: got.Component, PlaceKey: got.Room, Place: labelOf[got.System] + " (" + got.Room + ")",
 			Label: se.Label, Planted: se.PlantedFault != ""}
 		if se.Driver != "" {
-			spec, err := seed.ShippedDriverSpec(se.Driver)
+			spec, err := fleetDriverSpec(se.Driver)
 			if err != nil {
 				return MethodFacts{}, fmt.Errorf("devseed: sim endpoint %q: %w", se.Label, err)
 			}

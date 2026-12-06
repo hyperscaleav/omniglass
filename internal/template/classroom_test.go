@@ -26,11 +26,7 @@ func TestTheClassroomTemplateIsAFlatPanelOrAProjectionRoom(t *testing.T) {
 	}
 	staff := func(slots ...string) []string {
 		t.Helper()
-		sys := &template.System{Standard: "classroom", Slots: map[string]template.SlotFill{}}
-		for _, s := range slots {
-			sys.Slots[s] = template.SlotFill{Product: "any"}
-		}
-		got, err := template.StaffedSlots(st, sys)
+		got, err := template.StaffedSlots(st, "classroom", slots)
 		if err != nil {
 			t.Fatalf("staffing %v: %v", slots, err)
 		}
@@ -50,9 +46,7 @@ func TestTheClassroomTemplateIsAFlatPanelOrAProjectionRoom(t *testing.T) {
 	if got := staff(projection...); !slices.Equal(got, want) {
 		t.Errorf("a projection classroom staffs %v, want %v", got, want)
 	}
-	sys := &template.System{Standard: "classroom", Slots: map[string]template.SlotFill{
-		"class-display": {Product: "any"}, "projection": {Product: "any"}, "instructor-mic": {Product: "any"}, "touch-control": {Product: "any"}}}
-	if _, err := template.StaffedSlots(st, sys); err == nil {
+	if _, err := template.StaffedSlots(st, "classroom", []string{"class-display", "projection", "instructor-mic", "touch-control"}); err == nil {
 		t.Error("a classroom staffing a flat panel and a projector at once is accepted, want the choice answered once")
 	}
 	accepts := map[string]string{"projection": "projector", "podium-mic": "gooseneck-mic", "speakers": "speaker",

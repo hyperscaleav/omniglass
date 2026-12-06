@@ -78,29 +78,6 @@ Example:
 omniglass location create --location-type location_type
 ```
 
-### `omniglass location createFromTemplate`
-
-Start a subtree of locations from a template
-
-```
-omniglass location createFromTemplate [flags]
-```
-
-Creates a subtree of locations from a location template under a parent location (or as a new top), each location's type checked against its parent type's allowed parents as this fleet has them (your fork of a shipped type included), each named by the template, the request (the root) or its type's name rule, and the systems the template puts in them, staffed as a system template is, unattached. One transaction: all of it or none, every piece in your own scope with its own audit row carrying from_template. Gated by location:create; when the subtree carries systems it also needs system:create, system:read, system:update, component:create and component:update, and standard:create when a standard is created from its template. A type this fleet does not hold, or a placement its types refuse, is a 422 naming the type or the pair.
-
-| Flag | Type | Default | Description |
-|---|---|---|---|
-| `--label` | string | (none) | The subtree root's label |
-| `--name` | string | (none) | The subtree root's name; omitted takes the template's, else its type's name rule mints one |
-| `--parent` | string | (none) | The location the subtree sits under, by name or dotted path; omitted makes it a new top |
-| `--template` | string | (none) | The location template, by name |
-
-Example:
-
-```sh
-omniglass location createFromTemplate --template template
-```
-
 ### `omniglass location delete`
 
 Delete a location

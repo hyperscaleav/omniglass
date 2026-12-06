@@ -193,9 +193,9 @@ export const OFF_RAIL: { path: string; label: string; hint: string; resource?: s
   { path: "/notifications", label: "Notifications", resource: "notification_type", hint: "The notification types: what a message about an alarm says, as a subject and a text, previewed against a real alarm." },
   { path: "/action-rules", label: "Action rules", resource: "rule", hint: "The action rules: when a message about an alarm is sent, on which transitions, under which predicate, and to which targets." },
   { path: "/notification-targets", label: "Notification targets", resource: "notification_target", hint: "The notification targets: where a message about an alarm goes, a webhook, a mailbox, a user group or a person. Admin-only." },
-  // The template catalog (#1329), live inside the catalog shell: the
-  // Components, Systems and Locations groups' Templates slots open it filtered.
-  { path: "/templates", label: "Templates", resource: "template", hint: "Examples you clone: start a standard, a component, a whole system, or a subtree of locations from one, then own what you get." },
+  // The template catalog (#1329), live inside the catalog shell: the Systems
+  // group's Templates slot opens it. The standard template is the one kind (ADR-3287).
+  { path: "/templates", label: "Templates", resource: "template", hint: "Example standards you clone: start a standard of your own from one, then own what you get." },
 ];
 
 // Flattened title + hint (+ icon + tracking issue) lookup by base-relative path,

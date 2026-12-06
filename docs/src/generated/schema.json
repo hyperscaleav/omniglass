@@ -1913,6 +1913,11 @@
       "nullable": true,
       "fk": true,
       "fk_target": "credential.id"
+     },
+     {
+      "name": "recheck_claimed_until",
+      "type": "timestamp with time zone",
+      "nullable": true
      }
     ],
     "checks": [

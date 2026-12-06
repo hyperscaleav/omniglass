@@ -1158,16 +1158,6 @@ export interface paths {
       error: og.checkComponentNameResponseError["data"];
     };
   };
-  "/components:createFromTemplate": {
-    post: {
-      path: never;
-      query: never;
-      body: NonNullable<Parameters<typeof og.createComponentFromTemplate>[0]>;
-      bodyRequired: true;
-      data: og.createComponentFromTemplateResponseSuccess["data"];
-      error: og.createComponentFromTemplateResponseError["data"];
-    };
-  };
   "/components:previewLabels": {
     post: {
       path: never;
@@ -1898,16 +1888,6 @@ export interface paths {
       bodyRequired: true;
       data: og.checkLocationNameResponseSuccess["data"];
       error: og.checkLocationNameResponseError["data"];
-    };
-  };
-  "/locations:createFromTemplate": {
-    post: {
-      path: never;
-      query: never;
-      body: NonNullable<Parameters<typeof og.createLocationsFromTemplate>[0]>;
-      bodyRequired: true;
-      data: og.createLocationsFromTemplateResponseSuccess["data"];
-      error: og.createLocationsFromTemplateResponseError["data"];
     };
   };
   "/locations:previewLabels": {
@@ -3486,16 +3466,6 @@ export interface paths {
       bodyRequired: true;
       data: og.checkSystemNameResponseSuccess["data"];
       error: og.checkSystemNameResponseError["data"];
-    };
-  };
-  "/systems:createFromTemplate": {
-    post: {
-      path: never;
-      query: never;
-      body: NonNullable<Parameters<typeof og.createSystemFromTemplate>[0]>;
-      bodyRequired: true;
-      data: og.createSystemFromTemplateResponseSuccess["data"];
-      error: og.createSystemFromTemplateResponseError["data"];
     };
   };
   "/systems:health": {

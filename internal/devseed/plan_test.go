@@ -15,6 +15,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/devseed"
 	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
+	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/sim/simfleet"
@@ -687,12 +688,19 @@ func TestSeedPlanInducesOneUnregisteredKey(t *testing.T) {
 	if _, err := gw.GetPropertyType(ctx, devseed.InducedKey); !errors.Is(err, storage.ErrPropertyTypeNotFound) {
 		t.Errorf("the induced key's type: %v, want it in no catalog", err)
 	}
+	// The lab's own drivers are custom rows too (ADR-3250); the induced one is
+	// the only custom driver outside the lab catalog.
+	var labDrivers []string
+	for _, d := range labcatalog.Drivers() {
+		labDrivers = append(labDrivers, d.Name)
+	}
 	var drivers int
-	if err := conn.QueryRow(ctx, `select count(distinct d.name) from endpoint e join driver d on d.id = e.driver_id where not d.official`).Scan(&drivers); err != nil {
+	if err := conn.QueryRow(ctx, `select count(distinct d.name) from endpoint e join driver d on d.id = e.driver_id
+		where not d.official and d.name <> all($1)`, labDrivers).Scan(&drivers); err != nil {
 		t.Fatal(err)
 	}
 	if drivers != 1 {
-		t.Errorf("%d custom drivers attached, want the one induced", drivers)
+		t.Errorf("%d custom drivers outside the lab catalog attached, want the one induced", drivers)
 	}
 }
 

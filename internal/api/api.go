@@ -22,6 +22,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/assistant/provider"
 	"github.com/hyperscaleav/omniglass/internal/clientaddr"
 	"github.com/hyperscaleav/omniglass/internal/closedloop"
+	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	mcpserver "github.com/hyperscaleav/omniglass/internal/mcp"
 	"github.com/hyperscaleav/omniglass/internal/platformmetric"
 	"github.com/hyperscaleav/omniglass/internal/settings"
@@ -481,9 +482,14 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 	registerLocationRoutes(api, a, gw)
 	registerSystemRoutes(api, a, gw)
 	registerStandardRoutes(api, a, gw)
-	registerTemplateRoutes(api, a, template.Shipped())
-	registerStandardFromTemplate(api, a, gw, template.Shipped())
-	registerCreateFromTemplateRoutes(api, a, gw, template.Shipped())
+	// A lab offers its own templates beside the shipped ones (ADR-3250): the
+	// ones that pin or fill with a lab product, which any other install lacks.
+	templates := template.Shipped()
+	if o.lab {
+		templates = labcatalog.Templates()
+	}
+	registerTemplateRoutes(api, a, templates)
+	registerStandardFromTemplate(api, a, gw, templates)
 	registerComponentRoutes(api, a, gw)
 	registerBatchCreateRoutes(api, a, gw)
 	registerVendorRoutes(api, a, gw)

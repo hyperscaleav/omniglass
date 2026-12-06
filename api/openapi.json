@@ -1804,7 +1804,7 @@
             "type": "string"
           },
           "systems": {
-            "description": "The systems created, each as POST /systems answers it, in request order",
+            "description": "The systems created, each as POST /systems answers it (with the components of its slots when given slots), in request order",
             "items": {
               "$ref": "#/components/schemas/SystemBody"
             },
@@ -4187,97 +4187,6 @@
         ],
         "type": "object"
       },
-      "CreateComponentFromTemplateInputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "$schema": {
-            "description": "A URL to the JSON Schema for this object.",
-            "examples": [
-              "/api/v1/schemas/CreateComponentFromTemplateInputBody.json"
-            ],
-            "format": "uri",
-            "readOnly": true,
-            "type": "string"
-          },
-          "inputs": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Driver inputs laid over the template's preset: the address (host) attaches the endpoint, a secret input names a secret you may bind (secret:bind)",
-            "type": "object"
-          },
-          "label": {
-            "description": "The component's label",
-            "type": "string"
-          },
-          "location": {
-            "description": "The location the component sits in, by name or dotted path",
-            "type": "string"
-          },
-          "name": {
-            "description": "The component's name; minted as an unnamed create mints it when empty",
-            "type": "string"
-          },
-          "outpost": {
-            "description": "The outpost the endpoint is placed on; needed when inputs carry an address",
-            "type": "string"
-          },
-          "template": {
-            "description": "The component template, by name",
-            "examples": [
-              "kestrel-vroom"
-            ],
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "template"
-        ],
-        "type": "object"
-      },
-      "CreateComponentFromTemplateOutputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "$schema": {
-            "description": "A URL to the JSON Schema for this object.",
-            "examples": [
-              "/api/v1/schemas/CreateComponentFromTemplateOutputBody.json"
-            ],
-            "format": "uri",
-            "readOnly": true,
-            "type": "string"
-          },
-          "attached": {
-            "description": "Whether its endpoint attached from the inputs given; false means it is still to attach",
-            "type": "boolean"
-          },
-          "component": {
-            "description": "The component's name",
-            "type": "string"
-          },
-          "component_id": {
-            "description": "The component's id, the stable address a link to it uses",
-            "type": "string"
-          },
-          "product": {
-            "description": "Its product",
-            "type": "string"
-          },
-          "template": {
-            "description": "The template it came from; recorded in the audit detail only",
-            "type": "string"
-          }
-        },
-        "required": [
-          "template",
-          "component",
-          "component_id",
-          "product",
-          "attached"
-        ],
-        "type": "object"
-      },
       "CreateComponentInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -4991,110 +4900,6 @@
         "required": [
           "name",
           "label"
-        ],
-        "type": "object"
-      },
-      "CreateLocationsFromTemplateInputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "$schema": {
-            "description": "A URL to the JSON Schema for this object.",
-            "examples": [
-              "/api/v1/schemas/CreateLocationsFromTemplateInputBody.json"
-            ],
-            "format": "uri",
-            "readOnly": true,
-            "type": "string"
-          },
-          "label": {
-            "description": "The subtree root's label",
-            "type": "string"
-          },
-          "name": {
-            "description": "The subtree root's name; omitted takes the template's, else its type's name rule mints one",
-            "type": "string"
-          },
-          "parent": {
-            "description": "The location the subtree sits under, by name or dotted path; omitted makes it a new top",
-            "type": "string"
-          },
-          "template": {
-            "description": "The location template, by name",
-            "examples": [
-              "meeting-floor"
-            ],
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "template"
-        ],
-        "type": "object"
-      },
-      "CreateLocationsFromTemplateOutputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "$schema": {
-            "description": "A URL to the JSON Schema for this object.",
-            "examples": [
-              "/api/v1/schemas/CreateLocationsFromTemplateOutputBody.json"
-            ],
-            "format": "uri",
-            "readOnly": true,
-            "type": "string"
-          },
-          "locations": {
-            "description": "The locations created, parents first",
-            "items": {
-              "$ref": "#/components/schemas/CreatedLocationBody"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "standards_created": {
-            "description": "The standards this write created from their templates",
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "systems": {
-            "description": "The systems created in them",
-            "items": {
-              "$ref": "#/components/schemas/CreatedSystemBody"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "template": {
-            "description": "The template it came from; recorded in the audit detail only",
-            "type": "string"
-          },
-          "to_attach": {
-            "description": "The components that landed with no endpoint, still to attach",
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "template",
-          "locations",
-          "systems",
-          "standards_created",
-          "to_attach"
         ],
         "type": "object"
       },
@@ -5975,138 +5780,6 @@
         ],
         "type": "object"
       },
-      "CreateSystemFromTemplateInputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "$schema": {
-            "description": "A URL to the JSON Schema for this object.",
-            "examples": [
-              "/api/v1/schemas/CreateSystemFromTemplateInputBody.json"
-            ],
-            "format": "uri",
-            "readOnly": true,
-            "type": "string"
-          },
-          "attach": {
-            "additionalProperties": {
-              "items": {
-                "additionalProperties": {
-                  "type": "string"
-                },
-                "type": "object"
-              },
-              "type": [
-                "array",
-                "null"
-              ]
-            },
-            "description": "Driver inputs per slot, one object per component of the slot in order; an object with an address (host) attaches that component, the rest land unattached",
-            "type": "object"
-          },
-          "label": {
-            "description": "The system's label",
-            "type": "string"
-          },
-          "location": {
-            "description": "The location the system and its components sit in, by name or dotted path",
-            "type": "string"
-          },
-          "name": {
-            "description": "The system's name; minted from its type when empty",
-            "type": "string"
-          },
-          "outpost": {
-            "description": "The outpost the endpoints are placed on; needed when any component attaches",
-            "type": "string"
-          },
-          "standard": {
-            "description": "A standard of your own to build to, by name; omitted takes the template's, created from its template in the same write when you hold none of that name",
-            "type": "string"
-          },
-          "template": {
-            "description": "The system template, by name",
-            "examples": [
-              "mr55-system"
-            ],
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "template"
-        ],
-        "type": "object"
-      },
-      "CreateSystemFromTemplateOutputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "$schema": {
-            "description": "A URL to the JSON Schema for this object.",
-            "examples": [
-              "/api/v1/schemas/CreateSystemFromTemplateOutputBody.json"
-            ],
-            "format": "uri",
-            "readOnly": true,
-            "type": "string"
-          },
-          "components": {
-            "description": "A component per slot, filled to quorum and assigned",
-            "items": {
-              "$ref": "#/components/schemas/CreatedComponentBody"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "standard": {
-            "description": "The standard it is built to",
-            "type": "string"
-          },
-          "standards_created": {
-            "description": "The standards this write created from their templates (parents first); empty when you held them",
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "system": {
-            "description": "The system's name",
-            "type": "string"
-          },
-          "system_id": {
-            "description": "The system's id, the stable address a link to it uses",
-            "type": "string"
-          },
-          "template": {
-            "description": "The template it came from; recorded in the audit detail only",
-            "type": "string"
-          },
-          "to_attach": {
-            "description": "The components that landed with no endpoint, still to attach",
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "template",
-          "system",
-          "system_id",
-          "standard",
-          "standards_created",
-          "components",
-          "to_attach"
-        ],
-        "type": "object"
-      },
       "CreateSystemInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -6141,9 +5814,20 @@
             "pattern": "^[a-z0-9][a-z0-9-]*$",
             "type": "string"
           },
+          "outpost": {
+            "description": "The outpost the endpoints of the slots' components are placed on; needed when any slot attaches",
+            "type": "string"
+          },
           "parent": {
             "description": "Parent system name; omit for a root system",
             "type": "string"
+          },
+          "slots": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SlotChoiceBody"
+            },
+            "description": "A product per slot of the standard the system is built to, by slot name: each slot named gets a component of its product, filled to the slot's quorum and assigned, in the same transaction; a slot left out lands empty and understaffed. The product must be one of the slot's pinned products when it pins any, else a product of a type it accepts (a 422 naming the slot otherwise). Needs standard_id naming a standard you hold, and component:create, component:update, system:read and system:update beside system:create",
+            "type": "object"
           },
           "standard_id": {
             "description": "The standard it conforms to, by handle or uuid; omit for a one-off system",
@@ -6459,61 +6143,6 @@
           "component_id",
           "product",
           "attached"
-        ],
-        "type": "object"
-      },
-      "CreatedLocationBody": {
-        "additionalProperties": false,
-        "properties": {
-          "location": {
-            "description": "The location's name",
-            "type": "string"
-          },
-          "location_id": {
-            "description": "The location's id, the stable address a link to it uses",
-            "type": "string"
-          },
-          "parent": {
-            "description": "The location it sits under, by name",
-            "type": "string"
-          },
-          "type": {
-            "description": "Its location type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "location",
-          "location_id",
-          "type"
-        ],
-        "type": "object"
-      },
-      "CreatedSystemBody": {
-        "additionalProperties": false,
-        "properties": {
-          "location": {
-            "description": "The location it sits in",
-            "type": "string"
-          },
-          "standard": {
-            "description": "The standard it is built to",
-            "type": "string"
-          },
-          "system": {
-            "description": "The system's name",
-            "type": "string"
-          },
-          "system_id": {
-            "description": "The system's id, the stable address a link to it uses",
-            "type": "string"
-          }
-        },
-        "required": [
-          "system",
-          "system_id",
-          "location",
-          "standard"
         ],
         "type": "object"
       },
@@ -20258,6 +19887,33 @@
         ],
         "type": "object"
       },
+      "SlotChoiceBody": {
+        "additionalProperties": false,
+        "properties": {
+          "attach": {
+            "description": "Driver inputs per component of the slot, in order; an object with an address (host) attaches that component, the rest land unattached",
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "product": {
+            "description": "The product that fills the slot: one of its pinned products when it pins any, else a product of a type it accepts",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "product"
+        ],
+        "type": "object"
+      },
       "SlotOverrideInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -20705,12 +20361,32 @@
               "null"
             ]
           },
+          "components": {
+            "description": "On a create given slots: the components it made, one per component of each slot given a product, each assigned to its slot. Absent on every other answer",
+            "items": {
+              "$ref": "#/components/schemas/CreatedComponentBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "effective_tags": {
             "additionalProperties": {
               "type": "string"
             },
             "description": "The resolved effective tags (key -> winning value) that cascade onto this system (platform, its location, its system tree); for the Tags column.",
             "type": "object"
+          },
+          "empty_slots": {
+            "description": "On a create given slots: the standard's slots it left empty and understaffed, those given no product and every slot of a choice's alternate not chosen. Absent on every other answer",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "id": {
             "type": "string"
@@ -22116,7 +21792,7 @@
       },
       "TemplateBody": {
         "additionalProperties": false,
-        "description": "An example you clone to start a standard, a component, a system or a set of locations, then own what you get.",
+        "description": "An example standard you clone to start a standard of your own, then own what you get. A system is created from a standard instead, a component from its product.",
         "properties": {
           "$schema": {
             "description": "A URL to the JSON Schema for this object.",
@@ -22127,31 +21803,20 @@
             "readOnly": true,
             "type": "string"
           },
-          "component": {
-            "$ref": "#/components/schemas/TemplateComponentBody",
-            "description": "A component template's body"
-          },
           "description": {
             "description": "What the template is for",
             "type": "string"
           },
           "kind": {
-            "description": "What the template creates",
+            "description": "What the template creates: a standard, the one kind the catalog holds",
             "enum": [
-              "standard_template",
-              "system_template",
-              "location_template",
-              "component_template"
+              "standard_template"
             ],
             "type": "string"
           },
           "label": {
             "description": "What an operator reads for the template",
             "type": "string"
-          },
-          "location": {
-            "$ref": "#/components/schemas/TemplateLocationBody",
-            "description": "A location template's body: the root of the subtree"
           },
           "name": {
             "description": "The template's name, unique across the catalog",
@@ -22160,10 +21825,6 @@
           "standard": {
             "$ref": "#/components/schemas/TemplateStandardBody",
             "description": "A standard template's body: what creating a standard from it writes"
-          },
-          "system": {
-            "$ref": "#/components/schemas/TemplateSystemBody",
-            "description": "A system template's body"
           }
         },
         "required": [
@@ -22202,35 +21863,6 @@
         ],
         "type": "object"
       },
-      "TemplateComponentBody": {
-        "additionalProperties": false,
-        "properties": {
-          "driver": {
-            "description": "The driver the attach preset is for, when it is not the product's own",
-            "type": "string"
-          },
-          "inputs": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "The attach preset: every driver input but the address, a secret input as a secret's name",
-            "type": "object"
-          },
-          "product": {
-            "description": "The product the component is",
-            "type": "string"
-          },
-          "properties": {
-            "additionalProperties": {},
-            "description": "Declared property values, by property name",
-            "type": "object"
-          }
-        },
-        "required": [
-          "product"
-        ],
-        "type": "object"
-      },
       "TemplateContractBody": {
         "additionalProperties": false,
         "properties": {
@@ -22248,64 +21880,6 @@
         },
         "required": [
           "name"
-        ],
-        "type": "object"
-      },
-      "TemplateLocationBody": {
-        "additionalProperties": false,
-        "properties": {
-          "label": {
-            "description": "The location's label",
-            "type": "string"
-          },
-          "locations": {
-            "description": "The locations nested under this one",
-            "items": {
-              "$ref": "#/components/schemas/TemplateLocationBody"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "name": {
-            "description": "The location's name; omitted where its type's name rule mints one, or the caller names it",
-            "type": "string"
-          },
-          "systems": {
-            "description": "The system templates that land in the location",
-            "items": {
-              "$ref": "#/components/schemas/TemplateLocationSystemBody"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "type": {
-            "description": "The location's location type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "type"
-        ],
-        "type": "object"
-      },
-      "TemplateLocationSystemBody": {
-        "additionalProperties": false,
-        "properties": {
-          "label": {
-            "description": "The system's label",
-            "type": "string"
-          },
-          "template": {
-            "description": "The system template that lands in the location",
-            "type": "string"
-          }
-        },
-        "required": [
-          "template"
         ],
         "type": "object"
       },
@@ -22426,20 +22000,6 @@
         ],
         "type": "object"
       },
-      "TemplateSlotFillBody": {
-        "additionalProperties": false,
-        "properties": {
-          "component": {
-            "description": "The component template that fills the slot",
-            "type": "string"
-          },
-          "product": {
-            "description": "The product that fills the slot, when no component template does",
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
       "TemplateStandardBody": {
         "additionalProperties": false,
         "properties": {
@@ -22493,36 +22053,6 @@
           }
         },
         "required": [
-          "slots"
-        ],
-        "type": "object"
-      },
-      "TemplateSystemBody": {
-        "additionalProperties": false,
-        "properties": {
-          "properties": {
-            "additionalProperties": {},
-            "description": "Declared system property values, by property name",
-            "type": "object"
-          },
-          "slots": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/TemplateSlotFillBody"
-            },
-            "description": "What fills each slot, by slot name",
-            "type": "object"
-          },
-          "standard": {
-            "description": "The standard the system conforms to, a standard template's name",
-            "type": "string"
-          },
-          "system_type": {
-            "description": "The system type the system is classified as",
-            "type": "string"
-          }
-        },
-        "required": [
-          "standard",
           "slots"
         ],
         "type": "object"
@@ -31912,48 +31442,6 @@
         "x-omniglass-permission": "component:update"
       }
     },
-    "/components:createFromTemplate": {
-      "post": {
-        "description": "Creates one component from a component template at a location: its product and the template's declared values, and, when the inputs carry an address (host), its endpoint attached through the driver with the template's preset under your inputs. A secret input names a secret you may bind (secret:bind), resolved as an attach resolves it. One transaction, every piece in your own scope with its own audit row carrying from_template; nothing points back at the template. Gated by component:create; declared values also need component:update and an attach endpoint:create. A location outside your location scope is a 404, an unknown template a 404, inputs with no address or an attach with no outpost a 422.",
-        "operationId": "create-component-from-template",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateComponentFromTemplateInputBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CreateComponentFromTemplateOutputBody"
-                }
-              }
-            },
-            "description": "Created"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Start a component from a template",
-        "x-omniglass-conditional-permission": "secret:bind",
-        "x-omniglass-mcp": {},
-        "x-omniglass-permission": "component:create"
-      }
-    },
     "/components:previewLabels": {
       "post": {
         "description": "Lists exactly the rows a recompute would change, and leaves the fleet as it found it. Use it before :recomputeLabels to see the blast radius of a rule edit. Every generated label in the caller's read and update scope is re-rendered from its current rules and compared with what is stored; a label an operator typed by hand is never a candidate. Bounded by the same two scopes the apply is, so it never lists a row the apply would then refuse to touch. A location preview also lists the components and systems placed at every location whose label would move, because those go stale the moment it does. Gated by component:update, the same permission the apply needs: a preview is half of an edit rather than a report, and an operator who cannot apply has no use for it.",
@@ -35822,47 +35310,6 @@
         },
         "summary": "Check a location name",
         "x-omniglass-permission": "location:update"
-      }
-    },
-    "/locations:createFromTemplate": {
-      "post": {
-        "description": "Creates a subtree of locations from a location template under a parent location (or as a new top), each location's type checked against its parent type's allowed parents as this fleet has them (your fork of a shipped type included), each named by the template, the request (the root) or its type's name rule, and the systems the template puts in them, staffed as a system template is, unattached. One transaction: all of it or none, every piece in your own scope with its own audit row carrying from_template. Gated by location:create; when the subtree carries systems it also needs system:create, system:read, system:update, component:create and component:update, and standard:create when a standard is created from its template. A type this fleet does not hold, or a placement its types refuse, is a 422 naming the type or the pair.",
-        "operationId": "create-locations-from-template",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateLocationsFromTemplateInputBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CreateLocationsFromTemplateOutputBody"
-                }
-              }
-            },
-            "description": "Created"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Start a subtree of locations from a template",
-        "x-omniglass-mcp": {},
-        "x-omniglass-permission": "location:create"
       }
     },
     "/locations:previewLabels": {
@@ -40446,7 +39893,7 @@
     },
     "/standards/{namespace}/{id}/slots": {
       "get": {
-        "description": "Lists the slots this standard declares (every conforming system inherits them live), ordered by name, each with its quorum and the component_types (accepted_types) and, if pinned, the products a filling component must match. An unknown standard is a 404, never an empty list. Gated by standard:read.",
+        "description": "Lists the slots this standard declares (every conforming system inherits them live), in the order they were declared, each with its quorum and the component_types (accepted_types) and, if pinned, the products a filling component must match. An unknown standard is a 404, never an empty list. Gated by standard:read.",
         "operationId": "list-standard-slots",
         "parameters": [
           {
@@ -42285,7 +41732,7 @@
         "x-omniglass-permission": "system:read"
       },
       "post": {
-        "description": "Creates a system, optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it.",
+        "description": "Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs component:create, component:update, system:read and system:update, endpoint:create when a slot attaches, and secret:bind on any secret an attach input names, resolved as an endpoint attach resolves it), optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it.",
         "operationId": "create-system",
         "requestBody": {
           "content": {
@@ -42320,6 +41767,8 @@
           }
         },
         "summary": "Create a system",
+        "x-omniglass-conditional-permission": "secret:bind",
+        "x-omniglass-mcp": {},
         "x-omniglass-permission": "system:create"
       }
     },
@@ -44405,7 +43854,7 @@
     },
     "/systems:batchCreate": {
       "post": {
-        "description": "Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is.",
+        "description": "Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs component:create, component:update, system:read and system:update (endpoint:create when a slot attaches, and secret:bind on any secret an attach input names).",
         "operationId": "batch-create-systems",
         "requestBody": {
           "content": {
@@ -44450,6 +43899,7 @@
           }
         },
         "summary": "Create many systems in one write",
+        "x-omniglass-conditional-permission": "secret:bind",
         "x-omniglass-mcp": {},
         "x-omniglass-permission": "system:create"
       }
@@ -44492,48 +43942,6 @@
         },
         "summary": "Check a system name",
         "x-omniglass-permission": "system:update"
-      }
-    },
-    "/systems:createFromTemplate": {
-      "post": {
-        "description": "Creates a system from a system template at a location, built to the standard you name or the template's own (yours of that name when you hold one, else created from its standard template, with any parent it hangs off, in the same write), with a component for each slot filled to its quorum and assigned, and the declared values. A component whose slot you give an address in attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row carrying from_template. Gated by system:create, and also needs system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template. A location outside your location scope is a 404, an unknown template or standard a 404, a standard the template cannot staff a 422 naming the slots.",
-        "operationId": "create-system-from-template",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateSystemFromTemplateInputBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CreateSystemFromTemplateOutputBody"
-                }
-              }
-            },
-            "description": "Created"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Start a whole system from a template",
-        "x-omniglass-conditional-permission": "secret:bind",
-        "x-omniglass-mcp": {},
-        "x-omniglass-permission": "system:create"
       }
     },
     "/systems:health": {
@@ -45066,21 +44474,18 @@
     },
     "/templates": {
       "get": {
-        "description": "Lists the template catalog this binary ships, ordered by kind then name, optionally one kind. A template is an example an operator clones: creating from one (POST /standards:createFromTemplate, and the same method on components, systems and locations) writes ordinary rows the operator owns, and nothing points back at the template. Gated by template:read.",
+        "description": "Lists the template catalog this binary ships, by name: the standard templates, the one kind it holds. A template is an example an operator clones: creating a standard from one (POST /standards:createFromTemplate) writes a standard the operator owns, and nothing points back at the template. A system is created with the components of its slots by POST /systems given slots, a component from its product. Gated by template:read.",
         "operationId": "list-templates",
         "parameters": [
           {
-            "description": "Only templates of this kind; omitted lists every kind",
+            "description": "Only templates of this kind; the catalog holds standard templates alone (ADR-3287), so it narrows nothing",
             "explode": false,
             "in": "query",
             "name": "kind",
             "schema": {
-              "description": "Only templates of this kind; omitted lists every kind",
+              "description": "Only templates of this kind; the catalog holds standard templates alone (ADR-3287), so it narrows nothing",
               "enum": [
-                "standard_template",
-                "system_template",
-                "location_template",
-                "component_template"
+                "standard_template"
               ],
               "type": "string"
             }

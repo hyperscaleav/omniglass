@@ -74,7 +74,6 @@ function mount(me: Me = admin, path = "/standards") {
   qc.setQueryData([...ME_KEY], me);
   qc.setQueryData([...TEMPLATES_KEY], [
     { kind: "standard_template", name: "huddle", label: "Huddle space template", standard: { slots: [{ name: "bar", label: "Bar", quorum: 1 }] } },
-    { kind: "system_template", name: "huddle-system", label: "Huddle system", system: { standard: "huddle", slots: {} } },
   ]);
   window.history.pushState({}, "", path);
   return render(() => (
@@ -264,7 +263,7 @@ describe("Standards page", () => {
   it("opens the created standard's blade and says it is the operator's own", async () => {
     mount(admin, "/standards?open=huddle-space&from=huddle");
     await waitFor(() => expect(asides()).toHaveLength(1));
-    expect(screen.getByTestId("template-notice")).toHaveTextContent("Started from the template Huddle space template.");
+    expect(screen.getByTestId("template-notice")).toHaveTextContent("Started from template Huddle space template.");
   });
 
   it("hides New standard from a caller without standard:create", () => {

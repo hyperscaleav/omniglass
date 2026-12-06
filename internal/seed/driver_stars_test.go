@@ -4,15 +4,25 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 )
 
-// TestShippedDriversStar: every shipped driver with a spec stars at least one
-// key, and its stars hold to the write's rules against the shipped catalog
-// (#3160), so a lab's pages open on headline values from first boot.
+// TestShippedDriversStar: every shipped and lab driver with a spec stars at
+// least one key, and its stars hold to the write's rules against the shipped
+// catalog (#3160), so a lab's pages open on headline values from first boot.
 func TestShippedDriversStar(t *testing.T) {
 	var doc driversDoc
 	if err := yaml.Unmarshal(driversYAML, &doc); err != nil {
 		t.Fatal(err)
+	}
+	for _, d := range labcatalog.Drivers() {
+		doc.Drivers = append(doc.Drivers, struct {
+			ID      string         `yaml:"id"`
+			Label   string         `yaml:"label"`
+			Version string         `yaml:"version"`
+			Spec    map[string]any `yaml:"spec"`
+		}{ID: d.Name, Label: d.Label, Version: d.Version, Spec: d.Spec})
 	}
 	cat := loadShippedCatalog(t)
 	specs := 0
@@ -21,10 +31,7 @@ func TestShippedDriversStar(t *testing.T) {
 			continue
 		}
 		specs++
-		sp, err := ShippedDriverSpec(d.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
+		sp := shippedSpec(t, d.ID)
 		if len(sp.Stars) == 0 {
 			t.Errorf("shipped driver %s stars no key; star the values an operator reads at a glance", d.ID)
 			continue

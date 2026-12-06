@@ -228,7 +228,7 @@ a system's members and slot occupants follow `component:read`, a component's mem
 Shipped content comes in two kinds, never conflated:
 
 - **Example content** is created from a [template](/concepts/fleet/templates/)
-  (`POST /standards:createFromTemplate` and its siblings). The copy is one-time with no link back:
+  (`POST /standards:createFromTemplate`, the standard template being the one kind, ADR-3287). The copy is one-time with no link back:
   what lands is an operator-owned row, audited once as a create carrying `from_template`. The boot
   seed plants no standard
   ([ADR-0827](/developer/architecture/decisions/adr-0827/)).

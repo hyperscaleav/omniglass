@@ -1,0 +1,29 @@
+# Start a system from a standard (#3289, #3291, ADR-3287): from a location,
+# create a system the way any is created, choose From a standard in the create
+# page, walk its slots choosing a product for each (a single pin comes chosen),
+# leave the rest empty, and land on the new system.
+title: Start a system from a standard
+description: From a location, create a new system from a standard instead of from scratch, choose a product for each slot you want filled now, and land on the system with those components assigned and the other slots waiting.
+steps:
+  - goto: /locations/hq-tower-2
+    caption: Floor 2 of the headquarters tower, a floor of rooms. New systems start from the location they sit in.
+  - click: { role: button, name: New, exact: true }
+    caption: New creates something here.
+  - click: { role: button, name: System, exact: true }
+    caption: A system, sitting on this floor.
+  - click: { role: radio, name: From a standard }
+    caption: Rather than from scratch, start from a standard this fleet holds.
+  - select: { target: 'role=combobox[name="Standard"]', value: mr55 }
+    caption: Choose Meeting Room 55.
+  - wait: { selector: '[data-testid="standard-create-slots"]' }
+    caption: Its slots, each offering the products it takes. The main display is pinned to one product, so it comes chosen.
+  - select: { target: 'select[aria-label="Product for Video Bar"]', value: kestrel-vroom }
+    caption: The video bar slot takes any video bar; choose one. The touch panel and scheduling panel stay empty, to fill later.
+  - type: { target: '[data-testid="create-from-standard"] >> role=textbox[name="Name"]', text: mr-55b }
+    caption: Name the system.
+  - click: { role: button, name: Create system }
+    caption: Create it. The system, its components and their assignments land together, or not at all.
+  - wait: { selector: '[data-testid=slots-short]' }
+    caption: The new system reads two of its four slots filled, and the others waiting for a component.
+    hold: 1500
+    poster: true

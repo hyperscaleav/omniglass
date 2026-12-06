@@ -13,6 +13,8 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/template"
 )
 
+// seeded is a database a lab seeded: the boot seed, then the lab catalog,
+// whose products the shipped templates name (ADR-3250).
 func seeded(t *testing.T) storage.Gateway {
 	t.Helper()
 	if testing.Short() {
@@ -22,15 +24,25 @@ func seeded(t *testing.T) storage.Gateway {
 	if err := seed.Run(context.Background(), gw); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	return gw
 }
 
 // TestShippedTemplatesDryRunClean is the build's guard on the catalog: every
-// shipped template names only rows the seeded catalogs hold, so a release
+// shipped template names only rows the boot seed alone holds, since every
+// install offers it (the lab's templates are dry-run on a lab, ADR-3250), so a release
 // that withdraws a product, a type, a driver input or a property a template
 // still names fails here rather than in an operator's fork.
 func TestShippedTemplatesDryRunClean(t *testing.T) {
-	gw := seeded(t)
+	// A server that is not a lab: the boot seed alone, offering the shipped
+	// catalog alone, every template of which must instantiate (ADR-3250).
+	if testing.Short() {
+		t.Skip("needs Postgres")
+	}
+	gw := storagetest.NewDB(t)
+	if err := seed.Run(context.Background(), gw); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
 	for _, err := range template.Check(context.Background(), template.Shipped(), gw) {
 		t.Error(err)
 	}
@@ -39,39 +51,20 @@ func TestShippedTemplatesDryRunClean(t *testing.T) {
 func TestDryRunNamesTheTemplateAndTheWithdrawnRow(t *testing.T) {
 	gw := seeded(t)
 	cat, err := template.Load(map[string][]byte{"t.yaml": []byte(`templates:
-  - kind: component_template
-    name: gone-display
+  - kind: standard_template
+    name: gone-pin
     label: Gone
-    component: { product: withdrawn-panel }
-  - kind: component_template
-    name: odd-preset
-    label: Odd
-    component: { product: boreal-edge-55, attach: { inputs: { baud: "9600" } } }
+    standard: { slots: [{ name: a, label: A, pinned_products: [withdrawn-panel] }] }
   - kind: standard_template
     name: odd-standard
     label: Odd
     standard:
       slots: [{ name: a, label: A, accepted_types: [hologram] }]
       metrics: [{ name: no-such-metric }]
-  - kind: component_template
-    name: odd-values
-    label: Odd
-    component:
-      product: kestrel-vroom
-      attach: { inputs: { port: four-four-three, tls-mode: pinned } }
-      properties: { power-state: 42 }
   - kind: standard_template
     name: display-only
     label: Display only
-    standard: { slots: [{ name: panel, label: Panel, accepted_types: [display] }] }
-  - kind: system_template
-    name: odd-fill
-    label: Odd
-    system: { standard: display-only, slots: { panel: { product: boreal-cast-m1 } } }
-  - kind: location_template
-    name: odd-places
-    label: Odd
-    location: { type: floor, locations: [{ type: campus, name: c }, { type: annex, name: x }] }
+    standard: { slots: [{ name: panel, label: Panel, accepted_types: [display], pinned_products: [boreal-cast-m1] }] }
 `)})
 	if err != nil {
 		t.Fatalf("Load: %v", err)
@@ -82,16 +75,10 @@ func TestDryRunNamesTheTemplateAndTheWithdrawnRow(t *testing.T) {
 	}
 	all := strings.Join(got, "\n")
 	for _, want := range []string{
-		`component_template gone-display: names product "withdrawn-panel"`,
-		`component_template odd-preset: presets input "baud", which driver "boreal-edge-snmp" does not declare`,
+		`standard_template gone-pin: slot a pins product "withdrawn-panel"`,
 		`standard_template odd-standard: slot a accepts component type "hologram"`,
 		`standard_template odd-standard: declares metric "no-such-metric"`,
-		`location_template odd-places: places a campus under a floor`,
-		`component_template odd-values: presets input "port" as "four-four-three", which is not a number`,
-		`component_template odd-values: presets input tls-mode`,
-		`component_template odd-values: declares 42 for property "power-state"`,
-		`system_template odd-fill: slot panel fills with product "boreal-cast-m1": a media-player`,
-		`location_template odd-places: names location type "annex"`,
+		`standard_template display-only: slot panel pins product "boreal-cast-m1": a media-player`,
 	} {
 		if !strings.Contains(all, want) {
 			t.Errorf("dry run missed %q; got:\n%s", want, all)

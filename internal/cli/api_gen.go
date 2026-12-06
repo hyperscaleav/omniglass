@@ -2509,55 +2509,6 @@ func generatedCommands() []*cobra.Command {
 		}())
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
-				var fInputs string
-				var fLabel string
-				var fLocation string
-				var fName string
-				var fOutpost string
-				var fTemplate string
-				cmd := &cobra.Command{
-					Use:     "createFromTemplate",
-					Short:   "Start a component from a template",
-					Long:    "Creates one component from a component template at a location: its product and the template's declared values, and, when the inputs carry an address (host), its endpoint attached through the driver with the template's preset under your inputs. A secret input names a secret you may bind (secret:bind), resolved as an attach resolves it. One transaction, every piece in your own scope with its own audit row carrying from_template; nothing points back at the template. Gated by component:create; declared values also need component:update and an attach endpoint:create. A location outside your location scope is a 404, an unknown template a 404, inputs with no address or an attach with no outpost a 422.",
-					Example: "  omniglass component createFromTemplate --template template",
-					Args:    pathArgs(0),
-					RunE: func(cmd *cobra.Command, args []string) error {
-						path := fmt.Sprintf("/api/v1/components:createFromTemplate")
-						body := map[string]any{}
-						if cmd.Flags().Changed("inputs") {
-							body["inputs"] = jsonOrString(fInputs)
-						}
-						if cmd.Flags().Changed("label") {
-							body["label"] = fLabel
-						}
-						if cmd.Flags().Changed("location") {
-							body["location"] = fLocation
-						}
-						if cmd.Flags().Changed("name") {
-							body["name"] = fName
-						}
-						if cmd.Flags().Changed("outpost") {
-							body["outpost"] = fOutpost
-						}
-						if cmd.Flags().Changed("template") {
-							body["template"] = fTemplate
-						}
-						return runAPICommand(cmd, "POST", path, body)
-					},
-				}
-				cmd.Flags().StringVar(&fInputs, "inputs", "", "Driver inputs laid over the template's preset: the address (host) attaches the endpoint, a secret input names a secret you may bind (secret:bind)")
-				cmd.Flags().StringVar(&fLabel, "label", "", "The component's label")
-				cmd.Flags().StringVar(&fLocation, "location", "", "The location the component sits in, by name or dotted path")
-				cmd.Flags().StringVar(&fName, "name", "", "The component's name; minted as an unnamed create mints it when empty")
-				cmd.Flags().StringVar(&fOutpost, "outpost", "", "The outpost the endpoint is placed on; needed when inputs carry an address")
-				cmd.Flags().StringVar(&fTemplate, "template", "", "The component template, by name")
-				_ = cmd.MarkFlagRequired("template")
-				return cmd
-			}()
-			return cmd
-		}())
-		parent.AddCommand(func() *cobra.Command {
-			cmd := func() *cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <name>",
 					Short:   "Delete a component",
@@ -5601,45 +5552,6 @@ func generatedCommands() []*cobra.Command {
 				_ = cmd.MarkFlagRequired("location-type")
 				cmd.Flags().StringVar(&fName, "name", "", "Name, unique within its placement (the address; lowercase letters, digits, hyphens). Omit to have the platform generate one from the location_type's name rule.")
 				cmd.Flags().StringVar(&fParent, "parent", "", "Parent location name; omit for a root location")
-				return cmd
-			}()
-			return cmd
-		}())
-		parent.AddCommand(func() *cobra.Command {
-			cmd := func() *cobra.Command {
-				var fLabel string
-				var fName string
-				var fParent string
-				var fTemplate string
-				cmd := &cobra.Command{
-					Use:     "createFromTemplate",
-					Short:   "Start a subtree of locations from a template",
-					Long:    "Creates a subtree of locations from a location template under a parent location (or as a new top), each location's type checked against its parent type's allowed parents as this fleet has them (your fork of a shipped type included), each named by the template, the request (the root) or its type's name rule, and the systems the template puts in them, staffed as a system template is, unattached. One transaction: all of it or none, every piece in your own scope with its own audit row carrying from_template. Gated by location:create; when the subtree carries systems it also needs system:create, system:read, system:update, component:create and component:update, and standard:create when a standard is created from its template. A type this fleet does not hold, or a placement its types refuse, is a 422 naming the type or the pair.",
-					Example: "  omniglass location createFromTemplate --template template",
-					Args:    pathArgs(0),
-					RunE: func(cmd *cobra.Command, args []string) error {
-						path := fmt.Sprintf("/api/v1/locations:createFromTemplate")
-						body := map[string]any{}
-						if cmd.Flags().Changed("label") {
-							body["label"] = fLabel
-						}
-						if cmd.Flags().Changed("name") {
-							body["name"] = fName
-						}
-						if cmd.Flags().Changed("parent") {
-							body["parent"] = fParent
-						}
-						if cmd.Flags().Changed("template") {
-							body["template"] = fTemplate
-						}
-						return runAPICommand(cmd, "POST", path, body)
-					},
-				}
-				cmd.Flags().StringVar(&fLabel, "label", "", "The subtree root's label")
-				cmd.Flags().StringVar(&fName, "name", "", "The subtree root's name; omitted takes the template's, else its type's name rule mints one")
-				cmd.Flags().StringVar(&fParent, "parent", "", "The location the subtree sits under, by name or dotted path; omitted makes it a new top")
-				cmd.Flags().StringVar(&fTemplate, "template", "", "The location template, by name")
-				_ = cmd.MarkFlagRequired("template")
 				return cmd
 			}()
 			return cmd
@@ -9284,7 +9196,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "list <id>",
 						Short:   "List a standard's declared slots",
-						Long:    "Lists the slots this standard declares (every conforming system inherits them live), ordered by name, each with its quorum and the component_types (accepted_types) and, if pinned, the products a filling component must match. An unknown standard is a 404, never an empty list. Gated by standard:read.",
+						Long:    "Lists the slots this standard declares (every conforming system inherits them live), in the order they were declared, each with its quorum and the component_types (accepted_types) and, if pinned, the products a filling component must match. An unknown standard is a 404, never an empty list. Gated by standard:read.",
 						Example: "  omniglass standard slot list meeting-room",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -9577,7 +9489,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "batchCreate",
 					Short:   "Create many systems in one write",
-					Long:    "Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is.",
+					Long:    "Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs component:create, component:update, system:read and system:update (endpoint:create when a slot attaches, and secret:bind on any secret an attach input names).",
 					Example: "  omniglass system batchCreate --requests <json>",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -9639,13 +9551,15 @@ func generatedCommands() []*cobra.Command {
 				var fLabel string
 				var fLocation string
 				var fName string
+				var fOutpost string
 				var fParent string
+				var fSlots string
 				var fStandardId string
 				var fSystemTypeId string
 				cmd := &cobra.Command{
 					Use:     "create",
 					Short:   "Create a system",
-					Long:    "Creates a system, optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it.",
+					Long:    "Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs component:create, component:update, system:read and system:update, endpoint:create when a slot attaches, and secret:bind on any secret an attach input names, resolved as an endpoint attach resolves it), optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it.",
 					Example: "  omniglass system create",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -9663,8 +9577,14 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("name") {
 							body["name"] = fName
 						}
+						if cmd.Flags().Changed("outpost") {
+							body["outpost"] = fOutpost
+						}
 						if cmd.Flags().Changed("parent") {
 							body["parent"] = fParent
+						}
+						if cmd.Flags().Changed("slots") {
+							body["slots"] = jsonOrString(fSlots)
 						}
 						if cmd.Flags().Changed("standard-id") {
 							body["standard_id"] = fStandardId
@@ -9679,63 +9599,11 @@ func generatedCommands() []*cobra.Command {
 				cmd.Flags().StringVar(&fLabel, "label", "", "What an operator reads; the name is the address")
 				cmd.Flags().StringVar(&fLocation, "location", "", "Location name this system is placed at")
 				cmd.Flags().StringVar(&fName, "name", "", "Name, unique within its placement (the address; lowercase letters, digits, hyphens). Omit to have the platform generate one from the system_type's stem.")
+				cmd.Flags().StringVar(&fOutpost, "outpost", "", "The outpost the endpoints of the slots' components are placed on; needed when any slot attaches")
 				cmd.Flags().StringVar(&fParent, "parent", "", "Parent system name; omit for a root system")
+				cmd.Flags().StringVar(&fSlots, "slots", "", "A product per slot of the standard the system is built to, by slot name: each slot named gets a component of its product, filled to the slot's quorum and assigned, in the same transaction; a slot left out lands empty and understaffed. The product must be one of the slot's pinned products when it pins any, else a product of a type it accepts (a 422 naming the slot otherwise). Needs standard_id naming a standard you hold, and component:create, component:update, system:read and system:update beside system:create")
 				cmd.Flags().StringVar(&fStandardId, "standard-id", "", "The standard it conforms to, by handle or uuid; omit for a one-off system")
 				cmd.Flags().StringVar(&fSystemTypeId, "system-type-id", "", "The system_type it is classified as (what it is for), by name or uuid; omit to leave it unclassified")
-				return cmd
-			}()
-			return cmd
-		}())
-		parent.AddCommand(func() *cobra.Command {
-			cmd := func() *cobra.Command {
-				var fAttach string
-				var fLabel string
-				var fLocation string
-				var fName string
-				var fOutpost string
-				var fStandard string
-				var fTemplate string
-				cmd := &cobra.Command{
-					Use:     "createFromTemplate",
-					Short:   "Start a whole system from a template",
-					Long:    "Creates a system from a system template at a location, built to the standard you name or the template's own (yours of that name when you hold one, else created from its standard template, with any parent it hangs off, in the same write), with a component for each slot filled to its quorum and assigned, and the declared values. A component whose slot you give an address in attach lands attached; the rest land unattached and are listed in to_attach. One transaction: it lands whole or not at all, every piece in your own scope with its own audit row carrying from_template. Gated by system:create, and also needs system:read, system:update, component:create and component:update; endpoint:create when anything attaches, standard:create when a standard is created from its template. A location outside your location scope is a 404, an unknown template or standard a 404, a standard the template cannot staff a 422 naming the slots.",
-					Example: "  omniglass system createFromTemplate --template template",
-					Args:    pathArgs(0),
-					RunE: func(cmd *cobra.Command, args []string) error {
-						path := fmt.Sprintf("/api/v1/systems:createFromTemplate")
-						body := map[string]any{}
-						if cmd.Flags().Changed("attach") {
-							body["attach"] = jsonOrString(fAttach)
-						}
-						if cmd.Flags().Changed("label") {
-							body["label"] = fLabel
-						}
-						if cmd.Flags().Changed("location") {
-							body["location"] = fLocation
-						}
-						if cmd.Flags().Changed("name") {
-							body["name"] = fName
-						}
-						if cmd.Flags().Changed("outpost") {
-							body["outpost"] = fOutpost
-						}
-						if cmd.Flags().Changed("standard") {
-							body["standard"] = fStandard
-						}
-						if cmd.Flags().Changed("template") {
-							body["template"] = fTemplate
-						}
-						return runAPICommand(cmd, "POST", path, body)
-					},
-				}
-				cmd.Flags().StringVar(&fAttach, "attach", "", "Driver inputs per slot, one object per component of the slot in order; an object with an address (host) attaches that component, the rest land unattached")
-				cmd.Flags().StringVar(&fLabel, "label", "", "The system's label")
-				cmd.Flags().StringVar(&fLocation, "location", "", "The location the system and its components sit in, by name or dotted path")
-				cmd.Flags().StringVar(&fName, "name", "", "The system's name; minted from its type when empty")
-				cmd.Flags().StringVar(&fOutpost, "outpost", "", "The outpost the endpoints are placed on; needed when any component attaches")
-				cmd.Flags().StringVar(&fStandard, "standard", "", "A standard of your own to build to, by name; omitted takes the template's, created from its template in the same write when you hold none of that name")
-				cmd.Flags().StringVar(&fTemplate, "template", "", "The system template, by name")
-				_ = cmd.MarkFlagRequired("template")
 				return cmd
 			}()
 			return cmd
@@ -12134,7 +12002,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "list",
 					Short:   "List templates",
-					Long:    "Lists the template catalog this binary ships, ordered by kind then name, optionally one kind. A template is an example an operator clones: creating from one (POST /standards:createFromTemplate, and the same method on components, systems and locations) writes ordinary rows the operator owns, and nothing points back at the template. Gated by template:read.",
+					Long:    "Lists the template catalog this binary ships, by name: the standard templates, the one kind it holds. A template is an example an operator clones: creating a standard from one (POST /standards:createFromTemplate) writes a standard the operator owns, and nothing points back at the template. A system is created with the components of its slots by POST /systems given slots, a component from its product. Gated by template:read.",
 					Example: "  omniglass template list",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -12149,7 +12017,7 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "GET", path, nil)
 					},
 				}
-				cmd.Flags().StringVar(&qKind, "kind", "", "Only templates of this kind; omitted lists every kind")
+				cmd.Flags().StringVar(&qKind, "kind", "", "Only templates of this kind; the catalog holds standard templates alone (ADR-3287), so it narrows nothing")
 				return cmd
 			}()
 			return cmd

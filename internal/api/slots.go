@@ -294,7 +294,7 @@ func registerStandardSlotRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		Method:      http.MethodGet,
 		Path:        "/standards/{namespace}/{id}/slots",
 		Summary:     "List a standard's declared slots",
-		Description: "Lists the slots this standard declares (every conforming system inherits them live), ordered by name, each with its quorum and the component_types (accepted_types) and, if pinned, the products a filling component must match. An unknown standard is a 404, never an empty list. Gated by standard:read.",
+		Description: "Lists the slots this standard declares (every conforming system inherits them live), in the order they were declared, each with its quorum and the component_types (accepted_types) and, if pinned, the products a filling component must match. An unknown standard is a 404, never an empty list. Gated by standard:read.",
 	}, "standard", "read"), func(ctx context.Context, in *standardPathInput) (*listStandardSlotsOutput, error) {
 		slots, err := gw.ListSystemSlots(ctx, "standard", in.ID)
 		if errors.Is(err, storage.ErrUnknownStandard) {

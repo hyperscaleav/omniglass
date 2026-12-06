@@ -929,6 +929,9 @@ type Gateway interface {
 	// in one transaction, each piece the ordinary create in the caller's
 	// scope with its own audit row (#827).
 	CreatePlan(ctx context.Context, actorID string, plan Plan, sc PlanScopes) (*Planned, error)
+	// BatchCreatePlannedSystems lands planned systems (each with the
+	// components of its slots) in order, in one transaction (#3289).
+	BatchCreatePlannedSystems(ctx context.Context, actorID string, systems []PlannedSystem, sc PlanScopes, validateOnly bool) ([]PlannedSystemResult, error)
 	// BatchCreateLocations, BatchCreateSystems and BatchCreateComponents run
 	// the single create for each row, in order, in one transaction (#2368): a
 	// refused row refuses the batch as a BatchError naming it, and
@@ -1451,8 +1454,10 @@ type Gateway interface {
 	ListIdentityLinks(ctx context.Context, userID string) ([]IdentityLink, error)
 	SignInByIdentity(ctx context.Context, in SSOSignIn) (*User, time.Time, error)
 	LinksToRecheck(ctx context.Context, issuer string) ([]LinkRecheck, error)
-	AcceptLinkRefresh(ctx context.Context, linkID, rotated string, grace time.Duration, groups *IdPGroups) error
-	RevokeLink(ctx context.Context, linkID, reason string) (int, error)
+	ClaimLinkRecheck(ctx context.Context, linkID string, lease time.Duration) (LinkRecheck, bool, error)
+	ReleaseLinkRecheck(ctx context.Context, linkID string, claim time.Time) error
+	AcceptLinkRefresh(ctx context.Context, linkID string, claim time.Time, rotated string, grace time.Duration, groups *IdPGroups) error
+	RevokeLink(ctx context.Context, linkID string, claim time.Time, reason string) (int, error)
 	// The action rule (#618): reads catalog-shaped, writes all-scope.
 	ListActionRules(ctx context.Context) ([]ActionRule, error)
 	// UpsertNotificationTarget and UpsertActionRule install the shipped

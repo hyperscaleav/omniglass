@@ -1,7 +1,7 @@
 ---
 title: "a template is a clonable example, not a versioned shape an instance pins"
 date: 2026-07-31
-status: "Accepted, amended by ADR-0827"
+status: "Accepted, amended by ADR-0827, amended by ADR-3287"
 summary: "A template is an example configuration an operator **clones**: creating from one is a one-time fork with no inheritance and no back-pointer, so templates stay **upgrade-safe because nothing remains connected to them**. The versioned-shape model retires (`component_template`, `system_template`, `*_version`, channels, the frozen BOM, instance pinning); a component's shape is its `product`, a system's is its `standard`, and a system **conforms** to that standard with live inheritance. Reverses ADR-0045's deferral and ADR-0049's \"templates stay `Design`\""
 ---
 
@@ -33,3 +33,4 @@ summary: "A template is an example configuration an operator **clones**: creatin
   Rejected: keeping pinning for components while forking systems (two mental models for one word), and retiring the
   word *template* entirely (it is the right word for a clonable example, and the fork model is what an operator
   already expects from "start from a template").
+- **Amended (#3287):** the catalog keeps the standard template alone: its `system_template` kind retires into the standard (a system is created with a product per slot by `POST /systems`), its `component_template` kind into the product, and its `location_template` kind outright ([ADR-3287](/developer/architecture/decisions/adr-3287/)). A system's shape stays its standard, a component's its product.

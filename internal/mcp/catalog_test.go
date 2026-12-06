@@ -53,7 +53,7 @@ func TestAPIBaseIsTheSpecsServer(t *testing.T) {
 }
 
 // The batch creates write in bulk: each is gated by its collection's create,
-// so the rule classes it a write, and a client confirms it as one rather than
+// so the rule classes it a write (the systems batch a credential destination), and a client confirms it as one rather than
 // running it as a read-only, idempotent preview (#2368, #2369).
 func TestBatchCreatesAreWriteTools(t *testing.T) {
 	for _, name := range []string{"batch-create-locations", "batch-create-systems", "batch-create-components"} {
@@ -63,12 +63,39 @@ func TestBatchCreatesAreWriteTools(t *testing.T) {
 				continue
 			}
 			found = true
-			if d.Annotations.ReadOnly || d.Annotations.Idempotent || d.Class != tooldef.ClassWrite {
-				t.Errorf("%s is classed %s (read-only %t, idempotent %t), want a write", name, d.Class, d.Annotations.ReadOnly, d.Annotations.Idempotent)
+			// A batch of systems may attach with a secret (slots, #3289), so
+			// it is a credential destination, the write class above a write.
+			want := tooldef.ClassWrite
+			if name == "batch-create-systems" {
+				want = tooldef.ClassCredentialDestination
+			}
+			if d.Annotations.ReadOnly || d.Annotations.Idempotent || d.Class != want {
+				t.Errorf("%s is classed %s (read-only %t, idempotent %t), want %s", name, d.Class, d.Annotations.ReadOnly, d.Annotations.Idempotent, want)
 			}
 		}
 		if !found {
 			t.Errorf("%s is not an MCP tool", name)
+		}
+	}
+}
+
+// A system create given slots may attach a component with a secret input, so
+// both system creates are credential destinations (#3289): an agent policy
+// that asks before binding a secret asks before these too.
+func TestTheSystemCreatesAreCredentialDestinations(t *testing.T) {
+	for _, name := range []string{"create-system", "batch-create-systems"} {
+		found := false
+		for _, d := range catalog {
+			if d.Name != name {
+				continue
+			}
+			found = true
+			if d.Class != tooldef.ClassCredentialDestination {
+				t.Errorf("%s is class %s, want %s", name, d.Class, tooldef.ClassCredentialDestination)
+			}
+		}
+		if !found {
+			t.Errorf("%s is not in the MCP catalog", name)
 		}
 	}
 }

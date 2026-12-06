@@ -23,7 +23,7 @@ func TestDriverStarsAPI(t *testing.T) {
 		t.Skip("integration test needs Postgres")
 	}
 	ctx := context.Background()
-	gw, err := storage.NewPG(ctx, seededDSN(t))
+	gw, err := storage.NewPG(ctx, labSeededDSN(t))
 	if err != nil {
 		t.Fatalf("open gateway: %v", err)
 	}
@@ -103,10 +103,10 @@ func TestDriverStarsAPI(t *testing.T) {
 		t.Fatal("list does not carry starry")
 	}
 
-	// A shipped driver's stars are seeded with it (#3160): the boot seed upserts
-	// them and they read back resolved against the builtin catalog.
-	if err := json.Unmarshal(c.do(tok, http.MethodGet, "/drivers/builtin/kestrel-api", nil, http.StatusOK), &got); err != nil {
-		t.Fatalf("decode shipped: %v", err)
+	// A lab driver's stars are seeded with it (#3160): the lab writes them
+	// (ADR-3250) and they read back resolved against the builtin catalog.
+	if err := json.Unmarshal(c.do(tok, http.MethodGet, "/drivers/local/kestrel-api", nil, http.StatusOK), &got); err != nil {
+		t.Fatalf("decode the lab driver: %v", err)
 	}
 	if len(got.Stars) == 0 || got.Stars[0]["key"] != "call-state" || got.Stars[0]["namespace"] != "builtin" {
 		t.Fatalf("kestrel-api stars = %v, want call-state first, builtin", got.Stars)

@@ -44,6 +44,7 @@ func TestAWebhookEndpointReportsItsOwnPosts(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	owner, hash, prefix, err := auth.NewBearerToken()
 	if err != nil {
 		t.Fatal(err)

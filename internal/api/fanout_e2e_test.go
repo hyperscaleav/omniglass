@@ -36,7 +36,7 @@ func TestFanOutEndToEnd(t *testing.T) {
 		t.Skip("integration test needs Postgres + nats-server")
 	}
 	ctx := context.Background()
-	dsn := seededDSN(t)
+	dsn := labSeededDSN(t)
 	gw, err := storage.NewPG(ctx, dsn, storage.WithSecretProvider(secret.NewStaticProvider(bytes.Repeat([]byte{0x7}, 32))))
 	if err != nil {
 		t.Fatalf("open gateway: %v", err)

@@ -9,8 +9,8 @@ import (
 )
 
 // The simulator serves a component by its product's name, so every family
-// must name products the boot seed ships, or no seeded component could ever
-// be simulated by it. Cloud services are simulated fleet-wide
+// must name products a lab seeds, the boot seed's or the lab catalog's
+// (ADR-3250), or no seeded component could ever be simulated by it. Cloud services are simulated fleet-wide
 // rather than as a product, and are exempt.
 func TestEveryComponentProfileNamesASeededProduct(t *testing.T) {
 	raw, err := seed.FactsJSON()
@@ -23,10 +23,16 @@ func TestEveryComponentProfileNamesASeededProduct(t *testing.T) {
 			DriverID      string `json:"driver_id"`
 			ComponentType string `json:"component_type"`
 		} `json:"products"`
+		LabProducts []struct {
+			ID            string `json:"id"`
+			DriverID      string `json:"driver_id"`
+			ComponentType string `json:"component_type"`
+		} `json:"lab_products"`
 	}
 	if err := json.Unmarshal(raw, &facts); err != nil {
 		t.Fatal(err)
 	}
+	facts.Products = append(facts.Products, facts.LabProducts...)
 	seeded := map[string]bool{}
 	typeOf, driverOf := map[string]string{}, map[string]string{}
 	for _, p := range facts.Products {

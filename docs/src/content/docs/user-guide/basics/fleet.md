@@ -105,7 +105,7 @@ lands on the system Huddle 1 at the headquarters, opened down to it and selected
 
 **Create where you stand.** A row's **+**, or **New** above the outline, offers a location,
 a system or a component: the same create [form](/user-guide/fleet-setup/entities/), with the
-placement already filled in, or the same thing [from a template](/user-guide/fleet-setup/templates/). It offers a location only where your location types let one
+placement already filled in, and for a system [from a standard](/user-guide/fleet-setup/templates/#a-system-from-a-standard) too. It offers a location only where your location types let one
 sit, and only what you hold the create permission for.
 
 Everything on the page is already filtered to [your scope](#scope). Health values here are a

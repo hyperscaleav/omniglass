@@ -60,6 +60,9 @@ func TestDriverRenameKeepsAttachedEndpointsCollecting(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatal(err)
 	}
+	// The renamed drivers are the lab's now (ADR-3250); the install this
+	// migration upgraded held them as the boot seed planted them, builtin.
+	storagetest.PlantLabCatalogAsBuiltin(t, gw)
 	conn := connectDSN(t, dsn)
 
 	all := scope.Set{All: true}
@@ -176,6 +179,9 @@ func TestDriverRenameIsIdempotent(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatal(err)
 	}
+	// The renamed drivers are the lab's now (ADR-3250); the install this
+	// migration upgraded held them as the boot seed planted them, builtin.
+	storagetest.PlantLabCatalogAsBuiltin(t, gw)
 	conn := connectDSN(t, dsn)
 	var before string
 	if err := conn.QueryRow(ctx, `select string_agg(id::text || name, ',' order by name) from driver`).Scan(&before); err != nil {

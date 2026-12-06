@@ -39,6 +39,7 @@ func TestOutpostRunOnce(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	all := scope.Set{All: true}
 
 	// Enroll the outpost (create + mint token). The stored form is hex sha256.
@@ -201,6 +202,7 @@ func TestOutpostVerdictPerInterface(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	all := scope.Set{All: true}
 
 	// A live loopback port both probes find open, so each tcp check yields a

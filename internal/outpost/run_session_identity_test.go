@@ -69,6 +69,7 @@ func newGateStackWith(t *testing.T, ip, outpostName string, shape func(*spec.Spe
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatal(err)
 	}
+	storagetest.SeedLabCatalog(t, gw)
 	all := scope.Set{All: true}
 	store := newFleetShape()
 	panelProfile := nvpProfile(t, store)

@@ -195,60 +195,25 @@ func TestSeedRolesIdempotent(t *testing.T) {
 	if totalMakeCount != makeCount {
 		t.Errorf("total vendors = %d, official = %d, want equal (a non-official row leaked in)", totalMakeCount, makeCount)
 	}
-	// The seeded products ship a declared-property contract, and a second Run
-	// upserts it rather than duplicating (the contract is keyed by product +
-	// property). kestrel-vroom is the anchor; its expectations derive from the
-	// YAML, so only the anchor's existence is pinned here.
-	wantContract := -1
-	wantModelDefault := ""
-	for _, p := range facts.Products {
-		if p.ID != "kestrel-vroom" {
-			continue
-		}
-		wantContract = len(p.Properties)
-		for _, pp := range p.Properties {
-			if pp.Name == "model-number" {
-				if err := json.Unmarshal([]byte(pp.Default), &wantModelDefault); err != nil {
-					t.Fatalf("decode kestrel-vroom model-number default %q: %v", pp.Default, err)
-				}
-			}
-		}
-	}
-	if wantContract < 1 || wantModelDefault == "" {
-		t.Fatal("kestrel-vroom declares no contract in the embedded YAML, which means this test is not reading the product it thinks it is")
-	}
-	var barContract int
-	if err := conn.QueryRow(ctx, `select count(*) from product_property where product_id = (select id from product where name = 'kestrel-vroom')`).Scan(&barContract); err != nil {
-		t.Fatalf("count kestrel-vroom contract: %v", err)
-	}
-	if barContract != wantContract {
-		t.Errorf("kestrel-vroom contract = %d properties, want %d (seed not idempotent or incomplete)", barContract, wantContract)
-	}
-	var barModelDefault string
-	if err := conn.QueryRow(ctx, `select default_value #>> '{}' from product_property
-		where product_id = (select id from product where name = 'kestrel-vroom') and property_type_id = (select id from property_type where name = 'model-number')`).Scan(&barModelDefault); err != nil {
-		t.Fatalf("read kestrel-vroom model-number default: %v", err)
-	}
-	if barModelDefault != wantModelDefault {
-		t.Errorf("kestrel-vroom model-number default = %q, want %q", barModelDefault, wantModelDefault)
-	}
+	// No shipped product declares a contract: the products that do are the
+	// lab's (ADR-3250), whose re-seed internal/labcatalog holds to a no-op.
 
 	// Re-running Run keeps the metadata fields, not just the initial insert.
 	wantWebsite := ""
 	for _, v := range facts.Vendors {
-		if v.ID == "boreal" {
+		if v.ID == "omniglass" {
 			wantWebsite = v.Website
 		}
 	}
 	if wantWebsite == "" {
-		t.Fatal("boreal states no website in the embedded YAML, which means this test is not reading the vendor it thinks it is")
+		t.Fatal("omniglass states no website in the embedded YAML, which means this test is not reading the vendor it thinks it is")
 	}
-	var borealWebsite string
-	if err := conn.QueryRow(ctx, `select website from vendor where name = 'boreal'`).Scan(&borealWebsite); err != nil {
-		t.Fatalf("read boreal website: %v", err)
+	var website string
+	if err := conn.QueryRow(ctx, `select website from vendor where name = 'omniglass'`).Scan(&website); err != nil {
+		t.Fatalf("read omniglass website: %v", err)
 	}
-	if borealWebsite != wantWebsite {
-		t.Errorf("boreal website = %q, want %q", borealWebsite, wantWebsite)
+	if website != wantWebsite {
+		t.Errorf("omniglass website = %q, want %q", website, wantWebsite)
 	}
 
 	// The official secret_types seed with their per-field shape.

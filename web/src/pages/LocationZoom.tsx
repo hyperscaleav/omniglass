@@ -2,7 +2,6 @@ import { Show, createEffect, createMemo } from "solid-js";
 import { useLocation, useNavigate, useParams } from "@solidjs/router";
 import { useQuery } from "@tanstack/solid-query";
 import Page from "../components/Page";
-import TemplateNotice from "../components/TemplateNotice";
 import DetailGate from "../components/DetailGate";
 import LocationDetail from "../components/LocationDetail";
 import BladeStack from "../components/BladeStack";
@@ -81,8 +80,6 @@ export default function LocationZoom() {
   return (
     <BladesContext.Provider value={blades}>
       <Page title={location() ? entityLabel(location()!) : "Location"} name={location()?.name} trail={crumbs()} kind={{ key: "locations", label: "Locations", href: "/locations" }}>
-        {/* A create from a template lands here with ?from= (#1329). */}
-        <TemplateNotice />
         <DetailGate
           noun="location"
           missing={missing()}
