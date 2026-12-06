@@ -318,7 +318,7 @@ export default function Rules(): JSX.Element {
         ? (
           <Show
             when={r.criteria_error}
-            fallback={<Truncate as="code" class="font-data text-[12px]" text={r.fire_criteria.expr} />}
+            fallback={<Truncate as="code" class="block max-w-44 font-data text-[12px]" text={r.fire_criteria.expr} />}
           >
             {(e) => (
               <Tooltip as="span" tabIndex={0} data-criteria-error={r.name} class="text-[12px] leading-snug text-error" content={e().message}>
@@ -751,16 +751,6 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
 
           <RuleBindings kind="component-event" rule={{ namespace: r().namespace, name: r().name }} label={entityLabel(r())} />
 
-          <RulePreview
-            tier="component"
-            hint={RULE_HINTS.previewSaved}
-            pointHint={RULE_HINTS.previewAt}
-            resetOn={() => catalogAddress(r())}
-            placeholder="Where it is bound, or pick a product or component…"
-            run={async (at) => fromEventPreview(await previewEventRule({ name: r().name, ...pointBody(at) }), {
-              reads: r().sample_key, fireSustain: r().fire_sustain, clearSustain: r().clear_sustain,
-            })}
-          />
 
           <section class="flex flex-col gap-2" aria-label="Firing">
             <Eyebrow
@@ -824,6 +814,17 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
               />
             </Show>
           </section>
+
+          <RulePreview
+            tier="component"
+            hint={RULE_HINTS.previewSaved}
+            pointHint={RULE_HINTS.previewAt}
+            resetOn={() => catalogAddress(r())}
+            placeholder="Where it is bound, or pick a product or component…"
+            run={async (at) => fromEventPreview(await previewEventRule({ name: r().name, ...pointBody(at) }), {
+              reads: r().sample_key, fireSustain: r().fire_sustain, clearSustain: r().clear_sustain,
+            })}
+          />
         </div>
       )}
     </Show>

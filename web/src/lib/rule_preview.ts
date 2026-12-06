@@ -18,7 +18,8 @@ export type PreviewTone = "fire" | "clear" | "hold" | "write" | "warn" | "quiet"
 
 // A line under an owner: an edge, a series in force, a fill, a note; badge is
 // its short verdict and at when it happened, both optional.
-export type PreviewLine = { text: string; badge?: string; tone?: PreviewTone; at?: string };
+// stacked puts a long text under its badge rather than beside it.
+export type PreviewLine = { text: string; badge?: string; tone?: PreviewTone; at?: string; stacked?: boolean };
 
 export type PreviewOwner = {
   owner: string;
@@ -105,21 +106,29 @@ export function fromEventPreview(r: PreviewEventRuleOutputBody, c: EventPreviewC
         ? { badge: "in force", tone: "fire", text: series(s.instance), at: s.since }
         : { badge: "in force", tone: "fire", text: `${series(s.instance)}, since before the window` })),
       ...edges.map((e): PreviewLine => ({ badge: e.kind, tone: e.kind === "fire" ? "fire" : "clear", text: series(e.instance), at: e.at })),
-      ...(o.state_unknown ?? []).map((s): PreviewLine => ({ tone: "quiet", text: `${series(s.instance)} had no sample in the week before the window: its first reading set its state and counted no firing` })),
+      ...(o.state_unknown ?? []).map((s): PreviewLine => ({ tone: "quiet", text: `${series(s.instance)} started unknown: no sample in the week before the window, so its first reading set its state and counted no firing` })),
     ];
     return {
       owner: o.owner, href: `/components/${o.owner_id}`, outcome, tone: fires > 0 || inForce.length > 0 ? "fire" : "quiet",
       where: c.where?.(o.owner_id) || undefined, partial: !o.evaluated || undefined, lines,
     };
   });
+  const active = owners.filter((o) => o.tone === "fire").length;
   return {
     summary: r.owners_total === 0
       ? `No component it reaches holds ${c.reads}, so there is nothing to evaluate it against.`
-      : `Evaluated ${plural(r.owners_total, "component")} over the last ${PREVIEW_WINDOW}.`,
+      : `Evaluated ${plural(r.owners_total, "component")} over the last ${PREVIEW_WINDOW}: ${active === 0 ? "it would not have fired on any" : `it would have fired or be in force on ${active}`}.`,
     cap: capWords(r, "component", " or the samples it reads"),
     notes: sustainNote(c),
-    owners,
+    owners: activeFirst(owners),
   };
+}
+
+// activeFirst puts the owners where the rule would act (or could not
+// evaluate) before the quiet ones, each group in the server's order.
+const RANK: Record<PreviewTone, number> = { fire: 0, clear: 1, write: 1, warn: 2, hold: 3, quiet: 4 };
+function activeFirst(owners: PreviewOwner[]): PreviewOwner[] {
+  return owners.map((o, i) => [o, i] as const).sort((a, b) => RANK[a[0].tone] - RANK[b[0].tone] || a[1] - b[1]).map(([o]) => o);
 }
 
 const VERDICT_TONE: Record<string, PreviewTone> = { fire: "fire", clear: "clear", hold: "hold" };
@@ -133,6 +142,7 @@ export function fromSystemEventPreview(r: PreviewSystemEventRuleOutputBody, c: {
     const lines = fills.map((b): PreviewLine => ({
       badge: fillOutcome(b),
       tone: b.error ? "warn" : b.applies ? VERDICT_TONE[b.would] ?? "quiet" : "quiet",
+      stacked: true,
       text: (b.slots ?? []).map((s) => {
         const w = readingWords(s);
         return `${s.slot}: ${s.component || "no member in reach"}${w ? ` (${w})` : ""}`;
@@ -140,6 +150,8 @@ export function fromSystemEventPreview(r: PreviewSystemEventRuleOutputBody, c: {
     }));
     const applying = fills.filter((b) => b.applies && !b.error);
     const would = applying.some((b) => b.would === "fire") ? "fire" : applying.some((b) => b.would === "clear") ? "clear" : applying.length > 0 ? "hold" : "";
+    // One fill says what the row's outcome already says: its badge goes.
+    if (lines.length === 1 && lines[0].badge === `would ${would}`) delete lines[0].badge;
     return {
       owner: o.owner, href: `/systems/${o.owner_id}`,
       note: o.bound ? "bound here" : "not bound here: the rule's own fields",
@@ -155,7 +167,7 @@ export function fromSystemEventPreview(r: PreviewSystemEventRuleOutputBody, c: {
       : `Evaluated ${plural(r.owners_total, "system")} as they read now.`,
     cap: capWords(r, "system"),
     notes: [],
-    owners,
+    owners: activeFirst(owners),
   };
 }
 
@@ -166,7 +178,9 @@ function valueText(v: unknown): string {
 // fromCalcPreview reads POST /calc-rules:preview (or the system tier's): the
 // value the rule would write on each owner, whether that differs from what it
 // holds, and what it found no value of or skipped.
-export function fromCalcPreview(r: CalcPreview, kind: "component" | "system"): PreviewAnswer {
+// whereBound says the saved rule was asked about where it is bound (no point):
+// reaching nothing then means it is bound nowhere the caller reads.
+export function fromCalcPreview(r: CalcPreview, kind: "component" | "system", whereBound = false): PreviewAnswer {
   const owners = r.owners.map((o): PreviewOwner => {
     const has = o.value !== undefined && o.value !== null;
     const lines: PreviewLine[] = [];
@@ -183,7 +197,11 @@ export function fromCalcPreview(r: CalcPreview, kind: "component" | "system"): P
     };
   });
   return {
-    summary: r.owners_total === 0 ? `It reaches no ${kind} you can read.` : `Computed on ${plural(r.owners_total, kind)} as they read now.`,
+    summary: r.owners_total === 0
+      ? whereBound
+        ? `It is bound nowhere you can read, so it computes nothing. Pick ${kind === "system" ? "a standard or system" : "a product or component"} to preview it there.`
+        : `It reaches no ${kind} you can read.`
+      : `Computed on ${plural(r.owners_total, kind)} as they read now.`,
     cap: capWords(r, kind),
     notes: [],
     owners,

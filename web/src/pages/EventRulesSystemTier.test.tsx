@@ -146,7 +146,8 @@ describe("Event rules page, system tier", () => {
     const row = within(out).getByTestId("preview-owner");
     expect(within(row).getByText("boardroom")).toBeTruthy();
     expect(within(row).getByText("bound here")).toBeTruthy();
-    expect(within(row).getByTestId("preview-line")).toHaveTextContent("would fire");
+    expect(within(row).getByTestId("preview-outcome")).toHaveTextContent("would fire");
+    expect(within(row).getByTestId("preview-line")).toHaveTextContent("display: proj-1");
     calls = [];
     await pickInPicker(within(region).getByLabelText("Preview at"), "Boardroom");
     fireEvent.click(within(region).getByRole("button", { name: "Preview" }));

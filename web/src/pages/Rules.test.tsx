@@ -541,7 +541,7 @@ describe("Rules page", () => {
     expect(within(panel).getByTestId("preview-note").textContent).toContain("at least 15s");
     expect(within(panel).getByTestId("preview-note").textContent).toContain("cannot apply");
     expect(within(panel).getByTestId("preview-truncated").textContent).toContain("Evaluated 1 of 3 components");
-    expect(within(rows[1]).getByTestId("preview-line").textContent).toContain("had no sample in the week before the window");
+    expect(within(rows[1]).getByTestId("preview-line").textContent).toContain("started unknown: no sample in the week before the window");
     expect(within(rows[1]).getByText("The cap stopped the preview partway through it.")).toBeTruthy();
     const sent = reqs.find((r) => r.url.endsWith("/event-rules:preview"))!;
     // A new rule with no point picked previews on every component: no selector.
@@ -988,7 +988,7 @@ describe("the rule form, found and explained (#2432)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Preview" }));
     const panel = await screen.findByRole("region", { name: "Preview" });
     const row = await within(panel).findByTestId("preview-owner");
-    expect(within(panel).getByTestId("preview-summary").textContent).toBe("Evaluated 2 components over the last 24h.");
+    expect(within(panel).getByTestId("preview-summary").textContent).toBe("Evaluated 2 components over the last 24h: it would have fired or be in force on 1.");
     expect(within(row).getByTestId("preview-outcome").textContent).toBe("would have fired once, in force now");
     expect(within(panel).getByTestId("preview-note").textContent).toContain("hold for at least 30s before firing");
     expect(within(panel).queryByText(/Sustains are ignored/)).toBeNull();

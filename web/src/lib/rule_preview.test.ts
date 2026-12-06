@@ -28,7 +28,7 @@ describe("one answer for every rule kind", () => {
       owner("Display 7", { edges: [{ kind: "fire", at: "2026-11-22T12:00:00Z", instance: "hdmi-1" }], in_force: [{ instance: "hdmi-1", since: "2026-11-22T12:00:00Z" }] }),
       owner("Display 9"),
     ]), ctx);
-    expect(a.summary).toBe("Evaluated 4 components over the last 24h.");
+    expect(a.summary).toBe("Evaluated 4 components over the last 24h: it would have fired or be in force on 2.");
     expect(a.owners.map((o) => [o.owner, o.outcome, o.tone])).toEqual([
       ["Display 1", "would have fired once, cleared once", "fire"],
       ["Display 7", "would have fired once, in force now", "fire"],
@@ -49,7 +49,7 @@ describe("one answer for every rule kind", () => {
     expect(a.owners[0].outcome).toBe("in force since before the window");
     expect(a.owners[0].lines[0]).toEqual({ badge: "in force", tone: "fire", text: "Temperature, since before the window" });
     expect(a.owners[1].partial).toBe(true);
-    expect(a.owners[1].lines).toEqual([{ tone: "quiet", text: "Temperature had no sample in the week before the window: its first reading set its state and counted no firing" }]);
+    expect(a.owners[1].lines).toEqual([{ tone: "quiet", text: "Temperature started unknown: no sample in the week before the window, so its first reading set its state and counted no firing" }]);
   });
 
   it("an event rule: a typed sustain is named as not applied, and nothing reached says so", () => {
@@ -60,6 +60,11 @@ describe("one answer for every rule kind", () => {
     expect(fromEventPreview(event([]), { ...ctx, fireSustain: "0s" }).notes).toEqual([]);
     const none = fromEventPreview(event([], { owners_total: 0, owners_judged: 0 }), ctx);
     expect(none.summary).toBe("No component it reaches holds Temperature, so there is nothing to evaluate it against.");
+  });
+
+  it("puts the components where it would act before the quiet ones", () => {
+    const a = fromEventPreview(event([owner("Quiet 1"), owner("Firing", { edges: [{ kind: "fire", at: "2026-11-22T10:00:00Z" }] }), owner("Quiet 2")]), ctx);
+    expect(a.owners.map((o) => o.owner)).toEqual(["Firing", "Quiet 1", "Quiet 2"]);
   });
 
   it("a cap that bit names how far it got", () => {
@@ -80,7 +85,8 @@ describe("one answer for every rule kind", () => {
     const a = fromSystemEventPreview(r, { atPoint: false });
     expect(a.summary).toBe("Evaluated 2 systems as they read now.");
     expect(a.owners[0]).toMatchObject({ owner: "hq-huddle-1", href: "/systems/s1", note: "bound here", outcome: "would fire", tone: "fire" });
-    expect(a.owners[0].lines).toEqual([{ badge: "would fire", tone: "fire", text: "display: disp-1 (power-state = on)" }]);
+        // One fill's verdict is the row's: it is said once, on the row.
+    expect(a.owners[0].lines).toEqual([{ tone: "fire", stacked: true, text: "display: disp-1 (power-state = on)" }]);
     expect(a.owners[1]).toMatchObject({ note: "not bound here: the rule's own fields", outcome: "does not evaluate here", tone: "warn", error: "slot display is not declared" });
     expect(fromSystemEventPreview({ ...r, owners: [], owners_total: 0 }, { atPoint: false }).summary).toBe("It is bound nowhere you can read, so it evaluates nothing. Pick a standard or system to preview it there.");
     expect(fromSystemEventPreview({ ...r, owners: [], owners_total: 0 }, { atPoint: true }).summary).toBe("No system there you can read is built to a standard.");
@@ -98,5 +104,8 @@ describe("one answer for every rule kind", () => {
     expect(a.owners[0]).toMatchObject({ href: "/systems/s1", outcome: "would write 21.5", tone: "write" });
     expect(a.owners[0].lines).toEqual([{ text: "now 20" }, { tone: "quiet", text: "skipped t-2; 1 member you cannot read" }]);
     expect(a.owners[1]).toMatchObject({ outcome: "no value of temp", tone: "warn" });
+    const none = { ...r, owners: [], owners_total: 0 };
+    expect(fromCalcPreview(none, "system", true).summary).toBe("It is bound nowhere you can read, so it computes nothing. Pick a standard or system to preview it there.");
+    expect(fromCalcPreview(none, "component").summary).toBe("It reaches no component you can read.");
   });
 });

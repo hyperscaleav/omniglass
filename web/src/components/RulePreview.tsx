@@ -154,11 +154,11 @@ export function PreviewAnswerView(p: { answer: PreviewAnswer }): JSX.Element {
                   <ul class="flex max-h-40 flex-col gap-0.5 overflow-y-auto">
                     <For each={o.lines}>
                       {(l) => (
-                        <li data-testid="preview-line" class="flex items-start gap-2 text-[12px]">
+                        <li data-testid="preview-line" class={`flex gap-x-2 gap-y-0.5 text-[12px] ${l.stacked ? "flex-col items-start" : "items-start"}`}>
                           <Show when={l.badge}>
                             <span class={`badge badge-xs h-auto min-h-4 flex-none whitespace-normal ${TONE[l.tone ?? "quiet"]}`}>{l.badge}</span>
                           </Show>
-                          <span class={`min-w-0 break-words font-data ${l.tone === "quiet" && !l.badge ? "text-faint" : ""}`}>{l.text}</span>
+                          <span class={`min-w-0 break-words ${l.tone === "quiet" && !l.badge ? "text-faint" : "font-data"}`}>{l.text}</span>
                           <Show when={l.at}>
                             {(at) => <Tooltip as="span" tabIndex={0} class="ml-auto flex-none text-[11px] text-faint" content={fmtTime(at())}>{rel(at())}</Tooltip>}
                           </Show>

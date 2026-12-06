@@ -512,14 +512,6 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
 
           <RuleBindings kind={r().owner_kind === "system" ? "system-calc" : "component-calc"} rule={{ namespace: r().namespace, name: r().name }} label={entityLabel(r())} />
 
-          <RulePreview
-            tier={r().owner_kind}
-            hint={CALC_HINTS.previewSaved}
-            resetOn={() => catalogAddress(r())}
-            placeholder={`Where it is bound, or pick ${r().owner_kind === "system" ? "a standard or system" : "a product or component"}…`}
-            run={async (at) => fromCalcPreview(await previewCalcRule({ name: r().name, ...pointBody(at) }, r().owner_kind), r().owner_kind)}
-          />
-
           <section class="flex flex-col gap-2" aria-label="State">
             <Eyebrow
               label={`State${state.data ? ` (${state.data.total} owners, ${state.data.pending_depth} pending)` : ""}`}
@@ -547,6 +539,14 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
               </Show>
             </Show>
           </section>
+
+          <RulePreview
+            tier={r().owner_kind}
+            hint={CALC_HINTS.previewSaved}
+            resetOn={() => catalogAddress(r())}
+            placeholder={`Where it is bound, or pick ${r().owner_kind === "system" ? "a standard or system" : "a product or component"}…`}
+            run={async (at) => fromCalcPreview(await previewCalcRule({ name: r().name, ...pointBody(at) }, r().owner_kind), r().owner_kind, !at)}
+          />
         </div>
       )}
     </Show>
