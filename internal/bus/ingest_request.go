@@ -24,7 +24,7 @@ import (
 // answered.
 //
 // Each server lands at most ingestSlots batches at once, a pool sized under
-// the database pool as the lanes were. A request that finds the pool full is
+// the database pool and capped at the lanes' default of four. A request that finds the pool full is
 // answered busy at once, never queued, so the outposts back off and the
 // backlog waits in their spools, not in the server's memory.
 
@@ -56,21 +56,24 @@ func (s *Server) awaitLandSlot(ctx context.Context) (release func(), err error) 
 	}
 }
 
-// DefaultIngestSlots is the landing pool's size when the database pool's is
-// not known.
+// DefaultIngestSlots is the most batches a server lands at once, and the
+// landing pool's size when the database pool's is not known: what the lanes it
+// replaced ran by default.
 const DefaultIngestSlots = 4
 
 // ingestSlots is the landing pool's size: the database pool less one
-// connection, never under one (#3302). Each landing holds a connection for as
-// long as it runs, so a larger pool would only queue on the database pool, and
-// the spare connection keeps the rest of the server (worklist pulls, sweeps,
-// the API) from starving behind a full intake. The pool is per process, so
-// servers on one database each size their own.
+// connection, never under one and never over DefaultIngestSlots (#3302). Each
+// landing holds a connection for as long as it runs, so a larger pool would
+// only queue on the database pool, and the spare connection keeps the rest of
+// the server (worklist pulls, sweeps, the API) from starving behind a full
+// intake; the cap keeps a larger database pool from being handed to landings,
+// which would take most of it from them. The pool is per process, so servers
+// on one database each size their own.
 func ingestSlots(dbPool int) int {
 	if dbPool <= 0 {
 		return DefaultIngestSlots
 	}
-	return max(dbPool-1, 1)
+	return min(max(dbPool-1, 1), DefaultIngestSlots)
 }
 
 // IngestSlots is how many batches the server lands at once.

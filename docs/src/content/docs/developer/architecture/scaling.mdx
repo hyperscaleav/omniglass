@@ -45,8 +45,9 @@ its batches land in the order it sent them, while different outposts' batches la
 request that finds every slot taken is answered busy and sent again later
 ([ADR-3300](/developer/architecture/decisions/adr-3300/), which replaced the lanes of
 [ADR-1896](/developer/architecture/decisions/adr-1896/)).
-A server has as many slots as its database pool holds less one connection (four when the pool's size
-is unknown), so the pool, `pool_max_conns` in the DSN, is the knob, per server
+A server has as many slots as its database pool holds less one connection, at most four (four when the
+pool's size is unknown), so a server on a pool of five or more lands four at once and a smaller
+`pool_max_conns` in the DSN lowers it, per server
 ([ADR-3302](/developer/architecture/decisions/adr-3302/)); each landing confines and persists inline.
 
 ## Ingest: one batch per tick
@@ -94,8 +95,8 @@ Read them together:
 
 - **The landing pool is the ceiling.** `ingest-lane-busy` near 1, `ingest-busy-reply-count` rising
   window over window and `ingest-lag-max` climbing: the pool is saturated and the outposts hold the
-  rest in their spools. A bigger box helps as far as it shortens each landing; past that, a larger
-  database pool lands more at once, and more servers each land their own.
+  rest in their spools. A bigger box helps as far as it shortens each landing; past that, more servers
+  each land their own four (a larger database pool does not raise a server's slots past four).
 - **The database or the process is the ceiling.** `db-pool-wait-count` a nonzero share of
   `db-pool-acquire-count` with `db-pool-acquired` at `db-pool-max`, or `process-cpu-seconds` over the
   window near the server's cores, while no lane is saturated: scale up (more cores, a larger pool, a

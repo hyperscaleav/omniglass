@@ -50,9 +50,9 @@ type Config struct {
 	// less one, so a pull never takes the whole pool.
 	WorklistWorkers int
 	// DBPoolSize is the database pool's size: the cap on WorklistWorkers, and
-	// the size of the landing pool, which is the pool less one connection
-	// (#3302); zero means no cap on the workers and DefaultIngestSlots
-	// landings.
+	// the size of the landing pool, which is the pool less one connection, at
+	// most DefaultIngestSlots (#3302); zero means no cap on the workers and
+	// DefaultIngestSlots landings.
 	DBPoolSize int
 	// Metrics is the process's platform metric recorder (#1627), which the
 	// pipeline records into (#1628); nil means a recorder of the Server's own,

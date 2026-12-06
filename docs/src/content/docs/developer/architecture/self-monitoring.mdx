@@ -177,7 +177,9 @@ With several servers sharing a database the heartbeat is **one per deployment**:
 [the clock](/developer/architecture/time/#a-loop-per-job), so only the server holding its lease sends,
 and a survivor takes over within the lease plus a step if that server stops. A beat is a claim that
 the deployment is alive, so the holder sends it only after a **liveness check** passes: a write to
-the database, a round trip through the bus, and the calc tick and the notification tick each having
+the database, a round trip through the bus (a ping the server's own client sends its own member and waits
+for it to answer: it shows the member is up, and does not detect a member cut off from its peers, so a
+partitioned member still beats), and the calc tick and the notification tick each having
 finished a pass within the last three minutes (a notification pass may itself run a minute; each records when its last pass finished, in memory). A
 failing check skips the beat, logs which part failed and gives the heartbeat's lease up, so a
 healthier server takes it within a step and beats instead; when no server passes, none beats, and the

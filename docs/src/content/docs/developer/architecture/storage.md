@@ -268,7 +268,7 @@ lands nothing and counts one more delivery, and is answered all the same, so a r
 another, lands each row once
 ([ADR-0311](/developer/architecture/decisions/adr-0311/),
 [ADR-3300](/developer/architecture/decisions/adr-3300/)). Each server runs this in a bounded pool of
-landings, sized under the database pool, and answers `busy` when it is full
+landings, sized under the database pool and at most four, and answers `busy` when it is full
 ([messaging](/developer/architecture/messaging/#ingest-a-batch-is-a-request)).
 The receipt also carries the batch's accounting, what became of every item, which is how a loss is
 read ([accounting](/developer/architecture/messaging/#accounting-every-item-the-loss-ratio)). Receipts are

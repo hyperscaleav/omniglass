@@ -111,7 +111,7 @@ How to read each row:
   this is a floor: zero means none was logged, not none happened. Anything above zero in a quiet lab
   is worth a look.
 - **consumer lane busy**: how much of the window the server's landing pool spent landing batches. The
-  pool has as many slots as the server's database pool holds less one connection (4 when it is unknown) and an outpost has one
+  pool has as many slots as the server's database pool holds less one connection, at most 4 (4 when it is unknown), and an outpost has one
   batch in flight, so the pool is one lane to this read: its busy time is the slots' summed time over the
   slot count. At 100 % every slot is landing, the server answers `busy` and its outposts' lag grows
   without bound; at 25 % it could carry four times the load before it saturates. The row
