@@ -323,7 +323,7 @@ func (p *PG) finishMetricDetach(ctx context.Context, name string) error {
 	if _, err := conn.Exec(ctx, fmt.Sprintf(`set lock_timeout = '%dms'`, partitionLockTimeout.Milliseconds())); err != nil {
 		return err
 	}
-	defer func() { _, _ = conn.Exec(context.Background(), `reset lock_timeout`) }()
+	defer resetLockTimeout(conn.Conn())
 	ident := pgx.Identifier{"public", name}.Sanitize()
 	if _, err := conn.Exec(ctx, `alter table public.metric detach partition `+ident+` finalize`); err != nil {
 		return fmt.Errorf("finish detaching %s: %w", name, err)
@@ -365,7 +365,7 @@ func (p *PG) DropMetricPartitions(ctx context.Context, before time.Time) ([]stri
 	if _, err := conn.Exec(ctx, fmt.Sprintf(`set lock_timeout = '%dms'`, partitionLockTimeout.Milliseconds())); err != nil {
 		return nil, fmt.Errorf("storage: drop metric partitions: %w", err)
 	}
-	defer func() { _, _ = conn.Exec(context.Background(), `reset lock_timeout`) }()
+	defer resetLockTimeout(conn.Conn())
 
 	pending, err := conn.Query(ctx, `select c.relname::text from pg_inherits i join pg_class c on c.oid = i.inhrelid
 		where i.inhparent = 'public.metric'::regclass and i.inhdetachpending`)
@@ -451,3 +451,24 @@ func (p *PG) landMetricDays(ctx context.Context, samples []MetricSampleWrite) er
 	_, err = p.ensureMetricDays(ctx, days)
 	return err
 }
+
+// resetLockTimeout puts a partition pass's connection back to the session
+// default before the pool takes it again. The reset gets its own short
+// deadline, since the pass's context may already have ended (a shutdown) and
+// the database may be gone; a connection that cannot be reset is closed, so
+// the pool discards it rather than lending it out with the pass's lock
+// timeout. Unbounded, this reset held a server's shutdown forever against a
+// database cut off at the network (#3302).
+func resetLockTimeout(conn *pgx.Conn) {
+	ctx, cancel := context.WithTimeout(context.Background(), lockResetTimeout)
+	defer cancel()
+	if _, err := conn.Exec(ctx, `reset lock_timeout`); err != nil {
+		closeCtx, done := context.WithTimeout(context.Background(), lockResetTimeout)
+		defer done()
+		_ = conn.Close(closeCtx)
+	}
+}
+
+// lockResetTimeout bounds resetting a pass's lock timeout, and closing the
+// connection when the reset fails.
+const lockResetTimeout = 5 * time.Second
