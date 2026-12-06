@@ -224,10 +224,17 @@ func (s *Sender) Job() clock.Job {
 // stops.
 func (s *Sender) Run(ctx context.Context) {
 	for {
+		wait := s.Step(ctx)
+		if wait < 0 {
+			// clock.Release asks a clock to hand the beat to a healthier
+			// server; run on its own there is none, so the sender waits the
+			// idle interval before it checks again, never spinning.
+			wait = idleEvery
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(s.Step(ctx)):
+		case <-time.After(wait):
 		}
 	}
 }

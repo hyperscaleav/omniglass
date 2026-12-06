@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -120,5 +121,24 @@ func TestEnvelopeLeavesTheReplicaCountOut(t *testing.T) {
 		if strings.Contains(k, "replica") || strings.Contains(k, "member") {
 			t.Errorf("payload carries %q before per-replica presence exists", k)
 		}
+	}
+}
+
+// A sender run on its own, with no clock to hand the beat to, waits the idle
+// interval after a failed liveness check instead of retrying at once.
+func TestRunDoesNotSpinWhenLivenessFails(t *testing.T) {
+	t.Parallel()
+	r := newReceiver(t)
+	st := storeFor(t, r, 60)
+	var checks atomic.Int32
+	s := New(st, egress.Options{}, "omniglass-a", "v1").WithLiveness(func(context.Context) error {
+		checks.Add(1)
+		return errors.New("database write failed")
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	s.Run(ctx)
+	if n := checks.Load(); n > 2 {
+		t.Fatalf("Run checked liveness %d times in 300ms; a failed check must wait, not spin", n)
 	}
 }

@@ -135,5 +135,4 @@ notification, a snooze), on that subsystem's page.
 ## Limits today
 
 - **The clock has no schedule-row register** (bookings, [#412](https://github.com/hyperscaleav/omniglass/issues/412)) or armed-timer register (for-duration alarms, [#430](https://github.com/hyperscaleav/omniglass/issues/430)) yet: a recurring digest has nothing to run on, and a calendar-window rollover rides the calc tick's one-minute due time ([ADR-3174](/developer/architecture/decisions/adr-3174/)) until they exist.
-- **The clock's bucket is not on platform health.** Its size is not reported. Tracked in [#3279](https://github.com/hyperscaleav/omniglass/issues/3279).
 - **No staleness or unknown for data.** A sample value does not age into a `stale` state and there is no `unknown` for an input never observed. Silence is visible only through the age metrics above (`outpost-silent`, `rule-sweep-stalled`). Tracked in [#2608](https://github.com/hyperscaleav/omniglass/issues/2608).

@@ -36,7 +36,9 @@ is a place to learn, not a deployment: its data is disposable and its sign-in we
 
 ## Coordination: the bus moves, Postgres remembers
 
-Postgres is the system of record. NATS JetStream is how work moves: an outpost's worklist and
+Postgres is the system of record, and holds the coordination too: the clock's leases and every
+singleton job's schedule ([ADR-0419](/developer/architecture/decisions/adr-0419/)). Core NATS is how work
+moves, holding nothing: an outpost's worklist and
 heartbeat ride request-reply on its own subjects, its telemetry rides request-reply too, answered after
 the Postgres commit, and commands are queued to it. Postgres is never used as a message bus.
 
@@ -169,11 +171,14 @@ Configuration comes in two tiers:
 
 ## Horizontal scale and high availability
 
-One server process owns the background loops: the Helm chart runs it with the
-`Recreate` strategy so two never share the bus's store. The bus itself can now run as a cluster of
-the servers' embedded members, core NATS with no replica count and no quorum, so two servers suffice
-([a clustered bus](/developer/architecture/messaging/#a-clustered-bus)), but the loops and the control
-plane are not yet safe on several servers, and the chart does not deploy it (#3274). The outposts scale out freely, one or
+Several servers can share one bus and one database: the bus runs as a cluster of the servers'
+embedded members, core NATS with no replica count and no quorum, so two servers suffice
+([a clustered bus](/developer/architecture/messaging/#a-clustered-bus)); every singleton job runs on one
+server at a time under a lease in Postgres; each control-plane request is taken by one server; and
+telemetry is acked only after its commit, so losing a server loses no batch. Rule evaluation still
+runs on whichever server lands a sample, until evaluation is owned per system
+([#3218](https://github.com/hyperscaleav/omniglass/issues/3218)), and the Helm chart runs one replica
+with the `Recreate` strategy until it deploys several (#3274). The outposts scale out freely, one or
 many per site, and the edge rides out a WAN outage on its own spool. Postgres high availability is the
 database's concern (a managed cluster, an operator).
 
@@ -191,4 +196,4 @@ single-tenant in shape and multi-tenancy lives in orchestration.
 ## Limits today
 
 - **Embedded Postgres.** The server does not bring Postgres up itself: every install points at an external Postgres, and the lab runs one as a container. Tracked in [#19](https://github.com/hyperscaleav/omniglass/issues/19).
-- **One server.** The bus can cluster across servers, but a single server process still owns the background loops and answers the worklist and heartbeat, so the server tier has a single point of failure and the API is not load balanced across replicas. The clock ([ADR-0419](/developer/architecture/decisions/adr-0419/)) now runs sample retention on one server at a time, but every other loop still runs on each server, so several servers stay unsupported until the high-availability epic [#3218](https://github.com/hyperscaleav/omniglass/issues/3218). Tracked in [#2617](https://github.com/hyperscaleav/omniglass/issues/2617).
+- **One server in the chart.** The server tier can run as several replicas against one bus and one database, but rule evaluation is not yet owned per system, so two replicas would each evaluate the samples they land, and the Helm chart runs one replica until it deploys several. Tracked in [#3218](https://github.com/hyperscaleav/omniglass/issues/3218) and [#3274](https://github.com/hyperscaleav/omniglass/issues/3274).
