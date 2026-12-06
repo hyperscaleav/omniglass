@@ -30,10 +30,10 @@ steps:
   - type: { target: { role: textbox, name: For at least, exact: true }, text: 30s }
     caption: And only when it holds for 30 seconds.
   - click: { role: button, name: Preview, exact: true }
-    caption: Preview judges the draft against the last day of samples, writing nothing.
-  - wait: { selector: '[data-testid="preview-sentence"]', timeout: 15000 }
-    caption: A sentence in the words you entered, naming the series by its component and metric.
-  - wait: { selector: '[data-testid="preview-sustain"]' }
+    caption: Preview evaluates the draft against the last day of samples, writing nothing.
+  - wait: { selector: '[data-testid="preview-owner"]', timeout: 15000 }
+    caption: A row per component it reaches, what the rule would have done there, and the series and edges that say why.
+  - wait: { selector: '[data-testid="preview-note"]' }
     caption: The 30 seconds is named, and why the preview cannot apply it, so the counts read as the most the rule would have done.
     poster: true
   - click: { role: button, name: Create rule }

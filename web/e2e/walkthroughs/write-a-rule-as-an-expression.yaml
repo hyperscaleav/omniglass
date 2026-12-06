@@ -34,7 +34,7 @@ steps:
   - click: { role: button, name: Preview, exact: true }
     caption: Preview runs the draft against the last day of samples, writing nothing.
   - wait: { selector: '[data-testid="preview-result"]', timeout: 15000 }
-    caption: In words, what the rule would have done over the day, with the series it names. A sustain you typed is named as not applied.
+    caption: A row per component, what the rule would have done there over the day, with its series and edges. A sustain you typed is named as not applied.
     poster: true
   - click: { role: button, name: Create rule }
     caption: Save it. The rule judges every sample from now on.

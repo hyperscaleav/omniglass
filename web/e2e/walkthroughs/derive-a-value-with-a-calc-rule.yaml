@@ -27,8 +27,8 @@ steps:
     caption: The alias is a list of the endpoints' values. Fold it with max, so the slowest wins; the editor checks that it yields a number.
   - click: { role: button, name: Preview, exact: true }
     caption: Preview computes the draft on each component now, writing nothing.
-  - wait: { selector: '[data-testid="calc-preview-result"]', timeout: 15000 }
-    caption: The value it would write on each component.
+  - wait: { selector: '[data-testid="preview-result"]', timeout: 15000 }
+    caption: A row per component, the value it would write there, in the same panel every rule kind's preview answers in.
   - click: { role: button, name: Create rule }
     caption: Save it. The rule computes on the products and components it is bound to.
   - click: { role: button, name: Bind, exact: true }
