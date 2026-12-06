@@ -90,7 +90,7 @@ type systemEventRuleBindingOutput struct{ Body systemEventRuleBindingBody }
 
 type systemEventRuleBindingPathInput struct {
 	Name    string `path:"name" doc:"The rule's name" example:"no-picture-main-display"`
-	Binding string `path:"binding" example:"standard:meeting-room" doc:"The binding, by its point (standard:<name>, system:<name>) or its uuid"`
+	Binding string `path:"binding" example:"standard:meeting-room" doc:"The binding, by its point (standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them"`
 }
 
 type createSystemEventRuleBindingInput struct {
@@ -109,7 +109,7 @@ type createSystemEventRuleBindingInput struct {
 
 type updateSystemEventRuleBindingInput struct {
 	Name    string `path:"name" doc:"The rule's name" example:"no-picture-main-display"`
-	Binding string `path:"binding" example:"standard:meeting-room" doc:"The binding, by its point (standard:<name>, system:<name>) or its uuid"`
+	Binding string `path:"binding" example:"standard:meeting-room" doc:"The binding, by its point (standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them"`
 	Body    struct {
 		Enabled       *bool   `json:"enabled,omitempty" required:"false" nullable:"true" doc:"Whether the rule evaluates here; null inherits again"`
 		Severity      *string `json:"severity,omitempty" required:"false" nullable:"true" doc:"The severity level the system's alarm opens at here, by name; null inherits again"`

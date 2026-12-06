@@ -27595,12 +27595,12 @@
             }
           },
           {
-            "description": "The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid",
+            "description": "The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them",
             "in": "path",
             "name": "binding",
             "required": true,
             "schema": {
-              "description": "The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid",
+              "description": "The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them",
               "examples": [
                 "product:generic-device"
               ],
@@ -27653,12 +27653,12 @@
             }
           },
           {
-            "description": "The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid",
+            "description": "The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them",
             "in": "path",
             "name": "binding",
             "required": true,
             "schema": {
-              "description": "The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid",
+              "description": "The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them",
               "examples": [
                 "product:generic-device"
               ],
@@ -32850,12 +32850,12 @@
             }
           },
           {
-            "description": "The binding, by its point (product:<name>, component:<name>, transport:<name>) or its uuid",
+            "description": "The binding, by its point (product:<name>, component:<name>, transport:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them",
             "in": "path",
             "name": "binding",
             "required": true,
             "schema": {
-              "description": "The binding, by its point (product:<name>, component:<name>, transport:<name>) or its uuid",
+              "description": "The binding, by its point (product:<name>, component:<name>, transport:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them",
               "examples": [
                 "product:generic-device"
               ],
@@ -32909,12 +32909,12 @@
             }
           },
           {
-            "description": "The binding, by its point (product:<name>, component:<name>, transport:<name>) or its uuid",
+            "description": "The binding, by its point (product:<name>, component:<name>, transport:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them",
             "in": "path",
             "name": "binding",
             "required": true,
             "schema": {
-              "description": "The binding, by its point (product:<name>, component:<name>, transport:<name>) or its uuid",
+              "description": "The binding, by its point (product:<name>, component:<name>, transport:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them",
               "examples": [
                 "product:generic-device"
               ],
@@ -40664,12 +40664,12 @@
             }
           },
           {
-            "description": "The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid",
+            "description": "The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them",
             "in": "path",
             "name": "binding",
             "required": true,
             "schema": {
-              "description": "The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid",
+              "description": "The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them",
               "examples": [
                 "product:generic-device"
               ],
@@ -40722,12 +40722,12 @@
             }
           },
           {
-            "description": "The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid",
+            "description": "The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them",
             "in": "path",
             "name": "binding",
             "required": true,
             "schema": {
-              "description": "The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid",
+              "description": "The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them",
               "examples": [
                 "product:generic-device"
               ],
@@ -41326,12 +41326,12 @@
             }
           },
           {
-            "description": "The binding, by its point (standard:<name>, system:<name>) or its uuid",
+            "description": "The binding, by its point (standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them",
             "in": "path",
             "name": "binding",
             "required": true,
             "schema": {
-              "description": "The binding, by its point (standard:<name>, system:<name>) or its uuid",
+              "description": "The binding, by its point (standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them",
               "examples": [
                 "standard:meeting-room"
               ],
@@ -41387,12 +41387,12 @@
             }
           },
           {
-            "description": "The binding, by its point (standard:<name>, system:<name>) or its uuid",
+            "description": "The binding, by its point (standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them",
             "in": "path",
             "name": "binding",
             "required": true,
             "schema": {
-              "description": "The binding, by its point (standard:<name>, system:<name>) or its uuid",
+              "description": "The binding, by its point (standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them",
               "examples": [
                 "standard:meeting-room"
               ],

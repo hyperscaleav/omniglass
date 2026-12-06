@@ -279,7 +279,11 @@ func resolveSystemBinding(ctx context.Context, q querier, ruleID, ref string, re
 		}
 		where = `b.id = $2::uuid`
 	case kind == bindSystem:
-		where, arg = `sy.name = $2`, name
+		id, err := resolveBindingOwner(ctx, q, systemTable, name, read, ErrSystemEventRuleBindingNotFound)
+		if err != nil {
+			return SystemEventRuleBinding{}, err
+		}
+		where, arg = `b.system_id = $2::uuid`, id
 	case kind == bindStandard:
 		where, arg = `b.standard_id = (select x.id from `+refRows("standard", name)+` x where x.`+catalogRefCol(name)+` = $2)`, name
 	default:

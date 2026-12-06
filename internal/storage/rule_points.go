@@ -89,6 +89,32 @@ func resolveComponentPoint(ctx context.Context, tx pgx.Tx, product, component st
 	return pt, nil
 }
 
+// resolveBindingOwner resolves the owner a binding's ref names by name
+// (component:<name>, system:<name>) as a bind resolves its point
+// (resolveScoped): in the caller's read scope, a name two readable owners
+// share refused as ambiguous (*ErrAmbiguousName), one outside read or
+// nowhere the binding's notFound. The binding is then matched by the
+// resolved id, never by the name (#3329), in every rule tier.
+func resolveBindingOwner(ctx context.Context, q querier, tbl scopeTable, name string, read scope.Set, notFound error) (string, error) {
+	var id string
+	var err error
+	if tbl == systemTable {
+		var s *System
+		if s, err = resolveScoped(ctx, q, systemConfig, name, read, read); err == nil {
+			id = s.ID
+		}
+	} else {
+		var c *Component
+		if c, err = resolveScoped(ctx, q, componentConfig, name, read, read); err == nil {
+			id = c.ID
+		}
+	}
+	if errors.Is(err, ErrComponentNotFound) || errors.Is(err, ErrSystemNotFound) {
+		return "", notFound
+	}
+	return id, err
+}
+
 // pointReports is whether a key is one the components a product or component
 // point reaches report: a key a transport's probe lands where they have an
 // endpoint on that transport, a key the product's contract declares or its

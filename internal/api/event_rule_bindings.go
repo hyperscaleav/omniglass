@@ -95,7 +95,7 @@ type eventRuleBindingOutput struct{ Body eventRuleBindingBody }
 
 type eventRuleBindingPathInput struct {
 	Name    string `path:"name" doc:"The rule's name"`
-	Binding string `path:"binding" example:"product:generic-device" doc:"The binding, by its point (product:<name>, component:<name>, transport:<name>) or its uuid"`
+	Binding string `path:"binding" example:"product:generic-device" doc:"The binding, by its point (product:<name>, component:<name>, transport:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them"`
 }
 
 type createEventRuleBindingInput struct {
@@ -115,7 +115,7 @@ type createEventRuleBindingInput struct {
 
 type updateEventRuleBindingInput struct {
 	Name    string `path:"name" doc:"The rule's name"`
-	Binding string `path:"binding" example:"product:generic-device" doc:"The binding, by its point (product:<name>, component:<name>, transport:<name>) or its uuid"`
+	Binding string `path:"binding" example:"product:generic-device" doc:"The binding, by its point (product:<name>, component:<name>, transport:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them"`
 	Body    struct {
 		Enabled       *bool          `json:"enabled,omitempty" required:"false" nullable:"true" doc:"Whether the rule evaluates here; null inherits again"`
 		Severity      *string        `json:"severity,omitempty" required:"false" nullable:"true" doc:"The severity level the alarm is raised at here, by name; null inherits again"`

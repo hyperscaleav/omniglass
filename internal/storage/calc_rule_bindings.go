@@ -261,7 +261,11 @@ func resolveCalcBinding(ctx context.Context, q querier, t calcTier, ruleID, ref 
 		}
 		where = `b.id = $2::uuid`
 	case kind == t.narrowPoint:
-		where, arg = `n.name = $2`, name
+		id, err := resolveBindingOwner(ctx, q, t.ownerTable, name, read, ErrCalcRuleBindingNotFound)
+		if err != nil {
+			return CalcRuleBinding{}, err
+		}
+		where, arg = `b.`+t.ownerCol+` = $2::uuid`, id
 	case kind == t.broadPoint:
 		where, arg = `b.`+t.broadCol+` = (select x.id from `+refRows(broadTable, name)+` x where x.`+catalogRefCol(name)+` = $2)`, name
 	default:

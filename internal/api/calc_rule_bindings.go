@@ -74,7 +74,7 @@ type calcRuleBindingOutput struct{ Body calcRuleBindingBody }
 
 type calcRuleBindingPathInput struct {
 	Name    string `path:"name" doc:"The rule's name"`
-	Binding string `path:"binding" example:"product:generic-device" doc:"The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid"`
+	Binding string `path:"binding" example:"product:generic-device" doc:"The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them"`
 }
 
 type createCalcRuleBindingInput struct {
@@ -91,7 +91,7 @@ type createCalcRuleBindingInput struct {
 
 type updateCalcRuleBindingInput struct {
 	Name    string `path:"name" doc:"The rule's name"`
-	Binding string `path:"binding" example:"product:generic-device" doc:"The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid"`
+	Binding string `path:"binding" example:"product:generic-device" doc:"The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them"`
 	Body    struct {
 		Enabled *bool            `json:"enabled,omitempty" required:"false" nullable:"true" doc:"Whether the rule computes here; null inherits again"`
 		Reduce  *calcReduceInput `json:"reduce,omitempty" required:"false" doc:"The reduce here, {expr}; an empty object {} or null inherits again"`

@@ -20250,12 +20250,12 @@ paths:
           schema:
             description: The rule's name
             type: string
-        - description: The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid
+        - description: The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them
           in: path
           name: binding
           required: true
           schema:
-            description: The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid
+            description: The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them
             examples:
               - product:generic-device
             type: string
@@ -20290,12 +20290,12 @@ paths:
           schema:
             description: The rule's name
             type: string
-        - description: The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid
+        - description: The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them
           in: path
           name: binding
           required: true
           schema:
-            description: The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid
+            description: The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them
             examples:
               - product:generic-device
             type: string
@@ -23726,12 +23726,12 @@ paths:
           schema:
             description: The rule's name
             type: string
-        - description: The binding, by its point (product:<name>, component:<name>, transport:<name>) or its uuid
+        - description: The binding, by its point (product:<name>, component:<name>, transport:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them
           in: path
           name: binding
           required: true
           schema:
-            description: The binding, by its point (product:<name>, component:<name>, transport:<name>) or its uuid
+            description: The binding, by its point (product:<name>, component:<name>, transport:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them
             examples:
               - product:generic-device
             type: string
@@ -23767,12 +23767,12 @@ paths:
           schema:
             description: The rule's name
             type: string
-        - description: The binding, by its point (product:<name>, component:<name>, transport:<name>) or its uuid
+        - description: The binding, by its point (product:<name>, component:<name>, transport:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them
           in: path
           name: binding
           required: true
           schema:
-            description: The binding, by its point (product:<name>, component:<name>, transport:<name>) or its uuid
+            description: The binding, by its point (product:<name>, component:<name>, transport:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them
             examples:
               - product:generic-device
             type: string
@@ -28837,12 +28837,12 @@ paths:
           schema:
             description: The rule's name
             type: string
-        - description: The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid
+        - description: The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them
           in: path
           name: binding
           required: true
           schema:
-            description: The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid
+            description: The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them
             examples:
               - product:generic-device
             type: string
@@ -28877,12 +28877,12 @@ paths:
           schema:
             description: The rule's name
             type: string
-        - description: The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid
+        - description: The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them
           in: path
           name: binding
           required: true
           schema:
-            description: The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid
+            description: The binding, by its point (product:<name>, component:<name>, standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them
             examples:
               - product:generic-device
             type: string
@@ -29274,12 +29274,12 @@ paths:
             examples:
               - no-picture-main-display
             type: string
-        - description: The binding, by its point (standard:<name>, system:<name>) or its uuid
+        - description: The binding, by its point (standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them
           in: path
           name: binding
           required: true
           schema:
-            description: The binding, by its point (standard:<name>, system:<name>) or its uuid
+            description: The binding, by its point (standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them
             examples:
               - standard:meeting-room
             type: string
@@ -29316,12 +29316,12 @@ paths:
             examples:
               - no-picture-main-display
             type: string
-        - description: The binding, by its point (standard:<name>, system:<name>) or its uuid
+        - description: The binding, by its point (standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them
           in: path
           name: binding
           required: true
           schema:
-            description: The binding, by its point (standard:<name>, system:<name>) or its uuid
+            description: The binding, by its point (standard:<name>, system:<name>) or its uuid; a component or system by name resolves among those you can read, and a name two of them share is refused, listing them
             examples:
               - standard:meeting-room
             type: string

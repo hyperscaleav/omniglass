@@ -584,7 +584,11 @@ func resolveBinding(ctx context.Context, tx pgx.Tx, r EventRule, ref string, rea
 	case kind == bindTransport:
 		where, arg = `b.transport = $2`, name
 	case kind == bindComponent:
-		where, arg = `c.name = $2`, name
+		id, err := resolveBindingOwner(ctx, tx, componentTable, name, read, ErrEventRuleBindingNotFound)
+		if err != nil {
+			return EventRuleBinding{}, err
+		}
+		where, arg = `b.component_id = $2::uuid`, id
 	case kind == bindProduct:
 		where, arg = `b.product_id = (select x.id from `+refRows("product", name)+` x where x.`+catalogRefCol(name)+` = $2)`, name
 	default:
@@ -622,7 +626,7 @@ func lockBindingForWrite(ctx context.Context, tx pgx.Tx, rule, ref string, read,
 		return EventRule{}, EventRuleBinding{}, fmt.Errorf("storage: read event rule %q: %w", rule, err)
 	}
 	if err == nil {
-		if pre, err := resolveBinding(ctx, tx, EventRule{ID: ruleID}, ref, scope.Set{All: true}); err == nil {
+		if pre, err := resolveBinding(ctx, tx, EventRule{ID: ruleID}, ref, read); err == nil {
 			switch pre.Point {
 			case bindProduct:
 				err = lockProductRows(ctx, tx, "update", pre.ProductID)
