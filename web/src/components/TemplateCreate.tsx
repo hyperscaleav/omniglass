@@ -78,7 +78,7 @@ export default function TemplateCreate(props: { onDone: (href: string) => void; 
       >
         <select class="select select-bordered w-full" value={chosen()} onChange={(e) => setChosen(e.currentTarget.value)} disabled={templates.isPending}>
           <option value="" disabled>{templates.isPending ? "Loading templates..." : "Choose a template..."}</option>
-          <For each={options()}>{(t) => <option value={t.name}>{entityLabel(t)} ({templateSummary(t)})</option>}</For>
+          <For each={options()}>{(t) => <option value={t.name}>{entityLabel(t)} ({templateSummary(t, templates.data ?? [])})</option>}</For>
         </select>
       </FieldRow>
       <Show when={picked()} keyed>

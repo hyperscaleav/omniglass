@@ -1,4 +1,5 @@
 import { api } from "../api/client";
+import { entityLabel } from "./entities";
 import type { CreateStandardFromTemplateInputBody, TemplateBody, TemplateSlotBody } from "../api/api.gen";
 
 // The template catalog's data layer (#827, #1329): the binary's shipped
@@ -57,11 +58,16 @@ export const permText = (ps: Perm[]): string => ps.map(([r, a]) => `${r}:${a}`).
 // --- What a template creates ---------------------------------------------------
 
 // summary is the one line a list row says about what the template makes.
-export function templateSummary(t: Template): string {
+// A variant names its parent by the parent template's label (the catalog
+// passed as all), falling back to its name when the catalog lists none.
+export function templateSummary(t: Template, all: Template[]): string {
   if (t.standard) {
     const slots = t.standard.slots?.length ?? 0;
     const head = `${slots} ${slots === 1 ? "slot" : "slots"}`;
-    return t.standard.parent ? `${head}, a variant of ${t.standard.parent}` : head;
+    const parent = t.standard.parent;
+    if (!parent) return head;
+    const p = all.find((x) => x.name === parent);
+    return `${head}, a variant of ${p ? entityLabel(p) : parent}`;
   }
   return "";
 }

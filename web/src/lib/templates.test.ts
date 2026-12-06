@@ -33,9 +33,12 @@ const std: Template = {
 };
 
 describe("what a template creates", () => {
-  it("summarizes a standard template from its own body", () => {
-    expect(templateSummary(std)).toBe("2 slots, a variant of meeting-room");
-    expect(templateSummary({ ...std, standard: { slots: [{ name: "a", label: "A", quorum: 1 }] } })).toBe("1 slot");
+  it("summarizes a standard template from its own body, its parent by label", () => {
+    const parent: Template = { kind: "standard_template", name: "meeting-room", label: "Meeting Room", standard: { slots: [] } };
+    expect(templateSummary(std, [std, parent])).toBe("2 slots, a variant of Meeting Room");
+    // A parent the catalog does not list reads by its name.
+    expect(templateSummary(std, [std])).toBe("2 slots, a variant of meeting-room");
+    expect(templateSummary({ ...std, standard: { slots: [{ name: "a", label: "A", quorum: 1 }] } }, [])).toBe("1 slot");
   });
 
   it("reads a slot's quorum as exact, a range, or a floor", () => {

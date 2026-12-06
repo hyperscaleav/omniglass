@@ -70,6 +70,11 @@ export default function SystemFromStandardForm(props: { location?: string; onDon
   });
   const choiceOf = (alt?: string) => (alt ? `One way of answering ${alt.split("/")[0]}: ${alt.split("/")[1]}. Fill one alternate's slots.` : undefined);
   const staffed = createMemo(() => (slots() ?? []).filter((r) => !!chosen()[r.name]));
+  // A product named as the slot select names it: its label, else its name.
+  const productLabel = (name: string) => {
+    const p = (products.data ?? []).find((x) => x.name === name);
+    return p ? entityLabel(p) : name;
+  };
   const mayAttach = () => can(me.data, "endpoint", "create");
   // Only a slot holding a product posts its addresses, so only those count.
   const liveAddresses = () => Object.fromEntries(staffed().map((r) => [r.name, d().addresses[r.name] ?? []]));
@@ -120,7 +125,7 @@ export default function SystemFromStandardForm(props: { location?: string; onDon
               <FieldRow label={entityLabel(r)} info={choiceOf(r.alternate)} hint={slotCount(r) > 1 ? `${slotCount(r)} components` : undefined}>
                 <select
                   ref={bindSelectValue(() => chosen()[r.name], () => products.data, () => types.data, () => slots())}
-                  class="select select-bordered select-sm w-full"
+                  class="select select-bordered w-full"
                   aria-label={`Product for ${entityLabel(r)}`}
                   onChange={(e) => set("products", pick(slots() ?? [], chosen(), r.name, e.currentTarget.value))}
                 >
@@ -149,9 +154,9 @@ export default function SystemFromStandardForm(props: { location?: string; onDon
               {(r) => (
                 <Index each={Array.from({ length: slotCount(r) })}>
                   {(_, i) => (
-                    <FieldRow label={slotCount(r) > 1 ? `${entityLabel(r)} ${i + 1}` : entityLabel(r)} hint={i === 0 ? chosen()[r.name] : undefined}>
+                    <FieldRow label={slotCount(r) > 1 ? `${entityLabel(r)} ${i + 1}` : entityLabel(r)} hint={i === 0 ? productLabel(chosen()[r.name]) : undefined}>
                       <input
-                        class="input input-bordered input-sm w-full font-data"
+                        class="input input-bordered w-full font-data"
                         autocomplete="off"
                         placeholder="unattached"
                         value={(d().addresses[r.name] ?? [])[i] ?? ""}

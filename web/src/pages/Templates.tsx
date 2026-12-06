@@ -35,9 +35,10 @@ import {
 
 export { TEMPLATE_HINT };
 
-const columns: FlatColumn<Template>[] = [
+// The Creates cell names a variant's parent by its label, read from the whole catalog.
+const columnsOf = (all: () => Template[]): FlatColumn<Template>[] => [
   identityColumn<Template>(),
-  { key: "creates", label: "Creates", width: "300px", cell: (t) => <span class="text-sm text-base-content/70">{templateSummary(t)}</span> },
+  { key: "creates", label: "Creates", width: "300px", cell: (t) => <span class="text-sm text-base-content/70">{templateSummary(t, all())}</span> },
 ];
 
 type TemplatesUi = { openStart: (name: string) => void };
@@ -66,7 +67,7 @@ export default function Templates(): JSX.Element {
             { key: "name", type: "string", hint: "substring", get: (t) => `${entityLabel(t)} ${t.name}`, values: () => [] },
           ],
           filterPlaceholder: "filter templates by name…",
-          columns,
+          columns: columnsOf(rows),
           empty: "No templates in this catalog.",
           rowId: (t) => t.name,
           blades: { registry: { template: templateBlade }, rootKind: "template", controller: blades },

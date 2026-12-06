@@ -200,6 +200,10 @@ describe("CreatePage's From a standard (#3289, #3291)", () => {
     expect(Array.from(bar.options).map((o) => o.value)).toEqual(["", "kestrel-vroom", "kestrel-vroom-x"]);
     fireEvent.change(bar, { target: { value: "kestrel-vroom-x" } });
     const form = screen.getByTestId("create-from-standard");
+    // Each address names its product as the slot select does, by label, never its slug.
+    expect(within(form).queryByText("boreal-edge-55")).toBeNull();
+    expect(within(form).queryByText("kestrel-vroom-x")).toBeNull();
+    expect(within(form).getAllByText("Kestrel VRoom X").length).toBeGreaterThan(1);
     expect(treeValue(within(form).getByLabelText("Location"))).toBe("West");
     fireEvent.input(within(form).getByLabelText("Name"), { target: { value: "room-b" } });
     // An address with no outpost is refused before submit.

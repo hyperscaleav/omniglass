@@ -14,4 +14,6 @@ component permissions are asked only when `slots` is given. The planner is the o
 used, split into shared helpers, with the operator's product as each slot's candidate, landed through
 `storage.CreatePlan`'s per-system step (a new `BatchCreatePlannedSystems` runs it per request).
 `TestCreateSystemWithSlotsAPI`, `TestBatchCreateSystemsWithSlotsAPI` and
-`TestPlanSystemFromStandardStaffsTheChosenProducts` pin it (ADR-3287).
+`TestPlanSystemFromStandardStaffsTheChosenProducts` pin it (ADR-3287). A standard's slots now list in the order they were declared (its template's own order, then
+any added after), not by name, so the console's slot walk reads as the standard reads
+(`TestStandardSlotsListInDeclaredOrder`).
