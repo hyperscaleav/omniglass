@@ -9,9 +9,8 @@ import { parseRange } from "../lib/time_range";
 
 // TemplateNotice (#1329): the one line a created row's page says after a create
 // from a template lands the operator on it. The page was reached with
-// `?from=<template>`; the notice names the template and says plainly what the
-// model is (ADR-0071): the row is the operator's own, and nothing points back,
-// so a release that changes the template never touches it. Dismissing it drops
+// `?from=<template>`; the notice names the template, then plainly what is left
+// (components to attach) and what else was created (standards). Dismissing it drops
 // the param, so a reload or a shared link does not repeat it.
 export default function TemplateNotice(): JSX.Element {
   const [params, setParams] = useSearchParams();
@@ -37,13 +36,12 @@ export default function TemplateNotice(): JSX.Element {
     <Show when={from()}>
       <div role="status" data-testid="template-notice" class="alert alert-info alert-soft flex items-start gap-3 text-sm">
         <span class="flex-1">
-          Started from the template <strong>{label()}</strong>. It is yours now: nothing points back at the
-          template, so a later release can change it without touching this.
-          <Show when={created().length > 0}>
-            {" "}It created the standard{created().length > 1 ? "s" : ""} <strong>{created().join(", ")}</strong> from {created().length > 1 ? "their templates" : "its template"} to build to, yours now too.
-          </Show>
+          Started from template <strong>{label()}</strong>.
           <Show when={unattached() > 0}>
-            {" "}{unattached()} {unattached() === 1 ? "component is" : "components are"} still to attach.
+            {" "}{unattached()} {unattached() === 1 ? "component needs" : "components need"} attaching.
+          </Show>
+          <Show when={created().length > 0}>
+            {" "}Also created the standard{created().length > 1 ? "s" : ""} <strong>{created().join(", ")}</strong>.
           </Show>
         </span>
         <Button size="xs" square icon={X} label="Dismiss" onClick={() => setParams({ [FROM_PARAM]: undefined, created_standards: undefined, unattached: undefined }, { replace: true })} />
