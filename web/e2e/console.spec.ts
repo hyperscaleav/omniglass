@@ -591,7 +591,7 @@ test.describe("operator console", () => {
     await expect(row.getByTestId("rule-via")).toHaveText("bound here");
     await row.getByRole("button", { name: `Show how ${rule} applies here` }).click();
     await row.getByRole("button", { name: `Override Severity for ${rule}` }).click();
-    await row.getByLabel(`Severity for ${rule}`).selectOption("high");
+    await row.getByLabel(`Severity for ${rule}`, { exact: true }).selectOption("high");
     await row.getByRole("button", { name: `Save Severity for ${rule}` }).click();
     const severity = row.locator('[data-field="severity"]');
     await expect(severity).toHaveAttribute("data-origin", "overridden");
