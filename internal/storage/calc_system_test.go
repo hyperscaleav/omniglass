@@ -195,14 +195,20 @@ func TestCalcSystemBinding(t *testing.T) {
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "max(t)"}, OutputKey: "avg-temp"}, r.all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.gw.BindCalcRuleUnfit(r.ctx, rules.OwnerSystem, "kinds", storage.CalcRulePoint{System: "nowhere"}, storage.CalcRuleOverrides{}); err == nil {
-		t.Error("binding at an unknown system was accepted")
+	// An unknown system is refused as not found, naming it (the error a
+	// system outside the caller's read reads as too, as for an event rule).
+	if _, err := r.gw.BindCalcRuleUnfit(r.ctx, rules.OwnerSystem, "kinds", storage.CalcRulePoint{System: "nowhere"}, storage.CalcRuleOverrides{}); !errors.Is(err, storage.ErrSystemNotFound) ||
+		!strings.Contains(err.Error(), `"nowhere"`) {
+		t.Errorf("binding at an unknown system: %v, want ErrSystemNotFound naming nowhere", err)
 	}
 	if _, err := r.gw.BindCalcRuleUnfit(r.ctx, rules.OwnerSystem, "kinds", storage.CalcRulePoint{Component: "m1"}, storage.CalcRuleOverrides{}); !errors.Is(err, storage.ErrCalcRuleBindingInvalid) {
 		t.Errorf("a system rule at a component point: %v, want refused", err)
 	}
-	if _, err := r.gw.BindCalcRuleUnfit(r.ctx, rules.OwnerComponent, "kinds", storage.CalcRulePoint{System: "sys-3"}, storage.CalcRuleOverrides{}); err == nil {
-		t.Error("a component-tier lookup of a system rule's name bound it")
+	// A rule is found in its own tier's catalog only: the component tier
+	// knows no rule named kinds, so binding it there, at a point that tier
+	// takes, is a rule not found (not a binding of the system rule).
+	if _, err := r.gw.BindCalcRuleUnfit(r.ctx, rules.OwnerComponent, "kinds", storage.CalcRulePoint{Component: "m1"}, storage.CalcRuleOverrides{}); !errors.Is(err, storage.ErrCalcRuleNotFound) {
+		t.Errorf("a component-tier bind of a system rule's name: %v, want ErrCalcRuleNotFound", err)
 	}
 	if _, err := r.create(storage.CalcRuleSpec{Name: "bad", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "max(t)"}, OutputKey: "avg-temp"}); err != nil {

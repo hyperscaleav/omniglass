@@ -56,6 +56,9 @@ func resolveComponentPoint(ctx context.Context, tx pgx.Tx, product, component st
 	}
 	if component != "" {
 		c, err := resolveScoped(ctx, tx, componentConfig, component, read, action)
+		if errors.Is(err, ErrComponentNotFound) {
+			return pt, fmt.Errorf("%w: %q", ErrComponentNotFound, component)
+		}
 		if err != nil {
 			return pt, err
 		}
@@ -129,6 +132,9 @@ func lockSystemPoint(ctx context.Context, tx pgx.Tx, standard, system string, re
 		return systemPoint{kind: bindStandard, standardID: id, display: "standard " + name}, nil
 	}
 	s, err := resolveScoped(ctx, tx, systemConfig, system, read, action)
+	if errors.Is(err, ErrSystemNotFound) {
+		return systemPoint{}, fmt.Errorf("%w: %q", ErrSystemNotFound, system)
+	}
 	if err != nil {
 		return systemPoint{}, err
 	}
