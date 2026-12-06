@@ -336,6 +336,7 @@ const BASE: Record<RuleKind, string> = {
 export const BINDINGS_PREFIX = ["rule-bindings"] as const;
 export const EFFECTIVE_PREFIX = ["effective-rules"] as const;
 export const bindingsKey = (kind: RuleKind, ref: CatalogNameRef) => [...BINDINGS_PREFIX, kind, ref.namespace, ref.name] as const;
+export const bindOptionsKey = (kind: RuleKind, ref: CatalogNameRef, point: EntityKind) => [...BINDINGS_PREFIX, kind, ref.namespace, ref.name, "options", point] as const;
 // Keyed by the entity's uuid: two catalog rows of one name (builtin and
 // local) never share an entry.
 export const effectiveKey = (kind: RuleKind, entity: EntityKind, id: string) => [...EFFECTIVE_PREFIX, kind, entity, id] as const;
@@ -353,6 +354,15 @@ export async function listBindings(kind: RuleKind, ref: CatalogNameRef): Promise
   if (error) throw error;
   const d = data as { bindings?: AnyBindingRow[] | null; bind_points?: string[] | null } | undefined;
   return { bindings: (d?.bindings ?? []).map(normalizeBinding), bindPoints: (d?.bind_points ?? []) as EntityKind[] };
+}
+
+// The points of one kind a bind of the rule is offered at, by uuid: the
+// view's answer (the points the rule fits, by its bind's own fit, that the
+// caller may bind at). The picker lists these and no others.
+export async function listBindOptions(kind: RuleKind, ref: CatalogNameRef, point: EntityKind): Promise<string[]> {
+  const { data, error } = await client.GET(`/views${rulePath(kind)}/bind-options`, { params: { path: { namespace: ref.namespace, name: ref.name }, query: { point } } });
+  if (error) throw error;
+  return ((data as { ids?: string[] | null } | undefined)?.ids ?? []);
 }
 
 export async function bindRule(kind: RuleKind, ref: CatalogNameRef, body: Record<string, unknown>): Promise<void> {

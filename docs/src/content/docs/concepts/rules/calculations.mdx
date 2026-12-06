@@ -91,7 +91,7 @@ marked as from the rule or from a binding: `/products/{namespace}/{id}/calc-rule
   contract declares it, its driver emits it, a component calc rule derives it, or a probe lands it (a key
   only some transports' probes land, such as `tcp-connect-time`, needs one of its components, or for a
   component binding the component, to have an endpoint on such a transport; a component binding also
-  counts its own endpoints' drivers); else a 422 names the key. A system rule that
+  counts its own endpoints' drivers); else a 422 names the key, and the console's bind picker lists only the points the rule fits. A system rule that
   reads members' keys needs the standard (or the system, or its standard) to declare slots, else a 422.
 - **Binding computes at once, unbinding clears.** Binding marks the bound owners, so the rule computes
   over the values already stored; unbinding drops the rule's state and pending work on the owners no

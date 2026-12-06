@@ -349,7 +349,8 @@ One rule bound to two products evaluates on the components of both, with no copy
 its driver's emits, a component calc rule, or a probe that lands it (a key every probe lands, such as
 `endpoint-reachable`, fits any product; one only some transports' probes land, such as `tcp-connect-time`,
 needs an endpoint on such a transport, on one of the product's components or on the bound component); one
-that does not is refused, naming the key. Every binding write takes `rule:read`. Binding to a component
+that does not is refused, naming the key. The console's **Bind** picker lists only the products and
+components the rule fits, by that same check, and only where you may bind. Every binding write takes `rule:read`. Binding to a component
 takes `component:update` over that component. Binding to a product takes `product:update`, on any grant,
 and `component:update` on an all-scope grant, since a product binding reaches every component of it
 wherever it sits; binding to a transport takes `rule:update` and the same all-scope `component:update`.

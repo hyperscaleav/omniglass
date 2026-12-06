@@ -26,7 +26,9 @@ import {
   boundNowhereWords,
   bindRule,
   bindingWords,
+  bindOptionsKey,
   bindingsKey,
+  listBindOptions,
   listBindings,
   unbindRule,
   type EntityKind,
@@ -62,12 +64,10 @@ export const POINT_WORDS: Record<PointKind, string> = {
 };
 
 // The rows a point names, one query each, shared with the rest of the
-// console: the picker's sources and what a binding's point links to, both
-// found by uuid. A broad point (product, standard) is a catalog row bound
-// where the list's bind_points allow; one component or system is offered
-// only where the server says the caller may update it, the scope a bind
-// there takes.
-type PointRow = { id: string; label: string; detail: string; address: string; mayBind: boolean };
+// console: the picker's labels and what a binding's point links to, both
+// found by uuid. Which rows the picker offers is the bind-options view's
+// answer alone.
+type PointRow = { id: string; label: string; detail: string; address: string };
 
 function usePointRows(point: () => PointKind | null) {
   const products = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts, enabled: point() === "product" }));
@@ -75,9 +75,9 @@ function usePointRows(point: () => PointKind | null) {
   const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents, enabled: point() === "component" }));
   const systems = useQuery(() => ({ queryKey: SYSTEMS_KEY, queryFn: listSystems, enabled: point() === "system" }));
   const catalog = (r: { id: string; name: string; namespace: string; label?: string }): PointRow =>
-    ({ id: r.id, label: entityLabel(r), detail: catalogAddress(r), address: catalogAddress(r), mayBind: true });
-  const fleet = (r: { id: string; name: string; label?: string; actions?: string[] | null }, detail: string): PointRow =>
-    ({ id: r.id, label: entityLabel(r), detail, address: r.id, mayBind: !!r.actions?.includes("update") });
+    ({ id: r.id, label: entityLabel(r), detail: catalogAddress(r), address: catalogAddress(r) });
+  const fleet = (r: { id: string; name: string; label?: string }, detail: string): PointRow =>
+    ({ id: r.id, label: entityLabel(r), detail, address: r.id });
   return createMemo<PointRow[]>(() => {
     switch (point()) {
       case "product":
@@ -138,7 +138,17 @@ export default function RuleBindings(p: { kind: RuleKind; rule: CatalogNameRef; 
   const [busy, setBusy] = createSignal(false);
   const [err, setErr] = createSignal<string | null>(null);
   const pointRows = usePointRows(() => (open() ? point() : null));
-  const options = createMemo<PickerOption[]>(() => pointRows().filter((r) => r.mayBind).map((r) => ({ value: r.id, label: r.label, detail: r.detail })));
+  // The picker offers only the points the view says: the rule fits them, by
+  // its bind's own fit, and the caller may bind there.
+  const offered = useQuery(() => ({
+    queryKey: bindOptionsKey(p.kind, p.rule, point()),
+    queryFn: () => listBindOptions(p.kind, p.rule, point()),
+    enabled: open(),
+  }));
+  const options = createMemo<PickerOption[]>(() => {
+    const ids = new Set(offered.data ?? []);
+    return pointRows().filter((r) => ids.has(r.id)).map((r) => ({ value: r.id, label: r.label, detail: r.detail }));
+  });
 
   const begin = () => {
     setOpen(true);
@@ -245,7 +255,7 @@ export default function RuleBindings(p: { kind: RuleKind; rule: CatalogNameRef; 
             onChange={setTarget}
             aria-label={`Bind to ${point()}`}
             placeholder={`Type to find a ${point()}…`}
-            emptyText={`No ${point()} you can bind to.`}
+            emptyText={`No ${point()} this rule fits that you may bind it to.`}
           />
           <div class="flex items-center justify-end gap-1.5">
             <Button size="xs" icon={X} onClick={() => { setOpen(false); setErr(null); }}>Cancel</Button>

@@ -10,7 +10,7 @@ import { COMPONENTS_KEY } from "../lib/components";
 import { uuidFor } from "../lib/testids";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { pickInPicker } from "./ui/Picker.testkit";
-import { bindingsKey, type RuleBinding, type RuleKind } from "../lib/rule_bindings";
+import { bindOptionsKey, bindingsKey, type RuleBinding, type RuleKind } from "../lib/rule_bindings";
 
 // A rule's bindings (#3257): where it applies, listed on its blade, each with
 // what it names and what it overrides there; bound and unbound here, each
@@ -41,11 +41,16 @@ function stub() {
   });
 }
 
-function mount(opts: { me?: Me; bindings?: RuleBinding[]; kind?: RuleKind; bindPoints?: string[] } = {}) {
+// offered is the bind-options view's answer per point: the points the rule
+// fits, by its bind's own fit, that the caller may bind at.
+function mount(opts: { me?: Me; bindings?: RuleBinding[]; kind?: RuleKind; bindPoints?: string[]; offered?: { product: string[]; component: string[] } } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   qc.setQueryData([...ME_KEY], opts.me ?? owner);
   const kind = opts.kind ?? "component-event";
   qc.setQueryData([...bindingsKey(kind, RULE)], { bindings: opts.bindings ?? rows, bindPoints: opts.bindPoints ?? ["product", "component"] });
+  const offered = opts.offered ?? { product: [uuidFor("kestrel"), uuidFor("kestrel-local")], component: [uuidFor("display-1")] };
+  qc.setQueryData([...bindOptionsKey(kind, RULE, "product")], offered.product);
+  qc.setQueryData([...bindOptionsKey(kind, RULE, "component")], offered.component);
   qc.setQueryData([...PRODUCTS_KEY], [
     { id: uuidFor("kestrel"), namespace: "builtin", name: "kestrel", label: "Kestrel VRoom", official: true },
     { id: uuidFor("kestrel-local"), namespace: "local", name: "kestrel", label: "Kestrel VRoom (ours)", official: false },
@@ -127,7 +132,7 @@ describe("a rule's bindings (#3257)", () => {
     expect(screen.queryByRole("radio", { name: "A product" })).toBeNull();
   });
 
-  it("lists only the components the caller may update in the picker", async () => {
+  it("lists only the components the view offers in the picker", async () => {
     stub();
     mount({ bindPoints: ["component"] });
     fireEvent.click(screen.getByRole("button", { name: "Bind" }));
@@ -138,6 +143,21 @@ describe("a rule's bindings (#3257)", () => {
     const list = await screen.findByRole("listbox");
     expect(within(list).getByText("Display 1")).toBeInTheDocument();
     expect(within(list).queryByText("Display 2")).toBeNull();
+  });
+
+  // The rule does not fit the local kestrel (no component answers the
+  // transport its key needs): the view leaves it out, and so does the picker.
+  it("lists only the products the rule fits, as the view says", async () => {
+    stub();
+    mount({ offered: { product: [uuidFor("kestrel")], component: [] } });
+    fireEvent.click(screen.getByRole("button", { name: "Bind" }));
+    const input = screen.getByLabelText("Bind to product");
+    input.focus();
+    fireEvent.input(input, { target: { value: "" } });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    const list = await screen.findByRole("listbox");
+    expect(within(list).getByText("Kestrel VRoom")).toBeInTheDocument();
+    expect(within(list).queryByText("Kestrel VRoom (ours)")).toBeNull();
   });
 
   it("offers nothing to change where the server says nothing may be", () => {
