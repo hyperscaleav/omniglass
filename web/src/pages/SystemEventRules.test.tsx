@@ -89,7 +89,7 @@ describe("System event rules page", () => {
     routes();
     mount();
     expect(screen.getByText("No picture on the display")).toBeTruthy();
-    expect(screen.getByText("display: power-state, signal-state")).toBeTruthy();
+    expect(screen.getAllByText("display").length).toBeGreaterThan(0);
     expect(screen.getByText("events only")).toBeTruthy();
     expect(screen.getAllByText("disabled").length).toBeGreaterThan(0);
   });
@@ -134,8 +134,8 @@ describe("System event rules page", () => {
     mount();
     fireEvent.click(screen.getByText("New rule"));
     fireEvent.input(await screen.findByLabelText("Name"), { target: { value: "no-sound" } });
-    fireEvent.input(screen.getByLabelText("Fire criteria for the new rule"), { target: { value: 'slot.speaker["muted"] == "true"' } });
-    fireEvent.input(screen.getByLabelText("Fire sustain for the new rule"), { target: { value: "1m" } });
+    fireEvent.input(screen.getByLabelText("Fires when"), { target: { value: 'slot.speaker["muted"] == "true"' } });
+    fireEvent.input(screen.getByLabelText("Fire after"), { target: { value: "1m" } });
     fireEvent.click(screen.getByText("Create rule").closest("button")!);
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path.endsWith("/system-event-rules"))).toBe(true));
     const sent = calls.find((c) => c.method === "POST")!.body as Record<string, unknown>;

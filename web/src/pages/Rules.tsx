@@ -1181,7 +1181,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         </select>
       </FieldRow>
 
-      <FieldRow label="Preview at" info={RULE_HINTS.previewAt} hint={d.previewAt ? undefined : p.rule ? "Where it is bound." : "Every component you can read."}>
+      <FieldRow label="Preview at" info={RULE_HINTS.previewAt}>
         <div class="flex items-center gap-1.5">
           <div class="min-w-0 flex-1">
             <Picker

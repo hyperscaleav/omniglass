@@ -16,7 +16,8 @@ import Picker, { type PickerOption } from "../components/ui/Picker";
 import Tooltip from "../components/ui/Tooltip";
 import { identityColumn } from "../components/IdentityCell";
 import { Pencil, Plus, Save, Trash, X } from "../components/icons";
-import { ErrorLine, RuleDraftFields, draftOf, specOf, type RuleDraft } from "../components/SystemEventRuleDraft";
+import { ErrorLine, draftOf, specOf, type RuleDraft } from "../components/SystemEventRuleDraft";
+import { useSeverity } from "../lib/severity";
 import { entityLabel } from "../lib/entities";
 import { useFormActions } from "../lib/formactions";
 import { useMe, canFleet, fleetView } from "../lib/auth";
@@ -62,6 +63,7 @@ const HINTS = {
   severity: "The level the system's alarm opens at while the rule is fired. Events only writes its events and opens no alarm.",
   official: "Shipped with Omniglass and updated with it: read-only here. Override it where it is bound instead.",
   preview: "Evaluates the rule as the systems read now, writing nothing: at the standard or system you pick, else on the systems its bindings reach. For each way its slots are filled it shows what each member reports and whether the rule would fire, clear or hold.",
+  unbound: "A new rule is bound nowhere, so it evaluates nothing until a binding on its blade puts it on a standard or a system. An edit applies wherever the rule is bound.",
   explains: "Rules whose alarms this rule's alarm explains on a slot and member both name: their alarms become its consequences, their notifications held while they are.",
 } as const;
 
@@ -100,9 +102,15 @@ export default function SystemEventRules(): JSX.Element {
 
   const columns: FlatColumn<SystemEventRule>[] = [
     identityColumn<SystemEventRule>(),
+    // The slots it reads, the keys on each a hover away: a fleet's reads run
+    // long, and the slots are what a standard must declare.
     {
-      key: "reads", label: "Reads", width: "220px", sortVal: (r) => readsSummary(r),
-      cell: (r) => <Tooltip as="span" tabIndex={0} class="truncate font-data text-[12px]" content={readsSummary(r) || "no slot"}>{readsSummary(r) || "no slot"}</Tooltip>,
+      key: "reads", label: "Slots", width: "180px", sortVal: (r) => (r.slots ?? []).join(","),
+      cell: (r) => (
+        <Tooltip as="span" tabIndex={0} class="block max-w-[11rem] truncate font-data text-[12px]" content={readsSummary(r) || "no slot"}>
+          {(r.slots ?? []).join(", ") || "no slot"}
+        </Tooltip>
+      ),
     },
     { key: "severity", label: "Severity", width: "110px", sortVal: (r) => r.severity ?? "", cell: severityCell },
     { key: "status", label: "Status", width: "90px", sortVal: (r) => String(r.enabled), cell: statusCell },
@@ -341,14 +349,21 @@ function RulePreview(p: { rule: SystemEventRule }): JSX.Element {
     enabled: asked(),
     staleTime: 0,
   }));
+  let section: HTMLElement | undefined;
+  // The answer lands at the foot of a long blade: bring it up to be read.
+  async function run() {
+    setAsked(true);
+    await preview.refetch();
+    section?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+  }
   return (
-    <section aria-label="Preview" class="flex flex-col gap-2 border-t border-base-300 pt-3">
+    <section ref={section} aria-label="Preview" class="flex flex-col gap-2 border-t border-base-300 pt-3">
       <Eyebrow
         label="Preview"
         hint={HINTS.preview}
-        right={<Button intent="quiet" size="xs" loading={preview.isFetching} onClick={() => { setAsked(true); void preview.refetch(); }}>Preview</Button>}
+        right={<Button intent="quiet" size="xs" loading={preview.isFetching} onClick={() => void run()}>Preview</Button>}
       />
-      <FieldRow label="Preview at" hint={at() ? undefined : "Where it is bound."}>
+      <FieldRow label="Preview at">
         <div class="flex items-center gap-1.5">
           <div class="min-w-0 flex-1">
             <Picker options={choices()} value={value()} onChange={pick} aria-label="Preview at" placeholder="Where it is bound, or pick a standard or system…" />
@@ -441,25 +456,44 @@ function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemEventRul
     }
   }
 
+  const scale = useSeverity();
+  const set = (k: keyof RuleDraft) => (e: { currentTarget: { value: string } }) => setDraft({ ...draft(), [k]: e.currentTarget.value });
   return (
     <form class="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <Show when={p.mode === "create"}>
-        <FieldRow bind="name" hint={(name() && nameErr()) || undefined}>
-          <input class="input input-bordered w-full font-data" aria-label="Name" placeholder="no-picture-main-display" value={name()} onInput={(e) => setName(e.currentTarget.value)} />
+        <FieldRow bind="name" info={HINTS.unbound} hint={(name() && nameErr()) || undefined}>
+          <input class="input input-bordered w-full font-data" placeholder="no-picture-main-display" value={name()} onInput={(e) => setName(e.currentTarget.value)} />
         </FieldRow>
       </Show>
-      <FieldRow label="Rule" info={HINTS.criteria}>
-        <RuleDraftFields draft={draft()} onDraft={setDraft} who={p.mode === "create" ? "the new rule" : p.rule!.name} actions={<></>} />
+      <FieldRow bind="label">
+        <input class="input input-bordered w-full" placeholder="No picture on the display" value={draft().label} onInput={set("label")} />
+      </FieldRow>
+      <FieldRow label="Fires when" info={HINTS.criteria}>
+        <textarea class="textarea textarea-bordered w-full font-data text-xs" rows={3} placeholder={'slot.display["power-state"] == "on"'} value={draft().fire} onInput={set("fire")} />
+      </FieldRow>
+      <FieldRow label="Clears when" hint="Empty clears when fire no longer holds.">
+        <textarea class="textarea textarea-bordered w-full font-data text-xs" rows={2} value={draft().clear} onInput={set("clear")} />
+      </FieldRow>
+      <div class="grid grid-cols-2 gap-3">
+        <FieldRow label="Fire after" info={HINTS.sustain}>
+          <input class="input input-bordered w-full font-data" placeholder="30s" value={draft().fireSustain} onInput={set("fireSustain")} />
+        </FieldRow>
+        <FieldRow label="Clear after">
+          <input class="input input-bordered w-full font-data" placeholder="0s" value={draft().clearSustain} onInput={set("clearSustain")} />
+        </FieldRow>
+      </div>
+      <FieldRow label="Severity" info={HINTS.severity}>
+        <select class="select select-bordered w-full" value={draft().severity} onChange={set("severity")}>
+          <option value="" selected={!draft().severity}>Events only (no alarm)</option>
+          <For each={scale().levels}>{(l) => <option value={l.name} selected={l.name === draft().severity}>{entityLabel(l)}</option>}</For>
+        </select>
+      </FieldRow>
+      <FieldRow label="Message" hint="Empty uses the label.">
+        <input class="input input-bordered w-full" value={draft().message} onInput={set("message")} />
       </FieldRow>
       <FieldRow label="Description">
-        <input class="input input-bordered w-full" aria-label="Description" value={draft().description} onInput={(e) => setDraft({ ...draft(), description: e.currentTarget.value })} />
+        <input class="input input-bordered w-full" value={draft().description} onInput={set("description")} />
       </FieldRow>
-      <p class="text-[11px] text-faint">
-        {p.mode === "create"
-          ? "A new rule is bound nowhere, so it evaluates nothing until a binding on its blade puts it on a standard or a system."
-          : "The edit applies wherever the rule is bound."}{" "}
-        <span class="inline-flex align-middle"><InfoTip label="sustain" text={HINTS.sustain} /></span>
-      </p>
       <ErrorLine message={err()} />
     </form>
   );
