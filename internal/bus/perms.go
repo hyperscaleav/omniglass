@@ -1,7 +1,9 @@
 // Package bus is the embedded NATS server the control-plane hosts in-process and
-// the server-side handlers for the outpost-server protocol (checkpoint 2: worklist
-// request-reply and heartbeat, both JSON over core NATS; JetStream is enabled for
-// the checkpoint-3 telemetry stream). Per-outpost isolation is enforced by NATS
+// the server-side handlers for the outpost-server protocol: the worklist,
+// heartbeat and command requests and the telemetry request, all core NATS
+// request-reply (a batch is answered after its Postgres commit, ADR-3300).
+// JetStream runs only for the boot drain of an upgraded install's earlier
+// telemetry stream (ADR-3302). Per-outpost isolation is enforced by NATS
 // subject permissions: an in-process CustomClientAuthentication callback resolves
 // each connecting outpost's credential and registers a user whose publish/subscribe
 // grants are scoped to that outpost's own subjects. An outpost therefore cannot publish

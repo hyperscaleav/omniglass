@@ -40,7 +40,7 @@
    "key": "OMNIGLASS_NATS_STORE_DIR",
    "default": "temp dir",
    "scope": "server",
-   "doc": "JetStream store directory"
+   "doc": "directory of the embedded bus's store, which holds only an upgraded install's earlier telemetry stream until the boot has drained and deleted it; a fresh install writes nothing there. A clustered member refuses to boot over a store that still holds batches in that stream, so drain on a single member first"
   },
   {
    "key": "OMNIGLASS_NATS_URL",

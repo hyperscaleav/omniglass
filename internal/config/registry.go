@@ -78,7 +78,7 @@ var Registry = []Var{
 	{Key: "OMNIGLASS_NATS_ADDR", Default: "127.0.0.1:4222", Scope: "server",
 		Doc: "listen address (host:port) of the embedded NATS server; port 0 binds a free port, reported in the ready file"},
 	{Key: "OMNIGLASS_NATS_STORE_DIR", Default: "temp dir", Scope: "server",
-		Doc: "JetStream store directory"},
+		Doc: "directory of the embedded bus's store, which holds only an upgraded install's earlier telemetry stream until the boot has drained and deleted it; a fresh install writes nothing there. A clustered member refuses to boot over a store that still holds batches in that stream, so drain on a single member first"},
 	{Key: "OMNIGLASS_NATS_URL", Default: "the bus's bound address", Scope: "server",
 		Doc: "bus URL the outpost-claim exchange advertises to outposts; unset, the URL of the address the bus bound (loopback for a wildcard host such as 0.0.0.0)"},
 	{Key: "OMNIGLASS_DATA_DIR", Default: ".omniglass", Scope: "server",
