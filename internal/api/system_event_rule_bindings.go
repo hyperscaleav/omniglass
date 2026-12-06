@@ -35,6 +35,7 @@ type systemEventRuleBindingBody struct {
 	PointID           string              `json:"point_id" doc:"The point's uuid (a standard's or a system's). Two systems may share a name, so a client matches a point by this"`
 	PointName         string              `json:"point_name" doc:"The point, by name"`
 	Address           string              `json:"address" doc:"The binding's address in the bindings routes: its point and name (standard:<name>, system:<name>)"`
+	Official          bool                `json:"official" doc:"Shipped with the platform: it takes overrides, and is disabled rather than deleted"`
 	Overrides         systemOverridesBody `json:"overrides" doc:"What the binding overrides of its rule; an absent field inherits"`
 	CreatedAt         time.Time           `json:"created_at"`
 	UpdatedAt         time.Time           `json:"updated_at"`
@@ -59,7 +60,7 @@ func durationOf(n *int) *time.Duration {
 func toSystemEventRuleBindingBody(b *storage.SystemEventRuleBinding) systemEventRuleBindingBody {
 	o := b.Overrides
 	out := systemEventRuleBindingBody{ID: b.ID, Rule: b.Rule, RuleNamespace: b.RuleNamespace, Point: b.Point,
-		Standard: b.Standard, StandardNamespace: b.StandardNamespace, System: b.System,
+		Standard: b.Standard, StandardNamespace: b.StandardNamespace, System: b.System, Official: b.Official,
 		Overrides: systemOverridesBody{Enabled: o.Enabled, Severity: o.Severity, FireCriteria: o.FireCriteria, ClearCriteria: o.ClearCriteria,
 			FireSustain: secondsOf(o.FireSustain), ClearSustain: secondsOf(o.ClearSustain)},
 		CreatedAt: b.CreatedAt, UpdatedAt: b.UpdatedAt}
@@ -276,7 +277,7 @@ func registerSystemEventRuleBindingRoutes(api huma.API, a *authenticator, gw sto
 		Path:          "/system-event-rules/{namespace}/{name}/bindings/{binding}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Unbind a system event rule",
-		Description:   "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event, each alarm with reason rule); a system still reached through its other level is evaluated again under it. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system.",
+		Description:   "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event, each alarm with reason rule); a system still reached through its other level is evaluated again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system.",
 	}), []string{"system", "update"}, []string{"standard", "update"}), func(ctx context.Context, in *systemEventRuleBindingPathInput) (*struct{}, error) {
 		cur, err := gw.GetSystemEventRuleBinding(ctx, in.Name, in.Binding, a.scopeFor(ctx, "system", "read"))
 		if err != nil {
@@ -363,6 +364,8 @@ func mapSystemEventRuleBindingErr(err error) error {
 		return refErr
 	}
 	switch {
+	case errors.Is(err, storage.ErrSystemEventRuleBindingOfficial):
+		return huma.Error409Conflict("a shipped binding cannot be deleted; disable it with an override")
 	case errors.Is(err, storage.ErrSystemEventRuleNotFound):
 		return huma.Error404NotFound("system event rule not found")
 	case errors.Is(err, storage.ErrSystemEventRuleBindingNotFound):

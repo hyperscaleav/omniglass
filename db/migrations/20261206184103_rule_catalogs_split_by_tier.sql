@@ -114,6 +114,7 @@ CREATE TABLE IF NOT EXISTS public.system_event_rule_binding (
     clear_criteria text,
     fire_sustain_seconds integer CHECK (fire_sustain_seconds >= 0),
     clear_sustain_seconds integer CHECK (clear_sustain_seconds >= 0),
+    official boolean NOT NULL DEFAULT false,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT system_event_rule_binding_point_check CHECK (num_nonnulls(standard_id, system_id) = 1)

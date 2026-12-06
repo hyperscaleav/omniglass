@@ -37,8 +37,11 @@ type CalcRuleBinding struct {
 	// PointNamespace is a product's or standard's namespace; "" otherwise.
 	PointNamespace string
 	Overrides      CalcRuleOverrides
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	// Official is a binding the platform ships (#3329): it takes overrides
+	// and is disabled rather than deleted.
+	Official  bool
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // CalcRuleOverrides are a binding's overrides of its rule; nil inherits. An
@@ -82,6 +85,7 @@ var (
 	ErrCalcRuleBindingExists   = errors.New("storage: the rule is already bound there")
 	ErrCalcRuleBindingInvalid  = errors.New("storage: calc rule binding is invalid")
 	ErrCalcRuleBindingUnfit    = errors.New("storage: the rule does not fit there")
+	ErrCalcRuleBindingOfficial = errors.New("storage: a shipped binding cannot be deleted; disable it with an override")
 	// ErrCalcRuleReduceForbidden is an overriding reduce on a system binding
 	// written by a caller whose component read does not cover every member
 	// of the system: the reduce reads them all, so writing one is reading
@@ -100,18 +104,19 @@ type calcBindingRow struct {
 	At                time.Time
 	Enabled           *bool
 	Reduce            *rules.CalcReduce
+	Official          bool
 }
 
 // bindingRowCols is a tier's binding (aliased b) as calcBindingRow's columns.
 func (t calcTier) bindingRowCols() string {
 	return `b.id::text, b.rule_id::text, case when b.` + t.ownerCol + ` is not null then '` + t.narrowPoint + `' else '` + t.broadPoint + `' end,
-		b.updated_at, b.enabled, b.reduce`
+		b.updated_at, b.enabled, b.reduce, b.official`
 }
 
 func scanCalcBindingRow(row pgx.CollectableRow) (calcBindingRow, error) {
 	var b calcBindingRow
 	var reduce []byte
-	if err := row.Scan(&b.ID, &b.RuleID, &b.Level, &b.At, &b.Enabled, &reduce); err != nil {
+	if err := row.Scan(&b.ID, &b.RuleID, &b.Level, &b.At, &b.Enabled, &reduce, &b.Official); err != nil {
 		return b, err
 	}
 	if len(reduce) > 0 {
@@ -216,7 +221,7 @@ func (t calcTier) bindingSelect() string {
 	return `select b.id::text, b.rule_id::text, r.name, r.namespace,
 		case when b.` + t.ownerCol + ` is not null then '` + t.narrowPoint + `' else '` + t.broadPoint + `' end,
 		coalesce(b.` + t.ownerCol + `, b.` + t.broadCol + `)::text, coalesce(n.name, w.name, ''), coalesce(w.namespace, ''),
-		b.enabled, b.reduce, b.created_at, b.updated_at
+		b.enabled, b.reduce, b.official, b.created_at, b.updated_at
 		from ` + t.binding + ` b join ` + t.rule + ` r on r.id = b.rule_id
 		left join ` + broad + ` w on w.id = b.` + t.broadCol + ` left join ` + narrow + ` n on n.id = b.` + t.ownerCol
 }
@@ -225,7 +230,7 @@ func scanCalcBinding(row pgx.Row) (CalcRuleBinding, error) {
 	var b CalcRuleBinding
 	var reduce []byte
 	if err := row.Scan(&b.ID, &b.RuleID, &b.Rule, &b.RuleNamespace, &b.Point, &b.PointID, &b.PointName, &b.PointNamespace,
-		&b.Overrides.Enabled, &reduce, &b.CreatedAt, &b.UpdatedAt); err != nil {
+		&b.Overrides.Enabled, &reduce, &b.Official, &b.CreatedAt, &b.UpdatedAt); err != nil {
 		return b, err
 	}
 	if len(reduce) > 0 {
@@ -782,6 +787,9 @@ func (p *PG) DeleteCalcRuleBinding(ctx context.Context, actorID, kind, rule, bin
 	if err != nil {
 		return err
 	}
+	if old.Official {
+		return ErrCalcRuleBindingOfficial
+	}
 	owners, err := pt.owners(ctx, tx, t)
 	if err != nil {
 		return err
@@ -863,7 +871,7 @@ func (p *PG) effectiveCalcRules(ctx context.Context, q querier, t calcTier, by m
 			if l != nil {
 				via = append(via, l.Level)
 				if l.Level == here {
-					at = &HereBinding{ID: l.ID}
+					at = &HereBinding{ID: l.ID, Official: l.Official}
 				}
 			}
 		}

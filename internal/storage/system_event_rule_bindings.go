@@ -35,8 +35,11 @@ type SystemEventRuleBinding struct {
 	SystemID          string
 	System            string
 	Overrides         SystemEventRuleOverrides
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	// Official is a binding the platform ships (#3329): it takes overrides
+	// and is disabled rather than deleted.
+	Official  bool
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // SystemEventRuleOverrides are a binding's overrides of its rule; nil
@@ -89,6 +92,7 @@ var (
 	ErrSystemEventRuleBindingExists   = errors.New("storage: the rule is already bound there")
 	ErrSystemEventRuleBindingInvalid  = errors.New("storage: system event rule binding is invalid")
 	ErrSystemEventRuleBindingUnfit    = errors.New("storage: the rule does not fit there")
+	ErrSystemEventRuleBindingOfficial = errors.New("storage: a shipped binding cannot be deleted; disable it with an override")
 	// ErrSystemEventRuleCriteriaForbidden is an overriding criteria on a
 	// system binding written by a caller whose component read does not
 	// cover every member filling a slot it reads: it would evaluate them.
@@ -109,14 +113,15 @@ type systemBindingRow struct {
 	Severity          *string
 	Fire, Clear       *string
 	FireSec, ClearSec *int
+	Official          bool
 }
 
 const systemBindingRowCols = `b.id::text, b.rule_id::text, case when b.system_id is not null then 'system' else 'standard' end,
-	b.updated_at, b.enabled, b.severity, b.fire_criteria, b.clear_criteria, b.fire_sustain_seconds, b.clear_sustain_seconds`
+	b.updated_at, b.enabled, b.severity, b.fire_criteria, b.clear_criteria, b.fire_sustain_seconds, b.clear_sustain_seconds, b.official`
 
 func scanSystemBindingRow(row pgx.CollectableRow) (systemBindingRow, error) {
 	var b systemBindingRow
-	return b, row.Scan(&b.ID, &b.RuleID, &b.Level, &b.At, &b.Enabled, &b.Severity, &b.Fire, &b.Clear, &b.FireSec, &b.ClearSec)
+	return b, row.Scan(&b.ID, &b.RuleID, &b.Level, &b.At, &b.Enabled, &b.Severity, &b.Fire, &b.Clear, &b.FireSec, &b.ClearSec, &b.Official)
 }
 
 // systemBindingsReaching is the bindings reaching a system (its own, and its
@@ -235,7 +240,7 @@ const systemBindingSelect = `select b.id::text, b.rule_id::text, r.name, r.names
 	coalesce(b.standard_id::text, ''), coalesce(st.name, ''), coalesce(st.namespace, ''),
 	coalesce(b.system_id::text, ''), coalesce(sy.name, ''),
 	b.enabled, b.severity, b.fire_criteria, b.clear_criteria, b.fire_sustain_seconds, b.clear_sustain_seconds,
-	b.created_at, b.updated_at
+	b.official, b.created_at, b.updated_at
 	from system_event_rule_binding b join system_event_rule r on r.id = b.rule_id
 	left join standard st on st.id = b.standard_id left join system sy on sy.id = b.system_id`
 
@@ -244,7 +249,7 @@ func scanSystemBinding(row pgx.Row) (SystemEventRuleBinding, error) {
 	var fire, clear *int
 	if err := row.Scan(&b.ID, &b.RuleID, &b.Rule, &b.RuleNamespace, &b.StandardID, &b.Standard, &b.StandardNamespace,
 		&b.SystemID, &b.System, &b.Overrides.Enabled, &b.Overrides.Severity, &b.Overrides.FireCriteria, &b.Overrides.ClearCriteria,
-		&fire, &clear, &b.CreatedAt, &b.UpdatedAt); err != nil {
+		&fire, &clear, &b.Official, &b.CreatedAt, &b.UpdatedAt); err != nil {
 		return b, err
 	}
 	b.Point = bindStandard
@@ -502,7 +507,7 @@ func ruleFingerprints(ctx context.Context, q querier, r SystemEventRule, systems
 	for rows.Next() {
 		var sys string
 		var b systemBindingRow
-		if err := rows.Scan(&sys, &b.ID, &b.RuleID, &b.Level, &b.At, &b.Enabled, &b.Severity, &b.Fire, &b.Clear, &b.FireSec, &b.ClearSec); err != nil {
+		if err := rows.Scan(&sys, &b.ID, &b.RuleID, &b.Level, &b.At, &b.Enabled, &b.Severity, &b.Fire, &b.Clear, &b.FireSec, &b.ClearSec, &b.Official); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -879,6 +884,9 @@ func (p *PG) DeleteSystemEventRuleBinding(ctx context.Context, actorID, rule, bi
 	if err != nil {
 		return err
 	}
+	if old.Official {
+		return ErrSystemEventRuleBindingOfficial
+	}
 	systems, err := systemsReached(ctx, tx, pt)
 	if err != nil {
 		return err
@@ -1012,7 +1020,7 @@ func effectiveOn(ctx context.Context, q querier, standardID string, rs []SystemE
 			if l != nil {
 				via = append(via, l.Level)
 				if l.Level == here {
-					at = &HereBinding{ID: l.ID}
+					at = &HereBinding{ID: l.ID, Official: l.Official}
 				}
 			}
 		}

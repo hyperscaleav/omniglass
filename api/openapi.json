@@ -2449,6 +2449,10 @@
             "description": "The binding's uuid",
             "type": "string"
           },
+          "official": {
+            "description": "Shipped with the platform: it takes overrides, and is disabled rather than deleted",
+            "type": "boolean"
+          },
           "overrides": {
             "$ref": "#/components/schemas/CalcOverridesBody",
             "description": "What the binding overrides of its rule; an absent field inherits"
@@ -2491,6 +2495,7 @@
           "point",
           "point_name",
           "address",
+          "official",
           "overrides",
           "created_at",
           "updated_at"
@@ -20554,6 +20559,10 @@
             "description": "The binding's uuid",
             "type": "string"
           },
+          "official": {
+            "description": "Shipped with the platform: it takes overrides, and is disabled rather than deleted",
+            "type": "boolean"
+          },
           "overrides": {
             "$ref": "#/components/schemas/SystemOverridesBody",
             "description": "What the binding overrides of its rule; an absent field inherits"
@@ -20607,6 +20616,7 @@
           "point_id",
           "point_name",
           "address",
+          "official",
           "overrides",
           "created_at",
           "updated_at"
@@ -27545,7 +27555,7 @@
     },
     "/calc-rules/{namespace}/{name}/bindings/{binding}": {
       "delete": {
-        "description": "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a component still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission: product:update with component:update on an all-scope grant for a product binding, component:update (scoped to the component) for a component binding. Hard delete: the row is removed.",
+        "description": "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a component still reached through its other point computes again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: product:update with component:update on an all-scope grant for a product binding, component:update (scoped to the component) for a component binding. Hard delete: the row is removed.",
         "operationId": "delete-calc-rule-binding",
         "parameters": [
           {
@@ -40614,7 +40624,7 @@
     },
     "/system-calc-rules/{namespace}/{name}/bindings/{binding}": {
       "delete": {
-        "description": "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a system still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding. Hard delete: the row is removed.",
+        "description": "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a system still reached through its other point computes again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding. Hard delete: the row is removed.",
         "operationId": "delete-system-calc-rule-binding",
         "parameters": [
           {
@@ -41273,7 +41283,7 @@
     },
     "/system-event-rules/{namespace}/{name}/bindings/{binding}": {
       "delete": {
-        "description": "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event, each alarm with reason rule); a system still reached through its other level is evaluated again under it. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system. Hard delete: the row is removed.",
+        "description": "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event, each alarm with reason rule); a system still reached through its other level is evaluated again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system. Hard delete: the row is removed.",
         "operationId": "delete-system-event-rule-binding",
         "parameters": [
           {

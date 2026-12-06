@@ -1509,6 +1509,8 @@ export type CalcRuleBindingBody = {
   created_at: string;
   /** The binding's uuid */
   id: string;
+  /** Shipped with the platform: it takes overrides, and is disabled rather than deleted */
+  official: boolean;
   /** What the binding overrides of its rule; an absent field inherits */
   overrides: CalcOverridesBody;
   /** What the binding names: a product (every component built from it) or a component for a component rule; a standard (every system built to it) or a system for a system rule */
@@ -7051,6 +7053,8 @@ export type SystemEventRuleBindingBody = {
   created_at: string;
   /** The binding's uuid */
   id: string;
+  /** Shipped with the platform: it takes overrides, and is disabled rather than deleted */
+  official: boolean;
   /** What the binding overrides of its rule; an absent field inherits */
   overrides: SystemOverridesBody;
   /** What the binding names: a standard (every system built to it) or a system */
@@ -14739,7 +14743,7 @@ export const getDeleteCalcRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a component still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission: product:update with component:update on an all-scope grant for a product binding, component:update (scoped to the component) for a component binding. Hard delete: the row is removed.
+ * Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a component still reached through its other point computes again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: product:update with component:update on an all-scope grant for a product binding, component:update (scoped to the component) for a component binding. Hard delete: the row is removed.
  * @summary Unbind a calc rule
  */
 export const deleteCalcRuleBinding = async (namespace: string,
@@ -26503,7 +26507,7 @@ export const getDeleteSystemCalcRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a system still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding. Hard delete: the row is removed.
+ * Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a system still reached through its other point computes again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding. Hard delete: the row is removed.
  * @summary Unbind a system calc rule
  */
 export const deleteSystemCalcRuleBinding = async (namespace: string,
@@ -27066,7 +27070,7 @@ export const getDeleteSystemEventRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event, each alarm with reason rule); a system still reached through its other level is evaluated again under it. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system. Hard delete: the row is removed.
+ * Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event, each alarm with reason rule); a system still reached through its other level is evaluated again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system. Hard delete: the row is removed.
  * @summary Unbind a system event rule
  */
 export const deleteSystemEventRuleBinding = async (namespace: string,

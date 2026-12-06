@@ -35,13 +35,14 @@ type calcRuleBindingBody struct {
 	PointName     string            `json:"point_name" doc:"The point, by name"`
 	PointID       string            `json:"point_id,omitempty" doc:"The point's uuid (a product's, component's, standard's or system's). Two components or systems may share a name, so a client matches a point by this"`
 	Address       string            `json:"address" doc:"The binding's address in the bindings routes: its point and name (product:<name>, component:<name>, standard:<name>, system:<name>)"`
+	Official      bool              `json:"official" doc:"Shipped with the platform: it takes overrides, and is disabled rather than deleted"`
 	Overrides     calcOverridesBody `json:"overrides" doc:"What the binding overrides of its rule; an absent field inherits"`
 	CreatedAt     time.Time         `json:"created_at"`
 	UpdatedAt     time.Time         `json:"updated_at"`
 }
 
 func toCalcRuleBindingBody(b *storage.CalcRuleBinding) calcRuleBindingBody {
-	out := calcRuleBindingBody{ID: b.ID, Rule: b.Rule, RuleNamespace: b.RuleNamespace, Point: b.Point, PointName: b.PointName, PointID: b.PointID,
+	out := calcRuleBindingBody{ID: b.ID, Rule: b.Rule, RuleNamespace: b.RuleNamespace, Point: b.Point, PointName: b.PointName, PointID: b.PointID, Official: b.Official,
 		Address: b.Point + ":" + b.PointName, Overrides: calcOverridesBody{Enabled: b.Overrides.Enabled},
 		CreatedAt: b.CreatedAt, UpdatedAt: b.UpdatedAt}
 	if r := b.Overrides.Reduce; r != nil {
@@ -268,7 +269,7 @@ func (c calcCatalog) registerBindings(api huma.API, a *authenticator, gw storage
 		Path:          c.path + "/{namespace}/{name}/bindings/{binding}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Unbind a " + c.noun,
-		Description:   "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a " + c.owner + " still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission: " + c.broad + ":update with " + c.owner + ":update on an all-scope grant for a " + c.broad + " binding, " + c.narrow + ":update (scoped to the " + c.narrow + ") for a " + c.narrow + " binding.",
+		Description:   "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a " + c.owner + " still reached through its other point computes again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: " + c.broad + ":update with " + c.owner + ":update on an all-scope grant for a " + c.broad + " binding, " + c.narrow + ":update (scoped to the " + c.narrow + ") for a " + c.narrow + " binding.",
 	}), []string{c.narrow, "update"}, []string{c.broad, "update"}), func(ctx context.Context, in *calcRuleBindingPathInput) (*struct{}, error) {
 		cur, err := gw.GetCalcRuleBinding(ctx, c.kind, in.Name, in.Binding, a.scopeFor(ctx, c.owner, "read"))
 		if err != nil {
@@ -363,6 +364,8 @@ func mapCalcRuleBindingErr(err error) error {
 		return refErr
 	}
 	switch {
+	case errors.Is(err, storage.ErrCalcRuleBindingOfficial):
+		return huma.Error409Conflict("a shipped binding cannot be deleted; disable it with an override")
 	case errors.Is(err, storage.ErrCalcRuleNotFound):
 		return huma.Error404NotFound("calc rule not found")
 	case errors.Is(err, storage.ErrCalcRuleBindingNotFound):

@@ -106,18 +106,19 @@ describe("normalizeBinding", () => {
   it("reads a system binding's standard and its seconds", () => {
     const b = normalizeBinding({ actions: [], binding: {
       id: uuidFor("b2"), rule: "r", rule_namespace: "local", point: "standard", standard: "meeting-room", point_id: uuidFor("std"), point_name: "meeting-room",
-      address: "standard:meeting-room", overrides: { enabled: false, clear_sustain_seconds: 60 }, created_at: "", updated_at: "",
+      address: "standard:meeting-room", official: true, overrides: { enabled: false, clear_sustain_seconds: 60 }, created_at: "", updated_at: "",
     } });
-    expect(b).toMatchObject({ point: "standard", pointId: uuidFor("std"), name: "meeting-room", official: false, actions: [] });
+    // Every kind's binding says whether it shipped (#3329), a system one too.
+    expect(b).toMatchObject({ point: "standard", pointId: uuidFor("std"), name: "meeting-room", official: true, actions: [] });
     expect(b.overrides).toEqual({ enabled: "false", clear_sustain: "60" });
   });
 
   it("reads a calc binding's point and reduce", () => {
     const b = normalizeBinding({ actions: ["update", "delete"], binding: {
       id: uuidFor("b3"), rule: "r", rule_namespace: "local", point: "system", point_name: "boardroom", point_id: uuidFor("sys"), address: "system:boardroom",
-      overrides: { reduce: { expr: "sum(x)" } }, created_at: "", updated_at: "",
+      official: true, overrides: { reduce: { expr: "sum(x)" } }, created_at: "", updated_at: "",
     } });
-    expect(b).toMatchObject({ point: "system", pointId: uuidFor("sys"), name: "boardroom" });
+    expect(b).toMatchObject({ point: "system", pointId: uuidFor("sys"), name: "boardroom", official: true });
     expect(b.overrides).toEqual({ reduce: "sum(x)" });
   });
 });

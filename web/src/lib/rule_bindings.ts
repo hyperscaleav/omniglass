@@ -225,7 +225,7 @@ export function normalizeBinding(row: AnyBindingRow): RuleBinding {
   }
   return {
     id: body.id, address: body.address, point: body.point as PointKind, pointId: body.point_id || undefined, name: body.point_name,
-    official: "official" in body ? !!body.official : false, overrides: o, actions: row.actions ?? [],
+    official: body.official, overrides: o, actions: row.actions ?? [],
   };
 }
 

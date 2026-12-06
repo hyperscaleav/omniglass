@@ -245,7 +245,7 @@ func registerSystemEventRuleBindingViews(api huma.API, a *authenticator, gw stor
 		bodies := systemBindingBodies(bs)
 		pts, ids, off := make([]string, len(bodies)), make([]string, len(bodies)), make([]bool, len(bodies))
 		for i, b := range bodies {
-			pts[i], ids[i] = b.Point, b.PointID
+			pts[i], ids[i], off[i] = b.Point, b.PointID, b.Official
 		}
 		acts, err := a.bindingActionsFor(ctx, gw, a.systemBindingGate, pts, ids, off)
 		if err != nil {
@@ -316,7 +316,7 @@ func (c calcCatalog) registerBindingViews(api huma.API, a *authenticator, gw sto
 		bodies := calcBindingBodies(bs)
 		pts, ids, off := make([]string, len(bodies)), make([]string, len(bodies)), make([]bool, len(bodies))
 		for i, b := range bodies {
-			pts[i], ids[i] = b.Point, b.PointID
+			pts[i], ids[i], off[i] = b.Point, b.PointID, b.Official
 		}
 		acts, err := a.bindingActionsFor(ctx, gw, c.gate(a), pts, ids, off)
 		if err != nil {
