@@ -340,10 +340,10 @@ evaluated for you, so a draft cannot read it back.
 
 **The Rules panel.** A standard's blade lists the rules bound to it under **Rules**, the **Event
 rules** and the **Calc rules**, each as the standard's binding makes it, with its label, its severity
-(or **informational**: events only, no alarm), whether it is **enabled**, how many fields are overridden here, the keys it reads
-slot by slot and its fire criteria; a rule that does not compile against this standard carries a
-warning saying why. Opening a rule shows each field marked **inherited** (from the rule) or
-**overridden here**, and the rule's bindings; with `rule:read`, `standard:update` and an all-scope
+(or **informational**: events only, no alarm), **disabled** when it is, how many fields are overridden here, the keys it reads
+slot by slot and its fire criteria (when every rule is bound here, one line under the list says so); a rule that does not compile against this standard carries a
+warning saying why. Opening a rule shows each field as it applies here, those set here marked
+**overridden here** (one from the rule itself carries no mark), and the rule's bindings; with `rule:read`, `standard:update` and an all-scope
 `system:update` (a standard binding reaches every system built to it), **Override**, **Inherit**,
 **Disable here** and **Unbind here** write the standard's binding, and **Bind a rule** binds a catalog
 rule to the standard, each offered where the server says you may. A system's **Overview** lists the
@@ -363,9 +363,9 @@ the fields you changed, so every standard it is bound to reads the change). An o
 rules are read-only in the catalog.
 
 The catalog is listed on **Catalog > Event rules**, the one page for both tiers (as **Calc rules** lists
-both calc tiers): a system event rule's row says **system** under **On** and shows the slots it reads
-where a component rule shows its key, with its severity (or **informational**: events only, no alarm), whether it is enabled,
-and its origin; filter with `tier:system`. A rule's blade states its criteria and sustains, the rules
+both calc tiers): a system event rule's row shows the slots it reads, with **system** beneath them,
+where a component rule shows its key, with its severity (or **informational**: events only, no alarm), its live state
+and its origin; **System** above the list (or `tier:system`) shows only them. A rule's blade states its criteria and sustains, the rules
 it explains, its bindings (the same **Bindings** panel every rule kind's blade carries, where you bind
 it to a standard or a system and override it there), and the same **Preview** every rule kind has,
 at a standard or system you pick, else where it is bound. **New rule** asks which tier first (**On

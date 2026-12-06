@@ -186,7 +186,8 @@ In the console, a calc rule's blade lists its bindings under **Bound to** and bi
 one component (a standard or one system, for a system rule) with **Bind**; a rule bound nowhere says
 it computes nothing and offers the bind. A product's blade, a standard's **Rules** panel, and a
 component's or system's **Overview** list their **Calc rules** as they apply there, each field
-(**Enabled**, **Reduce**) marked **inherited** or **overridden here**; with the entity's update
+(**Enabled**, **Reduce**) as it applies there, one set there marked **overridden here** and one
+inherited from a product or standard naming it; with the entity's update
 permission, **Override** sets the reduce here, **Inherit** hands it back, **Disable here** stops it here
 alone, and **Bind a rule** binds a catalog rule here. The
 [event rules page](/admin-guide/automation/rules/#bindings-and-overrides-in-the-console) walks the same

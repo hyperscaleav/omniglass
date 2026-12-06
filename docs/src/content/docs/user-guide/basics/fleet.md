@@ -545,10 +545,12 @@ component, the card is read-only. The CLI does the same with `omniglass componen
 ::walkthrough{#add-a-dependency}
 
 **Event rules** and **Calc rules** list every rule that applies to this component, each with how it
-reaches it (**bound here**, **through its product**, or through a transport),
-its severity and whether it is enabled, and how many of its fields this component overrides. Open a
-rule to read each field as it applies here, marked **inherited** (from the rule, its product or the
-transport) or **overridden here**, and the rule's bindings. With update on this component,
+reaches it (**bound here**, **through its product**, or through a transport; said once under the
+list when every rule reaches the same way), its severity, **disabled** when it is, and how many of its
+fields this component overrides. Open a
+rule to read each field as it applies here: one from the rule itself carries no mark, one inherited
+from its product or the transport names it, and one set here is marked **overridden here**; the
+rule's bindings follow. With update on this component,
 **Override** sets one field on this component alone, **Inherit** hands it back, **Disable here** turns
 the rule off here, and **Bind a rule** binds a catalog rule to this component; the rest of the
 product's components keep the rule as it is. Without update, the same rows read only.

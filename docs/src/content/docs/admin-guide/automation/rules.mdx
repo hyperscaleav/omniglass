@@ -420,7 +420,8 @@ inherited from the rule or overridden, and by which binding.
 
 A rule's blade lists its bindings under **Bound to**: each names its point (a product, a component,
 or a transport) and what it overrides there; one that overrides nothing carries no second line, and
-when every binding shipped with the platform, one line under the list says so.
+what every binding shares (its point, that it shipped with the platform) one line under the list says
+once.
 **Bind** binds the rule to a product, to one component or to a transport, and the bin beside a
 binding removes it; a
 shipped binding is never removed. Each choice is offered only on the permission it takes, so a
@@ -430,8 +431,9 @@ bound nowhere says so, and offers **Bind**.
 A product's blade and a component's **Overview** list the rules that apply there, under **Event rules**
 and **Calc rules**: each with how it reaches (bound here, through its product, or through a transport),
 its severity and state, and how many fields are overridden here. Opening a row shows each overridable
-field with the value in force, marked **inherited** (from the rule, from its product, or from a
-transport) or **overridden here**, and the rule's bindings beneath. Where you may bind here,
+field with the value in force: one from the rule itself carries no mark, one inherited from its
+product or a transport names it, and one set here is marked **overridden here**; the rule's bindings
+follow beneath. Where you may bind here,
 **Override** sets one field here, **Inherit** hands it back, **Disable here** turns the rule
 off here alone, **Unbind here** removes this entity's own binding, and **Bind a rule** binds a catalog
 rule here. What is offered is what the server says you may do: the console reads these rows through

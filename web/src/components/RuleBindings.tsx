@@ -23,6 +23,7 @@ import {
   EFFECTIVE_PREFIX,
   ENTITIES,
   KINDS,
+  an,
   bindBody,
   boundNowhereWords,
   bindRule,
@@ -196,8 +197,15 @@ export default function RuleBindings(p: { kind: RuleKind; rule: CatalogNameRef; 
     }
   }
   const canUnbind = (b: RuleBinding) => b.actions.includes("delete");
-  // Shipped on every row is said once, under the list, not row by row.
+  // What every row shares (its point, that it shipped) is said once, under
+  // the list, not row by row.
   const allShipped = () => rows().length > 1 && rows().every((b) => b.official);
+  const onePoint = () => (rows().length > 1 && rows().every((b) => b.point === rows()[0].point) ? rows()[0].point : undefined);
+  const sharedWords = () => {
+    const pt = onePoint();
+    const parts = [pt ? `Each on ${an(POINT_WORDS[pt])}` : "", allShipped() ? (pt ? "shipped with the platform" : "Each shipped with the platform") : ""].filter(Boolean);
+    return parts.length ? `${parts.join(", ")}.` : "";
+  };
 
   return (
     <section class="flex flex-col gap-2" aria-label="Bindings" data-testid="rule-bindings">
@@ -230,7 +238,9 @@ export default function RuleBindings(p: { kind: RuleKind; rule: CatalogNameRef; 
           <For each={rows()}>
             {(b) => (
               <li class="flex items-center gap-2 px-3 py-1.5 text-sm" data-testid={`binding-${b.address}`}>
-                <span class="badge badge-ghost badge-sm w-20 shrink-0 justify-center">{POINT_WORDS[b.point]}</span>
+                <Show when={!onePoint()}>
+                  <span class="badge badge-ghost badge-sm w-20 shrink-0 justify-center">{POINT_WORDS[b.point]}</span>
+                </Show>
                 <span class="flex min-w-0 flex-1 flex-col">
                   <span class="truncate"><PointRef point={b.point} id={b.pointId} name={b.name} /></span>
                   <Show when={bindingWords(b.overrides)}>{(w) => <span class="truncate text-[11px] text-muted">{w()}</span>}</Show>
@@ -245,8 +255,10 @@ export default function RuleBindings(p: { kind: RuleKind; rule: CatalogNameRef; 
             )}
           </For>
         </ul>
-        <Show when={allShipped()}>
-          <Tooltip as="span" tabIndex={0} data-testid="bindings-shipped" class="self-start text-[11px] text-faint" content={BINDING_HINTS.shipped}>Each shipped with the platform.</Tooltip>
+        <Show when={sharedWords()}>
+          {(w) => (
+            <Tooltip as="span" tabIndex={0} data-testid="bindings-shared" class="self-start text-[11px] text-faint" content={allShipped() ? BINDING_HINTS.shipped : undefined}>{w()}</Tooltip>
+          )}
         </Show>
       </Show>
       <Show when={open()}>

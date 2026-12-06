@@ -126,7 +126,9 @@ describe("an entity's effective rules (#3257)", () => {
     expect(within(field("too-hot", "fire_sustain")).getByText("overridden here")).toBeInTheDocument();
     expect(field("too-hot", "severity")).toHaveAttribute("data-origin", "inherited");
     expect(within(field("too-hot", "severity")).getByText("inherited from its product")).toBeInTheDocument();
-    expect(within(field("too-hot", "fire_criteria")).getByText("inherited from the rule")).toBeInTheDocument();
+    // From the rule itself is the quiet state: it says nothing.
+    expect(field("too-hot", "fire_criteria")).toHaveAttribute("data-origin", "inherited");
+    expect(field("too-hot", "fire_criteria").textContent).not.toContain("inherited");
     expect(within(field("too-hot", "clear_criteria")).getByText("the opposite of fires when")).toBeInTheDocument();
   });
 

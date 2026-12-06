@@ -237,10 +237,15 @@ export function fromCalcPreview(r: CalcPreview, kind: "component" | "system", wh
     const lines: PreviewLine[] = [];
     if (has && o.differs && o.current !== undefined && o.current !== null) lines.push({ text: `now ${valueText(o.current)}` });
     if (o.skipped.length + o.skipped_hidden > 0) {
-      // A few named, the rest counted, as the rule's State rows say them.
-      const named = o.skipped.slice(0, SKIPPED_NAMES).map((m) => m.component).join(", ");
+      // A few named, the rest counted, as the rule's State rows say them;
+      // each its own part, so a long list wraps between names.
       const more = o.skipped.length - SKIPPED_NAMES;
-      lines.push({ tone: "quiet", text: `skipped ${[named + (more > 0 ? ` and ${more} more` : ""), o.skipped_hidden > 0 ? hiddenWords(o.skipped_hidden, "member") : ""].filter(Boolean).join("; ")}` });
+      const parts = [
+        ...o.skipped.slice(0, SKIPPED_NAMES).map((m) => m.component),
+        ...(more > 0 ? [`and ${more} more`] : []),
+        ...(o.skipped_hidden > 0 ? [hiddenWords(o.skipped_hidden, "member")] : []),
+      ];
+      lines.push({ tone: "quiet", text: "skipped", parts });
     }
     return {
       owner: o.owner, href: `/${kind === "system" ? "systems" : "components"}/${o.owner_id}`,

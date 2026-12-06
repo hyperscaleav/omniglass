@@ -94,8 +94,12 @@ describe("a rule's bindings (#3257)", () => {
     stub();
     const shipped = ["http", "https", "icmp"].map((n, i): RuleBinding => ({ id: uuidFor(`s${i}`), address: `transport:${n}`, point: "transport", name: n, official: true, overrides: {}, actions: [] }));
     mount({ bindings: shipped });
-    for (const n of ["http", "https", "icmp"]) expect(within(screen.getByTestId(`binding-transport:${n}`)).queryByText("shipped")).toBeNull();
-    expect(screen.getByTestId("bindings-shipped")).toHaveTextContent("Each shipped with the platform.");
+    // The point and shipped, alike on every row, are each said once.
+    for (const n of ["http", "https", "icmp"]) {
+      expect(within(screen.getByTestId(`binding-transport:${n}`)).queryByText("shipped")).toBeNull();
+      expect(within(screen.getByTestId(`binding-transport:${n}`)).queryByText("transport")).toBeNull();
+    }
+    expect(screen.getByTestId("bindings-shared")).toHaveTextContent("Each on a transport, shipped with the platform.");
   });
 
   it("offers to unbind only the bindings the server says the caller may delete", () => {

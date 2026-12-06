@@ -1,6 +1,6 @@
 import { For, Show, createSignal, type JSX } from "solid-js";
 import Button from "./Button";
-import SeverityBadge from "./SeverityBadge";
+import RuleSeverity from "./RuleSeverity";
 import Tooltip from "./ui/Tooltip";
 import { Check, Pencil, RotateCcw, X } from "./icons";
 import { useSeverity } from "../lib/severity";
@@ -87,7 +87,7 @@ export default function RuleFields(p: {
       case "toggle":
         return <span class={`badge badge-sm ${v() === "true" ? "badge-healthy" : "badge-ghost"}`}>{v() === "true" ? "enabled" : "disabled"}</span>;
       case "severity":
-        return <Show when={v()} fallback={<span class="text-faint">none, events only</span>}>{(s) => <SeverityBadge name={s()} size="xs" />}</Show>;
+        return <RuleSeverity severity={v() || undefined} />;
       case "duration":
         return <span class="font-data">{sustainText(v())}</span>;
       default:
@@ -143,9 +143,13 @@ export default function RuleFields(p: {
                 <Show
                   when={origin(f.key).overridden}
                   fallback={
-                    <Tooltip as="span" tabIndex={0} class="whitespace-nowrap text-[11px] text-faint" content={`Inherited from ${origin(f.key).source ?? "the rule"}`}>
-                      inherited {origin(f.key).words}
-                    </Tooltip>
+                    // From the rule itself is the quiet state and says nothing; a
+                    // field from a product, standard or transport names it.
+                    <Show when={origin(f.key).words !== "from the rule"}>
+                      <Tooltip as="span" tabIndex={0} class="whitespace-nowrap text-[11px] text-faint" content={`Inherited from ${origin(f.key).source ?? "the rule"}`}>
+                        inherited {origin(f.key).words}
+                      </Tooltip>
+                    </Show>
                   }
                 >
                   <span class="badge badge-sm badge-soft badge-info whitespace-nowrap">overridden here</span>
