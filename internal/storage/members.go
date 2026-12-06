@@ -75,6 +75,16 @@ func scanMember(row pgx.Row) (*Member, error) {
 // component (its primary, its label, the system band of its cascade), so a
 // caller that may write the system but not the component binds nothing.
 func (p *PG) AddMember(ctx context.Context, actorID, systemName, componentName string, read, action, componentRead, componentAction scope.Set) error {
+	// It moves the component's cascade (ownersMoved), taking rule rows and
+	// calc marks that can cross a batch's locks: retried whole on a deadlock
+	// abort, as DeleteComponent is (#3329).
+	_, err := retryDeadlock(ctx, func() (struct{}, error) {
+		return struct{}{}, p.addMemberOnce(ctx, actorID, systemName, componentName, read, action, componentRead, componentAction)
+	})
+	return err
+}
+
+func (p *PG) addMemberOnce(ctx context.Context, actorID, systemName, componentName string, read, action, componentRead, componentAction scope.Set) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin add member: %w", err)
@@ -182,6 +192,16 @@ func addMemberTx(ctx context.Context, q txQuerier, systemID, componentID string)
 // restamps its label, so it is a write on the component as well as on the
 // system. See resolveMembershipEndsForRemoval for how each is used.
 func (p *PG) RemoveMember(ctx context.Context, actorID, systemName, componentName string, read, action, componentRead, componentAction scope.Set) error {
+	// It moves the component's cascade (ownersMoved), taking rule rows and
+	// calc marks that can cross a batch's locks: retried whole on a deadlock
+	// abort, as DeleteComponent is (#3329).
+	_, err := retryDeadlock(ctx, func() (struct{}, error) {
+		return struct{}{}, p.removeMemberOnce(ctx, actorID, systemName, componentName, read, action, componentRead, componentAction)
+	})
+	return err
+}
+
+func (p *PG) removeMemberOnce(ctx context.Context, actorID, systemName, componentName string, read, action, componentRead, componentAction scope.Set) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin remove member: %w", err)
@@ -393,6 +413,16 @@ func memberComponentIDs(ctx context.Context, q querier, systemID string) ([]stri
 // component:update set (#510): the default decides which system's band every
 // cascade on the component reads, which is a write on the component.
 func (p *PG) SetPrimaryMember(ctx context.Context, actorID, systemName, componentName string, read, action, componentRead, componentAction scope.Set) error {
+	// It moves the component's cascade (ownersMoved), taking rule rows and
+	// calc marks that can cross a batch's locks: retried whole on a deadlock
+	// abort, as DeleteComponent is (#3329).
+	_, err := retryDeadlock(ctx, func() (struct{}, error) {
+		return struct{}{}, p.setPrimaryMemberOnce(ctx, actorID, systemName, componentName, read, action, componentRead, componentAction)
+	})
+	return err
+}
+
+func (p *PG) setPrimaryMemberOnce(ctx context.Context, actorID, systemName, componentName string, read, action, componentRead, componentAction scope.Set) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin set primary member: %w", err)

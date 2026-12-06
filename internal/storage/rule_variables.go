@@ -720,9 +720,10 @@ func (p *PG) ownersMoved(ctx context.Context, tx pgx.Tx, comps, systems []string
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	if err := markCalcVariableReaders(ctx, tx, "", `c.id = any($2::uuid[])`, []any{movedComps}, `s.id = any($2::uuid[])`, []any{movedSystems}); err != nil {
-		return err
-	}
+	// The event rule rows first (FOR UPDATE, in reprimeReaders), then the
+	// systems' due marks, then the calc marks: variableWritten's order, and a
+	// sample batch's (the rule FOR SHARE, then its marks), so a move never
+	// closes a cycle with either (#3329).
 	if len(movedComps) > 0 {
 		if err := p.reprimeReaders(ctx, tx, "", func(ruleID string) ([]string, error) {
 			rows, err := tx.Query(ctx, `select c.id::text from component c where c.id = any($2::uuid[]) and `+boundToRuleSQL+` order by c.id`,
@@ -735,21 +736,23 @@ func (p *PG) ownersMoved(ctx context.Context, tx pgx.Tx, comps, systems []string
 			return err
 		}
 	}
-	if len(movedSystems) == 0 {
-		return nil
+	if len(movedSystems) > 0 {
+		srows, err := tx.Query(ctx, `select distinct s.id::text from system s
+			join system_event_rule_binding b on b.system_id = s.id or b.standard_id = s.standard_id
+			where s.id = any($1::uuid[]) and b.rule_id in (select rule_id from system_event_rule_variable_read)
+			order by 1`, movedSystems)
+		if err != nil {
+			return fmt.Errorf("storage: moved systems reading variables: %w", err)
+		}
+		ids, err := scanNames(srows, "moved systems reading variables")
+		if err != nil {
+			return err
+		}
+		if err := p.markStandardRulesDue(ctx, tx, ids...); err != nil {
+			return err
+		}
 	}
-	srows, err := tx.Query(ctx, `select distinct s.id::text from system s
-		join system_event_rule_binding b on b.system_id = s.id or b.standard_id = s.standard_id
-		where s.id = any($1::uuid[]) and b.rule_id in (select rule_id from system_event_rule_variable_read)
-		order by 1`, movedSystems)
-	if err != nil {
-		return fmt.Errorf("storage: moved systems reading variables: %w", err)
-	}
-	ids, err := scanNames(srows, "moved systems reading variables")
-	if err != nil {
-		return err
-	}
-	return p.markStandardRulesDue(ctx, tx, ids...)
+	return markCalcVariableReaders(ctx, tx, "", `c.id = any($2::uuid[])`, []any{movedComps}, `s.id = any($2::uuid[])`, []any{movedSystems})
 }
 
 // ownOverrideVariables is the variables a system binding's own overriding
