@@ -199,6 +199,10 @@ Cause before arithmetic:
   slot reads the impact it declared. Same arithmetic, different cause.
 - The build a system did not choose never renders; choices are the standard editor's
   vocabulary, not an operator's.
+- **Event rules** and **Calc rules** follow the components: the rules evaluated on the system, each
+  reaching it through its standard or bound to the system itself, read and overridden field by field
+  on this system alone with update on it, the same editor a
+  [component's rules](#a-component) use.
 - A shared component is marked **also in** the other system; a member filling no slot reads
   **not in a slot**, a normal state, and the system names those members with the way to place them.
   Its open alarms are on the **Why** strip with every other member's, marked **not in a slot**, and
@@ -539,6 +543,16 @@ component, the card is read-only. The CLI does the same with `omniglass componen
 (`list`, `create`, `delete`).
 
 ::walkthrough{#add-a-dependency}
+
+**Event rules** and **Calc rules** list every rule that applies to this component, each with how it
+reaches it (**bound here**, **through its product**, or through a transport for a shipped probe rule),
+its severity and whether it is enabled, and how many of its fields this component overrides. Open a
+rule to read each field as it applies here, marked **inherited** (from the rule, its product or the
+transport) or **overridden here**, and the rule's bindings. With update on this component,
+**Override** sets one field on this component alone, **Inherit** hands it back, **Disable here** turns
+the rule off here, and **Bind a rule** binds a catalog rule to this component; the rest of the
+product's components keep the rule as it is. Without update, the same rows read only.
+[Rules](/admin-guide/automation/rules/#bindings-and-overrides-in-the-console) walks the editor.
 
 **Proposed** lists, under the card's lists, the edges discovery found evidence for and nobody has
 decided yet: today, a component plugged into a network switch's port, read from the switch's LLDP

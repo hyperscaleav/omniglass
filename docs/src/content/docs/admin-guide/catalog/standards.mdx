@@ -309,10 +309,17 @@ writing nothing: what each slot's member reports and whether the rule would fire
 member you may not read is not named, nothing it reports is shown, and a fill holding one is not
 evaluated for you, so a draft cannot read it back.
 
-**The Rules panel.** A standard's blade lists the rules bound to it under **Rules**, each as the
-standard's binding makes it, with its label, its severity (or **events only**), whether it is
-**enabled**, the keys it reads slot by slot and its fire criteria; a rule that does not compile against
-this standard carries a warning saying why. Choose a conforming system in its **Preview** picker (only
+**The Rules panel.** A standard's blade lists the rules bound to it under **Rules**, the **Event
+rules** and the **Calc rules**, each as the standard's binding makes it, with its label, its severity
+(or **events only**), whether it is **enabled**, how many fields are overridden here, the keys it reads
+slot by slot and its fire criteria; a rule that does not compile against this standard carries a
+warning saying why. Opening a rule shows each field marked **inherited** (from the rule) or
+**overridden here**, and the rule's bindings; with `rule:read` and an all-scope `standard:update`,
+**Override**, **Inherit**, **Disable here** and **Unbind here** write the standard's binding, and **Bind
+a rule** binds a catalog rule to the standard. A system's **Overview** lists the same rules as they
+apply to that system, and overrides them on the system alone with `system:update` over it, the same
+editor the [event rules page](/admin-guide/automation/rules/#bindings-and-overrides-in-the-console)
+walks. Choose a conforming system in its **Preview** picker (only
 systems built to this standard are offered) and each rule shows each fill's outcome first, **would
 fire**, **would clear**, **would hold**, or **not applicable** with the reason, then the member in each
 slot it reads and the values read (an instanced key one value per instance). With `standard:update` and
@@ -321,9 +328,8 @@ it, then its criteria, sustains, severity, or **Events only** for a rule that op
 it is written into the catalog with the generic event pair and bound here in one write, so a standard
 that does not declare a slot it reads refuses it and nothing is left behind), an **Edit** pencil on each
 rule (it edits the catalog rule as the catalog holds it, before any binding's override, and sends only
-the fields you changed, so every standard it is bound to reads the change), **Enable** or **Disable**
-(on this standard alone, through its binding's override), and **Remove**, which unbinds the rule from
-this standard and leaves it in the catalog. An official standard's rules are read-only.
+the fields you changed, so every standard it is bound to reads the change). An official standard's
+rules are read-only in the catalog.
 
 From the CLI:
 
@@ -414,6 +420,3 @@ the cause, clear it, read the history) is on
 - **System event rules are evaluated by a sweep of their own.** They follow the component tier's rule
   model (a catalog, bindings, overrides), but run apart from it; one evaluation pipeline for every rule
   kind is [#3249](https://github.com/hyperscaleav/omniglass/issues/3249).
-- **Bindings are authored from the CLI or the API.** The standard's Rules panel adds, edits and removes
-  rules on the standard; a system's own binding and every override are set from the CLI or the API, and
-  the console shows no binding or override yet. Tracked in [#3257](https://github.com/hyperscaleav/omniglass/issues/3257).

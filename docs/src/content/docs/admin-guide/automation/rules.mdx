@@ -251,8 +251,10 @@ the expression itself, an unfinished line pointed at, the fix, a preview of the 
 
 Each value on a component's **Telemetry** tab offers **Alarm on this** in its row's menu (with `rule:create`).
 It opens **New rule** with **Reads** and **Preview on components** already filled in, so only the
-condition is left to write; the rule then applies once it is [bound](#bind-a-rule) to the component or
-its product. The same form opens from any address of the shape
+condition is left to write, and with **Applies to** set to **This component**: saving creates the rule
+and [binds](#bind-a-rule) it there in the same step. **Every** with the component's product binds it to
+the product instead (with an all-scope `product:update`), and **Bind later** saves it bound nowhere. A
+bind that fails leaves the rule saved, says why, and the rule's blade offers the bind again. The same form opens from any address of the shape
 `/event-rules?new=1&reads=<key>&component=<id>`; the intent is read once and then removed from the
 address, so a reload does not reopen it. A key with [instances](/user-guide/fleet-setup/entities/#a-keys-instances)
 offers it on the key's row, and on each instance's. A probe's result does not offer it.
@@ -381,6 +383,27 @@ uuid. In an update, a field set to `null` (an empty `{}` for criteria) inherits 
 A product's and a component's rules read back as their bindings make them, each field marked as
 inherited from the rule or overridden, and by which binding.
 
+### Bindings and overrides in the console
+
+A rule's blade lists its bindings under **Bound to**: each names its point (a product, a component,
+or for a shipped probe rule a transport) and what it overrides there, or that it inherits every field.
+**Bind** binds the rule to a product or to one component, and the bin beside a binding removes it; a
+shipped binding is never removed. Each choice is offered only on the permission it takes, so a
+technician whose grant reaches some components binds to one component and never to a product. A rule
+bound nowhere says so, and offers **Bind**.
+
+A product's blade and a component's **Overview** list the rules that apply there, under **Event rules**
+and **Calc rules**: each with how it reaches (bound here, through its product, or through a transport),
+its severity and state, and how many fields are overridden here. Opening a row shows each overridable
+field with the value in force, marked **inherited** (from the rule, from its product, or from a
+transport) or **overridden here**, and the rule's bindings beneath. With the entity's update
+permission, **Override** sets one field here, **Inherit** hands it back, **Disable here** turns the rule
+off here alone, **Unbind here** removes this entity's own binding, and **Bind a rule** binds a catalog
+rule here. An override written on a component that the rule reached only through its product makes the
+component's own binding; it raises no second alarm. A viewer reads the same rows with nothing to change.
+
+::walkthrough{#override-a-rule-on-one-component}
+
 ## Edit, disable, delete
 
 On a custom rule's blade, **Edit** (with `rule:update`) reopens the drawer with every field, the
@@ -473,12 +496,12 @@ Every console action is the same API call, with the same checks
 | Edit, Disable, Enable | `omniglass event-rule update <name>` | `PATCH /event-rules/{namespace}/{name}` |
 | Rename (Edit, the Name field) | `omniglass event-rule rename <name> --name <new>` | `POST /event-rules/{namespace}/{name}:rename` |
 | Delete | `omniglass event-rule delete <name>` | `DELETE /event-rules/{namespace}/{name}` |
-| (no console yet) Its bindings | `omniglass event-rule binding list <name>` | `GET /event-rules/{namespace}/{name}/bindings` |
-| (no console yet) Bind | `omniglass event-rule binding create <name>` | `POST /event-rules/{namespace}/{name}/bindings` |
-| (no console yet) Override | `omniglass event-rule binding update <name> <binding>` | `PATCH /event-rules/{namespace}/{name}/bindings/{binding}` |
-| (no console yet) Unbind | `omniglass event-rule binding delete <name> <binding>` | `DELETE /event-rules/{namespace}/{name}/bindings/{binding}` |
-| (no console yet) A product's rules | `omniglass product event-rule list <product>` | `GET /products/{namespace}/{id}/event-rules` |
-| (no console yet) A component's rules | `omniglass component event-rule list <component>` | `GET /components/{name}/event-rules` |
+| A rule's blade, Bound to | `omniglass event-rule binding list <name>` | `GET /event-rules/{namespace}/{name}/bindings` |
+| Bind, Bind a rule, Alarm on this | `omniglass event-rule binding create <name>` | `POST /event-rules/{namespace}/{name}/bindings` |
+| Override, Inherit, Disable here | `omniglass event-rule binding update <name> <binding>` | `PATCH /event-rules/{namespace}/{name}/bindings/{binding}` |
+| Unbind, Unbind here | `omniglass event-rule binding delete <name> <binding>` | `DELETE /event-rules/{namespace}/{name}/bindings/{binding}` |
+| A product's blade, Event rules | `omniglass product event-rule list <product>` | `GET /products/{namespace}/{id}/event-rules` |
+| A component's Overview, Event rules | `omniglass component event-rule list <component>` | `GET /components/{name}/event-rules` |
 
 The worked example from a terminal, with criteria as JSON and sustains as durations. A criterion is
 an expression, `{"expr": "..."}`, over the sample: `value`, `key`, `instance`, and `component` with
@@ -516,5 +539,4 @@ or with its owner (409, naming the rules you may read); change the rule first.
 
 ## Limits today
 
-- **Bindings are written outside the console.** The console neither shows a rule's bindings nor writes them, and a product's or component's page does not list its effective rules: bind, override and read them from the CLI or the API. Tracked in [#3257](https://github.com/hyperscaleav/omniglass/issues/3257).
 - **Trend rules are written outside the console.** The console drawer does not edit a sample window, so a trend rule is written from the CLI or the API. Tracked in [#2315](https://github.com/hyperscaleav/omniglass/issues/2315).

@@ -100,8 +100,9 @@ that already holds one of its inputs, and the next tick writes its values.
 
 The walkthrough below authors a component rule in one drawer: it picks the input key, registers the
 metric the rule writes inline, writes the expression `max(tcp_connect_time)` (each component's slowest
-TCP connect time), previews and saves it, then opens one of its components, where the derived value
-is listed on its Telemetry, its menu leading to the rule.
+TCP connect time), previews and saves it, binds it to a product from its blade, then opens one of the
+components that computes it, where the derived value is listed on its Telemetry, its menu leading to the
+rule.
 
 ::walkthrough{#derive-a-value-with-a-calc-rule}
 
@@ -124,10 +125,10 @@ count** fixes it in one click before the rule is saved.
 | Edit, Disable, Enable | `omniglass calc-rule update <name>` | `PATCH /calc-rules/{namespace}/{name}` |
 | Rename | `omniglass calc-rule rename <name> --name <new>` | `POST /calc-rules/{namespace}/{name}:rename` |
 | Delete | `omniglass calc-rule delete <name>` | `DELETE /calc-rules/{namespace}/{name}` |
-| (no console yet) Its bindings | `omniglass calc-rule binding list <name>` | `GET /calc-rules/{namespace}/{name}/bindings` |
-| (no console yet) Bind | `omniglass calc-rule binding create <name>` | `POST /calc-rules/{namespace}/{name}/bindings` |
-| (no console yet) Override | `omniglass calc-rule binding update <name> <binding>` | `PATCH /calc-rules/{namespace}/{name}/bindings/{binding}` |
-| (no console yet) Unbind | `omniglass calc-rule binding delete <name> <binding>` | `DELETE /calc-rules/{namespace}/{name}/bindings/{binding}` |
+| A rule's blade, Bound to | `omniglass calc-rule binding list <name>` | `GET /calc-rules/{namespace}/{name}/bindings` |
+| Bind, Bind a rule | `omniglass calc-rule binding create <name>` | `POST /calc-rules/{namespace}/{name}/bindings` |
+| Override, Inherit, Disable here | `omniglass calc-rule binding update <name> <binding>` | `PATCH /calc-rules/{namespace}/{name}/bindings/{binding}` |
+| Unbind, Unbind here | `omniglass calc-rule binding delete <name> <binding>` | `DELETE /calc-rules/{namespace}/{name}/bindings/{binding}` |
 
 System rules are the same operations under `omniglass system-calc-rule` and `/system-calc-rules`. The
 CLI's `--owner-kind` is gone: the catalog says the tier.
@@ -173,6 +174,16 @@ field marked as from the rule or from a binding (`GET /products/{namespace}/{id}
 `/components/{name}/calc-rules`, `/standards/{namespace}/{id}/system-calc-rules`,
 `/systems/{name}/system-calc-rules`).
 
+In the console, a calc rule's blade lists its bindings under **Bound to** and binds it to a product or
+one component (a standard or one system, for a system rule) with **Bind**; a rule bound nowhere says
+it computes nothing and offers the bind. A product's blade, a standard's **Rules** panel, and a
+component's or system's **Overview** list their **Calc rules** as they apply there, each field
+(**Enabled**, **Reduce**) marked **inherited** or **overridden here**; with the entity's update
+permission, **Override** sets the reduce here, **Inherit** hands it back, **Disable here** stops it here
+alone, and **Bind a rule** binds a catalog rule here. The
+[event rules page](/admin-guide/automation/rules/#bindings-and-overrides-in-the-console) walks the same
+editor.
+
 **Upgrading.** The selector a rule once carried is retired (a breaking change): the upgrade splits rules
 by tier, keeps their ids so a calculated sample still names its rule, and turns each selector into
 bindings. A component rule's listed components become component bindings, its component types become
@@ -216,5 +227,4 @@ instead, on a component or a system rule ([windows and folds](/concepts/rules/ca
 
 ## Limits today
 
-- **Bindings are written outside the console.** The console lists both catalogs and writes their rules, but neither shows a rule's bindings nor writes them: bind, override and read them from the CLI or the API. Tracked in [#3257](https://github.com/hyperscaleav/omniglass/issues/3257).
 - **Windowed inputs are written outside the console.** The console form does not show a window, so a windowed input is written from the CLI or the API. Tracked in [#1143](https://github.com/hyperscaleav/omniglass/issues/1143).

@@ -54,8 +54,8 @@ import { groupByRoot, rootWords } from "../lib/consequence";
 // slots it is about with the member evaluated in each (a member outside the
 // reader's component:read unnamed), and its Acknowledge and Snooze write to
 // the system's routes. Only a component event rule's alarm links to the event
-// rule; a system event rule is named in plain text (the rule blades that show
-// one are #3257).
+// rule; a system event rule has no catalog page of its own, so it is named in
+// plain text (its standard's and its system's rules show it, with its bindings).
 //
 // Live means a poll: no alarm stream exists and the ingest tail does not carry
 // rule-derived transitions, so the queue refetches at the leaf cadence, and an
