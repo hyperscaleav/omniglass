@@ -791,6 +791,10 @@ func (s *Server) subscribeSim() error {
 // within seconds of its window.
 const settlementSweepEvery = 5 * time.Second
 
+// settlementSweepTimeout bounds one settlement and rule sweep pass, so a
+// database that stops answering ends the pass instead of holding it.
+const settlementSweepTimeout = 30 * time.Second
+
 // ruleReconcileEvery is how often the server reconciles event rule state
 // with the newest samples (#928): a slower cadence than the sweep, since it
 // heals only rare races. ruleReconcileTimeout bounds one pass, short of the
@@ -810,6 +814,18 @@ func (s *Server) startSettlementSweep() {
 	s.sweepDone.Add(1)
 	go func() {
 		defer s.sweepDone.Done()
+		// Shutdown waits for this goroutine, so a pass in flight is cut when
+		// the sweep is told to stop, and each pass is bounded on its own: a
+		// database cut off at the network never answers (#3302).
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		go func() {
+			select {
+			case <-stop:
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
 		t := time.NewTicker(settlementSweepEvery)
 		defer t.Stop()
 		for {
@@ -817,15 +833,20 @@ func (s *Server) startSettlementSweep() {
 			case <-stop:
 				return
 			case <-t.C:
-				if err := s.sweep(writerclass.SweepCommandSettlement, func() error {
-					return s.store.SweepCommandSettlements(context.Background())
-				}); err != nil {
+				pass, done := context.WithTimeout(ctx, settlementSweepTimeout)
+				err := s.sweep(writerclass.SweepCommandSettlement, func() error {
+					return s.store.SweepCommandSettlements(pass)
+				})
+				done()
+				if err != nil {
 					slog.Warn("settlement sweep failed", "facility", "command", "error", err.Error())
 				}
 				// The same tick acts on event rule streaks held for their
 				// sustain (#920): the clock for an input that sends no
 				// further sample.
-				s.ruleSweepTick(context.Background())
+				rules, rdone := context.WithTimeout(ctx, settlementSweepTimeout)
+				s.ruleSweepTick(rules)
+				rdone()
 			}
 		}
 	}()
