@@ -177,12 +177,13 @@ field marked as from the rule or from a binding (`GET /products/{namespace}/{id}
 by tier, keeps their ids so a calculated sample still names its rule, and turns each selector into
 bindings. A component rule's listed components become component bindings, its component types become
 bindings on those types' products (subtypes included), and an empty selector becomes a binding on each
-product the rule fits, the fit a bind checks (the product reports every input). A system rule's listed
+product the rule fits, the fit a bind checks (the product reports every input), and on each product
+whose components already hold its output, so nothing it computed on stops. A system rule's listed
 systems become system bindings, its system type a binding on each system of that type, and an empty
-selector a binding on each standard, and each system built to none, that declares slots for its members
-(any, for a rule reading only its own series). A rule with an empty selector that fits nowhere binds on
-the products (or systems) whose owners already hold its output, and with no output anywhere it is left
-unbound: bind it where it should compute.
+selector a binding on each standard that declares slots for its members (any, for a rule reading only
+its own series) or whose systems hold its output, and on each system no such standard binding reaches
+that has slots of its own or holds the output. A rule with an empty selector that neither fits nor
+computed anywhere is left unbound: bind it where it should compute.
 
 ### Reduce with a variable
 
