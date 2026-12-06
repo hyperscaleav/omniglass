@@ -105,7 +105,6 @@ type Server struct {
 	stopDiscovery     context.CancelFunc // ends the switch port discovery pass (#2875)
 	stopCalc          context.CancelFunc // ends the calc tick
 	stopNudge         context.CancelFunc // ends the worklist nudge forwarder (#1945)
-	stopPrune         context.CancelFunc // ends the receipt retention pass
 	stopCheckinAge    context.CancelFunc // ends the check-in age timer (#1625)
 	stopPeerSweep     context.CancelFunc // ends the peer sweep age timer (#1986)
 	sweepClock        *sweepClock        // when the event rule sweep last completed (#1986)
@@ -349,7 +348,6 @@ func (s *Server) subscribe() error {
 		s.stopLanes()
 		return fmt.Errorf("bus: start telemetry consumer: %w", err)
 	}
-	s.startReceiptPrune()
 	if err := s.startClock(); err != nil {
 		s.stopLanes()
 		return err
@@ -367,8 +365,10 @@ func (s *Server) startClock() error {
 		return fmt.Errorf("bus: clock: %w", err)
 	}
 	s.clock = clock.New(clock.Config{JS: js, Holder: clockHolder(), Replicas: s.replicas})
-	if err := s.startSampleRetention(); err != nil {
-		return fmt.Errorf("bus: clock: %w", err)
+	for _, start := range []func() error{s.startSampleRetention, s.startReceiptPrune} {
+		if err := start(); err != nil {
+			return fmt.Errorf("bus: clock: %w", err)
+		}
 	}
 	if err := s.clock.Start(); err != nil {
 		return fmt.Errorf("bus: clock: %w", err)
@@ -443,9 +443,6 @@ func (s *Server) Shutdown() {
 	}
 	if s.stopNudge != nil {
 		s.stopNudge()
-	}
-	if s.stopPrune != nil {
-		s.stopPrune()
 	}
 	if s.stopCheckinAge != nil {
 		s.stopCheckinAge()
@@ -588,34 +585,27 @@ const (
 	receiptPruneTimeout = 5 * time.Minute
 )
 
-// startReceiptPrune keeps the telemetry receipt table to its horizon (#311):
-// once at start and every receiptPruneEvery after, on a goroutine of its own.
-// A failed pass is logged and retried at the next; a receipt kept a little
-// longer only holds a batch that will not come again.
-func (s *Server) startReceiptPrune() {
-	ctx, cancel := context.WithCancel(context.Background())
-	s.stopPrune = cancel
-	s.sweepDone.Add(1)
-	go func() {
-		defer s.sweepDone.Done()
-		t := time.NewTicker(receiptPruneEvery)
-		defer t.Stop()
-		for {
-			pass, done := context.WithTimeout(ctx, receiptPruneTimeout)
-			n, err := s.store.PruneTelemetryReceipts(pass, time.Now().Add(-ReceiptHorizon), 0)
-			done()
-			if err != nil && ctx.Err() == nil {
-				slog.Warn("telemetry receipt prune failed", "facility", "ingest", "error", err.Error())
-			} else if n > 0 {
-				slog.Debug("telemetry receipts pruned", "facility", "ingest", "deleted", n)
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-			}
+// receiptPruneJob is the clock's name for the telemetry receipt prune.
+const receiptPruneJob = "receipt-prune"
+
+// startReceiptPrune puts the telemetry receipt prune (#311) on the clock
+// (ADR-0419): the table is kept to its horizon by whichever server holds the
+// job's lease, once when first due and every receiptPruneEvery after. A failed
+// pass is logged and retried at the next; a receipt kept a little longer only
+// holds a batch that will not come again, and a pass run twice deletes nothing
+// twice.
+func (s *Server) startReceiptPrune() error {
+	return s.clock.Register(clock.Job{Name: receiptPruneJob, Every: receiptPruneEvery, Run: func(ctx context.Context, _ clock.Fire) time.Duration {
+		pass, done := context.WithTimeout(ctx, receiptPruneTimeout)
+		n, err := s.store.PruneTelemetryReceipts(pass, time.Now().Add(-ReceiptHorizon), 0)
+		done()
+		if err != nil && ctx.Err() == nil {
+			slog.Warn("telemetry receipt prune failed", "facility", "ingest", "error", err.Error())
+		} else if n > 0 {
+			slog.Debug("telemetry receipts pruned", "facility", "ingest", "deleted", n)
 		}
-	}()
+		return 0
+	}})
 }
 
 // SimStatus is the server's view of one outpost's simulator.

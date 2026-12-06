@@ -1,0 +1,76 @@
+package bus
+
+import (
+	"context"
+	"encoding/json"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/nats-io/nats.go/jetstream"
+
+	"github.com/hyperscaleav/omniglass/internal/clock"
+)
+
+// Jobs that moved onto the clock (ADR-0419, #3268): each is a key in the clock's
+// bucket, held by the server that runs it, and does its work when held.
+
+// clockHolderOf is who holds job's lease in srv's bus, empty when the key does
+// not exist or was released.
+func clockHolderOf(ctx context.Context, srv *Server, job string) string {
+	js, err := jetstream.New(srv.nc)
+	if err != nil {
+		return ""
+	}
+	kv, err := js.KeyValue(ctx, clock.Bucket)
+	if err != nil {
+		return ""
+	}
+	e, err := kv.Get(ctx, job)
+	if err != nil {
+		return ""
+	}
+	var rec struct {
+		Holder string `json:"holder"`
+	}
+	if json.Unmarshal(e.Value(), &rec) != nil {
+		return ""
+	}
+	return rec.Holder
+}
+
+// runsOnTheClock starts a server over st and waits for job's lease to be held
+// by it and for done to report the job's work; the key's absence before this
+// change is the failure.
+func runsOnTheClock(t *testing.T, st Store, job string, done func() bool) {
+	t.Helper()
+	srv, err := New(Config{Host: "127.0.0.1", Port: -1}, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Shutdown()
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		if clockHolderOf(context.Background(), srv, job) != "" && done() {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatalf("job %q: lease held = %v, work done = %v after 20s", job,
+		clockHolderOf(context.Background(), srv, job) != "", done())
+}
+
+type receiptStore struct {
+	fakeStore
+	pruned atomic.Int64
+}
+
+func (r *receiptStore) PruneTelemetryReceipts(context.Context, time.Time, int) (int64, error) {
+	r.pruned.Add(1)
+	return 0, nil
+}
+
+func TestReceiptPruneRunsOnTheClock(t *testing.T) {
+	st := &receiptStore{}
+	runsOnTheClock(t, st, "receipt-prune", func() bool { return st.pruned.Load() > 0 })
+}
